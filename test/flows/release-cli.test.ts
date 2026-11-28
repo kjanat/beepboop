@@ -424,7 +424,7 @@ async function awaitingReleaseExecution() {
 	await world.wait(1_000);
 	const [releaseExecution] = await releaseExecutions();
 	if (!releaseExecution || releaseExecution.state !== 'awaiting-approval') {
-		throw new Error('No awaiting releaseExecution');
+		throw new Error('No awaiting release');
 	}
 	return { repository, merged, releaseExecution };
 }
@@ -836,7 +836,7 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(1_000);
 	const [releaseExecution] = await releaseExecutions();
-	if (!releaseExecution) throw new Error('No releaseExecution');
+	if (!releaseExecution) throw new Error('No release');
 	expect(releaseExecution).toEqual(expect.objectContaining({ state: 'awaiting-approval', sourceSha: merged.sha }));
 	repository.refs.set('tags/v1.2.4', before);
 	const conflict = `Version tag v1.2.4 already targets ${before.slice(0, 12)}`;
@@ -2041,7 +2041,7 @@ async function publishedAfterFailedRun(refs: boolean, conclusion: 'failure' | 'c
 	expect(result.exitCode).toBe(1);
 	const releaseExecution = async () => {
 		const [found] = (await releaseExecutions()).filter(execution => execution.version === '1.0.1');
-		if (!found) throw new Error('The release has no releaseExecution');
+		if (!found) throw new Error('The release has no release run');
 		return found;
 	};
 	expect((await releaseExecution()).state).toBe(stopped);

@@ -49,7 +49,7 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 		const execution = yield* createExecution(ready, {
 			stream: 'main',
 			operation: 'release',
-			eventId: 'releaseExecution',
+			eventId: 'release',
 			sourceSha: commit,
 			version: '1.0.0',
 		});

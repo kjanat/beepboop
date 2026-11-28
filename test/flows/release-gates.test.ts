@@ -127,7 +127,7 @@ test(
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(16_000);
 		const [waiting] = await releaseExecutions(api);
-		if (!waiting) throw new Error('Expected a releaseExecution');
+		if (!waiting) throw new Error('Expected a release');
 
 		const listed = await api('/api/repositories/gates', { repositoryId: repository.id, stream: 'main' });
 		expect(listed.status).toBe(200);

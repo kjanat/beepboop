@@ -142,7 +142,7 @@ for (const approval of ['merge', 'required', 'push'] as const) {
 		const { repository, api, merged } = await squashedVersionPr(approval);
 		passChecks(repository, merged.sha);
 		await pushed(repository);
-		const releaseExecution = one(await releaseExecutions(api), 'releaseExecution');
+		const releaseExecution = one(await releaseExecutions(api), 'release');
 		expect(releaseExecution.sourceSha).toBe(merged.sha);
 		if (approval === 'required') {
 			expect([releaseExecution.state, releaseExecution.approvedBy, dispatched(repository)]).toEqual([
@@ -165,7 +165,7 @@ test('a commit after the merged version PR leaves one release, which publishes a
 	await pushed(repository);
 	const later = moveOn(repository);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	expect([waiting.sourceSha, waiting.state, waiting.approvedBy, dispatched(repository)]).toEqual([
 		merged.sha,
 		'awaiting-approval',
@@ -190,7 +190,7 @@ test('publishing the version commit in Beepboop works after the default branch m
 	await pushed(repository);
 	const later = moveOn(repository);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	expect([waiting.sourceSha, waiting.state]).toEqual([merged.sha, 'awaiting-approval']);
 	const approved = await api('/api/executions/approve', { id: waiting.id, sourceSha: merged.sha });
 	expect(approved.status).toBe(200);
@@ -228,7 +228,7 @@ test('a pushed version commit publishes itself although a later commit landed be
 	await pushed(repository);
 	moveOn(repository);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	expect([waiting.sourceSha, dispatched(repository)]).toEqual([version.sha, []]);
 	passChecks(repository, version.sha);
 	await world.wait(60_000);
@@ -367,13 +367,13 @@ test('a cancelled release of the version does not hold it for a later commit', a
 	const version = world.github.push(repository, { 'package.json': npmManifest('widget', '1.0.1') }, 'Release 1.0.1');
 	passChecks(repository, version.sha);
 	await pushed(repository);
-	const cancelled = one(await releaseExecutions(api), 'releaseExecution');
+	const cancelled = one(await releaseExecutions(api), 'release');
 	expect((await api('/api/executions/cancel', { id: cancelled.id })).status).toBe(200);
 	const later = moveOn(repository);
 	await pushed(repository);
 	const current = one(
 		(await releaseExecutions(api)).filter(entry => entry.state !== 'cancelled'),
-		'open releaseExecution',
+		'open release',
 	);
 	expect(current.sourceSha).toBe(later.sha);
 });
@@ -426,14 +426,14 @@ test('a cancelled release of a merged version PR does not hold the version for a
 	const { repository, api, merged } = await squashedVersionPr('required');
 	passChecks(repository, merged.sha);
 	await pushed(repository);
-	const cancelled = one(await releaseExecutions(api), 'releaseExecution');
+	const cancelled = one(await releaseExecutions(api), 'release');
 	expect(cancelled.sourceSha).toBe(merged.sha);
 	expect((await api('/api/executions/cancel', { id: cancelled.id })).status).toBe(200);
 	const later = moveOn(repository);
 	await pushed(repository);
 	const current = one(
 		(await releaseExecutions(api)).filter(entry => entry.state !== 'cancelled'),
-		'open releaseExecution',
+		'open release',
 	);
 	expect([current.sourceSha, current.state]).toEqual([later.sha, 'awaiting-approval']);
 });
@@ -443,7 +443,7 @@ test('a later commit that stops publishing a package of the release refuses the 
 	const version = world.github.push(repository, { 'package.json': npmManifest('widget', '1.0.1') }, 'Release 1.0.1');
 	passChecks(repository, version.sha);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	const hidden = world.github.push(
 		repository,
 		{ 'package.json': npmManifest('widget', '1.0.1', { private: true }) },
@@ -463,7 +463,7 @@ test('a later change to the release configuration refuses the earlier version co
 	const version = world.github.push(repository, { 'package.json': npmManifest('widget', '1.0.1') }, 'Release 1.0.1');
 	passChecks(repository, version.sha);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	const reconfigured = world.github.push(
 		repository,
 		{ '.github/beepboop.json': taggedConfiguration('push') },
@@ -473,7 +473,7 @@ test('a later change to the release configuration refuses the earlier version co
 	await pushed(repository);
 	const refused = await api('/api/executions/approve', { id: waiting.id, sourceSha: version.sha });
 	expect(refused.status).toBe(422);
-	const current = one((await releaseExecutions(api)).filter(entry => entry.id !== waiting.id), 'new releaseExecution');
+	const current = one((await releaseExecutions(api)).filter(entry => entry.id !== waiting.id), 'new release');
 	expect(current.sourceSha).toBe(reconfigured.sha);
 });
 
@@ -482,7 +482,7 @@ test('a prerequisite of a kept release still starts after the default branch mov
 	passChecks(repository, merged.sha);
 	moveOn(repository);
 	await pushed(repository);
-	const waiting = one(await releaseExecutions(api), 'releaseExecution');
+	const waiting = one(await releaseExecutions(api), 'release');
 	expect([waiting.sourceSha, waiting.dependencies.length]).toEqual([merged.sha, 1]);
 	expect(dispatched(repository)).toEqual(waiting.dependencies);
 });

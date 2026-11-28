@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Discovery counts a workflow named after promoting as a publishing workflow again, and a step or script command that promotes a release to an alias tag as an alias. The release form offers **Promote prerelease to stable** again.
 - A release stage without `publications` in its workflow requires the stream's `mustPublish` packages, links the stream's packages in its environment, and inherits the required packages of its release set. Discovery counts the required packages of such a stream as covered. Beepboop applied these defaults to an operation named `publish` instead of the release stage.
 - Managed releases whose version lives only in `versionFiles` can start when the release workflow publishes version tags. Beepboop reads the latest version from those tags and dispatches release when the prepared commit lands. This includes private Cargo crates distributed as GitHub release assets with unprefixed version tags. Later pushes preserve the prepared commit. If publication stops after creating the version tag, `beepboop release VERSION --force` can resume the original release after verifying the tag and publication state.
 - `beepboop release` follows the asset uploads of a release with binary builds. Beepboop reads the draft GitHub release with a token that holds `contents: write`, the push access that GitHub requires for draft releases. The follow stopped with `GitHub HTTP 403 ... Resource not accessible by integration`.

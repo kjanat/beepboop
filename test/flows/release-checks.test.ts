@@ -138,7 +138,7 @@ test('rerun and wait reruns the failed jobs and publishes once the check passes'
 test('a started release that stopped on its checks waits again after a choice', async () => {
 	const { repository, api, id } = await stopped();
 	const [waiting] = await releaseExecutions(api);
-	if (!waiting) throw new Error('Expected a releaseExecution');
+	if (!waiting) throw new Error('Expected a release');
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
@@ -147,7 +147,7 @@ test('a started release that stopped on its checks waits again after a choice', 
 	await world.wait(16_000);
 	const [failed] = await releaseExecutions(api);
 	expect([failed?.state, failed?.reason]).toEqual(['failed', 'checks failed: test']);
-	if (!failed) throw new Error('Expected a releaseExecution');
+	if (!failed) throw new Error('Expected a release');
 	expect([
 		runCard(failed, Date.now()).checksStop,
 		runCard({ ...failed, attempts: 1 }, Date.now()).checksStop,
@@ -318,7 +318,7 @@ test('the gate list of a stream leaves out the checks that one release skips', a
 test('a choice on a started release whose checks pass by now restarts it', async () => {
 	const { repository, api, sha, id } = await stopped();
 	const [waiting] = await releaseExecutions(api);
-	if (!waiting) throw new Error('Expected a releaseExecution');
+	if (!waiting) throw new Error('Expected a release');
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
@@ -337,7 +337,7 @@ test('a choice on a started release whose checks pass by now restarts it', async
 test('a started release keeps waiting while GitHub still shows the attempt before the rerun', async () => {
 	const { repository, api, id } = await stopped();
 	const [waiting] = await releaseExecutions(api);
-	if (!waiting) throw new Error('Expected a releaseExecution');
+	if (!waiting) throw new Error('Expected a release');
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',

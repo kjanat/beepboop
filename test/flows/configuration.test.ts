@@ -420,14 +420,14 @@ const lateFailures: Finding[] = [
 		},
 	},
 	{
-		name: 'a releaseExecution whose workflow file is missing',
+		name: 'a release whose workflow file is missing',
 		codes: ['binding-missing'],
 		edit: stream => {
 			stream.release.workflow.file = 'release.yml';
 		},
 	},
 	{
-		name: 'a releaseExecution dependency whose workflow cannot be dispatched',
+		name: 'a release dependency whose workflow cannot be dispatched',
 		codes: ['binding-not-dispatchable'],
 		edit: stream => {
 			stream.release.workflow.needs = ['lint'];
@@ -435,7 +435,7 @@ const lateFailures: Finding[] = [
 		},
 	},
 	{
-		name: 'a releaseExecution with a wildcard ref',
+		name: 'a release with a wildcard ref',
 		codes: ['wildcard-ref'],
 		edit: stream => {
 			stream.release.workflow.ref = 'release/*';
@@ -501,7 +501,7 @@ const workingConfigurations: Finding[] = [
 		},
 	},
 	{
-		name: 'a required publication only the releaseExecution run reports',
+		name: 'a required publication only the release run reports',
 		codes: ['required-uncovered'],
 		edit: stream => {
 			stream.mustPublish = ['pkg:npm/widget', 'pkg:github/octo/widget'];

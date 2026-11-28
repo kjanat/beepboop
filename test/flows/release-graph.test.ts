@@ -3128,3 +3128,22 @@ describe('adoption PR', () => {
 		expect(next.adoption).toEqual(plan.adoption);
 	});
 });
+
+test('a user workflow that promotes releases counts as publishing and its promote steps move aliases', () => {
+	const files: Record<string, string> = {
+		'scripts/release.sh': 'case "$1" in\n\tpromote) git tag -f stable ;;\nesac\n',
+		'.github/workflows/promote.yml':
+			'name: Promote\non: workflow_dispatch\njobs:\n  promote:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Promote the release to latest\n        run: echo done\n      - run: bash scripts/release.sh promote\n',
+	};
+	const snapshot = inMemory(files, 97, 'octo/widget');
+	expect(discover(snapshot, ['workflow']).workflows.find(workflow => workflow.file === 'promote.yml')?.publication)
+		.toBe(true);
+	const aliases = workflowModels(snapshot).flatMap(model => model.jobs).flatMap(job => job.effects).flatMap(effect =>
+		effect.kind === 'alias' ? [effect.text] : []
+	);
+	expect(aliases).toEqual([
+		'Promote the release to latest',
+		'promote) git tag -f stable',
+		'bash scripts/release.sh promote',
+	]);
+});

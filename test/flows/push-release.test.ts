@@ -975,7 +975,7 @@ test('a redispatch refuses a release that never ran', async () => {
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
 	const waiting = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === next.sha);
-	if (!waiting) throw new Error('Expected a releaseExecution waiting for approval');
+	if (!waiting) throw new Error('Expected a release waiting for approval');
 	expect(waiting.state).toBe('awaiting-approval');
 	world.github.recordTag(repository, 'v1.0.1', 'f'.repeat(40), next.sha, true);
 	expect((await api('/api/executions/cancel', { id: waiting.id })).status).toBe(200);
@@ -1079,7 +1079,7 @@ test('a push release waits for its credential grant and dispatches once the gran
 }, 60_000);
 
 test(
-	'a releaseExecution of a package without a license waits with the reason, refuses approval and releases once the license lands',
+	'a release of a package without a license waits with the reason, refuses approval and releases once the license lands',
 	async () => {
 		const repository = widget(world.github, { approval: 'push' });
 		world.npm.publish('widget', '1.0.0');
@@ -1095,7 +1095,7 @@ test(
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(60_000);
 		const [blocked] = await releaseExecutions(api);
-		if (!blocked) throw new Error('Expected a releaseExecution');
+		if (!blocked) throw new Error('Expected a release');
 		expect([blocked.state, blocked.sourceSha, blocked.reason]).toEqual([
 			'awaiting-approval',
 			unlicensed.sha,
@@ -1170,7 +1170,7 @@ test('a release waits for the release of the same commit that publishes its depe
 		new Map((await releaseExecutions(api)).map(releaseExecution => [releaseExecution.stream, releaseExecution]));
 	const first = await byStream();
 	const main = first.get('main'), cli = first.get('cli');
-	if (!main || !cli) throw new Error('Expected releaseExecutions for both streams');
+	if (!main || !cli) throw new Error('Expected releases for both streams');
 	expect([cli.state, cli.reason]).toEqual([
 		'awaiting-approval',
 		'waiting for main: pkg:npm/widget',
@@ -1306,7 +1306,7 @@ test.each(
 			false,
 		],
 	] as const,
-)('a releaseExecution %s', async (_case, environment, status, conclusion, file, dispatched, reason, verified) => {
+)('a release %s', async (_case, environment, status, conclusion, file, dispatched, reason, verified) => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({
@@ -1407,7 +1407,7 @@ test.each([
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
 	const [releaseExecution] = await releaseExecutions(api);
-	if (!releaseExecution) throw new Error('Expected a releaseExecution');
+	if (!releaseExecution) throw new Error('Expected a release');
 	const run = repository.runs.find(entry => entry.inputs.beepboop_execution_id === releaseExecution.id);
 	if (!run) throw new Error('Expected a dispatched run');
 	run.status = 'in_progress';

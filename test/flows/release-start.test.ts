@@ -142,7 +142,7 @@ async function publishedOnce(api: Api, repository: Repository, via: string) {
 	const [releaseExecution, ...more] = await releaseExecutions(api);
 	expect(more).toEqual([]);
 	expect(releaseExecution).toMatchObject({ version: '1.0.1', approvedBy: 'start', started: { via } });
-	if (!releaseExecution) throw new Error('No releaseExecution');
+	if (!releaseExecution) throw new Error('No release');
 	expect(releaseExecution.state).not.toBe('awaiting-approval');
 	await publish(repository, releaseExecution);
 	expect((await releaseExecutions(api)).map(entry => [entry.version, entry.state])).toEqual([['1.0.1', 'succeeded']]);
@@ -1216,7 +1216,7 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	const { id } = decodeSync(execution, original.body);
 	await world.wait(16_000);
 	const [run] = repository.runs;
-	if (!run) throw new Error('Expected a dispatched releaseExecution');
+	if (!run) throw new Error('Expected a dispatched release');
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
 	await begin(world, identity, id, 'main', 'release');

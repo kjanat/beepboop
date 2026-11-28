@@ -59,7 +59,7 @@ test('the selected publication owns the environment link even when the workflow 
 	});
 });
 
-test('unknown and multiple destinations do not accidentally release the first link to the environment URL', () => {
+test('unknown and multiple destinations do not accidentally promote the first link to the environment URL', () => {
 	for (const id of [go, 'workflow:smoke']) {
 		expect(plannedPublicationUrls({ ...run, workflow: { ...workflow, publications: [crate, id] } })).toEqual({
 			publicationUrls: { [crate]: crateUrl, ...(id === go ? { [go]: goUrl } : {}) },

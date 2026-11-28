@@ -514,7 +514,7 @@ test('aliases inherit the completed release distribution without changing source
 	await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
 	await coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity);
 	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected releaseExecution run');
+	if (!run) throw new Error('Expected release run');
 	run.status = 'completed';
 	run.conclusion = 'success';
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -574,7 +574,7 @@ test('reconciliation refuses a source release when distribution publication has 
 		body: '',
 	});
 	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected releaseExecution run');
+	if (!run) throw new Error('Expected release run');
 	run.status = 'completed';
 	run.conclusion = 'failure';
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
@@ -616,7 +616,7 @@ test('reconciliation after an ambiguous release response keeps the frozen target
 	settings.immutable = true;
 	const newer = world.github.push(repository, { 'README.md': '# next work\n' }, 'Continue development');
 	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected releaseExecution run');
+	if (!run) throw new Error('Expected release run');
 	run.status = 'completed';
 	run.conclusion = 'failure';
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
@@ -649,7 +649,7 @@ for (const problem of ['missing ancestry', 'different signed tag object']) {
 			body: '',
 		});
 		const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-		if (!run) throw new Error('Expected releaseExecution run');
+		if (!run) throw new Error('Expected release run');
 		run.status = 'completed';
 		run.conclusion = 'failure';
 		await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
