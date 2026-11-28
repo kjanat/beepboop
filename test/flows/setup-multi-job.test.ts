@@ -70,6 +70,8 @@ async function mergedGrants(repository: Repository) {
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 	});
 	await world.wait(2_000);
+	const granted = await world.db.prepare("SELECT DISTINCT actor_json FROM audit WHERE action='credential.grant'").all();
+	expect(granted.results).toEqual([{ actor_json: JSON.stringify({ kind: 'merge', login: 'octo' }) }]);
 	const rows = await world.db.prepare('SELECT document FROM grants WHERE repository_id=?').bind(repository.id).all();
 	return decodeSync(mutableArray(mutableStruct({ document: Schema.String })), rows.results).map(row => {
 		const grant = decodeSync(

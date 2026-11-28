@@ -4,8 +4,8 @@ import { TestD1 } from '@root/test/support/d1.ts';
 import { origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
-import type { Actor } from '@/domain/audit';
-import { actorLabel, parseActor } from '@/domain/audit';
+import type { Actor } from '@/domain/audit.ts';
+import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit';
 
@@ -156,4 +156,24 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	expect(html).not.toContain('Workflow run 9007199254740992');
 	expect(html).not.toContain('Infinity');
 	expect(html).toContain('Administrator');
+});
+
+test('credential reads and grants by setup, merges, notifications and action starts keep their own actor', () => {
+	const actors: readonly [Actor, string, string][] = [
+		[{ kind: 'setup-publishing' }, 'beepboop:setup-publishing', 'Beepboop setup'],
+		[{ kind: 'merge', login: 'octo-cat' }, 'merge:octo-cat', 'Setup PR merged by octo-cat'],
+		[{ kind: 'merge', login: 'renovate[bot]' }, 'merge:renovate[bot]', 'Setup PR merged by renovate[bot]'],
+		[{ kind: 'notification', destination: 'destination-1' }, 'notify:destination-1', 'Notification delivery'],
+		[{ kind: 'action-start', repository: 'octo/widget', runId: 7 }, 'github-actions:octo/widget#7', 'Workflow run 7'],
+	];
+	expect(actors.map(([actor]) => [formatActor(actor), actorLabel(parseActor(formatActor(actor)))])).toEqual(
+		actors.map(([, stored, label]) => [stored, label]),
+	);
+	expect(actors.map(([, stored]) => parseActor(stored))).toEqual(actors.map(([actor]) => actor));
+	for (
+		const subject of ['merge:', 'merge:-octo', 'notify:', 'github-actions:octo/widget#0', 'github-actions:widget#7']
+	) {
+		expect(parseActor(subject)).toEqual({ kind: 'admin', subject });
+	}
+	for (const { stored } of [...agreed, ...widened]) expect(parseActor(formatActor(stored))).toEqual(stored);
 });

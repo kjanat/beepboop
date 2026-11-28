@@ -1,7 +1,7 @@
 ---
 import Arrow from '@/components/Arrow.astro';
 import Time from '@/components/Time.astro';
-import { actorLabel, parseActor, runRepository } from '@/domain/audit';
+import { actorLabel, parseActor, runRepository } from '@/domain/audit.ts';
 import { githubHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 
@@ -14,10 +14,14 @@ function activityActor(
 	target: string,
 ): { label: string; href?: string } {
 	const actor = parseActor(value);
-	const repository = actor.kind === 'run' ? runRepository(target) : undefined;
+	const repository = actor.kind === 'action-start'
+		? actor.repository
+		: actor.kind === 'run'
+		? runRepository(target)
+		: undefined;
 	return {
 		label: actorLabel(actor),
-		...(actor.kind === 'run' && repository
+		...((actor.kind === 'run' || actor.kind === 'action-start') && repository
 			? { href: githubHref(repository, 'actions', 'runs', String(actor.runId)) }
 			: {}),
 	};

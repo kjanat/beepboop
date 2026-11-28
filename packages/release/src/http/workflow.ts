@@ -4,6 +4,7 @@ import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { repositorySnapshot } from '@/automation/snapshot';
 import { routes } from '@/contract/routes';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { isLockfile, reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
@@ -172,7 +173,7 @@ export const workflowEndpoints = {
 				stream: input.stream,
 				version: bump ? { bump } : input.version,
 			}, context);
-			const actor = `github-actions:${identity.repository}#${identity.runId}`;
+			const actor = formatActor({ kind: 'action-start', repository: identity.repository, runId: identity.runId });
 			return yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor });
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>

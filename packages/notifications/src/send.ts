@@ -1,5 +1,6 @@
 import { Clock, Effect } from 'effect';
 import type { Vault } from '@/credentials/vault.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { NotificationKind } from '@/domain/catalog.ts';
 import { fromPromise, fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -42,7 +43,10 @@ export const send = Effect.fnUntraced(function*(
 	);
 	if (!payload) return { state: 'failed', error: 'Invalid notification payload' };
 	if (!destination?.enabled) return { state: 'failed', error: 'Destination unavailable' };
-	const secret = yield* sender.vault().reveal(destination.credential, `notify:${destination.id}`).pipe(
+	const secret = yield* sender.vault().reveal(
+		destination.credential,
+		formatActor({ kind: 'notification', destination: destination.id }),
+	).pipe(
 		Effect.map(credential => credential.value),
 		Effect.catch(() => Effect.undefined),
 	);

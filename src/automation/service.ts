@@ -20,6 +20,7 @@ import { secretsLayer, Vault } from '@/credentials/vault.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import { discover } from '@/discovery/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -252,7 +253,7 @@ export class AutomationService {
 				])];
 				for (const alias of aliases) {
 					if (yield* this.credentials.activeVersion(alias)) {
-						return (yield* this.vault().reveal(alias, 'beepboop:setup-publishing')).value;
+						return (yield* this.vault().reveal(alias, formatActor({ kind: 'setup-publishing' }))).value;
 					}
 				}
 				return undefined;
@@ -935,7 +936,7 @@ export class AutomationService {
 							&& other.environment === grant.environment
 						)
 					) continue;
-					yield* this.vault().grant(grant, `merge:${pull.merged_by.login}`);
+					yield* this.vault().grant(grant, formatActor({ kind: 'merge', login: pull.merged_by.login }));
 					granted.push(grant);
 				}
 			}

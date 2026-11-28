@@ -8,6 +8,7 @@ import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes';
+import { parseActor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { deliveryLeaseDuration, NotificationDeliveries } from '@/notifications/adapters/d1/deliveries.ts';
@@ -23,7 +24,7 @@ eachWorld(created => {
 
 async function staged(
 	request: Fetcher,
-	reveal: (alias: string) => Effect.Effect<{ value: string; version: number }> = () =>
+	reveal: (alias: string, actor: string) => Effect.Effect<{ value: string; version: number }> = () =>
 		Effect.succeed({ value: 'https://example.test/hook', version: 1 }),
 ) {
 	const notifications = new Notifications(world.db, () => ({
@@ -70,6 +71,16 @@ test('overlapping delivery passes send an item only once while its owner is send
 	resume.resolve();
 	await first;
 	expect((await world.run(notifications.recent()))[0]).toMatchObject({ state: 'delivered', attempts: 1 });
+});
+
+test('a delivery reads its destination secret as that notification destination', async () => {
+	const readers: string[] = [];
+	const { notifications, destination } = await staged(async () => new Response(null, { status: 204 }), (_, actor) => {
+		readers.push(actor);
+		return Effect.succeed({ value: 'https://example.test/hook', version: 1 });
+	});
+	await world.run(notifications.deliver());
+	expect(readers.map(parseActor)).toEqual([{ kind: 'notification', destination }]);
 });
 
 test('an abandoned claim expires, and the old owner cannot settle the new attempt', async () => {

@@ -1180,6 +1180,11 @@ test('the release action refreshes a stale branch head and refuses a run on anot
 	const started = await start(next.sha);
 	expect(started.status).toBe(200);
 	expect(decodeSync(execution, started.body)).toMatchObject({ operation: 'prepare' });
+	expect(
+		await world.db.prepare("SELECT DISTINCT actor_json FROM audit WHERE actor LIKE 'github-actions:%'").all(),
+	).toMatchObject({
+		results: [{ actor_json: JSON.stringify({ kind: 'action-start', repository: repository.name, runId: 78 }) }],
+	});
 	await landed(repository);
 	await publishedOnce(api, repository, 'action');
 });

@@ -5,7 +5,13 @@ export type Actor =
 	| { kind: 'run'; runId: number; repositoryId?: never; attempt?: never }
 	| { kind: 'run'; runId: number; repositoryId: number; attempt: number }
 	| { kind: 'system'; component: SystemComponent }
-	| { kind: 'setup'; execution: string };
+	| { kind: 'setup'; execution: string }
+	| { kind: 'setup-publishing' }
+	| { kind: 'merge'; login: string }
+	| { kind: 'notification'; destination: string }
+	| { kind: 'action-start'; repository: string; runId: number };
+
+const setupPublishingActor = 'beepboop:setup-publishing';
 
 const systemLabels = {
 	beepboop: 'Beepboop',
@@ -29,23 +35,65 @@ function parseRun(value: string): Actor | undefined {
 		: { kind: 'run', runId, repositoryId, attempt };
 }
 
+function parseActionStart(value: string): Actor | undefined {
+	const start = /^github-actions:([\w.-]+\/[\w.-]+)#([1-9][0-9]*)$/.exec(value);
+	const runId = identifier(start?.[2]);
+	return start?.[1] === undefined || runId === undefined
+		? undefined
+		: { kind: 'action-start', repository: start[1], runId };
+}
+
 export function parseActor(value: string): Actor {
-	const run = parseRun(value);
+	const run = parseRun(value) ?? parseActionStart(value);
 	if (run) return run;
 	const setup = /^setup:(.+)$/.exec(value)?.[1];
 	if (setup) return { kind: 'setup', execution: setup };
+	if (value === setupPublishingActor) return { kind: 'setup-publishing' };
+	const login = /^merge:([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)$/.exec(value)?.[1];
+	if (login) return { kind: 'merge', login };
+	const destination = /^notify:(.+)$/.exec(value)?.[1];
+	if (destination) return { kind: 'notification', destination };
 	const component = systemComponents.find(name => name === value);
 	return component ? { kind: 'system', component } : { kind: 'admin', subject: value };
+}
+
+export function formatActor(actor: Actor): string {
+	switch (actor.kind) {
+		case 'admin':
+			return actor.subject;
+		case 'run':
+			return actor.repositoryId === undefined
+				? `run:${actor.runId}`
+				: `run:${actor.repositoryId}:${actor.runId}:${actor.attempt}`;
+		case 'system':
+			return actor.component;
+		case 'setup':
+			return `setup:${actor.execution}`;
+		case 'setup-publishing':
+			return setupPublishingActor;
+		case 'merge':
+			return `merge:${actor.login}`;
+		case 'notification':
+			return `notify:${actor.destination}`;
+		case 'action-start':
+			return `github-actions:${actor.repository}#${actor.runId}`;
+	}
 }
 
 export function actorLabel(actor: Actor): string {
 	switch (actor.kind) {
 		case 'run':
+		case 'action-start':
 			return `Workflow run ${actor.runId}`;
 		case 'system':
 			return systemLabels[actor.component];
 		case 'setup':
+		case 'setup-publishing':
 			return 'Beepboop setup';
+		case 'merge':
+			return `Setup PR merged by ${actor.login}`;
+		case 'notification':
+			return 'Notification delivery';
 		case 'admin':
 			return 'Administrator';
 	}
