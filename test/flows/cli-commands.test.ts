@@ -401,7 +401,7 @@ for (
 	test(`approval exposes structured ${problem.code} diagnostics through DreamCLI`, async () => {
 		const status = statusOf[problem.code];
 		const message = messageOf(problem);
-		const args = ['runs', 'approve', '3ff28b790954', '--sourceSha', '34bcd339d829'];
+		const args = ['runs', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'];
 		const respond = () =>
 			spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: message, problem }, { status }));
 		respond();

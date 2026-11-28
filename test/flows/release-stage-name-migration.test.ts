@@ -196,7 +196,7 @@ test('the D1 migration renames the release stage in stored documents and audit a
 	expect(document('onboarding')).toEqual(storedSetup('after'));
 	expect(document('subscription_deliveries')).toEqual({ id: 'delivery', execution: storedExecution('after') });
 	expect(db.sqlite.query('SELECT action FROM audit ORDER BY id').all()).toEqual([
-		{ action: 'release.approve' },
+		{ action: 'release.publish' },
 		{ action: 'release.push' },
 		{ action: 'release.checks.skip' },
 	]);

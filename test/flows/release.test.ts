@@ -107,7 +107,7 @@ test('a managed release travels from discovery to a verified publication', async
 	const unreadable = await api('/api/executions/approval', { id: releaseExecution.id });
 	expect(unreadable.status).not.toBe(200);
 	world.network.serve('api.github.com', request => world.github.handle(request));
-	const approved = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha: merged.sha });
+	const approved = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: merged.sha });
 	expect(text(approved.body, 'state')).toBe('ready');
 
 	await world.wait(16_000);
@@ -241,7 +241,7 @@ test('a finished run whose registry publication appears late is verified without
 	expect(releaseSummaries([{ ...finished, state: 'awaiting-approval' }]).map(release => release.attention)).toEqual([
 		true,
 	]);
-	expect((await api('/api/executions/approve', { id: releaseExecution.id, sourceSha: raised.sha })).status).not.toBe(
+	expect((await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: raised.sha })).status).not.toBe(
 		200,
 	);
 

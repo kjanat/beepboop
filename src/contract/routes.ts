@@ -322,9 +322,9 @@ export const routes = {
 		request: executionRef,
 		response: executionView,
 	}),
-	executionsApprove: route({
+	executionsPublish: route({
 		method: 'POST',
-		path: '/api/executions/approve',
+		path: '/api/executions/publish',
 		auth: 'admin',
 		idempotent: true,
 		request: mutableStruct({

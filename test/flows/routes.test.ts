@@ -54,7 +54,7 @@ const legacy = [
 	'POST /api/cli-sessions/revoke',
 	'POST /api/cli-sessions/revoke-all',
 	'POST /api/executions/cancel',
-	'POST /api/executions/approve',
+	'POST /api/executions/publish',
 	'POST /api/executions/recover',
 	'POST /api/authenticators/options',
 	'POST /api/authenticators/verify',
@@ -178,10 +178,10 @@ test('contract calls round-trip through the server for a discovered repository',
 	expect([stale.status, stale.problem?.code]).toEqual([409, 'conflict']);
 	expect(stale.message).toBe('Release plan changed; preview it again');
 
-	const missing = await refused(call(routes.executionsApprove, { id: 'missing', sourceSha: plan.sourceSha }, send));
+	const missing = await refused(call(routes.executionsPublish, { id: 'missing', sourceSha: plan.sourceSha }, send));
 	expect([missing.status, missing.problem]).toEqual([404, { code: 'not-found', resource: 'execution', id: 'missing' }]);
 
-	const malformed = await refused(call(routes.executionsApprove, { id: prepared.id, sourceSha: 'abc' }, send));
+	const malformed = await refused(call(routes.executionsPublish, { id: prepared.id, sourceSha: 'abc' }, send));
 	expect(malformed.status).toBe(400);
 	expect(malformed.problem?.code === 'invalid' && malformed.problem.issues.map(issue => issue.path)).toEqual([[
 		'sourceSha',

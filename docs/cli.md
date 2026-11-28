@@ -164,8 +164,7 @@ source commit, update time and each publication's id and outcome); add `--full`
 for the whole record.
 
 Pass the exact `sourceSha` and `planId` from the preview. The server rejects a
-preparation whose plan changed. `runs publish` names one reviewed commit, and
-`runs approve` is its earlier name. `--force` publishes when the signature or
+preparation whose plan changed. `runs publish` names one reviewed commit. `--force` publishes when the signature or
 checks fail, and the audit log records each failure it overrode. `--force`
 cannot publish a version whose tag already targets another commit, unless the
 release takes over the tag of an earlier release of that version that published

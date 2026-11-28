@@ -123,7 +123,6 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 	)
 	.command(
 		base('publish', 'Publish a release waiting for you, from the exact reviewed source commit')
-			.alias('approve')
 			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
 				'sourceSha',
 				flag.string({ pattern: approvalShaPattern }).describe('Reviewed commit SHA, full or at least 7 characters')
@@ -140,14 +139,14 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 				const look = lookOf(out);
 				let run = yield* step(
 					out,
-					`Approving ${look.id(args.id)} at ${look.sha(flags.sourceSha)}`,
-					client.call(routes.executionsApprove, {
+					`Publishing ${look.id(args.id)} at ${look.sha(flags.sourceSha)}`,
+					client.call(routes.executionsPublish, {
 						id: args.id,
 						sourceSha: flags.sourceSha,
 						force: flags.force,
 						queue: true,
 					}),
-					approved => approved.approvalRequest ? 'Approval queued' : 'Publication started',
+					approved => approved.approvalRequest ? 'Publication queued' : 'Publication started',
 				);
 				if (!run.approvalRequest) return yield* executionView(out, run);
 
@@ -207,7 +206,7 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 						run = yield* step(
 							out,
 							'Forcing publication',
-							client.call(routes.executionsApprove, {
+							client.call(routes.executionsPublish, {
 								...ref,
 								sourceSha,
 								force: true,

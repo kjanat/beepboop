@@ -125,9 +125,9 @@ const card = runCard(run, now);
 	)}
 	{card.approving && (
 		<form
-			data-action="approve"
+			data-action="publish"
 			method="post"
-			action={routes.executionsApprove.path}
+			action={routes.executionsPublish.path}
 			data-automatic={card.automatic ? 'true' : undefined}
 		>
 			<input type="hidden" name="id" value={run.id}>

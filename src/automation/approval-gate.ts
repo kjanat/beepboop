@@ -262,7 +262,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 			const admit = Effect.fnUntraced(function*(execution: Execution, actor: string, target: string) {
 				const clock = yield* Clock.Clock;
-				yield* store.audit(actor, 'release.approve', target);
+				yield* store.audit(actor, 'release.publish', target);
 				const next: Execution = { ...execution, state: 'ready', approvedAt: clock.currentTimeMillisUnsafe() };
 				delete next.reason;
 				yield* supersedeVersion(next);

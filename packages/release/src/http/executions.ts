@@ -63,8 +63,8 @@ export const executionEndpoints = {
 				Effect.flatMap(found => service.coordinators.cancel(found.repositoryId, found.id, actor)),
 			),
 	),
-	executionsApprove: admin(
-		routes.executionsApprove,
+	executionsPublish: admin(
+		routes.executionsPublish,
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found =>

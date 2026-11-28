@@ -106,7 +106,7 @@ test.each(
 		const [released] = await releaseExecutions(api);
 		expect(released?.reason).toBeUndefined();
 		expect(world.github.dispatches.map(dispatch => dispatch.inputs.beepboop_execution_id)).toEqual([released?.id]);
-		expect((await audit('release.approve')).map(row => row.target)).toEqual([
+		expect((await audit('release.publish')).map(row => row.target)).toEqual([
 			`${released?.id}:${raised.sha}:push skipping: ${note}, skipped by ${skip?.actor}`,
 		]);
 	},
@@ -168,9 +168,9 @@ test(
 		expect(switched.gates.at(-1)?.fact).toBe('not on this commit');
 		expect((await api('/api/executions/approval', { id: waiting.id })).body).toEqual({ problems: [], blocked: [] });
 		const [skip] = await audit('stream.gate.skip');
-		const approved = await api('/api/executions/approve', { id: waiting.id, sourceSha: raised.sha });
+		const approved = await api('/api/executions/publish', { id: waiting.id, sourceSha: raised.sha });
 		expect(approved.status).toBe(200);
-		expect((await audit('release.approve')).map(row => row.target)).toEqual([
+		expect((await audit('release.publish')).map(row => row.target)).toEqual([
 			`${waiting.id}:${raised.sha} skipping: check lint cancelled, skipped by ${skip?.actor}; commit status failure, skipped by ${skip?.actor}`,
 		]);
 

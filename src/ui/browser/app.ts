@@ -341,7 +341,7 @@ each(
 				}), form)
 		),
 );
-each('form[data-action="approve"]', form =>
+each('form[data-action="publish"]', form =>
 	Effect.gen(function*() {
 		const status = find(form, '.approval-status', HTMLElement);
 		const approve = find(form, 'button', HTMLButtonElement);
@@ -351,7 +351,7 @@ each('form[data-action="approve"]', form =>
 		const override = () => {
 			force.value = 'true';
 			if (!approve) return;
-			approve.textContent = `${automatic ? 'Release now' : approve.textContent?.trim() ?? 'Publish'} anyway`;
+			approve.textContent = `${automatic ? 'Publish now' : approve.textContent?.trim() ?? 'Publish'} anyway`;
 			approve.hidden = false;
 		};
 		yield* Effect.forkDetach(
@@ -518,9 +518,9 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 		} else if (action === 'cancel') {
 			yield* api(routes.executionsCancel, { id: data.id ?? '' });
 			yield* reload;
-		} else if (action === 'approve' || action === 'recover') {
-			if (action === 'approve') {
-				yield* api(routes.executionsApprove, {
+		} else if (action === 'publish' || action === 'recover') {
+			if (action === 'publish') {
+				yield* api(routes.executionsPublish, {
 					id: data.id ?? '',
 					sourceSha: data.sourceSha ?? '',
 					force: data.force === 'true',

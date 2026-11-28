@@ -50,6 +50,6 @@ export async function approveRelease(
 	sourceSha: string,
 ): Promise<{ releaseExecution: Execution; approved: Reply }> {
 	const releaseExecution = await only(api, 'release');
-	const approved = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha });
+	const approved = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha });
 	return { releaseExecution, approved };
 }

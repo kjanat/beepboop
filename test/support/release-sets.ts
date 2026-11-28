@@ -74,7 +74,7 @@ export async function releaseSet(world: World, operations: unknown[] = buildThen
 		return execution;
 	};
 	const approve = (name: string) =>
-		call(routes.executionsApprove, { id: operation(name).id, sourceSha: merged.sha }, transport);
+		call(routes.executionsPublish, { id: operation(name).id, sourceSha: merged.sha }, transport);
 	return { repository, transport, preparation, merged, workflowId, idle, operation, stored, approve };
 }
 

@@ -191,7 +191,7 @@ test('publishing the version commit in Beepboop works after the default branch m
 	await pushed(repository);
 	const waiting = one(await releaseExecutions(api), 'release');
 	expect([waiting.sourceSha, waiting.state]).toEqual([merged.sha, 'awaiting-approval']);
-	const approved = await api('/api/executions/approve', { id: waiting.id, sourceSha: merged.sha });
+	const approved = await api('/api/executions/publish', { id: waiting.id, sourceSha: merged.sha });
 	expect(approved.status).toBe(200);
 	await world.wait(16_000);
 	expect(dispatched(repository)).toEqual([waiting.id]);
@@ -256,12 +256,12 @@ test('a later commit that edits the manifest gets its own release, which superse
 	const both = await bySource();
 	const earlier = both.get(version.sha), current = both.get(edited.sha);
 	if (!earlier || !current) throw new Error('Expected a release for each commit');
-	const refused = await api('/api/executions/approve', { id: earlier.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${edited.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
-	expect((await api('/api/executions/approve', { id: current.id, sourceSha: edited.sha })).status).toBe(200);
+	expect((await api('/api/executions/publish', { id: current.id, sourceSha: edited.sha })).status).toBe(200);
 	const settled = await bySource();
 	expect([settled.get(version.sha)?.state, settled.get(version.sha)?.reason]).toEqual([
 		'cancelled',
@@ -282,7 +282,7 @@ test('a later commit that raises the version again refuses the earlier version c
 		[[version.sha, '1.0.1'], [raised.sha, '1.0.2']].sort(),
 	);
 	const earlier = one(listed.filter(entry => entry.version === '1.0.1'), '1.0.1 release');
-	const refused = await api('/api/executions/approve', { id: earlier.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${raised.sha.slice(0, 12)}. Publish the release for that commit.`,
@@ -304,12 +304,12 @@ test('a later commit that adds the missing license file gets its own release, an
 	const bySource = new Map((await releaseExecutions(api)).map(entry => [entry.sourceSha, entry]));
 	const earlier = bySource.get(version.sha), current = bySource.get(licensed.sha);
 	if (!earlier || !current) throw new Error('Expected a release for each commit');
-	const refused = await api('/api/executions/approve', { id: earlier.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${licensed.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
-	expect((await api('/api/executions/approve', { id: current.id, sourceSha: licensed.sha })).status).toBe(200);
+	expect((await api('/api/executions/publish', { id: current.id, sourceSha: licensed.sha })).status).toBe(200);
 });
 
 test('a manifest edit after the merged version PR waits for you to publish it and retires the merged release', async () => {
@@ -355,9 +355,9 @@ test('a reverted manifest edit lets the version commit publish and retires the e
 	const earlier = listed.get(version.sha), later = listed.get(edited.sha);
 	if (!earlier || !later) throw new Error('Expected a release for each manifest');
 	expect(listed.size).toBe(2);
-	const refused = await api('/api/executions/approve', { id: later.id, sourceSha: edited.sha });
+	const refused = await api('/api/executions/publish', { id: later.id, sourceSha: edited.sha });
 	expect(refused.status).toBe(422);
-	expect((await api('/api/executions/approve', { id: earlier.id, sourceSha: version.sha })).status).toBe(200);
+	expect((await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha })).status).toBe(200);
 	expect((await bySource()).get(edited.sha)?.state).toBe('cancelled');
 });
 
@@ -414,7 +414,7 @@ test('a change to a reusable workflow that the release workflow calls gets its o
 	const listed = new Map((await releaseExecutions(api)).map(entry => [entry.sourceSha, entry]));
 	const earlier = listed.get(version.sha);
 	if (!earlier || !listed.has(changed.sha)) throw new Error('Expected a release for each workflow');
-	const refused = await api('/api/executions/approve', { id: earlier.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${changed.sha.slice(0, 12)}. Publish the release for that commit.`,
@@ -450,7 +450,7 @@ test('a later commit that stops publishing a package of the release refuses the 
 	);
 	passChecks(repository, hidden.sha);
 	await pushed(repository);
-	const refused = await api('/api/executions/approve', { id: waiting.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: waiting.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${hidden.sha.slice(0, 12)}. Publish the release for that commit.`,
@@ -470,7 +470,7 @@ test('a later change to the release configuration refuses the earlier version co
 	);
 	passChecks(repository, reconfigured.sha);
 	await pushed(repository);
-	const refused = await api('/api/executions/approve', { id: waiting.id, sourceSha: version.sha });
+	const refused = await api('/api/executions/publish', { id: waiting.id, sourceSha: version.sha });
 	expect(refused.status).toBe(422);
 	const current = one((await releaseExecutions(api)).filter(entry => entry.id !== waiting.id), 'new release');
 	expect(current.sourceSha).toBe(reconfigured.sha);

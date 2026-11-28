@@ -445,7 +445,7 @@ test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audit
 		sourceSha: merged.sha,
 		state: 'ready',
 	});
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first();
 	expect(audit).toMatchObject({ target: `${releaseExecution.id}:${merged.sha}` });
 });
 
@@ -454,15 +454,15 @@ test('approval API rejects malformed commit references and audits a valid short 
 	const api = bearer(world, token);
 	const before = await releaseExecutions();
 	for (const sourceSha of [merged.sha.slice(0, 6), merged.sha + 'a', 'ABCDEF0', 'ggggggg']) {
-		const response = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha, force: true });
+		const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha, force: true });
 		expect(response.status).toBe(400);
 		expect(await releaseExecutions()).toEqual(before);
-		expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toBeNull();
+		expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toBeNull();
 	}
-	const response = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha: merged.sha.slice(0, 7) });
+	const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: merged.sha.slice(0, 7) });
 	expect(response.status).toBe(200);
 	expect(response.body).toMatchObject({ id: releaseExecution.id, sourceSha: merged.sha, state: 'ready' });
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toEqual({
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toEqual({
 		target: `${releaseExecution.id}:${merged.sha}`,
 	});
 });
@@ -476,7 +476,7 @@ test.each([7, 12])('approve accepts table values with a %i-character prompted co
 	const [id, , , , , commit] = row?.trim().split(/\s+/) ?? [];
 	if (!id || !commit) throw new Error('Missing run table row');
 	expect([id, commit]).toEqual([releaseExecution.id.slice(0, 12), merged.sha.slice(0, 12)]);
-	const approved = await run(['runs', 'approve', id], [commit.slice(0, length)]);
+	const approved = await run(['runs', 'publish', id], [commit.slice(0, length)]);
 	expect([approved.exitCode, approved.stderr.join('')]).toEqual([0, '']);
 	expect(await releaseExecutions()).toEqual([
 		expect.objectContaining({ id: releaseExecution.id, state: 'ready', sourceSha: merged.sha }),
@@ -511,7 +511,7 @@ test.each([
 		process.execPath,
 		'packages/cli/src/main.ts',
 		'runs',
-		'approve',
+		'publish',
 		releaseExecution.id.slice(0, 12),
 		'--sourceSha',
 		merged.sha.slice(0, 12),
@@ -521,7 +521,7 @@ test.each([
 	expect([await cli.exited, inputSent, strip(output)]).toEqual([
 		status,
 		true,
-		expect.stringContaining('Approval queued'),
+		expect.stringContaining('Publication queued'),
 	]);
 	const ref = { id: releaseExecution.id };
 	const saved = await Effect.runPromise(client.call(routes.executionsGet, ref));
@@ -533,7 +533,7 @@ test.each([
 	if (action !== 'force') passChecks(repository, merged.sha);
 	await world.wait(65_000);
 	expect(world.github.dispatches).toHaveLength(action === 'cancel' ? 0 : 1);
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'release.approve'").all();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'release.publish'").all();
 	expect(audit.results).toEqual(
 		action === 'cancel'
 			? []
@@ -551,20 +551,20 @@ test('force acknowledges publication that started while the CLI waited', async (
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	const ref = { id: releaseExecution.id, sourceSha: merged.sha };
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
-	const queued = await Effect.runPromise(client.call(routes.executionsApprove, { ...ref, queue: true }));
+	const queued = await Effect.runPromise(client.call(routes.executionsPublish, { ...ref, queue: true }));
 	expect(queued.approvalRequest?.sourceSha).toBe(merged.sha);
 	passChecks(repository, merged.sha);
 	await world.wait(65_000);
 	const started = await Effect.runPromise(client.call(routes.executionsGet, { id: releaseExecution.id }));
 	expect(started.state).toBe('running');
-	expect(await Effect.runPromise(client.call(routes.executionsApprove, { ...ref, force: true }))).toEqual(started);
+	expect(await Effect.runPromise(client.call(routes.executionsPublish, { ...ref, force: true }))).toEqual(started);
 	expect(world.github.dispatches).toHaveLength(1);
 });
 
 test.each(['failed check', 'new version'] as const)('queued approval stops on %s', async blocker => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
-	const cli = await run(['runs', 'approve', releaseExecution.id, '--sourceSha', merged.sha, '--detach', '--json']);
+	const cli = await run(['runs', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--detach', '--json']);
 	expect([cli.exitCode, cli.stderr.join('')]).toEqual([0, '']);
 	expect(JSON.parse(cli.stdout.join(''))).toMatchObject({
 		state: 'awaiting-approval',
@@ -598,7 +598,7 @@ test('approval refuses wrong or malformed commit references without changing the
 	]) {
 		const refused = await run([
 			'runs',
-			'approve',
+			'publish',
 			releaseExecution.id.slice(0, 12),
 			'--sourceSha',
 			reference,
@@ -608,7 +608,7 @@ test('approval refuses wrong or malformed commit references without changing the
 	}
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
 	expect(world.github.dispatches).toHaveLength(0);
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toBeNull();
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toBeNull();
 });
 
 test('approval with a short commit still rejects a branch whose version changed since', async () => {
@@ -616,7 +616,7 @@ test('approval with a short commit still rejects a branch whose version changed 
 	world.github.push(repository, { 'package.json': npmManifest('widget', '1.2.5') }, 'Raise the version again');
 	const refused = await run([
 		'runs',
-		'approve',
+		'publish',
 		releaseExecution.id.slice(0, 12),
 		'--sourceSha',
 		merged.sha.slice(0, 7),
@@ -636,7 +636,7 @@ test('a matching commit cannot disambiguate a shared run ID prefix', async () =>
 		'INSERT INTO executions(id,repository_id,state,document,updated_at) SELECT ?,repository_id,state,document,updated_at FROM executions WHERE id=?',
 	)
 		.bind(twin, releaseExecution.id).run();
-	const refused = await run(['runs', 'approve', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
+	const refused = await run(['runs', 'publish', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
 	expect(refused.exitCode).not.toBe(0);
 	expect(refused.stderr.join('')).toContain(`Several operations start with ${prefix}`);
 	expect(world.github.dispatches).toHaveLength(0);
@@ -844,14 +844,9 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 		problems: [],
 		blocked: [`${conflict}. Release a new version.`],
 	});
-	for (const command of ['publish', 'approve']) {
-		const forced = await run(['runs', command, releaseExecution.id, '--sourceSha', merged.sha, '--force']);
-		expect([command, forced.exitCode === 0, forced.stderr.join('')]).toEqual([
-			command,
-			false,
-			expect.stringContaining(conflict),
-		]);
-	}
+	const forced = await run(['runs', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--force']);
+	expect([forced.exitCode === 0, forced.stderr.join('')]).toEqual([false, expect.stringContaining(conflict)]);
+	expect((await run(['runs', 'approve', releaseExecution.id, '--sourceSha', merged.sha])).exitCode).not.toBe(0);
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
 	const cancelled = await run(['runs', 'cancel', releaseExecution.id, '--json']);
 	expect(cancelled.exitCode).toBe(0);

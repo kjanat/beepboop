@@ -95,7 +95,7 @@ test('release without the check publishes this release and leaves the stream gat
 	expect(dispatched()).toEqual([id]);
 	const [skip] = await audit('release.checks.skip');
 	expect(skip?.target).toBe(`${id}: check test`);
-	expect((await audit('release.approve')).map(row => row.target)).toEqual([
+	expect((await audit('release.publish')).map(row => row.target)).toEqual([
 		`${id}:${sha}:push skipping: check test failure, skipped by ${skip?.actor}`,
 	]);
 	const gates = decodeSync(

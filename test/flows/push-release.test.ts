@@ -173,7 +173,7 @@ async function taggedFailure(
 	if (existing) world.github.recordTag(repository, 'v1.0.0', existing, merged.sha, true);
 	if (approval === 'required') {
 		const [waiting] = await releaseExecutions(api);
-		expect((await api('/api/executions/approve', { id: waiting?.id, sourceSha: merged.sha })).status).toBe(200);
+		expect((await api('/api/executions/publish', { id: waiting?.id, sourceSha: merged.sha })).status).toBe(200);
 		await world.wait(16_000);
 	}
 	const [first] = await releaseExecutions(api);
@@ -606,7 +606,7 @@ test('a takeover waits while nothing of the version is public, and stops once so
 	};
 	expect(await readiness()).toEqual([]);
 	world.npm.publish('widget', '1.0.0');
-	const refused = await api('/api/executions/approve', { id: second.id, sourceSha: fixed.sha });
+	const refused = await api('/api/executions/publish', { id: second.id, sourceSha: fixed.sha });
 	const lost = `Version tag v1.0.0 already targets ${merged.sha.slice(0, 12)}, and that release published packages`;
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, lost]);
 	repository.releases.push({
@@ -1115,7 +1115,7 @@ test(
 			blocked: ['widget (package.json) lacks license'],
 		});
 		world.network.serve('api.github.com', request => world.github.handle(request));
-		const forced = await api('/api/executions/approve', { id: blocked.id, sourceSha: unlicensed.sha, force: true });
+		const forced = await api('/api/executions/publish', { id: blocked.id, sourceSha: unlicensed.sha, force: true });
 		expect([forced.status, text(forced.body, 'error')]).toEqual([422, 'widget (package.json) lacks license']);
 
 		const licensed = world.github.push(
@@ -1361,7 +1361,7 @@ test.each(
 	expect([releaseExecution?.sourceSha, releaseExecution?.reason]).toEqual([raised.sha, reason]);
 	expect(world.github.dispatches.filter(dispatch => dispatch.file === 'publish.yml')).toHaveLength(dispatched);
 	if (dispatched) return;
-	const forced = await api('/api/executions/approve', { id: releaseExecution?.id, sourceSha: raised.sha, force: true });
+	const forced = await api('/api/executions/publish', { id: releaseExecution?.id, sourceSha: raised.sha, force: true });
 	expect([forced.status, field(forced.body, 'state'), field(forced.body, 'reason')]).toEqual([200, 'ready', undefined]);
 }, 60_000);
 

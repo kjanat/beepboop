@@ -162,4 +162,5 @@ folded(row_key, step, document) AS (
 UPDATE subscription_deliveries SET document = (SELECT f.document FROM folded f WHERE f.row_key = subscription_deliveries.id ORDER BY f.step DESC LIMIT 1)
 WHERE id IN (SELECT row_key FROM edits);
 
+UPDATE audit SET action = 'release.publish' WHERE action = 'promotion.approve';
 UPDATE audit SET action = 'release.' || substr(action, length('promotion.') + 1) WHERE action LIKE 'promotion.%';
