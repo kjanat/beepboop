@@ -1,5 +1,6 @@
 import type { FakeGitHub, Repository } from '@root/test/support/github.ts';
 import { Effect, Schema, Struct } from 'effect';
+import type { ApprovalPolicy } from '@/domain/release-start.ts';
 import { publishWhenNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -73,7 +74,7 @@ jobs:
 `;
 
 export interface WidgetOptions {
-	approval?: 'required' | 'merge' | 'push';
+	approval?: ApprovalPolicy;
 	configured?: boolean;
 	version?: string;
 }
@@ -97,7 +98,7 @@ export function npmManifest(name: string, version: string, fields: Record<string
 	return jsonFile({ name, version, ...npmMetadata, ...fields });
 }
 
-export function widgetConfiguration(approval: 'required' | 'merge' | 'push' = 'required'): string {
+export function widgetConfiguration(approval: ApprovalPolicy = 'required'): string {
 	return jsonFile({
 		$schema: 'https://beepboop.kjanat.dev/schema/v1.json',
 		managers: ['npm', 'workflow'],

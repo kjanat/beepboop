@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect';
 import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import { binaries, binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
-import { startChannel, versionBump } from '@/domain/release-start.ts';
+import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -81,7 +81,7 @@ const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
 					name: Schema.String,
 					packages: strings,
 					versioning: Schema.Literals(['workspace', 'independent', 'none']).annotate({ message: 'Invalid versioning' }),
-					approval: Schema.optional(Schema.Literals(['required', 'merge', 'push'])),
+					approval: Schema.optional(Schema.Literals(approvalPolicies)),
 					start: Schema.optional(mutableArray(startChannel)),
 					bump: Schema.optional(versionBump),
 					versionPrMerge: Schema.optional(versionPrMerge),

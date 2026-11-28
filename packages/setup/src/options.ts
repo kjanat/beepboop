@@ -9,11 +9,11 @@ import {
 import { publishable } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { reservedOperations } from '@/domain/release-operation.ts';
-import { configurableStarts, versionBumps } from '@/domain/release-start.ts';
+import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
 import { bumpable, startable } from '@/setup/contract.ts';
 import type { SetupChoices, SetupOption, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
-import { approvals, triggerHandovers, versionings } from '@/setup/types.ts';
+import { triggerHandovers, versionings } from '@/setup/types.ts';
 
 const operations: readonly Operation[] = reservedOperations;
 export function setupOptions(plan: SetupPlan): SetupOption[] {
@@ -47,7 +47,7 @@ export function setupOptions(plan: SetupPlan): SetupOption[] {
 		}),
 		...versionings.map((value): SetupOption => ({ kind: 'versioning', stream: stream.name, value })),
 		...(stream.release
-			? approvals.map((value): SetupOption => ({ kind: 'approval', stream: stream.name, value }))
+			? approvalPolicies.map((value): SetupOption => ({ kind: 'approval', stream: stream.name, value }))
 			: []),
 		...(startable(stream)
 			? configurableStarts.map((value): SetupOption => ({ kind: 'start', stream: stream.name, value }))

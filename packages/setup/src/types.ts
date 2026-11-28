@@ -2,7 +2,7 @@ import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-ev
 import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary-platforms.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
-import type { ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
+import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 
@@ -11,8 +11,6 @@ export type { SetupChoices } from '@/setup/contract.ts';
 export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
 export type SetupOperation = NonNullable<SetupChoices['streams'][number]['operations']>[number];
 export type Versioning = SetupChoices['streams'][number]['versioning'];
-export type Approval = NonNullable<SetupChoices['streams'][number]['approval']>;
-export const approvals: readonly Approval[] = ['required', 'merge', 'push'];
 export type TriggerHandover = SetupWorkflow['triggers'];
 export const versionings: readonly Versioning[] = ['workspace', 'independent', 'none'];
 export const triggerHandovers: readonly TriggerHandover[] = ['review', 'dispatchOnly', 'preserve'];
@@ -20,7 +18,7 @@ export type SetupOption =
 	| { kind: 'package' | 'required'; stream: string; package: string }
 	| { kind: 'workflow'; stream: string; operation: Operation; file: string; job?: string }
 	| { kind: 'versioning'; stream: string; value: Versioning }
-	| { kind: 'approval'; stream: string; value: Approval }
+	| { kind: 'approval'; stream: string; value: ApprovalPolicy }
 	| { kind: 'start'; stream: string; value: ConfigurableStart }
 	| { kind: 'bump'; stream: string; value: VersionBump }
 	| { kind: 'versionPrMerge'; stream: string; value: VersionPrMerge }

@@ -15,18 +15,18 @@ import {
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
+import type { ApprovalPolicy } from '@/domain/release-start.ts';
 import { publishWhenNames } from '@/domain/setup-terms.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
-type Approval = 'required' | 'merge' | 'push';
 
 let world: World;
 eachWorld(created => {
 	world = created;
 });
 
-function taggedConfiguration(approval: Approval, lint = false) {
+function taggedConfiguration(approval: ApprovalPolicy, lint = false) {
 	const configuration = editableConfiguration();
 	const main = configuration.streams.main;
 	configuration.streams.main = {
@@ -47,7 +47,7 @@ function taggedConfiguration(approval: Approval, lint = false) {
 	return JSON.stringify(configuration);
 }
 
-async function configured(approval: Approval, lint = false) {
+async function configured(approval: ApprovalPolicy, lint = false) {
 	const repository = widget(world.github);
 	world.npm.publish('widget', '1.0.0');
 	const head = world.github.push(
@@ -69,7 +69,7 @@ async function configured(approval: Approval, lint = false) {
 	return { repository, api };
 }
 
-async function squashedVersionPr(approval: Approval, lint = false) {
+async function squashedVersionPr(approval: ApprovalPolicy, lint = false) {
 	const { repository, api } = await configured(approval, lint);
 	const request = { repositoryId: repository.id, stream: 'main', version: '1.0.1' };
 	expect((await prepareRelease(api, request)).prepared.status).toBe(200);
