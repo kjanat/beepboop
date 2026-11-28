@@ -1,7 +1,9 @@
 import type { Effect } from 'effect';
 import { Struct } from 'effect';
+import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { fromPromise } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
@@ -11,13 +13,87 @@ import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fields, ['actionsRevision']));
 
+// Stored execution and plan identities hash the release stage as promote and the adopted release.yml workflow as release.
+const releaseStageIdentityName = 'promote';
+const adoptedReleaseWorkflowIdentityName = 'release';
+const adoptedReleaseWorkflowName = 'observe-release';
+
+function identifiedOperationName(name: string): string {
+	if (name === releaseOperation) return releaseStageIdentityName;
+	if (name === releaseStageIdentityName) return `workflow:${name}`;
+	if (name === adoptedReleaseWorkflowName) return adoptedReleaseWorkflowIdentityName;
+	return name;
+}
+
+function identifiedOperation(operation: string): string {
+	const [name = operation, ...packageTarget] = operation.split('#');
+	return [identifiedOperationName(name), ...packageTarget].join('#');
+}
+
+function identifiedPublicationId(id: string): string {
+	return id.startsWith('refs:') ? `refs:${identifiedOperationName(id.slice('refs:'.length))}` : id;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function mappedStrings(value: unknown, map: (entry: string) => string): unknown {
+	return Array.isArray(value) ? value.map(entry => typeof entry === 'string' ? map(entry) : entry) : value;
+}
+
+function identifiedBinding(binding: unknown): unknown {
+	if (!isRecord(binding)) return binding;
+	return Object.fromEntries(
+		Object.entries(binding).map(([key, value]) => {
+			if (key === 'needs') return [key, mappedStrings(value, identifiedOperationName)];
+			if (key === 'publications') return [key, mappedStrings(value, identifiedPublicationId)];
+			if (key === 'artifactInputs' && Array.isArray(value)) {
+				return [
+					key,
+					value.map(input =>
+						isRecord(input) && typeof input.operation === 'string'
+							? { ...input, operation: identifiedOperationName(input.operation) }
+							: input
+					),
+				];
+			}
+			return [key, value];
+		}),
+	);
+}
+
+function identifiedStream(stream: unknown): unknown {
+	if (!isRecord(stream)) return stream;
+	return Object.fromEntries(
+		Object.entries(stream).map(([key, value]) => {
+			if (key === 'prepare' || key === releaseOperation) {
+				const role = isRecord(value) && 'workflow' in value
+					? { ...value, workflow: identifiedBinding(value.workflow) }
+					: value;
+				return [identifiedOperationName(key), role];
+			}
+			if (key === 'workflows' && isRecord(value)) {
+				return [
+					key,
+					Object.fromEntries(
+						Object.entries(value).map(([name, binding]) => [identifiedOperationName(name), identifiedBinding(binding)]),
+					),
+				];
+			}
+			if (key === 'required') return [key, mappedStrings(value, identifiedPublicationId)];
+			return [key, value];
+		}),
+	);
+}
+
 export function executionId(
 	repositoryId: number,
 	stream: string,
 	operation: string,
 	eventId: string,
 ): Effect.Effect<string, DomainError> {
-	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, stream, operation, eventId])));
+	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, stream, identifiedOperation(operation), eventId])));
 }
 
 export function planIdentity(
@@ -27,9 +103,27 @@ export function planIdentity(
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
 			plan,
-			configuration: provenance?.configuration && encodeSync(identifiedConfiguration, provenance.configuration),
+			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
 			presetShas: provenance?.presetShas,
 		}))
+	);
+}
+
+function identifiedConfigurationEncoding(configuration: Configuration): unknown {
+	const encoded = encodeSync(identifiedConfiguration, configuration);
+	const streams = Object.fromEntries(
+		Object.entries(encoded.streams).map(([name, stream]) => [name, identifiedStream(stream)]),
+	);
+	const subscriptions = encoded.subscriptions.map(subscription =>
+		'operation' in subscription
+			? { ...subscription, operation: identifiedOperationName(subscription.operation) }
+			: subscription
+	);
+	return Object.fromEntries(
+		Object.entries(encoded).map(([key, value]) => [
+			key,
+			key === 'streams' ? streams : key === 'subscriptions' ? subscriptions : value,
+		]),
 	);
 }
 

@@ -334,7 +334,7 @@ function streamSchema() {
 		publishWhen: Schema.optional(publishWhen).annotate({ description: publishWhenDescription }),
 		approval: Schema.optional(Schema.Literals(approvalPolicies)).annotate({ deprecated: true }),
 		workflow: Schema.optional(binding),
-	});
+	}).annotate({ identifier: 'releaseStage' });
 	const shape = strictStruct({
 		versionScope: Schema.optional(versionScope).annotate({ description: versionScopeDescription }),
 		versioning: Schema.optional(Schema.Literals(streamVersioning)).annotate({ deprecated: true }),
@@ -354,7 +354,8 @@ function streamSchema() {
 			bump: Schema.optional(versionBump).annotate({ deprecated: true }),
 			versionPrMerge: Schema.optional(versionPrMerge).annotate({ description: versionPrMergeDescription }),
 		}).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-		release: releaseInput.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+		release: Schema.optional(releaseInput),
+		promote: Schema.optional(releaseInput).annotate({ deprecated: true }),
 		startFrom: Schema.optional(releaseStarts),
 		start: Schema.optional(releaseStarts).annotate({ deprecated: true }),
 		workflows: withValidation(workflows, (value, ctx) => {
@@ -382,7 +383,7 @@ function streamSchema() {
 		),
 	});
 	return mapped(shape, Schema.toType(streamValue), stream => {
-		const release = stream.release;
+		const release = stream.release ?? stream.promote ?? {};
 		return {
 			...(stream.versionFiles === undefined ? {} : { versionFiles: stream.versionFiles }),
 			...(stream.versionSource ? { versionSource: stream.versionSource } : {}),

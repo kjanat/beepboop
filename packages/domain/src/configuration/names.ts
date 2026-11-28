@@ -1,3 +1,4 @@
+import { releaseOperation } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -93,11 +94,118 @@ function stream(value: unknown, names: Names): unknown {
 	};
 }
 
-function convert(value: unknown, names: Names): unknown {
-	if (!isRecord(value) || !isRecord(value.streams)) return value;
+const previousReleaseStageName = 'promote';
+const previousAdoptedReleaseWorkflowName = 'release';
+const adoptedReleaseWorkflowName = 'observe-release';
+
+function renamedKey(value: Record<string, unknown>, from: string, to: string): Record<string, unknown> {
+	if (!Object.hasOwn(value, from) || Object.hasOwn(value, to)) return value;
+	return Object.fromEntries(Object.entries(value).map(([key, field]) => [key === from ? to : key, field]));
+}
+
+function renamedReferences(value: unknown, references: Readonly<Record<string, string>>): unknown {
+	return Array.isArray(value)
+		? value.map(entry => typeof entry === 'string' && Object.hasOwn(references, entry) ? references[entry] : entry)
+		: value;
+}
+
+function bindingWithRenamedReferences(
+	value: unknown,
+	operations: Readonly<Record<string, string>>,
+	publications: Readonly<Record<string, string>>,
+): unknown {
+	if (!isRecord(value)) return value;
 	return {
 		...value,
-		streams: Object.fromEntries(Object.entries(value.streams).map(([name, entry]) => [name, stream(entry, names)])),
+		...('needs' in value ? { needs: renamedReferences(value.needs, operations) } : {}),
+		...('publications' in value ? { publications: renamedReferences(value.publications, publications) } : {}),
+		...(Array.isArray(value.artifactInputs)
+			? {
+				artifactInputs: value.artifactInputs.map(input =>
+					isRecord(input) && typeof input.operation === 'string' && Object.hasOwn(operations, input.operation)
+						? { ...input, operation: operations[input.operation] }
+						: input
+				),
+			}
+			: {}),
+	};
+}
+
+function roleWithRenamedReferences(
+	value: unknown,
+	operations: Readonly<Record<string, string>>,
+	publications: Readonly<Record<string, string>>,
+): unknown {
+	return isRecord(value) && 'workflow' in value
+		? { ...value, workflow: bindingWithRenamedReferences(value.workflow, operations, publications) }
+		: value;
+}
+
+function operationRenamesOfStream(value: Record<string, unknown>): Record<string, string> {
+	const workflows = isRecord(value.workflows) ? value.workflows : {};
+	return {
+		...(Object.hasOwn(workflows, previousAdoptedReleaseWorkflowName)
+			? { [previousAdoptedReleaseWorkflowName]: adoptedReleaseWorkflowName }
+			: {}),
+		...(Object.hasOwn(workflows, previousReleaseStageName) ? {} : { [previousReleaseStageName]: releaseOperation }),
+	};
+}
+
+function streamWithReleaseStageName(value: unknown): unknown {
+	if (!isRecord(value)) return value;
+	const operations = operationRenamesOfStream(value);
+	const publications = Object.fromEntries(
+		Object.entries(operations).map(([from, to]) => [`refs:${from}`, `refs:${to}`]),
+	);
+	const row = renamedKey(value, previousReleaseStageName, releaseOperation);
+	const workflows = isRecord(row.workflows)
+		? renamedKey(row.workflows, previousAdoptedReleaseWorkflowName, adoptedReleaseWorkflowName)
+		: row.workflows;
+	return {
+		...row,
+		...('prepare' in row ? { prepare: roleWithRenamedReferences(row.prepare, operations, publications) } : {}),
+		...(releaseOperation in row
+			? { [releaseOperation]: roleWithRenamedReferences(row[releaseOperation], operations, publications) }
+			: {}),
+		...(isRecord(workflows)
+			? {
+				workflows: Object.fromEntries(
+					Object.entries(workflows).map((
+						[name, entry],
+					) => [name, bindingWithRenamedReferences(entry, operations, publications)]),
+				),
+			}
+			: {}),
+		...('mustPublish' in row ? { mustPublish: renamedReferences(row.mustPublish, publications) } : {}),
+		...('required' in row ? { required: renamedReferences(row.required, publications) } : {}),
+	};
+}
+
+function subscriptionWithReleaseStageName(value: unknown, streams: Record<string, unknown>): unknown {
+	if (!isRecord(value) || typeof value.stream !== 'string' || typeof value.operation !== 'string') return value;
+	const stream = streams[value.stream];
+	const operations = isRecord(stream) ? operationRenamesOfStream(stream) : {};
+	return Object.hasOwn(operations, value.operation) ? { ...value, operation: operations[value.operation] } : value;
+}
+
+function configurationWithReleaseStageName(value: Record<string, unknown>, streams: Record<string, unknown>) {
+	return {
+		...value,
+		...(Array.isArray(value.subscriptions)
+			? { subscriptions: value.subscriptions.map(entry => subscriptionWithReleaseStageName(entry, streams)) }
+			: {}),
+		streams: Object.fromEntries(
+			Object.entries(streams).map(([name, entry]) => [name, streamWithReleaseStageName(entry)]),
+		),
+	};
+}
+
+function convert(value: unknown, names: Names): unknown {
+	if (!isRecord(value) || !isRecord(value.streams)) return value;
+	const current = configurationWithReleaseStageName(value, value.streams);
+	return {
+		...current,
+		streams: Object.fromEntries(Object.entries(current.streams).map(([name, entry]) => [name, stream(entry, names)])),
 	};
 }
 

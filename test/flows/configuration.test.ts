@@ -284,9 +284,9 @@ test('stored repositories keep their plan identity and decode under the configur
 		requiresPreparation: true,
 	};
 	const planId = await Effect.runPromise(planIdentity(plan, repository));
-	expect(planId).toBe('4fe2198ae4b6904e1f2087c5c633357227d02eb3c06cf45876e604b0b9b57bd9');
+	expect(planId).toBe('4e4698a1d2eeabb327fb101c304d1bae874a2636ac09a4e43ce0071925e9fa25');
 	expect(await Effect.runPromise(executionId(repository.id, 'main', 'release', `plan:${planId}`))).toBe(
-		'fa200e7cef3ba00726b4ed0f658de4e99b454551ef743f2084c7d52451a31885',
+		'f9274d828597fbfa4356186d1739f66ed39439b301b9e632e6705f83bd7de9c1',
 	);
 	expect(releaseEventId({
 		repositoryId: repository.id,

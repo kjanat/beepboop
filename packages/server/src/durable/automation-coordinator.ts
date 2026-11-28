@@ -35,12 +35,14 @@ import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import type { SqlDatabase } from '@/persistence/d1/database';
 import { ProjectionStore } from '@/persistence/d1/projection';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
+import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import { PublicationLedger, RegistryVerification } from '@/publication/ledger/service.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { PublishPacing } from '@/publication/publish-pace.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
 import type { Artifact, AutomationEvent, Execution, PreparedRelease } from '@/release/domain/execution/types.ts';
@@ -146,6 +148,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		infrastructure?: Layer.Layer<Infrastructure, DomainError>,
 	) {
 		super(ctx, env);
+		void ctx.blockConcurrencyWhile(() => migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix));
 		this.#runtime = ManagedRuntime.make(
 			Layer.mergeAll(
 				jsonLogging,
