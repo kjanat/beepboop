@@ -6,7 +6,8 @@ import RemoveForm from '@/components/RemoveForm.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes';
 import { notificationKindLabels } from '@/domain/catalog.ts';
-import { registryPackageLabel } from '@/domain/package-label';
+import { registryPackageLabel } from '@/domain/package-label.ts';
+import { deliveryProblemLabel } from '@/notifications/notification.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { notificationsPage } from '@/server/views/notifications.ts';
 import { deliveryStatus, destinationStatus } from '@/server/views/tone.ts';
@@ -173,8 +174,10 @@ const { destinations, deliveries } = notificationsPage(data);
 					<td>{delivery.destination}</td>
 					<td>
 						<Badge {...deliveryStatus(delivery)} />
-						{(delivery.error || delivery.payloadError) && (
-							<small>{delivery.error || delivery.payloadError}</small>
+						{(delivery.problem || delivery.payloadError) && (
+							<small>{delivery.problem
+								? deliveryProblemLabel(delivery.problem)
+								: delivery.payloadError}</small>
 						)}
 					</td>
 				</tr>

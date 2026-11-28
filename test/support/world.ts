@@ -5,6 +5,7 @@ import { deferBackground, drainBackground, executionContext, MemoryStorage } fro
 import type { Repository } from '@root/test/support/github.ts';
 import { appId, FakeGitHub, ownerId } from '@root/test/support/github.ts';
 import { Network } from '@root/test/support/network.ts';
+import { FakeNotificationQueue } from '@root/test/support/queues.ts';
 import { FakeNpm } from '@root/test/support/registries.ts';
 import { FakeNamespace } from '@root/test/support/rpc.ts';
 import type { StorageTrace } from '@root/test/support/storage-trace.ts';
@@ -61,13 +62,17 @@ export interface RunIdentity {
 	actorId?: number;
 }
 
-export type Environment = Omit<Cloudflare.Env, 'DB' | 'SIGNER'> & AutomationBindings & CoordinatorBindings;
+export type Environment =
+	& Omit<Cloudflare.Env, 'DB' | 'SIGNER' | 'NOTIFICATION_QUEUE'>
+	& AutomationBindings
+	& CoordinatorBindings;
 
 export class World {
 	readonly network = new Network();
 	readonly github = new FakeGitHub();
 	readonly npm = new FakeNpm();
 	readonly db = new TestD1();
+	readonly notificationQueue = new FakeNotificationQueue();
 	readonly releaseWorkflow: FakeWorkflow<ReleaseWorkflowParams>;
 	readonly coordinators: FakeNamespace<AutomationCoordinator>;
 	readonly budgets: FakeNamespace<PublishBudget>;
@@ -101,6 +106,7 @@ export class World {
 			OPENAUTH_ISSUER: issuer,
 			OPENAUTH_CLIENT_ID: 'beepboop',
 			ADMIN_SUBJECT: adminSubject,
+			NOTIFICATION_QUEUE: this.notificationQueue,
 		};
 		this.application = Layer.merge(
 			applicationLayer(this.env, deferBackground, this.network.fetch),

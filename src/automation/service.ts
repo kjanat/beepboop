@@ -58,6 +58,7 @@ import {
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
+import type { NotificationQueue } from '@/notifications/delivery.ts';
 import { Notifications } from '@/notifications/delivery.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent } from '@/notifications/event-delivery.ts';
@@ -111,6 +112,7 @@ export interface AutomationBindings extends AuthBindings, Credentials, WinGetBin
 	GITHUB_WEBHOOK_SECRET: string;
 	VAULT_KEYS: string;
 	VAULT_ACTIVE_KEY: string;
+	NOTIFICATION_QUEUE: NotificationQueue;
 }
 export const vaultKeys = Schema.fromJsonString(mutableRecord(Schema.String, Schema.String));
 
@@ -229,7 +231,12 @@ export class AutomationService {
 		return new WinGetService(this.store.db, this.gateway, this.env);
 	}
 	notifications() {
-		return new Notifications(this.store.db, () => this.vault(), this.dependencies.transport);
+		return new Notifications(
+			this.store.db,
+			() => this.vault(),
+			this.env.NOTIFICATION_QUEUE,
+			this.dependencies.transport,
+		);
 	}
 	vault() {
 		return this.dependencies.vault;

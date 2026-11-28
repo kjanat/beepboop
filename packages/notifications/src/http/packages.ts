@@ -2,8 +2,8 @@ import { Effect } from 'effect';
 import type { WatchedRegistry } from '@/domain/catalog.ts';
 import type { Notifications } from '@/notifications/delivery.ts';
 import { addWatch, removeManualWatch } from '@/notifications/package-watch.ts';
-import { AuditStore } from '@/persistence/d1/audit';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
+import { AuditStore } from '@/persistence/d1/audit.ts';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 
 interface WatchedName {
 	readonly registry: WatchedRegistry;

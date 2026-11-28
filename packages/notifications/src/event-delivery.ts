@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import type { ReadyRepository } from '@/domain/repository';
-import { readiness, requireReady } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
+import { readiness, requireReady } from '@/domain/repository.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';

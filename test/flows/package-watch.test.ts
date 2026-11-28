@@ -17,7 +17,7 @@ eachWorld(created => {
 function watcher() {
 	const notifications = new Notifications(world.db, () => ({
 		reveal: () => Effect.succeed({ value: 'https://example.test/hook', version: 1 }),
-	}));
+	}), world.notificationQueue);
 	const events: AutomationEvent[] = [];
 	const poll = () =>
 		world.run(

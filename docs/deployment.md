@@ -1,13 +1,15 @@
 # Deploy Beepboop
 
-Beepboop runs on Cloudflare Workers with D1 and SQLite Durable Objects. The
+Beepboop runs on Cloudflare Workers with D1, SQLite Durable Objects and Queues. The
 repository includes the configuration for `beepboop.kjanat.dev` and the
 **Beepboop by kjanat** GitHub App (App ID `5399528`).
 
 ## Configure Cloudflare and login
 
 1. Install dependencies with `bun install --frozen-lockfile`.
-2. Create a D1 database and enter its ID in `wrangler.toml`.
+2. Create a D1 database and enter its ID in `wrangler.toml`. Create the
+   notification queues with `bunx wrangler queues create beepboop-notifications`
+   and `bunx wrangler queues create beepboop-notifications-dead-letters`.
 3. Set the account, domain, owner ID, OpenAuth issuer/client, and exact
    `ADMIN_SUBJECT` for your deployment.
 4. Register the OpenAuth callback URL: `<APPLICATION_ORIGIN>/auth/callback`.

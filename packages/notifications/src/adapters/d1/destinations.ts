@@ -6,8 +6,8 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { DestinationInput } from '@/notifications/contract.ts';
 import type { NotificationDestination, NotificationSubscription } from '@/notifications/notification.ts';
-import type { Sql } from '@/persistence/d1/database';
-import { optionalColumn, parse } from '@/persistence/d1/database';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { optionalColumn, parse } from '@/persistence/d1/database.ts';
 
 export type RevisedDestination = NotificationDestination & { revision: number };
 
@@ -88,7 +88,7 @@ export class NotificationDestinations {
 			return this.sql.batch([
 				this.sql.statement('DELETE FROM notification_subscriptions WHERE destination_id=?', id),
 				this.sql.statement(
-					"UPDATE notification_deliveries SET state='failed', error='Destination removed', lease=NULL, lease_until=NULL, updated_at=? WHERE destination_id=? AND state IN ('pending','sending')",
+					"UPDATE notification_deliveries SET state='failed', problem='{\"kind\":\"destination-removed\"}', updated_at=? WHERE destination_id=? AND state='pending'",
 					clock.currentTimeMillisUnsafe(),
 					id,
 				),

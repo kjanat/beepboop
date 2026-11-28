@@ -3,9 +3,9 @@ import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { decodeDeliveryV1 } from '@/notifications/codecs.ts';
-import type { Sql } from '@/persistence/d1/database';
-import { parse } from '@/persistence/d1/database';
-import { documentRow, rowDocument } from '@/persistence/d1/document-row';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { parse } from '@/persistence/d1/database.ts';
+import { documentRow, rowDocument } from '@/persistence/d1/document-row.ts';
 import { decodeEventV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { AutomationEvent, SubscriptionDelivery } from '@/release/domain/execution/types.ts';
 

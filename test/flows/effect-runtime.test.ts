@@ -286,6 +286,9 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 				get AUTOMATION(): never {
 					throw new Error('Unused durable binding');
 				},
+				get NOTIFICATION_QUEUE(): never {
+					throw new Error('Unused queue binding');
+				},
 				OWNER_ID: '1',
 				GITHUB_APP_ID: 'test',
 				GITHUB_APP_PRIVATE_KEY: '',

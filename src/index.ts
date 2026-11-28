@@ -5,6 +5,7 @@ import { applicationLayer } from '@/automation/service.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import { parseBindings } from '@/server/bindings.ts';
 import { failure } from '@/server/failure.ts';
+import { consumeNotificationQueue } from '@/server/queues/notifications.ts';
 import { ScheduledSweep } from '@/server/scheduled/sweep.ts';
 
 export { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
@@ -23,6 +24,9 @@ export default {
 			),
 			{ signal: request.signal },
 		);
+	},
+	queue(batch: MessageBatch, env: AutomationBindings): Promise<void> {
+		return consumeNotificationQueue(batch, env);
 	},
 	async scheduled(_event: ScheduledController, env: AutomationBindings): Promise<void> {
 		await Effect.runPromise(

@@ -79,16 +79,14 @@ export function sweep(automation: AutomationService): Effect.Effect<void, Domain
 				logRecovered('repository.scheduled.failed', { repositoryId: repository.id, repository: repository.name }),
 			);
 		}
-		const notifications = automation.notifications();
 		const readable = yield* automation.store.repositories.readable();
 		yield* pollPackages(
 			automation.store.db,
 			readable,
 			automation.dependencies.transport,
 			event => automation.event(event),
-			notifications,
+			automation.notifications(),
 		);
-		yield* notifications.deliver();
 	});
 }
 
