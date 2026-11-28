@@ -3,6 +3,7 @@ import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect } from 'effect';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
@@ -28,6 +29,11 @@ const release = 'github-release:kjanat/git-remote-refs';
 const go = 'pkg:golang/github.com/kjanat/git-remote-refs/go';
 const goUrl = 'https://pkg.go.dev/github.com/kjanat/git-remote-refs/go@v0.1.1';
 const policy = { phase: 'version', prefix: 'v', aliases: [], signed: true } as const;
+const runWithoutConfiguredStreamPackages: Target = (() => {
+	const configuration = structuredClone(run.configuration);
+	for (const stream of Object.values(configuration.streams)) delete stream.packages;
+	return { ...run, configuration };
+})();
 
 test('the selected publication owns the environment link even when the workflow also publishes version tags', () => {
 	const refs = { ...policy, aliases: [] };
@@ -59,7 +65,7 @@ test('unknown and multiple destinations do not accidentally release the first li
 			publicationUrls: { [crate]: crateUrl, ...(id === go ? { [go]: goUrl } : {}) },
 		});
 	}
-	expect(plannedPublicationUrls({ ...run, workflow })).toEqual({ publicationUrls: {} });
+	expect(plannedPublicationUrls({ ...runWithoutConfiguredStreamPackages, workflow })).toEqual({ publicationUrls: {} });
 	const { version: _version, ...unversioned } = run;
 	expect(plannedPublicationUrls({ ...unversioned, workflow: { ...workflow, publications: [crate] } })).toEqual({
 		publicationUrls: {},
@@ -75,7 +81,7 @@ test('tag prefixes including the empty prefix use the frozen execution policy', 
 			publicationUrls: { [release]: github, 'refs:release': tag },
 			publicationUrl: github,
 		});
-		expect(plannedPublicationUrls({ ...run, workflow: { ...workflow, refs } })).toEqual({
+		expect(plannedPublicationUrls({ ...runWithoutConfiguredStreamPackages, workflow: { ...workflow, refs } })).toEqual({
 			publicationUrls: { 'refs:release': tag },
 			publicationUrl: tag,
 		});
@@ -201,26 +207,26 @@ test('tag-triggered Cargo links use the crate version', () => {
 		.toEqual({ publicationUrls: { [id]: url }, publicationUrl: url });
 });
 
-test('publish selects all stream packages even when only one is required', () => {
+test('the release stage selects all stream packages even when only one is required', () => {
 	const configuration = structuredClone(run.configuration);
 	const stream = configuration.streams.main;
 	if (!stream) throw new Error('Expected main stream');
 	stream.packages = [crate, 'pkg:npm/widget'];
 	stream.required = [crate];
-	const publish = { ...run, operation: 'publish', configuration };
-	expect(plannedPublicationUrls(publish)).toEqual({
+	const releaseStage = { ...run, operation: releaseOperation, configuration };
+	expect(plannedPublicationUrls(releaseStage)).toEqual({
 		publicationUrls: { [crate]: crateUrl, 'pkg:npm/widget': 'https://npm.im/package/widget/v/0.1.1' },
 	});
-	expect(plannedPublicationUrls({ ...publish, workflow: { ...workflow, publications: [crate] } }))
+	expect(plannedPublicationUrls({ ...releaseStage, workflow: { ...workflow, publications: [crate] } }))
 		.toEqual({ publicationUrls: { [crate]: crateUrl }, publicationUrl: crateUrl });
 });
 
-test('implicit publish selection survives storage and uses reported versions without duplicating packages', async () => {
+test('implicit release stage selection survives storage and uses reported versions without duplicating packages', async () => {
 	const configuration = structuredClone(run.configuration);
 	const stream = configuration.streams.main;
 	if (!stream) throw new Error('Expected main stream');
 	delete stream.packages;
-	stream.workflows.publish = { ...workflow };
+	stream.release.workflow = { ...workflow };
 	const widget: Package = {
 		manager: 'npm',
 		name: 'widget',
@@ -250,7 +256,7 @@ test('implicit publish selection survives storage and uses reported versions wit
 	}));
 	const created = await Effect.runPromise(createExecution(repository, {
 		stream: 'main',
-		operation: 'publish',
+		operation: releaseOperation,
 		observed: true,
 		eventId: 'test',
 		sourceSha: sha,

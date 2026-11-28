@@ -507,6 +507,14 @@ const workingConfigurations: Finding[] = [
 			stream.mustPublish = ['pkg:npm/widget', 'pkg:github/octo/widget'];
 		},
 	},
+	{
+		name: 'required publications a release stage without listed publications covers',
+		codes: [],
+		edit: stream => {
+			stream.release.workflow = { file: stream.release.workflow.file };
+			stream.mustPublish = ['pkg:npm/widget', 'pkg:github/octo/widget'];
+		},
+	},
 ];
 
 const finding = mutableStruct({ code: Schema.String, severity: Schema.String, message: Schema.String });

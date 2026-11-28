@@ -1,4 +1,5 @@
 import { matchesPublication, selectorKey } from '@/domain/package-identity.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { githubHref } from '@/publication/links.ts';
 import { publicationTargetHref } from '@/publication/target-href.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -27,7 +28,7 @@ function selectedPublicationIds(run: TargetExecution, refId: string): Set<string
 	if (binding) return new Set([declared?.find(id => selectorKey(id) === binding.id) ?? binding.id]);
 	if (declared) return new Set(declared);
 	const reported = run.publications.filter(publication => publication.id !== refId);
-	if (run.operation === 'publish') {
+	if (run.operation === releaseOperation) {
 		const configured = run.configuration.streams[run.stream]?.packages;
 		if (configured !== undefined) return new Set(configured);
 		const ids = new Set(run.discoveredPublicationIds);

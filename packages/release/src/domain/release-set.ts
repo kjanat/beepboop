@@ -2,6 +2,7 @@ import { Effect, Result, Schema } from 'effect';
 import { discover } from '@/discovery/discover.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey, soleMatch } from '@/domain/package-identity.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
@@ -218,7 +219,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 					}
 					continue;
 				}
-				if (member.operation === 'publish' && member.workflow && !member.workflow.publications) {
+				if (member.operation === releaseOperation && member.workflow && !member.workflow.publications) {
 					member.workflow.publications = required;
 				}
 			}

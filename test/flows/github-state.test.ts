@@ -9,6 +9,7 @@ import {
 	recoverable,
 	runFailedNote,
 	settleRun,
+	unreported,
 } from '@/release/domain/execution/execution.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -297,4 +298,19 @@ test('a successful GitHub run does not hide a blocked or failed publication life
 	const source = { ...execution(), publications: [{ ...published, outcome: 'failed' as const }] };
 	const broken = settleRun(source, classifyRun(succeeded));
 	expect([broken.state, runStateLabel(broken)]).toEqual(['failed', 'failed']);
+});
+
+test('a release stage execution without declared publications requires the stream publications', () => {
+	const declaredWorkflow = execution().workflow;
+	if (!declaredWorkflow) throw new Error('Expected a workflow');
+	const { publications: _declared, ...undeclaredWorkflow } = declaredWorkflow;
+	const releaseStage: Execution = { ...execution(), workflow: undeclaredWorkflow };
+	expect(unreported(releaseStage)).toEqual(['pkg:npm/widget']);
+	const blocked = settleRun(releaseStage, classifyRun(succeeded));
+	expect([blocked.state, blocked.reason]).toEqual([
+		'blocked',
+		'The workflow run reported no outcome for pkg:npm/widget.',
+	]);
+	expect(settleRun({ ...releaseStage, publications: [published] }, classifyRun(succeeded)).state).toBe('succeeded');
+	expect(unreported({ ...releaseStage, operation: 'mirror' })).toEqual([]);
 });

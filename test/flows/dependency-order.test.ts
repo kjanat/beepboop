@@ -5,6 +5,7 @@ import { discover } from '@/discovery/discover.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -115,7 +116,10 @@ test('a release set plan orders operations by needs and inputs and refuses broke
 	).toBe('Unknown output: b/bin');
 });
 
-async function compile(buildNeeds: string[]): Promise<Effect.Effect<Execution[], Error>> {
+async function compile(
+	buildNeeds: string[],
+	publishingOperation: 'publish' | typeof releaseOperation = 'publish',
+): Promise<Effect.Effect<Execution[], Error>> {
 	const configuration = decodeSync(configurationSchema, {
 		managers: ['npm', 'workflow'],
 		streams: {
@@ -123,16 +127,23 @@ async function compile(buildNeeds: string[]): Promise<Effect.Effect<Execution[],
 				versioning: 'independent',
 				packages: ['pkg:npm/widget'],
 				required: ['pkg:npm/widget'],
-				workflows: {
-					build: { file: 'publish.yml', needs: buildNeeds },
-					publish: { file: 'publish.yml' },
-				},
+				...(publishingOperation === releaseOperation
+					? {
+						release: { workflow: { file: 'publish.yml' } },
+						workflows: { build: { file: 'publish.yml', needs: buildNeeds } },
+					}
+					: {
+						workflows: {
+							build: { file: 'publish.yml', needs: buildNeeds },
+							publish: { file: 'publish.yml' },
+						},
+					}),
 			},
 		},
 	});
 	const prepared = await Effect.runPromise(plan([
 		{ id: 'build', group: 'widget', outputs: [{ id: 'bin', kind: 'binary' }] },
-		{ id: 'publish', group: 'widget', inputs: [{ operation: 'build', output: 'bin' }] },
+		{ id: publishingOperation, group: 'widget', inputs: [{ operation: 'build', output: 'bin' }] },
 	]));
 	const preparation: Execution = {
 		id: 'preparation',
@@ -173,4 +184,14 @@ test('a compiled release set keeps producer order and refuses a cycle across pla
 	expect(operations[1]?.dependencies).toEqual(operations.slice(0, 1).map(operation => operation.id));
 
 	expect(await refusal(await compile(['publish']))).toBe('Combined operation dependency cycle');
+});
+
+test('a compiled release set gives a release stage without publications the required publications', async () => {
+	const operations = await Effect.runPromise(await compile([], releaseOperation));
+	expect(operations.map(operation => [operation.operation, operation.workflow?.publications])).toEqual([
+		['build', undefined],
+		[releaseOperation, ['pkg:npm/widget']],
+	]);
+	const custom = await Effect.runPromise(await compile([]));
+	expect(custom.map(operation => operation.workflow?.publications)).toEqual([undefined, undefined]);
 });

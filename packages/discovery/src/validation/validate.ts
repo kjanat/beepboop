@@ -206,7 +206,7 @@ export function validateAgainst(
 			...(binding.publications ?? []),
 			...(binding.refs ? [`refs:${operation}`] : []),
 		]);
-		const implicit = operations.some(([operation, binding]) => operation === 'publish' && !binding.publications);
+		const implicit = operations.some(([operation, binding]) => operation === releaseOperation && !binding.publications);
 		const same = (left: string, right: string): boolean =>
 			left === right
 			|| inventory.packages.some(pkg => matchesPackage(left, pkg) && matchesPackage(right, pkg));

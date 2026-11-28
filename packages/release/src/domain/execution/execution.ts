@@ -139,7 +139,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			state: observed ? 'pending' : operation === releaseOperation ? 'awaiting-approval' : 'ready',
 			dependencies,
 			workflow: { ...binding, ref: binding.ref ?? source.defaultBranch },
-			...(operation === 'publish' && binding.publications === undefined && stream.packages === undefined
+			...(operation === releaseOperation && binding.publications === undefined && stream.packages === undefined
 				? { discoveredPublicationIds: publishablePackages(source.packages).map(packageId) }
 				: {}),
 			...(tagsModules ? { moduleTags: streamModuleTags(source.packages, stream) } : {}),
@@ -176,7 +176,7 @@ export function expectedRunTitle(execution: Execution): string {
 }
 function requiredIds(execution: Execution): readonly string[] {
 	return execution.workflow?.publications
-		?? (execution.operation === 'publish'
+		?? (execution.operation === releaseOperation
 			? (execution.configuration.streams[execution.stream]?.required ?? [])
 			: []);
 }
