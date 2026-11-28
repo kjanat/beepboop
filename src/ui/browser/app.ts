@@ -1,5 +1,7 @@
 import { Cause, Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes';
+import type { RecoveryAction } from '@/contract/views';
+import { parseRecoveryAction } from '@/contract/views';
 import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
 import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -27,7 +29,6 @@ import {
 import { rememberFolds } from '@/ui/browser/folds';
 import { gates } from '@/ui/browser/gates';
 import { pollChanges } from '@/ui/browser/polling';
-import { recoveryAction } from '@/ui/browser/recovery.ts';
 import { submitRelease } from '@/ui/browser/release';
 import { canApplySetup, setup } from '@/ui/browser/setup';
 
@@ -76,6 +77,10 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 	timeout: Schema.optional(Schema.Finite),
 	user: looseStruct({ displayName: Schema.String, id: Schema.String, name: Schema.String }),
 });
+function recoveryAction(value: string | undefined): Effect.Effect<RecoveryAction, Refused> {
+	const action = parseRecoveryAction(value);
+	return action ? Effect.succeed(action) : refuse('Choose a recovery action.');
+}
 function registry(value: string | undefined): Effect.Effect<WatchedRegistry, Refused> {
 	return oneOf(watchedRegistries, value, 'Choose npm or JSR.');
 }
