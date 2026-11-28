@@ -4,6 +4,7 @@ import DestinationChoices from '@/components/DestinationChoices.astro';
 import Field from '@/components/Field.astro';
 import RemoveForm from '@/components/RemoveForm.astro';
 import Time from '@/components/Time.astro';
+import { routes } from '@/contract/routes';
 import { notificationKindLabels } from '@/domain/catalog.ts';
 import { registryPackageLabel } from '@/domain/package-label';
 import type { ViewOf } from '@/server/loaders.ts';
@@ -33,7 +34,7 @@ const { destinations, deliveries } = notificationsPage(data);
 	<form
 		data-action="notification-save"
 		method="post"
-		action="/api/notifications/save"
+		action={routes.notificationsSave.path}
 	>
 		<div class="form-grid">
 			<label>
@@ -80,7 +81,7 @@ const { destinations, deliveries } = notificationsPage(data);
 			<form
 				data-action="notification-save"
 				method="post"
-				action="/api/notifications/save"
+				action={routes.notificationsSave.path}
 			>
 				<input type="hidden" name="id" value={destination.id}>
 				<div class="form-grid">

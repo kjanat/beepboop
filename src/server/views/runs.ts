@@ -1,4 +1,5 @@
 import type { Status, Tone } from '@/contract/views';
+import { executionTone } from '@/contract/views';
 import { managerSpec } from '@/domain/catalog.ts';
 import { matchesPublication } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label';
@@ -11,14 +12,14 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/links.ts';
 import type { Publication } from '@/publication/publication.ts';
-import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { currentWorkflowRedispatchable, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { releaseSummaries } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
-import { executionTone, releaseStatus, shownReason } from '@/server/views/tone.ts';
+import { releaseStatus, shownReason } from '@/server/views/tone.ts';
 
 export function waitingUntil(run: Execution, now: number): string | undefined {
 	return run.notBefore !== undefined && run.notBefore > now && ['pending', 'ready'].includes(run.state)
@@ -112,6 +113,7 @@ export function runCard(run: Execution, now: number) {
 			&& (run.state === 'awaiting-approval'
 				|| (run.state === 'failed' && run.attempts === 0 && run.approvedAt === undefined)),
 		rerunnable: rerunnable(run.reason),
+		redispatchable: currentWorkflowRedispatchable(run),
 		reconcilable: run.state === 'uncertain',
 		cancellable: !settledStates.includes(run.state),
 	};

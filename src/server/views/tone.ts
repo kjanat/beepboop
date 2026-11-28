@@ -1,39 +1,13 @@
 import type { Status, Tone } from '@/contract/views';
+import { executionTone } from '@/contract/views';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { Readiness } from '@/domain/repository';
 import { readiness } from '@/domain/repository';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
-import type { Publication } from '@/publication/publication.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
-import type { ExecutionState } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetState, releaseSummaries } from '@/release/domain/summaries.ts';
 import { activeStates, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
-
-export const executionTone = {
-	pending: 'waiting',
-	'awaiting-approval': 'warn',
-	blocked: 'warn',
-	ready: 'active',
-	dispatching: 'active',
-	running: 'active',
-	verifying: 'waiting',
-	succeeded: 'ok',
-	failed: 'error',
-	cancelled: 'error',
-	uncertain: 'warn',
-} as const satisfies Record<ExecutionState, Tone>;
-
-export const publicationTone = {
-	waiting: 'waiting',
-	pending: 'waiting',
-	'rate-limited': 'waiting',
-	succeeded: 'ok',
-	failed: 'error',
-	cancelled: 'error',
-	uncertain: 'warn',
-	skipped: 'neutral',
-} as const satisfies Record<Publication['outcome'] | 'waiting', Tone>;
 
 export const submissionTone = {
 	pending: 'waiting',

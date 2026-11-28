@@ -10,6 +10,7 @@ import {
 	executionView,
 	packageTagPage,
 	planReview,
+	recoveryActions,
 	securityChallenge,
 	securityProof,
 	streamGates,
@@ -353,7 +354,7 @@ export const routes = {
 		idempotent: false,
 		request: mutableStruct({
 			...executionRef.fields,
-			...{ action: Schema.Literals(['retry', 'reconcile', 'redispatch']) },
+			...{ action: Schema.Literals(recoveryActions) },
 		}),
 		response: executionView,
 	}),

@@ -27,6 +27,7 @@ import {
 import { rememberFolds } from '@/ui/browser/folds';
 import { gates } from '@/ui/browser/gates';
 import { pollChanges } from '@/ui/browser/polling';
+import { recoveryAction } from '@/ui/browser/recovery.ts';
 import { submitRelease } from '@/ui/browser/release';
 import { canApplySetup, setup } from '@/ui/browser/setup';
 
@@ -75,9 +76,6 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 	timeout: Schema.optional(Schema.Finite),
 	user: looseStruct({ displayName: Schema.String, id: Schema.String, name: Schema.String }),
 });
-function recovery(value: string | undefined): 'retry' | 'reconcile' {
-	return value === 'retry' ? 'retry' : 'reconcile';
-}
 function registry(value: string | undefined): Effect.Effect<WatchedRegistry, Refused> {
 	return oneOf(watchedRegistries, value, 'Choose npm or JSR.');
 }
@@ -522,7 +520,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					sourceSha: data.sourceSha ?? '',
 					force: data.force === 'true',
 				});
-			} else yield* api(routes.executionsRecover, { id: data.id ?? '', action: recovery(data.action) });
+			} else yield* api(routes.executionsRecover, { id: data.id ?? '', action: yield* recoveryAction(data.action) });
 			yield* reload;
 		} else if (action === 'start-set') {
 			yield* api(routes.releasesStartSet, {

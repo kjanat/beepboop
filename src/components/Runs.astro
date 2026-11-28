@@ -5,6 +5,7 @@ import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RunCard from '@/components/RunCard.astro';
+import { executionTone, publicationTone } from '@/contract/views';
 import { packageLabel } from '@/domain/package-label';
 import {
 	needingUser,
@@ -14,11 +15,7 @@ import {
 } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { pipeline, progress } from '@/server/views/runs.ts';
-import {
-	executionTone,
-	publicationTone,
-	releaseSetTone,
-} from '@/server/views/tone.ts';
+import { releaseSetTone } from '@/server/views/tone.ts';
 
 interface Props {
 	data: ViewOf<'runs'>;

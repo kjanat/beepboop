@@ -17,6 +17,7 @@ import { Window } from 'happy-dom';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service';
 import { Store } from '@/automation/store';
+import { routes } from '@/contract/routes';
 import { requireReady } from '@/domain/repository';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -748,6 +749,34 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 	]);
 	expect(page.document.querySelector('details[data-fold="run:unknown"] form[data-action="recover"]')).not.toBeNull();
 	await page.happyDOM.close();
+});
+
+test('a failed release that ran offers retry and the current workflow, and one that never ran offers retry', async () => {
+	const { finished } = await finishedRelease('pending');
+	const recoveries = async (run: Execution) => {
+		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+		const container = await experimental_AstroContainer.create();
+		const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
+			props: { data: { section: 'runs', executions: { readable: [run], unreadable: [] }, repositories: [] } },
+			request: new Request(`${origin}/runs`),
+		});
+		const page = new Window();
+		page.document.body.innerHTML = html;
+		const forms = [...page.document.querySelectorAll('form[data-action="recover"]')].map(form => [
+			form.getAttribute('action'),
+			form.querySelector('input[name="action"]')?.getAttribute('value'),
+		]);
+		await page.happyDOM.close();
+		return forms;
+	};
+	const ran: Execution = { ...finished, state: 'failed', attempts: 1 };
+	expect(await recoveries(ran)).toEqual([
+		[routes.executionsRecover.path, 'retry'],
+		[routes.executionsRecover.path, 'redispatch'],
+	]);
+	const neverRan: Execution = { ...finished, state: 'failed', attempts: 0 };
+	delete neverRan.approvedAt;
+	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry']]);
 });
 
 test('a stage whose run failed after publishing is green and says the run failed', async () => {

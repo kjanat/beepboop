@@ -8,7 +8,7 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
-import type { BinaryProgress } from '@/contract/views';
+import type { BinaryProgress, RecoveryAction } from '@/contract/views';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
@@ -32,8 +32,6 @@ import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
 import { binaryLegs } from '@/setup/workflows/binaries.ts';
-
-export type RecoveryAction = 'reconcile' | 'retry' | 'redispatch';
 
 function freshRun(execution: Execution, workflow: Execution['workflow']): Execution {
 	return {

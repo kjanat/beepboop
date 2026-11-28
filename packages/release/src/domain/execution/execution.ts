@@ -17,6 +17,7 @@ import type { Publication } from '@/publication/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
+import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { Configuration, Execution, ReleaseReference, WorkflowBinding } from '@/release/domain/execution/types.ts';
 import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
@@ -251,6 +252,10 @@ export function reopened(publications: Publication[]): Publication[] {
 	return publications.map(publication =>
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }
 	);
+}
+export function currentWorkflowRedispatchable(execution: Execution): boolean {
+	return execution.operation === releaseOperation && retiredStates.includes(execution.state)
+		&& !(execution.attempts === 0 && execution.approvedAt === undefined);
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);

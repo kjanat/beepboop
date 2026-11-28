@@ -20,7 +20,6 @@ import { publishWhenNames } from '@/domain/setup-terms.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
-
 let world: World;
 eachWorld(created => {
 	world = created;
