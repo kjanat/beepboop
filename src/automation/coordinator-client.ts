@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, ExecutionStateView, PackageTagPage, StreamGates } from '@/contract/views';
+import type { BinaryProgress, ExecutionStateView, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views';
 import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
@@ -59,7 +59,7 @@ export interface CoordinatorRpc {
 	approvalReadiness(id: string): Promise<unknown>;
 	gates(repositoryId: number, stream: string): Promise<unknown>;
 	resolveChecks(id: string, choice: CheckChoice, actor: string): Promise<unknown>;
-	recover(id: string, action: 'reconcile' | 'retry' | 'redispatch', actor: string): Promise<unknown>;
+	recover(id: string, action: RecoveryAction, actor: string): Promise<unknown>;
 	cancel(id: string, actor: string): Promise<unknown>;
 	wake(): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
@@ -189,7 +189,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly recover: (
 		repositoryId: number,
 		id: string,
-		action: 'reconcile' | 'retry' | 'redispatch',
+		action: RecoveryAction,
 		actor: string,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly cancel: (repositoryId: number, id: string, actor: string) => Effect.Effect<Execution, DomainError>;

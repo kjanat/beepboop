@@ -3,15 +3,11 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
+import { executionTone, publicationTone } from '@/contract/views';
 import { packageLabel } from '@/domain/package-label';
 import type { releaseSummaries } from '@/release/domain/summaries.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
-import {
-	executionTone,
-	publicationTone,
-	releaseStatus,
-	runLabel,
-} from '@/server/views/tone.ts';
+import { releaseStatus, runLabel } from '@/server/views/tone.ts';
 
 interface Props {
 	releases: ReturnType<typeof releaseSummaries>;

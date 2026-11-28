@@ -3,15 +3,15 @@ import { Effect, Schema } from 'effect';
 import type { Look } from '@/cli/render/look';
 import { lookOf, registryOf, table } from '@/cli/render/look';
 import { emit } from '@/cli/render/output';
-import { stateOf } from '@/cli/render/states';
-import type { CredentialsView, ExecutionView } from '@/contract/views';
+import { executionLookState, stateOf } from '@/cli/render/states';
+import type { CredentialsView, ExecutionStateView, ExecutionView } from '@/contract/views';
 import { planReview } from '@/contract/views';
 import type { RepositoryView } from '@/discovery/contract.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 import type { NotificationsView } from '@/notifications/contract.ts';
 
-function executionState(look: Look, state: string): string {
-	const kind = stateOf('execution', state);
+function executionState(look: Look, state: ExecutionStateView): string {
+	const kind = executionLookState(state);
 	return `${look.mark(kind)} ${look.state(kind, state)}`;
 }
 

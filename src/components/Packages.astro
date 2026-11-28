@@ -2,6 +2,7 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Time from '@/components/Time.astro';
+import { routes } from '@/contract/routes';
 import { destinationLabels, watchedRegistries } from '@/domain/catalog.ts';
 import { watchedPackageHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
@@ -22,7 +23,7 @@ const packages = packagesPage(data);
 	<form
 		data-action="package-add"
 		method="post"
-		action="/api/packages/add"
+		action={routes.packagesAdd.path}
 		class="form-row"
 	>
 		<label>
@@ -123,7 +124,7 @@ const packages = packagesPage(data);
 										<form
 											data-action="package-subscription"
 											method="post"
-											action="/api/packages/subscription"
+											action={routes.packagesSubscription.path}
 										>
 											<input
 												type="hidden"
@@ -154,7 +155,7 @@ const packages = packagesPage(data);
 								<form
 									data-action="package-remove"
 									method="post"
-									action="/api/packages/remove"
+									action={routes.packagesRemove.path}
 								>
 									<input type="hidden" name="registry" value={pkg.registry}>
 									<input type="hidden" name="name" value={pkg.name}>

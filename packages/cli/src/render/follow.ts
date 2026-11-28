@@ -4,9 +4,10 @@ import type { Client } from '@/cli/client/api';
 import type { Look, State } from '@/cli/render/look';
 import { lookOf, registryOf, table } from '@/cli/render/look';
 import { failure, prompted, unprompted } from '@/cli/render/output';
-import { buildState, stateOf } from '@/cli/render/states';
+import { buildState, publicationLookState } from '@/cli/render/states';
 import { routes } from '@/contract/routes';
 import type { BinaryProgress } from '@/contract/views';
+import { publicationOutcomes } from '@/contract/views';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -40,7 +41,7 @@ const tracked = looseStruct({
 			name: Schema.String,
 			manager: Schema.String,
 			version: Schema.String,
-			outcome: Schema.String,
+			outcome: Schema.Literals(publicationOutcomes),
 		}),
 	).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 	configuration: Schema.optional(looseStruct({
@@ -78,7 +79,7 @@ function links(out: Out, look: Look, execution: Tracked): void {
 
 function publicationRows(look: Look, execution: Tracked) {
 	return execution.publications.map(publication => {
-		const state = stateOf('publication', publication.outcome);
+		const state = publicationLookState(publication.outcome);
 		return {
 			package: look.pkg(publication.name),
 			registry: registryOf(publication.manager),

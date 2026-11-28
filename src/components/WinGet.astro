@@ -3,6 +3,7 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Field from '@/components/Field.astro';
 import Time from '@/components/Time.astro';
+import { routes } from '@/contract/routes';
 import { readiness } from '@/domain/repository';
 import { githubHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
@@ -39,7 +40,7 @@ const repositories = data.repositories.filter(repo =>
 			<form
 				data-action="winget-submit"
 				method="post"
-				action="/api/winget/preview"
+				action={routes.wingetPreview.path}
 			>
 				<div class="form-grid">
 					<label>
@@ -92,7 +93,7 @@ const repositories = data.repositories.filter(repo =>
 			<form
 				data-action="winget-refresh"
 				method="post"
-				action="/api/winget/refresh"
+				action={routes.wingetRefresh.path}
 			>
 				<button>Refresh PR status</button>
 			</form>
@@ -130,7 +131,7 @@ const repositories = data.repositories.filter(repo =>
 					 <form
 						 data-action="winget-retry"
 						 method="post"
-						 action="/api/winget/submit"
+						 action={routes.wingetSubmit.path}
 					 >
 						 <input
 							 type="hidden"

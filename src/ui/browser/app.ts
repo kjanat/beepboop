@@ -1,5 +1,7 @@
 import { Cause, Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes';
+import type { RecoveryAction } from '@/contract/views';
+import { parseRecoveryAction } from '@/contract/views';
 import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
 import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -75,8 +77,9 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 	timeout: Schema.optional(Schema.Finite),
 	user: looseStruct({ displayName: Schema.String, id: Schema.String, name: Schema.String }),
 });
-function recovery(value: string | undefined): 'retry' | 'reconcile' {
-	return value === 'retry' ? 'retry' : 'reconcile';
+function recoveryAction(value: string | undefined): Effect.Effect<RecoveryAction, Refused> {
+	const action = parseRecoveryAction(value);
+	return action ? Effect.succeed(action) : refuse('Choose a recovery action.');
 }
 function registry(value: string | undefined): Effect.Effect<WatchedRegistry, Refused> {
 	return oneOf(watchedRegistries, value, 'Choose npm or JSR.');
@@ -522,7 +525,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					sourceSha: data.sourceSha ?? '',
 					force: data.force === 'true',
 				});
-			} else yield* api(routes.executionsRecover, { id: data.id ?? '', action: recovery(data.action) });
+			} else yield* api(routes.executionsRecover, { id: data.id ?? '', action: yield* recoveryAction(data.action) });
 			yield* reload;
 		} else if (action === 'start-set') {
 			yield* api(routes.releasesStartSet, {

@@ -114,7 +114,7 @@ test('runs list, cancel and recover show each operation with its state', async (
 	expect(listed.parsed).toEqual([expect.objectContaining({ id: prepared.id })]);
 	const cancelled = await runCli(['runs', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
-	expect(cancelled.stdout.join('')).toContain(`○ cancelled ${short} octo/widget / main prepare 1.0.1 at `);
+	expect(cancelled.stdout.join('')).toContain(`✖ cancelled ${short} octo/widget / main prepare 1.0.1 at `);
 	const recovered = await runCli(['runs', 'recover', prepared.id, '--action', 'reconcile', '--json']);
 	expect(JSON.parse(recovered.stdout.join(''))).toHaveProperty('id', prepared.id);
 	expect(recovered.stderr.join('')).not.toContain('Reconciling');

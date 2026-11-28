@@ -5,13 +5,14 @@ import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import Time from '@/components/Time.astro';
+import { routes } from '@/contract/routes';
+import { executionTone, publicationTone } from '@/contract/views';
 import { packageLabel } from '@/domain/package-label';
 import { githubHref } from '@/publication/links.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 import { runCard } from '@/server/views/runs.ts';
-import { executionTone, publicationTone } from '@/server/views/tone.ts';
 
 interface Props {
 	run: Execution;
@@ -126,7 +127,7 @@ const card = runCard(run, now);
 		<form
 			data-action="approve"
 			method="post"
-			action="/api/executions/approve"
+			action={routes.executionsApprove.path}
 			data-automatic={card.automatic ? 'true' : undefined}
 		>
 			<input type="hidden" name="id" value={run.id}>
@@ -154,7 +155,7 @@ const card = runCard(run, now);
 		<form
 			data-action="checks"
 			method="post"
-			action="/api/executions/checks"
+			action={routes.executionsChecks.path}
 			class="actions"
 		>
 			<input type="hidden" name="id" value={run.id}>
@@ -189,6 +190,19 @@ const card = runCard(run, now);
 			Retry
 		</RecoverForm>
 	)}
+	{card.redispatchable && (
+		<RecoverForm
+			id={run.id}
+			recovery="redispatch"
+			label={`Release ${card.name} with the current workflow`}
+		>
+			<p slot="detail">
+				Run the current workflow of the default branch for the tagged release
+				commit.
+			</p>
+			Release with the current workflow
+		</RecoverForm>
+	)}
 	{card.reconcilable && (
 		<RecoverForm
 			id={run.id}
@@ -203,7 +217,11 @@ const card = runCard(run, now);
 		</RecoverForm>
 	)}
 	{card.cancellable && (
-		<form data-action="cancel" method="post" action="/api/executions/cancel">
+		<form
+			data-action="cancel"
+			method="post"
+			action={routes.executionsCancel.path}
+		>
 			<input type="hidden" name="id" value={run.id}>
 			<button aria-label={`Cancel ${card.name}`}>Cancel</button>
 		</form>

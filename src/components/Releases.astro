@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
+import { routes } from '@/contract/routes';
 import type { Status } from '@/contract/views';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
@@ -15,7 +16,8 @@ import {
 } from '@/release/domain/capability.ts';
 import { bumpedVersion, recommendedVersion } from '@/release/domain/version.ts';
 import type { ViewOf } from '@/server/loaders.ts';
-import { packageDisplayName } from '@/server/package-name';
+import { packageDisplayName } from '@/server/package-name.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 import { primaryStatus } from '@/ui/destinations';
 
@@ -113,7 +115,7 @@ const preparations = data.executions.filter(e =>
 	</article>
 ) : (
 	 <>
-		 <form class="selection" method="get" action="/releases">
+		 <form class="selection" method="get" action={sectionPages.releases.path}>
 			 <label>
 				 Repository
 				 <select name="repository">
@@ -316,7 +318,7 @@ const preparations = data.executions.filter(e =>
 				 <form
 					 data-action="start-set"
 					 method="post"
-					 action="/api/releases/start-set"
+					 action={routes.releasesStartSet.path}
 				 >
 					 <label>
 						 Preparation

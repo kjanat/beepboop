@@ -3,11 +3,46 @@ import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { releaseGate } from '@/domain/release-gates.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { outcomes } from '@/publication/publication.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
 
+export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
+export type RecoveryAction = (typeof recoveryActions)[number];
+export function parseRecoveryAction(value: string | undefined): RecoveryAction | undefined {
+	return recoveryActions.find(action => action === value);
+}
+
 export const tones = ['ok', 'active', 'waiting', 'warn', 'error', 'neutral'] as const;
 export type Tone = (typeof tones)[number];
+
+export const executionTone = {
+	pending: 'waiting',
+	'awaiting-approval': 'warn',
+	blocked: 'warn',
+	ready: 'active',
+	dispatching: 'active',
+	running: 'active',
+	verifying: 'waiting',
+	succeeded: 'ok',
+	failed: 'error',
+	cancelled: 'error',
+	uncertain: 'warn',
+} as const satisfies Record<ExecutionState, Tone>;
+
+export const publicationOutcomes = [...outcomes, 'rate-limited'] as const;
+export type PublicationOutcome = (typeof publicationOutcomes)[number];
+
+export const publicationTone = {
+	waiting: 'waiting',
+	pending: 'waiting',
+	'rate-limited': 'waiting',
+	succeeded: 'ok',
+	failed: 'error',
+	cancelled: 'error',
+	uncertain: 'warn',
+	skipped: 'neutral',
+} as const satisfies Record<PublicationOutcome | 'waiting', Tone>;
 
 export interface Status {
 	tone: Tone;

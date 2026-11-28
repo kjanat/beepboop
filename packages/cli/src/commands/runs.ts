@@ -9,7 +9,7 @@ import { lookOf, step } from '@/cli/render/look';
 import { executionTable, executionView } from '@/cli/render/views';
 import { routes } from '@/contract/routes';
 import type { ExecutionStateView, ExecutionView } from '@/contract/views';
-import { executionStates } from '@/contract/views';
+import { executionStates, recoveryActions } from '@/contract/views';
 import { checkChoices } from '@/domain/release-gates.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { approvalShaPattern } from '@/kernel/schema/ids.ts';
@@ -296,7 +296,7 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 			)
 			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
 				'action',
-				flag.enum(['reconcile', 'retry', 'redispatch']).prompt({ kind: 'select', message: 'Recovery action' })
+				flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
 					.default('reconcile'),
 			)
 			.action(connected((client, { flags, args, out }) =>

@@ -2,10 +2,11 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import ReleaseSummary from '@/components/ReleaseSummary.astro';
+import { executionTone } from '@/contract/views';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { overview } from '@/server/views/overview.ts';
-import { executionTone, runLabel } from '@/server/views/tone.ts';
+import { runLabel } from '@/server/views/tone.ts';
 
 interface Props {
 	data: ViewOf<'overview'>;

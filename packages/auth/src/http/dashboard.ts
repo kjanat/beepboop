@@ -13,6 +13,8 @@ import { logRecovered } from '@/kernel/logging/failure-log.ts';
 import { loginSecretPattern } from '@/kernel/schema/ids.ts';
 import { text } from '@/kernel/schema/result.ts';
 
+export const dashboardSignOutPath = '/auth/logout';
+
 function cookieHeader(name: string, value: string, seconds: number): string {
 	return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${seconds}`;
 }
@@ -157,7 +159,7 @@ export function authRoute(
 					),
 			});
 		}
-		if (path === '/auth/logout' && request.method === 'POST') {
+		if (path === dashboardSignOutPath && request.method === 'POST') {
 			return yield* signOut(
 				request,
 				env.APPLICATION_ORIGIN,
