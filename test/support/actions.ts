@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Repository, Run } from '@root/test/support/github.ts';
@@ -14,10 +14,32 @@ export const tokenRequest = {
 	ACTIONS_ID_TOKEN_REQUEST_URL: `https://${tokenHost}/token?api-version=2.0`,
 	ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
 };
+const runtimeBundlePrefix = 'beepboop-runtime-bundle-';
+
+function processRunning(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && 'code' in error && error.code === 'EPERM';
+	}
+}
+
+export function removeRuntimeBundlesOfEndedProcesses(directory = tmpdir()): void {
+	for (const entry of readdirSync(directory)) {
+		const pid = Number(entry.slice(runtimeBundlePrefix.length));
+		if (!entry.startsWith(runtimeBundlePrefix) || !Number.isSafeInteger(pid) || processRunning(pid)) continue;
+		rmSync(join(directory, entry), { recursive: true, force: true });
+	}
+}
+
 let runtime: Promise<string> | undefined;
 function sharedRuntime(): Promise<string> {
 	return runtime ??= (async () => {
-		const directory = mkdtempSync(join(tmpdir(), 'beepboop-runtime-bundle-'));
+		removeRuntimeBundlesOfEndedProcesses();
+		const directory = join(tmpdir(), `${runtimeBundlePrefix}${process.pid}`);
+		rmSync(directory, { recursive: true, force: true });
+		mkdirSync(directory, { recursive: true });
 		process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
 		try {
 			await Effect.runPromise(bundleRuntime(directory));
