@@ -1,6 +1,6 @@
 import type { Status, Tone } from '@/contract/views';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { Readiness } from '@/domain/repository';
 import { readiness } from '@/domain/repository';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
@@ -85,7 +85,7 @@ function releaseState(release: ReturnType<typeof releaseSummaries>[number]): Sta
 		return { tone: 'ok', label: release.version ? `✓ ${release.version}` : '✓' };
 	}
 	if (release.publishing) return { tone: 'active', label: 'Publishing' };
-	if (latest.state === 'succeeded' && latest.operation === 'prepare') {
+	if (latest.state === 'succeeded' && latest.operation === prepareOperation) {
 		return { tone: 'waiting', label: 'Prepared', detail: 'No publication run yet' };
 	}
 	return { tone: executionTone[latest.state], label: runStateLabel(latest) };
@@ -100,7 +100,7 @@ export function releaseStatus(release: ReturnType<typeof releaseSummaries>[numbe
 }
 
 export function runLabel(operation: string): string {
-	return operation === 'prepare'
+	return operation === prepareOperation
 		? 'Preparation run'
 		: operation === releaseOperation
 		? 'Release run'

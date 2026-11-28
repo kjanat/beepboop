@@ -1,7 +1,7 @@
 import { operations } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, selectorKey } from '@/domain/package-identity.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { compare, semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/publication.ts';
@@ -116,7 +116,7 @@ export function needingUser(
 		completed.some(other =>
 			other.repositoryId === run.repositoryId && other.stream === run.stream && other.completedAt > run.updatedAt
 			&& other.group === run.releaseSet?.group
-			&& covers(other.version, run.version, run.operation === 'prepare')
+			&& covers(other.version, run.version, run.operation === prepareOperation)
 		);
 	const needing = new Set<string>();
 	for (const [run, key] of keys) {

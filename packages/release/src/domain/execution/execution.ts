@@ -8,7 +8,7 @@ import {
 	parseIdentity,
 	publishablePackages,
 } from '@/domain/package-identity.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -89,7 +89,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		const observed = request.observed === true;
 		const stream = source.configuration.streams[streamName];
 		if (!stream) return yield* precondition('Unknown stream');
-		const binding: WorkflowBinding | undefined = operation === 'prepare'
+		const binding: WorkflowBinding | undefined = operation === prepareOperation
 			? stream.prepare.workflow
 			: operation === releaseOperation
 			? stream.release.workflow
@@ -162,7 +162,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	});
 }
 export function runTitle(execution: Execution): string {
-	const label = execution.operation === 'prepare'
+	const label = execution.operation === prepareOperation
 		? 'Prepare'
 		: execution.operation === releaseOperation
 		? 'Release'
@@ -194,7 +194,7 @@ export function completion(execution: Execution, runSucceeded: boolean): Executi
 			: 'failed';
 	}
 	if (execution.managed) return execution.managed.result ? 'succeeded' : 'blocked';
-	if (execution.operation === 'prepare' && execution.plan && !execution.prepared?.result) return 'blocked';
+	if (execution.operation === prepareOperation && execution.plan && !execution.prepared?.result) return 'blocked';
 	if (!outputsComplete(execution)) return 'blocked';
 	if (
 		execution.workflow?.refs

@@ -1,8 +1,9 @@
 import { Effect, Schema } from 'effect';
 import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
+import { reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
-import { reservedOperations, versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { actionsRevisionPattern, setupWorkflow, tagPrefixSchema, workflowRefSchema } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';

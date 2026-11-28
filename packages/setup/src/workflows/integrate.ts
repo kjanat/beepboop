@@ -10,7 +10,7 @@ import { beginJobId, begunSource, ownedBinaryJob } from '@/discovery/workflow-an
 import { jobObstacles } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -329,7 +329,7 @@ export function integrateWorkflow(
 }
 function workflowName(stream: string, operation: string): string {
 	const named = stream === 'main' ? '' : ` ${stream}`;
-	if (operation === 'prepare') return `Prepare${named} release`;
+	if (operation === prepareOperation) return `Prepare${named} release`;
 	if (operation === releaseOperation) return named ? `Publish${named}` : 'Publish packages';
 	return `Publish${named} ${operation}`;
 }
@@ -384,13 +384,13 @@ export function integrateReleaseWorkflow(
 		if (!existing && isMap(jobsNode)) jobsNode.flow = false;
 		let source = matchEnding(renderWorkflow(document), snapshot.files[path]);
 		const blockers: string[] = [], notes: string[] = [];
-		for (const [operation, choice] of [['prepare', prepare], [releaseOperation, releaseWorkflow]] as const) {
+		for (const [operation, choice] of [[prepareOperation, prepare], [releaseOperation, releaseWorkflow]] as const) {
 			const result = yield* integrateWorkflow(
 				{ ...snapshot, files: { ...snapshot.files, [path]: source } },
 				stream,
 				operation,
-				{ ...choice, job: operation === 'prepare' ? prepareJob : publishJob, triggers: 'review' },
-				operation === 'prepare' ? packages : published,
+				{ ...choice, job: operation === prepareOperation ? prepareJob : publishJob, triggers: 'review' },
+				operation === prepareOperation ? packages : published,
 				actionsRevision,
 				required,
 				operation === releaseOperation && release,
@@ -404,11 +404,11 @@ export function integrateReleaseWorkflow(
 		combined.setIn(['on', 'workflow_dispatch', 'inputs', 'beepboop_operation'], {
 			description: 'Release step',
 			type: 'choice',
-			options: ['prepare', releaseOperation],
+			options: [...reservedOperations],
 			default: releaseOperation,
 			required: true,
 		});
-		combined.setIn(['jobs', prepareJob, 'if'], operationGate('prepare'));
+		combined.setIn(['jobs', prepareJob, 'if'], operationGate(prepareOperation));
 		combined.setIn(['jobs', publishJob, 'if'], operationGate(releaseOperation));
 		for (
 			const name of releaseWorkflow.binaries ? [beginJobId, ...releaseWorkflow.binaries.builds.map(buildJobId)] : []
@@ -542,7 +542,9 @@ function integrate(
 	let emptied = false;
 	const blockers: string[] = [], notes: string[] = [];
 	const fail = (message: string) => blockers.push(`${choice.file}: ${message}`);
-	const wired = original && !choice.binaries && operation !== 'prepare' ? wiredJobs(jobs, stream, operation) : [];
+	const wired = original && !choice.binaries && operation !== prepareOperation
+		? wiredJobs(jobs, stream, operation)
+		: [];
 	const obstacles = jobObstacles(jobs);
 	if (wired.length > 1 || wired.some(name => obstacles[name]?.some(reason => reason.startsWith('needs ')))) {
 		for (const problem of acrossJobs(root, wired, choice, packages, release, distributionFiles)) fail(problem);
@@ -661,7 +663,7 @@ function integrate(
 	if (operation === releaseOperation && steps.some(step => actionRole(step.uses) === 'prepare')) {
 		fail('a preparation job cannot also be the publication job');
 	}
-	if (operation === 'prepare' && steps.some(step => actionRole(step.uses) === 'report')) {
+	if (operation === prepareOperation && steps.some(step => actionRole(step.uses) === 'report')) {
 		fail('a publication job cannot also be the preparation job');
 	}
 	const existingBegin = steps.find(step => actionRole(step.uses) === 'begin');
@@ -788,7 +790,7 @@ function integrate(
 		: undefined;
 	const usesLedger = choice.commands.trim() === ledgerCommand || !!distributionFiles?.length
 			&& choice.commands.split('\n').some(line => line.trim() === ledgerCommand);
-	const plainStep = operation !== 'prepare' && usesLedger
+	const plainStep = operation !== prepareOperation && usesLedger
 		? steps.findIndex(step =>
 			step.id === 'beepboop_publish' && typeof step.run === 'string' && plainCrateNames(step.run)
 		)
@@ -839,7 +841,7 @@ function integrate(
 			);
 		}
 	}
-	if (operation === 'prepare') {
+	if (operation === prepareOperation) {
 		const prepareSteps = steps.filter(step => actionRole(step.uses) === 'prepare');
 		if (!prepareSteps.length) {
 			if (!choice.commands.trim()) fail('supply preparation commands to update lockfiles, build and validate');
@@ -1015,7 +1017,7 @@ function integrate(
 	) {
 		fail('report must provide publication results and the begin execution ID');
 	}
-	if (operation === 'prepare') {
+	if (operation === prepareOperation) {
 		const applyIndex = steps.findIndex(step =>
 			actionRole(step.uses) === 'prepare' && object(step.with).mode === 'apply'
 		);
@@ -1061,7 +1063,7 @@ function integrate(
 	if (!blockers.length && job['timeout-minutes'] === undefined) {
 		document.setIn(
 			['jobs', jobName, 'timeout-minutes'],
-			operation === 'prepare' ? prepareMinutes : publishMinutes(packages.length),
+			operation === prepareOperation ? prepareMinutes : publishMinutes(packages.length),
 		);
 	}
 	const unchanged = original !== undefined

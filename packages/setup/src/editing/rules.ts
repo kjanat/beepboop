@@ -2,6 +2,8 @@ import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-ev
 import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, VersionBump } from '@/domain/release-start.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
@@ -9,8 +11,6 @@ import { versionPrMerges } from '@/domain/setup-terms.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupPlan, SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
-
-export type Role = 'prepare' | 'release';
 
 export function packageCandidates(plan: SetupPlan): Selection['packages'] {
 	return plan.inventory.packages.flatMap((pkg, index) => {
@@ -62,12 +62,12 @@ export function binaryTargetDefaults(
 		?? defaultBinaryTargets.filter(target => ticked.every(entry => entry.candidate?.targets.includes(target) ?? true));
 }
 
-export function generatedJob(role: Role): string {
-	return role === 'prepare' ? 'prepare' : 'publish';
+export function generatedJob(role: Operation): string {
+	return role === prepareOperation ? 'prepare' : 'publish';
 }
 
 export function inferredJob(
-	role: Role,
+	role: Operation,
 	stream: string,
 	file: string,
 	evidence: WorkflowEvidence | undefined,

@@ -7,6 +7,7 @@ import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { workflowRunSchema } from '@/github/resources.ts';
 import { classifyRun } from '@/github/run-state.ts';
@@ -127,7 +128,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						_tag: 'SameRun',
 						mismatch: 'Preparation run identity mismatch',
 					});
-					if (execution.operation !== 'prepare' || !execution.plan) {
+					if (execution.operation !== prepareOperation || !execution.plan) {
 						return yield* precondition('Preparation run identity mismatch');
 					}
 					const ordered = [...edits].sort((a, b) => a.path.localeCompare(b.path));

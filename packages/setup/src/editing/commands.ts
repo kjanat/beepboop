@@ -1,3 +1,5 @@
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
@@ -29,13 +31,13 @@ function fileSlug(value: string) {
 	return slug(value).slice(0, 70) || 'packages';
 }
 export function suggestedWorkflowFile(
-	role: 'prepare' | 'release',
+	role: Operation,
 	selection: Selection,
 	plan: SetupPlan,
 	reserved: string[] = [],
 ): string {
 	const group = selection.name === 'main' ? '' : `-${fileSlug(selection.name)}`;
-	const base = `${role === 'prepare' ? 'prepare' : 'release'}-${
+	const base = `${role}-${
 		fileSlug(
 			selection.packages.length === 1
 				? selection.packages[0]?.name ?? selection.name
@@ -53,11 +55,12 @@ export function defaultTagPrefix(stream: string, streams: number): string {
 	return streams === 1 || stream === 'main' ? 'v' : `${stream}-v`;
 }
 type Context = Pick<SetupPlan, 'inventory' | 'preparation'>;
-export function suggestedCommands(role: 'prepare' | 'release', selection: Selection, plan: Context): string {
+export function suggestedCommands(role: Operation, selection: Selection, plan: Context): string {
 	if (ungenerated(selection).length) return '';
-	if (role === 'release') return selection.packages.length ? ledgerCommand : '';
+	if (role === releaseOperation) return selection.packages.length ? ledgerCommand : '';
 	const commands = managerCommands(selection, plan);
-	return role === 'prepare' && commands && plan.preparation?.lockfiles.some(path => /(?:^|\/)uv\.lock$/.test(path))
+	return role === prepareOperation && commands
+			&& plan.preparation?.lockfiles.some(path => /(?:^|\/)uv\.lock$/.test(path))
 		? `${commands}\nuv lock`
 		: commands;
 }
@@ -127,7 +130,7 @@ function managerCommands(selection: Selection, plan: Context): string {
 		.join('\n');
 }
 export function refreshedCommands(
-	role: 'prepare' | 'release',
+	role: Operation,
 	commands: string,
 	selection: Selection,
 	candidates: Selection['packages'],

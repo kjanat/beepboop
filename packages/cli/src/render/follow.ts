@@ -9,6 +9,7 @@ import { routes } from '@/contract/routes';
 import type { BinaryProgress } from '@/contract/views';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord } from '@/kernel/schema/structs.ts';
@@ -255,7 +256,7 @@ export function followRelease(
 			const preparation = rows.find(row => row.id === followed.execution.id);
 			const releaseExecution = rows.find(row =>
 				releaseExecutionId === undefined
-					? row.operation === 'release' && row.version === followed.version && row.approvedBy === 'start'
+					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === 'start'
 					: row.id === releaseExecutionId
 			);
 			if (!announced && preparation) {
@@ -278,7 +279,7 @@ export function followRelease(
 					);
 				}
 			}
-			if (releaseExecution?.operation !== 'release') continue;
+			if (releaseExecution?.operation !== releaseOperation) continue;
 			const sha = look.sha(releaseExecution.sourceSha);
 			if (releaseExecution.state === 'awaiting-approval') {
 				spinner.update(releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`);

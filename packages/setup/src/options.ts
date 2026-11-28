@@ -7,14 +7,15 @@ import {
 	unconfigured,
 } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import { reservedOperations } from '@/domain/release-operation.ts';
 import { configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
 import { bumpable, startable } from '@/setup/contract.ts';
 import type { SetupChoices, SetupOption, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
 import { approvals, triggerHandovers, versionings } from '@/setup/types.ts';
 
-export type Operation = 'prepare' | 'release';
-const operations: Operation[] = ['prepare', 'release'];
+const operations: readonly Operation[] = reservedOperations;
 export function setupOptions(plan: SetupPlan): SetupOption[] {
 	const candidates = plan.packageIds.filter((_, index) => {
 		const pkg = plan.inventory.packages[index];

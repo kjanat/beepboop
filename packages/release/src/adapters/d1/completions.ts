@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
 import { isDecodingFailure } from '@/kernel/errors/decoding.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -128,7 +129,7 @@ export class CompletionStore {
 			stream: run.stream,
 			group: run.releaseSet?.group ?? null,
 			sort: precedenceKey(run.version ?? '') ?? '',
-			same: run.operation === 'prepare' ? 1 : 0,
+			same: run.operation === prepareOperation ? 1 : 0,
 			after: run.updatedAt,
 		}));
 		if (!candidates.length) return Effect.succeed([]);

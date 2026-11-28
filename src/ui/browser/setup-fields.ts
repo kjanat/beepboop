@@ -2,6 +2,8 @@ import type { Schema } from 'effect';
 import { Result } from 'effect';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
 import { setupWorkflow } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
@@ -155,13 +157,13 @@ export interface WorkflowEditor {
 }
 export function workflow(
 	parent: HTMLElement,
-	role: 'prepare' | 'release',
+	role: Operation,
 	plan: SetupPlan,
 	selection: () => Selection,
 	initial?: SetupWorkflow,
 	publication?: WorkflowEditor,
 ): WorkflowEditor {
-	const preparing = role === 'prepare';
+	const preparing = role === prepareOperation;
 	const box = element('fieldset');
 	box.dataset.workflowRole = role;
 	box.dataset.field = role;

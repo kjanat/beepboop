@@ -8,6 +8,8 @@ import type { BinaryRelease } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut, supportedTargets } from '@/domain/binary-platforms.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
 import { packageLabel } from '@/domain/package-label';
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import {
 	alwaysStarted,
@@ -148,8 +150,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
 			);
 		}
-		const created: { choice: SetupWorkflow; stream: SetupChoices['streams'][number]; role: 'prepare' | 'release' }[] =
-			[];
+		const created: { choice: SetupWorkflow; stream: SetupChoices['streams'][number]; role: Operation }[] = [];
 		const files = () =>
 			choices.streams.flatMap(stream =>
 				[stream.prepare?.file, stream.release?.file].filter((file): file is string => !!file)
@@ -179,13 +180,13 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			});
 		const chooseWorkflow = (
 			stream: SetupChoices['streams'][number],
-			role: 'prepare' | 'release',
+			role: Operation,
 			previous?: SetupWorkflow,
 			previousPackages: readonly string[] = [],
 			rejected: ReadonlySet<string> = new Set(),
 		): Effect.Effect<SetupWorkflow | undefined, CLIError> =>
 			Effect.gen(function*() {
-				const preparing = role === 'prepare', selectedPackages = selection(stream);
+				const preparing = role === prepareOperation, selectedPackages = selection(stream);
 				const reasons = preparationReasons(plan, selectedPackages);
 				const paired = preparing && previous?.file === stream.release?.file;
 				const canShare = preparing && (paired || created.some(entry => entry.choice === stream.release));
@@ -479,10 +480,10 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				for (const field of jsonFields(streamFields, streamEditors)) {
 					entered[field] = yield* jsonInput(ask, `${stream.name}: ${field}`, stream[field]);
 				}
-				for (const role of ['prepare', 'release'] as const) {
+				for (const role of reservedOperations) {
 					const current = stream[role];
 					if (!current) continue;
-					const tagPrefix = role === 'release'
+					const tagPrefix = role === releaseOperation
 						? yield* prompted(() =>
 							ask({
 								kind: 'input',
@@ -648,14 +649,14 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				choice.file = yield* prompted(() =>
 					ask({
 						kind: 'input',
-						message: `${stream.name}: ${role === 'prepare' ? 'preparation' : 'publishing'} workflow filename`,
+						message: `${stream.name}: ${role === prepareOperation ? 'preparation' : 'publishing'} workflow filename`,
 						default: before,
 						validate: value =>
 							workflowFilePattern.test(value) && (!files().includes(value) || value === before)
 								&& !plan.workflows.some(w => w.file === value) || 'Use an unused YAML filename.',
 					})
 				);
-				if (role === 'release' && stream.prepare?.file === before) stream.prepare.file = choice.file;
+				if (role === releaseOperation && stream.prepare?.file === before) stream.prepare.file = choice.file;
 			}
 			const revision = yield* prompted(() =>
 				ask({

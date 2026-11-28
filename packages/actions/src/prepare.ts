@@ -14,6 +14,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Effect, Result } from 'effect';
 import type { ActionFailure, Invalid } from '@/actions/protocol.ts';
 import { attempt, refuse, required } from '@/actions/protocol.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { checkoutAt } from '@/host/git.ts';
 import { runMain } from '@/host/main.ts';
 import { hasPathSegment } from '@/kernel/path/relative-path.ts';
@@ -46,7 +47,7 @@ function preparation(source: string): Result.Result<Preparation, Invalid> {
 		const context = typeof contextFile === 'string'
 			? yield* record(yield* attempt((): unknown => JSON.parse(readFileSync(contextFile, 'utf8'))))
 			: input;
-		if (context.operation !== 'prepare' || !context.plan || !context.id) {
+		if (context.operation !== prepareOperation || !context.plan || !context.id) {
 			return yield* refuse('Expected a preparation execution');
 		}
 		const plan = yield* record(context.plan);

@@ -7,6 +7,7 @@ import { lookOf, step } from '@/cli/render/look';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output';
 import { credentialTables } from '@/cli/render/views';
 import { routes } from '@/contract/routes';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { credentialAliasDescription, credentialAliasPattern, githubSecretNamePattern } from '@/kernel/schema/ids.ts';
 
 function securityKey(
@@ -109,7 +110,10 @@ export const secrets = group('secrets').description('Store secret values and lis
 		repository('grant', 'Let a configured release workflow use a stored secret')
 			.arg('alias', arg.string({ pattern: credentialAliasPattern }).describe('Stored secret name'))
 			.flag('stream', flag.string().describe('Release stream; defaults to the only configured stream'))
-			.flag('operation', flag.string().default('release').describe('prepare, release or another configured operation'))
+			.flag(
+				'operation',
+				flag.string().default(releaseOperation).describe('prepare, release or another configured operation'),
+			)
 			.flag(
 				'delivery',
 				flag.enum(['runtime', 'repository', 'environment']).default('runtime').describe(

@@ -9,7 +9,7 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress } from '@/contract/views';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -327,7 +327,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						return yield* precondition('Execution needs exactly one runner');
 					}
 					const prior = yield* executions.stored(execution.id);
-					if (prior?.operation === 'prepare' && prior.versionPrMerge !== execution.versionPrMerge) {
+					if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
 						return yield* precondition(
 							`${execution.version} of ${execution.stream} is already being prepared with versionPrMerge ${
 								prior.versionPrMerge ?? 'from the stream'
@@ -350,11 +350,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (prior?.operation === releaseOperation && execution.approvedBy === 'start') {
 						return yield* restartRelease(prior, execution);
 					}
-					if (prior?.operation === 'prepare' && execution.started && retiredStates.includes(prior.state)) {
+					if (prior?.operation === prepareOperation && execution.started && retiredStates.includes(prior.state)) {
 						return yield* restartPreparation(prior, execution.started);
 					}
 					if (
-						prior?.operation === 'prepare' && execution.started
+						prior?.operation === prepareOperation && execution.started
 						&& (!prior.started || (execution.started.force && !prior.started.force))
 					) {
 						const upgraded = startedPreparation(prior, execution.started);
@@ -466,7 +466,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (!retiredStates.includes(execution.state)) {
 							return yield* precondition('Only failed or cancelled operations can be retried');
 						}
-						if (execution.operation === 'prepare' && !execution.plan && !execution.managed) {
+						if (execution.operation === prepareOperation && !execution.plan && !execution.managed) {
 							return yield* precondition('This preparation has no plan; prepare the release from Prepare a release');
 						}
 						if (execution.artifacts.some((a) => !expiresAfter(a.expiresAt, clock.currentTimeMillisUnsafe()))) {

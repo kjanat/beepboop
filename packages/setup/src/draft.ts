@@ -19,6 +19,7 @@ import { matchesPackage, packageId, selectorKey } from '@/domain/package-identit
 import { packageMarkdown } from '@/domain/package-label';
 import { publishable } from '@/domain/package-publication.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { startWorkflowFile } from '@/domain/release-start.ts';
 import {
 	publishWhenNames,
@@ -431,14 +432,14 @@ function drafted(
 				return found.credentials.map(credential => ({ operation, file, ...credential }));
 			};
 			const granted = [
-				...(['prepare', 'release'] as const).flatMap(operation =>
+				...reservedOperations.flatMap(operation =>
 					Object.values(selection[operation]?.credentials ?? {}).map(alias => ({
 						operation,
 						file: selection[operation]?.file,
 						alias,
 					}))
 				),
-				...(['prepare', 'release'] as const).flatMap(operation => requested(operation, selection[operation])),
+				...reservedOperations.flatMap(operation => requested(operation, selection[operation])),
 				...(selection.operations ?? []).flatMap(entry =>
 					Object.values(entry.credentials ?? {}).map(alias => ({ operation: entry.name, file: entry.file, alias }))
 				),
@@ -515,13 +516,13 @@ function drafted(
 			);
 			const releasedPackages = published.filter(pkg => !delegated.has(packageId(pkg)));
 			const shared = selection.prepare && selection.release && selection.prepare.file === selection.release.file;
-			for (const operation of ['prepare', 'release'] as const) {
+			for (const operation of reservedOperations) {
 				const workflow = selection[operation];
 				const reported = required.filter(id => releasedPackages.some(pkg => packageId(pkg) === id));
 				if (!workflow) {
 					if (selection.observe?.length) continue;
 					if (
-						operation === 'prepare' && !resolved?.streams[selection.name]?.prepare.workflow
+						operation === prepareOperation && !resolved?.streams[selection.name]?.prepare.workflow
 						&& !object(object(current.prepare).workflow).file
 					) {
 						const versionFiles = selection.versionFiles
@@ -549,17 +550,17 @@ function drafted(
 						continue;
 					}
 					blockers.push(
-						`${selection.name}: select a ${operation === 'prepare' ? 'preparation' : 'publication'} workflow.`,
+						`${selection.name}: select a ${operation === prepareOperation ? 'preparation' : 'publication'} workflow.`,
 					);
 					continue;
 				}
-				if (selectedFiles.has(workflow.file) && !(shared && operation === 'release')) {
+				if (selectedFiles.has(workflow.file) && !(shared && operation === releaseOperation)) {
 					blockers.push(`${workflow.file}: one workflow cannot be assigned to multiple release roles or streams.`);
 				}
 				selectedFiles.add(workflow.file);
 				managers.add('workflow');
 				const parent = object(current[operation]), previousBinding = object(parent.workflow);
-				const releasing = operation === 'release' && releases(snapshot, selection, workflow, previousBinding);
+				const releasing = operation === releaseOperation && releases(snapshot, selection, workflow, previousBinding);
 				if (releasing) managers.add('github-release');
 				const inherited = object(resolved?.streams[selection.name]?.[operation].workflow);
 				const binding: Record<string, unknown> = {
@@ -567,19 +568,19 @@ function drafted(
 					setup: workflowInput(workflow),
 					file: workflow.file,
 					ref: previousBinding.ref ?? inherited.ref ?? snapshot.repository.defaultBranch,
-					...(operation === 'release'
+					...(operation === releaseOperation
 						? {
 							publications: workflow.binaries || releasing
 								? [...reported, `github-release:${snapshot.repository.name}`]
 								: reported,
 						}
 						: {}),
-					...(operation === 'release' && (workflow.binaries || workflow.tagPrefix) && !previousBinding.refs
+					...(operation === releaseOperation && (workflow.binaries || workflow.tagPrefix) && !previousBinding.refs
 						? { refs: { phase: 'version', prefix: workflow.tagPrefix ?? selection.versionSource?.prefix ?? 'v' } }
 						: {}),
 				};
 				const inputs = { ...object(inherited.inputs), ...object(previousBinding.inputs) };
-				if (operation === 'release' && selection.actionRelease) {
+				if (operation === releaseOperation && selection.actionRelease) {
 					binding.refs = {
 						phase: 'version',
 						prefix: workflow.tagPrefix ?? 'v',
@@ -592,7 +593,7 @@ function drafted(
 				}
 				const packageTags = selected.filter(pkg => canVerifyPublication(pkg.manager)).map(packageId);
 				if (
-					operation === 'release' && object(binding.refs).prefix === 'v' && current.packageTags === undefined
+					operation === releaseOperation && object(binding.refs).prefix === 'v' && current.packageTags === undefined
 					&& packageTags.length
 				) updated.packageTags = packageTags;
 				if (shared) inputs.beepboop_operation = operation;
@@ -606,7 +607,7 @@ function drafted(
 				Object.assign(updated, {
 					[operation]: {
 						...parent,
-						...(operation === 'prepare'
+						...(operation === prepareOperation
 							? { strategy: 'managed' }
 							: selection.approval
 							? { approval: selection.approval }
@@ -620,11 +621,11 @@ function drafted(
 					selection.name,
 					operation,
 					workflow,
-					operation === 'release' ? releasedPackages : selected,
+					operation === releaseOperation ? releasedPackages : selected,
 					choices.actionsRevision,
 					required,
 					releasing,
-					operation === 'release' && selection.actionRelease
+					operation === releaseOperation && selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
 				));

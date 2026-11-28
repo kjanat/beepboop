@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { commitSchema, comparisonSchema, gitRefSchema } from '@/github/resources.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -16,7 +16,8 @@ export interface RefHead {
 }
 
 function moved(execution: Execution, head: RefHead): string {
-	const release = execution.operation === 'prepare' || execution.operation === releaseOperation || execution.releaseSet;
+	const release = execution.operation === prepareOperation || execution.operation === releaseOperation
+		|| execution.releaseSet;
 	return `${head.ref} is at ${head.sha.slice(0, 12)} but this execution builds ${execution.sourceSha.slice(0, 12)}; ${
 		release ? 'prepare the release again' : 'trigger the operation again'
 	}`;

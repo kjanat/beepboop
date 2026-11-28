@@ -2,6 +2,7 @@ import type { StreamRelease } from '@/discovery/contract.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import type { ReleasePlan, Stream, WorkflowBinding } from '@/release/domain/execution/types.ts';
@@ -26,7 +27,7 @@ function dispatched(binding: WorkflowBinding | undefined): binding is WorkflowBi
 export function releaseCapability(stream: Stream, inventory: Inventory): ReleaseCapability {
 	const bindings = [...operations(stream)];
 	const publisher = stream.versioning === 'independent'
-		? bindings.find(([name, binding]) => name !== 'prepare' && dispatched(binding))?.[1]
+		? bindings.find(([name, binding]) => name !== prepareOperation && dispatched(binding))?.[1]
 		: dispatched(stream.release.workflow)
 		? stream.release.workflow
 		: undefined;

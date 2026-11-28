@@ -1,5 +1,4 @@
 import { Schema } from 'effect';
-import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
 import { startWorkflowFile } from '@/domain/release-start.ts';
 
@@ -139,7 +138,6 @@ export const existingTriggersDescription = described(
 	existingTriggersSentences,
 );
 
-export const reservedOperations = ['prepare', releaseOperation] as const;
 export const streamVersioning = ['workspace', 'independent', 'none'] as const;
 
 export const preparationResultFields = {

@@ -16,7 +16,7 @@ import { parseReleaseIdentity } from '@/domain/package-identity.ts';
 import { presetReferencePattern } from '@/domain/preset.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, releaseStart, releaseStarts, versionBump } from '@/domain/release-start.ts';
 import {
 	approvalOfPublishWhen,
@@ -26,7 +26,6 @@ import {
 	packageTagsSentence,
 	publishWhen,
 	publishWhenDescription,
-	reservedOperations,
 	streamVersioning,
 	versioningOfVersionScope,
 	versionLands,
@@ -147,8 +146,6 @@ export const configurationValue = mutableStruct({
 	subscriptions: mutableArray(subscriptionValue),
 });
 
-export { reservedOperations } from '@/domain/setup-terms.ts';
-export type ReservedOperation = (typeof reservedOperations)[number];
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
 function issue(ctx: ValidationContext, code: DiagnosticCode, message: string, path: (string | number)[]): void {
@@ -480,7 +477,7 @@ export type Subscription = Decoded<ReturnType<typeof subscriptionSchema>>;
 export function operations(stream: Stream): ReadonlyMap<string, WorkflowBinding> {
 	const result = new Map<string, WorkflowBinding>(Object.entries(stream.workflows));
 	for (const name of reservedOperations) result.delete(name);
-	if (stream.prepare.workflow) result.set('prepare', stream.prepare.workflow);
+	if (stream.prepare.workflow) result.set(prepareOperation, stream.prepare.workflow);
 	if (stream.release.workflow) result.set(releaseOperation, stream.release.workflow);
 	return result;
 }

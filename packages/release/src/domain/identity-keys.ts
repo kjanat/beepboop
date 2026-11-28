@@ -3,7 +3,7 @@ import { Struct } from 'effect';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { fromPromise } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
@@ -67,7 +67,7 @@ function identifiedStream(stream: unknown): unknown {
 	if (!isRecord(stream)) return stream;
 	return Object.fromEntries(
 		Object.entries(stream).map(([key, value]) => {
-			if (key === 'prepare' || key === releaseOperation) {
+			if (key === prepareOperation || key === releaseOperation) {
 				const role = isRecord(value) && 'workflow' in value
 					? { ...value, workflow: identifiedBinding(value.workflow) }
 					: value;

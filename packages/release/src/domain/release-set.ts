@@ -2,7 +2,7 @@ import { Effect, Result, Schema } from 'effect';
 import { discover } from '@/discovery/discover.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey, soleMatch } from '@/domain/package-identity.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
@@ -115,7 +115,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 		const operations: Execution[] = [];
 		const names = new Set(plan.operations.map(op => op.id));
 		for (const operation of plan.operations) {
-			if (operation.id === 'prepare') return yield* precondition('Release set cannot repeat preparation');
+			if (operation.id === prepareOperation) return yield* precondition('Release set cannot repeat preparation');
 			const execution = yield* deriveExecution(preparation, revision, {
 				stream: preparation.stream,
 				operation: operation.id,

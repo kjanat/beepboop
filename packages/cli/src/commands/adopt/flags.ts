@@ -3,6 +3,8 @@ import { Effect, Schema } from 'effect';
 import { failure } from '@/cli/render/output';
 import type { BinaryBuild } from '@/domain/binary-platforms.ts';
 import { packageLabel } from '@/domain/package-label';
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -87,7 +89,7 @@ function internal(field: string, value: unknown): unknown {
 	const values = currentValues[field];
 	return typeof value === 'string' && values && Object.hasOwn(values, value) ? values[value] : value;
 }
-const roles = ['prepare', 'release'] as const;
+const roles = reservedOperations;
 
 export interface SetupFlagPath {
 	path: string;
@@ -109,7 +111,10 @@ export const setupFlagPaths: readonly SetupFlagPath[] = [
 		const kind = streamFlagKinds[field];
 		if (kind !== 'workflow') return [named(field, kind)];
 		return workflowFields.map(entry =>
-			named(`${field}.${entry}`, field === 'release' && entry === 'binaries' ? 'binaries' : workflowFlagKinds[entry])
+			named(
+				`${field}.${entry}`,
+				field === releaseOperation && entry === 'binaries' ? 'binaries' : workflowFlagKinds[entry],
+			)
 		);
 	}),
 ];
@@ -173,7 +178,9 @@ function packageIds(plan: SetupPlan, flag: string, names: readonly string[]): Ef
 
 function flagOf(path: readonly PropertyKey[]): string {
 	const [field, entry] = path.map(String);
-	const nested = entry && (field === 'prepare' || field === 'release') ? `${field}.${entry}` : field ?? '';
+	const nested = entry && (field === prepareOperation || field === releaseOperation)
+		? `${field}.${entry}`
+		: field ?? '';
 	const found = setupFlagPaths.find(candidate => candidate.path === nested);
 	return found
 		? found.names.filter(name => !deprecatedNames.has(name)).map(name => `--${name}`).join(' and ')
@@ -227,7 +234,7 @@ function binaries(
 function generated(
 	plan: SetupPlan,
 	stream: string,
-	role: 'prepare' | 'release',
+	role: Operation,
 	packages: readonly string[],
 	given: Record<string, unknown>,
 ): Effect.Effect<Record<string, unknown>, CLIError> {
@@ -246,7 +253,7 @@ function generated(
 				),
 			);
 		}
-		const integrated = role === 'prepare'
+		const integrated = role === prepareOperation
 			? evidence?.preparationJobs.includes(job)
 			: evidence?.reportingJobs.includes(job);
 		const selection: Selection = {

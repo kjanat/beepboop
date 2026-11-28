@@ -8,7 +8,7 @@ import { formatActor } from '@/domain/audit.ts';
 import { isLockfile, reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { startsFrom } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { requireReady } from '@/domain/repository';
@@ -247,7 +247,9 @@ export const workflowEndpoints = {
 			const execution = yield* bound(context, input.executionId);
 			const { gateway, store } = context.service;
 			const plan = execution.plan;
-			if (execution.operation !== 'prepare' || !plan) return yield* precondition('Execution has no preparation plan');
+			if (execution.operation !== prepareOperation || !plan) {
+				return yield* precondition('Execution has no preparation plan');
+			}
 			const source = yield* repositorySnapshot(
 				gateway,
 				execution.repository,

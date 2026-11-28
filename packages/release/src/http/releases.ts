@@ -7,7 +7,7 @@ import { planHookUpdates } from '@/discovery/managers/precommit.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
 import type { RefState } from '@/domain/refs.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { semver } from '@/domain/semver.ts';
@@ -321,7 +321,7 @@ export function beginRelease(
 			stream.prepare.workflow && stream.prepare.strategy === 'workflow'
 				? createExecution(repository, {
 					stream: name,
-					operation: 'prepare',
+					operation: prepareOperation,
 					eventId: `plan:${planId}`,
 					sourceSha: repository.sha,
 					version: plan.version,

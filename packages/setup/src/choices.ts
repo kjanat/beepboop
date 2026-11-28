@@ -3,13 +3,14 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { releaseStarts, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
-import type { Operation } from '@/setup/options.ts';
 import type { SetupChoices, SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import { workflowActions } from '@/setup/workflows/integrate.ts';
@@ -62,13 +63,13 @@ export function completeChoices(
 				if (!workflow) return undefined;
 				const scope = {
 					name: stream.name,
-					packages: operation === 'prepare'
+					packages: operation === prepareOperation
 						? chosen
 						: chosen.filter(pkg => !elsewhere.has(pkg.id) && !workflow.publicationSteps[pkg.id]),
 				};
 				const build = actionReleaseOffer(snapshot)?.commands ?? '';
 				const publication = suggestedCommands(operation, scope, context);
-				const combined = operation === 'release' && stream.actionRelease?.kind === 'distribution'
+				const combined = operation === releaseOperation && stream.actionRelease?.kind === 'distribution'
 						&& snapshot.files[`.github/workflows/${workflow.file}`] === undefined && workflow.commands === build
 						&& build
 					? [build, publication].filter(Boolean).join('\n')
@@ -81,12 +82,15 @@ export function completeChoices(
 				return {
 					...workflow,
 					commands,
-					...(operation === 'release' && stream.actionRelease ? { tagPrefix: workflow.tagPrefix ?? actionPrefix } : {}),
-					...(operation === 'release' && generated && !workflow.credentials
+					...(operation === releaseOperation && stream.actionRelease
+						? { tagPrefix: workflow.tagPrefix ?? actionPrefix }
+						: {}),
+					...(operation === releaseOperation && generated && !workflow.credentials
 							&& scope.packages.some(pkg => pkg.manager === 'cargo')
 						? { credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' } }
 						: {}),
-					...(operation === 'release' && tagged && !workflow.tagPrefix && !workflow.binaries && !stream.observe?.length
+					...(operation === releaseOperation && tagged && !workflow.tagPrefix && !workflow.binaries
+							&& !stream.observe?.length
 							&& !stream.actionRelease
 						? { tagPrefix: stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount) }
 						: {}),

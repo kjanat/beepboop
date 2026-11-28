@@ -3,7 +3,7 @@ import { managerSpec } from '@/domain/catalog.ts';
 import { matchesPublication } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
@@ -82,7 +82,7 @@ export function runCard(run: Execution, now: number) {
 		until: waitingUntil(run, now),
 		approving,
 		automatic,
-		missing: !approving && run.state !== 'verifying' && run.operation !== 'prepare' && run.state !== 'cancelled'
+		missing: !approving && run.state !== 'verifying' && run.operation !== prepareOperation && run.state !== 'cancelled'
 			? missing
 			: [],
 		reason,
@@ -107,7 +107,7 @@ export function runCard(run: Execution, now: number) {
 		})),
 		release: releaseLink(run),
 		retryable: Boolean(run.workflow) && retiredStates.includes(run.state)
-			&& !(run.operation === 'prepare' && !run.plan && !run.managed),
+			&& !(run.operation === prepareOperation && !run.plan && !run.managed),
 		checksStop: run.operation === releaseOperation && stoppedByGates(run.reason)
 			&& (run.state === 'awaiting-approval'
 				|| (run.state === 'failed' && run.attempts === 0 && run.approvedAt === undefined)),

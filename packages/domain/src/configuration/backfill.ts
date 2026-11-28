@@ -1,5 +1,5 @@
 import type { WorkflowBinding } from '@/domain/configuration/schema.ts';
-import { reservedOperations } from '@/domain/setup-terms.ts';
+import { reservedOperations } from '@/domain/release-operation.ts';
 
 export function backfillRefusal(
 	operation: string,

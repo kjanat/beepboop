@@ -12,6 +12,7 @@ import { configurationPath } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { Operation } from '@/domain/release-operation.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
@@ -121,7 +122,7 @@ export function suggested(
 			const { file: _file, ...input } = before;
 			return input;
 		};
-		const choose = (operation: 'prepare' | 'release'): SetupWorkflow | undefined => {
+		const choose = (operation: Operation): SetupWorkflow | undefined => {
 			const binding = object(object(current[operation]).workflow);
 			const input = typeof binding.file === 'string' ? generator(binding, previous?.[operation]) : undefined;
 			if (typeof binding.file === 'string' && input) {

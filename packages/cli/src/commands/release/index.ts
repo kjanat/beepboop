@@ -17,6 +17,7 @@ import { lookOf, step } from '@/cli/render/look';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output';
 import { routes } from '@/contract/routes';
 import { packageLabel } from '@/domain/package-label';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';
 import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';
 
@@ -238,7 +239,9 @@ function releaseRepository(
 				start: started,
 			}),
 			created =>
-				`${created.operation === 'release' ? 'Release' : 'Preparation'} ${look.id(created.id)} is ${created.state}`,
+				`${created.operation === releaseOperation ? 'Release' : 'Preparation'} ${
+					look.id(created.id)
+				} is ${created.state}`,
 		);
 		if (out.jsonMode) return yield* emit(out, { ...preview, preparation });
 		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(preparation.id)}: ${preparation.state}`);

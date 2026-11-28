@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import { routes } from '@/contract/routes';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import {
 	alwaysStarted,
@@ -242,7 +243,8 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			preparing.refresh();
 		});
 		const kept = (role: string | undefined) =>
-			!observing.checked || role === 'prepare' && !!value.prepare || role === 'release' && !!value.release;
+			!observing.checked || role === prepareOperation && !!value.prepare
+			|| role === releaseOperation && !!value.release;
 		const pickers = () => [...body.querySelectorAll<HTMLFieldSetElement>('fieldset[data-workflow-role]')];
 		const showPickers = () => {
 			for (const picker of pickers()) {

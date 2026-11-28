@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { Grant } from '@/credentials/grant.ts';
 import { requestGrant } from '@/credentials/grant.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -15,7 +15,7 @@ export function configuredGrant(repository: ReadyRepository, input: unknown): Ef
 		const stream = repository.configuration.streams[yield* field(data.stream)];
 		if (!stream) return yield* precondition('Choose a configured release stream');
 		const operation = yield* field(data.operation);
-		const workflow = operation === 'prepare'
+		const workflow = operation === prepareOperation
 			? stream.prepare.workflow
 			: operation === releaseOperation
 			? stream.release.workflow

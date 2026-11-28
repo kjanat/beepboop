@@ -26,7 +26,7 @@ import { matchesPackage, packageId, publishablePackages } from '@/domain/package
 import { publishable } from '@/domain/package-publication.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import type { RefState } from '@/domain/refs.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { Access, ReadyRepository } from '@/domain/repository';
 import { readiness, requireReady } from '@/domain/repository';
 import { compareVersions } from '@/domain/semver.ts';
@@ -178,7 +178,7 @@ export class AutomationService {
 			if (existing) return yield* this.coordinators.enqueue(repository.id, execution);
 			const stream = execution.configuration.streams[execution.stream];
 			if (
-				execution.operation === 'prepare'
+				execution.operation === prepareOperation
 				&& !execution.plan
 				&& execution.version
 				&& stream?.prepare.strategy !== 'workflow'
@@ -890,10 +890,10 @@ export class AutomationService {
 			const granted: Grant[] = [];
 			for (const stream of choices.streams) {
 				const requested: { operation: string; alias: string; environment?: string }[] = [
-					...(['prepare', 'release'] as const).flatMap(operation =>
+					...reservedOperations.flatMap(operation =>
 						Object.values(stream[operation]?.credentials ?? {}).map(alias => ({ operation, alias }))
 					),
-					...(['prepare', 'release'] as const).flatMap(operation =>
+					...reservedOperations.flatMap(operation =>
 						workflowPaths(stream[operation]?.file).flatMap(path =>
 							workflowCredentials(merged.files[path], operation).credentials.map(credential => ({
 								operation,

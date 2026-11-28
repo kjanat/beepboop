@@ -1,4 +1,5 @@
 import { Clock, Effect } from 'effect';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { publishWhenNames, publishWhenSentences } from '@/domain/setup-terms.ts';
@@ -32,7 +33,7 @@ export function createReleasePreparation(
 		const identity = yield* planIdentity(plan, repository);
 		const execution = yield* createExecution(repository, {
 			stream,
-			operation: 'prepare',
+			operation: prepareOperation,
 			eventId: `plan:${identity}`,
 			sourceSha: repository.sha,
 			version: 'version' in plan ? plan.version : undefined,
@@ -63,7 +64,7 @@ export function createManagedPreparation(
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');
 		const identity = yield* planIdentity(plan, repository);
 		const eventId = `plan:${identity}`;
-		const id = yield* executionId(repository.id, stream, 'prepare', eventId);
+		const id = yield* executionId(repository.id, stream, prepareOperation, eventId);
 		const versions = 'version' in plan
 			? plan.version
 			: plan.groups.map(group => `${group.id} ${group.version}`).join(', ');
@@ -73,7 +74,7 @@ export function createManagedPreparation(
 			repositoryId: repository.id,
 			repository: repository.name,
 			stream,
-			operation: 'prepare',
+			operation: prepareOperation,
 			eventId,
 			configuration: structuredClone(configuration),
 			configurationSha: repository.sha,
