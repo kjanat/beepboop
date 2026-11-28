@@ -763,7 +763,7 @@ test('distribution refs require signed immutable version publication in every co
 	const document = { streams: { main: { release: { workflow: { file: 'publish.yml', refs: repeated } } } } };
 	const decoded = safeDecode(configurationSchema, document);
 	expect(decoded.success ? [] : schemaIssues(decoded.error).map(issueMessage)).toContain(
-		'streams.main.release.workflow.refs.distribution.files: Distribution files must be a nonempty unique list',
+		'streams.main.release.workflow.refs.distribution.files: Use distinct, non-overlapping repository-relative distribution file paths outside Git and workflows',
 	);
 });
 

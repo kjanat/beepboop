@@ -24,7 +24,9 @@ export function editTomlVersion(
 	key = 'version',
 ): string | undefined {
 	const keyPattern = key.split('.').map(escapeRegExp).join(String.raw`[ \t]*\.[ \t]*`);
-	const assignment = new RegExp(String.raw`^([ \t]*${keyPattern}[ \t]*=[ \t]*)(["'])([^"'\r\n]*)\2([ \t]*(?:#[^\r\n]*)?\r?)$`);
+	const assignment = new RegExp(
+		String.raw`^([ \t]*${keyPattern}[ \t]*=[ \t]*)(["'])([^"'\r\n]*)\2([ \t]*(?:#[^\r\n]*)?\r?)$`,
+	);
 	let current = '', count = 0;
 	const after = before.split('\n').map(line => {
 		const heading = /^\s*\[([^\]]+)\]/.exec(line);

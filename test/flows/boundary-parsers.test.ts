@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Option } from 'effect';
 import { parseWatchedPackage } from '@/domain/catalog.ts';
-import { isDistributionPath } from '@/domain/distribution-path.ts';
+import { validDistributionPath } from '@/domain/distribution-validation.ts';
 import { botIdentityOf, botLogin, parseBotIdentity } from '@/github/bot-identity.ts';
 
 test('a watched package names a known registry and a package', () => {
@@ -11,7 +11,9 @@ test('a watched package names a known registry and a package', () => {
 });
 
 test('distribution paths stay outside Git metadata and workflows', () => {
-	for (const path of ['dist/cli.js', '.github/action.yml', 'a/.gitignore']) expect(isDistributionPath(path)).toBe(true);
+	for (const path of ['dist/cli.js', '.github/action.yml', 'a/.gitignore']) {
+		expect(validDistributionPath(path)).toBe(true);
+	}
 	for (
 		const path of [
 			'',
@@ -26,7 +28,7 @@ test('distribution paths stay outside Git metadata and workflows', () => {
 			'.GitHub/Workflows',
 			'.github/workflows/release.yml',
 		]
-	) expect(isDistributionPath(path)).toBe(false);
+	) expect(validDistributionPath(path)).toBe(false);
 });
 
 test('a bot identity carries the noreply address of its login and ID', () => {
