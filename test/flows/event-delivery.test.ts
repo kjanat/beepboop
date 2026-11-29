@@ -116,10 +116,19 @@ test('a delivery for a missing repository stays pending', async () => {
 });
 
 test('an invalid repository configuration receives no delivery', async () => {
-	const { delivery } = await follower(releaseOperation);
+	const { delivery } = await follower('missing');
 	await world.run(deliverEvent(delivery, release));
 	expect(await deliveryRows()).toEqual([]);
 	expect(await world.run(delivery.events.event(release.id))).toEqual(release);
+});
+
+test('a subscription to the release operation of its stream delivers a release execution', async () => {
+	const { delivery, enqueued, accept } = await follower(releaseOperation);
+	accept();
+	await world.run(deliverEvent(delivery, release));
+	expect(enqueued.map(execution => [execution.stream, execution.operation])).toEqual([
+		[defaultStreamName, releaseOperation],
+	]);
 });
 
 test('the scheduled sweep delivers an outbox release event before it acknowledges it', async () => {

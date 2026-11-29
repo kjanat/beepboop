@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Validator } from '@cfworker/json-schema';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer, field } from '@root/test/support/http.ts';
@@ -20,7 +21,7 @@ import {
 	parseRepositoryConfiguration,
 	resolveConfiguration,
 } from '@/domain/configuration/presets.ts';
-import { configurationSchema, issueMessage } from '@/domain/configuration/schema.ts';
+import { configurationSchema, issueMessage, operations } from '@/domain/configuration/schema.ts';
 import {
 	identityOf,
 	identityPackageName,
@@ -31,6 +32,7 @@ import {
 import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -806,6 +808,40 @@ test('a subscription that names an Object.prototype member as its stream is refu
 	]);
 });
 
+test('a subscription names an operation that the stream configures, prepare and release included', () => {
+	const subscribed = (operation: string, release?: { workflow: { file: string } }) =>
+		safeDecode(configurationSchema, {
+			streams: { main: { workflows: { build: { file: 'build.yml' } }, ...(release ? { release } : {}) } },
+			subscriptions: [{ id: 's', source: 'octo/tool', event: 'release', stream: 'main', operation }],
+		});
+	const issues = (decoded: ReturnType<typeof subscribed>) =>
+		decoded.success ? [] : schemaIssues(decoded.error).map(issueMessage);
+	expect(issues(subscribed('build'))).toEqual([]);
+	expect(issues(subscribed('release', { workflow: { file: 'release.yml' } }))).toEqual([]);
+	expect(issues(subscribed('release'))).toEqual([
+		'subscriptions.0.operation: Subscription references an unknown operation',
+	]);
+	expect(issues(subscribed('Not An Operation'))).toEqual([
+		'subscriptions.0.operation: Expected "prepare" | "release"',
+		'subscriptions.0.operation: Expected a valid value',
+	]);
+	const decoded = subscribed('build');
+	if (!decoded.success) throw decoded.error;
+	expect(decoded.data.subscriptions[0]).toMatchObject({ operation: configuredOperationNamed('build') });
+});
+
+test('operations are keyed by operation name and skip keys that name no configured operation', () => {
+	const decoded = decodeSync(configurationSchema, {
+		streams: { main: { workflows: { build: { file: 'build.yml' } }, prepare: { workflow: { file: 'prepare.yml' } } } },
+	});
+	const stream = decoded.streams[defaultStreamName];
+	if (!stream) throw new Error('main is missing');
+	const build = stream.workflows.build;
+	if (!build) throw new Error('build is missing');
+	const keyed = operations({ ...stream, workflows: { ...stream.workflows, 'Bad Key': build, release: build } });
+	expect([...keyed.keys()]).toEqual([configuredOperationNamed('build'), prepareOperation]);
+});
+
 test('the parser and schema agree on job gates', () => {
 	const document = (needsJobs: unknown, mode = 'observe') => ({
 		streams: {
@@ -889,6 +925,13 @@ test('the configuration schema checks operation dependencies, schedules and WinG
 	const unknown = safeDecode(configurationSchema, document({ build: { file: 'build.yml', needs: ['missing'] } }));
 	expect(unknown.success ? [] : schemaIssues(unknown.error).map(issueMessage)).toEqual([
 		'streams.main.workflows.build.needs: Unknown dependency missing',
+	]);
+	const unnamed = safeDecode(
+		configurationSchema,
+		document({ build: { file: 'build.yml', needs: ['Not An Operation'] } }),
+	);
+	expect(unnamed.success ? [] : schemaIssues(unnamed.error).map(issueMessage)).toEqual([
+		'streams.main.workflows.build.needs: Unknown dependency Not An Operation',
 	]);
 });
 

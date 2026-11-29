@@ -3323,8 +3323,19 @@
 								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",
@@ -3387,8 +3398,19 @@
 								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",
@@ -3506,8 +3528,19 @@
 								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",

@@ -22,7 +22,14 @@ import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.t
 import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
-import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import {
+	operationName,
+	parseOperation,
+	prepareOperation,
+	releaseOperation,
+	reservedOperations,
+} from '@/domain/release-operation.ts';
 import {
 	approvalPolicies,
 	defaultApprovalPolicy,
@@ -138,7 +145,7 @@ const subscriptionValue = Schema.Union([
 		...subscriptionFields,
 		event: Schema.Literals(automationEventKinds),
 		stream: streamNameSchema,
-		operation: Schema.String,
+		operation: operationName,
 	}),
 	mutableStruct({ ...subscriptionFields, event: Schema.Literal(packageVersionChangedEvent), issue: subscriptionIssue }),
 ]);
@@ -428,7 +435,7 @@ function streamSchema() {
 	}, value => value).annotate({ identifier: 'stream' });
 }
 
-const subscriptionCommon = { id: identifier, source: nonempty, stream: streamNameSchema, operation: nonempty };
+const subscriptionCommon = { id: identifier, source: nonempty, stream: streamNameSchema, operation: operationName };
 function subscriptionSchema() {
 	const release = strictStruct({
 		...subscriptionCommon,
@@ -486,23 +493,37 @@ const winget = mapped(
 export type WorkflowBinding = Decoded<ReturnType<typeof bindingSchema>>;
 export type Stream = Decoded<ReturnType<typeof streamSchema>>;
 export type Subscription = Decoded<ReturnType<typeof subscriptionSchema>>;
-export function operations(stream: Stream): ReadonlyMap<string, WorkflowBinding> {
-	const result = new Map<string, WorkflowBinding>(Object.entries(stream.workflows));
-	for (const name of reservedOperations) result.delete(name);
+export function operations(stream: Stream): ReadonlyMap<Operation, WorkflowBinding> {
+	const result = new Map<Operation, WorkflowBinding>();
+	for (const [name, binding] of Object.entries(stream.workflows)) {
+		const operation = parseOperation(name);
+		if (operation !== undefined && !reservedOperations.some(reserved => reserved === operation)) {
+			result.set(operation, binding);
+		}
+	}
 	if (stream.prepare.workflow) result.set(prepareOperation, stream.prepare.workflow);
 	if (stream.release.workflow) result.set(releaseOperation, stream.release.workflow);
 	return result;
 }
 
+export function operationNamed(
+	configured: ReadonlyMap<Operation, WorkflowBinding>,
+	name: string,
+): WorkflowBinding | undefined {
+	const operation = parseOperation(name);
+	return operation === undefined ? undefined : configured.get(operation);
+}
+
 function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext): void {
 	const operationsOf = operations(stream);
+	const bindingOf = (name: string) => operationNamed(operationsOf, name);
 	const where = (name: string): (string | number)[] =>
 		reservedOperations.some(reserved => reserved === name) ? [...path, name, 'workflow'] : [...path, 'workflows', name];
 	let cyclic = false;
 	dependencyOrder(
 		operationsOf.keys(),
 		(name, dependent): Result.Result<readonly string[] | undefined> => {
-			const operation = operationsOf.get(name);
+			const operation = bindingOf(name);
 			if (operation) return Result.succeed(operation.needs ?? []);
 			if (dependent !== undefined) {
 				issue(ctx, 'unknown-reference', `Unknown dependency ${name}`, [...where(dependent), 'needs']);
@@ -517,10 +538,10 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 	);
 	if (cyclic) return;
 	const approved = (name: string): boolean =>
-		name === releaseOperation || (operationsOf.get(name)?.needs ?? []).some(approved);
+		name === releaseOperation || (bindingOf(name)?.needs ?? []).some(approved);
 	for (const [name, operation] of operationsOf) {
 		for (const needed of operation.needs ?? []) {
-			if (operationsOf.get(needed)?.backfill) {
+			if (bindingOf(needed)?.backfill) {
 				issue(ctx, 'reserved-operation', `Operation ${name} cannot depend on backfill ${needed}`, [
 					...where(name),
 					'needs',
@@ -528,7 +549,7 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 			}
 		}
 		for (const input of operation.artifactInputs ?? []) {
-			if (!operationsOf.get(input.operation)?.outputs?.some(output => output.id === input.output)) {
+			if (!bindingOf(input.operation)?.outputs?.some(output => output.id === input.output)) {
 				issue(
 					ctx,
 					'unknown-reference',
@@ -538,7 +559,7 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 			}
 		}
 		for (const needed of Object.keys(operation.needsJobs ?? {})) {
-			if (!operation.needs?.includes(needed) || operationsOf.get(needed)?.mode !== observeMode) {
+			if (!operation.needs?.includes(needed) || bindingOf(needed)?.mode !== observeMode) {
 				issue(ctx, 'unknown-reference', `needsJobs.${needed} must name an observed operation listed in needs`, [
 					...where(name),
 					'needsJobs',
@@ -584,7 +605,7 @@ export const configurationSchema = mapped(
 				const stream = Object.hasOwn(configuration.streams, subscription.stream)
 					? configuration.streams[subscription.stream]
 					: undefined;
-				if (!stream || !Object.hasOwn(stream.workflows, subscription.operation)) {
+				if (!stream || !operations(stream).has(subscription.operation)) {
 					issue(ctx, 'unknown-reference', 'Subscription references an unknown operation', [
 						'subscriptions',
 						index,

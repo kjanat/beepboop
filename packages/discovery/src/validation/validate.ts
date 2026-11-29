@@ -1,7 +1,7 @@
 import { Result } from 'effect';
 import { backfillRefusal, backfillRefusalMessage } from '@/domain/configuration/backfill.ts';
 import type { Configuration, Stream } from '@/domain/configuration/schema.ts';
-import { operations as operationsOf } from '@/domain/configuration/schema.ts';
+import { operationNamed, operations as operationsOf } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -23,7 +23,7 @@ function releaseDispatches(stream: Stream): Set<string> {
 	const dispatched = new Set<string>();
 	const visit = (name: string): void => {
 		if (dispatched.has(name)) return;
-		const binding = operations.get(name);
+		const binding = operationNamed(operations, name);
 		if (!binding) return;
 		dispatched.add(name);
 		for (const dependency of binding.needs ?? []) visit(dependency);
