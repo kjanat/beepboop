@@ -22,7 +22,9 @@ function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, e
 		yield* writeOutput('publication-url', begun.publicationUrl ?? '');
 		yield* writeOutput('publication-urls', JSON.stringify(begun.publicationUrls));
 		yield* writeOutput('execution-id', begun.id);
-		for (const message of begun.configurationWarnings) yield* warning(message, configurationPath);
+		const annotations = begun.configurationWarningAnnotations
+			?? begun.configurationWarnings.map(message => ({ file: configurationPath, message }));
+		for (const { file, message } of annotations) yield* warning(message, file);
 		const directory = yield* Effect.fromResult(required(environment, 'RUNNER_TEMP'));
 		const contextFile = join(directory, `execution-context-${crypto.randomUUID()}.json`);
 		yield* Effect.fromResult(attempt(() => writeFileSync(contextFile, JSON.stringify(body), { mode: 0o600 })));

@@ -156,7 +156,7 @@ test('a managed release travels from discovery to a verified publication', async
 	expect(begun.outputs['execution-id']).toBe(releaseExecution.id);
 	expect(begun.logs.filter(line => line.startsWith('::warning'))).toEqual([
 		`::warning file=.github/beepboop.json::${deprecation}`,
-		`::warning file=.github/beepboop.json::${beginOperation}`,
+		`::warning file=.github/workflows/mirror.yml::${beginOperation}`,
 	]);
 	expect(text(JSON.parse(begun.outputs.context ?? '{}'), 'state')).toBe('running');
 

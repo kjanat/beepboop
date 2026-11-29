@@ -118,6 +118,9 @@ export type ExecutionView = Decoded<typeof executionView>;
 export const workflowBeginView = mutableStruct({
 	...executionView.fields,
 	configurationWarnings: mutableArray(Schema.String),
+	configurationWarningAnnotations: Schema.optional(
+		mutableArray(mutableStruct({ file: Schema.String, message: Schema.String })),
+	),
 	publicationUrls: mutableRecord(Schema.String, Schema.String),
 	publicationUrl: Schema.optional(Schema.String),
 	plan: Schema.optional(workflowBeginPreparationPlanView),

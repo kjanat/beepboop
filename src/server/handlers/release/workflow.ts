@@ -5,6 +5,7 @@ import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { configurationWarningCodes, messages } from '@/domain/problems/diagnostics.ts';
@@ -163,12 +164,17 @@ export const workflowEndpoints = {
 				context.identity,
 			);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
+			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			return {
 				...executionViewOf(registered),
 				...plannedPublicationUrls(registered),
-				configurationWarnings: messages(
-					(repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code)),
-				),
+				configurationWarnings: messages(warnings),
+				configurationWarningAnnotations: warnings.map(entry => ({
+					file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'
+						? entry.subject.path
+						: configurationPath,
+					message: entry.message,
+				})),
 				plan: registered.preparation?.plan,
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,

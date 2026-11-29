@@ -114,6 +114,47 @@ test('the packed begin action exposes publication URLs by ID and the optional si
 	}
 });
 
+const deprecatedKeyWarning = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
+const deprecatedBeginOperationWarning =
+	'.github/workflows/mirror.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.';
+async function beginWarnings(fields: Record<string, unknown>): Promise<string[]> {
+	const repository = widget(world.github);
+	world.network.serve(
+		new URL(origin).host,
+		() => Response.json(begunExecution(repository, { id: 'publish', publicationUrls: {}, ...fields })),
+	);
+	const begun = await runAction(
+		world,
+		'begin',
+		{ repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' },
+		{ EXECUTION_ID: 'publish' },
+	);
+	return begun.logs.filter(line => line.startsWith('::warning'));
+}
+
+test('the begin action annotates each configuration warning with the file that the server names', async () => {
+	expect(
+		await beginWarnings({
+			configurationWarnings: [deprecatedKeyWarning, deprecatedBeginOperationWarning],
+			configurationWarningAnnotations: [
+				{ file: '.github/beepboop.json', message: deprecatedKeyWarning },
+				{ file: '.github/workflows/mirror.yml', message: deprecatedBeginOperationWarning },
+			],
+		}),
+	).toEqual([
+		`::warning file=.github/beepboop.json::${deprecatedKeyWarning}`,
+		`::warning file=.github/workflows/mirror.yml::${deprecatedBeginOperationWarning}`,
+	]);
+});
+
+test('the begin action annotates configuration warnings without file names on the configuration file', async () => {
+	expect(await beginWarnings({ configurationWarnings: [deprecatedKeyWarning, deprecatedBeginOperationWarning] }))
+		.toEqual([
+			`::warning file=.github/beepboop.json::${deprecatedKeyWarning}`,
+			`::warning file=.github/beepboop.json::${deprecatedBeginOperationWarning}`,
+		]);
+});
+
 test('large begin contexts travel through a file and the packed prepare process can start', async () => {
 	const before = `${JSON.stringify({ name: 'widget', version: '1.0.0', description: 'x'.repeat(300_000) })}\n`;
 	const after = before.replace('1.0.0', '1.1.0');
