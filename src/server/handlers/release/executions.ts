@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { backfillRefusal } from '@/domain/configuration/backfill.ts';
+import { backfillRefusal, backfillRefusalMessage } from '@/domain/configuration/backfill.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -107,7 +107,7 @@ export const executionEndpoints = {
 			const repository = yield* requireReady(yield* service.catalog.refresh(parent.repository, parent.repositoryId));
 			const binding = repository.configuration.streams[parent.stream]?.workflows[input.operation];
 			const refusal = backfillRefusal(input.operation, binding, repository.defaultBranch);
-			if (refusal) return yield* precondition(refusal);
+			if (refusal) return yield* precondition(backfillRefusalMessage(refusal));
 			const gateway = service.gateway;
 			const token = yield* gateway.token(parent.repository, parent.repositoryId, { contents: 'read' });
 			const published = yield* readExistingReleaseById(gateway, parent.repository, release.releaseId, token);

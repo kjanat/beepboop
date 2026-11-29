@@ -1,12 +1,12 @@
 import { Result } from 'effect';
-import { backfillRefusal } from '@/domain/configuration/backfill.ts';
+import { backfillRefusal, backfillRefusalMessage } from '@/domain/configuration/backfill.ts';
 import type { Configuration, Stream } from '@/domain/configuration/schema.ts';
 import { operations as operationsOf } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -160,8 +160,17 @@ export function validateAgainst(
 				);
 				continue;
 			}
-			const refusal = binding.backfill && backfillRefusal(operation, binding, snapshot.repository?.defaultBranch);
-			if (refusal) report('blocking', 'binding-not-dispatchable', at, `Stream ${name} ${operation}: ${refusal}`);
+			const typed = parseOperation(operation);
+			const refusal = binding.backfill && typed !== undefined
+				&& backfillRefusal(typed, binding, snapshot.repository?.defaultBranch);
+			if (refusal) {
+				report(
+					'blocking',
+					'binding-not-dispatchable',
+					at,
+					`Stream ${name} ${operation}: ${backfillRefusalMessage(refusal)}`,
+				);
+			}
 			if (binding.mode === 'observe') continue;
 			const workflow = inventory.workflows.find(candidate => candidate.file === binding.file);
 			if (

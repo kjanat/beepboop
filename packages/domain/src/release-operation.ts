@@ -14,3 +14,7 @@ export const configuredOperation = Schema.String.check(matchesPattern(identifier
 export const operationName = Schema.Union([Schema.Literals(reservedOperations), configuredOperation]);
 export type ConfiguredOperation = typeof configuredOperation.Type;
 export type Operation = ReservedOperation | ConfiguredOperation;
+const isConfiguredOperation = Schema.is(configuredOperation);
+export function parseOperation(name: string): Operation | undefined {
+	return reservedOperations.find(reserved => reserved === name) ?? (isConfiguredOperation(name) ? name : undefined);
+}
