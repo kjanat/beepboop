@@ -5,7 +5,7 @@ import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
-import { generatedWorkflow } from '@/domain/workflow-setup.ts';
+import { generatedWorkflow, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile } from '@/setup/editing/commands.ts';
@@ -24,7 +24,6 @@ import {
 	triggerChoices,
 } from '@/setup/editing/rules.ts';
 import type { SetupPlan, SetupWorkflow } from '@/setup/types.ts';
-import { triggerHandovers } from '@/setup/types.ts';
 import { node, Refused } from '@/ui/browser/dom.ts';
 
 export const element = node;
@@ -289,7 +288,7 @@ export function workflow(
 				const parsed = safeDecode(generatedWorkflow, {
 					file: editor.file(),
 					job: chosen,
-					triggers: triggers.disabled ? 'review' : triggerHandovers.find(value => value === triggers.value) ?? 'review',
+					triggers: triggers.disabled ? 'review' : workflowTriggers.find(value => value === triggers.value) ?? 'review',
 					commands: commands.disabled ? kept?.job === chosen ? kept.commands : '' : commands.value,
 					publicationSteps: Object.fromEntries(
 						[...mappingControls].filter(([, control]) => control.value).map(([id, control]) => [id, control.value]),

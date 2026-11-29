@@ -7,6 +7,7 @@ import { executionLookState, stateOf } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { planReview } from '@/contract/views.ts';
 import type { RepositoryView } from '@/discovery/contract.ts';
+import { defaultApprovalPolicy } from '@/domain/release-start.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 import type { NotificationsView } from '@/notifications/contract.ts';
 
@@ -82,7 +83,7 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 					stream: name,
 					'start workflow': stream.start?.find(start => start.via === 'action')?.workflow ?? look.note('none'),
 					bump: stream.prepare?.bump ?? look.note('pr until chosen'),
-					approval: stream.release?.approval ?? 'required',
+					approval: stream.release?.approval ?? defaultApprovalPolicy,
 				})),
 			);
 			for (const [name] of streams) {

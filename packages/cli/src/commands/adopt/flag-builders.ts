@@ -13,6 +13,7 @@ import {
 	publishWhenQuestion,
 	publishWhens,
 	startFromQuestion,
+	streamVersioning,
 	versionLandings,
 	versionLandsQuestion,
 	versionPrMergeQuestion,
@@ -21,7 +22,6 @@ import {
 	versionScopes,
 } from '@/domain/setup-terms.ts';
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
-import { streamVersionings } from '@/setup/contract.ts';
 
 export const describedSetupFlags = {
 	stream: flag.string().describe('Release group the setup flags change; needed when the proposal has several'),
@@ -37,7 +37,7 @@ export const describedSetupFlags = {
 	'publish-when': flag.enum(publishWhens).describe(publishWhenQuestion),
 	'version-pr-merge': flag.enum(versionPrMerges).describe(versionPrMergeQuestion),
 	required: flag.array(flag.string()).deprecated('Use --must-publish'),
-	versioning: flag.enum(streamVersionings).deprecated('Use --version-scope'),
+	versioning: flag.enum(streamVersioning).deprecated('Use --version-scope'),
 	start: flag.array(flag.enum(configurableStarts)).deprecated('Use --start-from'),
 	bump: flag.enum(versionBumps).deprecated('Use --version-lands'),
 	approval: flag.enum(approvalPolicies).deprecated('Use --publish-when'),
