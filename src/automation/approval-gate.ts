@@ -11,6 +11,7 @@ import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-j
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';
+import { startApprover } from '@/domain/execution-approvers.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -336,7 +337,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const { pending, failed, skipped } = forced
 					? { pending: [], failed: [], skipped: [] }
 					: yield* commitChecks(execution);
-				if (execution.approvedBy === 'start' && failed.length) {
+				if (execution.approvedBy === startApprover && failed.length) {
 					yield* executions.put(inState(stoppedByGateFindings(execution, failed), 'failed'));
 					return true;
 				}
@@ -399,7 +400,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						current = blocked.length ? stoppedByGateFindings(execution, blocked) : withoutReason(execution);
 						yield* executions.put(current);
 					}
-					if (blocked.length && current.approvedBy === 'start') {
+					if (blocked.length && current.approvedBy === startApprover) {
 						yield* executions.put(inState(stoppedByGateFindings(current, blocked), 'failed'));
 						return 'continue' as const;
 					}

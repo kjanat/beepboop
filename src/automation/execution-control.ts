@@ -11,6 +11,7 @@ import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress, RecoveryAction } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
+import { startApprover } from '@/domain/execution-approvers.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -318,7 +319,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						);
 					}
 					if (
-						prior?.state === 'awaiting-approval' && prior.approvedBy === undefined && execution.approvedBy === 'start'
+						prior?.state === 'awaiting-approval' && prior.approvedBy === undefined
+						&& execution.approvedBy === startApprover
 					) {
 						const started = withoutApprovalRequest({
 							...prior,
@@ -329,7 +331,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						yield* executions.put(started);
 						return started;
 					}
-					if (prior?.operation === releaseOperation && execution.approvedBy === 'start') {
+					if (prior?.operation === releaseOperation && execution.approvedBy === startApprover) {
 						return yield* restartRelease(prior, execution);
 					}
 					if (prior?.operation === prepareOperation && execution.started && retiredStates.includes(prior.state)) {

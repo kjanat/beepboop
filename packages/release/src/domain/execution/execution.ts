@@ -1,5 +1,6 @@
 import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
+import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -301,10 +302,10 @@ export function reclaiming(execution: Execution, reclaims: RefState[]): Executio
 	return { ...execution, reclaims };
 }
 export function approvedByStart(execution: Execution, started: ReleaseStarted): Execution {
-	return { ...execution, approvedBy: 'start', started };
+	return { ...execution, approvedBy: startApprover, started };
 }
 export function approvedByMerge(execution: Execution): Execution {
-	return { ...execution, approvedBy: 'merge' };
+	return { ...execution, approvedBy: mergeApprover };
 }
 export function withPublications(execution: Execution, publications: Publication[]): Execution {
 	return { ...execution, publications };

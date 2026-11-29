@@ -1,5 +1,6 @@
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';
+import { startApprover } from '@/domain/execution-approvers.ts';
 import { inState, neverDispatched, reopened, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { Execution, ExecutionIn } from '@/release/domain/execution/types.ts';
 
@@ -115,7 +116,7 @@ export function restartedRelease(prior: Execution, request: Execution): ReleaseR
 	const { approvalRequest: _approvalRequest, ...fields } = prior;
 	const started: Execution = {
 		...fields,
-		approvedBy: 'start',
+		approvedBy: startApprover,
 		...(request.started ? { started: request.started } : {}),
 		...(request.initiatedBy ? { initiatedBy: request.initiatedBy } : {}),
 	};

@@ -5,6 +5,7 @@ import { routes } from '@/contract/routes.ts';
 import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/domain/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { startApprover } from '@/domain/execution-approvers.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -227,7 +228,7 @@ export function beginRelease(
 		if (beginning.kind === 'restart-stopped-release') {
 			const queued = yield* service.enqueue(repository, {
 				...beginning.restart,
-				approvedBy: 'start',
+				approvedBy: startApprover,
 				initiatedBy: actor,
 				started: beginning.started,
 			});
@@ -247,7 +248,7 @@ export function beginRelease(
 			releaseExecution.initiatedBy = actor;
 			if (claim.reclaims.length) releaseExecution.reclaims = claim.reclaims;
 			if (started) {
-				releaseExecution.approvedBy = 'start';
+				releaseExecution.approvedBy = startApprover;
 				releaseExecution.started = started;
 			}
 			const queued = yield* service.enqueue(repository, releaseExecution);

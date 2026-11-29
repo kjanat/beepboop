@@ -2,6 +2,7 @@ import { Schema, SchemaGetter } from 'effect';
 import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
+import { executionApprovers } from '@/domain/execution-approvers.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -256,7 +257,7 @@ const executionFields = {
 	currentWorkflow: Schema.optional(Schema.Boolean),
 	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
 	titled: Schema.optional(Schema.Boolean),
-	approvedBy: Schema.optional(Schema.Literals(['merge', 'start'])),
+	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
 	started: Schema.optional(releaseStarted),
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
 	gateFindings: Schema.optional(gateFindings),
