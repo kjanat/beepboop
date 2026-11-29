@@ -14,6 +14,7 @@ import {
 } from '@/discovery/release-graph/package-managers.ts';
 import { packDirectories } from '@/discovery/release-graph/shell.ts';
 import type { Destination, Job, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
+import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import {
 	declaredWorkspaces,
 	inWorkspaces,
@@ -1614,12 +1615,8 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 	}
 	const notes = workflows.filter(workflow =>
 		workflow.jobs.some(job => job.actions.length || job.runs.length)
-		&& /(?:\$\/|\.\/|kjanat\/beepboop\/)actions\/token\b/.test(
-			snapshot.files[workflowPath(workflow.file)] ?? '',
-		)
-		&& !/(?:\$\/|\.\/|kjanat\/beepboop\/)actions\/(?:begin|report)\b/.test(
-			snapshot.files[workflowPath(workflow.file)] ?? '',
-		)
+		&& mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['token'])
+		&& !mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['begin', 'report'])
 	).map(workflow =>
 		`${code(workflow.file)} already requests a Beepboop token, but reports no executions; observation adds that.`
 	);
