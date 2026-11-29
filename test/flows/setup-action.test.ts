@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { materialize } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { npmManifest } from '@root/test/support/repositories.ts';
+import { resolvedRepositoryConfiguration } from '@root/test/support/setup.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Result, Schema } from 'effect';
 import { parse, stringify } from 'yaml';
@@ -27,8 +28,10 @@ function snapshot(files: Record<string, string>): Snapshot {
 		paths: Object.keys(files),
 	};
 }
-function preview(source: Snapshot, choices?: SetupChoices) {
-	return Effect.runPromise(previewSetup(source, discover(source), choices, { head: null }));
+async function preview(source: Snapshot, choices?: SetupChoices) {
+	return Effect.runPromise(
+		previewSetup(source, discover(source), choices, { head: null }, await resolvedRepositoryConfiguration(source)),
+	);
 }
 
 test('the github-action preset names the release and aliases workflows that setup generates', () => {

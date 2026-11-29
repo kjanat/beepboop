@@ -5,8 +5,12 @@ import type { Api, Reply } from '@root/test/support/http.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Predicate, Result } from 'effect';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
-import { mergeConfiguration } from '@/domain/configuration/presets.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
+import { mergeConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
+import type { Configuration } from '@/domain/configuration/schema.ts';
+import type { Snapshot } from '@/domain/inventory.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import { fromJson } from '@/domain/problems/classify.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
@@ -21,6 +25,15 @@ export function withDefaultPreset(file: string): unknown {
 		|| !Predicate.isObject(base)
 	) return value;
 	return Result.getOrThrow(mergeConfiguration({ ...base }, { ...value }));
+}
+
+export function resolvedRepositoryConfiguration(snapshot: Snapshot): Promise<Configuration> {
+	return Effect.runPromise(
+		fromJson(snapshot.files[configurationPath] ?? '{}').pipe(
+			Effect.flatMap(raw => resolveConfiguration(raw, () => Effect.undefined)),
+			Effect.map(resolved => resolved.configuration),
+		),
+	);
 }
 
 export async function previewSetup(api: Api, repository: string, choices?: SetupChoices): Promise<SetupPlan> {

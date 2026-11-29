@@ -2,7 +2,6 @@ import { Effect, Result, Schema } from 'effect';
 import { binaryCandidates } from '@/discovery/domain/analysis/binary-candidates.ts';
 import { companionProposals } from '@/discovery/domain/analysis/companions.ts';
 import { discover } from '@/discovery/domain/discover.ts';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { ReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { code, inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
@@ -44,6 +43,7 @@ import {
 	bumpOfVersionLands,
 	defaultApprovalPolicy,
 	defaultVersionBump,
+	existingTriggersNames,
 	publishWhenNames,
 	publishWhenSentences,
 	versionLandsNames,
@@ -65,8 +65,14 @@ import { heldNote } from '@/setup/body.ts';
 import { completeChoices, withDependencies, workflowPublishesGitHubRelease } from '@/setup/choices.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
+import type {
+	ReleaseStreamAsWrittenInRepository,
+	RepositoryConfigurationDocumentAsWritten,
+	WorkflowBindingAsWrittenInRepository,
+} from '@/setup/repository-configuration-document.ts';
+import { readRepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
-import { evidence, requirablePackage, storedConfiguration, suggested } from '@/setup/suggest.ts';
+import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
@@ -90,7 +96,7 @@ export function previewSetup(
 	inventory: Inventory,
 	input: unknown,
 	baseline: SetupBaseline,
-	resolved?: Configuration,
+	resolved: Configuration,
 ): Effect.Effect<SetupPlan, DomainError> {
 	return Effect.gen(function*() {
 		const plan = yield* draftSetup(snapshot, inventory, input, baseline, resolved);
@@ -107,21 +113,21 @@ function inferredSetupFromRepository(
 	resolved?: Configuration,
 ) {
 	return Effect.gen(function*() {
-		const raw = yield* storedConfiguration(snapshot);
+		const written = yield* readRepositoryConfigurationDocumentAsWritten(snapshot);
 		const workflows = yield* evidence(snapshot, inventory);
 		const graph = inferReleaseGraph(snapshot, inventory);
 		// Empty selections are allowed in suggestions, but cannot be applied.
 		const candidates = binaryCandidates(snapshot, inventory);
-		const suggestion = suggested(snapshot, raw, workflows, inventory, graph, resolved, baseline.saved, candidates);
+		const suggestion = suggested(snapshot, workflows, inventory, graph, resolved, baseline.saved, candidates);
 		const normalized = safeDecode(setupChoicesSchema, suggestion);
 		const requested = normalized.success ? normalized.data : suggestion;
 		const inferredChoices = completeChoices(
 			snapshot,
 			inventory,
 			{ ...requested, streams: withDependencies(inventory, requested) },
-			raw,
+			written,
 		);
-		return { raw, workflows, graph, candidates, requested, inferredChoices };
+		return { written, workflows, graph, candidates, requested, inferredChoices };
 	});
 }
 export function inferredConfiguration(
@@ -137,7 +143,7 @@ export function inferredConfiguration(
 		);
 		if (snapshot.files[configurationPath] !== undefined || !beginning.size) return undefined;
 		const baseline: SetupBaseline = { head: null };
-		const { raw, workflows, requested } = yield* inferredSetupFromRepository(snapshot, inventory, baseline);
+		const { written, workflows, requested } = yield* inferredSetupFromRepository(snapshot, inventory, baseline);
 		const unbuilt: SetupChoices = {
 			...requested,
 			streams: requested.streams.map(stream => {
@@ -150,9 +156,9 @@ export function inferredConfiguration(
 			snapshot,
 			inventory,
 			{ ...unbuilt, streams: withDependencies(inventory, unbuilt) },
-			raw,
+			written,
 		);
-		const { plan } = yield* drafted(snapshot, inventory, adopted, raw, workflows, baseline);
+		const { plan } = yield* drafted(snapshot, inventory, adopted, written, workflows, baseline);
 		if (plan.blockers.length || plan.edits.some(edit => edit.path !== configurationPath)) return undefined;
 		return plan.edits.find(edit => edit.path === configurationPath)?.after;
 	});
@@ -165,20 +171,20 @@ function draftSetup(
 	resolved?: Configuration,
 ): Effect.Effect<Omit<SetupPlan, 'planId'>, DomainError> {
 	return Effect.gen(function*() {
-		const { raw, workflows, graph, candidates, requested, inferredChoices } = yield* inferredSetupFromRepository(
+		const { written, workflows, graph, candidates, requested, inferredChoices } = yield* inferredSetupFromRepository(
 			snapshot,
 			inventory,
 			baseline,
 			resolved,
 		);
 		const chosen = input === undefined ? undefined : (yield* decodeRequest(setupChoicesInputCodec, input)).choices;
-		const choices = chosen ? completeChoices(snapshot, inventory, chosen, raw) : inferredChoices;
+		const choices = chosen ? completeChoices(snapshot, inventory, chosen, written) : inferredChoices;
 		const inferred = input === undefined || structurallyEqual(choices, inferredChoices);
 		const { plan: drafts, proposedConfiguration } = yield* drafted(
 			snapshot,
 			inventory,
 			choices,
-			raw,
+			written,
 			workflows,
 			baseline,
 			resolved,
@@ -342,14 +348,14 @@ function drafted(
 	snapshot: Snapshot,
 	inventory: Inventory,
 	choices: SetupChoices,
-	raw: Record<string, unknown>,
+	written: RepositoryConfigurationDocumentAsWritten,
 	workflows: WorkflowEvidence[],
 	baseline: SetupBaseline,
 	resolved?: Configuration,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
-		const configuration = structuredClone(raw);
-		const streams = { ...object(configuration.streams) };
+		const configuration = structuredClone(written);
+		const streams = { ...configuration.streams };
 		const edits: SetupPlan['edits'] = [], blockers: string[] = [], notes: string[] = [];
 		const ticked = new Set(choices.streams.flatMap(stream => stream.packages));
 		for (const entry of inventory.diagnostics) {
@@ -374,11 +380,7 @@ function drafted(
 		if (baseline.branchConflict) blockers.push(branchConflictBlocker);
 		const names = new Set<string>(), selectedFiles = new Set<string>();
 		const managers = new Set<string>(
-			Array.isArray(configuration.managers)
-				? configuration.managers.map(String)
-				: Object.keys(raw).length
-				? resolved?.managers ?? []
-				: [],
+			configuration.managers ?? (Object.keys(written).length ? resolved?.managers ?? [] : []),
 		);
 		for (const selection of choices.streams) {
 			const offer = actionReleaseOffer(snapshot);
@@ -418,28 +420,28 @@ function drafted(
 				blockers.push(`${selection.name}: duplicate package identities need distinct package configuration.`);
 			}
 			for (const pkg of selected) managers.add(pkg.manager);
-			const current = object(streams[selection.name]);
-			const key = (value: unknown) => selectorKey(String(value), inventory.packages);
-			const configuredRequired = Array.isArray(current.required) ? current.required.map(key) : undefined;
-			const optional = configuredRequired && Array.isArray(current.packages)
+			const current: ReleaseStreamAsWrittenInRepository = streams[selection.name] ?? {};
+			const key = (value: string) => selectorKey(value, inventory.packages);
+			const configuredRequired = current.mustPublish?.map(key);
+			const optional = configuredRequired && current.packages
 				? current.packages.map(key).filter(id => !configuredRequired.includes(id))
 				: [];
 			const required = selection.observe?.length
 				? selection.mustPublish.filter(id => selected.some(pkg => packageId(pkg) === id))
 				: selected.filter(requirablePackage).map(packageId).filter(id => !optional.includes(key(id)));
-			const updated: Record<string, unknown> = {
+			const updated: ReleaseStreamAsWrittenInRepository = {
 				...current,
 				packages: selection.packages,
-				versioning: selection.versioning,
-				required,
+				versionScope: versionScopeNames[selection.versioning],
+				mustPublish: required,
 				...(selection.versionSource ? { versionSource: selection.versionSource } : {}),
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
-				...(selection.needs ? { needs: selection.needs } : {}),
+				...(selection.needs ? { publicationNeeds: selection.needs } : {}),
 				...(selection.companionModules?.length ? { companionModules: selection.companionModules } : {}),
 			};
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
-			if (!selection.needs) delete updated.needs;
+			if (!selection.needs) delete updated.publicationNeeds;
 			const credentialRequests = streamCredentialRequests(selection, snapshot.files);
 			for (const { file, job } of credentialRequests.unresolvedJobs) {
 				blockers.push(
@@ -449,7 +451,7 @@ function drafted(
 			const granted = credentialRequests.requests;
 			const credentials = [
 				...new Set([
-					...(Array.isArray(current.credentials) ? current.credentials.map(String) : []),
+					...(current.credentials ?? []),
 					...granted.map(entry => entry.alias),
 				]),
 			];
@@ -468,17 +470,17 @@ function drafted(
 					}.`,
 				);
 			}
-			const workflows = object(current.workflows);
+			const workflows = current.workflows ?? {};
 			const clearBackfill = (name: string) =>
-				object(workflows[name]).backfill === true || resolved?.streams[selection.name]?.workflows[name]?.backfill
+				workflows[name]?.backfill === true || resolved?.streams[selection.name]?.workflows[name]?.backfill
 					? { backfill: false }
 					: {};
 			const bindings = Object.fromEntries(
-				Object.entries(workflows).filter(([, value]) => object(value).mode !== observeMode),
+				Object.entries(workflows).filter(([, value]) => value.mode !== observeMode),
 			);
 			for (const entry of selection.observe ?? []) {
-				const observed: Record<string, unknown> = {
-					...object(workflows[entry.name]),
+				const observed: WorkflowBindingAsWrittenInRepository = {
+					...workflows[entry.name],
 					...clearBackfill(entry.name),
 					file: entry.file,
 					mode: observeMode,
@@ -491,14 +493,14 @@ function drafted(
 				bindings[entry.name] = observed;
 			}
 			for (const entry of selection.operations ?? []) {
-				const previous = object(workflows[entry.name]);
+				const previous = workflows[entry.name];
 				const { name: _name, backfill, needs: _needs, needsJobs: _jobs, publications: _publications, ...generator } =
 					entry;
-				const operation: Record<string, unknown> = {
+				const operation: WorkflowBindingAsWrittenInRepository = {
 					...previous,
 					file: entry.file,
-					...(backfill ? { mode: 'dispatch', backfill } : clearBackfill(entry.name)),
-					ref: typeof previous.ref === 'string' ? previous.ref : snapshot.repository.defaultBranch,
+					...(backfill ? { mode: dispatchMode, backfill } : clearBackfill(entry.name)),
+					ref: previous?.ref ?? snapshot.repository.defaultBranch,
 					publications: entry.publications,
 					needs: entry.needs,
 					...(entry.needsJobs ? { needsJobs: entry.needsJobs } : {}),
@@ -523,22 +525,20 @@ function drafted(
 					if (selection.observe?.length) continue;
 					if (
 						operation === prepareOperation && !resolved?.streams[selection.name]?.prepare.workflow
-						&& !object(object(current.prepare).workflow).file
+						&& !current.prepare?.workflow?.file
 					) {
-						const versionFiles = selection.versionFiles
-							?? (Array.isArray(current.versionFiles)
-								? current.versionFiles
-								: resolved?.streams[selection.name]?.versionFiles ?? []);
-						const fileless = !versionsInFiles({ ...inventory, packages: selected }) && !versionFiles.length;
+						const versionFileCount = (selection.versionFiles ?? current.versionFiles
+							?? resolved?.streams[selection.name]?.versionFiles ?? []).length;
+						const fileless = !versionsInFiles({ ...inventory, packages: selected }) && !versionFileCount;
 						const releaseWorkflow = selection.release;
 						const tagged = fileless && selection.versionSource?.kind === 'tags' && releaseWorkflow !== undefined
 							&& (releaseWorkflow.binaries !== undefined || releaseWorkflow.tagPrefix !== undefined
 								|| selection.actionRelease !== undefined
-								|| object(object(object(current.release).workflow).refs).phase === 'version');
+								|| current.release?.workflow?.refs?.phase === 'version');
 						if (!tagged && selected.length && snapshot.paths.some(isLockfile)) {
 							blockers.push(`${selection.name}: select a preparation workflow to regenerate lockfiles.`);
 						}
-						const strategy = object(current.prepare).strategy ?? resolved?.streams[selection.name]?.prepare.strategy;
+						const strategy = current.prepare?.strategy ?? resolved?.streams[selection.name]?.prepare.strategy;
 						if (strategy === 'workflow') {
 							blockers.push(`${selection.name}: select a preparation workflow for the configured workflow strategy.`);
 						}
@@ -559,16 +559,16 @@ function drafted(
 				}
 				selectedFiles.add(workflow.file);
 				managers.add('workflow');
-				const parent = object(current[operation]), previousBinding = object(parent.workflow);
+				const previousBinding = current[operation]?.workflow;
 				const publishesGitHubRelease = operation === releaseOperation
-					&& workflowPublishesGitHubRelease(snapshot, selection, workflow, previousBinding);
+					&& workflowPublishesGitHubRelease(snapshot, selection, workflow, previousBinding?.publications);
 				if (publishesGitHubRelease) managers.add('github-release');
-				const inherited = object(resolved?.streams[selection.name]?.[operation].workflow);
-				const binding: Record<string, unknown> = {
+				const inherited = resolved?.streams[selection.name]?.[operation].workflow;
+				const binding: WorkflowBindingAsWrittenInRepository = {
 					...previousBinding,
 					setup: workflowInput(workflow),
 					file: workflow.file,
-					ref: previousBinding.ref ?? inherited.ref ?? snapshot.repository.defaultBranch,
+					ref: previousBinding?.ref ?? inherited?.ref ?? snapshot.repository.defaultBranch,
 					...(operation === releaseOperation
 						? {
 							publications: workflow.binaries || publishesGitHubRelease
@@ -576,11 +576,11 @@ function drafted(
 								: reported,
 						}
 						: {}),
-					...(operation === releaseOperation && (workflow.binaries || workflow.tagPrefix) && !previousBinding.refs
+					...(operation === releaseOperation && (workflow.binaries || workflow.tagPrefix) && !previousBinding?.refs
 						? { refs: { phase: 'version', prefix: workflow.tagPrefix ?? selection.versionSource?.prefix ?? 'v' } }
 						: {}),
 				};
-				const inputs = { ...object(inherited.inputs), ...object(previousBinding.inputs) };
+				const inputs = { ...inherited?.inputs, ...previousBinding?.inputs };
 				if (operation === releaseOperation && selection.actionRelease) {
 					binding.refs = {
 						phase: 'version',
@@ -594,28 +594,26 @@ function drafted(
 				}
 				const packageTags = selected.filter(pkg => canVerifyPublication(pkg.manager)).map(packageId);
 				if (
-					operation === releaseOperation && object(binding.refs).prefix === 'v' && current.packageTags === undefined
+					operation === releaseOperation && binding.refs?.prefix === 'v' && current.packageTags === undefined
 					&& packageTags.length
 				) updated.packageTags = packageTags;
 				if (shared) inputs[operationInput] = operation;
 				else delete inputs[operationInput];
 				if (Object.keys(inputs).length) binding.inputs = inputs;
 				else delete binding.inputs;
-				if (binding.mode === observeMode || inherited.mode === observeMode) binding.mode = dispatchMode;
+				if (binding.mode === observeMode || inherited?.mode === observeMode) binding.mode = dispatchMode;
 				if (typeof binding.ref === 'string' && binding.ref.includes('*')) {
 					blockers.push(`${selection.name}: ${operation} needs an exact dispatch ref in the existing configuration.`);
 				}
-				Object.assign(updated, {
-					[operation]: {
-						...parent,
-						...(operation === prepareOperation
-							? { strategy: 'managed' }
-							: selection.approval
-							? { approval: selection.approval }
-							: {}),
+				if (operation === prepareOperation) {
+					updated.prepare = { ...current.prepare, strategy: 'managed', workflow: binding };
+				} else {
+					updated.release = {
+						...current.release,
+						...(selection.approval ? { publishWhen: publishWhenNames[selection.approval] } : {}),
 						workflow: binding,
-					},
-				});
+					};
+				}
 				if (shared) continue;
 				const generated = yield* Effect.fromResult(integrateWorkflow(
 					snapshot,
@@ -635,17 +633,16 @@ function drafted(
 				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
-			if (selection.bump) updated.prepare = { ...object(updated.prepare), bump: selection.bump };
+			if (selection.bump) updated.prepare = { ...updated.prepare, versionLands: versionLandsNames[selection.bump] };
 			if (selection.actionRelease && selection.release) {
 				const file = actionAliasesWorkflowFile(selection.name);
-				const previousAlias = object(object(current.workflows).aliases), aliasRefs = object(previousAlias.refs);
-				const ownedAlias = previousAlias.file === file && aliasRefs.phase === 'aliases'
-					&& Array.isArray(previousAlias.needs) && previousAlias.needs.length === 1
-					&& previousAlias.needs[0] === releaseOperation
-					&& Array.isArray(aliasRefs.aliases) && aliasRefs.aliases.length === 2 && aliasRefs.aliases.includes('major')
+				const previousAlias = workflows.aliases, aliasRefs = previousAlias?.refs;
+				const ownedAlias = previousAlias?.file === file && aliasRefs?.phase === 'aliases'
+					&& previousAlias.needs?.length === 1 && previousAlias.needs[0] === releaseOperation
+					&& aliasRefs.aliases?.length === 2 && aliasRefs.aliases.includes('major')
 					&& aliasRefs.aliases.includes('minor');
 				if (
-					selectedFiles.has(file) || Object.keys(previousAlias).length > 0 && !ownedAlias
+					selectedFiles.has(file) || Object.keys(previousAlias ?? {}).length > 0 && !ownedAlias
 					|| snapshot.paths.includes(workflowPath(file)) && !ownedAlias
 				) {
 					blockers.push(
@@ -678,10 +675,12 @@ function drafted(
 				}
 			}
 			if (selection.versionPrMerge) {
-				updated.prepare = { ...object(updated.prepare), versionPrMerge: selection.versionPrMerge };
+				updated.prepare = { ...updated.prepare, versionPrMerge: selection.versionPrMerge };
 			}
 			if (selection.start) {
-				updated.start = selection.start.flatMap(via => via === 'action' ? [{ via, workflow: startWorkflowFile }] : []);
+				updated.startFrom = selection.start.flatMap(via =>
+					via === 'action' ? [{ via, workflow: startWorkflowFile }] : []
+				);
 			}
 			for (const entry of selection.operations ?? []) {
 				const { name: operation, backfill, needs: _needs, needsJobs: _jobs, publications, ...workflow } = entry;
@@ -717,7 +716,7 @@ function drafted(
 						snapshot,
 						selection,
 						selection.release,
-						object(object(current.release).workflow),
+						current.release?.workflow?.publications,
 					),
 					selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
@@ -774,15 +773,26 @@ function drafted(
 		}
 		const before = snapshot.files[configurationPath] ?? '';
 		const stored = yield* fromJson(before || '{}');
-		const written = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
+		const configurationToWrite = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
 		// Do not reformat an unchanged configuration simply to make a PR.
-		const after = structurallyEqual(stored, written)
+		const after = structurallyEqual(stored, configurationToWrite)
 			? before
-			: formatJson(yield* Effect.fromResult(json(written)));
+			: formatJson(yield* Effect.fromResult(json(configurationToWrite)));
 		if (after !== before) edits.unshift({ path: configurationPath, before, after });
 		const prior = baseline.prior
 			? { url: baseline.prior.url, superseded: !!before && baseline.prior.content !== before }
 			: undefined;
+		const preparationStreams = resolved
+			? Object.entries(resolved.streams).map(([name, stream]) => ({
+				name,
+				versionFileCount: stream.versionFiles?.length ?? 0,
+				strategy: stream.prepare.strategy,
+			}))
+			: Object.entries(written.streams ?? {}).map(([name, stream]) => ({
+				name,
+				versionFileCount: stream.versionFiles?.length ?? 0,
+				strategy: stream.prepare?.strategy,
+			}));
 		const access = baseline.workflowAccess;
 		if (access?.kind === 'missing' && edits.some(edit => isWorkflowPath(edit.path))) {
 			blockers.push(
@@ -797,13 +807,8 @@ function drafted(
 			inventory,
 			preparation: {
 				lockfiles: snapshot.paths.filter(isLockfile),
-				versionFileStreams: Object.entries(resolved?.streams ?? object(raw.streams)).filter(([, value]) => {
-					const files = object(value).versionFiles;
-					return Array.isArray(files) && files.length > 0;
-				}).map(([name]) => name),
-				workflowStreams: Object.entries(resolved?.streams ?? object(raw.streams)).filter(([, value]) =>
-					object(object(value).prepare).strategy === 'workflow'
-				).map(([name]) => name),
+				versionFileStreams: preparationStreams.filter(stream => stream.versionFileCount > 0).map(stream => stream.name),
+				workflowStreams: preparationStreams.filter(stream => stream.strategy === 'workflow').map(stream => stream.name),
 			},
 			packageIds: inventory.packages.map(packageId),
 			workflows,
@@ -821,7 +826,7 @@ export function workflowInput(workflow: SetupWorkflow): WorkflowSetupInput {
 	const { file: _file, triggers, commands, publicationSteps, job, credentials, tagPrefix, binaries } = workflow;
 	return {
 		...(job === undefined ? {} : { job }),
-		...(triggers === 'review' ? {} : { triggers }),
+		...(triggers === 'review' ? {} : { existingTriggers: existingTriggersNames[triggers] }),
 		...(commands ? { commands } : {}),
 		...(Object.keys(publicationSteps).length ? { publicationSteps } : {}),
 		...(credentials === undefined ? {} : { credentials }),

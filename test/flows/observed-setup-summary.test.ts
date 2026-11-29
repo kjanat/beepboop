@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { resolvedRepositoryConfiguration } from '@root/test/support/setup.ts';
 import { Effect } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -36,6 +37,7 @@ test('observed release publishing is described without inventing tag triggers or
 			}],
 		},
 		{ head: null },
+		await resolvedRepositoryConfiguration(snapshot),
 	));
 	const stream = plan.choices.streams[0];
 	if (!stream) throw new Error('Missing release stream');
@@ -102,7 +104,13 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 	const snapshot = cargoSnapshot();
 	const inventory = discover(snapshot);
 	const draft = await Effect.runPromise(
-		previewSetup(snapshot, inventory, undefined, { head: null, publishing: missingCrates() }),
+		previewSetup(
+			snapshot,
+			inventory,
+			undefined,
+			{ head: null, publishing: missingCrates() },
+			await resolvedRepositoryConfiguration(snapshot),
+		),
 	);
 	const plan = await Effect.runPromise(parseSetupPlan(JSON.parse(JSON.stringify(draft))));
 	const stream = plan.choices.streams[0];
@@ -154,7 +162,15 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 
 test('saved plans without workflow tag evidence do not infer triggers from observation filters', async () => {
 	const snapshot = cargoSnapshot();
-	const draft = await Effect.runPromise(previewSetup(snapshot, discover(snapshot), undefined, { head: null }));
+	const draft = await Effect.runPromise(
+		previewSetup(
+			snapshot,
+			discover(snapshot),
+			undefined,
+			{ head: null },
+			await resolvedRepositoryConfiguration(snapshot),
+		),
+	);
 	for (const workflow of draft.workflows) delete workflow.tagPatterns;
 	const plan = await Effect.runPromise(parseSetupPlan(JSON.parse(JSON.stringify(draft))));
 	const stream = plan.choices.streams[0];
@@ -181,6 +197,7 @@ test('metadata remains advisory when no publishing workflow is selected', async 
 				}],
 			},
 			{ head: null },
+			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
 	const notes = plan.notes.join('\n');
@@ -208,7 +225,15 @@ function registeredCrates(configs: unknown[] = [], status = 200): PublishingAcce
 }
 
 async function checkedCargo(access: PublishingAccess, snapshot = cargoSnapshot()) {
-	return Effect.runPromise(previewSetup(snapshot, discover(snapshot), undefined, { head: null, publishing: access }));
+	return Effect.runPromise(
+		previewSetup(
+			snapshot,
+			discover(snapshot),
+			undefined,
+			{ head: null, publishing: access },
+			await resolvedRepositoryConfiguration(snapshot),
+		),
+	);
 }
 
 test('adoption checks existing crates and the exact trusted publisher using the Worker credential', async () => {
@@ -566,7 +591,13 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 	const inferred = await checkedCargo(missingCrates(), snapshot);
 	const choices = { streams: inferred.choices.streams.map(stream => ({ ...stream, name: 'custom' })) };
 	const plan = await Effect.runPromise(
-		previewSetup(snapshot, discover(snapshot), choices, { head: null, publishing: missingCrates() }),
+		previewSetup(
+			snapshot,
+			discover(snapshot),
+			choices,
+			{ head: null, publishing: missingCrates() },
+			await resolvedRepositoryConfiguration(snapshot),
+		),
 	);
 	expect(plan.adoption).toBeUndefined();
 	expect(plan.notes.some(note => note.includes('crates.io returned 404 for tool-core'))).toBe(true);

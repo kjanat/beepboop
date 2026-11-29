@@ -1,18 +1,17 @@
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { releaseStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import { approvalPolicyOf, versionBump, versionPrMergeSchema } from '@/domain/setup-terms.ts';
+import { approvalOfPublishWhen, bumpOfVersionLands } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
 import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
+import type { RepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
@@ -22,20 +21,20 @@ export function workflowPublishesGitHubRelease(
 	snapshot: Snapshot,
 	stream: SetupChoices['streams'][number],
 	workflow: SetupWorkflow | undefined,
-	previous: Record<string, unknown>,
+	previousPublications: readonly string[] | undefined,
 ): boolean {
 	if (stream.actionRelease) return !!workflow;
 	if (!workflow || workflow.binaries || stream.observe?.length || stream.versionSource) return false;
 	const release = `github-release:${snapshot.repository.name}`;
 	const source = snapshot.files[workflowPath(workflow.file)];
-	return Array.isArray(previous.publications) && previous.publications.includes(release)
+	return !!previousPublications?.includes(release)
 		|| !!workflow.tagPrefix && source === undefined || workflowActions(source).has('publish-release');
 }
 export function completeChoices(
 	snapshot: Snapshot,
 	inventory: Inventory,
 	choices: SetupChoices,
-	raw: Record<string, unknown>,
+	written: RepositoryConfigurationDocumentAsWritten,
 ): SetupChoices {
 	const context = {
 		inventory,
@@ -48,16 +47,15 @@ export function completeChoices(
 		manager: pkg.manager,
 		...(pkg.versionSource ? { versionSource: pkg.versionSource } : {}),
 	}));
-	const streamCount =
-		new Set([...Object.keys(object(raw.streams)), ...choices.streams.map(stream => stream.name)]).size;
+	const writtenStreams = written.streams ?? {};
+	const streamCount = new Set([...Object.keys(writtenStreams), ...choices.streams.map(stream => stream.name)]).size;
 	const completed = {
 		...choices,
 		streams: choices.streams.map(stream => {
 			const chosen = candidates.filter(pkg => stream.packages.includes(pkg.id));
-			const previousPolicy = object(object(object(object(object(raw.streams)[stream.name]).release).workflow).refs);
-			const actionPrefix = typeof previousPolicy.prefix === 'string'
-				? previousPolicy.prefix
-				: stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount);
+			const stored = writtenStreams[stream.name];
+			const actionPrefix = stored?.release?.workflow?.refs?.prefix
+				?? stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount);
 			const elsewhere = new Set([
 				...(stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? []),
 				...(stream.observe?.flatMap(entry => entry.publications) ?? []),
@@ -115,17 +113,15 @@ export function completeChoices(
 						: {}),
 				};
 			});
-			const stored = object(object(raw.streams)[stream.name]);
-			const configured = object(stored.release).approval;
+			const writtenPublishWhen = stored?.release?.publishWhen;
 			const approval = stream.approval
-				?? approvalPolicyOf(configured);
-			const starts = safeDecode(releaseStarts, stored.start);
+				?? (writtenPublishWhen === undefined ? undefined : approvalOfPublishWhen[writtenPublishWhen]);
 			const start = stream.start
-				?? (starts.success ? starts.data.flatMap(entry => entry.via === 'action' ? [entry.via] : []) : undefined);
-			const bumped = safeDecode(versionBump, object(stored.prepare).bump);
-			const bump = stream.bump ?? (bumped.success ? bumped.data : undefined);
-			const merged = safeDecode(versionPrMergeSchema, object(stored.prepare).versionPrMerge);
-			const merge = stream.versionPrMerge ?? (merged.success ? merged.data : undefined);
+				?? stored?.startFrom?.flatMap(entry => entry.via === 'action' ? [entry.via] : []);
+			const writtenVersionLands = stored?.prepare?.versionLands;
+			const bump = stream.bump
+				?? (writtenVersionLands === undefined ? undefined : bumpOfVersionLands[writtenVersionLands]);
+			const merge = stream.versionPrMerge ?? stored?.prepare?.versionPrMerge;
 			const prepare = complete(prepareOperation, stream.prepare),
 				releaseWorkflow = complete(
 					releaseOperation,
