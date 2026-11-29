@@ -5,6 +5,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent, deliverPending } from '@/notifications/event-delivery.ts';
@@ -114,7 +115,7 @@ test('a delivery for a missing repository stays pending', async () => {
 });
 
 test('an invalid repository configuration receives no delivery', async () => {
-	const { delivery } = await follower('release');
+	const { delivery } = await follower(releaseOperation);
 	await world.run(deliverEvent(delivery, release));
 	expect(await deliveryRows()).toEqual([]);
 	expect(await world.run(delivery.events.event(release.id))).toEqual(release);

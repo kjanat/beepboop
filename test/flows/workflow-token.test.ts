@@ -5,6 +5,7 @@ import { requestedPermissions } from '@/auth/contract.ts';
 import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { dispatchedExecution } from '@/release/http/workflow.ts';
@@ -71,7 +72,7 @@ test('the token check sees the run title and workflow of the execution', () => {
 		trigger: parseExecutionTrigger('manual'),
 		configuration: { extends: [], managers: ['npm'], subscriptions: [], streams: {} },
 		publications: [],
-		operation: 'release',
+		operation: releaseOperation,
 		presetShas: {},
 		dependencies: [],
 		attempts: 1,

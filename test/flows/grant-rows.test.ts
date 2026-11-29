@@ -81,7 +81,7 @@ test('an encoded grant lists its keys in the stored order whatever order the req
 		delivery: 'environment',
 		ref: 'refs/heads/main',
 		workflow: 'release.yml',
-		operation: 'release',
+		operation: releaseOperation,
 		repository: 'octo/widget',
 		repositoryId: 42,
 		alias: 'npm-token',

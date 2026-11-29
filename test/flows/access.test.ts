@@ -14,6 +14,7 @@ import { Effect, Schema, Struct } from 'effect';
 import { Automation, withAutomation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
 import { errorEnvelope } from '@/domain/problems/domain-error.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { installationAccess, readiness } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -96,7 +97,7 @@ test('a suspended repository refuses releases and returns only where GitHub rest
 	const begin = await bearer(
 		world,
 		await world.runToken({ repository, runId: 9, sha: world.github.head(repository), file: 'publish.yml' }),
-	)('/api/workflow/begin', { stream: 'main', operation: 'release' });
+	)('/api/workflow/begin', { stream: 'main', operation: releaseOperation });
 	expect(refusal(begin)).toEqual({ status: 403, error: 'Repository is not enrolled or has been suspended' });
 	expect(readiness(await stored(repository))).toEqual({ kind: 'suspended', since: suspendedAt });
 	expect(await badge()).toBe('warn App access unavailable');
