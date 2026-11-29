@@ -5,13 +5,16 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { compare, semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/publication.ts';
-import { listOrder, unfinishedStates } from '@/release/domain/execution/order.ts';
+import { listOrder } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
-import type { ExecutionState } from '@/release/domain/execution/states.ts';
-import { settledStates } from '@/release/domain/execution/states.ts';
+import {
+	settledStates,
+	statesNeedingAttention,
+	statesShowingTheGitHubRunLabel,
+	unfinishedStates,
+} from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
-export const activeStates: readonly ExecutionState[] = ['running', 'ready', 'dispatching', 'verifying'];
 
 export function publishesAutomatically(run: Execution): boolean {
 	return run.state === 'awaiting-approval'
@@ -23,7 +26,7 @@ export const checksPolicy = 'Releases once the commit is verified and its checks
 export function runStateLabel(run: Execution): string {
 	if (publishesAutomatically(run)) return 'waiting for checks';
 	if (
-		run.github && run.github.kind !== 'succeeded' && ['running', 'blocked', 'uncertain', 'failed'].includes(run.state)
+		run.github && run.github.kind !== 'succeeded' && statesShowingTheGitHubRunLabel.includes(run.state)
 	) {
 		return githubRunLabel(run.github);
 	}
@@ -207,7 +210,7 @@ export function releaseSetSummaries(executions: Execution[]) {
 		const complete = runs.filter(run => run.state === 'succeeded').length;
 		const error = runs.find(run => run.releaseSet?.workflowError)?.releaseSet?.workflowError;
 		const attention = Boolean(error)
-			|| runs.some(run => ['blocked', 'failed', 'cancelled', 'uncertain'].includes(run.state));
+			|| runs.some(run => statesNeedingAttention.includes(run.state));
 		const state: ReleaseSetState = complete === total
 			? 'succeeded'
 			: attention

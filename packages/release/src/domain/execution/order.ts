@@ -1,13 +1,5 @@
-import type { Execution, ExecutionState } from '@/release/domain/execution/types.ts';
-
-export const unfinishedStates: readonly ExecutionState[] = [
-	'pending',
-	'ready',
-	'dispatching',
-	'running',
-	'verifying',
-	'awaiting-approval',
-];
+import { unfinishedStates } from '@/release/domain/execution/states.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 
 export interface Listed {
 	unfinished: boolean;

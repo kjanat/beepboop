@@ -14,6 +14,7 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
+import { statesClearingAnUnchangedReason } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
@@ -134,7 +135,7 @@ export class Executions extends Context.Service<Executions, {
 				const previous = yield* stored(execution.id);
 				const following = yield* continuations(execution);
 				if (
-					previous && previous.state !== execution.state && ['running', 'succeeded'].includes(execution.state)
+					previous && previous.state !== execution.state && statesClearingAnUnchangedReason.includes(execution.state)
 					&& execution.reason === previous.reason
 				) {
 					delete execution.reason;

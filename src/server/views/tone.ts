@@ -6,8 +6,9 @@ import type { Readiness } from '@/domain/repository';
 import { readiness } from '@/domain/repository';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
+import { activeStates } from '@/release/domain/execution/states.ts';
 import type { ReleaseSetState, releaseSummaries } from '@/release/domain/summaries.ts';
-import { activeStates, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
+import { checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
 
 export const submissionTone = {
 	pending: 'waiting',
