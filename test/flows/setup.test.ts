@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
@@ -1678,7 +1679,7 @@ test('adoption can add a standalone backfill without delegating release publicat
 				publicationSteps: {},
 			},
 			operations: [{
-				name: 'npm-backfill',
+				name: configuredOperationNamed('npm-backfill'),
 				file: 'npm-backfill.yml',
 				job: 'publish',
 				triggers: 'dispatchOnly',
@@ -1766,7 +1767,7 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 			},
 			release: { file: 'release-lint.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
 			operations: [{
-				name: 'crates',
+				name: configuredOperationNamed('crates'),
 				file: 'publish-crates.yml',
 				job: 'crates',
 				triggers: 'review',
@@ -1805,7 +1806,7 @@ const lintChoices = (commands: string): SetupChoices => ({
 		},
 		release: { file: 'release-lint.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
 		operations: [{
-			name: 'crates',
+			name: configuredOperationNamed('crates'),
 			file: 'publish-crates.yml',
 			job: 'crates',
 			triggers: 'review',

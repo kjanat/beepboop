@@ -1,11 +1,18 @@
 import { expect, expectTypeOf, test } from 'bun:test';
+import { configuredOperation } from '@/domain/release-operation.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { ReadableSetupChoices, SetupChoices, setupApplyRequest, setupPreviewRequest } from '@/setup/contract.ts';
 import { deprecatedSetupChoiceWarnings, setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
-const operation = { ...workflow, file: 'docs.yml', name: 'docs', needs: ['release'], publications: [] };
+const operation = {
+	...workflow,
+	file: 'docs.yml',
+	name: decodeSync(configuredOperation, 'docs'),
+	needs: ['release'],
+	publications: [],
+};
 const internal: SetupChoices = {
 	streams: [{
 		name: 'main',

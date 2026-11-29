@@ -25,6 +25,7 @@ import { fromPromise, fromSync, toDomainError } from '@/domain/problems/classify
 import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
+import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { defaultApprovalPolicy, defaultVersionBump, startWorkflowFile } from '@/domain/release-start.ts';
 import {
@@ -48,6 +49,7 @@ import { heldNote } from '@/setup/body.ts';
 import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import {
+	actionAliasesOperation,
 	actionAliasesWorkflowFile,
 	bumpable,
 	setupChoicesInputCodec,
@@ -434,7 +436,7 @@ function drafted(
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
 			if (!selection.needs) delete updated.needs;
-			const requested = (operation: string, workflow: { file: string; job?: string } | undefined) => {
+			const requested = (operation: Operation, workflow: { file: string; job?: string } | undefined) => {
 				const file = workflow?.file;
 				const found = workflowCredentials(
 					file === undefined ? undefined : snapshot.files[workflowPath(file)],
@@ -685,7 +687,7 @@ function drafted(
 					};
 					updated.workflows = bindings;
 					const generated = yield* Effect.fromResult(
-						integrateWorkflow(snapshot, selection.name, 'aliases', alias, [], choices.actionsRevision),
+						integrateWorkflow(snapshot, selection.name, actionAliasesOperation, alias, [], choices.actionsRevision),
 					);
 					blockers.push(...generated.blockers);
 					notes.push(...generated.notes);

@@ -24,6 +24,7 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
+import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
 import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-inputs.ts';
@@ -72,14 +73,14 @@ export interface WorkflowCredentials {
 	credentials: WorkflowCredential[];
 	unresolved: string[];
 }
-function operationGate(operation: string): string {
+function operationGate(operation: Operation): string {
 	return expression(`inputs.${operationInput} == '${operation}'`);
 }
 function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
 	return (/^\$\{\{([\s\S]*)\}\}$/.exec(source)?.[1] ?? source).replace(/\s+/g, '');
 }
-function guards(job: unknown, operation: string): boolean {
+function guards(job: unknown, operation: Operation): boolean {
 	return condition(object(job).if) === condition(operationGate(operation));
 }
 function disabled(entry: unknown): boolean {
@@ -98,13 +99,13 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 	for (const name of Object.keys(jobs)) visit(name);
 	return skipped;
 }
-function runsOperation(job: unknown, operation: string): boolean {
+function runsOperation(job: unknown, operation: Operation): boolean {
 	const begin = stepsOf(job).find(step => actionRole(step.uses) === 'begin');
 	return begin ? object(begin.with).operation === operation : guards(job, operation);
 }
 export function workflowCredentials(
 	source: string | undefined,
-	operation: string,
+	operation: Operation,
 	selected?: string,
 ): WorkflowCredentials {
 	const found = new Map<string, WorkflowCredential>(), unresolved = new Set<string>();
@@ -169,7 +170,7 @@ function sourceBefore(steps: Record<string, unknown>[], planned: number): boolea
 		|| typeof step.run === 'string' && ((begin >= 0 && index > begin) || (checkout >= 0 && index > checkout))
 	);
 }
-function wiredJobs(jobs: Record<string, unknown>, stream: string, operation: string): string[] {
+function wiredJobs(jobs: Record<string, unknown>, stream: string, operation: Operation): string[] {
 	const generated = Object.entries(jobs).some(([name, job]) =>
 		name.startsWith(binaryBuildJobPrefix) && stepsOf(job).some(step => object(step.with).ref === begunSource)
 	);
@@ -310,7 +311,7 @@ function acrossJobs(
 export function integrateWorkflow(
 	snapshot: Snapshot,
 	stream: string,
-	operation: string,
+	operation: Operation,
 	choice: SetupWorkflow,
 	packages: Package[],
 	actionsRevision?: string,
@@ -339,7 +340,7 @@ export function integrateWorkflow(
 		catch: toDomainError,
 	});
 }
-function workflowName(stream: string, operation: string): string {
+function workflowName(stream: string, operation: Operation): string {
 	const named = stream === 'main' ? '' : ` ${stream}`;
 	if (operation === prepareOperation) return `Prepare${named} release`;
 	if (operation === releaseOperation) return `Release${named}`;
@@ -564,7 +565,7 @@ function integrate(
 	snapshot: Snapshot,
 	original: string | undefined,
 	stream: string,
-	operation: string,
+	operation: Operation,
 	choice: SetupWorkflow,
 	packages: Package[],
 	actionsRevision: string | undefined,

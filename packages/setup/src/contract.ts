@@ -3,7 +3,7 @@ import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
 import type { DeprecatedKey } from '@/domain/configuration/names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
-import { reservedOperations } from '@/domain/release-operation.ts';
+import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartChannel } from '@/domain/release-start.ts';
 import { approvalPolicies, configurableStarts, startChannel, versionBump } from '@/domain/release-start.ts';
 import type { ExistingTriggers, TriggerHandover } from '@/domain/setup-terms.ts';
@@ -35,6 +35,7 @@ import { isRecord } from '@/kernel/collections/records.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
+	decodeSync,
 	mapped,
 	matchesPattern,
 	mutableArray,
@@ -59,7 +60,7 @@ const operationFields = {
 	...generatedWorkflow.fields,
 	...{
 		name: refined(
-			identifier,
+			configuredOperation,
 			name => !reservedOperations.some(reserved => reserved === name),
 			'prepare and release are reserved operation names',
 		),
@@ -88,6 +89,7 @@ const operation = strictStruct(mutableStruct(operationFields).fields).check(
 	Schema.makeFilter(operationDependencyProblem),
 );
 export const actionReleaseWorkflowFile = 'release.yml';
+export const actionAliasesOperation = decodeSync(configuredOperation, 'aliases');
 export function actionAliasesWorkflowFile(stream: string): string {
 	return `${stream === 'main' ? 'action' : stream}-aliases.yml`;
 }

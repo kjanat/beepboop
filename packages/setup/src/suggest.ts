@@ -15,7 +15,7 @@ import { publishable } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -141,7 +141,8 @@ export function suggested(
 		};
 		const operations = Object.entries(object(current.workflows)).flatMap(([operation, value]) => {
 			const binding = object(value);
-			if (binding.mode === observeMode || typeof binding.file !== 'string') return [];
+			const name = safeDecode(configuredOperation, operation);
+			if (!name.success || binding.mode === observeMode || typeof binding.file !== 'string') return [];
 			const before = previous?.operations?.find(entry => entry.name === operation);
 			const input = generator(binding, before);
 			const needs = Array.isArray(binding.needs) ? binding.needs.map(String) : [];
@@ -150,7 +151,7 @@ export function suggested(
 			const needsJobs = object(binding.needsJobs);
 			return [{
 				...input,
-				name: operation,
+				name: name.data,
 				file: binding.file,
 				needs,
 				...(backfill ? { backfill: true as const } : {}),

@@ -5,15 +5,18 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-pattern.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { configuredOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
+
+const cratesOperation = decodeSync(configuredOperation, 'crates');
 
 type Stream = SetupChoices['streams'][number];
 
@@ -207,7 +210,7 @@ function completeTaggedStream(
 				...(crates.length
 					? {
 						operations: [{
-							name: 'crates',
+							name: cratesOperation,
 							file: unusedFile('publish-crates', taken),
 							...publish,
 							needs: [starter.name],

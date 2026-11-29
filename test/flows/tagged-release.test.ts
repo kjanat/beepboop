@@ -234,7 +234,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		needs: ['release'],
 	}]);
 	expect(stream.operations).toEqual([{
-		name: 'crates',
+		name: configuredOperationNamed('crates'),
 		file: 'publish-crates.yml',
 		triggers: 'review',
 		commands: ledgerCommand,
@@ -684,7 +684,7 @@ async function stagedRelease() {
 	const [stream] = plan.choices.streams;
 	if (!stream) throw new Error('No proposed stream');
 	expect(stream.operations?.map(entry => [entry.name, entry.needs, entry.needsJobs])).toEqual([
-		['crates', ['observe-release'], { 'observe-release': ['plan', 'build', 'assemble'] }],
+		[configuredOperationNamed('crates'), ['observe-release'], { 'observe-release': ['plan', 'build', 'assemble'] }],
 	]);
 	expect(streamSummary(stream, plan)).toContain(
 		'After the plan, build and assemble jobs of release.yml succeed, publish-crates.yml (new) publishes lint-core and lint to crates.io.',

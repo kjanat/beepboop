@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -917,7 +918,7 @@ test('an additional operation workflow gets its credential grant in its job envi
 	const [stream] = chosen.streams;
 	if (!stream) throw new Error('No stream');
 	stream.operations = [{
-		name: 'extra',
+		name: configuredOperationNamed('extra'),
 		file: 'extra.yml',
 		triggers: 'review',
 		commands: '',
