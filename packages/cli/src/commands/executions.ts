@@ -77,12 +77,18 @@ function serverFilter(repository: string | undefined, filters: RunFilters) {
 	};
 }
 
-export const runs = group('runs').description('Follow, publish, cancel and recover release operations')
+export const executions = group('executions').description('Follow, publish, cancel and recover release operations')
 	.command(
 		base('list', 'List release operations; in a Git checkout only that repository, unless --all')
-			.example('beepboop runs list', "This checkout's repository, or every repository outside a checkout")
-			.example('beepboop runs list --all --state failed --state blocked', 'Failed and blocked runs everywhere')
-			.example('beepboop runs list --repository owner/name --stream main --limit 5', 'The latest runs of one stream')
+			.example('beepboop executions list', "This checkout's repository, or every repository outside a checkout")
+			.example(
+				'beepboop executions list --all --state failed --state blocked',
+				'Failed and blocked executions everywhere',
+			)
+			.example(
+				'beepboop executions list --repository owner/name --stream main --limit 5',
+				'The latest executions of one stream',
+			)
 			.flag(
 				'repository',
 				flag.string().env('BEEPBOOP_REPOSITORY').describe(
@@ -97,7 +103,7 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 			.flag('operation', flag.string().describe('Only this operation, such as prepare or release'))
 			.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 			.flag('releaseVersion', flag.string().describe('Only this version'))
-			.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many runs, 1 to 200'))
+			.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
 			.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 			.action(connected((client, { flags, out }) =>
 				Effect.gen(function*() {
@@ -227,7 +233,7 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 			.details(
 				'`rerun` reruns the failed jobs of each failing check and waits for them. `skip` releases this release without the checks that stop it. `always` switches those checks off for every later release of the stream.',
 			)
-			.example('beepboop runs checks EXECUTION_ID --choice rerun', 'Rerun the failed checks and wait')
+			.example('beepboop executions checks EXECUTION_ID --choice rerun', 'Rerun the failed checks and wait')
 			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
 			.flag(
 				'choice',
@@ -288,9 +294,9 @@ export const runs = group('runs').description('Follow, publish, cancel and recov
 					'`redispatch` runs the workflow at the head of the stream workflow ref for a failed or cancelled release whose version tags already target its release commit. The workflow must check out the `sourceSha` from `actions/begin`. Use it when the fix for the failure is in the workflow and the version tag cannot move. The command follows the release.',
 				].join('\n\n'),
 			)
-			.example('beepboop runs recover EXECUTION_ID --action retry', 'Re-run the failed jobs')
+			.example('beepboop executions recover EXECUTION_ID --action retry', 'Re-run the failed jobs')
 			.example(
-				'beepboop runs recover EXECUTION_ID --action redispatch',
+				'beepboop executions recover EXECUTION_ID --action redispatch',
 				'Release the tagged commit with the current workflow',
 			)
 			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(

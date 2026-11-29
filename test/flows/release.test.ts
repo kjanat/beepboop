@@ -45,8 +45,8 @@ import {
 	runStateLabel,
 } from '@/release/domain/summaries.ts';
 import { loaders } from '@/server/loaders';
+import { executionCard, pipeline } from '@/server/views/executions.ts';
 import { overview } from '@/server/views/overview';
-import { pipeline, runCard } from '@/server/views/runs';
 import { releaseStatus } from '@/server/views/tone';
 import { packageDestinations } from '@/ui/destinations';
 
@@ -241,7 +241,7 @@ test('a finished run whose registry publication appears late is verified without
 	expect(finished.state).toBe('verifying');
 	expect(finished.publications.map(publication => publication.outcome)).toEqual(['pending']);
 	expect(stored['state']).toBe('verifying');
-	expect(runCard(finished, Date.now()).missing).toEqual([]);
+	expect(executionCard(finished, Date.now()).missing).toEqual([]);
 	const counts = (state: Execution['state']) => {
 		const { attention, running } = overview({
 			section: 'overview',
@@ -279,15 +279,15 @@ test('a finished run whose registry publication appears late is verified without
 	expect(releaseSummaries([{ ...unreported, version: '1.2.0' }], [record]).map(release => release.verified)).toEqual([
 		0,
 	]);
-	expect(runCard(finished, Date.now())).toMatchObject({
+	expect(executionCard(finished, Date.now())).toMatchObject({
 		release: undefined,
 		publications: [{ outcome: 'pending', href: 'https://www.npmjs.com/package/widget' }],
 	});
 	const failed = finished.publications.map(publication => ({ ...publication, outcome: 'failed' as const }));
-	expect(runCard({ ...finished, publications: failed }, Date.now()).publications.map(p => p.href)).toEqual([
+	expect(executionCard({ ...finished, publications: failed }, Date.now()).publications.map(p => p.href)).toEqual([
 		'https://www.npmjs.com/package/widget',
 	]);
-	expect(runCard(settled, Date.now())).toMatchObject({
+	expect(executionCard(settled, Date.now())).toMatchObject({
 		release: { tag: 'v1.1.0', href: 'https://github.com/octo/widget/releases/tag/v1.1.0' },
 		publications: [{ href: 'https://www.npmjs.com/package/widget/v/1.1.0' }],
 	});
@@ -297,14 +297,14 @@ test('a finished run whose registry publication appears late is verified without
 		name: 'statute.kjanat.dev',
 		version: '0.13.1',
 	}));
-	expect(runCard({ ...settled, publications: module }, Date.now()).publications.map(p => p.href)).toEqual([
+	expect(executionCard({ ...settled, publications: module }, Date.now()).publications.map(p => p.href)).toEqual([
 		'https://pkg.go.dev/statute.kjanat.dev@v0.13.1',
 	]);
 	const scoped = settled.publications.flatMap(publication => [
 		{ ...publication, manager: 'npm' as const, name: '@kjanat/beepboop', version: '0.1.0' },
 		{ ...publication, manager: 'jsr' as const, name: '@kjanat/beepboop', version: '0.1.0' },
 	]);
-	expect(runCard({ ...settled, publications: scoped }, Date.now()).publications.map(p => p.href)).toEqual([
+	expect(executionCard({ ...settled, publications: scoped }, Date.now()).publications.map(p => p.href)).toEqual([
 		'https://www.npmjs.com/package/@kjanat/beepboop/v/0.1.0',
 		'https://jsr.io/@kjanat/beepboop@0.1.0',
 	]);
@@ -381,8 +381,8 @@ test('the overview counts only runs that still need the user and shows each vers
 	expect(texts('.release-path li')).toContain('Publish commit');
 	expect(texts('.release-path li')).not.toContain('Approve commit');
 	const text = page.document.body.textContent;
-	expect(text).toContain('Release run');
-	expect(text).toContain('Preparation run');
+	expect(text).toContain('Release execution');
+	expect(text).toContain('Preparation execution');
 	expect(text).toContain('waiting for you to publish');
 	expect(texts('*')).not.toContain('release');
 	await page.happyDOM.close();
@@ -504,10 +504,10 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			run('release-cancelled', 2, { state: 'cancelled' }),
 			run('prepare', 1, { operation: 'prepare', state: 'succeeded' }),
 		];
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 		const container = await experimental_AstroContainer.create();
 		const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-			props: { data: { section: 'runs', executions: { readable, unreadable: [] }, repositories: [] } },
+			props: { data: { section: 'executions', executions: { readable, unreadable: [] }, repositories: [] } },
 			request: new Request(`${origin}/runs`),
 		});
 		const page = new Window();
@@ -548,7 +548,7 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			['octo/widget on GitHub release', `https://github.com/octo/widget/releases/tag/${tag}`, 'succeeded'],
 		]);
 		expect(
-			runCard({ ...finished, state: 'succeeded', publications: [{ ...notes, outcome: 'succeeded' }] }, Date.now())
+			executionCard({ ...finished, state: 'succeeded', publications: [{ ...notes, outcome: 'succeeded' }] }, Date.now())
 				.release,
 		).toEqual({
 			tag,
@@ -655,15 +655,18 @@ test('the runs page filters by repository and folds a settled release', async ()
 	const [old] = releaseSummaries(readable).filter(release => release.version === '1.0.0');
 	if (!old) throw new Error('No release');
 	expect(pipeline(old, Date.now())?.stages.map(stage => stage.note)).toEqual(['cancelled']);
-	expect([runCard(readable[0] ?? finished, Date.now()).reason, runCard(readable[3] ?? finished, Date.now()).release])
+	expect([
+		executionCard(readable[0] ?? finished, Date.now()).reason,
+		executionCard(readable[3] ?? finished, Date.now()).release,
+	])
 		.toEqual([`Cancelled by ${actor.slice(0, 12)}`, undefined]);
-	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();
 	const render = async (selected?: string) => {
 		const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
 			props: {
 				data: {
-					section: 'runs',
+					section: 'executions',
 					completed,
 					executions: { readable, unreadable },
 					repositories: ['octo/gadget', 'octo/widget'],
@@ -710,7 +713,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 test('the runs loader reads one repository when the page names it', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const load = (name?: string) =>
-		world.run(loaders.runs({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
 	const named = await load(repository.name);
 	expect([named.selected, named.repositories, named.executions.readable.map(run => run.id)]).toEqual([
 		repository.name,
@@ -743,10 +746,10 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 		['done', false, false],
 		['unknown', true, true],
 	]);
-	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-		props: { data: { section: 'runs', executions: { readable, unreadable: [] }, repositories: [] } },
+		props: { data: { section: 'executions', executions: { readable, unreadable: [] }, repositories: [] } },
 		request: new Request(`${origin}/runs`),
 	});
 	const page = new Window();
@@ -769,10 +772,10 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 test('a failed release that ran offers retry and the current workflow, and one that never ran offers retry', async () => {
 	const { finished } = await finishedRelease('pending');
 	const recoveries = async (run: Execution) => {
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 		const container = await experimental_AstroContainer.create();
 		const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-			props: { data: { section: 'runs', executions: { readable: [run], unreadable: [] }, repositories: [] } },
+			props: { data: { section: 'executions', executions: { readable: [run], unreadable: [] }, repositories: [] } },
 			request: new Request(`${origin}/runs`),
 		});
 		const page = new Window();
@@ -805,10 +808,10 @@ test('a stage whose run failed after publishing is green and says the run failed
 		`✓ ${finished.version}`,
 		[['release', 'ok', 'succeeded, workflow run failed']],
 	]);
-	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Runs.astro'));
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-		props: { data: { section: 'runs', executions: { readable, unreadable: [] }, repositories: [] } },
+		props: { data: { section: 'executions', executions: { readable, unreadable: [] }, repositories: [] } },
 		request: new Request(`${origin}/runs`),
 	});
 	expect(html).toContain(runFailedNote);
@@ -1088,11 +1091,11 @@ test('a run that publishes once its checks pass is not waiting for the user', as
 	expect(releaseStatus(checking).label).toBe('publish running');
 	const [hashed] = releaseSummaries([{ ...started, reason: `commit check error: ${'f'.repeat(40)}` }]);
 	expect(hashed && releaseStatus(hashed).label).toBe(`commit check error: ${'f'.repeat(12)}`);
-	expect(runCard({ ...started, reason: 'publish running' }, Date.now()).wait).toEqual({
+	expect(executionCard({ ...started, reason: 'publish running' }, Date.now()).wait).toEqual({
 		fact: 'publish running',
 		detail: `${checksPolicy}.`,
 	});
-	expect(runCard(started, Date.now()).automatic).toBe(true);
+	expect(executionCard(started, Date.now()).automatic).toBe(true);
 });
 
 test('a newer active run decides the release badge over earlier verified publications', async () => {
@@ -1137,7 +1140,7 @@ test('a finished run whose publication cannot be rechecked is blocked and needs 
 	const { finished } = await finishedRelease('skipped');
 	expect(finished.state).toBe('blocked');
 	expect(finished.publications.map(publication => publication.outcome)).toEqual(['skipped']);
-	expect(runCard(finished, Date.now()).missing).toEqual(['pkg:npm/widget']);
+	expect(executionCard(finished, Date.now()).missing).toEqual(['pkg:npm/widget']);
 	const releaseSet = {
 		preparationId: 'preparation',
 		group: 'main',
@@ -1856,7 +1859,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	await insert.bind(failure.id, failure.repositoryId, failure.state, JSON.stringify(failure), failure.updatedAt).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 	const load = (name?: string) =>
-		world.run(loaders.runs({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
 	for (const data of [await load(), await load(repository.name)]) {
 		expect(data.executions.readable).toHaveLength(200);
 		expect(data.executions.readable.some(run => run.id === 'part-one' || run.id === 'part-two')).toBe(false);
@@ -2023,12 +2026,12 @@ test('repository filters render only their own readable and unreadable runs even
 	await insert.bind('broken-only', 100, 'failed', '{bad', 1).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 	const load = (name?: string) =>
-		world.run(loaders.runs({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
 	const all = await load();
 	expect(all.executions.readable).toHaveLength(200);
 	expect(all.repositories).toEqual(['octo/broken', 'octo/gadget', 'octo/widget']);
 	const component =
-		decodeSync(componentModule, await import(join(import.meta.dir, '../../src/components/Runs.astro'))).default;
+		decodeSync(componentModule, await import(join(import.meta.dir, '../../src/components/Executions.astro'))).default;
 	const container = await experimental_AstroContainer.create();
 	for (const [name, ids, broken] of [['octo/widget', 210, 0], ['octo/gadget', 1, 0], ['octo/broken', 0, 1]] as const) {
 		const data = await load(name);

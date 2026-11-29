@@ -598,7 +598,7 @@ function lintProposal(repository: { name: string }, sha: string) {
 		'lint        crates.io  crates/cli/Cargo.toml     required',
 		'lint-core   crates.io  crates/core/Cargo.toml    required',
 		'The setup PR writes .github/beepboop.json, .github/workflows/prepare-release.yml, .github/workflows/release-lint.yml and .github/workflows/publish-crates.yml.',
-		'lint: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop runs publish`. Approving or merging the version PR on GitHub does not publish.',
+		'lint: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
 		'lint: tick `versionLands`. Until you do, it is `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch.',
 		'lint (crates/cli/Cargo.toml) lacks README, description, license, repository. Beepboop holds its release until the package has them.',
 		'lint-core (crates/core/Cargo.toml) lacks README, description, license, repository. Beepboop holds its release until the package has them.',

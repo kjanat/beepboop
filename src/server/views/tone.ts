@@ -70,12 +70,12 @@ export function releaseStatus(release: ReturnType<typeof releaseSummaries>[numbe
 	return { ...status, detail: status.detail ? `${status.detail}\n${count}` : count };
 }
 
-export function runLabel(operation: string): string {
+export function executionLabel(operation: string): string {
 	return operation === prepareOperation
-		? 'Preparation run'
+		? 'Preparation execution'
 		: operation === releaseOperation
-		? 'Release run'
-		: `${operation} run`;
+		? 'Release execution'
+		: `${operation} execution`;
 }
 
 const repositoryStatuses = {

@@ -11,7 +11,7 @@ import { Effect, Schema } from 'effect';
 import { streamGates } from '@/contract/views';
 import { stoppedByGates } from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { runCard } from '@/server/views/runs';
+import { executionCard } from '@/server/views/executions.ts';
 
 let world: World;
 eachWorld(created => {
@@ -149,11 +149,11 @@ test('a started release that stopped on its checks waits again after a choice', 
 	expect([failed?.state, failed?.reason]).toEqual(['failed', 'checks failed: test']);
 	if (!failed) throw new Error('Expected a release');
 	expect([
-		runCard(failed, Date.now()).checksStop,
-		runCard({ ...failed, attempts: 1 }, Date.now()).checksStop,
-		runCard({ ...failed, reason: 'The workflow run failed' }, Date.now()).checksStop,
-		runCard(failed, Date.now()).rerunnable,
-		runCard({ ...failed, reason: 'signature unverified' }, Date.now()).rerunnable,
+		executionCard(failed, Date.now()).checksStop,
+		executionCard({ ...failed, attempts: 1 }, Date.now()).checksStop,
+		executionCard({ ...failed, reason: 'The workflow run failed' }, Date.now()).checksStop,
+		executionCard(failed, Date.now()).rerunnable,
+		executionCard({ ...failed, reason: 'signature unverified' }, Date.now()).rerunnable,
 	]).toEqual([true, false, false, true, false]);
 	const chosen = await api('/api/executions/checks', { id, choice: 'skip' });
 	expect(text(chosen.body, 'state')).toBe('awaiting-approval');
@@ -203,7 +203,7 @@ test(
 	'the card of a release that the checks stop offers the choices, and the dashboard choice releases it',
 	async () => {
 		const { api, id } = await stopped();
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/RunCard.astro'));
+		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
 		const container = await experimental_AstroContainer.create();
 		const buttons = async () => {
 			const [run] = await releaseExecutions(api);

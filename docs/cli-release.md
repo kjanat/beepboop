@@ -52,7 +52,7 @@ files. The dashboard flow below remains available.
    tests, and submits the resulting files through `actions/prepare` for a PR.
 3. Review and merge the PR. Beepboop detects the prepared package versions on
    the default-branch push and creates the release. Inspect it with
-   `beepboop runs list` (or `bun run beepboop runs list` without linking), then
+   `beepboop executions list` (or `bun run beepboop executions list` without linking), then
    publish that release in Beepboop. Publishing checks the exact merged
    commit's signature and CI results.
 4. Beepboop dispatches `publish-cli.yml`. `actions/begin` authenticates the

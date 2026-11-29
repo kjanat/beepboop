@@ -432,7 +432,7 @@ async function awaitingReleaseExecution() {
 test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audits its full SHA', async length => {
 	const { merged, releaseExecution } = await awaitingReleaseExecution();
 	const result = await run([
-		'runs',
+		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
 		'--sourceSha',
@@ -469,14 +469,14 @@ test('approval API rejects malformed commit references and audits a valid short 
 
 test.each([7, 12])('approve accepts table values with a %i-character prompted commit', async length => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
-	const listed = await run(['runs', 'list', '--repository', repository.name, '--operation', 'release']);
+	const listed = await run(['executions', 'list', '--repository', repository.name, '--operation', 'release']);
 	const row = listed.stdout.join('').split('\n').find(line =>
 		line.includes(repository.name) && line.includes('release')
 	);
 	const [id, , , , , commit] = row?.trim().split(/\s+/) ?? [];
 	if (!id || !commit) throw new Error('Missing run table row');
 	expect([id, commit]).toEqual([releaseExecution.id.slice(0, 12), merged.sha.slice(0, 12)]);
-	const approved = await run(['runs', 'publish', id], [commit.slice(0, length)]);
+	const approved = await run(['executions', 'publish', id], [commit.slice(0, length)]);
 	expect([approved.exitCode, approved.stderr.join('')]).toEqual([0, '']);
 	expect(await releaseExecutions()).toEqual([
 		expect.objectContaining({ id: releaseExecution.id, state: 'ready', sourceSha: merged.sha }),
@@ -510,7 +510,7 @@ test.each([
 	const cli = Bun.spawn([
 		process.execPath,
 		'packages/cli/src/main.ts',
-		'runs',
+		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
 		'--sourceSha',
@@ -564,7 +564,15 @@ test('force acknowledges publication that started while the CLI waited', async (
 test.each(['failed check', 'new version'] as const)('queued approval stops on %s', async blocker => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
-	const cli = await run(['runs', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--detach', '--json']);
+	const cli = await run([
+		'executions',
+		'publish',
+		releaseExecution.id,
+		'--sourceSha',
+		merged.sha,
+		'--detach',
+		'--json',
+	]);
 	expect([cli.exitCode, cli.stderr.join('')]).toEqual([0, '']);
 	expect(JSON.parse(cli.stdout.join(''))).toMatchObject({
 		state: 'awaiting-approval',
@@ -597,7 +605,7 @@ test('approval refuses wrong or malformed commit references without changing the
 		'g'.repeat(7),
 	]) {
 		const refused = await run([
-			'runs',
+			'executions',
 			'publish',
 			releaseExecution.id.slice(0, 12),
 			'--sourceSha',
@@ -615,7 +623,7 @@ test('approval with a short commit still rejects a branch whose version changed 
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	world.github.push(repository, { 'package.json': npmManifest('widget', '1.2.5') }, 'Raise the version again');
 	const refused = await run([
-		'runs',
+		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
 		'--sourceSha',
@@ -636,7 +644,7 @@ test('a matching commit cannot disambiguate a shared run ID prefix', async () =>
 		'INSERT INTO executions(id,repository_id,state,document,updated_at) SELECT ?,repository_id,state,document,updated_at FROM executions WHERE id=?',
 	)
 		.bind(twin, releaseExecution.id).run();
-	const refused = await run(['runs', 'publish', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
+	const refused = await run(['executions', 'publish', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
 	expect(refused.exitCode).not.toBe(0);
 	expect(refused.stderr.join('')).toContain(`Several operations start with ${prefix}`);
 	expect(world.github.dispatches).toHaveLength(0);
@@ -844,14 +852,14 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 		problems: [],
 		blocked: [`${conflict}. Release a new version.`],
 	});
-	const forced = await run(['runs', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--force']);
+	const forced = await run(['executions', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--force']);
 	expect([forced.exitCode === 0, forced.stderr.join('')]).toEqual([false, expect.stringContaining(conflict)]);
-	expect((await run(['runs', 'approve', releaseExecution.id, '--sourceSha', merged.sha])).exitCode).not.toBe(0);
+	expect((await run(['executions', 'approve', releaseExecution.id, '--sourceSha', merged.sha])).exitCode).not.toBe(0);
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
-	const cancelled = await run(['runs', 'cancel', releaseExecution.id, '--json']);
+	const cancelled = await run(['executions', 'cancel', releaseExecution.id, '--json']);
 	expect(cancelled.exitCode).toBe(0);
 	expect(await releaseExecutions()).toEqual([expect.objectContaining({ id: releaseExecution.id, state: 'cancelled' })]);
-	expect((await run(['runs', 'cancel', releaseExecution.id])).exitCode).not.toBe(0);
+	expect((await run(['executions', 'cancel', releaseExecution.id])).exitCode).not.toBe(0);
 });
 
 test('push approval cancels a release once its version tag targets another commit', async () => {
@@ -1572,7 +1580,7 @@ test('release --yes stops when the rerun checks fail again', async () => {
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nchecks failed: test\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nchecks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 	expect(repository.runs.find(entry => entry.id === 50)?.attempt).toBe(2);
 });
@@ -1588,7 +1596,7 @@ test('release --yes leaves a stop without a failed check to the owner', async ()
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`signature unverified\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`signature unverified\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 });
 
@@ -1599,7 +1607,7 @@ test('release prints the refusal of a rerun while the failed check still runs, a
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nNo finished check run failed, so none can rerun\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nNo finished check run failed, so none can rerun\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 });
 
@@ -1610,9 +1618,9 @@ test('release without a terminal names the command that resolves the stopped che
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
-	const chosen = await run(['runs', 'checks', releaseExecution?.id ?? '', '--choice', 'always']);
+	const chosen = await run(['executions', 'checks', releaseExecution?.id ?? '', '--choice', 'always']);
 	expect(chosen.exitCode).toBe(0);
 	const short = releaseExecution?.id.slice(0, 12);
 	expect(chosen.activity).toEqual([

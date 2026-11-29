@@ -19,7 +19,7 @@ export const approvalOfPublishWhen = {
 } as const satisfies Record<PublishWhen, ApprovalPolicy>;
 export const publishWhenSentences: Record<ApprovalPolicy, string> = {
 	required:
-		'You publish it: the Publish button in Beepboop or `beepboop runs publish`. Approving or merging the version PR on GitHub does not publish.',
+		'You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
 	merge: 'Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop.',
 	push: 'A signed commit that raises the version publishes it once the checks pass, with no review.',
 };

@@ -16,7 +16,7 @@ import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { versionPrMergeSentences, versionScopeNames } from '@/domain/setup-terms.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
-import { runCard } from '@/server/views/runs';
+import { executionCard } from '@/server/views/executions.ts';
 import { behaviourChanges } from '@/setup/changes.ts';
 
 let world: World;
@@ -111,7 +111,7 @@ for (const merge of ['squash', 'merge', 'rebase'] as const) {
 		]);
 		const preparation = await only(api, 'prepare');
 		expect(preparation.managed?.result?.autoMerge).toEqual({ method: merge, state: 'enabled' });
-		expect(runCard(preparation, Date.now()).autoMerge).toBe(versionPrMergeSentences[merge].replaceAll('`', ''));
+		expect(executionCard(preparation, Date.now()).autoMerge).toBe(versionPrMergeSentences[merge].replaceAll('`', ''));
 	});
 }
 
@@ -129,7 +129,7 @@ test('versionPrMerge manual leaves the version PR for you to merge', async () =>
 	expect([pull.state, pull.merged, pull.autoMerge, pull.comments]).toEqual(['open', false, undefined, undefined]);
 	const preparation = await only(api, 'prepare');
 	expect([preparation.state, preparation.managed?.result?.autoMerge]).toEqual(['succeeded', undefined]);
-	expect(runCard(preparation, Date.now()).autoMerge).toBeUndefined();
+	expect(executionCard(preparation, Date.now()).autoMerge).toBeUndefined();
 });
 
 test('a release auto-merges its version PR with its own method although the stream merges by hand', async () => {
@@ -194,7 +194,7 @@ test('a repository that disallows auto-merge keeps the version PR open with a no
 		'succeeded',
 		{ method: 'squash', state: 'refused', note },
 	]);
-	expect(runCard(preparation, Date.now()).autoMerge).toBe(note);
+	expect(executionCard(preparation, Date.now()).autoMerge).toBe(note);
 });
 
 function intercept(answer: (path: string, body: string) => Response | undefined) {

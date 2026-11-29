@@ -52,7 +52,7 @@ function follow(executions: unknown[], poll: Duration.Duration) {
 }
 
 const stopped =
-	'Stopped following 1.0.1 after 60 minutes. The release goes on in Beepboop. Follow it with beepboop runs list --repository octo/widget.';
+	'Stopped following 1.0.1 after 60 minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository octo/widget.';
 
 test('follow stops polling after 60 minutes while the release has not started', async () => {
 	const { pauses, requests, captured, exit } = await follow([], Duration.millis(followInterval));

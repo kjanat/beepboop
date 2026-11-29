@@ -7,7 +7,7 @@ import { executionTone, publicationTone } from '@/contract/views';
 import { packageLabel } from '@/domain/package-label';
 import type { releaseSummaries } from '@/release/domain/summaries.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
-import { releaseStatus, runLabel } from '@/server/views/tone.ts';
+import { executionLabel, releaseStatus } from '@/server/views/tone.ts';
 
 interface Props {
 	releases: ReturnType<typeof releaseSummaries>;
@@ -47,14 +47,14 @@ const { releases } = Astro.props;
 		<ul class="run-links">
 			{release.runs.map(run => (
 				<li class="run-link">
-					{runLabel(run.operation)}
+					{executionLabel(run.operation)}
 					<Badge
 						tone={executionTone[run.state]}
 						label={runStateLabel(run)}
 					/>
 					<Arrow
-						href={`/runs#${run.id}`}
-						label={`Show the ${runLabel(run.operation).toLowerCase()}`}
+						href={`/executions#${run.id}`}
+						label={`Show the ${executionLabel(run.operation).toLowerCase()}`}
 					/>
 				</li>
 			))}

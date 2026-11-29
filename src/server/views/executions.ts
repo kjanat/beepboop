@@ -64,7 +64,7 @@ function releaseLink(run: Execution): { tag: string; href: string } | undefined 
 	return tag ? { tag, href: githubHref(run.repository, 'releases', 'tag', tag) } : undefined;
 }
 
-export function runCard(run: Execution, now: number) {
+export function executionCard(run: Execution, now: number) {
 	const required = run.releaseSet?.required ?? run.configuration.streams[run.stream]?.required ?? [];
 	const approving = run.state === 'awaiting-approval';
 	const automatic = publishesAutomatically(run);

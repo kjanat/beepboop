@@ -122,7 +122,7 @@ distribution commit SHA. When the repository contains
 `actions/<name>/action.yml`, setup references that action as `$/actions/<name>`.
 
 A setup PR publishes nothing. npm trusted-publisher setup is a separate step.
-When the `begin` step of a release runs, Beepboop creates each JSR package the
+When the `begin` step of a executions, Beepboop creates each JSR package the
 release publishes and links it to the repository. It refuses a package that
 is already linked to a different repository. It then turns off the JSR scope's
 GitHub Actions actor verification, and runs that Beepboop starts can publish to
@@ -285,22 +285,22 @@ and releases through branch workflows and observes publication from a tag:
 }
 ```
 
-| Setting                  | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `versionScope`           | Which packages share a version. `one-for-stream`: every package in the release group gets the same version. `per-package`: each package gets its own version. `none`: the release group carries no version, for maintenance operations.                                                                                                                                                                                                                                  |
-| `packages`               | Package IDs to select, such as `pkg:cargo/example-core` or `pkg:npm/%40example/cli`. Independent streams can also select packages in the preparation request.                                                                                                                                                                                                                                                                                                            |
-| `prepare.strategy`       | `managed` lets Beepboop edit the versions. `workflow` runs your own preparation script.                                                                                                                                                                                                                                                                                                                                                                                  |
-| `companionModules`       | Go modules whose version tag the stream also pushes on the release commit, such as `go/v1.2.3` beside `tool-v1.2.3`. See [Version selection and release refs](#version-selection-and-release-refs).                                                                                                                                                                                                                                                                      |
-| `packageTags`            | Packages that get their own tag, such as `svg-data-v1.2.3` beside `v1.2.3`, once the release published them. See [Package tags](#package-tags).                                                                                                                                                                                                                                                                                                                          |
-| `needs`                  | Operation names that must complete before this workflow starts.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `publications`           | Report IDs that this operation needs to complete.                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `mustPublish`            | Packages that must publish for the release to count as successful. An operation named `publish` uses this list by default.                                                                                                                                                                                                                                                                                                                                               |
-| `credentials`            | Credential aliases that the stream requests. Access also needs an administrator grant.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `concurrency`            | `queue`, or `supersede-pending` to cancel older undispatched operations.                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `release.publishWhen`    | When a version on the default branch publishes. `approved-in-beepboop`: you publish it with the Publish button in Beepboop or `beepboop runs publish`; approving or merging the version PR on GitHub does not publish. `version-pr-merged`: merging the version PR publishes it once the checks pass. `version-commit-pushed`: a signed commit that raises the version publishes it once the checks pass, with no review. Without a value, it is `approved-in-beepboop`. |
-| `startFrom`              | `[{ "via": "action", "workflow": "start-release.yml" }]` lets the Start release workflow start releases. `beepboop release` and the dashboard start releases without it. Entries for `dashboard` and `cli` are ignored. See [Start a release](#start-a-release).                                                                                                                                                                                                         |
-| `prepare.versionLands`   | How a new version reaches the default branch. `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch. `via-direct-commit`: Beepboop pushes a signed commit with the new version straight to the default branch. Without a value, it is `via-version-pr`.                                                                                                                                                               |
-| `prepare.versionPrMerge` | Who merges the version PR. `manual`: you merge it yourself. `squash`, `merge` or `rebase`: Beepboop turns on GitHub auto-merge with that method, and GitHub merges the version PR once its checks pass. With `publishWhen: version-pr-merged`, the release then publishes with nobody touching it. Without a value, it is `manual`.                                                                                                                                      |
+| Setting                  | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `versionScope`           | Which packages share a version. `one-for-stream`: every package in the release group gets the same version. `per-package`: each package gets its own version. `none`: the release group carries no version, for maintenance operations.                                                                                                                                                                                                                                        |
+| `packages`               | Package IDs to select, such as `pkg:cargo/example-core` or `pkg:npm/%40example/cli`. Independent streams can also select packages in the preparation request.                                                                                                                                                                                                                                                                                                                  |
+| `prepare.strategy`       | `managed` lets Beepboop edit the versions. `workflow` runs your own preparation script.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `companionModules`       | Go modules whose version tag the stream also pushes on the release commit, such as `go/v1.2.3` beside `tool-v1.2.3`. See [Version selection and release refs](#version-selection-and-release-refs).                                                                                                                                                                                                                                                                            |
+| `packageTags`            | Packages that get their own tag, such as `svg-data-v1.2.3` beside `v1.2.3`, once the release published them. See [Package tags](#package-tags).                                                                                                                                                                                                                                                                                                                                |
+| `needs`                  | Operation names that must complete before this workflow starts.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `publications`           | Report IDs that this operation needs to complete.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `mustPublish`            | Packages that must publish for the release to count as successful. An operation named `publish` uses this list by default.                                                                                                                                                                                                                                                                                                                                                     |
+| `credentials`            | Credential aliases that the stream requests. Access also needs an administrator grant.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `concurrency`            | `queue`, or `supersede-pending` to cancel older undispatched operations.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `release.publishWhen`    | When a version on the default branch publishes. `approved-in-beepboop`: you publish it with the Publish button in Beepboop or `beepboop executions publish`; approving or merging the version PR on GitHub does not publish. `version-pr-merged`: merging the version PR publishes it once the checks pass. `version-commit-pushed`: a signed commit that raises the version publishes it once the checks pass, with no review. Without a value, it is `approved-in-beepboop`. |
+| `startFrom`              | `[{ "via": "action", "workflow": "start-release.yml" }]` lets the Start release workflow start releases. `beepboop release` and the dashboard start releases without it. Entries for `dashboard` and `cli` are ignored. See [Start a release](#start-a-release).                                                                                                                                                                                                               |
+| `prepare.versionLands`   | How a new version reaches the default branch. `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch. `via-direct-commit`: Beepboop pushes a signed commit with the new version straight to the default branch. Without a value, it is `via-version-pr`.                                                                                                                                                                     |
+| `prepare.versionPrMerge` | Who merges the version PR. `manual`: you merge it yourself. `squash`, `merge` or `rebase`: Beepboop turns on GitHub auto-merge with that method, and GitHub merges the version PR once its checks pass. With `publishWhen: version-pr-merged`, the release then publishes with nobody touching it. Without a value, it is `manual`.                                                                                                                                            |
 
 Files written before these names keep working: `versioning`, `required`, `start`, `prepare.bump` and `release.approval` read as `versionScope`, `mustPublish`, `startFrom`, `prepare.versionLands` and `release.publishWhen`, with the values `workspace`, `independent`, `commit`, `pr`, `required`, `merge` and `push`. In a workflow's `setup`, `triggers` reads as `existingTriggers`. The next setup PR writes the current names.
 
@@ -491,13 +491,13 @@ must succeed. During adoption the equivalent operation choice has
 `backfill: true` and `needs: []`. The release's publication requirements
 still apply to normal releases.
 
-Run `beepboop runs backfill RELEASE_ID OPERATION` for a release with a
+Run `beepboop executions backfill RELEASE_ID OPERATION` for a release with a
 published GitHub release. Beepboop checks the release tag against its recorded
 commit and dispatches the repository's current, checked-in workflow. The
 workflow reads the tag from its begin context's `upstreamRelease.tag`, builds
 from the context's `sourceSha`, and reports its publications. Running the same
 command again for the same configuration returns the existing backfill. Use
-`beepboop runs recover BACKFILL_ID --action retry` to retry that operation.
+`beepboop executions recover BACKFILL_ID --action retry` to retry that operation.
 
 ## Publish through Beepboop
 
@@ -628,7 +628,7 @@ and retain the three-retry limit. Deferred registry rate limits also respect
 explicit incompatible job outcomes. Successful required publications remain
 successful even if the workflow subsequently fails.
 
-A retry from the Retry button or `beepboop runs recover ID --action retry`
+A retry from the Retry button or `beepboop executions recover ID --action retry`
 re-runs the failed jobs of the execution's run when that run built the release
 commit. A retry refuses to start once the workflow branch no longer contains the
 release commit or a later commit changed the stream's manifests,
@@ -640,7 +640,7 @@ workflow branch no longer exists.
 
 When the cause of the failure is in the workflow itself, re-running the failed
 jobs repeats it, because a re-run keeps the workflow file of the original
-commit. `beepboop runs recover ID --action redispatch` dispatches the workflow
+commit. `beepboop executions recover ID --action redispatch` dispatches the workflow
 at the head of the stream's workflow ref instead, such as the default branch,
 for a failed or cancelled release whose version tags already target its
 release commit. The workflow must check out the `sourceSha` that
@@ -657,12 +657,12 @@ Starting a release also publishes it. Beepboop runs the version bump, the
 publication, the binaries, the tags and the GitHub release, and nothing asks
 again. A commit added to the version PR before the merge ends that: the
 release then follows `release.publishWhen`. Failing checks or package metadata problems stop the release with a
-reason on the runs page. Starting the same version again restarts a stopped
-release whose workflow has not run yet, and Retry on the runs page does the same.
+reason on the executions page. Starting the same version again restarts a stopped
+release whose workflow has not run yet, and Retry on the executions page does the same.
 
 When the commit signature, a check, the commit status or package metadata
 stops a release, `beepboop release` asks what comes next, and the card of the
-release on the runs page shows the same choices as buttons:
+release on the executions page shows the same choices as buttons:
 
 - **Rerun and wait** reruns the failed jobs of each finished workflow run with
   a failed check, waits for the new results and publishes once they pass.
@@ -674,7 +674,7 @@ release on the runs page shows the same choices as buttons:
   **Release gates** with **Switch on**.
 - **Stop** leaves the release stopped.
 
-`beepboop runs checks ID --choice rerun`, `skip` or `always` makes the same
+`beepboop executions checks ID --choice rerun`, `skip` or `always` makes the same
 choice from a script.
 
 `beepboop release <version> --force` publishes without waiting on commit
@@ -762,7 +762,7 @@ merges it once its required checks pass. With
 touching it. Auto-merge needs **Allow auto-merge** in the repository settings
 and a branch rule that the PR has to satisfy. When GitHub refuses it, the PR
 stays open, and Beepboop comments GitHub's reason on it and shows that note on
-the runs page. `beepboop release --auto`, `--no-auto` or `--merge` sets the
+the executions page. `beepboop release --auto`, `--no-auto` or `--merge` sets the
 method for one release; see [CLI usage](cli.md).
 
 A version raised on the default branch without a start follows
@@ -888,8 +888,8 @@ any tool that the runner lacks.
    tick it. With `version-commit-pushed`, Beepboop publishes the release once
    the commit has a verified signature and passing checks. With
    `approved-in-beepboop`, publish it with the Publish button in the dashboard,
-   or run `beepboop runs publish <execution-id> --sourceSha <merge-commit-sha>`.
-   `beepboop runs list` prints the execution ID.
+   or run `beepboop executions publish <execution-id> --sourceSha <merge-commit-sha>`.
+   `beepboop executions list` prints the execution ID.
 8. Publishing requires a verified commit signature, passing checks and a branch
    head that still points at that commit. A release skips an unfinished
    job that has an `environment`, and such a job that failed stops it.
@@ -994,8 +994,8 @@ A symlink counts as the file it names. A missing license file reads `lacks a
 license file`.
 
 A release for a stream with an incomplete package waits in
-`awaiting-approval`, which the runs page shows as waiting for you to publish. Its
-reason on the runs page starts with `metadata incomplete:` and names each
+`awaiting-approval`, which the executions page shows as waiting for you to publish. Its
+reason on the executions page starts with `metadata incomplete:` and names each
 package, its manifest and the missing items.
 Publishing refuses it, also with `--force`. A push that completes
 the metadata creates a release for the new commit.
@@ -1078,7 +1078,7 @@ It keeps one crates.io budget for all of its repositories:
 | A new version of a known crate | 30    | 1 per minute |
 
 Beepboop counts a crate as new until it has seen a published version of it. The
-Runs page shows when a waiting crate will publish.
+The executions page shows when a waiting crate will publish.
 
 If the registry still refuses a publish, report the publication as
 `rate-limited` with the registry's `Retry-After` time. Beepboop moves the

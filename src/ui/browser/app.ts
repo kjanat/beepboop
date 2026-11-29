@@ -504,7 +504,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					planId: reviewed.planId,
 				});
 			} else run = yield* submitRelease({ ...common, version });
-			yield* navigate(`/runs#${encodeURIComponent(run.id)}`);
+			yield* navigate(`/executions#${encodeURIComponent(run.id)}`);
 		} else if (action === 'discover') {
 			show(`Inspecting ${data.repository ?? 'repository'}…`, form);
 			const undo = inspecting(form, data.repository ?? '');
@@ -532,7 +532,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				preparationId: data.preparationId ?? '',
 				sourceSha: data.sourceSha ?? '',
 			});
-			yield* navigate('/runs');
+			yield* navigate('/executions');
 		} else if (action === 'secret-save') {
 			const versions = yield* storedVersions(form);
 			if (!overwriteConfirmed(form, data.alias ?? '', versions)) return;

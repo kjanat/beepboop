@@ -806,7 +806,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 		})
 	);
 	const calls = spyOn(client, 'call');
-	const followed = await runCli(['runs', 'recover', releaseExecution.id, '--action', 'redispatch']);
+	const followed = await runCli(['executions', 'recover', releaseExecution.id, '--action', 'redispatch']);
 	expect(calls.mock.calls.filter(([route]) => route === routes.executionsList).map(([, request]) => request))
 		.toContainEqual({ repository: 'octo/widget', stream: 'main', version: '1.0.0' });
 	expect(followed.exitCode).toBe(0);
@@ -990,7 +990,7 @@ test('runs recover --action redispatch --json prints the operation without follo
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const printed = await runCli(['runs', 'recover', releaseExecution.id, '--action', 'redispatch', '--json']);
+	const printed = await runCli(['executions', 'recover', releaseExecution.id, '--action', 'redispatch', '--json']);
 	expect(printed.exitCode).toBe(0);
 	expect(JSON.parse(printed.stdout.join(''))).toEqual(
 		expect.objectContaining({ id: releaseExecution.id, state: 'ready' }),

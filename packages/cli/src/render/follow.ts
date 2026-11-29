@@ -314,7 +314,7 @@ export function followRelease(
 						reran,
 						releaseExecution.reason,
 					);
-					const hint = `Choose with beepboop runs checks ${releaseExecution.id} --choice rerun, skip or always`;
+					const hint = `Choose with beepboop executions checks ${releaseExecution.id} --choice rerun, skip or always`;
 					if (choice === 'unanswered') {
 						out.error(hint);
 					} else if (choice !== 'stop') {
@@ -361,7 +361,7 @@ export function followRelease(
 		out.error(
 			`Stopped following ${look.version(followed.version)} after ${
 				Duration.toMinutes(followLimit)
-			} minutes. The release goes on in Beepboop. Follow it with beepboop runs list --repository ${followed.repository}.`,
+			} minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository ${followed.repository}.`,
 		);
 		out.setExitCode(1);
 	});

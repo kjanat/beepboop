@@ -12,7 +12,7 @@ import { githubHref } from '@/publication/links.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
-import { runCard } from '@/server/views/runs.ts';
+import { executionCard } from '@/server/views/executions.ts';
 
 interface Props {
 	run: Execution;
@@ -20,7 +20,7 @@ interface Props {
 	grouped?: boolean;
 }
 const { run, now, grouped = false } = Astro.props;
-const card = runCard(run, now);
+const card = executionCard(run, now);
 ---
 <article class="run-card" id={run.id}>
 	<div class="section-heading">

@@ -272,10 +272,10 @@ describe('move', () => {
 				"const schema = new URL('../../schemas/v1.json', import.meta.url).pathname;",
 				'console.log(import.meta.url);',
 			].join('\n'),
-			'src/components/Runs.astro': '<p>runs</p>\n',
+			'src/components/Executions.astro': '<p>runs</p>\n',
 			'src/components/Overview.astro': '<p>overview</p>\n',
 			'test/flows/runs.test.ts': [
-				"const runs = join(import.meta.dir, '../../src/components/Runs.astro');",
+				"const runs = join(import.meta.dir, '../../src/components/Executions.astro');",
 				'const any = (name: string) => join(import.meta.dir, `../../src/components/${name}.astro`);',
 				'const output = `${import.meta.dir}/prepared.json`;',
 			].join('\n'),
@@ -290,7 +290,7 @@ describe('move', () => {
 			'console.log(import.meta.url);',
 		].join('\n'));
 		expect(read('test/flows/runs.test.ts')).toBe([
-			"const runs = join(import.meta.dir, '../../packages/ui/src/components/Runs.astro');",
+			"const runs = join(import.meta.dir, '../../packages/ui/src/components/Executions.astro');",
 			'const any = (name: string) => join(import.meta.dir, `../../packages/ui/src/components/${name}.astro`);',
 			'const output = `${import.meta.dir}/prepared.json`;',
 		].join('\n'));
@@ -301,12 +301,14 @@ describe('move', () => {
 
 	test('a dynamic path into a directory whose files scatter moves the files and asks for a review', async () => {
 		repository({
-			'src/components/Runs.astro': '<p>runs</p>\n',
+			'src/components/Executions.astro': '<p>runs</p>\n',
 			'src/components/Overview.astro': '<p>overview</p>\n',
 			'test/flows/runs.test.ts':
 				'const any = (name: string) => join(import.meta.dir, `../../src/components/${name}.astro`);\n',
 		});
-		const report = await Effect.runPromise(move(root, [['src/components/Runs.astro', 'packages/ui/src/Runs.astro']]));
+		const report = await Effect.runPromise(
+			move(root, [['src/components/Executions.astro', 'packages/ui/src/Runs.astro']]),
+		);
 
 		expect(report.review).toEqual([
 			'test/flows/runs.test.ts:1 ../../src/components/ names files that move to different places',

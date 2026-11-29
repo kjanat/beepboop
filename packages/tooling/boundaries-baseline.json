@@ -76,11 +76,11 @@
 		"specifier": "@/contract/routes"
 	},
 	{
-		"file": "packages/cli/src/commands/runs.ts",
+		"file": "packages/cli/src/commands/executions.ts",
 		"specifier": "@/contract/routes"
 	},
 	{
-		"file": "packages/cli/src/commands/runs.ts",
+		"file": "packages/cli/src/commands/executions.ts",
 		"specifier": "@/contract/views"
 	},
 	{

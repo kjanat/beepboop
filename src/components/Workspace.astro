@@ -2,12 +2,12 @@
 import { Effect } from 'effect';
 import { applicationLayer } from '@/automation/service';
 import Activity from '@/components/Activity.astro';
+import Executions from '@/components/Executions.astro';
 import Notifications from '@/components/Notifications.astro';
 import Overview from '@/components/Overview.astro';
 import Packages from '@/components/Packages.astro';
 import Releases from '@/components/Releases.astro';
 import Repositories from '@/components/Repositories.astro';
-import Runs from '@/components/Runs.astro';
 import Secrets from '@/components/Secrets.astro';
 import Security from '@/components/Security.astro';
 import WinGet from '@/components/WinGet.astro';
@@ -54,7 +54,7 @@ const [view, outage] = await Effect.runPromise(
 	{view.section === 'packages' && <Packages data={view} />}
 	{view.section === 'notifications' && <Notifications data={view} />}
 	{view.section === 'releases' && <Releases data={view} />}
-	{view.section === 'runs' && <Runs data={view} />}
+	{view.section === 'executions' && <Executions data={view} />}
 	{view.section === 'winget' && <WinGet data={view} />}
 	{view.section === 'secrets' && <Secrets data={view} />}
 	{view.section === 'security' && <Security data={view} />}

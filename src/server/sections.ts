@@ -4,7 +4,7 @@ export const sections = [
 	'packages',
 	'notifications',
 	'releases',
-	'runs',
+	'executions',
 	'winget',
 	'secrets',
 	'activity',
@@ -50,10 +50,10 @@ export const sectionPages = {
 		title: 'Prepare a release',
 		description: 'Choose what to release, review the changes, then open a preparation pull request.',
 	},
-	runs: {
-		path: '/runs',
-		nav: 'Release runs',
-		title: 'Release runs',
+	executions: {
+		path: '/executions',
+		nav: 'Executions',
+		title: 'Executions',
 		description: 'See what shipped, what is waiting, and what needs your attention.',
 	},
 	winget: {

@@ -12,7 +12,7 @@ bun run beepboop repositories list
 bun run beepboop repositories show kjanat/actionlint
 bun run beepboop repositories discover kjanat/actionlint
 bun run beepboop repositories adopt kjanat/actionlint
-bun run beepboop runs list
+bun run beepboop executions list
 bun run beepboop secrets list
 ```
 
@@ -141,20 +141,20 @@ repository by its enrolled name.
 beepboop releases plan kjanat/actionlint --stream main --releaseVersion 2.1.0
 beepboop releases prepare kjanat/actionlint --stream main --releaseVersion 2.1.0 \
   --sourceSha REVIEWED_SOURCE_SHA --planId REVIEWED_PLAN_ID
-beepboop runs list
-beepboop runs list --all --state failed --state blocked
-beepboop runs publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA
-beepboop runs publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA --force
-beepboop runs cancel EXECUTION_ID
-beepboop runs recover EXECUTION_ID
-beepboop runs recover EXECUTION_ID --action retry
-beepboop runs recover EXECUTION_ID --action redispatch
-beepboop runs checks EXECUTION_ID --choice rerun
+beepboop executions list
+beepboop executions list --all --state failed --state blocked
+beepboop executions publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA
+beepboop executions publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA --force
+beepboop executions cancel EXECUTION_ID
+beepboop executions recover EXECUTION_ID
+beepboop executions recover EXECUTION_ID --action retry
+beepboop executions recover EXECUTION_ID --action redispatch
+beepboop executions checks EXECUTION_ID --choice rerun
 beepboop tags backfill --dry-run
 beepboop tags backfill
 ```
 
-`runs list` shows the runs of the current checkout's repository, read from the
+`executions list` shows the executions of the current checkout's repository, read from the
 `origin` remote as `release` does. Outside a checkout it shows every
 repository. `--repository NAME` or `BEEPBOOP_REPOSITORY` picks one, and `--all`
 shows every repository whatever the checkout says. `--stream`, `--operation`,
@@ -164,19 +164,19 @@ source commit, update time and each publication's id and outcome); add `--full`
 for the whole record.
 
 Pass the exact `sourceSha` and `planId` from the preview. The server rejects a
-preparation whose plan changed. `runs publish` names one reviewed commit. `--force` publishes when the signature or
+preparation whose plan changed. `executions publish` names one reviewed commit. `--force` publishes when the signature or
 checks fail, and the audit log records each failure it overrode. `--force`
 cannot publish a version whose tag already targets another commit, unless the
 release takes over the tag of an earlier release of that version that published
-nothing. See [Version selection and release refs](automation.md#version-selection-and-release-refs). `runs cancel` cancels the operation and its running
-workflow. `runs recover` reconciles by default. Pass
+nothing. See [Version selection and release refs](automation.md#version-selection-and-release-refs). `executions cancel` cancels the operation and its running
+workflow. `executions recover` reconciles by default. Pass
 `--action retry` to retry. The server applies its usual publishing and
 dispatch rules. `--action redispatch` runs the current workflow of the default
 branch for a failed release whose version tag already targets its release
 commit, and follows that release to its end or for at most 60 minutes. Use it when the fix for the
 failure is in the workflow; a retry would run the old workflow again. See
 [Publish through Beepboop](automation.md#publish-through-beepboop).
-`runs checks` resolves a release that its checks stop: `--choice rerun` reruns
+`executions checks` resolves a release that its checks stop: `--choice rerun` reruns
 the failed checks and waits, `skip` releases it without them, and `always`
 switches them off for the stream.
 
@@ -333,7 +333,7 @@ beepboop adopt owner/repository --release-file release.yml \
 
 - `--operations` accepts JSON operation choices. A backfill has
   `"backfill": true` and `"needs": []`. It runs with
-  `beepboop runs backfill RELEASE_ID OPERATION` for a published release.
+  `beepboop executions backfill RELEASE_ID OPERATION` for a published release.
 - `--stream` names the release group the other flags change. It is needed
   when the proposal has several groups, and a new name adds a group.
 - `--package` and `--must-publish` take a package name or PURL and repeat.

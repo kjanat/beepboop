@@ -6,7 +6,7 @@ import { executionTone } from '@/contract/views';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { overview } from '@/server/views/overview.ts';
-import { runLabel } from '@/server/views/tone.ts';
+import { executionLabel } from '@/server/views/tone.ts';
 
 interface Props {
 	data: ViewOf<'overview'>;
@@ -28,13 +28,13 @@ const {
 	<li>Verify publications</li>
 </ol>
 <div class="overview-grid">
-	<a class="metric" href="/runs">
+	<a class="metric" href="/executions">
 		<strong>{attention}</strong>
-		<span>runs need attention</span>
+		<span>executions need attention</span>
 	</a>
-	<a class="metric" href="/runs">
+	<a class="metric" href="/executions">
 		<strong>{running}</strong>
-		<span>runs in progress</span>
+		<span>executions in progress</span>
 	</a>
 	<a class="metric" href="/repositories">
 		<strong>{setup}</strong>
@@ -60,22 +60,23 @@ const {
 					 {waiting.map(run => (
 						 <li class="run-link">
 							 {run.repository} / {run.stream}
-							 {run.version ? ` ${run.version}` : ''}: {runLabel(run.operation)}
+							 {run.version ? ` ${run.version}` : ''}:
+							 {executionLabel(run.operation)}
 							 <Badge
 								 tone={executionTone[run.state]}
 								 label={runStateLabel(run)}
 							 />
 							 <Arrow
-								 href={`/runs#${run.id}`}
-								 label={`Show the ${runLabel(run.operation).toLowerCase()}`}
+								 href={`/executions#${run.id}`}
+								 label={`Show the ${executionLabel(run.operation).toLowerCase()}`}
 							 />
 						 </li>
 					 ))}
 					 {unreadable > 0 && (
 						 <li class="run-link">
-							 {unreadable} stored {unreadable === 1 ? 'run' : 'runs'} could not
-							 be read
-							 <Arrow href="/runs" label="Show release runs" />
+							 {unreadable} stored
+							 {unreadable === 1 ? 'execution' : 'executions'} could not be read
+							 <Arrow href="/executions" label="Show executions" />
 						 </li>
 					 )}
 				 </ul>

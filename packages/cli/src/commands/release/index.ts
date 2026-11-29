@@ -249,7 +249,7 @@ function releaseRepository(
 			return out.log(
 				policy === 'push'
 					? 'Beepboop publishes once the commit is verified and its checks pass.'
-					: `Publish it with beepboop runs publish ${preparation.id} --sourceSha ${summary.sourceSha}.`,
+					: `Publish it with beepboop executions publish ${preparation.id} --sourceSha ${summary.sourceSha}.`,
 			);
 		}
 		if (started) {
@@ -279,8 +279,8 @@ function releaseRepository(
 		}
 		out.log(
 			stream.prepare.workflow
-				? `Preparation runs in ${stream.prepare.workflow.file}. Follow it with beepboop runs list.`
-				: 'Beepboop will open the version PR. Follow it with beepboop runs list.',
+				? `Preparation runs in ${stream.prepare.workflow.file}. Follow it with beepboop executions list.`
+				: 'Beepboop will open the version PR. Follow it with beepboop executions list.',
 		);
 		out.log(
 			committing
@@ -294,11 +294,11 @@ function releaseRepository(
 			return;
 		}
 		out.log(
-			'After merge, Beepboop creates a publication run when package manifests and configured version files match an unreleased version. Follow it with beepboop runs list.',
+			'After merge, Beepboop creates a publication run when package manifests and configured version files match an unreleased version. Follow it with beepboop executions list.',
 		);
 		if (stream.versionFiles?.length) out.log('Version files alone do not start publication.');
 		if (policy === 'required') {
-			out.log('Publish the run with beepboop runs publish EXECUTION_ID --sourceSha MERGED_COMMIT_SHA.');
+			out.log('Publish the run with beepboop executions publish EXECUTION_ID --sourceSha MERGED_COMMIT_SHA.');
 		}
 	});
 }

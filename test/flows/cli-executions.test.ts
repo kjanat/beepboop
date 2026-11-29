@@ -10,7 +10,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import type { Client } from '@/cli/client/api';
-import { slimRun } from '@/cli/commands/runs';
+import { slimRun } from '@/cli/commands/executions.ts';
 import { app } from '@/cli/main';
 import type { executionFilter } from '@/contract/routes';
 import { routes } from '@/contract/routes';
@@ -51,7 +51,7 @@ async function checkout(name: string) {
 async function listed(args: string[], cwd: string) {
 	const spy = spyOn(process, 'cwd').mockReturnValue(cwd);
 	try {
-		return await runCli(['runs', 'list', '--json', ...args]);
+		return await runCli(['executions', 'list', '--json', ...args]);
 	} finally {
 		spy.mockRestore();
 	}
@@ -86,7 +86,7 @@ test('runs list defaults to the checkout repository, and --all, --repository and
 	expect(ids(await listed(['--repository', 'octo/other', '--all'], here))).toEqual([run.id]);
 	const spy = spyOn(process, 'cwd').mockReturnValue(elsewhere);
 	try {
-		const result = await app.execute(['runs', 'list', '--json'], {
+		const result = await app.execute(['executions', 'list', '--json'], {
 			isTTY: true,
 			color: false,
 			env: { BEEPBOOP_REPOSITORY: 'octo/widget' },
@@ -110,11 +110,11 @@ test('runs list filters by stream, operation, state, version and limit', async (
 	expect(await only('--state', 'failed')).toEqual([]);
 	expect(await only('--limit', '1')).toEqual([run.id]);
 	for (const limit of ['0', '-1', '1.5', '201', 'many']) {
-		const refused = await runCli(['runs', 'list', `--limit=${limit}`, '--server', 'http://127.0.0.1:1']);
+		const refused = await runCli(['executions', 'list', `--limit=${limit}`, '--server', 'http://127.0.0.1:1']);
 		expect([limit, refused.exitCode === 0]).toEqual([limit, false]);
 		expect(refused.stderr.join('')).toContain(`Invalid number value '${limit}' for flag --limit`);
 	}
-	const bad = await runCli(['runs', 'list', '--state', 'sideways']);
+	const bad = await runCli(['executions', 'list', '--state', 'sideways']);
 	expect(bad.exitCode).not.toBe(0);
 	expect(bad.stderr.join('')).toContain('sideways');
 });

@@ -432,7 +432,7 @@ test('a fresh setup ticks no approval, start or bump and writes none of them', a
 		expect(body).toContain(`- [ ] <!-- beepboop:choice:approval:main:${value} -->`);
 	}
 	expect(body).toContain(
-		'- main: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop runs publish`. Approving or merging the version PR on GitHub does not publish.',
+		'- main: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
 	);
 	expect(body).toContain(
 		'- main: tick `versionLands`. Until you do, it is `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch.',

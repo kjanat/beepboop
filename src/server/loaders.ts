@@ -145,13 +145,13 @@ export const loaders = {
 			})),
 		);
 	}),
-	runs: ({ repository }) => withAutomation(service => Effect.clockWith(clock => {
+	executions: ({ repository }) => withAutomation(service => Effect.clockWith(clock => {
 		return repositories(service).pipe(
 			Effect.flatMap(repositoryRows => {
 				const selected = repositoryRows.readable.find(entry => entry.name === repository);
 				return runsWithCompletions(service, selected?.id).pipe(
 					Effect.map(([executionRows, completed]) => ({
-						section: 'runs' as const,
+						section: 'executions' as const,
 						completed,
 						now: clock.currentTimeMillisUnsafe(),
 						executions: executionRows,

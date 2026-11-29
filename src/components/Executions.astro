@@ -2,9 +2,9 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
+import ExecutionCard from '@/components/ExecutionCard.astro';
 import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
-import RunCard from '@/components/RunCard.astro';
 import { executionTone, publicationTone } from '@/contract/views';
 import { packageLabel } from '@/domain/package-label';
 import {
@@ -14,11 +14,11 @@ import {
 	runStateLabel,
 } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
-import { pipeline, progress } from '@/server/views/runs.ts';
+import { pipeline, progress } from '@/server/views/executions.ts';
 import { releaseSetTone } from '@/server/views/tone.ts';
 
 interface Props {
-	data: ViewOf<'runs'>;
+	data: ViewOf<'executions'>;
 }
 const { repositories, selected } = Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
@@ -38,7 +38,7 @@ const pipelines = releaseSummaries(
 	<nav class="filters" aria-label="Repository">
 		<a
 			class="filter-link"
-			href="/runs"
+			href="/executions"
 			aria-current={selected ? undefined : 'page'}
 		>
 			All repositories
@@ -46,7 +46,7 @@ const pipelines = releaseSummaries(
 		{repositories.map(name => (
 			<a
 				class="filter-link"
-				href={`/runs?repository=${encodeURIComponent(name)}`}
+				href={`/executions?repository=${encodeURIComponent(name)}`}
 				aria-current={name === selected ? 'page' : undefined}
 			>{name}</a>
 		))}
@@ -135,7 +135,7 @@ const pipelines = releaseSummaries(
 ))}
 {!executions.length && !unreadable.length && (
 	<article class="empty">
-		<h2>No release runs yet</h2>
+		<h2>No executions yet</h2>
 		<p>
 			Prepare a release or connect an existing publishing workflow to start
 			tracking its results.
@@ -145,7 +145,9 @@ const pipelines = releaseSummaries(
 )}
 {pipelines.map(release => {
 	const view = pipeline(release, now);
-	if (!view) return release.runs.map(run => <RunCard run={run} now={now} />);
+	if (!view) return release.runs.map(run => (
+	 <ExecutionCard run={run} now={now} />
+ ));
 	return (
 	 <article class="run-card release-pipeline">
 		 <div class="section-heading">
@@ -236,7 +238,7 @@ const pipelines = releaseSummaries(
 							 label={runStateLabel(entry.run)}
 						 />
 					 </summary>
-					 <RunCard run={entry.run} now={now} grouped />
+					 <ExecutionCard run={entry.run} now={now} grouped />
 				 </details>
 			 ))}
 		 </details>

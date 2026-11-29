@@ -128,13 +128,13 @@ test('runs list, cancel and recover show each operation with its state', async (
 	const { prepared } = await preparation();
 	const short = prepared.id.slice(0, 12);
 	const cwd = spyOn(process, 'cwd').mockReturnValue(directory);
-	const listed = await modes(['runs', 'list'], 'Listing release operations').finally(() => cwd.mockRestore());
+	const listed = await modes(['executions', 'list'], 'Listing release operations').finally(() => cwd.mockRestore());
 	expect(listed.tty).toContain(`${short}  octo/widget  main    prepare    1.0.1`);
 	expect(listed.parsed).toEqual([expect.objectContaining({ id: prepared.id })]);
-	const cancelled = await runCli(['runs', 'cancel', prepared.id]);
+	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
 	expect(cancelled.stdout.join('')).toContain(`✖ cancelled ${short} octo/widget / main prepare 1.0.1 at `);
-	const recovered = await runCli(['runs', 'recover', prepared.id, '--action', 'reconcile', '--json']);
+	const recovered = await runCli(['executions', 'recover', prepared.id, '--action', 'reconcile', '--json']);
 	expect(JSON.parse(recovered.stdout.join(''))).toHaveProperty('id', prepared.id);
 	expect(recovered.stderr.join('')).not.toContain('Reconciling');
 });
@@ -420,7 +420,7 @@ for (
 	test(`approval exposes structured ${problem.code} diagnostics through DreamCLI`, async () => {
 		const status = statusOf[problem.code];
 		const message = messageOf(problem);
-		const args = ['runs', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'];
+		const args = ['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'];
 		const respond = () =>
 			spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: message, problem }, { status }));
 		respond();

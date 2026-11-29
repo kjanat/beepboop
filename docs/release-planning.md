@@ -235,7 +235,7 @@ publishing; Cloudflare Workflows waits for operation progress and publishing.
 Independent operations in the same release set may run together. Dependencies
 still require successful producer operations, and another release cannot take
 over a stream with an active run.
-The Release runs page groups all operations, versions, and results under the
+The Executions page groups all operations, versions, and results under the
 monorepo release, with links to individual operations and GitHub runs.
 
 The existing Durable Object journal owns dispatch intent, repository concurrency,
