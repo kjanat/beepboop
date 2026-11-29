@@ -4,8 +4,8 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
-import type { ReleaseSteps } from '@/automation/release-workflow-driver.ts';
-import { driveRelease } from '@/automation/release-workflow-driver.ts';
+import type { ReleaseSteps } from '@/automation/release-set-workflow-driver.ts';
+import { driveRelease } from '@/automation/release-set-workflow-driver.ts';
 
 let world: World;
 eachWorld(created => {

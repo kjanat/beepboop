@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import type { ReconcileStep } from '@/automation/approval-gate.ts';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher } from '@/automation/dispatcher.ts';
-import { ManagedPreparation } from '@/automation/managed-preparation.ts';
+import { ManagedPreparationRunner } from '@/automation/managed-preparation-runner.ts';
 import { PublicationRecheck, unresolved } from '@/automation/publication-recheck.ts';
 import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
 import { Automation } from '@/automation/service.ts';
@@ -30,7 +30,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 			const ledger = yield* PublicationLedger;
 			const outbox = yield* ReleaseEventOutbox;
 			const gate = yield* ApprovalGate;
-			const managed = yield* ManagedPreparation;
+			const managed = yield* ManagedPreparationRunner;
 			const dispatcher = yield* Dispatcher;
 			const recheck = yield* PublicationRecheck;
 

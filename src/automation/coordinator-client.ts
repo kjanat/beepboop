@@ -32,8 +32,8 @@ import {
 import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type { Artifact, AutomationEvent, Execution, PreparationOutcome } from '@/release/domain/execution/types.ts';
-import type { ReleaseOperation } from '@/release/domain/release-set.ts';
-import { releaseOperationsSchema } from '@/release/domain/release-set.ts';
+import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
+import { releaseSetMembersSchema } from '@/release/domain/release-set.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 export interface CoordinatorRpc {
@@ -247,7 +247,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		preparationId: ExecutionId,
 		workflowId: string,
-	) => Effect.Effect<ReleaseOperation[], DomainError>;
+	) => Effect.Effect<ReleaseSetMember[], DomainError>;
 	readonly reservePublishSlot: (
 		repositoryId: number,
 		preparationId: ExecutionId,
@@ -355,7 +355,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			startReleaseSet: (repositoryId, preparationId, target) =>
 				call(executions, repositoryId, rpc => rpc.startReleaseSet(preparationId, target)),
 			releaseOperations: (repositoryId, preparationId, workflowId) =>
-				call(releaseOperationsSchema, repositoryId, rpc => rpc.releaseOperations(preparationId, workflowId)),
+				call(releaseSetMembersSchema, repositoryId, rpc => rpc.releaseOperations(preparationId, workflowId)),
 			reservePublishSlot: (repositoryId, preparationId, workflowId, id) =>
 				call(Schema.Finite, repositoryId, rpc => rpc.reservePublishSlot(preparationId, workflowId, id)),
 			operationDelay: (repositoryId, preparationId, workflowId, id) =>

@@ -10,7 +10,8 @@ import { ScheduledSweep } from '@/server/scheduled/sweep.ts';
 
 export { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 export { PublishBudget } from '@/server/durable/publish-budget.ts';
-export { ReleaseWorkflow } from '@/server/durable/release-workflow.ts';
+// The deployed RELEASE_WORKFLOW binding names its class ReleaseWorkflow, and running instances keep that class name.
+export { ReleaseSetWorkflow as ReleaseWorkflow } from '@/server/durable/release-set-workflow.ts';
 
 export default {
 	fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {

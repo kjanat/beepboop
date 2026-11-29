@@ -17,14 +17,14 @@ import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 
-export interface ReleaseOperation {
+export interface ReleaseSetMember {
 	id: ExecutionId;
 	operation: string;
 	paced: boolean;
 	dependencies: ExecutionId[];
 }
 
-export const releaseOperationsSchema: Schema.Codec<ReleaseOperation[], unknown> = mutableArray(mutableStruct({
+export const releaseSetMembersSchema: Schema.Codec<ReleaseSetMember[], unknown> = mutableArray(mutableStruct({
 	id: executionIdentifier,
 	operation: Schema.String,
 	paced: Schema.Boolean,

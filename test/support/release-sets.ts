@@ -4,7 +4,7 @@ import type { Repository, Run } from '@root/test/support/github.ts';
 import { dispatchedPublishWorkflow, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
-import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
+import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -65,7 +65,7 @@ export async function releaseSet(world: World, operations: PlannedOperations = b
 	const workflowId = releaseSetWorkflowId(preparation.id);
 	const labels = new Map<string, string>([[preparation.id, 'preparation'], [merged.sha, 'merged']]);
 	for (const operation of started) labels.set(operation.id, operation.operation);
-	const steps = (record: WorkflowRecord<ReleaseWorkflowParams>) =>
+	const steps = (record: WorkflowRecord<ReleaseSetWorkflowParams>) =>
 		record.steps.map(step => {
 			const value = step.value instanceof Error ? `Error(${step.value.message})` : JSON.stringify(step.value);
 			return [...labels].reduce(

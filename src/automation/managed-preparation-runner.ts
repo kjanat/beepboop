@@ -11,28 +11,28 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 import { landsByCommit, preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
-export class ManagedPreparation extends Context.Service<ManagedPreparation, {
+export class ManagedPreparationRunner extends Context.Service<ManagedPreparationRunner, {
 	readonly run: (execution: Execution) => Effect.Effect<void, DomainError>;
-}>()('beepboop/automation/ManagedPreparation') {
+}>()('beepboop/automation/ManagedPreparationRunner') {
 	static readonly layer = Layer.effect(
-		ManagedPreparation,
+		ManagedPreparationRunner,
 		Effect.gen(function*() {
 			const { gateway } = yield* Automation;
 			const executions = yield* Executions;
 			const writer = yield* PreparationWriter;
-			return ManagedPreparation.of({
+			return ManagedPreparationRunner.of({
 				run: Effect.fnUntraced(function*(execution: Execution) {
-					const operation = execution.preparation;
-					if (operation?._tag !== 'Managed' || execution.workflow) {
+					const preparation = execution.preparation;
+					if (preparation?._tag !== 'Managed' || execution.workflow) {
 						return yield* precondition('Invalid managed preparation execution');
 					}
 					let current: Execution = execution;
 					yield* Effect.gen(function*() {
-						if (operation.result) {
+						if (preparation.result) {
 							yield* executions.put(inState(execution, 'succeeded'));
 							return;
 						}
-						if (operation.plan.requiresPreparation || operation.plan.sourceSha !== execution.sourceSha) {
+						if (preparation.plan.requiresPreparation || preparation.plan.sourceSha !== execution.sourceSha) {
 							return yield* precondition('Managed preparation plan is not executable');
 						}
 						const snapshot = yield* repositorySnapshot(
@@ -40,16 +40,16 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 							execution.repository,
 							execution.repositoryId,
 							execution.sourceSha,
-							operation.plan.edits.map(edit => edit.path),
+							preparation.plan.edits.map(edit => edit.path),
 						);
 						current = inState({ ...execution, attempts: execution.attempts + 1 }, 'running');
 						yield* executions.put(current);
 						const submitted = yield* writer.submit(
-							preparationRequest(current, operation, snapshot, {
-								branch: operation.branch,
-								title: operation.title,
-								body: operation.body,
-								edits: operation.plan.edits,
+							preparationRequest(current, preparation, snapshot, {
+								branch: preparation.branch,
+								title: preparation.title,
+								body: preparation.body,
+								edits: preparation.plan.edits,
 							}),
 						);
 						current = withoutReason(

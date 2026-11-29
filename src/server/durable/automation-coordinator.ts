@@ -7,16 +7,16 @@ import { Dispatcher } from '@/automation/dispatcher.ts';
 import { ExecutionControl } from '@/automation/execution-control.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { Inbox, InboxRouter } from '@/automation/inbox.ts';
-import { ManagedPreparation } from '@/automation/managed-preparation.ts';
+import { ManagedPreparationRunner } from '@/automation/managed-preparation-runner.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
+import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
+import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
-import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
-import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
 import { RunCallbacks } from '@/automation/run-callbacks.ts';
 import { RunObservation } from '@/automation/run-observation.ts';
 import type { AutomationBindings } from '@/automation/service.ts';
@@ -57,7 +57,7 @@ import type { DistributionArtifact, DistributionFile } from '@/release/domain/di
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type { Artifact, AutomationEvent, Execution, PreparationOutcome } from '@/release/domain/execution/types.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
-import type { ReleaseOperation } from '@/release/domain/release-set.ts';
+import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
@@ -71,7 +71,7 @@ import type { SetupEdit } from '@/setup/types.ts';
 export interface CoordinatorBindings extends AutomationBindings {
 	DB: SqlDatabase;
 	OWNER_ID: string;
-	RELEASE_WORKFLOW: Workflow<ReleaseWorkflowParams>;
+	RELEASE_WORKFLOW: Workflow<ReleaseSetWorkflowParams>;
 	PUBLISH_BUDGET: DurableObjectNamespace<PublishBudget>;
 	SIGNER?: TagSignerBinding;
 }
@@ -83,7 +83,7 @@ type CoordinatorContext =
 	| SetupEdits
 	| ExecutionControl
 	| Dispatcher
-	| ManagedPreparation
+	| ManagedPreparationRunner
 	| PublicationRecheck
 	| Reconciler
 	| ReleaseEventOutbox
@@ -97,7 +97,7 @@ type CoordinatorContext =
 	| GitHubReleases
 	| RefPublication
 	| ReleaseSets
-	| ReleaseWorkflowLauncher
+	| ReleaseSetWorkflowLauncher
 	| RunCallbacks
 	| TagSigner
 	| TagSigning;
@@ -183,7 +183,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(
 								Layer.mergeAll(Reconciler.layer, ExecutionControl.layer, Inbox.layer, SetupEdits.layer),
 							),
-							Layer.provideMerge(Layer.merge(Dispatcher.layer, ManagedPreparation.layer)),
+							Layer.provideMerge(Layer.merge(Dispatcher.layer, ManagedPreparationRunner.layer)),
 							Layer.provideMerge(Layer.mergeAll(ApprovalGate.layer, RunObservation.layer, PublicationRecheck.layer)),
 							Layer.provideMerge(GitHubReleases.layer),
 							Layer.provideMerge(ReleaseSets.layer),
@@ -194,7 +194,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(ReleaseEventOutbox.layer),
 							Layer.provideMerge(Background.layer(work => ctx.waitUntil(work))),
 							Layer.provideMerge(TagSigner.layer(() => env.SIGNER)),
-							Layer.provideMerge(ReleaseWorkflowLauncher.layer(() => env.RELEASE_WORKFLOW)),
+							Layer.provideMerge(ReleaseSetWorkflowLauncher.layer(() => env.RELEASE_WORKFLOW)),
 							Layer.provideMerge(PublishPacing.layer(name => env.PUBLISH_BUDGET.getByName(name))),
 							Layer.provideMerge(registryVerification),
 							Layer.provideMerge(
@@ -300,7 +300,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			executionId: id,
 		});
 	}
-	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<ReleaseOperation[]> {
+	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<ReleaseSetMember[]> {
 		return this.run(
 			ReleaseSets.use(sets => sets.operations(preparationId, workflowId)),
 			'coordinator.releaseOperations',

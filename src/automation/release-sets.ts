@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
-import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
+import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
@@ -17,7 +17,7 @@ import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.t
 import { wakeDue } from '@/release/adapters/do/keys.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import type { ReleaseOperation } from '@/release/domain/release-set.ts';
+import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
 import { compileReleaseSet, releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 import { reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -30,7 +30,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 	readonly operations: (
 		preparationId: ExecutionId,
 		workflowId: string,
-	) => Effect.Effect<ReleaseOperation[], DomainError>;
+	) => Effect.Effect<ReleaseSetMember[], DomainError>;
 	readonly reserve: (
 		preparationId: ExecutionId,
 		workflowId: string,
@@ -67,7 +67,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 			const executions = yield* Executions;
 			const ledger = yield* PublicationLedger;
 			const pacing = yield* PublishPacing;
-			const launcher = yield* ReleaseWorkflowLauncher;
+			const launcher = yield* ReleaseSetWorkflowLauncher;
 
 			const record = sets.get;
 			const put = Effect.fnUntraced(function*(preparationId: ExecutionId, value: ReleaseSetRecord) {
@@ -84,7 +84,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				return yield* Effect.forEach(
 					release.ids,
 					id =>
-						executions.get(id).pipe(Effect.map((execution): ReleaseOperation => ({
+						executions.get(id).pipe(Effect.map((execution): ReleaseSetMember => ({
 							id,
 							operation: execution.package ? `${execution.operation} ${execution.package.id}` : execution.operation,
 							paced: paced(execution.package?.manager),

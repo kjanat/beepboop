@@ -15,7 +15,7 @@ import { Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import { cliToken } from '@/auth/session-secrets.ts';
-import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
+import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
 import type { Automation, AutomationBindings } from '@/automation/service.ts';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -25,7 +25,7 @@ import { TransientBackoff } from '@/kernel/http/retry.ts';
 import type { CoordinatorBindings } from '@/server/durable/automation-coordinator.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { PublishBudget } from '@/server/durable/publish-budget.ts';
-import { ReleaseWorkflow } from '@/server/durable/release-workflow.ts';
+import { ReleaseSetWorkflow } from '@/server/durable/release-set-workflow.ts';
 import { serve } from '@/server/endpoint.ts';
 
 const productionFetch = fetcher.platformFetch;
@@ -74,7 +74,7 @@ export class World {
 	readonly npm = new FakeNpm();
 	readonly db = new TestD1();
 	readonly notificationQueue = new FakeNotificationQueue();
-	readonly releaseWorkflow: FakeWorkflow<ReleaseWorkflowParams>;
+	readonly releaseWorkflow: FakeWorkflow<ReleaseSetWorkflowParams>;
 	readonly coordinators: FakeNamespace<AutomationCoordinator>;
 	readonly budgets: FakeNamespace<PublishBudget>;
 	readonly env: Environment;
@@ -169,7 +169,7 @@ export class World {
 		setSystemTime(new Date(Date.now() + milliseconds));
 	}
 	runReleaseWorkflows(): void {
-		this.releaseWorkflow.runs((event, step) => new ReleaseWorkflow(executionContext(), this.env).run(event, step));
+		this.releaseWorkflow.runs((event, step) => new ReleaseSetWorkflow(executionContext(), this.env).run(event, step));
 	}
 	coordinator(repository: Repository): AutomationCoordinator {
 		return this.coordinators.instance(String(repository.id)).object;

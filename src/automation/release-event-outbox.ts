@@ -23,7 +23,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			const executions = yield* Executions;
 			const history = yield* ReconcileHistory;
 
-			const releaseGroup = Effect.fnUntraced(function*(execution: Execution) {
+			const completedExecutions = Effect.fnUntraced(function*(execution: Execution) {
 				if (!execution.version) return;
 				const required = execution.releaseSet?.mustPublish
 					?? execution.configuration.streams[execution.stream]?.mustPublish
@@ -41,10 +41,10 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			});
 			const capture = Effect.fnUntraced(function*(execution: Execution) {
 				if (!execution.version) return;
-				const group = yield* releaseGroup(execution);
-				if (!group) return;
+				const completed = yield* completedExecutions(execution);
+				if (!completed) return;
 				const id = releaseEventId({ ...execution, version: execution.version });
-				const references = group.flatMap(e => e.release ? [e.release] : []);
+				const references = completed.flatMap(e => e.release ? [e.release] : []);
 				if (references.some(r => r.tag !== references[0]?.tag || r.releaseId !== references[0]?.releaseId)) {
 					return yield* precondition('Conflicting release identities');
 				}
@@ -56,8 +56,8 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 					commit: execution.sourceSha,
 					version: execution.version,
 					...(references[0]?.tag ? { tag: references[0].tag, releaseId: references[0].releaseId } : {}),
-					publications: yield* mergePublications([], group.flatMap(e => e.publications)),
-					artifacts: [...new Map(group.flatMap(e => e.artifacts).map(a => [a.id, a])).values()],
+					publications: yield* mergePublications([], completed.flatMap(e => e.publications)),
+					artifacts: [...new Map(completed.flatMap(e => e.artifacts).map(a => [a.id, a])).values()],
 				};
 				const event: AutomationEvent = {
 					occurredAt: (yield* Clock.Clock).currentTimeMillisUnsafe(),
@@ -73,7 +73,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 				execution.state === 'succeeded' ? capture(execution) : Effect.void
 			);
 			return ReleaseEventOutbox.of({
-				owed: execution => releaseGroup(execution).pipe(Effect.map(group => group !== undefined)),
+				owed: execution => completedExecutions(execution).pipe(Effect.map(completed => completed !== undefined)),
 				capture,
 				events: store.pending(100),
 				acknowledge: store.acknowledge,
