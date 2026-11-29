@@ -118,7 +118,7 @@ export function selected(option: SetupOption, choices: SetupChoices): boolean {
 		return stream?.release?.binaries?.builds.some(build => build.name === option.build.name) ?? false;
 	}
 	if (option.kind === 'target') return stream?.release?.binaries?.targets.includes(option.target) ?? false;
-	return (option.kind === 'package' ? stream?.packages : stream?.required)?.includes(option.package) ?? false;
+	return stream?.packages.includes(option.package) ?? false;
 }
 export function bodyChoices(body: string, options: SetupOption[], base: SetupChoices): SetupChoices {
 	const known = new Set(options.map(optionId));
@@ -130,13 +130,10 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 	return {
 		streams: base.streams.map(stream => {
 			const own = options.filter(option => option.stream === stream.name);
-			const pick = (kind: 'package' | 'required', current: string[]) => {
-				const offered = own.flatMap(option =>
-					option.kind === kind && (option.kind === 'package' || option.kind === 'required') ? [option.package] : []
-				);
-				return [...new Set([...current, ...offered])].filter(id => state({ kind, stream: stream.name, package: id }));
-			};
-			const packages = pick('package', stream.packages);
+			const offered = own.flatMap(option => option.kind === 'package' ? [option.package] : []);
+			const packages = [...new Set([...stream.packages, ...offered])].filter(id =>
+				state({ kind: 'package', stream: stream.name, package: id })
+			);
 			const binding = (operation: Operation): SetupWorkflow | undefined => {
 				const current = stream[operation];
 				const candidates = own.flatMap(option =>

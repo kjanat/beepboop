@@ -15,7 +15,7 @@ export type TriggerHandover = SetupWorkflow['triggers'];
 export const versionings: readonly Versioning[] = ['workspace', 'independent', 'none'];
 export const triggerHandovers: readonly TriggerHandover[] = ['review', 'dispatchOnly', 'preserve'];
 export type SetupOption =
-	| { kind: 'package' | 'required'; stream: string; package: string }
+	| { kind: 'package'; stream: string; package: string }
 	| { kind: 'workflow'; stream: string; operation: Operation; file: string; job?: string }
 	| { kind: 'versioning'; stream: string; value: Versioning }
 	| { kind: 'approval'; stream: string; value: ApprovalPolicy }

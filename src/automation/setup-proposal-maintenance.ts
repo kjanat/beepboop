@@ -35,7 +35,7 @@ import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { parse, replaceDocument, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
-import { marked } from '@/setup/blocks.ts';
+import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
@@ -85,12 +85,11 @@ const superseded = 'A newer setup edit replaced this rebuild';
 const settled = 'The proposal is up to date.';
 const rebuilding = 'Beepboop is rebuilding the proposal from your edit.';
 export function rebuildingStatus(body: string): string {
-	const start = '<!-- beepboop:setup-status -->\n', end = '\n<!-- /beepboop:setup-status -->';
-	const from = body.indexOf(start), to = body.indexOf(end, from);
-	if (from < 0 || to < 0) return rebuilding;
+	const current = statusText(body);
+	if (current === undefined) return rebuilding;
 	const status = [settled, rebuilding].reduce(
 		(text, line) => text.endsWith(line) ? text.slice(0, -line.length).trimEnd() : text,
-		body.slice(from + start.length, to),
+		current,
 	);
 	return status ? `${status}\n\n${rebuilding}` : rebuilding;
 }
@@ -133,7 +132,7 @@ function storedObservation(choices: unknown, raw: unknown, inventory: Inventory)
 	};
 }
 export function followsProposal(saved: Record<string, unknown> | undefined, body: string): boolean {
-	return saved?.inferred === true || (saved?.inferred === undefined && body.includes('\n## Release plan\n'));
+	return saved?.inferred === true || (saved?.inferred === undefined && body.includes(`\n${releasePlanHeading}\n`));
 }
 
 /** Reconcile an already-open proposal after discovery, without starting a release or changing human edits. */

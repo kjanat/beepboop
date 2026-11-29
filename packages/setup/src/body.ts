@@ -42,6 +42,7 @@ function triggerSentence(handover: TriggerHandover | 'new', files: string[]): st
 		}`;
 }
 export const heldNote = 'Beepboop holds its release until the package has them.';
+export const setupEditDelaySeconds = 5;
 const releaseMarker = '<!-- beepboop:release-after-merge -->';
 export function releaseAfterMerge(body: string): boolean {
 	return /^[ \t]*[-*+] \[[xX]\] <!-- beepboop:release-after-merge -->/m.test(body);
@@ -201,7 +202,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 		...(changes.length ? [`### What changes\n\n${changes.join('\n')}`] : []),
 		...(held.length ? [`### Held packages\n\n${held.map(note => `- ${noteMarkdown(plan, note)}`).join('\n')}`] : []),
 		'### Choices',
-		'Tick or untick packages to change this proposal. Every ticked package is in `mustPublish`: it must publish for the release to count as successful. Beepboop rebuilds the proposal 5 seconds after the last edit.',
+		`Tick or untick packages to change this proposal. Every ticked package is in \`mustPublish\`: it must publish for the release to count as successful. Beepboop rebuilds the proposal ${setupEditDelaySeconds} seconds after the last edit.`,
 		streams,
 		...(triggers.length ? [`${existingTriggersQuestion}:\n\n${triggers.map(line => `- ${line}`).join('\n')}`] : []),
 		'Change `versionScope`, workflows and `existingTriggers` in Beepboop under Repositories, Edit release setup.',

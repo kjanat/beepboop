@@ -43,6 +43,7 @@ import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { canVerifyPublication } from '@/publication/registries/verify.ts';
 import { startCommand } from '@/setup/adoption.ts';
+import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
 import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
 import { bumpable, setupChoicesSchema, startable } from '@/setup/contract.ts';
@@ -267,7 +268,7 @@ function proposalMarkdown(
 	adopted: Configuration | undefined,
 	resolved?: Configuration,
 ): string[] {
-	const lines = ['## Release plan', ''];
+	const lines = [releasePlanHeading, ''];
 	for (const stream of plan.choices.streams) {
 		lines.push(`### Stream \`${stream.name}\``, '', ...streamSummary(stream, plan).map(line => `- ${line}`));
 		const proposal = graph.streams.find(entry => entry.id === stream.name);

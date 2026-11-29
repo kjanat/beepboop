@@ -8,6 +8,7 @@ import { readiness } from '@/domain/repository.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
+import { setupEditDelaySeconds } from '@/setup/body.ts';
 import { decodeSetupEditV1 } from '@/setup/edit.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
@@ -55,7 +56,7 @@ export class SetupEdits extends Context.Service<SetupEdits, {
 					const clock = yield* Clock.Clock;
 					const previous = yield* stored;
 					if (previous ? previous.number === edit.number && previous.body === edit.body : !changed) return false;
-					const due = clock.currentTimeMillisUnsafe() + 5000;
+					const due = clock.currentTimeMillisUnsafe() + setupEditDelaySeconds * 1000;
 					yield* storage.write(Keys.setupEdit, { ...edit, due });
 					yield* planner.arm(due);
 					return true;

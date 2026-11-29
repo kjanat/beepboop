@@ -10,6 +10,7 @@ import { latestTag, tagPrefix as sourceTagPrefix } from '@/domain/version-tags.t
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { releasePlanHeading } from '@/setup/blocks.ts';
 import type { SetupChoices } from '@/setup/types.ts';
 
 const labels: Record<ObservedDestination, string> = {
@@ -304,7 +305,7 @@ const roles: Record<StreamProposal['workflows'][number]['role'], string> = {
 };
 
 export function adoptionMarkdown(graph: ReleaseGraph, snapshot: Snapshot): string[] {
-	const lines: string[] = ['## Release plan', ''];
+	const lines: string[] = [releasePlanHeading, ''];
 	if (graph.mirror) {
 		lines.push(
 			`This repository publishes no builds of its own. ${
