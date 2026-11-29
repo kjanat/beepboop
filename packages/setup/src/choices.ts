@@ -18,7 +18,7 @@ import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 import { workflowActions } from '@/setup/workflows/integrate.ts';
 
-export function releases(
+export function workflowPublishesGitHubRelease(
 	snapshot: Snapshot,
 	stream: SetupChoices['streams'][number],
 	workflow: SetupWorkflow | undefined,

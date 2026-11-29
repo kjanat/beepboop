@@ -48,7 +48,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
-import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
+import { completeChoices, withDependencies, workflowPublishesGitHubRelease } from '@/setup/choices.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import {
 	actionAliasesOperation,
@@ -581,8 +581,9 @@ function drafted(
 				selectedFiles.add(workflow.file);
 				managers.add('workflow');
 				const parent = object(current[operation]), previousBinding = object(parent.workflow);
-				const releasing = operation === releaseOperation && releases(snapshot, selection, workflow, previousBinding);
-				if (releasing) managers.add('github-release');
+				const publishesGitHubRelease = operation === releaseOperation
+					&& workflowPublishesGitHubRelease(snapshot, selection, workflow, previousBinding);
+				if (publishesGitHubRelease) managers.add('github-release');
 				const inherited = object(resolved?.streams[selection.name]?.[operation].workflow);
 				const binding: Record<string, unknown> = {
 					...previousBinding,
@@ -591,7 +592,7 @@ function drafted(
 					ref: previousBinding.ref ?? inherited.ref ?? snapshot.repository.defaultBranch,
 					...(operation === releaseOperation
 						? {
-							publications: workflow.binaries || releasing
+							publications: workflow.binaries || publishesGitHubRelease
 								? [...reported, `github-release:${snapshot.repository.name}`]
 								: reported,
 						}
@@ -645,7 +646,7 @@ function drafted(
 					operation === releaseOperation ? releasedPackages : selected,
 					choices.actionsRevision,
 					required,
-					releasing,
+					publishesGitHubRelease,
 					operation === releaseOperation && selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
@@ -733,7 +734,12 @@ function drafted(
 					choices.actionsRevision,
 					required,
 					published,
-					releases(snapshot, selection, selection.release, object(object(current.release).workflow)),
+					workflowPublishesGitHubRelease(
+						snapshot,
+						selection,
+						selection.release,
+						object(object(current.release).workflow),
+					),
 					selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
