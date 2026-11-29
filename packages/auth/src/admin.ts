@@ -5,6 +5,7 @@ import { verified, withinTokenLength } from '@/auth/jwt.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, unauthenticated } from '@/domain/problems/domain-error.ts';
+import type { StartChannel } from '@/domain/release-start.ts';
 
 const administratorClaims = Schema.Struct({
 	mode: Schema.Literal('access'),
@@ -12,6 +13,12 @@ const administratorClaims = Schema.Struct({
 	sub: Schema.String,
 });
 const decodeAdministratorClaims = Schema.decodeUnknownEffect(administratorClaims);
+
+export type AdminChannel = Exclude<StartChannel, 'action'>;
+
+export function adminChannel(request: Request): AdminChannel {
+	return request.headers.has('authorization') ? 'cli' : 'dashboard';
+}
 
 export function administrator(
 	request: Request,
@@ -21,7 +28,7 @@ export function administrator(
 	dependencies: AuthenticationDependencies,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		if (request.headers.has('authorization')) return yield* cliSubject(request, env, dependencies.cliSessions);
+		if (adminChannel(request) === 'cli') return yield* cliSubject(request, env, dependencies.cliSessions);
 		const token = cookie(request, accessCookie);
 		if (!withinTokenLength(token)) return yield* unauthenticated('Administrator login required');
 		const now = yield* Clock.currentTimeMillis;

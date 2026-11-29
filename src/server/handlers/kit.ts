@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
-import { administrator } from '@/auth/admin.ts';
+import type { AdminChannel } from '@/auth/admin.ts';
+import { adminChannel, administrator } from '@/auth/admin.ts';
 import { securityKeyRequired } from '@/auth/elevation.ts';
 import type { AutomationService, ParsedAutomationBindings } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
@@ -21,6 +22,7 @@ export interface Context {
 }
 export interface AdminContext extends Context {
 	actor: string;
+	channel: AdminChannel;
 }
 export interface WorkflowContext extends Context {
 	identity: RunIdentity;
@@ -81,7 +83,8 @@ export function admin<Q extends Contract, S extends Contract>(
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const { input } = yield* parsed(route, read);
-				return yield* respond(route.response, handle(input, { ...context, actor }));
+				const channel = adminChannel(context.request);
+				return yield* respond(route.response, handle(input, { ...context, actor, channel }));
 			}),
 	};
 }
@@ -97,7 +100,8 @@ export function elevated<Q extends Contract, S extends Contract>(
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const { raw, input } = yield* parsed(route, read);
 				const proof = typeof raw === 'object' && raw !== null && 'proof' in raw ? raw.proof : undefined;
-				const { commit } = yield* precheck(input, { ...context, actor });
+				const channel = adminChannel(context.request);
+				const { commit } = yield* precheck(input, { ...context, actor, channel });
 				if (typeof proof !== 'string') return yield* forbidden(securityKeyRequired);
 				yield* context.service.authentication.authenticators.consume(actor, proof);
 				return yield* respond(route.response, commit);

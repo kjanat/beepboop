@@ -10,7 +10,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import type { StartChannel } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { releaseTagPrefix } from '@/domain/start-refusal.ts';
@@ -274,10 +273,6 @@ export function beginRelease(
 	});
 }
 
-function channel(request: Request): StartChannel {
-	return request.headers.has('authorization') ? 'cli' : 'dashboard';
-}
-
 export const releaseEndpoints = {
 	releasesPlan: admin(
 		routes.releasesPlan,
@@ -294,7 +289,7 @@ export const releaseEndpoints = {
 		Effect.gen(function*() {
 			const planned = yield* releasePlan(input, context);
 			const { selection, selected, plan, planId } = planned;
-			const { service, actor, request } = context;
+			const { service, actor, channel } = context;
 			if (input.sourceSha !== plan.sourceSha || input.planId !== planId) {
 				return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			}
@@ -303,7 +298,7 @@ export const releaseEndpoints = {
 			if (refusal && asked) return yield* precondition(refusal);
 			const started: ReleaseStarted | undefined = refusal || (input.start === false && !input.force)
 				? undefined
-				: { via: channel(request), actor, ...(input.force ? { force: true } : {}) };
+				: { via: channel, actor, ...(input.force ? { force: true } : {}) };
 			return executionViewOf(
 				yield* beginRelease(service, planned, input.stream, actor, started, input.versionPrMerge),
 			);
