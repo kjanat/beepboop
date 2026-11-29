@@ -15,7 +15,6 @@ import { lookOf, registryOf, step, table } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { routes } from '@/contract/routes.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
-import { repositoryReference } from '@/domain/repository-name.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	deprecatedSetupChoiceWarnings,
@@ -24,6 +23,7 @@ import {
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan, SetupPlanInput } from '@/domain/setup-plan.ts';
 import { parseSetupPlanInput, setupPlan } from '@/domain/setup-plan.ts';
+import { repositoryReference } from '@/github/repository-reference.ts';
 import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { streamSummary } from '@/setup/summary.ts';

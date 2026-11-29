@@ -14,7 +14,7 @@ import { invalid, notFound, precondition } from '@/domain/problems/domain-error.
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import type { Access, Enrollment, InstallationState, RepositoryDiscovery } from '@/domain/repository.ts';
 import { installationAccess } from '@/domain/repository.ts';
-import { repositoryReference } from '@/domain/repository-name.ts';
+import { repositoryReference } from '@/github/repository-reference.ts';
 
 export interface RepositoryRecords {
 	get(id: number): Effect.Effect<RepositoryRecord | undefined, DomainError>;

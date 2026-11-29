@@ -30,7 +30,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, domainError, invalid, precondition } from '@/domain/problems/domain-error.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
-import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
 import type { SetupChoices, SetupChoicesInput } from '@/domain/setup-choices-and-requests.ts';
 import {
 	deprecatedSetupChoiceWarnings,
@@ -39,6 +38,7 @@ import {
 } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { repositoryName, repositoryReference } from '@/github/repository-reference.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
