@@ -3,7 +3,7 @@ import { backfillRefusal } from '@/domain/configuration/backfill.ts';
 import type { Configuration, Stream } from '@/domain/configuration/schema.ts';
 import { operations as operationsOf } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
-import { matchesPackage, parseReleaseIdentity, publishablePackages } from '@/domain/package-identity.ts';
+import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -13,7 +13,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 
 function versioned(reference: string): boolean {
 	if (!reference.startsWith('pkg:')) return false;
-	const identity = parseReleaseIdentity(reference);
+	const identity = parseIdentityUpgradingLegacyTypes(reference);
 	return Result.isSuccess(identity) && identity.success.version !== undefined;
 }
 

@@ -1,6 +1,6 @@
 import { Result } from 'effect';
 import { identifiedManagers, isManagerName, managerSpec } from '@/domain/catalog.ts';
-import { identityPackageName, matchesPublication, parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { identityPackageName, matchesPublication, parseIdentityUpgradingLegacyTypes } from '@/domain/package-identity.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 
@@ -42,7 +42,7 @@ function publicationName(id: string, identity?: PackageIdentity) {
 }
 
 export function resolvePublicationTarget(id: string, reports: readonly Publication[], executionVersion?: string) {
-	const parsed = id.startsWith('pkg:') ? parseReleaseIdentity(id) : undefined;
+	const parsed = id.startsWith('pkg:') ? parseIdentityUpgradingLegacyTypes(id) : undefined;
 	if (parsed && Result.isFailure(parsed)) return undefined;
 	const identity = parsed?.success;
 	const report = reports.find(publication => matchesPublication(id, publication));

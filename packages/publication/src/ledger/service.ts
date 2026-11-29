@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
 import { registryLabel } from '@/domain/catalog.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
-import { packageId, parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { packageId, parseIdentityUpgradingLegacyTypes } from '@/domain/package-identity.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -117,7 +117,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 				record: LedgerRecord,
 				publication: Publication,
 			) {
-				const identity = yield* Effect.fromResult(parseReleaseIdentity(record.purl)).pipe(
+				const identity = yield* Effect.fromResult(parseIdentityUpgradingLegacyTypes(record.purl)).pipe(
 					Effect.mapError(toDomainError),
 				);
 				yield* store.recordPublication(executionId, { ...publication, identity });
@@ -171,7 +171,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 				return record ? Effect.succeed(record) : Effect.fail(precondition(`${purl} is not in this execution's plan`));
 			};
 			const probe = (execution: LedgerOwner, record: LedgerRecord): Effect.Effect<Publication, DomainError> =>
-				Effect.fromResult(parseReleaseIdentity(record.purl)).pipe(
+				Effect.fromResult(parseIdentityUpgradingLegacyTypes(record.purl)).pipe(
 					Effect.mapError(toDomainError),
 					Effect.flatMap(identity => {
 						const publication: Publication = {

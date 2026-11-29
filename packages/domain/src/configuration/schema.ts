@@ -14,7 +14,7 @@ import {
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
-import { parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { parseIdentityUpgradingLegacyTypes } from '@/domain/package-identity.ts';
 import { textSchema as nonempty, stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { presetReferencePattern } from '@/domain/preset.ts';
 import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
@@ -169,12 +169,12 @@ export const packageReference = mapped(
 	nonempty,
 	refined(nonempty, value => {
 		if (!value.startsWith('pkg:')) return true;
-		const parsed = parseReleaseIdentity(value);
+		const parsed = parseIdentityUpgradingLegacyTypes(value);
 		return Result.isSuccess(parsed) && purl(parsed.success) === value;
 	}),
 	(value, ctx) => {
 		if (!value.startsWith('pkg:')) return value;
-		const identity = parseReleaseIdentity(value);
+		const identity = parseIdentityUpgradingLegacyTypes(value);
 		if (Result.isSuccess(identity)) return purl(identity.success);
 		ctx.addIssue({ code: 'custom', message: identity.failure.message });
 		return value;

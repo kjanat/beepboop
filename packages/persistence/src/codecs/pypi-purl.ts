@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { legacyPypiIdentity, parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { legacyPypiIdentity, parseIdentityUpgradingLegacyTypes } from '@/domain/package-identity.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 
@@ -15,12 +15,12 @@ function legacyIdentityShaped(value: Record<string, unknown>): boolean {
 
 function storedPurl(text: string): string {
 	if (!text.startsWith(legacyPypiPurlPrefix)) return text;
-	return Result.match(parseReleaseIdentity(text), { onFailure: () => text, onSuccess: purl });
+	return Result.match(parseIdentityUpgradingLegacyTypes(text), { onFailure: () => text, onSuccess: purl });
 }
 
 function storedIdentity(value: Record<string, unknown>): Record<string, unknown> {
 	const { namespace: _namespace, ...rest } = value;
-	const upgraded = Result.getOrUndefined(parseReleaseIdentity({
+	const upgraded = Result.getOrUndefined(parseIdentityUpgradingLegacyTypes({
 		type: 'generic',
 		namespace: 'pypi',
 		name: String(rest.name),

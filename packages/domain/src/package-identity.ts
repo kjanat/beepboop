@@ -17,7 +17,7 @@ export function parseIdentity(
 	pkg: PackageRecord,
 	repository?: string,
 ): Result.Result<PackageIdentity, InvalidPackageUrl> {
-	if (pkg.identity) return parseReleaseIdentity(pkg.identity);
+	if (pkg.identity) return parseIdentityUpgradingLegacyTypes(pkg.identity);
 	if (pkg.manager === 'jsr') {
 		const [namespace, name] = pkg.name.split('/');
 		if (!namespace?.startsWith('@') || !name) {
@@ -141,7 +141,7 @@ export function legacyPypiIdentity(identity: { type: string; namespace?: string 
 }
 
 /** Upgrade only Beepboop's historical JSR and PyPI encodings; generic PURL parsing stays lossless. */
-export function parseReleaseIdentity(
+export function parseIdentityUpgradingLegacyTypes(
 	input: PackageIdentity | string,
 ): Result.Result<PackageIdentity, InvalidPackageUrl> {
 	return parsePackageIdentity(input).pipe(Result.flatMap(identity => {
@@ -155,5 +155,5 @@ export function parseReleaseIdentity(
 	}));
 }
 export function releaseIdentity(input: PackageIdentity | string): PackageIdentity {
-	return Result.getOrThrow(parseReleaseIdentity(input));
+	return Result.getOrThrow(parseIdentityUpgradingLegacyTypes(input));
 }

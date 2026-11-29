@@ -25,7 +25,7 @@ import {
 	identityOf,
 	identityPackageName,
 	parseIdentity,
-	parseReleaseIdentity,
+	parseIdentityUpgradingLegacyTypes,
 	releaseIdentity,
 } from '@/domain/package-identity.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
@@ -701,7 +701,7 @@ test('stored identities crash and outside package input stays a Result', () => {
 	expect(() => releaseIdentity(broken)).toThrow();
 	expect(() => packageIdentity(broken)).toThrow();
 	expect(Result.isFailure(parseIdentity({ manager: 'jsr', name: 'widget', version: '1.0.0' }))).toBe(true);
-	expect(Result.isFailure(parseReleaseIdentity('pkg:npm/'))).toBe(true);
+	expect(Result.isFailure(parseIdentityUpgradingLegacyTypes('pkg:npm/'))).toBe(true);
 	expect(Result.isFailure(parsePackageIdentity(broken))).toBe(true);
 
 	const raw: unknown = JSON.parse(widgetConfiguration());
