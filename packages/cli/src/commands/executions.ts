@@ -25,7 +25,7 @@ const checkVerb = {
 	always: 'Switching off the checks of',
 } as const;
 
-interface RunFilters {
+interface ExecutionListFilters {
 	repository?: string | undefined;
 	all: boolean;
 	stream?: StreamName | undefined;
@@ -37,7 +37,7 @@ interface RunFilters {
 
 function listedRepository(
 	client: Client,
-	filters: Pick<RunFilters, 'repository' | 'all'>,
+	filters: Pick<ExecutionListFilters, 'repository' | 'all'>,
 	cwd = process.cwd(),
 ): Effect.Effect<string | undefined, CLIError> {
 	return Effect.gen(function*() {
@@ -50,21 +50,21 @@ function listedRepository(
 	});
 }
 
-export function slimRun(run: ExecutionView) {
+export function executionSummary(execution: ExecutionView) {
 	return {
-		id: run.id,
-		repository: run.repository,
-		stream: run.stream,
-		operation: run.operation,
-		state: run.state,
-		version: run.version,
-		sourceSha: run.sourceSha,
-		updatedAt: run.updatedAt,
-		publications: run.publications.map(({ id, outcome }) => ({ id, outcome })),
+		id: execution.id,
+		repository: execution.repository,
+		stream: execution.stream,
+		operation: execution.operation,
+		state: execution.state,
+		version: execution.version,
+		sourceSha: execution.sourceSha,
+		updatedAt: execution.updatedAt,
+		publications: execution.publications.map(({ id, outcome }) => ({ id, outcome })),
 	};
 }
 
-function serverFilter(repository: string | undefined, filters: RunFilters) {
+function serverFilter(repository: string | undefined, filters: ExecutionListFilters) {
 	return {
 		...(repository === undefined ? {} : { repository }),
 		...(filters.stream === undefined ? {} : { stream: filters.stream }),
@@ -121,7 +121,7 @@ export const executions = group('executions').description('Follow, publish, canc
 						client.call(routes.executionsList, serverFilter(repository, filters)),
 						rows => `${rows.length} ${rows.length === 1 ? 'execution' : 'executions'}`,
 					);
-					yield* executionTable(out, found, flags.full ? found : found.map(slimRun));
+					yield* executionTable(out, found, flags.full ? found : found.map(executionSummary));
 				})
 			)),
 	)
@@ -141,7 +141,7 @@ export const executions = group('executions').description('Follow, publish, canc
 			.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
 			.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
 				const look = lookOf(out);
-				let run = yield* step(
+				let execution = yield* step(
 					out,
 					`Publishing ${look.id(args.id)} at ${look.sha(flags.sourceSha)}`,
 					client.call(routes.executionsPublish, {
@@ -152,16 +152,16 @@ export const executions = group('executions').description('Follow, publish, canc
 					}),
 					approved => approved.approvalRequest ? 'Publication queued' : 'Publication started',
 				);
-				if (!run.approvalRequest) return yield* executionView(out, run);
+				if (!execution.approvalRequest) return yield* executionView(out, execution);
 
 				const input = process.stdin;
 				if (flags.detach || out.jsonMode || !input.isTTY || !process.stderr.isTTY) {
 					if (!out.jsonMode) out.status('Beepboop will publish after the checks pass.');
-					return yield* executionView(out, run);
+					return yield* executionView(out, execution);
 				}
 
-				const ref = { id: run.id, repositoryId: run.repositoryId };
-				const sourceSha = run.approvalRequest.sourceSha;
+				const ref = { id: execution.id, repositoryId: execution.repositoryId };
+				const sourceSha = execution.approvalRequest.sourceSha;
 				const pressed = yield* Deferred.make<'q' | '\x03' | 'f'>();
 				const onInput = (chunk: Buffer) => {
 					const key = chunk.toString();
@@ -182,14 +182,16 @@ export const executions = group('executions').description('Follow, publish, canc
 						if (paused || !input.listenerCount('data')) input.pause();
 					}),
 				);
-				if (run.reason) out.status(run.reason);
+				if (execution.reason) out.status(execution.reason);
 				out.status('q detach · Ctrl+C cancel release · f force publish');
 				const poll = Effect.gen(function*() {
-					while (run.approvalRequest) {
+					while (execution.approvalRequest) {
 						yield* client.pause(followInterval);
 						const latest = yield* client.call(routes.executionsGet, ref);
-						if (latest.approvalRequest && latest.reason && latest.reason !== run.reason) out.status(latest.reason);
-						run = latest;
+						if (latest.approvalRequest && latest.reason && latest.reason !== execution.reason) {
+							out.status(latest.reason);
+						}
+						execution = latest;
 					}
 				});
 				const key = yield* Effect.raceFirst(Deferred.await(pressed), poll);
@@ -198,7 +200,7 @@ export const executions = group('executions').description('Follow, publish, canc
 						out.status('Beepboop will publish after the checks pass.');
 						break;
 					case '\x03':
-						run = yield* step(
+						execution = yield* step(
 							out,
 							'Cancelling the release',
 							client.call(routes.executionsCancel, ref),
@@ -207,7 +209,7 @@ export const executions = group('executions').description('Follow, publish, canc
 						out.setExitCode(130);
 						break;
 					case 'f':
-						run = yield* step(
+						execution = yield* step(
 							out,
 							'Forcing publication',
 							client.call(routes.executionsPublish, {
@@ -219,11 +221,11 @@ export const executions = group('executions').description('Follow, publish, canc
 						);
 						break;
 					default:
-						if (run.state === 'awaiting-approval' || retiredStates.includes(run.state)) {
+						if (execution.state === 'awaiting-approval' || retiredStates.includes(execution.state)) {
 							out.setExitCode(1);
 						}
 				}
-				yield* executionView(out, run);
+				yield* executionView(out, execution);
 			}, Effect.scoped))),
 	)
 	.command(
@@ -255,7 +257,7 @@ export const executions = group('executions').description('Follow, publish, canc
 			)),
 	)
 	.command(
-		base('cancel', 'Cancel an operation and its running workflow')
+		base('cancel', 'Cancel an execution and its running workflow run')
 			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
 			.action(connected((client, { args, out }) =>
 				Effect.gen(function*() {
@@ -279,16 +281,16 @@ export const executions = group('executions').description('Follow, publish, canc
 			.action(
 				connected((client, { args, out }) =>
 					client.call(routes.executionsBackfill, { id: args.id, operation: args.operation }).pipe(
-						Effect.flatMap(run => executionView(out, run)),
+						Effect.flatMap(execution => executionView(out, execution)),
 					)
 				),
 			),
 	)
 	.command(
-		base('recover', 'Reconcile an operation, retry it, or run the current workflow for its release commit')
+		base('recover', 'Reconcile an execution, retry it, or run the current workflow for its release commit')
 			.details(
 				[
-					'`reconcile` rereads the operation from GitHub. `retry` re-runs the failed jobs of its workflow run, or dispatches a new run.',
+					'`reconcile` rereads the execution from GitHub. `retry` re-runs the failed jobs of its workflow run, or dispatches a new workflow run.',
 					'`redispatch` runs the workflow at the head of the stream workflow ref for a failed or cancelled release whose version tags already target its release commit. The workflow must check out the `sourceSha` from `actions/begin`. Use it when the fix for the failure is in the workflow and the version tag cannot move. The command follows the release.',
 				].join('\n\n'),
 			)

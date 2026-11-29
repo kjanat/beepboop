@@ -303,7 +303,9 @@ function releaseRepository(
 		);
 		if (stream.versionFiles?.length) out.log('Version files alone do not start publication.');
 		if (publishWhen === 'approved-in-beepboop') {
-			out.log('Publish the run with beepboop executions publish EXECUTION_ID --sourceSha MERGED_COMMIT_SHA.');
+			out.log(
+				'Publish the release execution with beepboop executions publish EXECUTION_ID --sourceSha MERGED_COMMIT_SHA.',
+			);
 		}
 	});
 }

@@ -11,7 +11,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import type { Client } from '@/cli/client/api.ts';
-import { slimRun } from '@/cli/commands/executions.ts';
+import { executionSummary } from '@/cli/commands/executions.ts';
 import { app } from '@/cli/main.ts';
 import type { executionFilter, InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
@@ -171,7 +171,7 @@ test('executions list matches a renamed repository by identity, whatever name it
 	expect(ids(await listed(['--repository', 'octo/widget'], outside))).toEqual([]);
 });
 
-test('slimRun keeps only publication ids and outcomes', () => {
+test('executionSummary keeps only publication ids and outcomes', () => {
 	const id = executionIdOf('d');
 	const run: ExecutionView = {
 		id,
@@ -187,7 +187,7 @@ test('slimRun keeps only publication ids and outcomes', () => {
 		publications: [{ id: 'pkg:npm/tool', name: 'tool', manager: 'npm', version: '1.0.0', outcome: 'succeeded' }],
 		requiredPublications: 1,
 	};
-	expect(slimRun(run)).toEqual({
+	expect(executionSummary(run)).toEqual({
 		id,
 		repository: 'octo/tool',
 		stream: defaultStreamName,
