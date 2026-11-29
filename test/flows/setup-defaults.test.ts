@@ -193,7 +193,7 @@ test('the CLI and the dashboard keep a saved trigger handover of an automatic wo
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/shipped'],
-			required: ['pkg:npm/shipped'],
+			mustPublish: ['pkg:npm/shipped'],
 			versioning: 'workspace',
 			release: {
 				file: 'ship.yml',

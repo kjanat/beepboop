@@ -181,7 +181,7 @@ function completeTaggedStream(
 			: {}),
 		...(Object.keys(needs).length ? { needs } : {}),
 		packages: [...stream.packages, ...added],
-		required: [...stream.required, ...added.filter(id => !byId.get(id)?.optional)],
+		mustPublish: [...stream.mustPublish, ...added.filter(id => !byId.get(id)?.optional)],
 		...(preparation.length
 			? {
 				prepare: {
@@ -230,7 +230,7 @@ function completeTaggedStream(
 			name,
 			packages: [packageId(pkg)],
 			versioning: 'workspace',
-			required: [packageId(pkg)],
+			mustPublish: [packageId(pkg)],
 			versionSource: { kind: 'tags', prefix },
 			prepare: {
 				file: unusedFile(`prepare-${name}`, taken),

@@ -10,7 +10,7 @@ const internal: SetupChoices = {
 	streams: [{
 		name: 'main',
 		packages: ['pkg:npm/widget'],
-		required: ['pkg:npm/widget'],
+		mustPublish: ['pkg:npm/widget'],
 		versioning: 'independent',
 		approval: 'merge',
 		bump: 'commit',

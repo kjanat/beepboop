@@ -44,7 +44,7 @@ function toolChoices(targets: Encoded<typeof binaries>['targets'] = ['linux-amd6
 		streams: [{
 			name: 'main',
 			packages: [],
-			required: [],
+			mustPublish: [],
 			versioning: 'workspace',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
@@ -218,7 +218,7 @@ const engineChoices: SetupChoices = {
 	streams: [{
 		name: 'main',
 		packages: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
-		required: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
+		mustPublish: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
 		versioning: 'workspace',
 		release: {
 			file: 'release.yml',
@@ -396,7 +396,7 @@ function crateChoices(mode: Partial<SetupChoices['streams'][number]> = {}): Setu
 		streams: [{
 			name: 'main',
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',
@@ -844,7 +844,7 @@ test('an edit that ticks a target without a build recipe leaves the reason in th
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',

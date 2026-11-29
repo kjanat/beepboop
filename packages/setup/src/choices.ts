@@ -181,7 +181,11 @@ export function withDependencies(inventory: Inventory, choices: SetupChoices): S
 		}
 		const added = packages.filter(id => !stream.packages.includes(id));
 		return added.length
-			? { ...stream, packages, required: [...stream.required, ...added.filter(id => !stream.required.includes(id))] }
+			? {
+				...stream,
+				packages,
+				mustPublish: [...stream.mustPublish, ...added.filter(id => !stream.mustPublish.includes(id))],
+			}
 			: stream;
 	});
 }

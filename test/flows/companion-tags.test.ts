@@ -146,7 +146,7 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 		{
 			name: 'main',
 			packages: [cargo],
-			required: [cargo],
+			mustPublish: [cargo],
 			versioning: 'workspace',
 			release: {
 				file: 'release-rshellcheck.yml',
@@ -160,7 +160,7 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 		{
 			name: 'go',
 			packages: [module],
-			required: [module],
+			mustPublish: [module],
 			versioning: 'workspace',
 			versionSource: { kind: 'tags', prefix: 'go/v' },
 		},

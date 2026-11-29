@@ -125,7 +125,7 @@ export const setupStream = strictStruct(
 		approval: Schema.optional(Schema.Literals(approvalPolicies)),
 		start: Schema.optional(mutableArray(Schema.Literals(configurableStarts))),
 		bump: Schema.optional(versionBump),
-		required: mutableArray(Schema.String),
+		mustPublish: mutableArray(Schema.String),
 		prepare: Schema.optional(generatedWorkflow),
 		release: Schema.optional(generatedWorkflow),
 		operations: Schema.optional(mutableArray(operation)),
@@ -225,12 +225,11 @@ function configurableStartsOf(channels: readonly StartChannel[]): ConfigurableSt
 	return configurableStarts.filter(start => channels.includes(start));
 }
 function internalStream(
-	{ versionScope: scope, publishWhen: when, startFrom, versionLands: lands, mustPublish, ...rest }: ReadableStream,
+	{ versionScope: scope, publishWhen: when, startFrom, versionLands: lands, ...rest }: ReadableStream,
 ): SetupStream {
 	return {
 		...rest,
 		versioning: versioningOfVersionScope[scope],
-		required: mustPublish,
 		...(when ? { approval: approvalOfPublishWhen[when] } : {}),
 		...(startFrom ? { start: configurableStartsOf(startFrom) } : {}),
 		...(lands ? { bump: bumpOfVersionLands[lands] } : {}),
@@ -254,11 +253,10 @@ function upgradedStream(stream: LegacyStream, context: ValidationContext): Setup
 		...(lands ? { versionLands: lands } : {}),
 	});
 }
-function readableStreamOf({ versioning, approval, start, bump, required, ...rest }: SetupStream): ReadableStream {
+function readableStreamOf({ versioning, approval, start, bump, ...rest }: SetupStream): ReadableStream {
 	return {
 		...rest,
 		versionScope: versionScopeNames[versioning],
-		mustPublish: required,
 		...(approval ? { publishWhen: publishWhenNames[approval] } : {}),
 		...(start ? { startFrom: start } : {}),
 		...(bump ? { versionLands: versionLandsNames[bump] } : {}),

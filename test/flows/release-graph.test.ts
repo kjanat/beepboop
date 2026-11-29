@@ -345,7 +345,7 @@ describe('release streams', () => {
 		expect(vscode?.destinations).toEqual(['vscode-marketplace', 'open-vsx']);
 		expect(vscode?.gaps.join('\n')).toContain('`actup-lsp`');
 		expect(graph.incomplete.map(product => product.kind)).toContain('zed-extension');
-		expect(choices[0]?.required.some(id => id.includes('vscode'))).toBe(false);
+		expect(choices[0]?.mustPublish.some(id => id.includes('vscode'))).toBe(false);
 		expect(choices[0]?.packages.some(id => id.includes('vscode'))).toBe(false);
 		expect(markdown).toContain('### Not ready to publish');
 		expect(markdown).toContain('Existing releases do not require it.');
@@ -1998,7 +1998,7 @@ describe('release streams', () => {
 			}, id);
 		const github = configured('https://npm.pkg.github.com', 75);
 		expect(target(stream(github.graph, 'main'), 'npm').packages).toEqual([]);
-		expect(github.choices.flatMap(choice => choice.required)).toEqual([]);
+		expect(github.choices.flatMap(choice => choice.mustPublish)).toEqual([]);
 		expect(
 			target(stream(configured('https://registry.npmjs.org/', 76).graph, 'main'), 'npm').packages,
 		).toEqual(['pkg:npm/widget']);
@@ -3093,7 +3093,7 @@ describe('adoption PR', () => {
 			name: 'main',
 			packages: [],
 			versioning: 'workspace',
-			required: [],
+			mustPublish: [],
 			versionSource: { kind: 'tags', prefix: 'v' },
 			observe: [{
 				name: 'observe-release',

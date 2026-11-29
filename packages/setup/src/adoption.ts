@@ -238,7 +238,7 @@ export function adoptionChoices(
 			name: stream.id,
 			packages,
 			versioning,
-			required,
+			mustPublish: required,
 			...(versionSource ? { versionSource } : {}),
 			...(observe.length ? { observe } : {}),
 		};

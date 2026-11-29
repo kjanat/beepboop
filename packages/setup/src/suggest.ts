@@ -200,7 +200,7 @@ export function suggested(
 			versioning: current.versioning === 'independent' || current.versioning === 'none'
 				? current.versioning
 				: 'workspace',
-			required: Array.isArray(current.required)
+			mustPublish: Array.isArray(current.required)
 				? current.required.map(value => selectorKey(String(value), inventory.packages))
 				: selected.filter(id => requirablePackage(inventory.packages.find(pkg => packageId(pkg) === id))),
 			prepare: choose(prepareOperation),

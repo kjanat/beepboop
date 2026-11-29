@@ -62,7 +62,7 @@ async function mergedSetup(release: boolean, approval: 'push' | 'required' = 'pu
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			approval,
 			release: {

@@ -118,7 +118,7 @@ test('a discovered repository can preview, open and refresh its setup PR', async
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			prepare: {
 				file: 'prepare.yml',
@@ -319,7 +319,7 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 		streams: [{
 			name: 'main',
 			packages: ['pkg:golang/github.com/octo/tagged'],
-			required: ['pkg:golang/github.com/octo/tagged'],
+			mustPublish: ['pkg:golang/github.com/octo/tagged'],
 			versioning: 'workspace',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
@@ -365,7 +365,7 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	const [main] = mixed.streams;
 	if (!main) throw new Error('Missing stream');
 	main.packages = [...main.packages, 'pkg:npm/tagged-web'];
-	main.required = main.packages;
+	main.mustPublish = main.packages;
 	expect((await planned(mixed)).blockers).toEqual(['main: select a preparation workflow to regenerate lockfiles.']);
 });
 
@@ -377,7 +377,7 @@ for (const versioning of ['workspace', 'independent', 'none'] as const) {
 			streams: [{
 				name: 'main',
 				packages: ['pkg:golang/github.com/octo/tagged'],
-				required: [],
+				mustPublish: [],
 				versioning,
 				release: {
 					file: 'publish.yml',
@@ -530,7 +530,7 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 		streams: [{
 			name: 'main',
 			packages: [],
-			required: [],
+			mustPublish: [],
 			versioning: 'workspace',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
@@ -914,7 +914,7 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: {
 				file,
@@ -979,7 +979,7 @@ test('generated workflows keep every expression on one line', async () => {
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			prepare: {
 				file: 'prepare-release.yml',
@@ -1177,7 +1177,7 @@ test('the release report leaves out observed publications and reports Go modules
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget', goModule],
-			required: ['pkg:npm/widget', goModule],
+			mustPublish: ['pkg:npm/widget', goModule],
 			versioning: 'workspace',
 			observe: [{ name: 'npm', file: 'publish.yml', ref: 'master', publications: ['pkg:npm/widget'] }],
 			release: {
@@ -1404,7 +1404,7 @@ test('binary builds belong to the release job alone', async () => {
 		...choices.streams[0],
 		name: 'main',
 		packages: [],
-		required: [],
+		mustPublish: [],
 		versioning: 'workspace',
 		prepare: {
 			file: 'prepare.yml',
@@ -1442,7 +1442,7 @@ test('setup names existingTriggers when a workflow Beepboop dispatches also runs
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: { file: 'publish.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
 		}],
@@ -1627,7 +1627,7 @@ test('adoption can add a standalone backfill without delegating release publicat
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',
@@ -1714,7 +1714,7 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 		streams: [{
 			name: 'main',
 			packages: crates,
-			required: crates,
+			mustPublish: crates,
 			versioning: 'workspace',
 			prepare: {
 				file: 'prepare-lint.yml',
@@ -1753,7 +1753,7 @@ const lintChoices = (commands: string): SetupChoices => ({
 	streams: [{
 		name: 'main',
 		packages: lintCrates,
-		required: lintCrates,
+		mustPublish: lintCrates,
 		versioning: 'workspace',
 		prepare: {
 			file: 'prepare-lint.yml',
@@ -2217,7 +2217,7 @@ describe('a saved plain crate publish script', () => {
 			streams: [{
 				name: 'main',
 				packages: crates,
-				required: crates,
+				mustPublish: crates,
 				versioning: 'workspace',
 				prepare: {
 					file: 'release-lint.yml',
@@ -2281,7 +2281,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			approval: 'required',
 			prepare: {
@@ -2397,7 +2397,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	const stream = without.streams[0];
 	if (!stream) throw new Error('stream expected');
 	stream.packages = ['pkg:cargo/sql', 'pkg:cargo/sql-cli'];
-	stream.required = ['pkg:cargo/sql', 'pkg:cargo/sql-cli'];
+	stream.mustPublish = ['pkg:cargo/sql', 'pkg:cargo/sql-cli'];
 	const partial = await Effect.runPromise(
 		parseSetupPlan(
 			(await api('/api/repositories/setup/preview', { repository: repository.name, choices: without })).body,
@@ -2428,7 +2428,7 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			prepare: {
 				file: 'release-sql.yml',
@@ -2511,7 +2511,7 @@ test('a saved crate script becomes beepboop publish', async () => {
 		streams: [{
 			name: 'main',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace' as const,
 			release: {
 				file: 'release-mixed.yml',
@@ -2544,7 +2544,7 @@ async function gadgetSetup() {
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',
@@ -2803,7 +2803,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 				{
 					name: 'rshellcheck',
 					packages: ['pkg:npm/%40kjanat/rshellcheck'],
-					required: ['pkg:npm/%40kjanat/rshellcheck'],
+					mustPublish: ['pkg:npm/%40kjanat/rshellcheck'],
 					versioning: 'workspace',
 					approval: 'merge',
 					bump: 'pr',
@@ -2813,7 +2813,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 				{
 					name: 'go',
 					packages: ['pkg:golang/example.com/go'],
-					required: ['pkg:golang/example.com/go'],
+					mustPublish: ['pkg:golang/example.com/go'],
 					versioning: 'workspace',
 					versionSource: { kind: 'tags', prefix: 'go/v' },
 					release: { file: 'release-go.yml', job: 'release' },
@@ -2986,7 +2986,7 @@ test('a package ticked again in an observed stream becomes required again', () =
 	const stream: SetupChoices['streams'][number] = {
 		name: 'rshellcheck',
 		packages: [npm],
-		required: [npm],
+		mustPublish: [npm],
 		versioning: 'workspace',
 		observe: [{ name: 'observe-release', file: 'release.yml', publications: [npm] }],
 	};
@@ -2998,11 +2998,11 @@ test('a package ticked again in an observed stream becomes required again', () =
 	const box = (id: string) =>
 		`- [x] <!-- beepboop:choice:package:rshellcheck:${encodeURIComponent(id).replaceAll('-', '%2D')} -->`;
 	const chosen = bodyChoices(`${box(npm)}\n${box(go)}\n`, options, { streams: [stream] }).streams[0];
-	expect(chosen).toMatchObject({ packages: [npm, go], required: [npm, go] });
+	expect(chosen).toMatchObject({ packages: [npm, go], mustPublish: [npm, go] });
 	const unticked = bodyChoices(`${box(npm)}\n${box(go).replace('[x]', '[ ]')}\n`, options, {
 		streams: [{ ...stream, packages: [npm, go] }],
 	}).streams[0];
-	expect(unticked).toMatchObject({ packages: [npm], required: [npm] });
+	expect(unticked).toMatchObject({ packages: [npm], mustPublish: [npm] });
 });
 
 test('a shared preparation and publication workflow keeps step comments and its missing final newline', async () => {
@@ -3033,7 +3033,7 @@ jobs:
 		streams: [{
 			name: 'main',
 			packages: lintCrates,
-			required: lintCrates,
+			mustPublish: lintCrates,
 			versioning: 'workspace',
 			prepare: {
 				file: 'release.yml',
@@ -3097,7 +3097,7 @@ jobs:
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: {
 				file: 'ship.yml',
@@ -3167,7 +3167,7 @@ for (const observed of [false, true]) {
 		const api = bearer(world, await world.cliSession());
 		const plan = await discoverSetup(api, repository.name);
 		expect(plan.choices.streams[0]?.packages).toContain(optional);
-		expect(plan.choices.streams[0]?.required).toEqual(['pkg:npm/widget']);
+		expect(plan.choices.streams[0]?.mustPublish).toEqual(['pkg:npm/widget']);
 		const edit = plan.edits.find(edit => edit.path === '.github/beepboop.json');
 		if (edit) {
 			const updated = decodeSync(

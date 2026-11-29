@@ -793,7 +793,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/widget-v*', publications: ['pkg:npm/widget'] }],
 		}],
@@ -853,11 +853,11 @@ test('reopening setup keeps an empty required set', async () => {
 	const suggested = await discoverSetup(api, repository.name);
 	const [stream] = suggested.choices.streams;
 	if (!stream?.observe) throw new Error('Expected an observed stream');
-	const choices: SetupChoices = { streams: [{ ...stream, required: [] }] };
+	const choices: SetupChoices = { streams: [{ ...stream, mustPublish: [] }] };
 	await applyChoices(api, repository.name, choices);
 	world.github.merge(repository, 1);
 	const reopened = await discoverSetup(api, repository.name);
-	expect(reopened.choices.streams[0]?.required).toEqual([]);
+	expect(reopened.choices.streams[0]?.mustPublish).toEqual([]);
 });
 
 test('a run without a head branch is ignored', async () => {
@@ -958,7 +958,7 @@ test('editing an adopted stream clears publications and leaves observation', asy
 		streams: [{
 			...stream,
 			packages: [],
-			required: [],
+			mustPublish: [],
 			observe: stream.observe.map(binding => ({ ...binding, publications: [] })),
 		}],
 	});
@@ -1067,7 +1067,7 @@ test('an observed run records only the publications its binding lists', async ()
 		streams: [{
 			name: 'pair',
 			packages: ['pkg:npm/a', 'pkg:npm/b'],
-			required: ['pkg:npm/a', 'pkg:npm/b'],
+			mustPublish: ['pkg:npm/a', 'pkg:npm/b'],
 			versioning: 'independent',
 			observe: [{ name: 'observe-release', file: 'release.yml', publications: ['pkg:npm/a'] }],
 		}],

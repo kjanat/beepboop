@@ -582,7 +582,7 @@ test('an observed workflow keeps its needs, its publications without a box and t
 		streams: [{
 			name: 'main',
 			packages: ['pkg:cargo/tool', 'pkg:cargo/extra'],
-			required: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',
@@ -631,7 +631,7 @@ test('a package ticked for an observed stream with its own publishing workflow i
 		streams: [{
 			name: 'main',
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',
@@ -671,7 +671,7 @@ test('an observed stream with only a preparation workflow gets no publishing wor
 		streams: [{
 			name: 'main',
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
 			prepare: {
 				file: 'prepare.yml',

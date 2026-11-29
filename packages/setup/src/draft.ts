@@ -413,7 +413,7 @@ function drafted(
 				? current.packages.map(key).filter(id => !configuredRequired.includes(id))
 				: [];
 			const required = selection.observe?.length
-				? selection.required.filter(id => selected.some(pkg => packageId(pkg) === id))
+				? selection.mustPublish.filter(id => selected.some(pkg => packageId(pkg) === id))
 				: selected.filter(requirablePackage).map(packageId).filter(id => !optional.includes(key(id)));
 			const updated: Record<string, unknown> = {
 				...current,

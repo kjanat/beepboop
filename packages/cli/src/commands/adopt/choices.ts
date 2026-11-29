@@ -585,7 +585,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						})
 					);
 					if (observe) {
-						stream.required = stream.required.filter(id => stream.packages.includes(id));
+						stream.mustPublish = stream.mustPublish.filter(id => stream.packages.includes(id));
 						choices.streams.push(stream);
 						return;
 					}
@@ -593,7 +593,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					delete stream.versionSource;
 				}
 				stream.packages = packageChoices.length ? yield* packages(stream.name, stream.packages) : [];
-				stream.required = [...stream.packages];
+				stream.mustPublish = [...stream.packages];
 				choices.streams.push(stream);
 				stream.release = yield* chooseWorkflow(stream, 'release', stream.release, previousPackages);
 				stream.prepare = yield* chooseWorkflow(stream, 'prepare', stream.prepare, previousPackages);
@@ -631,7 +631,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 							|| 'Use a unique name with lowercase letters, numbers and hyphens.',
 					})
 				);
-				yield* configure({ name, packages: [], required: [], versioning: 'workspace' });
+				yield* configure({ name, packages: [], mustPublish: [], versioning: 'workspace' });
 			}
 			for (const stream of choices.streams) {
 				const entry = (value: SetupChoices['streams'][number]['versioning']) => ({

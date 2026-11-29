@@ -25,7 +25,7 @@ export const choicesEditors = { streams: 'control', actionsRevision: 'control' }
 export const streamEditors = {
 	name: 'control',
 	packages: 'control',
-	required: 'control',
+	mustPublish: 'control',
 	versioning: 'control',
 	approval: 'control',
 	start: 'control',

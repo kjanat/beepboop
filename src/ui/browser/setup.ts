@@ -42,7 +42,7 @@ import { element, hint, issueText, jsonEditor, label, select, text, workflow } f
 const streamHelp: Record<StreamField, string> = {
 	name: '',
 	packages: '',
-	required: '',
+	mustPublish: '',
 	versioning: '',
 	approval: '',
 	start: '',
@@ -107,7 +107,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			label(body, `${pkg.name} (${pkg.manifest})`, input);
 			return { input, pkg };
 		});
-		body.dataset.field = 'packages required';
+		body.dataset.field = 'packages mustPublish';
 		const distributionChoice: [string, string] = [
 			'distribution',
 			'Publish generated files on version refs; keep the default branch source-only',
@@ -332,10 +332,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				return yield* checked({
 					name: name.value,
 					packages,
-					required: observed
+					mustPublish: observed
 						? [
-							...value.required.filter(id => packages.includes(id)),
-							...packages.filter(id => !value.packages.includes(id) && !value.required.includes(id)),
+							...value.mustPublish.filter(id => packages.includes(id)),
+							...packages.filter(id => !value.packages.includes(id) && !value.mustPublish.includes(id)),
 						]
 						: packages,
 					versioning: policy,
@@ -350,7 +350,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	const addButton = element('button', 'Add another release group');
 	addButton.type = 'button';
 	addButton.addEventListener('click', () => {
-		add({ name: `release-${readers.length + 1}`, versioning: 'workspace', packages: [], required: [] });
+		add({ name: `release-${readers.length + 1}`, versioning: 'workspace', packages: [], mustPublish: [] });
 		invalidate();
 	});
 	advanced.append(addButton);

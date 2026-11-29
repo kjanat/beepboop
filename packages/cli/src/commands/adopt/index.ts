@@ -103,7 +103,7 @@ function setupRepository(
 			out.log(look.heading(`Proposed setup for ${look.pkg(plan.repository)} at ${look.sha(plan.sourceSha)}:`));
 			for (const stream of plan.choices.streams) {
 				out.log(`Release group ${stream.name}:\n${streamSummary(stream, plan).map(line => `- ${line}`).join('\n')}`);
-				const rows = packageRows(plan, stream.packages, stream.required, look);
+				const rows = packageRows(plan, stream.packages, stream.mustPublish, look);
 				if (rows.length) table(out, rows);
 				const targets = targetRows(plan, stream, look);
 				if (targets.length) table(out, targets);

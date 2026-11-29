@@ -36,7 +36,7 @@ function choices(job = 'crates-io'): SetupChoices {
 		streams: [{
 			name: 'git-remote-refs',
 			packages,
-			required: packages,
+			mustPublish: packages,
 			versioning: 'workspace',
 			release: { file: 'publish.yml', job, triggers: 'preserve', commands: '', publicationSteps: {}, tagPrefix: 'v' },
 		}],
@@ -757,7 +757,7 @@ test('merging a setup PR grants a credential once when the choice and the workfl
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: {
 				file: 'release-widget.yml',
@@ -787,7 +787,7 @@ test('merging a shared workflow grants a publication credential to the publicati
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			prepare: {
 				file: 'release-widget.yml',
@@ -850,7 +850,7 @@ test('setup reads the credential aliases of the job it adds begin to', async () 
 		streams: [{
 			name: 'main',
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
 			release: {
 				file: 'ship.yml',

@@ -119,10 +119,10 @@ const cases: {
 	{
 		flags: ['package'],
 		args: ['--package', 'tool'],
-		read: c => [main(c).packages, main(c).required],
+		read: c => [main(c).packages, main(c).mustPublish],
 		value: [[id], [id]],
 	},
-	{ flags: ['must-publish'], args: ['--must-publish', id], read: c => main(c).required, value: [id] },
+	{ flags: ['must-publish'], args: ['--must-publish', id], read: c => main(c).mustPublish, value: [id] },
 	{
 		flags: ['version-scope'],
 		args: ['--version-scope', 'per-package'],
@@ -266,7 +266,7 @@ test('every setup flag sets its field in the previewed plan', async () => {
 });
 
 const legacyCases: typeof cases = [
-	{ flags: ['required'], args: ['--required', id], read: c => main(c).required, value: [id] },
+	{ flags: ['required'], args: ['--required', id], read: c => main(c).mustPublish, value: [id] },
 	{ flags: ['versioning'], args: ['--versioning', 'independent'], read: c => main(c).versioning, value: 'independent' },
 	{ flags: ['start'], args: ['--start', 'action'], read: c => main(c).start, value: ['action'] },
 	{ flags: ['bump'], args: ['--bump', 'commit'], read: c => main(c).bump, value: 'commit' },

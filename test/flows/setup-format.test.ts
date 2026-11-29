@@ -33,7 +33,7 @@ async function managed(): Promise<{ repository: Repository; canonical: string }>
 		streams: [{
 			name: 'main',
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
 			release: {
 				file: 'release.yml',

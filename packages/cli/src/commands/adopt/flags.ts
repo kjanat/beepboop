@@ -32,7 +32,7 @@ export const choicesFlagKinds = { streams: 'stream', actionsRevision: 'text' } a
 export const streamFlagKinds = {
 	name: 'stream',
 	packages: 'packages',
-	required: 'packages',
+	mustPublish: 'packages',
 	versioning: 'text',
 	approval: 'text',
 	start: 'list',
@@ -64,7 +64,7 @@ const fixedNames: Readonly<Record<string, readonly string[]>> = {
 	name: ['stream'],
 	packages: ['package'],
 	companionModules: ['companion-module'],
-	required: ['must-publish', 'required'],
+	mustPublish: ['must-publish', 'required'],
 	versioning: ['version-scope', 'versioning'],
 	start: ['start-from', 'start'],
 	bump: ['version-lands', 'bump'],
@@ -303,7 +303,7 @@ export function applySetupFlags(
 		if (requested.success) {
 			target = streams.find(stream => stream.name === requested.data);
 			if (!target) {
-				target = { name: requested.data, packages: [], required: [], versioning: 'workspace' };
+				target = { name: requested.data, packages: [], mustPublish: [], versioning: 'workspace' };
 				streams.push(target);
 			}
 		} else if (streamFlagged) {
@@ -343,7 +343,7 @@ export function applySetupFlags(
 			}
 			const packages = safeDecode(list, entered.packages).data ?? current.packages;
 			if (values.has('package') && !values.has('must-publish') && !values.has('required')) {
-				entered.required = [...packages];
+				entered.mustPublish = [...packages];
 			}
 			const builds = strings('binary');
 			const targets = safeDecode(mutableArray(Schema.Literals(binaryTargets)), value('target')).data;
