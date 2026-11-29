@@ -4,6 +4,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { gitHubActionsSettings } from '@/github/actions-settings.ts';
 import { setupBody } from '@/setup/body.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
@@ -191,7 +192,7 @@ test('metadata remains advisory when no publishing workflow is selected', async 
 function missingCrates(): PublishingAccess {
 	return {
 		request: async () => new Response(null, { status: 404 }),
-		github: () => Effect.succeed(null),
+		newActionsSettingsReader: () => gitHubActionsSettings(() => Effect.succeed(null), 'example/tool'),
 		cargoToken: () => Effect.undefined,
 	};
 }
@@ -279,13 +280,14 @@ jobs:
 `;
 	const paths: string[] = [];
 	const access = missingCrates();
-	access.github = path => {
-		paths.push(path);
-		if (path.endsWith('/variables/RELEASE_ENV')) return Effect.succeed({ name: 'RELEASE_ENV', value: 'release' });
-		if (path.endsWith('/environments/release')) return Effect.succeed({ name: 'release' });
-		if (path.endsWith('/environments/release/secrets/CARGO_TOKEN')) return Effect.succeed({ name: 'CARGO_TOKEN' });
-		return Effect.succeed(null);
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			if (path.endsWith('/variables/RELEASE_ENV')) return Effect.succeed({ name: 'RELEASE_ENV', value: 'release' });
+			if (path.endsWith('/environments/release')) return Effect.succeed({ name: 'release' });
+			if (path.endsWith('/environments/release/secrets/CARGO_TOKEN')) return Effect.succeed({ name: 'CARGO_TOKEN' });
+			return Effect.succeed(null);
+		}, 'example/tool');
 	const plan = await checkedCargo(access, snapshot);
 	expect(paths).toContain('/repos/example/tool/environments/release/secrets/CARGO_TOKEN');
 	expect(
@@ -298,7 +300,7 @@ jobs:
 			check.status === 'action-required' && check.message.includes('needs id-token: write')
 		),
 	).toBe(true);
-	access.github = () => Effect.succeed(null);
+	access.newActionsSettingsReader = () => gitHubActionsSettings(() => Effect.succeed(null), 'example/tool');
 	delete snapshot.files['.github/workflows/publish.yml'];
 	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v[0-9]*'] } }
 jobs:
@@ -348,16 +350,17 @@ jobs:
 `;
 	const access = missingCrates();
 	const paths: string[] = [];
-	access.github = path => {
-		paths.push(path);
-		if (path.includes('organization-secrets') && path.endsWith('page=1')) {
-			return Effect.succeed({ secrets: Array.from({ length: 100 }, (_, index) => ({ name: `OTHER_${index}` })) });
-		}
-		if (path.includes('organization-secrets') && path.endsWith('page=2')) {
-			return Effect.succeed({ secrets: [{ name: 'CARGO_TOKEN' }] });
-		}
-		return Effect.succeed(null);
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			if (path.includes('organization-secrets') && path.endsWith('page=1')) {
+				return Effect.succeed({ secrets: Array.from({ length: 100 }, (_, index) => ({ name: `OTHER_${index}` })) });
+			}
+			if (path.includes('organization-secrets') && path.endsWith('page=2')) {
+				return Effect.succeed({ secrets: [{ name: 'CARGO_TOKEN' }] });
+			}
+			return Effect.succeed(null);
+		}, 'example/tool');
 	const plan = await checkedCargo(access, snapshot);
 	expect(paths).toContain('/repos/example/tool/actions/organization-secrets?per_page=100&page=2');
 	expect(
@@ -407,7 +410,8 @@ jobs:
 		if (url.pathname.includes('/trusted_publishing/')) requested.push(url.searchParams.get('crate') ?? '');
 		return request(input, init);
 	};
-	access.github = () => Effect.succeed({ name: 'environment' });
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(() => Effect.succeed({ name: 'environment' }), 'example/tool');
 	const plan = await checkedCargo(access, snapshot);
 	expect(requested.sort()).toEqual(['tool', 'tool-core']);
 	expect(plan.publishingChecks?.filter(check => check.status !== 'passed')).toEqual([]);
@@ -488,12 +492,13 @@ test('nested reusable publishers preserve matrix inputs, secret aliases, permiss
 			environment: 'cli',
 		},
 	]);
-	access.github = path => {
-		paths.push(path);
-		return Effect.succeed(
-			/\/environments\/(core|cli)$|\/actions\/secrets\/OWNER_TOKEN$/.test(path) ? { name: 'available' } : null,
-		);
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			return Effect.succeed(
+				/\/environments\/(core|cli)$|\/actions\/secrets\/OWNER_TOKEN$/.test(path) ? { name: 'available' } : null,
+			);
+		}, 'example/tool');
 	access.cargoToken = (file, names) => {
 		credentials.push({ file, names });
 		return Effect.undefined;
@@ -524,12 +529,13 @@ test('nested reusable publishers preserve matrix inputs, secret aliases, permiss
 test('reusable environment secrets require forwarding before taking precedence', async () => {
 	const access = missingCrates();
 	const paths: string[] = [];
-	access.github = path => {
-		paths.push(path);
-		return Effect.succeed(
-			/\/environments\/(core|cli)(\/secrets\/REGISTRY_TOKEN)?$/.test(path) ? { name: 'available' } : null,
-		);
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			return Effect.succeed(
+				/\/environments\/(core|cli)(\/secrets\/REGISTRY_TOKEN)?$/.test(path) ? { name: 'available' } : null,
+			);
+		}, 'example/tool');
 	for (const forwarding of ['missing', 'explicit', 'inherit']) {
 		const snapshot = reusableCargoSnapshot();
 		if (forwarding === 'missing') {
@@ -623,10 +629,11 @@ jobs:
 		if (url.pathname.includes('/trusted_publishing/')) requested.push(url.searchParams.get('crate') ?? '');
 		return request(input, init);
 	};
-	access.github = path => {
-		paths.push(path);
-		return Effect.succeed({ name: 'environment' });
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			return Effect.succeed({ name: 'environment' });
+		}, 'example/tool');
 	const plan = await checkedCargo(access, snapshot);
 	expect(requested.sort()).toEqual(['tool', 'tool-core']);
 	expect(plan.publishingChecks?.filter(check => check.status !== 'passed')).toEqual([]);
@@ -676,10 +683,11 @@ jobs:
 `;
 	const access = registeredCrates();
 	const paths: string[] = [];
-	access.github = path => {
-		paths.push(path);
-		return Effect.succeed({ name: 'available' });
-	};
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(path => {
+			paths.push(path);
+			return Effect.succeed({ name: 'available' });
+		}, 'example/tool');
 	const checks = await Effect.runPromise(checkPublishing(snapshot, inventory, original.choices, access));
 	expect(paths.some(path => path.endsWith('/secrets/CARGO_TOKEN'))).toBe(active);
 	expect(checks.filter(check => check.message.includes('id-token: write'))).toHaveLength(active ? 1 : 0);
@@ -695,7 +703,8 @@ test.each(['false', '0'])('reusable guards keep string input %s truthy', async v
 		.replace('      - uses:', '      - if: ${{ inputs.enabled }}\n        uses:')
 		.replace('      - run:', '      - if: ${{ inputs.enabled }}\n        run:') ?? '';
 	const access = registeredCrates();
-	access.github = () => Effect.succeed({ name: 'available' });
+	access.newActionsSettingsReader = () =>
+		gitHubActionsSettings(() => Effect.succeed({ name: 'available' }), 'example/tool');
 	const plan = await checkedCargo(access, snapshot);
 	expect(plan.publishingChecks?.filter(check => check.message.includes('secret registry_token is available')))
 		.toHaveLength(2);

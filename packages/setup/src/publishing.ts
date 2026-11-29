@@ -3,6 +3,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { cargoJobPackages } from '@/discovery/domain/release-graph/graph.ts';
 import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/domain/workflow-analysis/publishing-jobs.ts';
 import { references, usedActions } from '@/discovery/domain/workflow-analysis/workflow-references.ts';
+import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -12,12 +13,11 @@ import type { PublishingCheck } from '@/domain/setup-plan.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
-import type { VerificationContext } from '@/publication/registries/context.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
 
 export interface PublishingAccess {
 	request: Fetcher;
-	github: VerificationContext['github'];
+	newActionsSettingsReader: () => GitHubActionsSettings;
 	cargoToken(file: string, secrets: string[]): Effect.Effect<string | undefined, DomainError>;
 }
 
@@ -40,36 +40,7 @@ export function checkPublishing(
 			}
 		}
 		if (!files.size) return checks;
-		const root = `/repos/${snapshot.repository.name}`;
-		const cache = new Map<string, Effect.Effect<unknown, DomainError>>();
-		const github = (path: string) => Effect.gen(function*() {
-			let found = cache.get(path);
-			if (!found) {
-				found = yield* Effect.cached(access.github(path));
-				cache.set(path, found);
-			}
-			return yield* found;
-		});
-		const named = (kind: 'secrets' | 'variables', name: string, environment?: string) => Effect.gen(function*() {
-			const paths = [
-				...(environment ? [`${root}/environments/${encodeURIComponent(environment)}/${kind}/${name}`] : []),
-				`${root}/actions/${kind}/${name}`,
-			];
-			for (const path of paths) {
-				const item = yield* github(path);
-				if (item !== null) return object(item);
-			}
-			for (let page = 1; page <= 100; page++) {
-				const body = yield* github(`${root}/actions/organization-${kind}?per_page=100&page=${page}`);
-				if (body === null) return undefined;
-				const items = object(body)[kind];
-				if (!Array.isArray(items)) return yield* precondition(`Invalid GitHub ${kind} response`);
-				const found = items.map(object).find(item => item.name === name);
-				if (found) return found;
-				if (items.length < 100) return undefined;
-			}
-			return yield* precondition(`GitHub ${kind} pagination limit exceeded`);
-		});
+		const settings = access.newActionsSettingsReader();
 		const versions = new Map(
 			yield* Effect.forEach([...new Set([...files.values()].flatMap(ids => [...ids]))], id =>
 				Effect.gen(function*() {
@@ -117,7 +88,7 @@ export function checkPublishing(
 				const checked = yield* Effect.result(Effect.gen(function*() {
 					if (typeof environment === 'string') {
 						for (const name of references(environment, 'vars')) {
-							const variable = yield* named('variables', name);
+							const variable = yield* settings.findVariableInEnvironmentRepositoryOrOrganization(name);
 							if (typeof variable?.value !== 'string') {
 								return yield* precondition(`Environment variable vars.${name} is missing`);
 							}
@@ -131,12 +102,15 @@ export function checkPublishing(
 								'The publishing environment uses an expression that cannot be resolved during adoption',
 							);
 						}
-						if ((yield* github(`${root}/environments/${encodeURIComponent(environment ?? '')}`)) === null) {
+						if (!(yield* settings.environmentExists(environment ?? ''))) {
 							return yield* precondition(`Publishing environment ${environment} does not exist`);
 						}
 					}
 					for (const name of references(configured, 'vars')) {
-						const variable = yield* named('variables', name, typeof environment === 'string' ? environment : undefined);
+						const variable = yield* settings.findVariableInEnvironmentRepositoryOrOrganization(
+							name,
+							typeof environment === 'string' ? environment : undefined,
+						);
 						add(
 							subject,
 							variable ? 'passed' : 'action-required',
@@ -149,9 +123,9 @@ export function checkPublishing(
 					for (const name of secretNames) {
 						const source = publisher.secret(name);
 						const local = source && environment
-							? yield* github(`${root}/environments/${encodeURIComponent(environment)}/secrets/${name.toUpperCase()}`)
-							: null;
-						const secret = local ?? (source ? yield* named('secrets', source) : undefined);
+							? yield* settings.secretExistsInEnvironment(environment, name.toUpperCase())
+							: false;
+						const secret = local || (source ? yield* settings.secretExistsInRepositoryOrOrganization(source) : false);
 						if (source) effectiveSecrets.set(name.toUpperCase(), local ? name.toUpperCase() : source);
 						add(
 							subject,

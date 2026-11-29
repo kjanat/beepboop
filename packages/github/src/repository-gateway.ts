@@ -1,9 +1,11 @@
 import { Effect, Exit } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
+import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
+import { gitHubActionsSettings } from '@/github/actions-settings.ts';
 import type { GitHubApp, GitHubAppKey, Permissions } from '@/github/app.ts';
 import { makeGitHubApp, missingInstallationPermissions } from '@/github/app.ts';
 import { downloadWorkflowArtifact } from '@/github/artifacts.ts';
@@ -131,6 +133,16 @@ export class RepositoryGateway {
 			repository: name,
 			github: path => installation.pipe(Effect.flatMap(issued => this.call(path, issued))),
 		};
+	}
+	actionsSettingsReaderFactory(name: string, id: number): () => GitHubActionsSettings {
+		const { github } = this.verification(name, id, {
+			contents: 'read',
+			actions: 'read',
+			secrets: 'read',
+			actions_variables: 'read',
+			environments: 'read',
+		});
+		return () => gitHubActionsSettings(github, name);
 	}
 	installation(name: string): Effect.Effect<InstallationState, DomainError> {
 		return this.viaGateway(this.app.installation(name));

@@ -294,13 +294,7 @@ export class AutomationService {
 	publishingAccess(repository: { name: string; id: number }): PublishingAccess {
 		return {
 			request: this.dependencies.transport,
-			github: this.gateway.verification(repository.name, repository.id, {
-				contents: 'read',
-				actions: 'read',
-				secrets: 'read',
-				actions_variables: 'read',
-				environments: 'read',
-			}).github,
+			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
 			cargoToken: (file, secrets) => Effect.gen({ self: this }, function*() {
 				const grants = yield* this.grants.list({ repositoryId: repository.id });
 				const aliases = [...new Set([
