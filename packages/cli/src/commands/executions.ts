@@ -4,6 +4,7 @@ import { Deferred, Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import { base, connected } from '@/cli/command.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
+import { operationArg, operationFlag } from '@/cli/operation-flag.ts';
 import { followInterval, followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { executionTable, executionView } from '@/cli/render/views.ts';
@@ -12,6 +13,7 @@ import { routes } from '@/contract/routes.ts';
 import type { ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { executionStates, recoveryActions, retiredStates } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
+import type { Operation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -27,7 +29,7 @@ interface RunFilters {
 	repository?: string | undefined;
 	all: boolean;
 	stream?: StreamName | undefined;
-	operation?: string | undefined;
+	operation?: Operation | undefined;
 	state: readonly ExecutionState[];
 	version?: string | undefined;
 	limit?: number | undefined;
@@ -96,7 +98,7 @@ export const executions = group('executions').description('Follow, publish, canc
 				flag.boolean().default(false).describe('List every repository, ignoring the checkout and --repository'),
 			)
 			.flag('stream', streamNameFlag.describe('Only this release stream'))
-			.flag('operation', flag.string().describe('Only this operation, such as prepare or release'))
+			.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 			.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 			.flag('releaseVersion', flag.string().describe('Only this version'))
 			.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
@@ -273,7 +275,7 @@ export const executions = group('executions').description('Follow, publish, canc
 	.command(
 		base('backfill', 'Run a configured operation for a published release')
 			.arg('id', arg.string().required())
-			.arg('operation', arg.string().required())
+			.arg('operation', operationArg)
 			.action(
 				connected((client, { args, out }) =>
 					client.call(routes.executionsBackfill, { id: args.id, operation: args.operation }).pipe(

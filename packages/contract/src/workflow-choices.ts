@@ -1,11 +1,12 @@
 import { Schema } from 'effect';
+import { operationName } from '@/domain/release-operation.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const workflowChoice = mutableStruct({
 	stream: streamNameSchema,
-	operation: Schema.String,
+	operation: operationName,
 	file: Schema.String,
 	ref: Schema.String,
 	credentials: mutableArray(Schema.String),

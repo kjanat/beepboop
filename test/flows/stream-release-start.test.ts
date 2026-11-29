@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -39,7 +40,7 @@ test('workflow choices list every operation of each stream with its binding', ()
 	};
 	expect(workflowChoices(repository).map(({ operation, file, ref, mode }) => ({ operation, file, ref, mode })))
 		.toEqual([
-			{ operation: 'build', file: 'build.yml', ref: 'main', mode: 'observe' },
+			{ operation: configuredOperationNamed('build'), file: 'build.yml', ref: 'main', mode: 'observe' },
 			{ operation: prepareOperation, file: 'prepare.yml', ref: 'main', mode: 'dispatch' },
 			{ operation: releaseOperation, file: 'release.yml', ref: 'stable', mode: 'dispatch' },
 		]);

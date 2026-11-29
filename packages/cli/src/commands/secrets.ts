@@ -3,6 +3,7 @@ import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { base, connected, enrolled, repository } from '@/cli/command.ts';
 import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
+import { operationFlag } from '@/cli/operation-flag.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { credentialTables } from '@/cli/render/views.ts';
@@ -118,7 +119,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 			.flag('stream', streamNameFlag.describe('Release stream; defaults to the only configured stream'))
 			.flag(
 				'operation',
-				flag.string().default(releaseOperation).describe('prepare, release or another configured operation'),
+				operationFlag.default(releaseOperation).describe('prepare, release or another configured operation'),
 			)
 			.flag(
 				'delivery',

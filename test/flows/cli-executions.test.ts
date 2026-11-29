@@ -122,6 +122,18 @@ test('executions list filters by stream, operation, state, version and limit', a
 	const bad = await runCli(['executions', 'list', '--state', 'sideways']);
 	expect(bad.exitCode).not.toBe(0);
 	expect(bad.stderr.join('')).toContain('sideways');
+	for (
+		const args of [
+			['executions', 'list', '--operation', 'Not an operation'],
+			['executions', 'backfill', 'abc', 'Not an operation'],
+		]
+	) {
+		const refused = await runCli([...args, '--server', 'http://127.0.0.1:1']);
+		expect([args, refused.exitCode === 0]).toEqual([args, false]);
+		expect(refused.stderr.join('')).toContain(
+			'Expected prepare, release or a configured operation name, got Not an operation',
+		);
+	}
 });
 
 test('executions list --json prints a summary, and --full prints the whole record', async () => {
