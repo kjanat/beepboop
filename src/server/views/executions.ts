@@ -11,7 +11,7 @@ import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
-import { activeStates } from '@/release/domain/execution/states.ts';
+import { activeStates, statesWaitingForDispatch } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
@@ -21,7 +21,7 @@ import { packageDisplayName } from '@/server/package-name.ts';
 import { releaseStatus, shownReason } from '@/server/views/tone.ts';
 
 export function waitingUntil(run: Execution, now: number): string | undefined {
-	return run.notBefore !== undefined && run.notBefore > now && ['pending', 'ready'].includes(run.state)
+	return run.notBefore !== undefined && run.notBefore > now && statesWaitingForDispatch.includes(run.state)
 		? formatTime(run.notBefore)
 		: undefined;
 }

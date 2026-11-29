@@ -9,7 +9,7 @@ import { lookOf, step } from '@/cli/render/look.ts';
 import { executionTable, executionView } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ExecutionState, ExecutionView } from '@/contract/views.ts';
-import { executionStates, recoveryActions } from '@/contract/views.ts';
+import { executionStates, recoveryActions, retiredStates } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
@@ -215,7 +215,7 @@ export const executions = group('executions').description('Follow, publish, canc
 						);
 						break;
 					default:
-						if (run.state === 'awaiting-approval' || run.state === 'failed' || run.state === 'cancelled') {
+						if (run.state === 'awaiting-approval' || retiredStates.includes(run.state)) {
 							out.setExitCode(1);
 						}
 				}

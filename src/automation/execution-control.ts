@@ -35,7 +35,7 @@ import {
 	recoverable,
 	reopened,
 } from '@/release/domain/execution/execution.ts';
-import { retiredStates } from '@/release/domain/execution/states.ts';
+import { retiredStates, statesWaitingForDispatch } from '@/release/domain/execution/states.ts';
 import {
 	cancelledBy,
 	readyForFreshRun,
@@ -114,7 +114,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const now = yield* Clock.currentTimeMillis;
 					return (yield* executions.all).filter(old =>
 						old.stream === incoming.stream && operations.has(old.operation) && operations.get(old.operation) !== old.id
-						&& ['pending', 'ready'].includes(old.state)
+						&& statesWaitingForDispatch.includes(old.state)
 					).map((old): Execution => (inState({
 						...old,
 

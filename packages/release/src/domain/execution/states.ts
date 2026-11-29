@@ -14,6 +14,7 @@ export const unfinishedStates: readonly ExecutionState[] = [
 	'verifying',
 	'awaiting-approval',
 ];
+export const statesWaitingForDispatch: readonly ExecutionState[] = ['pending', 'ready'];
 export const statesNeedingAttention: readonly ExecutionState[] = ['blocked', 'failed', 'cancelled', 'uncertain'];
 export const statesShowingTheGitHubRunLabel: readonly ExecutionState[] = ['running', 'blocked', 'uncertain', 'failed'];
 export const statesClearingAnUnchangedReason: readonly ExecutionState[] = ['running', 'succeeded'];
