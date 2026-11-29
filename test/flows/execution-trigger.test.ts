@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -31,7 +32,7 @@ test.each<[string, ExecutionTrigger]>([
 test('execution IDs hash the same key as the stored event ID they replace', async () => {
 	const legacy = (key: string) => sha256Hex(JSON.stringify([1, 'main', 'build', key]));
 	for (const key of ['observed:9001', `release:1.2.3:${sha}`, 'manual-run']) {
-		expect(await Effect.runPromise(executionId(1, 'main', 'build', parseExecutionTrigger(key)))).toBe(
+		expect(await Effect.runPromise(executionId(1, defaultStreamName, 'build', parseExecutionTrigger(key)))).toBe(
 			await legacy(key),
 		);
 	}

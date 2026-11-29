@@ -10,6 +10,7 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, selectorKey } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { compareVersions } from '@/domain/semver.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -93,7 +94,7 @@ export function byAge(a: Execution, b: Execution): number {
 
 export interface CompletedRelease {
 	repositoryId: number;
-	stream: string;
+	stream: StreamName;
 	group?: string;
 	version: string;
 	completedAt: number;

@@ -4,6 +4,7 @@ import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { startsFrom } from '@/domain/release-start.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import type { Stream } from '@/release/domain/execution/types.ts';
 
@@ -24,7 +25,7 @@ export function startingWorkflowFile(run: ReleaseStartingWorkflowRun, defaultBra
 export function workflowRunReleaseStartRefusal(
 	run: ReleaseStartingWorkflowRun,
 	defaultBranch: string,
-	streamName: string,
+	streamName: StreamName,
 	stream: Stream | undefined,
 ): string | undefined {
 	if (run.event !== 'workflow_dispatch') return 'A release starts only from a workflow_dispatch run';

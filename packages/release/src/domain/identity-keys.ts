@@ -7,6 +7,7 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -88,7 +89,7 @@ function identifiedStream(stream: unknown): unknown {
 
 export function executionId(
 	repositoryId: number,
-	stream: string,
+	stream: StreamName,
 	operation: string,
 	trigger: ExecutionTrigger,
 ): Effect.Effect<string, DomainError> {

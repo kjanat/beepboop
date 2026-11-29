@@ -241,17 +241,17 @@ test('only the configured workflow_dispatch run on the default branch starts a r
 	expect(startingWorkflowFile(run, 'main')).toBe('start-release.yml');
 	expect(startingWorkflowFile({ ...run, workflowRef: 'other/repo/.github/workflows/x.yml@refs/heads/main' }, 'main'))
 		.toBeUndefined();
-	expect(workflowRunReleaseStartRefusal(run, 'main', 'main', startable)).toBeUndefined();
-	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'main', 'main', startable)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, startable)).toBeUndefined();
+	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'main', defaultStreamName, startable)).toBe(
 		'A release starts only from a workflow_dispatch run',
 	);
-	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'main', 'main', startable)).toBe(
+	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'main', defaultStreamName, startable)).toBe(
 		'Start the release from main',
 	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', 'main', stream())).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, stream())).toBe(
 		'start-release.yml cannot start releases of main',
 	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', 'main', undefined)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, undefined)).toBe(
 		'start-release.yml cannot start releases of main',
 	);
 });
