@@ -4,6 +4,7 @@ import { cli, command, flag } from '@kjanat/dreamcli';
 import { Effect, Result } from 'effect';
 import { attemptPromise, HostFailure, parse, readJson } from '@/host/files.ts';
 import { outputEntry } from '@/host/github-output.ts';
+import { hostEnvironment } from '@/host/host-environment.ts';
 import { stableVersion } from '@/publication/distribution/assets.ts';
 import { generateManifests, renderManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
 
@@ -62,7 +63,7 @@ export const generate = command('generate')
 				Effect.map(entries => entries.join('')),
 				Effect.mapError(error => new HostFailure({ message: error.message, cause: error })),
 			);
-			const target = process.env.GITHUB_OUTPUT;
+			const target = hostEnvironment().GITHUB_OUTPUT;
 			if (target) yield* attemptPromise(() => appendFile(target, output));
 			else process.stderr.write(output);
 		}))

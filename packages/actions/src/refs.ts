@@ -11,7 +11,7 @@ import { refPlanSchema } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { githubWebOrigin } from '@/github/origins.ts';
 import { git } from '@/host/git.ts';
-import { writeOutputTo } from '@/host/github-output.ts';
+import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 
@@ -275,6 +275,6 @@ if (import.meta.main) {
 			`${githubWebOrigin}/${plan.repository}.git`,
 			REF_TOKEN,
 		);
-		if (versionTag) yield* writeOutputTo(process.env.GITHUB_OUTPUT, 'version-tag', JSON.stringify(versionTag));
+		if (versionTag) yield* writeOutput('version-tag', JSON.stringify(versionTag));
 	}));
 }
