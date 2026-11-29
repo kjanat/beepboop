@@ -1,8 +1,9 @@
+import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 
 export function secretsPage(data: ViewOf<'secrets'>) {
-	const configured = data.repositories.flatMap(repository => {
+	const configured = data.repositories.flatMap((repository): RepositoryWorkflowChoices[] => {
 		const workflows = workflowChoices(repository);
 		return workflows.length ? [{ id: repository.id, name: repository.name, workflows }] : [];
 	});

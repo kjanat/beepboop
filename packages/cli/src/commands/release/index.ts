@@ -228,7 +228,7 @@ function releaseRepository(
 				() => Effect.succeed(true),
 			))
 		) return out.log(started ? 'Release start cancelled.' : 'Release preparation cancelled.');
-		const preparation = yield* step(
+		const execution = yield* step(
 			out,
 			started ? 'Starting the release' : publishes ? 'Creating the release execution' : 'Preparing the release',
 			client.call(routes.releasesPrepare, {
@@ -243,13 +243,13 @@ function releaseRepository(
 					look.id(created.id)
 				} is ${created.state}`,
 		);
-		if (out.jsonMode) return yield* emit(out, { ...preview, preparation });
-		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(preparation.id)}: ${preparation.state}`);
+		if (out.jsonMode) return yield* emit(out, { ...preview, preparation: execution });
+		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(execution.id)}: ${execution.state}`);
 		if (publishes && !started) {
 			return out.log(
 				policy === 'push'
 					? 'Beepboop publishes once the commit is verified and its checks pass.'
-					: `Publish it with beepboop executions publish ${preparation.id} --sourceSha ${summary.sourceSha}.`,
+					: `Publish it with beepboop executions publish ${execution.id} --sourceSha ${summary.sourceSha}.`,
 			);
 		}
 		if (started) {
@@ -271,7 +271,7 @@ function releaseRepository(
 					defaultBranch: repository.defaultBranch,
 					stream: selected,
 					version: summary.version,
-					execution: preparation,
+					execution,
 					bumped: pending,
 				},
 				{ ask, yes: options.yes },

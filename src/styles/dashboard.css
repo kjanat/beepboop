@@ -498,7 +498,7 @@ article > details > summary h2::before {
 article > details[open] > summary h2::before {
 	transform: rotate(90deg);
 }
-article.pending {
+article.busy {
 	opacity: 0.55;
 	cursor: progress;
 }

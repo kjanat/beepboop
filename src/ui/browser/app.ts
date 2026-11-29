@@ -1,7 +1,9 @@
 import { Cause, Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
-import type { RecoveryAction } from '@/contract/views.ts';
-import { parseRecoveryAction, releaseSetRequest } from '@/contract/views.ts';
+import type { RecoveryAction, Tone } from '@/contract/views.ts';
+import { parseRecoveryAction, releaseSetRequest, tones } from '@/contract/views.ts';
+import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
+import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
 import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
@@ -41,18 +43,6 @@ import { pollChanges } from '@/ui/browser/polling.ts';
 import { submitRelease } from '@/ui/browser/release.ts';
 import { canApplySetup, setup } from '@/ui/browser/setup.ts';
 
-interface Choice {
-	stream: string;
-	operation: string;
-	file: string;
-	ref: string;
-	credentials: string[];
-}
-interface RepositoryChoice {
-	id: number;
-	name: string;
-	workflows: Choice[];
-}
 const credentialDescriptor = looseStruct({
 	id: Schema.String,
 	type: Schema.String,
@@ -130,17 +120,6 @@ function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Reco
 }
 const revealTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
 
-const repositoryChoice: Schema.Codec<RepositoryChoice, unknown> = mutableStruct({
-	id: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
-	name: Schema.String,
-	workflows: mutableArray(mutableStruct({
-		stream: Schema.String,
-		operation: Schema.String,
-		file: Schema.String,
-		ref: Schema.String,
-		credentials: mutableArray(Schema.String),
-	})),
-});
 const releaseTarget = mutableStruct({ repositoryId: numberFromInput.check(Schema.isInt()), stream: textSchema });
 function decoded<S extends Contract>(schema: S, value: unknown, message: string): Effect.Effect<Decoded<S>, Refused> {
 	const parsed = safeDecode(schema, value);
@@ -153,8 +132,8 @@ function dataset<S extends Contract>(schema: S, source: string | undefined, fall
 		catch: () => new Refused({ message: malformed }),
 	}).pipe(Effect.flatMap(value => decoded(schema, value, malformed)));
 }
-function repositoryChoices(form: HTMLFormElement): Effect.Effect<RepositoryChoice[], Refused> {
-	return dataset(mutableArray(repositoryChoice), form.dataset.repositories, '[]');
+function repositoryChoices(form: HTMLFormElement): Effect.Effect<RepositoryWorkflowChoices[], Refused> {
+	return dataset(mutableArray(repositoryWorkflowChoices), form.dataset.repositories, '[]');
 }
 function fields(form: HTMLFormElement): Record<string, string> {
 	return Object.fromEntries(
@@ -189,32 +168,38 @@ window.addEventListener('pagehide', clearRevealed);
 document.addEventListener('visibilitychange', () => {
 	if (document.hidden) clearRevealed();
 });
+function toneOf(value: string | undefined): Tone {
+	return tones.find(tone => tone === value) ?? 'neutral';
+}
+function showTone(badge: HTMLElement, tone: Tone): void {
+	badge.dataset.tone = tone;
+}
 function inspecting(form: HTMLFormElement, name: string): () => void {
 	const card = form.closest('article');
 	if (!card) return () => {};
 	if (form.querySelector('input[type="hidden"][name="repository"]')) {
 		const badge = find(card, 'summary .badge', HTMLElement);
-		const previous = { label: badge?.textContent ?? '', tone: badge?.dataset.tone ?? 'neutral' };
-		card.classList.add('pending');
+		const previous = { label: badge?.textContent ?? '', tone: toneOf(badge?.dataset.tone) };
+		card.classList.add('busy');
 		if (badge) {
 			badge.textContent = 'Inspecting…';
-			badge.dataset.tone = 'active';
+			showTone(badge, 'active');
 		}
 		return () => {
-			card.classList.remove('pending');
+			card.classList.remove('busy');
 			if (badge) {
 				badge.textContent = previous.label;
-				badge.dataset.tone = previous.tone;
+				showTone(badge, previous.tone);
 			}
 		};
 	}
 	const placeholder = node('article', '');
-	placeholder.className = 'pending';
+	placeholder.className = 'busy';
 	const heading = node('div', '');
 	heading.className = 'section-heading';
 	const badge = node('span', 'Inspecting…');
 	badge.className = 'badge';
-	badge.dataset.tone = 'active';
+	showTone(badge, 'active');
 	heading.append(node('h2', name), badge);
 	placeholder.append(heading);
 	card.after(placeholder);
