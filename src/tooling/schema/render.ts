@@ -47,12 +47,14 @@ function withDeprecatedKeys(node: unknown): unknown {
 	const visited = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withDeprecatedKeys(value)]));
 	const properties = visited.properties;
 	if (!isRecord(properties)) return visited;
-	const marked = Object.fromEntries(Object.entries(properties).map(([name, property]) => {
-		const renamed = renamedConfigurationKeys.find(entry =>
-			entry.key === name && Object.hasOwn(properties, entry.replacement)
-		);
-		return [name, renamed && isRecord(property) ? { ...property, deprecated: true } : property];
-	}));
+	const marked = Object.fromEntries(
+		Object.entries(properties).map(([name, property]) => {
+			const renamed = renamedConfigurationKeys.find(entry =>
+				entry.key === name && Object.hasOwn(properties, entry.replacement)
+			);
+			return [name, renamed && isRecord(property) ? { ...property, deprecated: true } : property];
+		}),
+	);
 	return { ...visited, properties: marked };
 }
 

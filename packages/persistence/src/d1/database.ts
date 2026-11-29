@@ -35,7 +35,12 @@ const d1Unavailable: ApiError = { code: 'upstream', service: 'd1', retryable: tr
 
 function d1Error(error: unknown): DomainError {
 	return error instanceof Error && d1Failure.test(error.message)
-		? new DomainError({ problem: d1Unavailable, message: messageOf(d1Unavailable), detail: error.message, cause: error })
+		? new DomainError({
+			problem: d1Unavailable,
+			message: messageOf(d1Unavailable),
+			detail: error.message,
+			cause: error,
+		})
 		: toDomainError(error);
 }
 

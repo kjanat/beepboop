@@ -26,7 +26,6 @@ import {
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
-
 const observed = strictStruct(
 	mutableStruct({
 		name: identifier,
