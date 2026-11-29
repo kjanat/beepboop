@@ -9,7 +9,7 @@ import { parentDirectory } from '@/kernel/path/relative-path.ts';
 const pseudoVersion =
 	/^v[0-9]+\.(?:0\.0-|\d+\.\d+-(?:[^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
-export function isGoPseudoVersion(version: string): boolean {
+function isGoPseudoVersion(version: string): boolean {
 	return pseudoVersion.test(`v${version.replace(/^v/, '')}`);
 }
 

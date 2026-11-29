@@ -27,7 +27,7 @@ import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
 
 const excluded = /(?:^|\/)(?:node_modules|vendor|target|testdata|fixtures|\.git)\//;
-export const releaseEvidence: readonly RegExp[] = [
+const releaseEvidence: readonly RegExp[] = [
 	/(?:^|\/)action\.ya?ml$/,
 	/^\.github\/actions\/.+\.(?:ya?ml|[cm]?[jt]s|sh|py)$/,
 	/^\.github\/(?!workflows\/)[^/]+\/.+\.(?:py|sh|bash|ps1|[cm]?[jt]s|rb)$/,

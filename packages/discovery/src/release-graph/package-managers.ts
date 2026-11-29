@@ -1,14 +1,11 @@
-const directoryFlags = '--prefix|--cwd|--dir|-C';
-const selectorFlags = '-w|--workspace|--filter|-F';
+export const directoryFlagPattern = '--prefix|--cwd|--dir|-C';
+export const selectorFlagPattern = '-w|--workspace|--filter|-F';
 const argument = `[= ]["']?`;
 const word = `([^\\s"';&|]+)`;
 
-export const directoryFlagPattern = directoryFlags;
-export const selectorFlagPattern = selectorFlags;
-
-const directoryFlag = new RegExp(`(?:^|\\s)(?:${directoryFlags})${argument}${word}`);
-const valueFlag = new RegExp(`(?:^|\\s)(?:${directoryFlags}|${selectorFlags})${argument}${word}`, 'g');
-const selectorFlag = new RegExp(`(?:^|\\s)(?:${selectorFlags})${argument}${word}`, 'g');
+const directoryFlag = new RegExp(`(?:^|\\s)(?:${directoryFlagPattern})${argument}${word}`);
+const valueFlag = new RegExp(`(?:^|\\s)(?:${directoryFlagPattern}|${selectorFlagPattern})${argument}${word}`, 'g');
+const selectorFlag = new RegExp(`(?:^|\\s)(?:${selectorFlagPattern})${argument}${word}`, 'g');
 const yarnWorkspace = /\byarn\s+workspace\s+["']?([^\s"';&|]+)/g;
 const recursive = /(?:^|\s)(?:-r|--recursive)(?=\s|$)/;
 const everyWorkspace = /(?:^|\s)(?:--workspaces|-ws)(?=\s|$)/;

@@ -4,7 +4,7 @@ const dryRun =
 	/--dry-run(?![\w-]|=(?:false|0)\b)|\bnpm_config_dry_run=["']?(?:true|1)\b|\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s-[a-z]*n[a-z]*\b/i;
 const rehearsalRegistry =
 	/--registry[= ]["']?https?:\/\/(?!registry\.npmjs\.org\b|registry\.yarnpkg\.com\b)|--repository(?:-url)?[= ]["']?(?:testpypi\b|https?:\/\/test\.pypi\.org)|\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
-export function rehearsing(command: string): boolean {
+function rehearsing(command: string): boolean {
 	const literal = command.replace(/\$\{\{[^}]*\}\}/g, '');
 	return dryRun.test(literal) || rehearsalRegistry.test(literal);
 }
@@ -54,7 +54,7 @@ export function lines(text: string): string[] {
 	}
 	return found;
 }
-export function splitCommands(line: string): string[] {
+function splitCommands(line: string): string[] {
 	const parts: string[] = [];
 	let quote = '';
 	let start = 0;

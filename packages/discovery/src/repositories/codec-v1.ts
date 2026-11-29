@@ -37,7 +37,7 @@ function legacyInventoryFinding(message: string): Diagnostic {
 		? legacyDiagnostic(message)
 		: { ...legacyDiagnostic(message), subject: { kind: 'file', path } };
 }
-export function identifyInventory(inventory: StoredInventory, repository?: string): Inventory {
+function identifyInventory(inventory: StoredInventory, repository?: string): Inventory {
 	const packages = inventory.packages.map((stored): Package => {
 		const pkg = normalizePublication(stored);
 		return { ...pkg, identity: identityOf(pkg, repository) };
@@ -59,7 +59,7 @@ export function identifyRepository(repository: StoredRepository): RepositoryReco
 		inventory: identifyInventory(repository.inventory, repository.name),
 	};
 }
-export function encodeInventory(inventory: Inventory): StoredInventory {
+function encodeInventory(inventory: Inventory): StoredInventory {
 	return { ...inventory, diagnostics: messages(inventory.diagnostics), findings: inventory.diagnostics };
 }
 export function encodeRepository({ access, ...repository }: RepositoryRecord): StoredRepository {

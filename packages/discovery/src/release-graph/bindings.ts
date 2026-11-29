@@ -2,7 +2,7 @@ import { object } from '@/discovery/managers/manifest-editing.ts';
 
 const stringMark = '\u0000';
 const numeric = /^-?\d+(?:\.\d+)?$/;
-export function scalarText(value: string | number | boolean): string {
+function scalarText(value: string | number | boolean): string {
 	return typeof value === 'string' && (value === 'true' || value === 'false' || numeric.test(value))
 		? `${stringMark}${value}`
 		: String(value);
@@ -10,7 +10,7 @@ export function scalarText(value: string | number | boolean): string {
 function plain(text: string): string {
 	return text.replaceAll(stringMark, '');
 }
-export function typedScalar(text: string): string | number | boolean {
+function typedScalar(text: string): string | number | boolean {
 	if (text.startsWith(stringMark)) return plain(text);
 	if (text === 'true') return true;
 	if (text === 'false') return false;
@@ -48,7 +48,7 @@ export function forwardInput(
 	if (matrixText !== undefined) return typedScalar(matrixText);
 	return substitute(bindInputs(input, inherited), assignment);
 }
-export function matrixScalar(value: unknown): string | undefined {
+function matrixScalar(value: unknown): string | undefined {
 	return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
 		? scalarText(value)
 		: undefined;
@@ -105,7 +105,7 @@ export function matrixCombinations(matrix: Record<string, unknown>): Record<stri
 	}
 	return [...combinations, ...added];
 }
-export const matrixExpression = /\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
+const matrixExpression = /\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
 export function substitute(text: string, assignment: Record<string, string>): string {
 	return text.replace(matrixExpression, (expression, key: string) => {
 		const value = assignment[key];
@@ -287,7 +287,7 @@ export function disabled(condition: unknown): boolean {
 		|| (typeof condition === 'string' && /^\s*(?:\$\{\{\s*false\s*\}\}|false)\s*$/.test(condition));
 }
 
-export const inputExpression = /\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}/g;
+const inputExpression = /\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}/g;
 export function literalBindings(values: Record<string, unknown>): Record<string, string> {
 	const bindings: Record<string, string> = {};
 	for (const [key, input] of Object.entries(values)) {
