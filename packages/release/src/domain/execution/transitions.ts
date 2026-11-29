@@ -1,6 +1,7 @@
-import type { Publication } from '@/publication/publication.ts';
 import { inState, neverDispatched, reopened, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { Execution, ExecutionIn } from '@/release/domain/execution/types.ts';
+
+type Publications = Execution['publications'];
 
 function withoutRun(execution: Execution): Execution {
 	return {
@@ -28,7 +29,7 @@ export type RedispatchTarget =
 
 export function redispatched(
 	execution: Execution,
-	publications: Publication[],
+	publications: Publications,
 	cause: string,
 	target: RedispatchTarget,
 ): ExecutionIn<'uncertain'> | ExecutionIn<'ready'> {
@@ -73,7 +74,7 @@ export function reopenedForApproval(execution: Execution): Execution {
 
 export type ReleaseRestart =
 	| { kind: 'unchanged' }
-	| { kind: 'redispatch'; execution: Execution; publications: Publication[] }
+	| { kind: 'redispatch'; execution: Execution; publications: Publications }
 	| { kind: 'fresh-run'; execution: Execution }
 	| { kind: 'awaiting-approval'; execution: Execution };
 
