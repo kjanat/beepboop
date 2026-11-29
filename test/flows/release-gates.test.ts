@@ -170,7 +170,10 @@ test(
 		]);
 		expect(switched.gates.at(-1)?.fact).toBe('not on this commit');
 		expect(switched.gates.at(-1)?.skipped?.actor).toEqual({ kind: 'admin', subject: world.env.ADMIN_SUBJECT });
-		expect((await api('/api/executions/approval', { id: waiting.id })).body).toEqual({ problems: [], blocked: [] });
+		expect((await api('/api/executions/approval-readiness', { id: waiting.id })).body).toEqual({
+			problems: [],
+			blocked: [],
+		});
 		const [skip] = await audit('stream.gate.skip');
 		const approved = await api('/api/executions/publish', { id: waiting.id, sourceSha: raised.sha });
 		expect(approved.status).toBe(200);

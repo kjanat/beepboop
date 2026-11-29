@@ -353,7 +353,8 @@ export const routes = {
 	}),
 	executionsApprovalReadiness: route({
 		method: 'POST',
-		path: '/api/executions/approval',
+		path: '/api/executions/approval-readiness',
+		deprecatedPath: '/api/executions/approval',
 		auth: 'admin',
 		idempotent: true,
 		request: executionRef,
@@ -451,25 +452,28 @@ export const routes = {
 		request: mutableStruct({ id: text, proof }),
 		response: looseStruct({ removed: Schema.Boolean }),
 	}),
-	watchAdd: route({
+	watchedPackagesAdd: route({
 		method: 'POST',
-		path: '/api/packages/add',
+		path: '/api/watched-packages/add',
+		deprecatedPath: '/api/packages/add',
 		auth: 'admin',
 		idempotent: true,
 		request: watchInput,
 		response: acknowledged,
 	}),
-	watchRemove: route({
+	watchedPackagesRemove: route({
 		method: 'POST',
-		path: '/api/packages/remove',
+		path: '/api/watched-packages/remove',
+		deprecatedPath: '/api/packages/remove',
 		auth: 'admin',
 		idempotent: true,
 		request: watchInput,
 		response: acknowledged,
 	}),
-	notificationSubscription: route({
+	notificationsSubscription: route({
 		method: 'POST',
-		path: '/api/packages/subscription',
+		path: '/api/notifications/subscription',
+		deprecatedPath: '/api/packages/subscription',
 		auth: 'admin',
 		idempotent: true,
 		request: subscriptionInput,

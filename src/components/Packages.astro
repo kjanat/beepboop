@@ -24,7 +24,7 @@ const packages = packagesPage(data);
 	<form
 		data-action="package-add"
 		method="post"
-		action={routes.watchAdd.path}
+		action={routes.watchedPackagesAdd.path}
 		class="form-row"
 	>
 		<label>
@@ -125,7 +125,7 @@ const packages = packagesPage(data);
 										<form
 											data-action="package-subscription"
 											method="post"
-											action={routes.notificationSubscription.path}
+											action={routes.notificationsSubscription.path}
 										>
 											<input
 												type="hidden"
@@ -156,7 +156,7 @@ const packages = packagesPage(data);
 								<form
 									data-action="package-remove"
 									method="post"
-									action={routes.watchRemove.path}
+									action={routes.watchedPackagesRemove.path}
 								>
 									<input type="hidden" name="registry" value={pkg.registry}>
 									<input type="hidden" name="name" value={pkg.name}>

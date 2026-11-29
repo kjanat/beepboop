@@ -615,7 +615,7 @@ test('a takeover waits while nothing of the version is public, and stops once so
 	if (!second) throw new Error('Expected a release of the fixed commit');
 	expect([second.state, second.reclaims?.map(tag => tag.name)]).toEqual(['awaiting-approval', ['v1.0.0']]);
 	const readiness = async () => {
-		const reply = await api('/api/executions/approval', { id: second.id });
+		const reply = await api('/api/executions/approval-readiness', { id: second.id });
 		return decodeSync(mutableStruct({ blocked: mutableArray(Schema.String) }), reply.body).blocked;
 	};
 	expect(await readiness()).toEqual([]);
@@ -1116,7 +1116,7 @@ test(
 			'metadata incomplete: widget (package.json) lacks license',
 		]);
 		expect(world.github.dispatches).toEqual([]);
-		expect((await api('/api/executions/approval', { id: blocked.id })).body).toEqual({
+		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
 			problems: [],
 			blocked: ['widget (package.json) lacks license'],
 		});
@@ -1124,7 +1124,7 @@ test(
 			new URL(request.url).pathname.endsWith('/status')
 				? new Response(null, { status: 500 })
 				: world.github.handle(request));
-		expect((await api('/api/executions/approval', { id: blocked.id })).body).toEqual({
+		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
 			problems: [],
 			blocked: ['widget (package.json) lacks license'],
 		});

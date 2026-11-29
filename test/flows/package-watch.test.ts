@@ -43,7 +43,7 @@ test('a manual watch subscribes new-package destinations and announces the first
 			{ kind: 'admin', subject: 'admin' },
 		),
 	);
-	await call(routes.watchAdd, { registry: 'npm', name: 'engine' }, transport);
+	await call(routes.watchedPackagesAdd, { registry: 'npm', name: 'engine' }, transport);
 	expect(await world.run(notifications.subscriptions())).toEqual([
 		{ destinationId: destination, registry: 'npm', name: 'engine' },
 	]);
@@ -71,7 +71,7 @@ test('a manual watch subscribes new-package destinations and announces the first
 		{ registry: 'npm', name: 'engine', manual: true, release: { kind: 'seen', version: '1.0.0' } },
 	]);
 
-	await call(routes.watchRemove, { registry: 'npm', name: 'engine' }, transport);
+	await call(routes.watchedPackagesRemove, { registry: 'npm', name: 'engine' }, transport);
 	expect(await world.run(watchedPackages(store, []))).toEqual([]);
 	const audit = await world.db.prepare("SELECT action, target FROM audit WHERE action LIKE 'package.%'").all();
 	expect(audit.results).toEqual(expect.arrayContaining([
@@ -87,7 +87,7 @@ test('a manual add marks an existing watch manual and a new version emits one ev
 	world.npm.publish('engine', '1.0.0');
 	await world.run(addWatch(store, notifications, { registry: 'npm', name: 'engine' }, false));
 	expect(await world.run(watchedPackages(store, []))).toEqual([]);
-	await call(routes.watchAdd, { registry: 'npm', name: 'engine' }, transport);
+	await call(routes.watchedPackagesAdd, { registry: 'npm', name: 'engine' }, transport);
 	await poll();
 	expect(events).toEqual([]);
 	world.npm.publish('engine', '1.1.0');

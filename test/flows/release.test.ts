@@ -113,11 +113,11 @@ test('a managed release travels from discovery to a verified publication', async
 		open--;
 		return response;
 	});
-	const readiness = await api('/api/executions/approval', { id: releaseExecution.id });
+	const readiness = await api('/api/executions/approval-readiness', { id: releaseExecution.id });
 	expect(readiness.body).toEqual({ problems: [], blocked: [] });
 	expect(peak).toBeGreaterThanOrEqual(4);
 	failing = true;
-	const unreadable = await api('/api/executions/approval', { id: releaseExecution.id });
+	const unreadable = await api('/api/executions/approval-readiness', { id: releaseExecution.id });
 	expect(unreadable.status).not.toBe(200);
 	world.network.serve('api.github.com', request => world.github.handle(request));
 	const approved = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: merged.sha });

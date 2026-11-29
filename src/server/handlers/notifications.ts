@@ -29,16 +29,16 @@ export const notificationEndpoints = {
 		routes.notificationsRemove,
 		(input, { service, adminActor }) => removeDestination(service.notifications(), input.id, adminActor),
 	),
-	watchAdd: admin(
-		routes.watchAdd,
+	watchedPackagesAdd: admin(
+		routes.watchedPackagesAdd,
 		(input, { service, adminActor }) => watchPackage(watchEndpoints(service), input, adminActor),
 	),
-	watchRemove: admin(
-		routes.watchRemove,
+	watchedPackagesRemove: admin(
+		routes.watchedPackagesRemove,
 		(input, { service, adminActor }) => clearManualPackageWatch(watchEndpoints(service), input, adminActor),
 	),
-	notificationSubscription: admin(
-		routes.notificationSubscription,
+	notificationsSubscription: admin(
+		routes.notificationsSubscription,
 		(input, { service, adminActor }) => setSubscription(service.notifications(), input, adminActor),
 	),
 } as const;

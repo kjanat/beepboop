@@ -113,8 +113,12 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/repositories/gates/restore',
 		'POST /api/hooks/update',
 		'POST /api/executions/get',
+		'POST /api/executions/approval-readiness',
 		'POST /api/executions/backfill',
 		'POST /api/executions/checks',
+		'POST /api/watched-packages/add',
+		'POST /api/watched-packages/remove',
+		'POST /api/notifications/subscription',
 		'POST /api/credentials/deliver-secrets',
 		'POST /api/grants/revoke',
 		'GET /api/v1/changes',
@@ -180,6 +184,10 @@ test('every deprecated path logs route.deprecated with its replacement', async (
 	expect(deprecated.map(entry => entry.path)).toEqual(expect.arrayContaining([
 		'/api/credentials/sync',
 		'/api/credentials/revoke',
+		'/api/executions/approval',
+		'/api/packages/add',
+		'/api/packages/remove',
+		'/api/packages/subscription',
 	]));
 	for (const { method, path, replacement } of deprecated) {
 		const logs = loggedErrors();

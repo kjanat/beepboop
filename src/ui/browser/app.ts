@@ -675,14 +675,14 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* elevatedApi(routes.grantsRevoke, proof => ({ grantId, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'package-add' || action === 'package-remove') {
-			const route = action === 'package-add' ? routes.watchAdd : routes.watchRemove;
+			const route = action === 'package-add' ? routes.watchedPackagesAdd : routes.watchedPackagesRemove;
 			yield* api(route, yield* routeRequestFromFormOrRefusal(route, data, 'Choose npm or JSR and a package name.'));
 			yield* reload;
 		} else if (action === 'package-subscription') {
 			yield* api(
-				routes.notificationSubscription,
+				routes.notificationsSubscription,
 				yield* routeRequestFromFormOrRefusal(
-					routes.notificationSubscription,
+					routes.notificationsSubscription,
 					data,
 					'Choose a destination and a package.',
 				),

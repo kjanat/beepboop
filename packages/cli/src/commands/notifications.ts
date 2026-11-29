@@ -85,7 +85,7 @@ export const notifications = group('notifications').description('Send package re
 					yield* step(
 						out,
 						`Subscribing ${look.id(args.destination)} to ${look.pkg(args.package)}`,
-						client.call(routes.notificationSubscription, {
+						client.call(routes.notificationsSubscription, {
 							destinationId: args.destination,
 							registry,
 							name,
