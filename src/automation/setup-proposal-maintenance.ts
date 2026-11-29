@@ -24,7 +24,7 @@ import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
-import { record } from '@/domain/parsing/schema-result.ts';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromPromise, fromSync, toDomainError } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -40,6 +40,8 @@ import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
+import type { SetupDocument } from '@/setup/document.ts';
+import { setupDocumentSchema } from '@/setup/document.ts';
 import type { WorkflowAccess } from '@/setup/draft.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
@@ -75,11 +77,9 @@ function currentInventory(store: Store, snapshot: Snapshot): Effect.Effect<Inven
 		Effect.map(stored => withRegistryStatus(discover(snapshot), stored?.inventory)),
 	);
 }
-export function setupEdits(saved: Record<string, unknown> | undefined): Edit[] {
+export function setupEdits(saved: SetupDocument | undefined): Edit[] {
 	if (Array.isArray(saved?.edits)) return decodeSync(editsSchema, saved.edits);
-	return typeof saved?.content === 'string'
-		? [{ path: configurationPath, before: '', after: saved.content }]
-		: [];
+	return saved?.content === undefined ? [] : [{ path: configurationPath, before: '', after: saved.content }];
 }
 
 const superseded = 'A newer setup edit replaced this rebuild';
@@ -94,7 +94,7 @@ export function rebuildingStatus(body: string): string {
 	);
 	return status ? `${status}\n\n${rebuilding}` : rebuilding;
 }
-export function savedSetup(saved: Record<string, unknown> | undefined): { saved?: SetupChoices } {
+export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupChoices } {
 	const parsed = safeDecode(setupChoicesSchema, saved?.choices);
 	return parsed.success ? { saved: parsed.data } : {};
 }
@@ -132,7 +132,7 @@ function storedObservation(choices: unknown, raw: unknown, inventory: Inventory)
 		}),
 	};
 }
-export function followsProposal(saved: Record<string, unknown> | undefined, body: string): boolean {
+export function followsProposal(saved: SetupDocument | undefined, body: string): boolean {
 	return saved?.inferred === true || (saved?.inferred === undefined && body.includes(`\n${releasePlanHeading}\n`));
 }
 
@@ -152,7 +152,7 @@ export function maintainSetup(
 			yield* db.first('SELECT document FROM onboarding WHERE repository_id=?', id),
 		);
 		if (!row) return yield* formatSetup(store, gateway, snapshot, {}, undefined);
-		const saved = yield* Effect.fromResult(record(yield* fromJson(row.document)));
+		const saved = yield* Effect.fromResult(decode(setupDocumentSchema, yield* fromJson(row.document)));
 		const pull = yield* openSetupPull(gateway, name, id);
 		if (!pull && !requested) return yield* migrateSetup(store, gateway, snapshot, saved, row.document, publishing);
 		if (!pull || (requested && pull.number !== requested.number)) return;
@@ -179,7 +179,7 @@ export function maintainSetup(
 			);
 			if (now?.document !== row.document) return yield* precondition(superseded);
 		});
-		const save = (next: Record<string, unknown>) =>
+		const save = (next: SetupDocument) =>
 			// Do not overwrite a newer explicit setup operation or another reconciliation's journal.
 			replaceDocument(db, 'onboarding', 'repository_id', id, row.document, next);
 		yield* Effect.gen(function*() {
@@ -320,7 +320,7 @@ function migrateSetup(
 	store: Store,
 	gateway: RepositoryGateway,
 	snapshot: Snapshot,
-	saved: Record<string, unknown>,
+	saved: SetupDocument,
 	document: string,
 	publishing: PublishingAccess,
 ): Effect.Effect<void, DomainError> {
@@ -384,7 +384,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 	store: Store,
 	gateway: RepositoryGateway,
 	snapshot: Snapshot,
-	saved: Record<string, unknown>,
+	saved: SetupDocument,
 	document: string | undefined,
 	pull?: { number: number; head: string; branch: string; body: string },
 ): Effect.fn.Return<void, DomainError> {

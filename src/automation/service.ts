@@ -96,6 +96,8 @@ import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
+import type { SetupDocument } from '@/setup/document.ts';
+import { setupDocumentSchema } from '@/setup/document.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
@@ -670,23 +672,23 @@ export class AutomationService {
 	): Effect.Effect<{ sha: string; body: string } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const saved = yield* this.setupDocument(repository.id);
-			if (typeof saved?.url !== 'string') return undefined;
+			if (saved?.url === undefined) return undefined;
 			return yield* setupMerge(this.gateway, repository.name, repository.id, saved.url);
 		});
 	}
-	setupDocument(repositoryId: number): Effect.Effect<Record<string, unknown> | undefined, DomainError> {
+	setupDocument(repositoryId: number): Effect.Effect<SetupDocument | undefined, DomainError> {
 		return this.onboarding.document(repositoryId).pipe(
 			Effect.flatMap(document =>
 				document === undefined
 					? Effect.undefined
-					: fromJson(document).pipe(Effect.flatMap(value => Effect.fromResult(record(value))))
+					: fromJson(document).pipe(Effect.flatMap(value => Effect.fromResult(decode(setupDocumentSchema, value))))
 			),
 		);
 	}
 	private proposedSetup(
 		repository: RepositoryRecord,
 		pull: number,
-	): Effect.Effect<{ saved: Record<string, unknown>; choices: SetupChoices } | undefined, DomainError> {
+	): Effect.Effect<{ saved: SetupDocument; choices: SetupChoices } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const saved = yield* this.setupDocument(repository.id);
 			if (saved?.url !== `https://github.com/${repository.name}/pull/${pull}`) return undefined;

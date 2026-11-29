@@ -3,6 +3,7 @@ import { Effect, Result, Schema, Struct } from 'effect';
 import { legacyConfiguration, readableConfiguration } from '@/domain/configuration/names.ts';
 import { parseRepositoryConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import type { ApprovalPolicy } from '@/domain/release-start.ts';
 import { approvalPolicyOf } from '@/domain/release-start.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
 import {
@@ -156,7 +157,7 @@ test('a repository setting overrides a preset whichever names each of them uses'
 		.toEqual(['independent', 'push']);
 });
 
-test.each([
+test.each<[unknown, ApprovalPolicy | undefined]>([
 	['required', 'required'],
 	['merge', 'merge'],
 	['push', 'push'],
