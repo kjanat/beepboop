@@ -37,6 +37,7 @@ import {
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
+import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { decodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
@@ -296,7 +297,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						`${file}: existingTriggers. ${existingTriggersQuestion}`,
 						preferring(entries, prior),
 					);
-					triggers = trigger === 'dispatchOnly' ? 'dispatchOnly' : trigger === 'preserve' ? 'preserve' : 'review';
+					triggers = workflowTriggers.find(value => value === trigger) ?? 'review';
 				}
 				const integrated = preparing ? evidence?.preparationJobs.includes(job) : evidence?.reportingJobs.includes(job);
 				const publicationSteps: Record<string, string> = {};
