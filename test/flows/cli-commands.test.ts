@@ -9,6 +9,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
+import { parseSession } from '@/cli/client/session-store.ts';
 import { app } from '@/cli/main.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
@@ -73,12 +74,27 @@ test('auth reports the session with a spinner, as JSON and piped, and logout rev
 	const { tty, parsed } = await modes(['auth', 'status'], `Checking your session with ${origin}`);
 	expect(tty).toStartWith(`✔ Signed in to ${origin} as `);
 	expect(parsed).toHaveProperty('subject');
+	const host = new URL(origin).host;
+	world.network.serve(
+		host,
+		request =>
+			new URL(request.url).pathname === '/auth/cli/status' ? Response.json({ who: 'nobody' }) : world.handle(request),
+	);
+	const garbled = await runCli(['auth', 'status']);
+	expect(garbled.exitCode).not.toBe(0);
+	expect(garbled.stderr.join('')).toContain('Invalid session status response');
+	world.network.serve(host, request => world.handle(request));
 	const out = await runCli(['auth', 'logout']);
 	expect(out.activity).toEqual([
 		{ type: 'spinner:start', text: 'Revoking this terminal session' },
 		{ type: 'spinner:succeed', text: 'Session revoked' },
 	]);
 	expect(out.stdout.join('')).toBe('✔ Signed out.\n');
+});
+
+test('a saved session reads back only with a CLI token', () => {
+	expect([token, 'nope', 3].map(value => parseSession({ token: value }))).toEqual([{ token }, undefined, undefined]);
+	expect([null, {}, 'token'].map(parseSession)).toEqual([undefined, undefined, undefined]);
 });
 
 test('repositories list, show and discover render tables and keep JSON for scripts', async () => {
