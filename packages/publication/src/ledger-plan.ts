@@ -1,4 +1,6 @@
 import type { Configuration } from '@/domain/configuration/schema.ts';
+import { settledStates } from '@/domain/execution-state-groups.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -26,7 +28,7 @@ export interface LedgerExecution {
 	readonly repositoryId: number;
 	readonly stream: StreamName;
 	readonly sourceSha: string;
-	readonly state: string;
+	readonly state: ExecutionState;
 	readonly runId?: number;
 	readonly runAttempt?: number;
 	readonly configuration: Configuration;
@@ -119,8 +121,7 @@ export function dependencyBlocker(
 	executions: readonly LedgerExecution[],
 	now: number,
 ): Blocker | undefined {
-	const live = (id: string) =>
-		executions.some(other => other.id === id && !['succeeded', 'cancelled', 'failed'].includes(other.state));
+	const live = (id: string) => executions.some(other => other.id === id && !settledStates.includes(other.state));
 	for (const dependency of record.dependencies) {
 		const records = ledgers.filter(other => other.sourceSha === execution.sourceSha).flatMap(other =>
 			other.records.filter(candidate => candidate.id === dependency).map(candidate => ({ other, candidate }))

@@ -2,7 +2,7 @@ import type { Status, Tone } from '@/contract/views.ts';
 import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
-import { activeStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
+import { activeStates, inFlightStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { startOriginLabels } from '@/domain/release-start.ts';
@@ -113,7 +113,6 @@ export function executionCard(execution: Execution, now: number) {
 }
 
 const urgency: readonly Tone[] = ['error', 'warn', 'active', 'waiting', 'ok', 'neutral'];
-const inFlight: readonly Execution['state'][] = ['pending', 'ready', 'dispatching', 'running', 'verifying'];
 
 /** One release as a row of stages, like a workflow run and its jobs. */
 export function pipeline(release: ReleaseSummary, now: number) {
@@ -128,7 +127,7 @@ export function pipeline(release: ReleaseSummary, now: number) {
 		}
 		const current = [...targets.values()].flatMap(executions =>
 			executions.filter((entry, index) =>
-				index === executions.length - 1 || release.needing.includes(entry.id) || inFlight.includes(entry.state)
+				index === executions.length - 1 || release.needing.includes(entry.id) || inFlightStates.includes(entry.state)
 			)
 		);
 		newest.push(...current);
@@ -159,7 +158,7 @@ export function pipeline(release: ReleaseSummary, now: number) {
 				[...executions].reverse().map((entry, index) => ({
 					execution: entry,
 					earlier: index > 0,
-					open: release.needing.includes(entry.id) || inFlight.includes(entry.state),
+					open: release.needing.includes(entry.id) || inFlightStates.includes(entry.state),
 				}))
 			),
 		};

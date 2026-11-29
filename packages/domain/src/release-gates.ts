@@ -1,4 +1,6 @@
 import { Schema } from 'effect';
+import { statesWaitingOnReleaseGates } from '@/domain/execution-state-groups.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
@@ -148,8 +150,9 @@ export function legacyGateFindings(reason: string | undefined): GateFinding[] {
 	);
 }
 
-const waiting = ['pending', 'blocked', 'awaiting-approval'];
-export function gatedRelease<T extends { operation: string; stream: StreamName; state: string; createdAt: number }>(
+export function gatedRelease<
+	T extends { operation: string; stream: StreamName; state: ExecutionState; createdAt: number },
+>(
 	executions: readonly T[],
 	stream: StreamName,
 ): T | undefined {
@@ -157,6 +160,6 @@ export function gatedRelease<T extends { operation: string; stream: StreamName; 
 		.filter(execution => execution.operation === releaseOperation && execution.stream === stream)
 		.sort((left, right) => right.createdAt - left.createdAt);
 	const newest = releaseExecutions[0];
-	return releaseExecutions.find(execution => waiting.includes(execution.state))
+	return releaseExecutions.find(execution => statesWaitingOnReleaseGates.includes(execution.state))
 		?? (newest?.state === 'failed' ? newest : undefined);
 }

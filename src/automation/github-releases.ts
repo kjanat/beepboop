@@ -3,6 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { requireImmutableReleases, verifyImmutableRelease } from '@/automation/immutable-release.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { Automation } from '@/automation/service.ts';
+import { stoppedStates } from '@/domain/execution-state-groups.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -127,7 +128,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				const tagged = !policy
 					|| execution.publications.some(p => p.id === `refs:${execution.operation}` && p.outcome === 'succeeded');
 				if (
-					!['failed', 'blocked', 'cancelled'].includes(execution.state) || execution.runId === undefined || !version
+					!stoppedStates.includes(execution.state) || execution.runId === undefined || !version
 					|| !target
 					|| !publishesGithubRelease(execution)
 				) return execution;

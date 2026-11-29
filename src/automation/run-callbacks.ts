@@ -4,6 +4,7 @@ import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
@@ -75,7 +76,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (
 						execution.repositoryId !== identity.repositoryId
 						|| execution.repository !== identity.repository
-						|| !['pending', 'ready', 'dispatching', 'uncertain', 'running'].includes(execution.state)
+						|| !statesThatCanRegisterAWorkflowRun.includes(execution.state)
 					) {
 						return yield* precondition('Execution cannot register this run');
 					}

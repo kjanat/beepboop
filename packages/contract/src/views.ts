@@ -4,7 +4,7 @@ import { managerNames } from '@/domain/catalog.ts';
 import { Grant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
-import { approvalRequest, retiredStates } from '@/domain/execution-state-groups.ts';
+import { approvalRequest, retiredStates, undispatchedStates } from '@/domain/execution-state-groups.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
@@ -69,8 +69,7 @@ export interface Status {
 }
 
 export type { ExecutionState };
-export { approvalRequest, executionStates, releaseSetRequest, retiredStates };
-export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
+export { approvalRequest, executionStates, releaseSetRequest, retiredStates, undispatchedStates };
 
 export const executionPublicationView = mutableStruct({
 	id: Schema.String,

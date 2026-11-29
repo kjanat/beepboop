@@ -6,7 +6,7 @@ import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
-import { runningStates } from '@/domain/execution-state-groups.ts';
+import { runningStates, statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -209,7 +209,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					}
 					return;
 				}
-				if (['dispatching', 'uncertain'].includes(execution.state)) {
+				if (statesAwaitingTheDispatchedWorkflowRun.includes(execution.state)) {
 					const data = yield* listWorkflowDispatchRuns(gateway, execution.repository, workflow.file, token);
 					const matches = data.workflow_runs.filter(
 						(run) =>

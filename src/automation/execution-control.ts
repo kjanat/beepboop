@@ -13,7 +13,7 @@ import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
-import { retiredStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
+import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -364,7 +364,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						const commit = yield* Effect.fromResult(sha(execution.sourceSha));
 						if (
 							mode === 'force' && commit === reference && execution.approvedAt !== undefined
-							&& ['ready', 'dispatching', 'running', 'verifying', 'succeeded'].includes(execution.state)
+							&& statesAfterApproval.includes(execution.state)
 						) return execution;
 						if (execution.state !== 'awaiting-approval' || !commit.startsWith(reference)) {
 							return yield* precondition('This release is not waiting for you to publish that commit');

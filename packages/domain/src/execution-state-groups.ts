@@ -19,5 +19,33 @@ export const statesWaitingForDispatch: readonly ExecutionState[] = ['pending', '
 export const statesNeedingAttention: readonly ExecutionState[] = ['blocked', 'failed', 'cancelled', 'uncertain'];
 export const statesShowingTheGitHubRunLabel: readonly ExecutionState[] = ['running', 'blocked', 'uncertain', 'failed'];
 export const statesClearingAnUnchangedReason: readonly ExecutionState[] = ['running', 'succeeded'];
+export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
+export const inFlightStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching', 'running', 'verifying'];
+export const stoppedStates: readonly ExecutionState[] = ['failed', 'blocked', 'cancelled'];
+export const statesAfterDispatch: readonly ExecutionState[] = [...runningStates, 'verifying', 'succeeded'];
+export const statesAfterApproval: readonly ExecutionState[] = [
+	'ready',
+	'dispatching',
+	'running',
+	'verifying',
+	'succeeded',
+];
+export const statesAwaitingTheDispatchedWorkflowRun: readonly ExecutionState[] = ['dispatching', 'uncertain'];
+export const statesThatCanRegisterAWorkflowRun: readonly ExecutionState[] = [
+	'pending',
+	'ready',
+	'dispatching',
+	'uncertain',
+	'running',
+];
+export const statesWaitingOnReleaseGates: readonly ExecutionState[] = ['pending', 'blocked', 'awaiting-approval'];
+export const statesThatANewerReleaseSupersedes: readonly ExecutionState[] = [
+	'awaiting-approval',
+	'blocked',
+	'pending',
+	'ready',
+	'failed',
+];
+export const statesTakingACheckChoice: readonly ExecutionState[] = ['failed', 'awaiting-approval'];
 
 export const approvalRequest = mutableStruct({ actor: storedActor, sourceSha: Schema.String });

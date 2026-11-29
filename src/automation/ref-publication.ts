@@ -6,7 +6,7 @@ import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
-import { retiredStates } from '@/domain/execution-state-groups.ts';
+import { retiredStates, statesAfterDispatch } from '@/domain/execution-state-groups.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import type { PackageTagView } from '@/domain/package-tag-page.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -187,7 +187,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					&& execution.version === version && execution.id !== release.id
 				);
 				const shipped = releases.some(execution =>
-					['succeeded', 'dispatching', 'running', 'uncertain', 'verifying'].includes(execution.state)
+					statesAfterDispatch.includes(execution.state)
 					|| execution.publications.some(publication =>
 						publication.outcome === 'succeeded' && !publication.id.startsWith('refs:')
 					)

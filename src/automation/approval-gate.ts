@@ -11,7 +11,11 @@ import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-j
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
-import { settledStates } from '@/domain/execution-state-groups.ts';
+import {
+	settledStates,
+	statesTakingACheckChoice,
+	statesThatANewerReleaseSupersedes,
+} from '@/domain/execution-state-groups.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -204,7 +208,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					if (
 						other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
 						&& other.version === execution.version
-						&& ['awaiting-approval', 'blocked', 'pending', 'ready', 'failed'].includes(other.state)
+						&& statesThatANewerReleaseSupersedes.includes(other.state)
 					) {
 						yield* executions.put(supersededBy(other, execution.id));
 					}
@@ -473,7 +477,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				resolveChecks: Effect.fnUntraced(function*(id: string, choice: CheckChoice, actor: Actor) {
 					const clock = yield* Clock.Clock;
 					const execution = yield* executions.get(id);
-					if (execution.operation !== releaseOperation || !['failed', 'awaiting-approval'].includes(execution.state)) {
+					if (execution.operation !== releaseOperation || !statesTakingACheckChoice.includes(execution.state)) {
 						return yield* precondition('Only a release that waits on its checks or stopped on them takes this choice');
 					}
 					if (execution.state === 'failed' && (execution.attempts > 0 || execution.approvedAt !== undefined)) {
