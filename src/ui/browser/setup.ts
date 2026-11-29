@@ -24,7 +24,7 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
-import { streamNameSchema } from '@/domain/stream-name.ts';
+import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
 import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
@@ -89,7 +89,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		box.append(
 			element(
 				'legend',
-				value.name === 'main' && plan.choices.streams.length === 1
+				value.name === defaultStreamName && plan.choices.streams.length === 1
 					? 'Packages to release'
 					: `Release stream: ${value.name}`,
 			),

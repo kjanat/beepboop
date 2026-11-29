@@ -5,7 +5,7 @@ import type { Tone } from '@/contract/views.ts';
 import { releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
-import { textSchema } from '@/domain/parsing/schema-result.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
@@ -110,7 +110,7 @@ function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Reco
 }
 const revealTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
 
-const releaseTarget = mutableStruct({ repositoryId: numberFromInput.check(Schema.isInt()), stream: textSchema });
+const releaseTarget = mutableStruct({ repositoryId: numberFromInput.check(Schema.isInt()), stream: streamNameSchema });
 function decoded<S extends Contract>(schema: S, value: unknown, message: string): Effect.Effect<Decoded<S>, Refused> {
 	const parsed = safeDecode(schema, value);
 	return parsed.success ? Effect.succeed(parsed.data) : refuse(message);

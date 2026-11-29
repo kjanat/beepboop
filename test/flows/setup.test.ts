@@ -1051,7 +1051,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 	const integrate = (source: string, job: string | undefined) => {
 		const integrated = integrateReleaseWorkflow(
 			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
-			'main',
+			defaultStreamName,
 			prepare,
 			job === undefined ? release : { ...release, job },
 			packages,
@@ -1059,7 +1059,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 		if (Result.isFailure(integrated)) throw integrated.failure;
 		return integrated.success;
 	};
-	const generated = integrateReleaseWorkflow(snapshot, 'main', prepare, release, packages);
+	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
 	if (Result.isFailure(generated)) throw generated.failure;
 	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
 	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
@@ -1084,7 +1084,7 @@ test('a crate script report keeps a failed publish step failed when the job is c
 		files: { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' },
 		paths: ['Cargo.toml'],
 	};
-	const integrated = integrateWorkflow(snapshot, 'main', 'release', {
+	const integrated = integrateWorkflow(snapshot, defaultStreamName, 'release', {
 		file: 'publish.yml',
 		triggers: 'review',
 		commands: cratePublishCommands(['lint']),
@@ -3077,7 +3077,7 @@ test('a package ticked again in an observed stream becomes required again', () =
 	};
 	const options: Parameters<typeof bodyChoices>[1] = [npm, go].map(id => ({
 		kind: 'package',
-		stream: 'rshellcheck',
+		stream: streamName('rshellcheck'),
 		package: id,
 	}));
 	const box = (id: string) =>

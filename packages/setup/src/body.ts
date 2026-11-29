@@ -24,6 +24,7 @@ import {
 	versionScopeNames,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
@@ -95,7 +96,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 		handovers.set(binding.file, existing ? binding.triggers : 'new');
 		return `\`${binding.file}\`${binding.job ? ` (job \`${binding.job}\`)` : ''}${existing ? '' : ', new in this PR'}`;
 	};
-	function choiceLines(stream: string): string[] {
+	function choiceLines(stream: StreamName): string[] {
 		const own = options.filter(option => option.stream === stream);
 		const approvals = own.flatMap(option =>
 			option.kind === 'approval'
@@ -126,7 +127,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 			...(approvals.length ? [`  - \`publishWhen\`: ${publishWhenQuestion}. Tick one.`, ...approvals] : []),
 		];
 	}
-	function binaryLines(stream: string): string[] {
+	function binaryLines(stream: StreamName): string[] {
 		const own = options.filter(option => option.stream === stream);
 		const builds = own.flatMap(option =>
 			option.kind === 'binary'

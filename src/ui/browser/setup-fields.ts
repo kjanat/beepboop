@@ -6,6 +6,7 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
+import { parseStreamName } from '@/domain/stream-name.ts';
 import { generatedWorkflow, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
@@ -306,7 +307,7 @@ export function workflow(
 	function selectedJob(): string {
 		if (file.value !== 'new' && file.value !== 'same') return job.value;
 		const evidence = plan.workflows.find(w => w.file === editor.file());
-		return inferredJob(role, selection().name, editor.file(), evidence, initial) ?? generatedJob(role);
+		return inferredJob(role, parseStreamName(selection().name), editor.file(), evidence, initial) ?? generatedJob(role);
 	}
 	const visible = (control: HTMLElement & { disabled: boolean }, show: boolean) => {
 		if (control.parentElement) control.parentElement.hidden = !show;
@@ -401,7 +402,7 @@ export function workflow(
 		const evidence = plan.workflows.find(w => w.file === file.value);
 		const previousJob = job.value;
 		job.replaceChildren(option('', 'Choose a job'), ...(evidence?.jobs ?? []).map(value => option(value, value)));
-		const inferred = inferredJob(role, selection().name, file.value, evidence, initial);
+		const inferred = inferredJob(role, parseStreamName(selection().name), file.value, evidence, initial);
 		job.value = evidence?.jobs.includes(previousJob) ? previousJob : inferred ?? '';
 		const multiple = (evidence?.jobs.length ?? 0) > 1;
 		const override = !managed && !creating && !shared && !!inferred && multiple;

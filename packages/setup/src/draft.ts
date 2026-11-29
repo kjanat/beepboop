@@ -47,6 +47,7 @@ import {
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import { operationInput } from '@/domain/workflow-inputs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
@@ -738,7 +739,7 @@ function drafted(
 		else delete configuration.actionsRevision;
 		configuration.$schema ??= configurationSchemaUrl;
 		const fresh = !snapshot.files[configurationPath];
-		if (fresh && Object.hasOwn(streams, 'main')) configuration.extends = [defaultPreset];
+		if (fresh && Object.hasOwn(streams, defaultStreamName)) configuration.extends = [defaultPreset];
 		configuration.streams = streams;
 		configuration.managers = [...managers].sort();
 		const validated = Result.gen(function*() {

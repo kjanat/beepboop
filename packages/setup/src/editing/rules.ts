@@ -8,6 +8,7 @@ import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
@@ -69,7 +70,7 @@ export function generatedJob(role: ReservedOperation): string {
 
 export function inferredJob(
 	role: ReservedOperation,
-	stream: string,
+	stream: StreamName | undefined,
 	file: string,
 	evidence: WorkflowEvidence | undefined,
 	previous: SetupWorkflow | undefined,

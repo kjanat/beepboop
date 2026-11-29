@@ -27,6 +27,8 @@ import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
@@ -174,7 +176,7 @@ function sourceBefore(steps: Record<string, unknown>[], planned: number): boolea
 		|| typeof step.run === 'string' && ((begin >= 0 && index > begin) || (checkout >= 0 && index > checkout))
 	);
 }
-function wiredJobs(jobs: Record<string, unknown>, stream: string, operation: Operation): string[] {
+function wiredJobs(jobs: Record<string, unknown>, stream: StreamName, operation: Operation): string[] {
 	const generated = Object.entries(jobs).some(([name, job]) =>
 		name.startsWith(binaryBuildJobPrefix) && stepsOf(job).some(step => object(step.with).ref === begunSource)
 	);
@@ -311,7 +313,7 @@ function acrossJobs(
 /** Patch only selected jobs and the dispatch contract; leave other YAML nodes and comments intact. */
 export function integrateWorkflow(
 	snapshot: Snapshot,
-	stream: string,
+	stream: StreamName,
 	operation: Operation,
 	choice: SetupWorkflow,
 	packages: Package[],
@@ -341,8 +343,8 @@ export function integrateWorkflow(
 		catch: toDomainError,
 	});
 }
-function workflowName(stream: string, operation: Operation): string {
-	const named = stream === 'main' ? '' : ` ${stream}`;
+function workflowName(stream: StreamName, operation: Operation): string {
+	const named = stream === defaultStreamName ? '' : ` ${stream}`;
 	if (operation === prepareOperation) return `Prepare${named} release`;
 	if (operation === releaseOperation) return `Release${named}`;
 	return `Publish${named} ${operation}`;
@@ -356,7 +358,7 @@ interface Integration {
 /** One workflow file, dispatched separately for preparation and publication. */
 export function integrateReleaseWorkflow(
 	snapshot: Snapshot,
-	stream: string,
+	stream: StreamName,
 	prepare: SetupWorkflow,
 	releaseWorkflow: SetupWorkflow,
 	packages: Package[],
@@ -561,7 +563,7 @@ function integrate(
 	document: Document.Parsed,
 	snapshot: Snapshot,
 	original: string | undefined,
-	stream: string,
+	stream: StreamName,
 	operation: Operation,
 	choice: SetupWorkflow,
 	packages: Package[],

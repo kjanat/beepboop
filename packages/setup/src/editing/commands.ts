@@ -3,6 +3,8 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { actionRelease } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { VersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -39,7 +41,7 @@ export function suggestedWorkflowFile(
 	plan: SetupPlan,
 	reserved: string[] = [],
 ): string {
-	const group = selection.name === 'main' ? '' : `-${fileSlug(selection.name)}`;
+	const group = selection.name === defaultStreamName ? '' : `-${fileSlug(selection.name)}`;
 	const base = `${role}-${
 		fileSlug(
 			selection.packages.length === 1
@@ -54,8 +56,8 @@ export function suggestedWorkflowFile(
 	);
 }
 export const ledgerCommand = 'beepboop publish';
-export function defaultTagPrefix(stream: string, streams: number): string {
-	return streams === 1 || stream === 'main' ? 'v' : `${stream}-v`;
+export function defaultTagPrefix(stream: StreamName, streams: number): string {
+	return streams === 1 || stream === defaultStreamName ? 'v' : `${stream}-v`;
 }
 type Context = Pick<SetupPlan, 'inventory' | 'preparation'>;
 export function suggestedCommands(role: ReservedOperation, selection: Selection, plan: Context): string {

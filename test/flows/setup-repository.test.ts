@@ -249,7 +249,7 @@ test('the migration PR proposes each Cargo binary with the targets its dependenc
 	);
 	for (const target of unixTargets) {
 		expect(pull.body).toContain(
-			`- [x] <!-- beepboop:choice:${optionId({ kind: 'target', stream: 'main', target })} -->`,
+			`- [x] <!-- beepboop:choice:${optionId({ kind: 'target', stream: defaultStreamName, target })} -->`,
 		);
 	}
 	expect(pull.body).toContain('- [ ] <!-- beepboop:choice:target:main:windows%2Damd64 --> windows-amd64');

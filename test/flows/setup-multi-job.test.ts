@@ -12,10 +12,12 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
+import { inferredJob } from '@/setup/editing/rules.ts';
 import { integrateWorkflow, workflowActions, workflowCredentials } from '@/setup/workflows/integrate.ts';
 
 let world: World;
@@ -195,7 +197,7 @@ function integration(
 	};
 	const result = integrateWorkflow(
 		snapshot,
-		'main',
+		defaultStreamName,
 		'release',
 		{
 			file: 'publish.yml',
@@ -964,4 +966,22 @@ test('merging skips an alias that the merged workflow adds without the configura
 		['crates-io', 'release', 'publish.yml', 'crates-io'],
 		['npm-token', 'release', 'publish.yml', 'npm'],
 	]);
+});
+
+test('a workflow job is inferred from the begin role of the named stream only', () => {
+	const evidence: WorkflowEvidence = {
+		file: 'release.yml',
+		jobs: ['build', 'publish'],
+		steps: [],
+		events: ['workflow_dispatch'],
+		roles: [{ job: 'publish', stream: defaultStreamName, operation: 'release' }],
+		preparationJobs: [],
+		reportingJobs: ['publish'],
+		prepares: false,
+		reports: true,
+		publishes: true,
+	};
+	expect(inferredJob('release', defaultStreamName, 'release.yml', evidence, undefined)).toBe('publish');
+	expect(inferredJob('release', streamName('docs'), 'release.yml', evidence, undefined)).toBeUndefined();
+	expect(inferredJob('release', undefined, 'release.yml', evidence, undefined)).toBeUndefined();
 });
