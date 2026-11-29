@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
 import { gateTone } from '@/contract/views.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { api } from '@/ui/browser/api.ts';
 import { element, listen, node, Refused, report } from '@/ui/browser/dom.ts';
@@ -12,7 +13,9 @@ function badge(view: GateView): HTMLSpanElement {
 	shown.className = 'badge';
 	shown.dataset.tone = view.skipped ? 'neutral' : gateTone[view.state];
 	const facts = [
-		...(view.skipped ? [`Switched off by ${view.skipped.actor} on ${new Date(view.skipped.at).toISOString()}`] : []),
+		...(view.skipped
+			? [`Switched off by ${formatActor(view.skipped.actor)} on ${new Date(view.skipped.at).toISOString()}`]
+			: []),
 		...(view.skipped ? [`Gate: ${view.fact}`] : []),
 		...(view.detail ? [view.detail] : []),
 	];

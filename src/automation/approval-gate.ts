@@ -10,7 +10,6 @@ import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.t
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor } from '@/domain/audit.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import { settledStates } from '@/domain/execution-state-groups.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
@@ -453,7 +452,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const gates: GateView[] = merged.map(outcome => {
 						const skip = skipOf(outcome.gate);
 						const { run: _run, ...shown } = outcome;
-						return { ...shown, ...(skip ? { skipped: { actor: formatActor(skip.actor), at: skip.at } } : {}) };
+						return { ...shown, ...(skip ? { skipped: { actor: skip.actor, at: skip.at } } : {}) };
 					});
 					for (const skip of skips) {
 						if (merged.some(outcome => sameGate(outcome.gate, skip.gate))) continue;
@@ -461,7 +460,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							gate: skip.gate,
 							state: 'absent',
 							fact: 'not on this commit',
-							skipped: { actor: formatActor(skip.actor), at: skip.at },
+							skipped: { actor: skip.actor, at: skip.at },
 						});
 					}
 					return {

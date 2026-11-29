@@ -13,6 +13,7 @@ import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
+import { actorSchema } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import {
 	workflowBeginPlannedEditView,
@@ -191,7 +192,7 @@ export const gateView = mutableStruct({
 	state: Schema.Literals(gateStates),
 	fact: Schema.String,
 	detail: Schema.optional(Schema.String),
-	skipped: Schema.optional(mutableStruct({ actor: Schema.String, at: Schema.Finite })),
+	skipped: Schema.optional(mutableStruct({ actor: actorSchema, at: Schema.Finite })),
 });
 export type GateView = Decoded<typeof gateView>;
 export const gateTone = {
