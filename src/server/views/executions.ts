@@ -1,9 +1,8 @@
 import type { Status, Tone } from '@/contract/views.ts';
 import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
-import { matchesPublication } from '@/domain/package-identity.ts';
+import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
-import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
@@ -14,7 +13,7 @@ import type { Publication } from '@/publication/publication.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { activeStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { executionActions, releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
+import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { releaseSummaries } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
@@ -45,9 +44,7 @@ function publicationHref(
 ): string | undefined {
 	const destination = managerSpec(publication.manager).destinations?.primary;
 	if (!destination) return undefined;
-	const version = published
-		? publication.manager === 'goreleaser' ? `v${publication.version.replace(/^v/, '')}` : publication.version
-		: undefined;
+	const version = published ? publishedVersion(publication.manager, publication.version) : undefined;
 	return registryHref(destination, publication.name, version, run.repository);
 }
 
@@ -57,12 +54,8 @@ function releaseLink(run: Execution): { tag: string; href: string } | undefined 
 }
 
 export function executionCard(run: Execution, now: number) {
-	const required = requiredPublications(run);
 	const approving = run.state === 'awaiting-approval';
 	const automatic = publishesAutomatically(run);
-	const missing = required.filter(id =>
-		!run.publications.some(p => matchesPublication(id, p) && p.outcome === 'succeeded')
-	);
 	const preparation = run.preparation?.result;
 	const reason = shownReason(run.reason);
 	const origin = run.started
@@ -75,9 +68,7 @@ export function executionCard(run: Execution, now: number) {
 		until: waitingUntil(run, now),
 		approving,
 		automatic,
-		missing: !approving && run.state !== 'verifying' && run.operation !== prepareOperation && run.state !== 'cancelled'
-			? missing
-			: [],
+		missing: missingPublications(run),
 		reason,
 		wait: automatic
 			? { fact: reason ?? runStateLabel(run), detail: [...origin, `${checksPolicy}.`].join(' ') }

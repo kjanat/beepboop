@@ -6,8 +6,11 @@ import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts'
 import { invalidPackageUrl, packageIdentity, parsePackageIdentity, purl } from '@/domain/purl/index.ts';
 
 export type PackageRecord = Pick<Package, 'manager' | 'name' | 'version' | 'identity'>;
+export function publishedVersion(manager: Package['manager'], version: string): string {
+	return manager === 'goreleaser' ? `v${version.replace(/^v/, '')}` : version;
+}
 function identityVersion(type: string, manager: Package['manager'], version: string): string {
-	return type === 'github' && manager === 'goreleaser' ? `v${version.replace(/^v/, '')}` : version;
+	return type === 'github' ? publishedVersion(manager, version) : version;
 }
 /** Legacy records acquire a typed identity at the boundary; adapters stay independent of purl types. */
 export function parseIdentity(

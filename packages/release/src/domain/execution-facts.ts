@@ -1,3 +1,4 @@
+import { matchesPublication } from '@/domain/package-identity.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
@@ -23,6 +24,16 @@ export function requiredPublications(
 	execution: Pick<Execution, 'releaseSet' | 'configuration' | 'stream'>,
 ): readonly string[] {
 	return execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? [];
+}
+
+export function missingPublications(execution: Execution): readonly string[] {
+	if (
+		execution.state === 'awaiting-approval' || execution.state === 'verifying' || execution.state === 'cancelled'
+		|| execution.operation === prepareOperation
+	) return [];
+	return requiredPublications(execution).filter(id =>
+		!execution.publications.some(publication => matchesPublication(id, publication) && publication.outcome === 'succeeded')
+	);
 }
 
 export interface ExecutionActions {
