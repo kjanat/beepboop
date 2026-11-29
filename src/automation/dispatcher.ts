@@ -12,6 +12,7 @@ import { dispatchSchema, workflowRunSchema, workflowRunsSchema } from '@/github/
 import type { GitHubRunResult } from '@/github/run-state.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { GitHubRejection } from '@/github/transport.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { recover } from '@/kernel/errors/classify.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -214,7 +215,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						const next = { ...settleRun(execution, result), runAttempt };
 						if (
 							next.state !== execution.state || next.reason !== execution.reason || runAttempt !== execution.runAttempt
-							|| JSON.stringify(next.github) !== JSON.stringify(execution.github)
+							|| !structurallyEqual(next.github, execution.github)
 						) yield* executions.put(next);
 					}
 					return;
