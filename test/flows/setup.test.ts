@@ -206,7 +206,7 @@ for (const configured of [false, true]) {
 			'kjanat/beepboop/actions/report@actions',
 		]);
 		expect(steps[2]?.with).toEqual({
-			ref: '${{ fromJSON(steps.release.outputs.context).sourceSha }}',
+			ref: '${{ fromJSON(steps.begin.outputs.context).sourceSha }}',
 			'persist-credentials': false,
 		});
 		const refresh = await api('/api/repositories/setup/preview', { repository: repository.name });
@@ -251,7 +251,7 @@ test('adoption keeps an ordinary checkout before begin on the latest checkout ma
 	});
 	expect(steps[1]?.uses).toBe('kjanat/beepboop/actions/begin@actions');
 	expect(steps[2]?.uses).toBe(checkout);
-	expect(steps[2]?.with?.ref).toBe('${{ fromJSON(steps.release.outputs.context).sourceSha }}');
+	expect(steps[2]?.with?.ref).toBe('${{ fromJSON(steps.begin.outputs.context).sourceSha }}');
 });
 
 test('integration moves an old checkout to the latest checkout major', async () => {
@@ -810,8 +810,8 @@ test('binary builds join an existing publication workflow and stay stable on a r
 	const { jobs } = decodeSync(binaryWorkflowSchema, parse(after));
 	expect(Object.keys(jobs)).toEqual(['begin', 'build-signer', 'build-tool', 'publish']);
 	expect(after).toMatch(/^jobs:\n {2}begin:\n {4}name: /m);
-	expect(jobs.begin?.steps[1]).toMatchObject({ uses: 'kjanat/beepboop/actions/begin@v1', id: 'release' });
-	expect(jobs.begin?.outputs?.sourceSha).toBe('${{ fromJSON(steps.release.outputs.context).sourceSha }}');
+	expect(jobs.begin?.steps[1]).toMatchObject({ uses: 'kjanat/beepboop/actions/begin@v1', id: 'begin' });
+	expect(jobs.begin?.outputs?.sourceSha).toBe('${{ fromJSON(steps.begin.outputs.context).sourceSha }}');
 	expect(jobs.publish?.needs).toEqual(['build-signer', 'build-tool']);
 	expect(jobs.publish?.steps.map(step => step.uses ?? step.id ?? step.name ?? step.run)).toEqual([
 		checkout,
@@ -1529,7 +1529,7 @@ test('configuration-only adoption does not request workflow write permission', a
 		'      - run: npm publish',
 		`      - uses: actions/checkout@v7
         with:
-          ref: \${{ fromJSON(steps.release.outputs.context).sourceSha }}
+          ref: \${{ fromJSON(steps.begin.outputs.context).sourceSha }}
       - run: npm publish`,
 	);
 	world.github.push(repository, { '.github/workflows/publish.yml': workflow }, 'Complete the integration');

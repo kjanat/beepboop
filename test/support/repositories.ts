@@ -45,12 +45,12 @@ ${steps}`;
 export const publishWorkflow = dispatchedPublishWorkflow(
 	'Publish',
 	'main',
-	'release',
+	'begin',
 	`      - run: npm publish
       - uses: kjanat/beepboop/actions/report@actions
         with:
-          execution-id: \${{ steps.release.outputs.execution-id }}
-          publications: '[{"id":"pkg:npm/widget","manager":"npm","name":"widget","version":"\${{ fromJSON(steps.release.outputs.context).version }}","outcome":"succeeded"}]'
+          execution-id: \${{ steps.begin.outputs.execution-id }}
+          publications: '[{"id":"pkg:npm/widget","manager":"npm","name":"widget","version":"\${{ fromJSON(steps.begin.outputs.context).version }}","outcome":"succeeded"}]'
 `,
 );
 
