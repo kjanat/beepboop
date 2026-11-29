@@ -25,10 +25,9 @@ import {
 	refPlanSchema,
 	refStatesSchema,
 } from '@/release/adapters/codecs/execution-v1.ts';
-import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
-import type { DistributionFile } from '@/release/distribution/validation.ts';
 import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/release/domain/approval-readiness.ts';
+import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type {
 	Artifact,

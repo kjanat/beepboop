@@ -1,7 +1,5 @@
 import { Clock, Effect, Schema } from 'effect';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
-import type { GitFileMode } from '@/domain/git-file-modes.ts';
-import type { Edit } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -12,11 +10,7 @@ import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema, gitRefSchema, repositorySchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
-
-export interface DistributionFile extends Edit {
-	encoding?: 'base64';
-	mode?: GitFileMode;
-}
+import type { DistributionFile } from '@/release/domain/distribution-files.ts';
 
 interface DistributionRequest {
 	repository: string;

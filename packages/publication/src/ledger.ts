@@ -8,8 +8,8 @@ import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
 import { ledgerManagers, releasedState } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import type { PublishKind } from '@/publication/publish-pace.ts';
-import { publishKinds } from '@/publication/publish-pace.ts';
+import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
+import { publishKinds } from '@/publication/domain/publish-kinds.ts';
 
 export function runHolder(runId: number, runAttempt: number): string {
 	return `${runId}:${runAttempt}`;

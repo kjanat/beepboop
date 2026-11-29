@@ -92,10 +92,6 @@
 		"specifier": "@/contract/views.ts"
 	},
 	{
-		"file": "packages/release/src/domain/execution/types.ts",
-		"specifier": "@/publication/publish-pace.ts"
-	},
-	{
 		"file": "packages/release/src/domain/package-tags.ts",
 		"specifier": "@/publication/registries/verify.ts"
 	},
@@ -118,14 +114,6 @@
 	{
 		"file": "packages/release/src/domain/planning/plan.ts",
 		"specifier": "@/discovery/editing/version-files.ts"
-	},
-	{
-		"file": "packages/release/src/domain/refs-request.ts",
-		"specifier": "@/release/distribution/artifact.ts"
-	},
-	{
-		"file": "packages/release/src/domain/refs-request.ts",
-		"specifier": "@/release/distribution/validation.ts"
 	},
 	{
 		"file": "packages/release/src/domain/release-set.ts",

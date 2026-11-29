@@ -47,9 +47,8 @@ import { PublishPacing } from '@/publication/publish-pace.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
-import type { DistributionFile } from '@/release/distribution/validation.ts';
 import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
+import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type {
 	Artifact,

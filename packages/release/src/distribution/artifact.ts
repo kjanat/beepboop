@@ -6,14 +6,9 @@ import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
-import type { DistributionFile } from '@/release/distribution/validation.ts';
 import { readDistributionFile } from '@/release/distribution/validation.ts';
 import { filesFromZip, maxDirectoryEntries, maxDistributionFiles } from '@/release/distribution/zip.ts';
-
-export interface DistributionArtifact {
-	id: number;
-	digest: string;
-}
+import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 
 const manifestPath = 'beepboop-distribution.json';
 export const distributionArtifactMaximumBytes = 8 * 1024 * 1024;

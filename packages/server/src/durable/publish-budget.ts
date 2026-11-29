@@ -3,8 +3,9 @@ import { Clock, Effect, Schema } from 'effect';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
-import type { PublishKind } from '@/publication/publish-pace.ts';
-import { deferSlot, publishKinds, reserveSlot } from '@/publication/publish-pace.ts';
+import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
+import { publishKinds } from '@/publication/domain/publish-kinds.ts';
+import { deferSlot, reserveSlot } from '@/publication/publish-pace.ts';
 
 const arrival = Schema.optional(Schema.Finite);
 

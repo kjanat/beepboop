@@ -2,8 +2,7 @@ import { Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
-import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
-import type { DistributionFile } from '@/release/distribution/validation.ts';
+import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 
 export type RefsRequest =
 	| { readonly _tag: 'PlanRefs'; readonly files: readonly DistributionFile[] }
