@@ -7,7 +7,7 @@ import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
+import { emptySetupStream, setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	approvalOfPublishWhen,
@@ -321,7 +321,7 @@ export function applySetupFlags(
 		if (requested) {
 			target = streams.find(stream => stream.name === requested);
 			if (!target) {
-				target = { name: requested, packages: [], mustPublish: [], versioning: 'workspace' };
+				target = emptySetupStream(requested);
 				streams.push(target);
 			}
 		} else if (streamFlagged) {

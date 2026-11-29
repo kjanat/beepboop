@@ -12,7 +12,13 @@ import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { actionReleaseWorkflowFile, bumpable, setupStream, startable } from '@/domain/setup-choices-and-requests.ts';
+import {
+	actionReleaseWorkflowFile,
+	bumpable,
+	emptySetupStream,
+	setupStream,
+	startable,
+} from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
@@ -639,12 +645,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 							|| 'Use a unique name with lowercase letters, numbers and hyphens.',
 					})
 				);
-				yield* configure({
-					name: decodeSync(streamNameSchema, name),
-					packages: [],
-					mustPublish: [],
-					versioning: 'workspace',
-				});
+				yield* configure(emptySetupStream(decodeSync(streamNameSchema, name)));
 			}
 			for (const stream of choices.streams) {
 				const entry = (value: SetupChoices['streams'][number]['versioning']) => ({

@@ -13,6 +13,7 @@ import {
 	isSetupBranch,
 	updateBranch,
 } from '@/domain/setup-branches.ts';
+import { emptySetupStream, unusedAddedSetupStreamName } from '@/domain/setup-choices-and-requests.ts';
 import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
@@ -32,7 +33,7 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
-import { defaultStreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -264,4 +265,17 @@ test('a saved setup document in an earlier shape decodes to typed fields and is 
 	const unknownVersioning = { options: [{ kind: 'versioning', stream: 'main', value: 'x' }] };
 	expect(Result.isFailure(decode(setupDocumentSchema, unknownVersioning))).toBe(true);
 	expect(Result.isFailure(decode(setupDocumentSchema, { edits: [{ path: 'a' }] }))).toBe(true);
+});
+
+test('an added setup stream starts empty under the first unused release-N name', () => {
+	const name = (value: string) => decodeSync(streamNameSchema, value);
+	expect(unusedAddedSetupStreamName([name('main'), name('release-2'), name('release-3')])).toBe(name('release-4'));
+	expect(unusedAddedSetupStreamName([name('release-2')])).toBe(name('release-3'));
+	expect(unusedAddedSetupStreamName([name('main')])).toBe(name('release-2'));
+	expect(emptySetupStream(name('beta'))).toEqual({
+		name: name('beta'),
+		packages: [],
+		mustPublish: [],
+		versioning: 'workspace',
+	});
 });

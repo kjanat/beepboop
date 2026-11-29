@@ -510,6 +510,7 @@ test('an accidentally added release stream can be disabled without losing existi
 	const add = [...form.querySelectorAll('button')].find(button => button.textContent === 'Add another release stream');
 	if (!add) throw new Error('Missing add group button');
 	add.click();
+	expect([...form.querySelectorAll('legend')].map(legend => legend.textContent)).toContain('Release stream: release-2');
 	const enabled = control(form, 'Include this release stream', window.HTMLInputElement);
 	toggle(enabled, false);
 	// happy-dom does not propagate fieldset disabling to descendant validity checks.

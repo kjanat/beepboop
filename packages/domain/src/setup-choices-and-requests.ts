@@ -50,6 +50,7 @@ import {
 	refined,
 	strictStruct,
 } from '@/kernel/schema/structs.ts';
+import { unusedName } from '@/kernel/text/naming.ts';
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
@@ -148,6 +149,14 @@ export function bumpable(stream: SetupStream): boolean {
 }
 export function startable(stream: SetupStream): boolean {
 	return !!stream.release && stream.versioning !== 'independent';
+}
+export function emptySetupStream(name: StreamName): SetupStream {
+	return { name, packages: [], mustPublish: [], versioning: 'workspace' };
+}
+export function unusedAddedSetupStreamName(existing: readonly StreamName[]): StreamName {
+	const taken = new Set<string>(existing);
+	const named = (index: number) => `release-${existing.length + index}`;
+	return decodeSync(streamNameSchema, unusedName(named(1), named, name => taken.has(name)));
 }
 const actionsRevisionField = Schema.optional(Schema.String.check(matchesPattern(actionsRevisionPattern)));
 export const setupChoicesSchema = strictStruct(

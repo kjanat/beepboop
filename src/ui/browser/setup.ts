@@ -3,7 +3,13 @@ import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { actionReleaseKind, setupChoicesReadableCodec, setupStream } from '@/domain/setup-choices-and-requests.ts';
+import {
+	actionReleaseKind,
+	emptySetupStream,
+	setupChoicesReadableCodec,
+	setupStream,
+	unusedAddedSetupStreamName,
+} from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
@@ -26,8 +32,9 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
-import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
-import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
@@ -86,7 +93,9 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		advanced,
 		'Normally leave this empty. Generated workflows use the current compatible v1 Actions release. Override it only when deliberately testing another revision.',
 	);
+	const streamNames: StreamName[] = [];
 	const add = (value: SetupChoices['streams'][number]) => {
+		streamNames.push(value.name);
 		const box = element('fieldset');
 		box.append(
 			element(
@@ -353,12 +362,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	const addButton = element('button', 'Add another release stream');
 	addButton.type = 'button';
 	addButton.addEventListener('click', () => {
-		add({
-			name: decodeSync(streamNameSchema, `release-${readers.length + 1}`),
-			versioning: 'workspace',
-			packages: [],
-			mustPublish: [],
-		});
+		add(emptySetupStream(unusedAddedSetupStreamName(streamNames)));
 		invalidate();
 	});
 	advanced.append(addButton);
