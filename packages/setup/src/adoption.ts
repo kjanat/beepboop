@@ -1,7 +1,7 @@
 import { staticGuard } from '@/discovery/release-graph/bindings.ts';
 import type { ReleaseGraph, StreamProposal, StreamWorkflow, Target } from '@/discovery/release-graph/graph.ts';
 import { code } from '@/discovery/release-graph/graph.ts';
-import type { Destination } from '@/discovery/release-graph/workflows.ts';
+import type { ObservedDestination } from '@/discovery/release-graph/workflows.ts';
 import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
@@ -12,7 +12,7 @@ import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import type { SetupChoices } from '@/setup/types.ts';
 
-const labels: Record<Destination, string> = {
+const labels: Record<ObservedDestination, string> = {
 	npm: 'npm',
 	jsr: 'JSR',
 	'crates-io': 'crates.io',

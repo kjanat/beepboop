@@ -29,7 +29,7 @@ import { yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
-export const destinations = [
+const observedDestinations = [
 	'npm',
 	'jsr',
 	'crates-io',
@@ -47,12 +47,12 @@ export const destinations = [
 	'zed-extensions',
 	'docs',
 ] as const;
-export type Destination = (typeof destinations)[number];
+export type ObservedDestination = (typeof observedDestinations)[number];
 
 export type StepEffect =
 	| {
 		kind: 'publish';
-		destination: Destination;
+		destination: ObservedDestination;
 		source: string;
 		text: string;
 		repository?: string;
@@ -99,7 +99,7 @@ export interface Workflow {
 }
 
 interface Pattern {
-	destination: Destination;
+	destination: ObservedDestination;
 	command?: RegExp;
 	action?: RegExp;
 }

@@ -13,7 +13,7 @@ import {
 	workspaceSelectors,
 } from '@/discovery/release-graph/package-managers.ts';
 import { packDirectories } from '@/discovery/release-graph/shell.ts';
-import type { Destination, Job, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
+import type { ObservedDestination, Job, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
 import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import {
 	declaredWorkspaces,
@@ -39,7 +39,7 @@ export interface Evidence {
 	detail: string;
 }
 export interface Target {
-	destination: Destination;
+	destination: ObservedDestination;
 	selection: 'cited' | 'all';
 	names: string[];
 	packages: string[];
@@ -92,7 +92,7 @@ export interface IncompleteProduct {
 	kind: 'vscode-extension' | 'zed-extension';
 	manifest: string;
 	recipe?: string;
-	destinations: Destination[];
+	destinations: ObservedDestination[];
 	gaps: string[];
 }
 export interface Omission {
@@ -111,8 +111,8 @@ export interface ReleaseGraph {
 
 const registryLikeOption = /^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/;
 const entryEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
-const downstreamDestinations: readonly Destination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
-const optionalDestinations: readonly Destination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
+const downstreamDestinations: readonly ObservedDestination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
+const optionalDestinations: readonly ObservedDestination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
 
 export function code(value: string): string {
 	return `\`${value}\``;
@@ -418,7 +418,7 @@ function targetsOf(
 	const repository = snapshot.repository.name;
 	const text = files.flatMap(file => graph.memberJobs(file, files)).flatMap(job => job.runs).join('\n');
 	const publishing = entries.filter(entry => entry.effect.kind === 'publish' || entry.effect.kind === 'release');
-	const byDestination = new Map<Destination, typeof publishing>();
+	const byDestination = new Map<ObservedDestination, typeof publishing>();
 	for (const entry of publishing) {
 		const destination = entry.effect.kind === 'publish' ? entry.effect.destination : 'github-release';
 		byDestination.set(destination, [...byDestination.get(destination) ?? [], entry]);

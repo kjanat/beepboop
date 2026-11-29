@@ -8,7 +8,7 @@ import { Effect, Schema, Struct } from 'effect';
 import { discover } from '@/discovery/discover.ts';
 import type { ReleaseGraph, StreamProposal, Target } from '@/discovery/release-graph/graph.ts';
 import { inferReleaseGraph } from '@/discovery/release-graph/graph.ts';
-import type { Destination } from '@/discovery/release-graph/workflows.ts';
+import type { ObservedDestination } from '@/discovery/release-graph/workflows.ts';
 import { workflowModels } from '@/discovery/release-graph/workflows.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -91,7 +91,7 @@ function source(files: Record<string, string>, id: number, name: string): Snapsh
 function snapshotFrom(files: Record<string, string>, id: number, name: string): Promise<Snapshot> {
 	return Effect.runPromise(buildSnapshot(source(files, id, name)));
 }
-function selection(files: Record<string, string>, id: number, destination: Destination) {
+function selection(files: Record<string, string>, id: number, destination: ObservedDestination) {
 	return target(stream(plan(inMemory(files, id, 'octo/mono')).graph, 'main'), destination).packages;
 }
 function releaseManifest(name: string): string {
@@ -102,15 +102,15 @@ function stream(graph: ReleaseGraph, id: string): StreamProposal {
 	if (!found) throw new Error(`no stream ${id} in ${graph.streams.map(candidate => candidate.id).join(', ')}`);
 	return found;
 }
-function targets(proposal: StreamProposal, destination: Destination): Target[] {
+function targets(proposal: StreamProposal, destination: ObservedDestination): Target[] {
 	return proposal.targets.filter(target => target.destination === destination);
 }
-function target(proposal: StreamProposal, destination: Destination): Target {
+function target(proposal: StreamProposal, destination: ObservedDestination): Target {
 	const [found] = targets(proposal, destination);
 	if (!found) throw new Error(`no ${destination} target in ${proposal.id}`);
 	return found;
 }
-function destinations(proposal: StreamProposal): Destination[] {
+function destinations(proposal: StreamProposal): ObservedDestination[] {
 	return [...new Set(proposal.targets.map(candidate => candidate.destination))].sort();
 }
 function rules(proposal: StreamProposal): string[] {
@@ -1406,7 +1406,7 @@ describe('release streams', () => {
 
 	test('job defaults, parent paths, cargo commands, tag refs and npm workspaces select their own packages', async () => {
 		const planned = (files: Record<string, string>, id: number) => plan(inMemory(files, id, 'octo/mono'));
-		const selected = (files: Record<string, string>, id: number, destination: Destination) =>
+		const selected = (files: Record<string, string>, id: number, destination: ObservedDestination) =>
 			[...selection(files, id, destination)].sort();
 		const workspace = {
 			'package.json': JSON.stringify({ name: 'root-tool', version: '1.0.0', workspaces: ['packages/*'] }),
