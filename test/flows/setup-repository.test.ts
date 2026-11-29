@@ -489,7 +489,7 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 	});
 	expect(dispatch.jobs.start.permissions).toEqual({ 'id-token': 'write' });
 	expect(dispatch.jobs.start.steps).toEqual([{
-		uses: 'kjanat/beepboop/actions/release@v1',
+		uses: 'kjanat/beepboop/actions/start@v1',
 		with: { stream: '${{ inputs.stream }}', version: '${{ inputs.version || inputs.bump }}' },
 	}]);
 	world.github.merge(repository, pull.number);

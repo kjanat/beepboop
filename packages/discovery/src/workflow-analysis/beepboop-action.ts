@@ -6,7 +6,7 @@ export function beepboopAction(value: unknown): string | undefined {
 	if (typeof value !== 'string') return;
 	return actionUse.exec(value)?.[1];
 }
-const actionRoles = ['begin', 'prepare', 'report', 'publish', 'release', 'token'] as const;
+const actionRoles = ['begin', 'prepare', 'report', 'publish', 'release', 'start', 'token'] as const;
 export type ActionRole = (typeof actionRoles)[number];
 export function actionRole(value: unknown): ActionRole | undefined {
 	const action = beepboopAction(value);

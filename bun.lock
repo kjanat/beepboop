@@ -51,7 +51,6 @@
       "name": "@beepboopbot/actions",
       "version": "0.0.0",
       "dependencies": {
-        "@beepboopbot/discovery": "workspace:*",
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/host": "workspace:*",

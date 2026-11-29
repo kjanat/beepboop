@@ -28,7 +28,7 @@ function writeResult(mode: Mode, data: Record<string, unknown>, environment: Env
 			const warnings = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.String))(data.configurationWarnings ?? []);
 			for (const message of warnings) yield* warning(message, configurationPath);
 			const directory = yield* Effect.fromResult(required(environment, 'RUNNER_TEMP'));
-			const contextFile = join(directory, `release-context-${crypto.randomUUID()}.json`);
+			const contextFile = join(directory, `execution-context-${crypto.randomUUID()}.json`);
 			yield* Effect.fromResult(attempt(() => writeFileSync(contextFile, JSON.stringify(data), { mode: 0o600 })));
 			const {
 				repositoryId,
@@ -82,15 +82,14 @@ function writeResult(mode: Mode, data: Record<string, unknown>, environment: Env
 			yield* writeOutput('bot-login', login);
 			yield* writeOutput('bot-id', String(id));
 			yield* writeOutput('bot-email', email);
-			yield* writeOutput(
-				'gitId',
-				JSON.stringify({
-					GIT_AUTHOR_NAME: login,
-					GIT_AUTHOR_EMAIL: email,
-					GIT_COMMITTER_NAME: login,
-					GIT_COMMITTER_EMAIL: email,
-				}),
-			);
+			const gitIdentity = JSON.stringify({
+				GIT_AUTHOR_NAME: login,
+				GIT_AUTHOR_EMAIL: email,
+				GIT_COMMITTER_NAME: login,
+				GIT_COMMITTER_EMAIL: email,
+			});
+			yield* writeOutput('git-identity', gitIdentity);
+			yield* writeOutput('gitId', gitIdentity);
 			yield* mask(data.token);
 			yield* writeOutput('token', data.token);
 		} else yield* writeOutput('result', JSON.stringify(data));

@@ -834,7 +834,7 @@ test('the dashboard asks for the start workflow, bump and approval without picki
 	expect(result).toContain('"publishWhen":"version-commit-pushed"');
 	expect(result).toContain('"versionLands":"via-direct-commit"');
 	expect(result).toContain('"startFrom":[{"via":"action","workflow":"start-release.yml"}]');
-	expect(result).toContain('kjanat/beepboop/actions/release@');
+	expect(result).toContain('kjanat/beepboop/actions/start@');
 });
 
 test('the dashboard selects versionPrMerge manual and writes the method chosen in its select', async () => {

@@ -41,6 +41,12 @@ export const gitCommitSchema = mutableStruct({
 	verification,
 });
 export const createdSchema = mutableStruct({ sha: shaSchema });
+export const repositoryNodeSchema = mutableStruct({ node_id: textSchema });
+export const gitCommitMessageSchema = mutableStruct({
+	message: Schema.String,
+	tree: mutableStruct({ sha: shaSchema }),
+	parents: mutableArray(mutableStruct({ sha: shaSchema })),
+});
 export const createdTagSchema = mutableStruct({
 	sha: shaSchema,
 	verification: mutableStruct({ verified: Schema.Boolean, reason: Schema.optional(Schema.String) }),
@@ -87,7 +93,9 @@ export const pullSchema = mutableStruct({
 		Schema.NullOr(mutableStruct({ enabled_by: Schema.NullOr(mutableStruct({ login: Schema.String })) })),
 	),
 	base: mutableStruct({ ref: textSchema, repo: mutableStruct({ id: Schema.Finite, default_branch: textSchema }) }),
+	labels: Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ name: Schema.String })))),
 });
+export type GitHubPull = Decoded<typeof pullSchema>;
 export const issueEventSchema = mutableStruct({ event: Schema.String, commit_id: Schema.NullOr(Schema.String) });
 export const workflowRunSchema = mutableStruct({
 	id: countSchema,
@@ -122,6 +130,21 @@ export const releaseAssetSchema = mutableStruct({
 	name: textSchema,
 	state: Schema.Literals(githubReleaseAssetStates),
 	content_type: textSchema,
+});
+export const uploadedReleaseAssetSchema = mutableStruct({
+	id: Schema.Finite.check(Schema.isInt()),
+	name: Schema.String,
+	label: Schema.NullOr(Schema.String),
+	digest: Schema.NullOr(Schema.String),
+	size: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
+	state: Schema.Literals(githubReleaseAssetStates),
+});
+export type UploadedReleaseAsset = Decoded<typeof uploadedReleaseAssetSchema>;
+export const draftReleaseUploadSchema = mutableStruct({
+	id: Schema.Finite.check(Schema.isInt()),
+	draft: Schema.Boolean,
+	tag_name: Schema.String,
+	upload_url: Schema.String,
 });
 export const releaseSchema = mutableStruct({
 	immutable: Schema.optional(Schema.Boolean),

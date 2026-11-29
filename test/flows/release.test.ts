@@ -235,12 +235,13 @@ test('the token action outputs the bot identity as an insertable Git environment
 	const login = token.outputs['bot-login'];
 	const email = token.outputs['bot-email'];
 	expect(login).toMatch(/\[bot\]$/);
-	expect(JSON.parse(token.outputs['gitId'] ?? '')).toEqual({
+	expect(JSON.parse(token.outputs['git-identity'] ?? '')).toEqual({
 		GIT_AUTHOR_NAME: login,
 		GIT_AUTHOR_EMAIL: email,
 		GIT_COMMITTER_NAME: login,
 		GIT_COMMITTER_EMAIL: email,
 	});
+	expect(token.outputs['gitId']).toBe(token.outputs['git-identity']);
 });
 
 test('a finished run whose registry publication appears late is verified without a second approval', async () => {

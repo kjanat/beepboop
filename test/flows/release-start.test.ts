@@ -445,7 +445,7 @@ test('the release action starts a release from its workflow_dispatch run and ref
 	await refused(run('start-release.yml', 'push'), 'A release starts only from a workflow_dispatch run');
 	const result = await runAction(world, 'start', run('start-release.yml'), {
 		STREAM: 'main',
-		RELEASE_VERSION: 'patch',
+		VERSION: 'patch',
 	});
 	expect(decodeSync(execution, JSON.parse(result.outputs.result ?? '{}'))).toMatchObject({ operation: 'prepare' });
 	await landed(repository);
@@ -777,7 +777,7 @@ test.each([false, true])(
 			world,
 			'start',
 			{ repository, runId: 77, sha: head.sha, file: 'start-release.yml' },
-			{ STREAM: 'main', RELEASE_VERSION: 'patch' },
+			{ STREAM: 'main', VERSION: 'patch' },
 		);
 		expect(decodeSync(execution, JSON.parse(result.outputs.result ?? '{}'))).toMatchObject({ operation: 'prepare' });
 		await world.wait(16_000);

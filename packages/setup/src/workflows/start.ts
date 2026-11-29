@@ -33,7 +33,7 @@ export function startWorkflow(
 					'runs-on': hostedRunners.linux,
 					permissions: { 'id-token': 'write' },
 					steps: [{
-						uses: beepboopActionReference('release', actionsRevision),
+						uses: beepboopActionReference('start', actionsRevision),
 						with: { stream: expression('inputs.stream'), version: expression('inputs.version || inputs.bump') },
 					}],
 				},

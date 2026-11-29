@@ -233,7 +233,7 @@ that file with a single `release` job:
   [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time).
 - `tagPrefix` adds `actions/token` and `actions/publish-refs` steps after
   `beepboop_publish`. They push the tag `v<version>` with a Beepboop App token.
-  The `gitId` output of `actions/token` sets the App bot as the tagger. That
+  The `git-identity` output of `actions/token` sets the App bot as the tagger. That
   push starts `release.yml`, and Beepboop observes the run. Setup adds the same
   identity to a kept `actions/publish-refs` step whose token comes from
   `actions/token`.
@@ -734,7 +734,7 @@ GitHub Actions workflow, list that workflow in `startFrom`:
   from the Actions tab. Pick a stream and a `patch`, `minor` or `major` bump,
   or type a version, which replaces the bump. Setup generates the workflow when
   you tick `action`. Its one step
-  runs `kjanat/beepboop/actions/release@v1`. The action proves the run with
+  runs `kjanat/beepboop/actions/start@v1`. The action proves the run with
   GitHub OIDC and asks Beepboop to start the release. Beepboop accepts only a
   `workflow_dispatch` run of the named file on the default branch, at the
   commit Beepboop knows as the branch head.
@@ -873,7 +873,7 @@ any tool that the runner lacks.
    or pass `--yes`.
 3. Beepboop dispatches `prepare-release.yml`. After `begin` and the
    release-commit checkout, `actions/prepare` with `mode: apply` writes the
-   planned manifest edits. It refuses when a manifest changed after planning.
+   planned edits. It refuses when a file changed after planning.
 4. The `Prepare and validate` step runs the commands, which regenerate the
    lockfiles and run the tests.
 5. `actions/prepare` with `mode: submit` sends the planned manifests, every
@@ -1304,14 +1304,14 @@ other permission.
 The action also outputs `bot-login`, `bot-id` and `bot-email`. Beepboop
 resolves them from the configured App and its GitHub bot user. Use those outputs
 for the Git author and committer identity, and use the installation token to
-authenticate the push. The `gitId` output holds the same identity as a JSON
+authenticate the push. The `git-identity` output holds the same identity as a JSON
 object of `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and
 `GIT_COMMITTER_EMAIL`. Insert it into a step environment. GitHub evaluates a
 step's `env` even when an earlier failure skips the step, so fall back to an
 empty object:
 
 ```yaml
-env: { "${{ insert }}": "${{ fromJSON(steps.beepboop.outputs.gitId || '{}') }}" }
+env: { "${{ insert }}": "${{ fromJSON(steps.beepboop.outputs.git-identity || '{}') }}" }
 ```
 
 The audit log records every token that Beepboop issues.
@@ -1506,7 +1506,7 @@ A workflow binding can declare `refs` with `phase` set to `"version"` or
 `signed` (default false). A ref operation must be the release operation or
 depend on it. Use
 `actions/publish-refs` after `begin`, and pass the repository token as `token`.
-Git needs a tagger identity for an annotated tag. Insert the `gitId` output of
+Git needs a tagger identity for an annotated tag. Insert the `git-identity` output of
 `actions/token` into the step environment.
 
 When the Worker has the `SIGNER` service binding to the `Signer` entrypoint of

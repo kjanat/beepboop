@@ -73,6 +73,24 @@ test('PR creation succeeds with a stale response head while all later GitHub rea
 	expect(after).toEqual([`GET /repos/${repository.name}/labels`]);
 });
 
+function begunExecution(repository: { id: number; name: string }, fields: Record<string, unknown>) {
+	return {
+		repositoryId: repository.id,
+		repository: repository.name,
+		stream: 'main',
+		operation: 'release',
+		state: 'running',
+		sourceSha: 'a'.repeat(40),
+		updatedAt: 1,
+		publications: [],
+		requiredPublications: 0,
+		configurationWarnings: [],
+		publicationUrls: {},
+		force: false,
+		...fields,
+	};
+}
+
 test('the packed begin action exposes publication URLs by ID and the optional single destination', async () => {
 	const repository = widget(world.github);
 	const npm = 'https://www.npmjs.com/package/widget/v/1.1.0';
@@ -81,7 +99,10 @@ test('the packed begin action exposes publication URLs by ID and the optional si
 		{ publicationUrl: npm, publicationUrls: { 'pkg:npm/widget': npm } },
 		{ publicationUrls: { 'pkg:npm/widget': npm, 'github-release:octo/widget': release } },
 	]) {
-		world.network.serve(new URL(origin).host, () => Response.json({ id: 'publish', ...publications }));
+		world.network.serve(
+			new URL(origin).host,
+			() => Response.json(begunExecution(repository, { id: 'publish', ...publications })),
+		);
 		const begun = await runAction(
 			world,
 			'begin',
@@ -100,13 +121,9 @@ test('large begin contexts travel through a file and the packed prepare process 
 	const scratch = mkdtempSync(join(tmpdir(), 'beepboop-large-context-'));
 	try {
 		const repository = widget(world.github);
-		world.network.serve(new URL(origin).host, () => Response.json({
+		world.network.serve(new URL(origin).host, () => Response.json(begunExecution(repository, {
 			id: 'large',
-			repositoryId: repository.id,
-			repository: repository.name,
 			operation: 'prepare',
-			stream: 'main',
-			state: 'running',
 			sourceSha: checkout.sha,
 			version: '1.1.0',
 			plan: { edits: [{ path: 'package.json', before, after }], lockfiles: [] },
@@ -114,7 +131,7 @@ test('large begin contexts travel through a file and the packed prepare process 
 				_tag: 'Delegated',
 				edits: [{ path: 'Cargo.lock', before: 'x'.repeat(300_000), after: 'y'.repeat(300_000) }],
 			},
-		}));
+		})));
 		const begun = await runAction(
 			world,
 			'begin',
@@ -131,7 +148,7 @@ test('large begin contexts travel through a file and the packed prepare process 
 		const contextFile = join(scratch, 'context.json');
 		writeFileSync(contextFile, begun.context ?? '{}');
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: JSON.stringify({ ...context, contextFile }),
+			EXECUTION_CONTEXT: JSON.stringify({ ...context, contextFile }),
 			PREPARATION_MODE: 'apply',
 			GITHUB_WORKSPACE: checkout.dir,
 		});

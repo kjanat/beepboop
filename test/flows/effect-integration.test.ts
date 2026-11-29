@@ -8,7 +8,7 @@ import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Logger, Result, Sch
 import { TestClock } from 'effect/testing';
 import { decodeJwt } from 'jose';
 import { exchange, failureOf } from '@/actions/protocol.ts';
-import { pullRequestTransport } from '@/actions/pull-request.ts';
+import { pullRequestGitHub } from '@/actions/pull-request.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
 import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
@@ -110,7 +110,7 @@ test('Action response readers cancel and release their locks on interruption', a
 				? exchange('begin', Effect.succeed(response))
 				: path === 'failure'
 				? failureOf(response)
-				: pullRequestTransport('token', () => Promise.resolve(response))('GET', '/test');
+				: pullRequestGitHub('token', () => Promise.resolve(response)).send('GET', '/test', undefined);
 			const fiber = yield* Effect.forkChild(read);
 			yield* Deferred.await(started);
 			yield* Fiber.interrupt(fiber);
@@ -124,11 +124,11 @@ test('the pull-request Action aborts an in-flight request on interruption', asyn
 	await Effect.runPromise(Effect.gen(function*() {
 		const started = yield* Deferred.make<void>();
 		let signal: AbortSignal | null | undefined;
-		const request = pullRequestTransport('token', (_url, init) => {
+		const request = pullRequestGitHub('token', (_url, init) => {
 			signal = init?.signal;
 			Deferred.doneUnsafe(started, Exit.void);
 			return new Promise<Response>(() => {});
-		})('GET', '/test');
+		}).send('GET', '/test', undefined);
 		const fiber = yield* Effect.forkChild(request);
 		yield* Deferred.await(started);
 		yield* Fiber.interrupt(fiber);
@@ -303,7 +303,6 @@ test('unreadable stored data stays recoverable while decoder defects escape', as
 	expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
 	const repository = widget(world.github);
 	const instance = world.coordinators.instance(String(repository.id));
-	await instance.startupFinished();
 	const value = {
 		get id() {
 			throw bug;

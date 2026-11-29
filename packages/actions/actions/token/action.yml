@@ -2,8 +2,7 @@ name: Beepboop token
 description: A Beepboop GitHub App token for this repository, using GitHub OIDC
 inputs:
   service:
-    description: Beepboop service origin
-    default: https://beepboop.kjanat.dev
+    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
   permission-contents:
     description: Contents permission, read or write
   permission-pull-requests:
@@ -34,8 +33,11 @@ outputs:
   bot-email:
     description: Git commit email of the App bot
     value: ${{ steps.client.outputs.bot-email }}
-  gitId:
+  git-identity:
     description: JSON object of GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL for the App bot
+    value: ${{ steps.client.outputs.git-identity }}
+  gitId:
+    description: Deprecated, use git-identity
     value: ${{ steps.client.outputs.gitId }}
   token:
     description: Masked installation token scoped to this repository
@@ -50,7 +52,7 @@ runs:
       id: client
       shell: bash
       env:
-        EXECUTION_ID: ${{ inputs.execution-id || env.BEEPBOOP_EXECUTION_ID }}
+        EXECUTION_ID: ${{ inputs.execution-id }}
         INPUTS: ${{ toJSON(inputs) }}
         PERMISSIONS: ${{ inputs.permissions }}
         SERVICE_ORIGIN: ${{ inputs.service }}

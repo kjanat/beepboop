@@ -12,6 +12,10 @@ export function warning(message: string, file: string): Effect.Effect<void> {
 	return Effect.sync(() => console.log(`::warning file=${escapedProperty(file)}::${escapedData(message)}`));
 }
 
+export function runWarning(message: string): Effect.Effect<void> {
+	return Effect.sync(() => console.log(`::warning::${escapedData(message)}`));
+}
+
 export function mask(value: string): Effect.Effect<void> {
 	return Effect.sync(() =>
 		console.log(`::add-mask::${value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`)

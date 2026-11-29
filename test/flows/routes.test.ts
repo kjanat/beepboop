@@ -459,7 +459,7 @@ test('the Actions request builders produce bodies the server parses', async () =
 		EXECUTION_ID: 'e1',
 		STREAM: 'main',
 		OPERATION: 'release',
-		RELEASE_VERSION: '1.2.3',
+		VERSION: '1.2.3',
 		PREPARED_FILE: prepared,
 		PUBLICATIONS: JSON.stringify([
 			{

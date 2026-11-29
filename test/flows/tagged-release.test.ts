@@ -314,7 +314,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		writeFileSync(environment, '');
 		mkdirSync(runner);
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: context,
+			EXECUTION_CONTEXT: context,
 			PREPARATION_MODE: 'apply',
 			GITHUB_WORKSPACE: checkout.dir,
 		});
@@ -322,7 +322,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		expect(readFileSync(join(checkout.dir, 'bindings/js/package.json'), 'utf8')).toContain('"version": "1.1.0"');
 		expect(readFileSync(join(checkout.dir, 'bindings/python/pyproject.toml'), 'utf8')).toContain('version = "1.1.0"');
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: context,
+			EXECUTION_CONTEXT: context,
 			PREPARATION_MODE: 'submit',
 			GITHUB_WORKSPACE: checkout.dir,
 			GITHUB_ENV: environment,

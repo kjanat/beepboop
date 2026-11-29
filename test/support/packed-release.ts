@@ -167,12 +167,12 @@ export async function packedRelease(
 		writeFileSync(environment, '');
 		mkdirSync(runner);
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: releaseContext,
+			EXECUTION_CONTEXT: releaseContext,
 			PREPARATION_MODE: 'apply',
 			GITHUB_WORKSPACE: checkout.dir,
 		});
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: releaseContext,
+			EXECUTION_CONTEXT: releaseContext,
 			PREPARATION_MODE: 'submit',
 			GITHUB_WORKSPACE: checkout.dir,
 			GITHUB_ENV: environment,

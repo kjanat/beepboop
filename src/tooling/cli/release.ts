@@ -70,7 +70,7 @@ await main(Effect.gen(function*() {
 			stream: Schema.optional(Schema.String),
 			version: Schema.optional(Schema.String),
 		}),
-		yield* attempt((): unknown => JSON.parse(process.env.RELEASE_CONTEXT ?? '{}')),
+		yield* attempt((): unknown => JSON.parse(process.env.EXECUTION_CONTEXT ?? '{}')),
 	);
 	if (!checkoutAt(directory, context.sourceSha)) return yield* refuse('Checkout is not the planned release commit');
 	if (

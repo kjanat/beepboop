@@ -15,10 +15,12 @@ export function post(url: URL | string, init: RequestInit): Effect.Effect<Respon
 	});
 }
 
+export const beepboopServiceOrigin = 'https://beepboop.kjanat.dev';
+
 export function readServiceOrigin(environment: Environment): Effect.Effect<URL, ActionFailure> {
 	return Effect.gen(function*() {
 		const origin = yield* Effect.fromResult(
-			attempt(() => new URL(environment.SERVICE_ORIGIN || 'https://beepboop.kjanat.dev')),
+			attempt(() => new URL(environment.SERVICE_ORIGIN || beepboopServiceOrigin)),
 		);
 		if (
 			origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.hash || origin.username

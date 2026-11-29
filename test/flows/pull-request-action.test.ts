@@ -63,6 +63,12 @@ function checkedOut() {
 	return { repository, checkout, trees, requests, versions };
 }
 
+async function opened(repository: Repository, dir: string, inputs: Record<string, string> = {}) {
+	const result = await open(repository, dir, inputs);
+	if (result.kind !== 'pull-request') throw new Error(`Expected a pull request, got ${result.kind}`);
+	return result;
+}
+
 function open(repository: Repository, dir: string, inputs: Record<string, string> = {}) {
 	return Effect.runPromise(pullRequest({
 		GITHUB_WORKSPACE: dir,
@@ -82,10 +88,11 @@ test('changes in the checkout become one verified commit and a pull request', as
 	chmodSync(join(checkout.dir, 'run.sh'), 0o755);
 	rmSync(join(checkout.dir, 'LICENSE'));
 
-	const result = await open(repository, checkout.dir);
+	const result = await opened(repository, checkout.dir);
 	const pull = one(repository.pulls, 'pull request');
 	expect(result).toEqual({
-		operation: 'created',
+		kind: 'pull-request',
+		change: 'created',
 		number: pull.number,
 		url: `https://github.com/octo/widget/pull/${pull.number}`,
 		headSha: pull.head.sha,
@@ -120,25 +127,25 @@ test('changes in the checkout become one verified commit and a pull request', as
 test('a rerun pushes nothing for the same changes and replaces the commit for new ones', async () => {
 	const { repository, checkout, requests } = checkedOut();
 	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
-	const created = await open(repository, checkout.dir);
+	const created = await opened(repository, checkout.dir);
 
 	requests.length = 0;
-	const same = await open(repository, checkout.dir);
-	expect(same).toEqual({ ...created, operation: 'none' });
+	const same = await opened(repository, checkout.dir);
+	expect(same).toEqual({ ...created, change: 'none' });
 	expect(requests.filter(request => /^(POST|PATCH) /.test(request))).toEqual([]);
 
-	const retitled = await open(repository, checkout.dir, { PR_TITLE: 'style: format', PR_BODY: '' });
-	expect(retitled).toMatchObject({ number: created.number, operation: 'updated' });
+	const retitled = await opened(repository, checkout.dir, { PR_TITLE: 'style: format', PR_BODY: '' });
+	expect(retitled).toMatchObject({ number: created.number, change: 'updated' });
 	expect(retitled.headSha).not.toBe(created.headSha);
 	expect([repository.pulls[0]?.title, repository.pulls[0]?.body]).toEqual(['style: format', '']);
 
 	writeFileSync(join(checkout.dir, 'NOTES.md'), 'More drift\n');
-	const updated = await open(repository, checkout.dir, {
+	const updated = await opened(repository, checkout.dir, {
 		PR_TITLE: 'style: format',
 		PR_BODY: '',
 		PR_COMMIT_MESSAGE: 'style: format again',
 	});
-	expect(updated.operation).toBe('updated');
+	expect(updated.change).toBe('updated');
 	expect(updated.headSha).not.toBe(created.headSha);
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.head.sha).toBe(updated.headSha);
@@ -153,15 +160,16 @@ test('labels and assignees are added on creation and repaired without replacing 
 	const { repository, checkout, requests } = checkedOut();
 	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
 	const inputs = { PR_LABELS: ' release \nmaintenance', PR_ASSIGNEES: 'octocat' };
-	const created = await open(repository, checkout.dir, inputs);
+	const created = await opened(repository, checkout.dir, inputs);
 	const pull = one(repository.pulls, 'pull request');
 	expect(pull.labels).toEqual(['release', 'maintenance']);
 	expect(pull.assignees).toEqual(['octocat']);
 
 	pull.labels = ['triage'];
 	pull.assignees = ['hubot'];
-	expect(await open(repository, checkout.dir, inputs)).toEqual({
-		operation: 'updated',
+	expect(await opened(repository, checkout.dir, inputs)).toEqual({
+		kind: 'pull-request',
+		change: 'updated',
 		number: pull.number,
 		url: `https://github.com/octo/widget/pull/${pull.number}`,
 		headSha: pull.head.sha,
@@ -170,7 +178,7 @@ test('labels and assignees are added on creation and repaired without replacing 
 	expect(pull.assignees).toEqual(['hubot', 'octocat']);
 
 	requests.length = 0;
-	expect(await open(repository, checkout.dir, inputs)).toEqual({ ...created, operation: 'none' });
+	expect(await open(repository, checkout.dir, inputs)).toEqual({ ...created, change: 'none' });
 	expect(requests.filter(request => /^(POST|PATCH) /.test(request))).toEqual([]);
 });
 
@@ -186,15 +194,15 @@ test('add-paths limits the commit and base names the target branch', async () =>
 		GITHUB_REF_TYPE: 'branch',
 		GITHUB_REF_NAME: '7/merge',
 	})).rejects.toThrow('The checkout is on no branch. Set the base input.');
-	const result = await open(repository, checkout.dir, { PR_BASE: 'next', PR_ADD_PATHS: 'README.md\n' });
-	expect(result.operation).toBe('created');
+	const result = await opened(repository, checkout.dir, { PR_BASE: 'next', PR_ADD_PATHS: 'README.md\n' });
+	expect(result.change).toBe('created');
 	expect(repository.pulls[0]?.base).toBe('next');
 	expect(one(trees, 'tree request').map(entry => entry.path)).toEqual(['README.md']);
 });
 
 test('a clean checkout opens no pull request and a branch cannot target itself', async () => {
 	const { repository, checkout, requests } = checkedOut();
-	expect(await open(repository, checkout.dir)).toEqual({ operation: 'none' });
+	expect(await open(repository, checkout.dir)).toEqual({ kind: 'no-local-changes' });
 	expect(requests).toEqual([]);
 	expect(repository.pulls).toEqual([]);
 	await expect(open(repository, checkout.dir, { PR_BRANCH: 'main' })).rejects.toThrow(
@@ -227,6 +235,7 @@ test('the bundled entrypoint writes the step outputs', async () => {
 		PR_TOKEN: 'installation-token',
 	});
 	const written = readFileSync(output, 'utf8');
+	expect(written).toMatch(/^pull-request-change<<(value_[0-9a-f-]+)\nnone\n\1$/m);
 	expect(written).toMatch(/^pull-request-operation<<(value_[0-9a-f-]+)\nnone\n\1$/m);
 	expect(written).toMatch(/^pull-request-number<<(value_[0-9a-f-]+)\n\n\1$/m);
 });
@@ -244,7 +253,7 @@ test('a file name with pathspec characters keeps its own contents', async () => 
 	const { repository, checkout } = checkedOut();
 	writeFileSync(join(checkout.dir, 'file1.txt'), 'plain\n');
 	writeFileSync(join(checkout.dir, 'file[1].txt'), 'bracketed\n');
-	const result = await open(repository, checkout.dir);
+	const result = await opened(repository, checkout.dir);
 	const files = filesAt(repository, result.headSha ?? '');
 	expect([files['file1.txt'], files['file[1].txt']]).toEqual(['plain\n', 'bracketed\n']);
 });
@@ -252,11 +261,11 @@ test('a file name with pathspec characters keeps its own contents', async () => 
 test('a branch name that needs URL encoding is created under its own name', async () => {
 	const { repository, checkout } = checkedOut();
 	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
-	const result = await open(repository, checkout.dir, { PR_BRANCH: 'autofix/café' });
-	expect(result.operation).toBe('created');
+	const result = await opened(repository, checkout.dir, { PR_BRANCH: 'autofix/café' });
+	expect(result.change).toBe('created');
 	expect(repository.refs.get('heads/autofix/café')).toBe(result.headSha);
 	expect(repository.pulls[0]?.head.ref).toBe('autofix/café');
-	expect((await open(repository, checkout.dir, { PR_BRANCH: 'autofix/café' })).operation).toBe('none');
+	expect((await opened(repository, checkout.dir, { PR_BRANCH: 'autofix/café' })).change).toBe('none');
 });
 
 test('a detached checkout of a pushed branch targets that branch', async () => {
@@ -308,7 +317,7 @@ test('binary bytes, symlinks, gitlinks and mode-only changes survive the full ac
 	directories.push(sub.dir);
 	gitOutput(checkout.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', sub.dir, 'module']);
 	const before = gitOutput(checkout.dir, ['diff', '--cached', '--binary']);
-	const result = await open(repository, checkout.dir);
+	const result = await opened(repository, checkout.dir);
 	expect(gitOutput(checkout.dir, ['diff', '--cached', '--binary'])).toBe(before);
 	const tree = defined(repository.trees.get(world.github.resolve(repository, result.headSha ?? '').tree));
 	expect(repository.blobs.get(defined(tree.get('binary.dat')).sha)).toEqual(bytes);
@@ -325,7 +334,7 @@ test('file-directory transitions preserve the exact local tree', async () => {
 	writeFileSync(join(checkout.dir, 'LICENSE', 'notice'), 'license');
 	rmSync(join(checkout.dir, '.github'), { recursive: true });
 	writeFileSync(join(checkout.dir, '.github'), 'file');
-	const result = await open(repository, checkout.dir);
+	const result = await opened(repository, checkout.dir);
 	expect(filesAt(repository, result.headSha ?? '')['LICENSE/notice']).toBe('license');
 	expect(filesAt(repository, result.headSha ?? '')['.github']).toBe('file');
 });
@@ -377,7 +386,7 @@ test('a stale overlapping publisher cannot overwrite a newer branch', async () =
 	);
 	await reached;
 	writeFileSync(join(checkout.dir, 'README.md'), 'new update');
-	const newer = await open(repository, checkout.dir);
+	const newer = await opened(repository, checkout.dir);
 	release();
 	expect((await stale).error?.message).toContain('changed concurrently');
 	expect(repository.refs.get('heads/autofix/format')).toBe(newer.headSha);
@@ -403,9 +412,9 @@ test('simultaneous identical branch and PR creation converges', async () => {
 		}
 		return world.github.handle(request);
 	});
-	const a = open(repository, checkout.dir);
+	const a = opened(repository, checkout.dir);
 	await reached;
-	const b = await open(repository, checkout.dir);
+	const b = await opened(repository, checkout.dir);
 	release();
 	const result = await a;
 	expect(result.headSha).toBe(b.headSha);
@@ -427,7 +436,7 @@ test.each(['/git/blobs', '/git/trees', '/git/commits', '/graphql', '/pulls'])(
 			return world.github.handle(request);
 		});
 		await open(repository, checkout.dir).catch(() => undefined);
-		const result = await open(repository, checkout.dir);
+		const result = await opened(repository, checkout.dir);
 		expect(repository.pulls).toHaveLength(1);
 		expect(repository.pulls[0]?.head.sha).toBe(result.headSha);
 		expect(filesAt(repository, result.headSha ?? '')['README.md']).toBe('retry');
@@ -462,13 +471,13 @@ test.each([true, false])(
 			}
 			return world.github.handle(request);
 		});
-		const a = open(repository, checkout.dir).then(
+		const a = opened(repository, checkout.dir).then(
 			value => ({ value, error: undefined }),
 			error => ({ value: undefined, error }),
 		);
 		await reached;
 		if (!identical) writeFileSync(join(checkout.dir, 'README.md'), 'winner');
-		const b = await open(repository, checkout.dir);
+		const b = await opened(repository, checkout.dir);
 		release();
 		const result = await a;
 		if (identical) expect(result.value?.headSha).toBe(b.headSha);
@@ -481,7 +490,7 @@ test.each([true, false])(
 test('a metadata failure retains the new owned branch and the rerun completes the same PR', async () => {
 	const { repository, checkout } = checkedOut();
 	writeFileSync(join(checkout.dir, 'README.md'), 'one');
-	const first = await open(repository, checkout.dir);
+	const first = await opened(repository, checkout.dir);
 	writeFileSync(join(checkout.dir, 'README.md'), 'two');
 	let refuse = true;
 	world.network.serve(
@@ -495,8 +504,8 @@ test('a metadata failure retains the new owned branch and the rerun completes th
 	const head = repository.refs.get('heads/autofix/format');
 	expect(head).not.toBe(first.headSha);
 	refuse = false;
-	const result = await open(repository, checkout.dir, { PR_TITLE: 'New title' });
-	expect(result.headSha).toBe(head);
+	const result = await opened(repository, checkout.dir, { PR_TITLE: 'New title' });
+	expect(head).toBe(result.headSha);
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.title).toBe('New title');
 });
