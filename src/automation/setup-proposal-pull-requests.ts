@@ -8,6 +8,7 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { isSetupBranch, setupBranches } from '@/domain/setup-branches.ts';
+import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { comparisonSchema, gitRefSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
@@ -135,7 +136,7 @@ export const setupAutoMerge = {
 	settings:
 		'This setup PR changes settings beyond the file format, so it waits for your review. Beepboop left auto-merge off.',
 	disallowed: "Auto-merge is off in this repository's settings. Merge this setup PR yourself.",
-	enabled: (method: string) =>
+	enabled: (method: AutoMergeMethod) =>
 		`Beepboop turned on ${method} auto-merge. GitHub merges this setup PR once its required checks pass.`,
 };
 export function proposalScope(

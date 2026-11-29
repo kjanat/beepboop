@@ -1,7 +1,8 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import { failure } from '@/cli/render/output.ts';
-import type { BinaryBuild } from '@/domain/binary-platforms.ts';
+import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
+import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
@@ -193,8 +194,8 @@ function binaries(
 	stream: Stream,
 	packages: readonly string[],
 	builds: readonly string[] | undefined,
-	targets: readonly string[] | undefined,
-): Effect.Effect<{ builds: BinaryBuild[]; targets: string[] }, CLIError> {
+	targets: readonly BinaryTarget[] | undefined,
+): Effect.Effect<{ builds: BinaryBuild[]; targets: BinaryTarget[] }, CLIError> {
 	return Effect.gen(function*() {
 		const existing = stream.release?.binaries;
 		const candidates = (plan.binaryCandidates ?? []).filter(candidate => packages.includes(candidate.package));
@@ -344,7 +345,8 @@ export function applySetupFlags(
 			if (values.has('package') && !values.has('must-publish') && !values.has('required')) {
 				entered.required = [...packages];
 			}
-			const builds = strings('binary'), targets = strings('target');
+			const builds = strings('binary');
+			const targets = safeDecode(mutableArray(Schema.Literals(binaryTargets)), value('target')).data;
 			if (builds || targets) {
 				if (!roleEntries.release) {
 					return yield* Effect.fail(

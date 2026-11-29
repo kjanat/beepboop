@@ -40,6 +40,7 @@ import { behaviourChanges, changeDetails, describeEdits, setupTitle } from '@/se
 import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import { branchConflictBlocker } from '@/setup/draft.ts';
+import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
@@ -427,7 +428,12 @@ test('a uv lockfile needs a preparation workflow that runs uv lock', async () =>
 	));
 	expect(plan.preparation?.lockfiles).toEqual(['bindings/python/uv.lock']);
 	expect(plan.blockers).toContain('main: select a preparation workflow to regenerate lockfiles.');
-	const widgetPackage = { id: 'pkg:npm/widget', name: 'widget', manifest: 'package.json', manager: 'npm' };
+	const widgetPackage: Selection['packages'][number] = {
+		id: 'pkg:npm/widget',
+		name: 'widget',
+		manifest: 'package.json',
+		manager: 'npm',
+	};
 	expect(suggestedCommands('prepare', { name: 'main', packages: [widgetPackage] }, plan)).toBe(
 		'npm install\nnpm run test --if-present\nuv lock',
 	);

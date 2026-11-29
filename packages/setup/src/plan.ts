@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
+import { managerNames } from '@/domain/catalog.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -48,7 +49,7 @@ export const setupPlan = mutableStruct({
 			manifest: Schema.String,
 			publication,
 			versionSource: Schema.optional(Schema.String),
-			manager: Schema.optional(Schema.String),
+			manager: Schema.optional(Schema.Literals(managerNames)),
 		})),
 		publicationOrder: Schema.optional(strings),
 	}),
