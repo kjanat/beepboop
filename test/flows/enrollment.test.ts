@@ -1,7 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import { KeyObject, sign } from 'node:crypto';
 import { bearer, field, text } from '@root/test/support/http.ts';
-import { loggedErrors } from '@root/test/support/process.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -115,30 +114,18 @@ test.each(
 	else expect(verified.body).not.toHaveProperty('proof');
 });
 
-test('a challenge request with the deprecated register field still answers and warns', async () => {
+test('a challenge request names its kind', async () => {
 	const api = bearer(world, await world.cliSession());
-	const deprecation = expect.objectContaining({
-		event: 'route.deprecated',
-		path: '/api/authenticators/options',
-		field: 'register',
-		replacement: 'kind',
-	});
-	const current = loggedErrors();
 	expect((await api('/api/authenticators/options', { kind: 'register' })).status).toBe(200);
-	expect(current.events()).not.toContainEqual(deprecation);
-	const registering = loggedErrors();
-	expect((await api('/api/authenticators/options', { register: true })).status).toBe(200);
-	expect(registering.events()).toContainEqual(deprecation);
-	const authenticating = loggedErrors();
-	const refused = await api('/api/authenticators/options', { register: false });
+	const refused = await api('/api/authenticators/options', { kind: 'authenticate' });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([422, 'Enroll an authenticator first.']);
-	expect(authenticating.events()).toContainEqual(deprecation);
+	expect((await api('/api/authenticators/options', { register: true })).status).toBe(400);
 });
 
 test('two initial enrollment challenges can commit only one first key', async () => {
 	const api = bearer(world, await world.cliSession());
-	const first = await api('/api/authenticators/options', { register: true });
-	const second = await api('/api/authenticators/options', { register: true });
+	const first = await api('/api/authenticators/options', { kind: 'register' });
+	const second = await api('/api/authenticators/options', { kind: 'register' });
 	expect(first.status).toBe(200);
 	expect(second.status).toBe(200);
 	const firstKey = await registration(text(field(first.body, 'options'), 'challenge'));
@@ -167,7 +154,7 @@ test('enrollment racing the credential read retains the guarded initial mode', a
 		}
 		return result;
 	});
-	const options = await api('/api/authenticators/options', { register: true });
+	const options = await api('/api/authenticators/options', { kind: 'register' });
 	expect(injected).toBe(true);
 	expect(options.status).toBe(200);
 	const response = await registration(text(field(options.body, 'options'), 'challenge'));
@@ -177,7 +164,7 @@ test('enrollment racing the credential read retains the guarded initial mode', a
 
 test('additional enrollment requires fresh proof and consumes it only once', async () => {
 	const api = bearer(world, await world.cliSession());
-	const initial = await api('/api/authenticators/options', { register: true });
+	const initial = await api('/api/authenticators/options', { kind: 'register' });
 	const initialKey = await registration(text(field(initial.body, 'options'), 'challenge'));
 	expect(
 		(await api('/api/authenticators/verify', {
@@ -185,11 +172,11 @@ test('additional enrollment requires fresh proof and consumes it only once', asy
 			response: initialKey,
 		})).status,
 	).toBe(200);
-	expect((await api('/api/authenticators/options', { register: true })).status).toBe(403);
+	expect((await api('/api/authenticators/options', { kind: 'register' })).status).toBe(403);
 	await world.elevate();
-	const additional = await api('/api/authenticators/options', { register: true, proof: 'proof' });
+	const additional = await api('/api/authenticators/options', { kind: 'register', proof: 'proof' });
 	expect(additional.status).toBe(200);
-	expect((await api('/api/authenticators/options', { register: true, proof: 'proof' })).status).toBe(403);
+	expect((await api('/api/authenticators/options', { kind: 'register', proof: 'proof' })).status).toBe(403);
 	const additionalKey = await registration(text(field(additional.body, 'options'), 'challenge'));
 	expect(
 		(await api('/api/authenticators/verify', {
@@ -207,14 +194,14 @@ test('additional enrollment requires fresh proof and consumes it only once', asy
 
 test('overlapping additional enrollment requests redeem the same proof only once', async () => {
 	const api = bearer(world, await world.cliSession());
-	const initial = await api('/api/authenticators/options', { register: true });
+	const initial = await api('/api/authenticators/options', { kind: 'register' });
 	const initialKey = await registration(text(field(initial.body, 'options'), 'challenge'));
 	expect((await api('/api/authenticators/verify', { id: text(initial.body, 'id'), response: initialKey })).status).toBe(
 		200,
 	);
 	await world.elevate();
-	const first = api('/api/authenticators/options', { register: true, proof: 'proof' });
-	const second = api('/api/authenticators/options', { register: true, proof: 'proof' });
+	const first = api('/api/authenticators/options', { kind: 'register', proof: 'proof' });
+	const second = api('/api/authenticators/options', { kind: 'register', proof: 'proof' });
 	const replies = await Promise.all([first, second]);
 	expect(replies.map(reply => reply.status).sort()).toEqual([200, 403]);
 	expect(world.db.execute('SELECT id FROM authenticators WHERE subject=?', [adminSubject]).rows)

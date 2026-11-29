@@ -87,11 +87,6 @@ const authenticatorChallengeRequest = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('authenticate') }),
 	mutableStruct({ kind: Schema.Literal('register'), label: Schema.optional(Schema.String), proof }),
 ]);
-const deprecatedAuthenticatorChallengeRequest = mutableStruct({
-	register: Schema.optional(Schema.Boolean),
-	label: Schema.optional(Schema.String),
-	proof,
-});
 const executionRef = mutableStruct({ id: text, repositoryId: Schema.optional(id) });
 export const executionFilter = mutableStruct({
 	repository: Schema.optional(text),
@@ -354,7 +349,6 @@ export const routes = {
 	executionsApprovalReadiness: route({
 		method: 'POST',
 		path: '/api/executions/approval-readiness',
-		deprecatedPath: '/api/executions/approval',
 		auth: 'admin',
 		idempotent: true,
 		request: executionRef,
@@ -398,10 +392,7 @@ export const routes = {
 		path: '/api/executions/recover',
 		auth: 'admin',
 		idempotent: false,
-		request: Schema.Union([
-			mutableStruct({ ...executionRef.fields, recovery: Schema.Literals(recoveryActions) }),
-			mutableStruct({ ...executionRef.fields, action: Schema.Literals(recoveryActions) }),
-		]),
+		request: mutableStruct({ ...executionRef.fields, recovery: Schema.Literals(recoveryActions) }),
 		response: executionView,
 	}),
 	executionsChecks: route({
@@ -433,7 +424,7 @@ export const routes = {
 		path: '/api/authenticators/options',
 		auth: 'admin',
 		idempotent: false,
-		request: Schema.Union([authenticatorChallengeRequest, deprecatedAuthenticatorChallengeRequest]),
+		request: authenticatorChallengeRequest,
 		response: securityChallenge,
 	}),
 	authenticatorsVerify: route({
@@ -455,7 +446,6 @@ export const routes = {
 	watchedPackagesAdd: route({
 		method: 'POST',
 		path: '/api/watched-packages/add',
-		deprecatedPath: '/api/packages/add',
 		auth: 'admin',
 		idempotent: true,
 		request: watchInput,
@@ -464,7 +454,6 @@ export const routes = {
 	watchedPackagesRemove: route({
 		method: 'POST',
 		path: '/api/watched-packages/remove',
-		deprecatedPath: '/api/packages/remove',
 		auth: 'admin',
 		idempotent: true,
 		request: watchInput,
@@ -473,7 +462,6 @@ export const routes = {
 	notificationsSubscription: route({
 		method: 'POST',
 		path: '/api/notifications/subscription',
-		deprecatedPath: '/api/packages/subscription',
 		auth: 'admin',
 		idempotent: true,
 		request: subscriptionInput,
@@ -519,7 +507,6 @@ export const routes = {
 	credentialsDeliverSecrets: route({
 		method: 'POST',
 		path: '/api/credentials/deliver-secrets',
-		deprecatedPath: '/api/credentials/sync',
 		auth: 'elevated',
 		idempotent: false,
 		request: mutableStruct({ alias: text, proof }),
@@ -536,7 +523,6 @@ export const routes = {
 	grantsRevoke: route({
 		method: 'POST',
 		path: '/api/grants/revoke',
-		deprecatedPath: '/api/credentials/revoke',
 		auth: 'elevated',
 		idempotent: false,
 		request: mutableStruct({ grantId: text, proof }),

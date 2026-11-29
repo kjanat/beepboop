@@ -12,7 +12,7 @@ import { approvalModeOfPublishRequest } from '@/release/domain/execution/approva
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { backfillSource } from '@/release/domain/execution-facts.ts';
-import { admin, deprecatedField } from '@/server/handlers/kit.ts';
+import { admin } from '@/server/handlers/kit.ts';
 import { executionViewOf, executionViewsOf } from '@/server/handlers/release/execution-view.ts';
 
 const shortId = /^[0-9a-f]{8,63}$/;
@@ -134,15 +134,12 @@ export const executionEndpoints = {
 	executionsRecover: admin(
 		routes.executionsRecover,
 		(input, { service, actor }) =>
-			('recovery' in input ? Effect.void : deprecatedField(routes.executionsRecover, 'action', 'recovery')).pipe(
-				Effect.andThen(execution(service, input.id, input.repositoryId)),
+			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found =>
-					service.coordinators.recover(
-						found.repositoryId,
-						found.id,
-						'recovery' in input ? input.recovery : input.action,
-						{ kind: 'admin', subject: actor },
-					)
+					service.coordinators.recover(found.repositoryId, found.id, input.recovery, {
+						kind: 'admin',
+						subject: actor,
+					})
 				),
 				Effect.map(executionViewOf),
 			),

@@ -1,21 +1,11 @@
 import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
-import { admin, deprecatedField, elevated } from '@/server/handlers/kit.ts';
+import { admin, elevated } from '@/server/handlers/kit.ts';
 
 export const securityEndpoints = {
 	authenticatorsOptions: admin(
 		routes.authenticatorsOptions,
-		(input, { service, actor }) =>
-			'kind' in input
-				? service.authentication.authenticators.options(actor, input)
-				: deprecatedField(routes.authenticatorsOptions, 'register', 'kind').pipe(
-					Effect.andThen(service.authentication.authenticators.options(
-						actor,
-						input.register === true
-							? { kind: 'register', label: input.label, proof: input.proof }
-							: { kind: 'authenticate' },
-					)),
-				),
+		(input, { service, actor }) => service.authentication.authenticators.options(actor, input),
 	),
 	authenticatorsVerify: admin(
 		routes.authenticatorsVerify,

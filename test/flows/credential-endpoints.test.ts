@@ -52,14 +52,15 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	expect(refusal(await elevated('/api/credentials/reveal', { alias: 'github:user:beepboop-by-kjanat' }))).toEqual(
 		missing,
 	);
-	expect(refusal(await elevated('/api/credentials/sync', { alias: 'github:user:beepboop-by-kjanat' }))).toEqual(
-		missing,
-	);
+	expect(refusal(await elevated('/api/credentials/deliver-secrets', { alias: 'github:user:beepboop-by-kjanat' })))
+		.toEqual(
+			missing,
+		);
 	expect(refusal(await elevated('/api/credentials/grant', { selection }))).toEqual([
 		422,
 		'Store a value under this credential alias before granting access',
 	]);
-	expect(refusal(await elevated('/api/credentials/revoke', { grantId: 'missing' }))).toEqual([404, 'Unknown grant']);
+	expect(refusal(await elevated('/api/grants/revoke', { grantId: 'missing' }))).toEqual([404, 'Unknown grant']);
 	expect(refusal(await elevated('/api/credentials/grant', { selection: { ...selection, repositoryId: 999 } })))
 		.toEqual([404, 'Repository is not enrolled']);
 	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toEqual({

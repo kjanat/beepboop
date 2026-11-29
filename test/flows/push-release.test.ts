@@ -131,7 +131,7 @@ async function failedRelease(rerun = false) {
 	expect(failed?.state).toBe('failed');
 	if (!rerun) run.headSha = 'e'.repeat(40);
 	const retry = async () => {
-		expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+		expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 		await world.wait(16_000);
 		const [retried] = await releaseExecutions(api);
 		expect(repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).length)
@@ -227,7 +227,7 @@ test('a release of the same version takes over the tag of a failed release that 
 	]);
 	const earlier = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.id === first.id);
 	expect([earlier?.state, earlier?.reason]).toEqual(['cancelled', `Superseded by ${second.id}`]);
-	const retried = await api('/api/executions/recover', { id: first.id, action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: first.id, recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'error')]).toEqual([
 		422,
 		`Release ${second.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -415,7 +415,7 @@ test('a takeover leaves retries of other operations of its version alone', async
 	await world.coordinator(repository).enqueue(
 		inState({ ...second, id: executionIdOf('downstream'), operation: operationOf('extra') }, 'failed'),
 	);
-	const retried = await api('/api/executions/recover', { id: 'downstream', action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: 'downstream', recovery: 'retry' });
 	expect(field(retried.body, 'error') ?? '').not.toContain('takes over the version tag');
 }, 60_000);
 
@@ -426,7 +426,7 @@ test('a takeover refuses a redispatch of the release it supersedes before the ta
 	if (!second) throw new Error('Expected the takeover release');
 	const superseded = (await releaseExecutions(api)).find(entry => entry.id === first.id);
 	expect(superseded?.state).toBe('cancelled');
-	const redispatched = await api('/api/executions/recover', { id: first.id, action: 'redispatch' });
+	const redispatched = await api('/api/executions/recover', { id: first.id, recovery: 'redispatch' });
 	expect([redispatched.status, field(redispatched.body, 'error')]).toEqual([
 		422,
 		`Release ${second.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -458,7 +458,7 @@ test('a takeover that a later takeover supersedes cannot be retried or redispatc
 	if (!third) throw new Error('Expected the second takeover');
 	expect(third.reclaims?.map(tag => [tag.name, tag.commit])).toEqual([['v1.0.0', fixed.sha]]);
 	for (const action of ['retry', 'redispatch']) {
-		const refused = await api('/api/executions/recover', { id: second.id, action });
+		const refused = await api('/api/executions/recover', { id: second.id, recovery: action });
 		expect([refused.status, field(refused.body, 'error')]).toEqual([
 			422,
 			`Release ${third.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -657,7 +657,7 @@ test('a retry refuses to run once the workflow branch has moved past the release
 	const moved = changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
@@ -677,7 +677,7 @@ test('a retry re-runs the failed jobs of a tagged release after the workflow bra
 	changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(16_000);
 	const [retried] = await releaseExecutions(api);
 	expect([run.attempt, retried?.runId, retried?.draftRelease]).toEqual([2, run.id, draft]);
@@ -691,7 +691,7 @@ test('a retry refuses a tagged release whose run built another commit after the 
 	const moved = changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
@@ -727,7 +727,7 @@ test('a retry of a tagged release refuses once its workflow branch no longer exi
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	repository.refs.set('tags/v1.0.0', merged.sha);
 	repository.refs.delete('heads/main');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref main no longer exists']);
 	const [kept] = await releaseExecutions(api);
 	expect([kept?.state, kept?.draftRelease, run.attempt]).toEqual(['failed', draft, 1]);
@@ -742,7 +742,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 	const moved = world.github.push(repository, { [file]: `${workflow}# fixed\n` }, 'Fix the release workflow');
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const dispatched = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const dispatched = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([dispatched.status, field(dispatched.body, 'state')]).toEqual([200, 'ready']);
 	await world.wait(16_000);
 	const runs = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id);
@@ -870,7 +870,7 @@ test('a redispatch drops the outputs of the superseded run', async () => {
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	expect((await releaseExecutions(api))[0]?.artifacts).toEqual([]);
 }, 60_000);
 
@@ -888,7 +888,7 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	expect(
 		world.github.dispatches.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).map(entry =>
@@ -904,7 +904,7 @@ test('a redispatch refuses a release whose version tag targets another commit', 
 	repository.refs.set('tags/v1.0.0', moved.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`The version tags of 1.0.0 do not all target ${merged.sha.slice(0, 12)}; retry the operation instead`,
@@ -922,7 +922,7 @@ test('a redispatch refuses a release that has not failed', async () => {
 	repository.refs.set('tags/v1.0.0', merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected a dispatched release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		'Only a failed or cancelled release can run the current workflow',
@@ -938,7 +938,7 @@ test('a redispatch refuses a branch that no longer contains the release commit',
 	repository.refs.set(`heads/${repository.defaultBranch}`, diverged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	const [stopped] = await releaseExecutions(api);
 	expect([stopped?.state, stopped?.reason]).toEqual([
@@ -964,7 +964,7 @@ test('a redispatch runs a cancelled release, and a retry then re-runs the failed
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	expect((await api('/api/executions/cancel', { id: releaseExecution.id })).status).toBe(200);
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	const current = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id)[1];
 	if (!current) throw new Error('Expected a run of the current workflow');
@@ -973,7 +973,7 @@ test('a redispatch runs a cancelled release, and a retry then re-runs the failed
 	await world.workflowRun(repository, current, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(16_000);
 	const [retried] = await releaseExecutions(api);
 	expect([
@@ -996,7 +996,7 @@ test('a redispatch refuses a release that never ran', async () => {
 	expect(waiting.state).toBe('awaiting-approval');
 	world.github.recordTag(repository, 'v1.0.1', 'f'.repeat(40), next.sha, true);
 	expect((await api('/api/executions/cancel', { id: waiting.id })).status).toBe(200);
-	const refused = await api('/api/executions/recover', { id: waiting.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: waiting.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Publish this release first; it never ran']);
 }, 60_000);
 

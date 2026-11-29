@@ -59,7 +59,7 @@ test('requests and durable release preparation use supplied dependencies with gl
 		new Request(`${origin}${routes.authenticatorsOptions.path}`, {
 			method: 'POST',
 			headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' },
-			body: JSON.stringify({ register: true }),
+			body: JSON.stringify({ kind: 'register' }),
 		}),
 	);
 	expect(security.status).toBe(200);

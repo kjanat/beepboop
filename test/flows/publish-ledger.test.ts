@@ -746,7 +746,7 @@ test('a retry after the branch moved finishes a published release whose run left
 	expect((await failRun(repository, identity, execution.id, jobs)).slice(0, 2)).toEqual([1, 'failed']);
 
 	world.github.push(repository, { 'README.md': '# lint\n\nMoved on.\n' }, 'Move the branch');
-	expect((await api('/api/executions/recover', { id: execution.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: execution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(2_000);
 	const reopened = await executionOf(repository, execution.id);
 	expect([reopened.state, reopened.runId, reopened.runAttempt, run.attempt]).toEqual(['running', run.id, 2, 2]);

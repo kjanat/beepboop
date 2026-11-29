@@ -51,7 +51,6 @@ const legacy = [
 	'POST /api/releases/plan',
 	'POST /api/releases/prepare',
 	'POST /api/executions/binaries',
-	'POST /api/executions/approval',
 	'POST /api/cli-sessions/revoke',
 	'POST /api/cli-sessions/revoke-all',
 	'POST /api/executions/cancel',
@@ -60,16 +59,11 @@ const legacy = [
 	'POST /api/authenticators/options',
 	'POST /api/authenticators/verify',
 	'POST /api/authenticators/remove',
-	'POST /api/packages/add',
-	'POST /api/packages/remove',
-	'POST /api/packages/subscription',
 	'POST /api/notifications/save',
 	'POST /api/notifications/remove',
 	'POST /api/credentials/replace',
 	'POST /api/credentials/reveal',
-	'POST /api/credentials/sync',
 	'POST /api/credentials/grant',
-	'POST /api/credentials/revoke',
 	'POST /api/workflow/token',
 	'POST /api/workflow/start',
 	'POST /api/workflow/begin',
@@ -181,14 +175,7 @@ test('every deprecated path logs route.deprecated with its replacement', async (
 		const { method, path, deprecatedPath } = routes[id];
 		return deprecatedPath ? [{ method, path: deprecatedPath, replacement: path }] : [];
 	});
-	expect(deprecated.map(entry => entry.path)).toEqual(expect.arrayContaining([
-		'/api/credentials/sync',
-		'/api/credentials/revoke',
-		'/api/executions/approval',
-		'/api/packages/add',
-		'/api/packages/remove',
-		'/api/packages/subscription',
-	]));
+	expect(deprecated.map(entry => entry.path)).toEqual(['/api/releases/update-references', '/api/workflow/release']);
 	for (const { method, path, replacement } of deprecated) {
 		const logs = loggedErrors();
 		const response = await world.handle(
@@ -206,21 +193,12 @@ test('every deprecated path logs route.deprecated with its replacement', async (
 	}
 });
 
-test('a recover request names the recovery, and the deprecated action field still works and warns', async () => {
+test('a recover request names the recovery', async () => {
 	const api = bearer(world, await world.cliSession());
-	const deprecation = expect.objectContaining({
-		event: 'route.deprecated',
-		path: '/api/executions/recover',
-		field: 'action',
-		replacement: 'recovery',
-	});
-	for (const [body, warned] of [[{ recovery: 'retry' }, false], [{ action: 'retry' }, true]] as const) {
-		const logs = loggedErrors();
-		const reply = await api('/api/executions/recover', { id: 'abcdef012345', ...body });
-		expect([reply.status, decodeSync(errorEnvelope, reply.body).problem?.code]).toEqual([404, 'not-found']);
-		if (warned) expect(logs.events()).toContainEqual(deprecation);
-		else expect(logs.events()).not.toContainEqual(deprecation);
-	}
+	const missing = await api('/api/executions/recover', { id: 'abcdef012345', recovery: 'retry' });
+	expect([missing.status, decodeSync(errorEnvelope, missing.body).problem?.code]).toEqual([404, 'not-found']);
+	const unnamed = await api('/api/executions/recover', { id: 'abcdef012345', action: 'retry' });
+	expect([unnamed.status, decodeSync(errorEnvelope, unnamed.body).problem?.code]).toEqual([400, 'invalid']);
 });
 
 test('contract calls round-trip through the server for a discovered repository', async () => {

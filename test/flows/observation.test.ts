@@ -436,7 +436,7 @@ test('retrying a failed observed tag release by its short ID re-runs the failed 
 	});
 	if (!failed) throw new Error('Expected the failed release');
 	const api = bearer(world, await world.cliSession());
-	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 12), action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 12), recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'id'), field(retried.body, 'state')]).toEqual([
 		200,
 		failed.id,
@@ -462,7 +462,7 @@ async function failedTagRelease(conclusion: string, tag: string, ref?: string) {
 	const [failed] = await complete(repository, { id: 9001, event: 'push', branch: tag, conclusion, attempt: 1 });
 	if (failed?.state !== 'failed') throw new Error('Expected the failed release');
 	const api = bearer(world, await world.cliSession());
-	const retry = () => api('/api/executions/recover', { id: failed.id, action: 'retry' });
+	const retry = () => api('/api/executions/recover', { id: failed.id, recovery: 'retry' });
 	return { repository, failed, retry };
 }
 
@@ -531,7 +531,7 @@ test('a retry of a branch run under a shorthand pattern ignores a tag created wi
 	const later = world.github.push(repository, { 'README.md': '# widget\n' }, 'Document widget');
 	repository.refs.set('tags/widget-v1.2.0', later.sha);
 	const api = bearer(world, await world.cliSession());
-	const retried = await api('/api/executions/recover', { id: failed?.id ?? '', action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed?.id ?? '', recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'state')]).toEqual([200, 'uncertain']);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
 });
@@ -636,7 +636,7 @@ test('a retry refuses an observed release whose run succeeded', async () => {
 
 test('a short ID that matches no operation is unknown', async () => {
 	const api = bearer(world, await world.cliSession());
-	const missing = await api('/api/executions/recover', { id: 'abcdef012345', action: 'retry' });
+	const missing = await api('/api/executions/recover', { id: 'abcdef012345', recovery: 'retry' });
 	expect(missing.status).toBe(404);
 });
 
@@ -667,7 +667,7 @@ test('a short ID shared by two operations is refused before either changes', asy
 	const api = bearer(world, await world.cliSession());
 	for (
 		const refused of [
-			await api('/api/executions/recover', { id: prefix, action: 'retry' }),
+			await api('/api/executions/recover', { id: prefix, recovery: 'retry' }),
 			await api('/api/executions/cancel', { id: prefix }),
 		]
 	) {
@@ -685,10 +685,10 @@ test('a short ID shared by two operations is refused before either changes', asy
 test('a short ID needs eight characters', async () => {
 	const { repository, failed } = await failedTagRelease('failure', 'widget-v1.2.0');
 	const api = bearer(world, await world.cliSession());
-	const short = await api('/api/executions/recover', { id: failed.id.slice(0, 7), action: 'retry' });
+	const short = await api('/api/executions/recover', { id: failed.id.slice(0, 7), recovery: 'retry' });
 	expect(short.status).toBe(404);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
-	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 8), action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 8), recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
 });
@@ -709,13 +709,13 @@ test('a full ID with its repository reaches an operation the index has no row fo
 	const { repository, failed } = await failedTagRelease('failure', 'widget-v1.2.0');
 	await world.db.prepare('DELETE FROM executions WHERE id=?').bind(failed.id).run();
 	const api = bearer(world, await world.cliSession());
-	const unknown = await api('/api/executions/recover', { id: failed.id, action: 'retry' });
+	const unknown = await api('/api/executions/recover', { id: failed.id, recovery: 'retry' });
 	expect(unknown.status).toBe(404);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
 	const retried = await api('/api/executions/recover', {
 		id: failed.id,
 		repositoryId: repository.id,
-		action: 'retry',
+		recovery: 'retry',
 	});
 	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);

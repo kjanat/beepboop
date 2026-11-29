@@ -1704,7 +1704,7 @@ test('a retry after the branch moved refuses a release whose module tag is missi
 			failed.sourceSha.slice(0, 12)
 		}; prepare the release again`;
 		const retry = async () => {
-			const reply = await api('/api/executions/recover', { id: releaseExecutionId, action: 'retry' });
+			const reply = await api('/api/executions/recover', { id: releaseExecutionId, recovery: 'retry' });
 			seen.push([reply.status, reply.status === 200 ? run.attempt : text(reply.body, 'error')]);
 		};
 		await retry();

@@ -525,7 +525,7 @@ test('retrying a release that stopped on checks dispatches it without waiting fo
 	await world.wait(16_000);
 	const [stopped] = await releaseExecutions(api);
 	passChecks(repository, head);
-	expect((await api('/api/executions/recover', { id: stopped?.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: stopped?.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(1_000);
 	expect(repository.runs.map(run => run.inputs.beepboop_execution_id)).toEqual([stopped?.id]);
 });
@@ -675,7 +675,7 @@ async function refusedBump() {
 	if (!prepared || !head) throw new Error('The refused bump recorded no commit');
 	expect(prepared.state).toBe('failed');
 	const retry = async () => {
-		expect((await api('/api/executions/recover', { id: prepared.id, action: 'retry' })).status).toBe(200);
+		expect((await api('/api/executions/recover', { id: prepared.id, recovery: 'retry' })).status).toBe(200);
 		await world.wait(16_000);
 		return (await executions(api)).find(entry => entry.id === prepared.id);
 	};
