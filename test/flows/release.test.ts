@@ -1048,13 +1048,7 @@ test('a later run replaces a failed run only for the same release target', async
 		requiresPreparation: true,
 	});
 	const prepare = (id: string, at: number, group: string, state: Execution['state']) =>
-		run(id, at, {
-			operation: 'prepare',
-			version: undefined,
-			preparation: { _tag: 'Delegated', plan: plan(group) },
-			publications: [],
-			state,
-		});
+		run(id, at, { operation: 'prepare', version: undefined, plan: plan(group), publications: [], state });
 	const readable = [
 		run('a-failed', 1, { releaseSet: set('a') }),
 		run('b-done', 2, { releaseSet: set('b'), state: 'succeeded' }),
