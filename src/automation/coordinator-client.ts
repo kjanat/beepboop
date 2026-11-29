@@ -9,12 +9,12 @@ import { executionStates } from '@/domain/execution-states.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
+import { claimStep, nextStep, reportStep } from '@/domain/publication-ledger-protocol.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
-import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
-import { claimStep, nextStep, reportStep } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import {
 	automationEventSchema,

@@ -36,6 +36,7 @@ import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
+import { publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -49,7 +50,6 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { publishWaitMinutes } from '@/publication/contract.ts';
 import { ledgerSchema } from '@/publication/ledger.ts';
 import { pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 import type { Command, Runner } from '@/publication/runner/publish.ts';

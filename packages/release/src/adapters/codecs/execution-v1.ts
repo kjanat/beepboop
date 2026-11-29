@@ -10,6 +10,7 @@ import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
+import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
@@ -24,7 +25,6 @@ import { storedBinding, storedConfiguration } from '@/persistence/codecs/configu
 import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { outcomes } from '@/publication/domain/publication.ts';
 import { autoMergeSchema, preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';

@@ -8,12 +8,12 @@ import {
 	selectorKey,
 } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { LedgerManager } from '@/domain/publication-ledger-protocol.ts';
+import { ledgerManagers } from '@/domain/publication-ledger-protocol.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { isPrerelease } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
-import type { LedgerManager } from '@/publication/contract.ts';
-import { ledgerManagers } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { Ledger, LedgerRecord } from '@/publication/ledger.ts';
 import { availability, label, released, runHolder } from '@/publication/ledger.ts';

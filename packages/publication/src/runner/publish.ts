@@ -5,13 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Scope } from 'effect';
 import { Data, Effect, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
-import { terminate } from '@/host/process.ts';
-import { mask } from '@/host/workflow-commands.ts';
-import { sha256Hex } from '@/kernel/crypto/sha256.ts';
-import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
-import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
-import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
+import type { LedgerEntry, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import {
 	claimStep,
 	nextStep,
@@ -19,7 +13,13 @@ import {
 	publishWaitMinutes,
 	releasedState,
 	settledStep,
-} from '@/publication/contract.ts';
+} from '@/domain/publication-ledger-protocol.ts';
+import { terminate } from '@/host/process.ts';
+import { mask } from '@/host/workflow-commands.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
+import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
 export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}

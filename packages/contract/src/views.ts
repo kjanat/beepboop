@@ -5,6 +5,7 @@ import { executionApprovers } from '@/domain/execution-approvers.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
+import { outcomes } from '@/domain/publication-outcomes.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
@@ -17,7 +18,6 @@ import {
 } from '@/domain/workflow-begin-views.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { outcomes } from '@/publication/domain/publication.ts';
 import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
 import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
 import { plannedGroup, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';

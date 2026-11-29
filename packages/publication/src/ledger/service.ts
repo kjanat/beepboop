@@ -6,9 +6,9 @@ import { packageId, parseIdentityUpgradingLegacyTypes } from '@/domain/package-i
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
 import { publicationDependencyCycle } from '@/domain/publication-order.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
-import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { Ledger, LedgerRecord } from '@/publication/ledger.ts';

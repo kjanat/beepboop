@@ -12,6 +12,7 @@ import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, decodeRequest, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
+import { outcomes } from '@/domain/publication-outcomes.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -20,7 +21,6 @@ import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { outcomes } from '@/publication/domain/publication.ts';
 import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
 import {

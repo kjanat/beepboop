@@ -1,8 +1,7 @@
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { Outcome } from '@/domain/publication-outcomes.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 
-export const outcomes = ['pending', 'succeeded', 'failed', 'cancelled', 'uncertain', 'skipped'] as const;
-export type Outcome = (typeof outcomes)[number];
 interface PublicationFields {
 	identity?: PackageIdentity;
 	id: string;

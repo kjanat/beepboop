@@ -2,10 +2,11 @@ import type { Scope } from 'effect';
 import { Effect, Result } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { Outcome } from '@/domain/publication-outcomes.ts';
 import { parseSemVer } from '@/domain/version.ts';
 import { ResponseReadError, responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import type { Outcome, Publication } from '@/publication/domain/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import type { LookupOutcome } from '@/publication/registries/outcome.ts';
 import { CheckOutcome, VerificationOutcome } from '@/publication/registries/outcome.ts';
 

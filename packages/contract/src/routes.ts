@@ -27,6 +27,15 @@ import {
 	watchInput,
 } from '@/domain/notification-request-and-view-schemas.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
+import {
+	claimStep,
+	nextStep,
+	publishClaimRequest,
+	publishNextRequest,
+	publishReportRequest,
+	publishRunnerPaths,
+	reportStep,
+} from '@/domain/publication-ledger-protocol.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
@@ -44,15 +53,6 @@ import {
 	numberFromInput,
 	refined,
 } from '@/kernel/schema/structs.ts';
-import {
-	claimStep,
-	nextStep,
-	publishClaimRequest,
-	publishNextRequest,
-	publishReportRequest,
-	publishRunnerPaths,
-	reportStep,
-} from '@/publication/contract.ts';
 import { preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
 import { setupPlan } from '@/setup/plan.ts';
