@@ -11,6 +11,7 @@ import {
 	winGetTagPrefixPattern,
 	workflowFilePattern,
 } from '@/domain/catalog.ts';
+import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
@@ -50,13 +51,7 @@ import {
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagVersionSourceSchema } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
-import {
-	actionsRevisionPattern,
-	tagPrefixSchema,
-	workflowRefSchema,
-	workflowSetup,
-	workflowSetupValue,
-} from '@/domain/workflow-setup.ts';
+import { tagPrefixSchema, workflowRefSchema, workflowSetup, workflowSetupValue } from '@/domain/workflow-setup.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';

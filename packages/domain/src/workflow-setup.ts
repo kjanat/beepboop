@@ -70,5 +70,4 @@ export const workflowSetup = mapped(
 	description: 'Setup input that generates this workflow file. Change it through a setup update PR.',
 });
 export type WorkflowSetupInput = Encoded<typeof workflowSetup>;
-export const actionsRevisionPattern = /^(?:[a-f0-9]{40}|v\d+(?:\.\d+){0,2})$/;
 export const generatedWorkflow = workflow;

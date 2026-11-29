@@ -1,5 +1,6 @@
 import { Effect, Schema, Struct } from 'effect';
 import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
+import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import type { DeprecatedKey } from '@/domain/configuration/names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
@@ -24,13 +25,7 @@ import {
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
 import { versionFileRuleSchema } from '@/domain/version-file-rules.ts';
-import {
-	actionsRevisionPattern,
-	generatedWorkflow,
-	tagPrefixSchema,
-	workflowRefSchema,
-	workflowTriggers,
-} from '@/domain/workflow-setup.ts';
+import { generatedWorkflow, tagPrefixSchema, workflowRefSchema, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
