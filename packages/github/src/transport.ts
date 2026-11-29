@@ -1,6 +1,6 @@
 import { Clock, Context, Data, Effect, Layer } from 'effect';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { legacyDiagnostic } from '@/domain/problems/diagnostics.ts';
+import { preconditionDiagnostic } from '@/domain/problems/diagnostics.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
@@ -50,7 +50,7 @@ class ServerError extends Data.TaggedError('ServerError')<{ readonly message: st
 function gitHubRejectionProblem(status: number, message: string, retryAt: number | undefined): ApiError {
 	if (retryAt !== undefined) return { code: 'upstream', service: 'github', retryable: true };
 	if (status === 401 || status === 403) return { code: 'forbidden', reason: message };
-	return { code: 'precondition', diagnostics: [legacyDiagnostic(message)] };
+	return { code: 'precondition', diagnostics: [preconditionDiagnostic(message)] };
 }
 
 export class GitHubRejection extends DomainError {
@@ -132,7 +132,7 @@ export const gitHubRequest = Effect.fn('GitHub.request')(function*(
 			if (response.status >= 500 && safeRead) return yield* new ServerError({ message });
 			return yield* response.status >= 500
 				? upstream('github', message)
-				: domainError({ code: 'precondition', diagnostics: [legacyDiagnostic(message)] }, message);
+				: domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] }, message);
 		}
 		if (response.status === 204) return null;
 		return yield* responseJson(response).pipe(

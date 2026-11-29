@@ -1,6 +1,6 @@
 import type { Effect } from 'effect';
 import { Data, Schema } from 'effect';
-import { diagnostic } from '@/domain/problems/diagnostics.ts';
+import { diagnostic, preconditionDiagnostic } from '@/domain/problems/diagnostics.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct, schemaIssues } from '@/kernel/schema/structs.ts';
@@ -91,7 +91,7 @@ const resourceLabels = {
 export function messageOf(problem: ApiError): string {
 	switch (problem.code) {
 		case 'unauthenticated':
-			return 'Administrator authentication required';
+			return 'Authentication required';
 		case 'forbidden':
 			return problem.reason;
 		case 'not-found':
@@ -132,7 +132,6 @@ export function envelope(problem: ApiError, message = messageOf(problem)): Error
 export function notFound(resource: Resource, message?: string, id?: string): DomainError {
 	return domainError({ code: 'not-found', resource, ...(id === undefined ? {} : { id }) }, message);
 }
-export const securityKeyRequired = 'This action needs a security-key touch; upgrade the beepboop CLI';
 export function forbidden(reason: string): DomainError {
 	return domainError({ code: 'forbidden', reason });
 }
@@ -143,7 +142,7 @@ export function conflict(kind: (typeof conflictKinds)[number], message: string):
 	return domainError({ code: 'conflict', kind }, message);
 }
 export function precondition(message: string): DomainError {
-	return domainError({ code: 'precondition', diagnostics: [{ code: 'legacy', severity: 'blocking', message }] });
+	return domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] });
 }
 export function invalid(message: string, path: (string | number)[] = []): DomainError {
 	return domainError({ code: 'invalid', issues: [{ path, message }] }, message);

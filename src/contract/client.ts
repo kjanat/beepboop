@@ -1,7 +1,8 @@
 import { Data, Effect } from 'effect';
+import { securityKeyRequired } from '@/auth/elevation.ts';
 import type { Method, Route } from '@/contract/routes.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
-import { errorEnvelope, securityKeyRequired } from '@/domain/problems/domain-error.ts';
+import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { isJson } from '@/kernel/http/json-requests.ts';

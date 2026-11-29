@@ -23,6 +23,7 @@ export const diagnosticCodes = [
 	'license-missing',
 	'package-metadata',
 	'legacy',
+	'unclassified-precondition',
 	'invalid-configuration',
 	'configuration-drift',
 	'lookup-failed',
@@ -58,6 +59,10 @@ export type Diagnostic = Decoded<typeof diagnostic>;
 
 export function legacyDiagnostic(message: string): Diagnostic {
 	return { code: 'legacy', severity: 'blocking', message };
+}
+
+export function preconditionDiagnostic(message: string): Diagnostic {
+	return { code: 'unclassified-precondition', severity: 'blocking', message };
 }
 
 export function fileProblem(
