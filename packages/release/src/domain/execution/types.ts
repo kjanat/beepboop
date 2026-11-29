@@ -1,5 +1,6 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
@@ -9,7 +10,6 @@ import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { Publication } from '@/publication/publication.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
-import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';

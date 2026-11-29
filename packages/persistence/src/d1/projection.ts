@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ProjectedEntity } from '@/persistence/change-feed.ts';
 import type { Sql, SqlDatabase, SqlStatement } from '@/persistence/d1/database.ts';
@@ -12,7 +13,7 @@ interface Common {
 	updatedAt: number;
 }
 export type Projection =
-	| (Common & { entity: 'execution'; state: string })
+	| (Common & { entity: 'execution'; state: ExecutionState })
 	| (Common & { entity: Exclude<ProjectedEntity, 'execution'> });
 
 export interface CompletionMetadata {
@@ -23,7 +24,7 @@ export interface CompletionMetadata {
 	readonly at: number | null;
 }
 export interface ProjectionRules {
-	readonly executionState: (document: string) => string | undefined;
+	readonly executionState: (document: string) => ExecutionState | undefined;
 	readonly completion: (document: string, repositoryId: number) => CompletionMetadata | undefined;
 }
 

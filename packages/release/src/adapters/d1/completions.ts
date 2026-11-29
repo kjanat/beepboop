@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import { isDecodingFailure } from '@/domain/problems/decoding.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
@@ -31,7 +32,7 @@ export function completionMetadata(document: string, repositoryId: number): Comp
 	}
 }
 
-function executionState(document: string): string | undefined {
+function executionState(document: string): ExecutionState | undefined {
 	try {
 		return decodeExecutionV1(JSON.parse(document)).state;
 	} catch (error) {

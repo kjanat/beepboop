@@ -142,7 +142,7 @@ test('old writer inserts and higher-revision updates invalidate metadata and sta
 					repositoryId: 1,
 					revision: 1,
 					document: JSON.stringify(row),
-					state: row.state,
+					state: 'blocked',
 					updatedAt: 1,
 				},
 				{ entity: 'release', id: 'release', repositoryId: 1, revision: 1, document: release(), updatedAt: 20 },

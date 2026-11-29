@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { migrationFiles, TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
 import { Store } from '@/automation/store.ts';
-import { executionStates } from '@/release/domain/execution/states.ts';
+import { executionStates } from '@/domain/execution-states.ts';
 
 const migration = '0025_known_execution_states.sql';
 const migrationSql = readFileSync(join(import.meta.dir, '../../packages/persistence/migrations', migration), 'utf8');

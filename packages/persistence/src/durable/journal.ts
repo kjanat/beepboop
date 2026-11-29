@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
+import { executionStates } from '@/domain/execution-states.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
@@ -35,7 +36,7 @@ export interface JournalLayout {
 	readonly outbox: Keyspace<OutboxEntry>;
 	readonly sequence: Singleton<number>;
 }
-const projectedExecution = looseStruct({ state: Schema.String, updatedAt: Schema.Finite });
+const projectedExecution = looseStruct({ state: Schema.Literals(executionStates), updatedAt: Schema.Finite });
 
 function projection(entry: OutboxEntry, value: unknown, now: number): Projection | undefined {
 	if (value === undefined) return undefined;

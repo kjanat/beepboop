@@ -2,6 +2,8 @@ import { Schema } from 'effect';
 import { Grant } from '@/credentials/grant.ts';
 import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { managerNames } from '@/domain/catalog.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
+import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
@@ -11,8 +13,7 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { outcomes } from '@/publication/publication.ts';
 import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
-import type { ExecutionState } from '@/release/domain/execution/states.ts';
-import { approvalRequest, executionStates, retiredStates } from '@/release/domain/execution/states.ts';
+import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
 import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;

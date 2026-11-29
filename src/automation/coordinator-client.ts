@@ -3,6 +3,8 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
 import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
+import { executionStates } from '@/domain/execution-states.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -26,8 +28,6 @@ import type { DistributionFile } from '@/release/distribution/validation.ts';
 import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
-import type { ExecutionState } from '@/release/domain/execution/states.ts';
-import { executionStates } from '@/release/domain/execution/states.ts';
 import type {
 	Artifact,
 	AutomationEvent,

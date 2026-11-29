@@ -1,4 +1,5 @@
 import { Schema } from 'effect';
+import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
@@ -25,7 +26,7 @@ import {
 } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
-import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
+import { approvalRequest } from '@/release/domain/execution/states.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
