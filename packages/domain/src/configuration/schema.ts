@@ -50,7 +50,7 @@ import {
 } from '@/domain/workflow-setup.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
-import type { Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
+import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	mapped,
 	matchesPattern,
@@ -551,7 +551,7 @@ export const configurationSchema = mapped(
 			extends: mutableArray(
 				Schema.String.check(matchesPattern(presetReferencePattern, { message: 'Invalid preset reference' })),
 			).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-			managers: mutableArray(Schema.Literals(managerNames)).pipe(
+			managers: mutableArray(managerName).pipe(
 				Schema.withDecodingDefault(Effect.succeed([...managerNames])),
 			),
 			streams: mutableRecord(identifier, streamSchema()).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
@@ -594,7 +594,6 @@ export const configurationSchema = mapped(
 	}),
 	value => value,
 ).annotate({ title: 'Repository release automation' });
-export type ConfigurationInput = Encoded<typeof configurationSchema>;
 export type Configuration = Decoded<typeof configurationSchema>;
 
 function codeOf(issue: ReturnType<typeof schemaIssues>[number]): DiagnosticCode {

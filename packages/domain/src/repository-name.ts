@@ -2,7 +2,8 @@ import { Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 
-export const repositoryNamePattern = /^[\w.-]+\/[\w.-]+$/;
+export const repositoryNameText = String.raw`[\w.-]+\/[\w.-]+`;
+export const repositoryNamePattern = new RegExp(`^${repositoryNameText}$`);
 
 export function validRepository(repository: string): boolean {
 	return repositoryNamePattern.test(repository) && repository.split('/').every(part => part !== '.' && part !== '..');

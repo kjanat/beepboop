@@ -3,7 +3,7 @@ import { binaries } from '@/domain/binary-platforms.ts';
 import { refPattern, tagPrefixPattern, validRef, validTagPrefix, workflowFilePattern } from '@/domain/catalog.ts';
 import { credentialAliasPattern, githubSecretNamePattern } from '@/domain/credential-names.ts';
 import { existingTriggers, existingTriggersDescription, triggersOfExistingTriggers } from '@/domain/setup-terms.ts';
-import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
+import type { Encoded } from '@/kernel/schema/structs.ts';
 import {
 	mapped,
 	matchesPattern,
@@ -69,7 +69,6 @@ export const workflowSetup = mapped(
 	identifier: 'workflowSetup',
 	description: 'Setup input that generates this workflow file. Change it through a setup update PR.',
 });
-export type WorkflowSetup = Decoded<typeof workflowSetup>;
 export type WorkflowSetupInput = Encoded<typeof workflowSetup>;
 export const actionsRevisionPattern = /^(?:[a-f0-9]{40}|v\d+(?:\.\d+){0,2})$/;
-export const setupWorkflow = workflow;
+export const generatedWorkflow = workflow;

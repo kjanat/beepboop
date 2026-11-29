@@ -5,7 +5,7 @@ import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
-import { setupWorkflow } from '@/domain/workflow-setup.ts';
+import { generatedWorkflow } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile } from '@/setup/editing/commands.ts';
@@ -286,7 +286,7 @@ export function workflow(
 				const kept = initial?.file === editor.file() ? initial : undefined;
 				const secrets = yield* credentials.read();
 				const built = binaries ? yield* binaries.read() : undefined;
-				const parsed = safeDecode(setupWorkflow, {
+				const parsed = safeDecode(generatedWorkflow, {
 					file: editor.file(),
 					job: chosen,
 					triggers: triggers.disabled ? 'review' : triggerHandovers.find(value => value === triggers.value) ?? 'review',

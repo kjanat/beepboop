@@ -6,7 +6,12 @@ import { reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
-import { actionsRevisionPattern, setupWorkflow, tagPrefixSchema, workflowRefSchema } from '@/domain/workflow-setup.ts';
+import {
+	actionsRevisionPattern,
+	generatedWorkflow,
+	tagPrefixSchema,
+	workflowRefSchema,
+} from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import {
@@ -32,7 +37,7 @@ const observed = strictStruct(
 );
 const operation = strictStruct(
 	mutableStruct({
-		...setupWorkflow.fields,
+		...generatedWorkflow.fields,
 		...{
 			name: refined(
 				identifier,
@@ -90,8 +95,8 @@ export const setupStream = strictStruct(
 		companionModules: Schema.optional(mutableArray(Schema.String)),
 		observe: Schema.optional(mutableArray(observed)),
 		needs: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
-		prepare: Schema.optional(setupWorkflow),
-		release: Schema.optional(setupWorkflow),
+		prepare: Schema.optional(generatedWorkflow),
+		release: Schema.optional(generatedWorkflow),
 		operations: Schema.optional(mutableArray(operation)),
 	}).fields,
 );

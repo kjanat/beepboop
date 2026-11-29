@@ -1,3 +1,5 @@
+import { repositoryNameText } from '@/domain/repository-name.ts';
+
 export const builtinPresetNames = ['default', 'github-action', 'maintenance', 'npm', 'rust-workspace'] as const;
 export type BuiltinPresetName = (typeof builtinPresetNames)[number];
 export type PresetReference =
@@ -6,7 +8,7 @@ export type PresetReference =
 export const builtinPresetPrefix = 'beepboop:';
 export const defaultPreset = `${builtinPresetPrefix}default`;
 export const presetReferencePattern = new RegExp(
-	`^(?:github>([\\w.-]+\\/[\\w.-]+):([\\w-]+)(?:#([\\w./-]+))?|${builtinPresetPrefix}(${
+	`^(?:github>(${repositoryNameText}):([\\w-]+)(?:#([\\w./-]+))?|${builtinPresetPrefix}(${
 		builtinPresetNames.join('|')
 	}))$`,
 );

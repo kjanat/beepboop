@@ -27,12 +27,6 @@ export const identity: Schema.Codec<PackageIdentity, unknown> = mutableStruct({
 	subpath: Schema.optional(Schema.String),
 });
 const publication = publicationSchema();
-const _registryState = Schema.Union([
-	mutableStruct({ state: Schema.Literal('published'), version: Schema.String }),
-	mutableStruct({ state: Schema.Literal('missing') }),
-	mutableStruct({ state: Schema.Literal('failed'), reason: Schema.String }),
-	mutableStruct({ state: Schema.Literal('unchecked') }),
-]);
 export const channel = Schema.Union([
 	mutableStruct({
 		destination: Schema.Literal('homebrew'),

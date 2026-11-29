@@ -31,7 +31,7 @@ export function mergeConfiguration(
 			// Keep other inherited inputs and allow an explicitly supplied phase input to override this cleanup.
 			const inputs = record(base.inputs);
 			if (Result.isSuccess(inputs) && Object.hasOwn(inputs.success, 'beepboop_operation')) {
-				const { beepboop_operation: _phase, ...userInputs } = inputs.success;
+				const { beepboop_operation: _operation, ...userInputs } = inputs.success;
 				result.inputs = userInputs;
 			}
 		}
