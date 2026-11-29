@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { Grant } from '@/credentials/grant.ts';
 import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { managerNames } from '@/domain/catalog.ts';
+import { executionApprovers } from '@/domain/execution-approvers.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
@@ -62,9 +63,6 @@ export interface Status {
 export type { ExecutionState };
 export { approvalRequest, executionStates, releaseSetRequest, retiredStates };
 export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
-
-export const executionApprovers = ['merge', 'start'] as const;
-export type ExecutionApprover = (typeof executionApprovers)[number];
 
 export const executionPublicationView = mutableStruct({
 	id: Schema.String,

@@ -1,6 +1,7 @@
 import type { Status, Tone } from '@/contract/views.ts';
 import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
+import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { startLabels } from '@/domain/release-start.ts';
@@ -71,7 +72,7 @@ export function executionCard(run: Execution, now: number) {
 	const reason = shownReason(run.reason);
 	const origin = run.started
 		? [`Started from ${startLabels[run.started.via]}.`]
-		: run.approvedBy === 'merge'
+		: run.approvedBy === mergeApprover
 		? ['You merged the version PR.']
 		: [];
 	const wait = automatic

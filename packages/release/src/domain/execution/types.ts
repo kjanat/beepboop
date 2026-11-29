@@ -2,6 +2,7 @@ import type { Actor } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
+import type { ExecutionApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
@@ -146,7 +147,7 @@ export interface ExecutionCommonFields {
 	currentWorkflow?: boolean;
 	draftRelease?: { id: number; tag: string };
 	titled?: boolean;
-	approvedBy?: 'merge' | 'start';
+	approvedBy?: ExecutionApprover;
 	started?: ReleaseStarted;
 	skippedGates?: GateSkip[];
 	gateFindings?: GateFinding[];

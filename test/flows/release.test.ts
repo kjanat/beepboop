@@ -22,6 +22,7 @@ import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
 import { routes } from '@/contract/routes.ts';
+import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -1179,6 +1180,12 @@ test('the execution card note follows the wait, the approval, the failure and th
 		'The workflow finished. Beepboop is waiting for the registries to show every publication.',
 		'Follow the workflow and publication results below.',
 	]);
+});
+
+test('the execution card wait names a merged version PR as its origin', async () => {
+	const { finished } = await finishedRelease('pending');
+	const card = executionCard({ ...inState(finished, 'awaiting-approval'), approvedBy: mergeApprover }, Date.now());
+	expect(card.wait?.detail).toStartWith('You merged the version PR.');
 });
 
 test('runs created in the same millisecond have one order whatever the input order', async () => {

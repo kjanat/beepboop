@@ -8,6 +8,7 @@ import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
 import type { BinaryProgress, ExecutionView } from '@/contract/views.ts';
 import { retiredStates, undispatchedStates } from '@/contract/views.ts';
+import { startApprover } from '@/domain/execution-approvers.ts';
 import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -204,7 +205,7 @@ export function followRelease(
 			const execution = rows.find(row => row.id === followed.execution.id);
 			const releaseExecution = rows.find(row =>
 				releaseExecutionId === undefined
-					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === 'start'
+					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === startApprover
 					: row.id === releaseExecutionId
 			);
 			if (!announced && execution) {
