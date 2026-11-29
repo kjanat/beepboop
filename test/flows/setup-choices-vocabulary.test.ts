@@ -1,11 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, expectTypeOf, test } from 'bun:test';
+import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import type { ReadableSetupChoices, SetupChoices } from '@/setup/contract.ts';
-import {
-	deprecatedSetupChoiceKeys,
-	deprecatedSetupChoiceWarnings,
-	setupChoicesReadableCodec,
-} from '@/setup/contract.ts';
+import type { ReadableSetupChoices, SetupChoices, setupApplyRequest, setupPreviewRequest } from '@/setup/contract.ts';
+import { deprecatedSetupChoiceWarnings, setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
 const operation = { ...workflow, file: 'docs.yml', name: 'docs', needs: ['release'], publications: [] };
@@ -37,7 +34,7 @@ const readable: ReadableSetupChoices = {
 		operations: [{ ...operation, existingTriggers: 'keep-and-report' }],
 	}],
 };
-const legacy: ReadableSetupChoices = {
+const legacy = {
 	streams: [{
 		name: 'main',
 		packages: ['pkg:npm/widget'],
@@ -55,13 +52,30 @@ const legacy: ReadableSetupChoices = {
 test('setup choices decode from the readable names and encode back to them', () => {
 	expect(decodeSync(setupChoicesReadableCodec, readable)).toEqual(internal);
 	expect(encodeSync(setupChoicesReadableCodec, internal)).toEqual(readable);
-	expect(deprecatedSetupChoiceKeys(readable)).toEqual([]);
+	expect(decodeSync(setupChoicesInputCodec, readable)).toEqual({ choices: internal, deprecatedKeys: [] });
+	expect(encodeSync(setupChoicesInputCodec, { choices: internal, deprecatedKeys: [] })).toEqual(readable);
+});
+
+test('the encoded setup choices declare only the readable names', () => {
+	expectTypeOf<SetupChoices>().not.toExtend<ReadableSetupChoices>();
+	expectTypeOf<SetupChoices>().not.toExtend<NonNullable<Encoded<typeof setupPreviewRequest>['choices']>>();
+	expectTypeOf<SetupChoices>().not.toExtend<NonNullable<Encoded<typeof setupApplyRequest>['choices']>>();
+	const parsed = safeDecode(setupChoicesReadableCodec, legacy);
+	expect(parsed.success).toBe(false);
+	expect(parsed.error ? schemaIssues(parsed.error).map(issue => [issue.path.join('.'), issue.message]) : []).toEqual([
+		['streams.0.versionScope', 'Missing key'],
+		['streams.0.mustPublish', 'Missing key'],
+		['streams.0.prepare', 'Unrecognized key: "triggers"'],
+		['streams.0.release', 'Unrecognized key: "triggers"'],
+		['streams.0.operations.0', 'Unrecognized key: "triggers"'],
+	]);
 });
 
 test('setup choices with the earlier names decode as deprecated aliases and warn about each name', () => {
-	expect(decodeSync(setupChoicesReadableCodec, legacy)).toEqual(internal);
-	expect(encodeSync(setupChoicesReadableCodec, decodeSync(setupChoicesReadableCodec, legacy))).toEqual(readable);
-	expect(deprecatedSetupChoiceWarnings('--choices choices.json', legacy)).toEqual([
+	const decoded = decodeSync(setupChoicesInputCodec, legacy);
+	expect(decoded.choices).toEqual(internal);
+	expect(encodeSync(setupChoicesReadableCodec, decoded.choices)).toEqual(readable);
+	expect(deprecatedSetupChoiceWarnings('--choices choices.json', decoded.deprecatedKeys)).toEqual([
 		'--choices choices.json: streams[0].versioning is deprecated. Use streams[0].versionScope.',
 		'--choices choices.json: streams[0].approval is deprecated. Use streams[0].publishWhen.',
 		'--choices choices.json: streams[0].start is deprecated. Use streams[0].startFrom.',
@@ -77,9 +91,9 @@ test('a readable setup choice wins over its earlier name, and a missing scope is
 	const [stream] = readable.streams;
 	if (!stream) throw new Error('stream expected');
 	const both = { streams: [{ ...stream, versioning: 'workspace', required: [], approval: 'push' }] };
-	expect(decodeSync(setupChoicesReadableCodec, both)).toEqual(internal);
+	expect(decodeSync(setupChoicesInputCodec, both).choices).toEqual(internal);
 	const { versionScope: _scope, ...unscoped } = stream;
-	const parsed = safeDecode(setupChoicesReadableCodec, { streams: [unscoped] });
+	const parsed = safeDecode(setupChoicesInputCodec, { streams: [unscoped] });
 	expect(parsed.success).toBe(false);
 	expect(parsed.error ? schemaIssues(parsed.error).map(issue => issue.message) : []).toContain(
 		'Missing key: versionScope',

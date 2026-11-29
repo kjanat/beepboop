@@ -107,7 +107,7 @@ import type { AutomationCoordinator } from '@/server/durable/automation-coordina
 import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec, setupChoicesSchema } from '@/setup/contract.ts';
+import { setupChoicesInputCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';
@@ -731,8 +731,8 @@ export class AutomationService {
 		return Effect.gen({ self: this }, function*() {
 			const saved = yield* this.setupDocument(repository.id);
 			if (saved?.url !== `https://github.com/${repository.name}/pull/${pull}`) return undefined;
-			const choices = yield* fromSync(() => decodeSync(Schema.optional(setupChoicesReadableCodec), saved.choices));
-			return choices && { saved, choices };
+			const input = yield* fromSync(() => decodeSync(Schema.optional(setupChoicesInputCodec), saved.choices));
+			return input && { saved, choices: input.choices };
 		});
 	}
 	private backfill(

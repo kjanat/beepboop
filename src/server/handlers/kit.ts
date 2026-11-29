@@ -76,12 +76,20 @@ export function admin<Q extends Contract, S extends Contract>(
 	route: Route<Q, S>,
 	handle: Handle<Q, S, AdminContext>,
 ): Endpoint<Route<Q, S>> {
+	return adminWithRequestDecoder(route, route.request, handle);
+}
+
+export function adminWithRequestDecoder<Q extends Contract, I extends Contract, S extends Contract>(
+	route: Route<Q, S>,
+	requestDecoder: I,
+	handle: Handle<I, S, AdminContext>,
+): Endpoint<Route<Q, S>> {
 	return {
 		route,
 		run: (context, read) =>
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
-				const input = yield* parsed(route, read);
+				const input = yield* read.pipe(Effect.flatMap(raw => decodeRequest(requestDecoder, raw)));
 				const channel = adminChannel(context.request);
 				return yield* respond(
 					route.response,

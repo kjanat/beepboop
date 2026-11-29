@@ -8,7 +8,8 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
+import type { DeprecatedKey } from '@/domain/configuration/names.ts';
+import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const publication = publicationSchema({
 	publication: 'Invalid package publication',
@@ -78,9 +79,22 @@ export const setupPlan = mutableStruct({
 export type SetupPlan = Decoded<typeof setupPlan>;
 export type PublishingCheck = NonNullable<SetupPlan['publishingChecks']>[number];
 
+const setupPlanInput = mutableStruct({ ...setupPlan.fields, choices: setupChoicesInputCodec });
+export interface SetupPlanInput {
+	readonly plan: SetupPlan;
+	readonly deprecatedKeys: readonly DeprecatedKey[];
+}
+
 export function parseSetupPlan(value: unknown): Effect.Effect<SetupPlan, DomainError> {
-	const parsed = safeDecode(setupPlan, value);
-	if (parsed.success) return Effect.succeed(parsed.data);
+	return parseSetupPlanInput(value).pipe(Effect.map(input => input.plan));
+}
+
+export function parseSetupPlanInput(value: unknown): Effect.Effect<SetupPlanInput, DomainError> {
+	const parsed = safeDecode(setupPlanInput, value);
+	if (parsed.success) {
+		const { choices, ...plan } = parsed.data;
+		return Effect.succeed({ plan: { ...plan, choices: choices.choices }, deprecatedKeys: choices.deprecatedKeys });
+	}
 	const unknown =
 		schemaIssues(parsed.error).flatMap(issue =>
 			issue.code === 'unrecognized_keys' && issue.path[0] === 'choices' ? [issue] : []

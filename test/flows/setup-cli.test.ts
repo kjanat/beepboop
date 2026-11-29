@@ -30,6 +30,7 @@ import {
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
+	encodeSync,
 	looseStruct,
 	mapped,
 	mutableArray,
@@ -42,6 +43,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 
@@ -158,8 +160,7 @@ test('interactive adoption gives a release group added after the proposal its ow
 		env: {},
 	});
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
-	const streams =
-		JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', onboardingBranch))).streams;
+	const streams = JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', onboardingBranch))).streams;
 	expect(streams.main.release.workflow.refs.prefix).toBe('v');
 	expect(streams.beta.release.workflow.refs.prefix).toBe('beta-v');
 });
@@ -766,6 +767,28 @@ test('a closed setup PR drops its choices and a bare preview proposes afresh', a
 	expect(fresh?.release?.tagPrefix).toBe('lint-v');
 });
 
+test('a saved plan with the earlier choice names applies and warns about each name', async () => {
+	const repository = bindingsRepository();
+	const choices = join(directory, 'choices.json'), output = join(directory, 'plan.json');
+	await Bun.write(choices, JSON.stringify(bindingsChoices));
+	await review(repository.name, choices, output);
+	const saved = decodeSync(
+		mutableStruct({ choices: mutableStruct({ streams: mutableArray(mutableRecord(Schema.String, Schema.Unknown)) }) })
+			.pipe(preserveUnknown),
+		await Bun.file(output).json(),
+	);
+	const [stream] = saved.choices.streams;
+	if (!stream) throw new Error('stream expected');
+	const { mustPublish, ...rest } = stream;
+	saved.choices.streams = [{ ...rest, required: mustPublish }];
+	await Bun.write(output, JSON.stringify(saved));
+	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
+	expect(applied.stderr.join('')).toContain(
+		`--plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
+	);
+});
+
 test('a plan with choice fields this CLI does not know asks for an upgrade and sends nothing', async () => {
 	const repository = bindingsRepository();
 	const choices = join(directory, 'choices.json'), output = join(directory, 'plan.json');
@@ -796,7 +819,7 @@ test('apply names an outdated CLI when the choices it sends no longer match the 
 	const stripped = { streams: plan.choices.streams.map(({ versionFiles: _, ...stream }) => stream) };
 	const refused = await Effect.runPromise(Effect.flip(client.call(routes.setupApply, {
 		repository: repository.name,
-		choices: stripped,
+		choices: encodeSync(setupChoicesReadableCodec, stripped),
 		planId: plan.planId,
 		sourceSha: plan.sourceSha,
 		setupHead: plan.setupHead,
@@ -1322,7 +1345,9 @@ test('a choices file with the earlier names previews like the readable names and
 			release: { existingTriggers: 'keep-and-report' },
 		}],
 	});
-	expect(JSON.stringify(choicesOf(fromReadable.stdout))).not.toMatch(/"(?:versioning|required|approval|bump|triggers)"/);
+	expect(JSON.stringify(choicesOf(fromReadable.stdout))).not.toMatch(
+		/"(?:versioning|required|approval|bump|triggers)"/,
+	);
 	expect(fromReadable.stderr.join('')).not.toContain('deprecated');
 	expect(fromLegacy.stderr.join('')).toContain(
 		`--choices ${legacy}: streams[0].versioning is deprecated. Use streams[0].versionScope.`,

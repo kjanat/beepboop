@@ -16,13 +16,12 @@ import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { routes } from '@/contract/routes.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
-import { isRecord } from '@/kernel/collections/records.ts';
 import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { deprecatedSetupChoiceWarnings, setupChoicesReadableCodec } from '@/setup/contract.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
-import { parseSetupPlan, setupPlan } from '@/setup/plan.ts';
+import { deprecatedSetupChoiceWarnings, setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
+import type { SetupPlan, SetupPlanInput } from '@/setup/plan.ts';
+import { parseSetupPlanInput, setupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
 
 function readableChoices(choices: SetupChoices) {
@@ -31,8 +30,8 @@ function readableChoices(choices: SetupChoices) {
 function readablePlan(plan: SetupPlan) {
 	return encodeSync(setupPlan, plan);
 }
-function parsePlan(value: unknown): Effect.Effect<SetupPlan, CLIError> {
-	return parseSetupPlan(value).pipe(Effect.mapError(error => failure(error.message, 'INVALID_PLAN')));
+function parsePlan(value: unknown): Effect.Effect<SetupPlanInput, CLIError> {
+	return parseSetupPlanInput(value).pipe(Effect.mapError(error => failure(error.message, 'INVALID_PLAN')));
 }
 function setupRepository(
 	client: Client,
@@ -50,10 +49,8 @@ function setupRepository(
 					failure('Use --plan with --apply, without --choices or setup flags', 'INVALID_FLAGS'),
 				);
 			}
-			const saved = yield* readJson(flags.plan);
-			const reviewed = yield* parsePlan(saved);
-			const savedChoices = isRecord(saved) ? saved.choices : undefined;
-			for (const warning of deprecatedSetupChoiceWarnings(`--plan ${flags.plan}`, savedChoices)) out.warn(warning);
+			const { plan: reviewed, deprecatedKeys } = yield* parsePlan(yield* readJson(flags.plan));
+			for (const warning of deprecatedSetupChoiceWarnings(`--plan ${flags.plan}`, deprecatedKeys)) out.warn(warning);
 			const requested = yield* repositoryReference(repository).pipe(
 				Effect.mapError(error => failure(error.message, 'INVALID_REPOSITORY')),
 			);
@@ -254,10 +251,11 @@ export const adopt = adoptCommand(
 function readChoices(file: string, out: Out): Effect.Effect<SetupChoices, CLIError> {
 	return Effect.gen(function*() {
 		const raw = yield* readJson(file);
-		const parsed = safeDecode(setupChoicesReadableCodec, raw);
+		const parsed = safeDecode(setupChoicesInputCodec, raw);
 		if (parsed.success) {
-			for (const warning of deprecatedSetupChoiceWarnings(`--choices ${file}`, raw)) out.warn(warning);
-			return parsed.data;
+			const { choices, deprecatedKeys } = parsed.data;
+			for (const warning of deprecatedSetupChoiceWarnings(`--choices ${file}`, deprecatedKeys)) out.warn(warning);
+			return choices;
 		}
 		const [issue] = schemaIssues(parsed.error);
 		return yield* Effect.fail(

@@ -47,7 +47,7 @@ import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
 import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { bumpable, setupChoicesReadableCodec, setupChoicesSchema, startable } from '@/setup/contract.ts';
+import { bumpable, setupChoicesInputCodec, setupChoicesSchema, startable } from '@/setup/contract.ts';
 import type { SetupPlan } from '@/setup/plan.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
@@ -161,7 +161,7 @@ function draftSetup(
 			baseline,
 			resolved,
 		);
-		const chosen = input === undefined ? undefined : yield* decodeRequest(setupChoicesReadableCodec, input);
+		const chosen = input === undefined ? undefined : (yield* decodeRequest(setupChoicesInputCodec, input)).choices;
 		const choices = chosen ? completeChoices(snapshot, inventory, chosen, raw) : proposal;
 		const inferred = input === undefined || structurallyEqual(choices, proposal);
 		const { plan: drafts, proposed } = yield* drafted(

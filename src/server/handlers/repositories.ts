@@ -29,11 +29,16 @@ import { repositoryName, repositoryReference } from '@/domain/repository-name.ts
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
-import { admin, storedRepository } from '@/server/handlers/kit.ts';
+import { admin, adminWithRequestDecoder, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
+import type { SetupChoices, SetupChoicesInput } from '@/setup/contract.ts';
+import {
+	deprecatedSetupChoiceWarnings,
+	setupApplyRequestInput,
+	setupChoicesReadableCodec,
+	setupPreviewRequestInput,
+} from '@/setup/contract.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import { setupPlan } from '@/setup/plan.ts';
@@ -118,68 +123,93 @@ export const repositoryEndpoints = {
 			const name = yield* ownerName(context, input.repository);
 			return shown(yield* context.service.catalog.discover(name, input.repositoryId));
 		})),
-	setupPreview: admin(
+	setupPreview: adminWithRequestDecoder(
 		routes.setupPreview,
-		(input, context) => setupReview(input, context).pipe(Effect.map(review => encodeSync(setupPlan, review.plan))),
+		setupPreviewRequestInput,
+		(input, context) =>
+			Effect.gen(function*() {
+				const warnings = yield* deprecatedChoiceWarnings(routes.setupPreview.path, input.choices);
+				const { plan } = yield* setupReview({ repository: input.repository, choices: input.choices?.choices }, context);
+				return encodeSync(setupPlan, { ...plan, notes: [...warnings, ...plan.notes] });
+			}),
 	),
-	setupApply: admin(routes.setupApply, (input, context) =>
-		Effect.gen(function*() {
-			const { service, adminActor } = context;
-			const { plan, head, snapshot, saved, previous, branchConflict, id, branch } = yield* setupReview(input, context);
-			const title = setupTitle(branch, plan.edits);
-			const body = setupBody(plan, { branch, defaultBranch: snapshot.repository.defaultBranch });
-			if (input.sourceSha !== plan.sourceSha) {
-				return yield* conflict('stale-plan', `The default branch moved to ${snapshot.sha}. Preview again.`);
-			}
-			if (input.setupHead !== head) {
-				return yield* conflict('stale-plan', 'The setup branch changed after the preview. Preview again.');
-			}
-			if (input.planId !== plan.planId) {
-				return yield* conflict(
-					'stale-plan',
-					'These choices produce a different plan than the reviewed preview. An outdated beepboop CLI drops choice fields it does not know. Upgrade beepboop, or preview again if presets or publishing checks changed.',
+	setupApply: adminWithRequestDecoder(
+		routes.setupApply,
+		setupApplyRequestInput,
+		(input, context) =>
+			Effect.gen(function*() {
+				const { service, adminActor } = context;
+				const warnings = yield* deprecatedChoiceWarnings(routes.setupApply.path, input.choices);
+				const { plan, head, snapshot, saved, previous, branchConflict, id, branch } = yield* setupReview(
+					{ repository: input.repository, choices: input.choices?.choices },
+					context,
 				);
-			}
-			const takeOver = input.takeOver === true && branchConflict;
-			const blockers = plan.blockers.filter(blocker => !takeOver || blocker !== branchConflictBlocker);
-			if (blockers.length) return yield* precondition(blockers.join('\n'));
-			if (!plan.edits.length) return yield* precondition('Release setup already matches the reviewed configuration');
-			const result = head && !takeOver && saved?.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)
-				? yield* refreshPullRequest(service.gateway, snapshot, branch, title, body, head)
-				: yield* pullRequest(service.gateway, {
-					snapshot,
-					branch,
-					title,
-					body,
-					edits: plan.edits,
-					expectedHead: head ?? undefined,
-					setupEdits: previous,
-					takeOver,
-					coAuthored: true,
+				const title = setupTitle(branch, plan.edits);
+				const body = setupBody(plan, { branch, defaultBranch: snapshot.repository.defaultBranch });
+				if (input.sourceSha !== plan.sourceSha) {
+					return yield* conflict('stale-plan', `The default branch moved to ${snapshot.sha}. Preview again.`);
+				}
+				if (input.setupHead !== head) {
+					return yield* conflict('stale-plan', 'The setup branch changed after the preview. Preview again.');
+				}
+				if (input.planId !== plan.planId) {
+					return yield* conflict(
+						'stale-plan',
+						'These choices produce a different plan than the reviewed preview. An outdated beepboop CLI drops choice fields it does not know. Upgrade beepboop, or preview again if presets or publishing checks changed.',
+					);
+				}
+				const takeOver = input.takeOver === true && branchConflict;
+				const blockers = plan.blockers.filter(blocker => !takeOver || blocker !== branchConflictBlocker);
+				if (blockers.length) return yield* precondition(blockers.join('\n'));
+				if (!plan.edits.length) return yield* precondition('Release setup already matches the reviewed configuration');
+				const result = head && !takeOver && saved?.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)
+					? yield* refreshPullRequest(service.gateway, snapshot, branch, title, body, head)
+					: yield* pullRequest(service.gateway, {
+						snapshot,
+						branch,
+						title,
+						body,
+						edits: plan.edits,
+						expectedHead: head ?? undefined,
+						setupEdits: previous,
+						takeOver,
+						coAuthored: true,
+					});
+				const content = plan.edits.find(edit => edit.path === configurationPath)?.after
+					?? snapshot.files[configurationPath];
+				const generated = new Map(
+					previous.flatMap(edit => {
+						const after = snapshot.files[edit.path];
+						return after === undefined ? [] : [[edit.path, { ...edit, after }] as const];
+					}),
+				);
+				for (const edit of plan.edits) generated.set(edit.path, edit);
+				yield* service.onboarding.save(id, {
+					...result,
+					content,
+					sourceSha: snapshot.sha,
+					choices: encodeSync(setupChoicesReadableCodec, plan.choices),
+					options: setupOptions(plan),
+					inferred: plan.adoption !== undefined,
+					edits: [...generated.values()],
+					...observationsKept,
 				});
-			const content = plan.edits.find(edit => edit.path === configurationPath)?.after
-				?? snapshot.files[configurationPath];
-			const generated = new Map(
-				previous.flatMap(edit => {
-					const after = snapshot.files[edit.path];
-					return after === undefined ? [] : [[edit.path, { ...edit, after }] as const];
-				}),
-			);
-			for (const edit of plan.edits) generated.set(edit.path, edit);
-			yield* service.onboarding.save(id, {
-				...result,
-				content,
-				sourceSha: snapshot.sha,
-				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
-				options: setupOptions(plan),
-				inferred: plan.adoption !== undefined,
-				edits: [...generated.values()],
-				...observationsKept,
-			});
-			yield* service.store.audit(adminActor, 'repository.setup', String(id));
-			return result;
-		})),
+				yield* service.store.audit(adminActor, 'repository.setup', String(id));
+				return { url: result.url, ...(warnings.length ? { warnings } : {}) };
+			}),
+	),
 } as const;
+
+function deprecatedChoiceWarnings(path: string, choices: SetupChoicesInput | undefined) {
+	const keys = choices?.deprecatedKeys ?? [];
+	const warnings = deprecatedSetupChoiceWarnings('choices', keys);
+	return keys.length
+		? Effect.logWarning('choices.deprecated').pipe(
+			Effect.annotateLogs({ path, keys: keys.map(entry => entry.key) }),
+			Effect.as(warnings),
+		)
+		: Effect.succeed(warnings);
+}
 
 function setupReview(input: { repository: string; choices?: SetupChoices | undefined }, context: Context) {
 	const { service } = context;

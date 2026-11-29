@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import {
 	jsonFile,
 	licenseText,
@@ -20,9 +21,11 @@ import type { BinaryBuild } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { mergeConfiguration } from '@/domain/configuration/presets.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import { versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
+	encodeSync,
 	looseStruct,
 	mapped,
 	mutableArray,
@@ -38,7 +41,7 @@ import { cratePublishCommands } from '@/publication/crate-script.ts';
 import { releaseAfterMerge, setupBody } from '@/setup/body.ts';
 import { behaviourChanges, changeDetails, describeEdits, setupTitle } from '@/setup/changes.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import { branchConflictBlocker } from '@/setup/draft.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
@@ -54,6 +57,53 @@ const checkout = pinned('checkout');
 let world: World;
 eachWorld(created => {
 	world = created;
+});
+
+test('setup requests with the earlier choice names warn in the response and log choices.deprecated', async () => {
+	const repository = widget(world.github, { configured: false });
+	const api = bearer(world, await world.cliSession());
+	const proposal = await discoverSetup(api, repository.name);
+	const readable = encodeSync(setupChoicesReadableCodec, proposal.choices);
+	const legacy = {
+		...readable,
+		streams: readable.streams.map(({ versionScope, mustPublish, ...stream }) => ({
+			...stream,
+			versioning: versioningOfVersionScope[versionScope],
+			required: mustPublish,
+		})),
+	};
+	const warnings = [
+		'choices: streams[0].versioning is deprecated. Use streams[0].versionScope.',
+		'choices: streams[0].required is deprecated. Use streams[0].mustPublish.',
+	];
+	const logs = loggedErrors();
+	const preview = await api('/api/repositories/setup/preview', { repository: repository.name, choices: legacy });
+	expect(preview.status).toBe(200);
+	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
+	expect(plan.notes.filter(note => note.includes('is deprecated'))).toEqual(warnings);
+	expect(plan.choices).toEqual(proposal.choices);
+	const quiet = await previewSetup(api, repository.name, proposal.choices);
+	expect(quiet.notes.filter(note => note.includes('is deprecated'))).toEqual([]);
+	const applied = await api('/api/repositories/setup/apply', {
+		repository: repository.name,
+		choices: legacy,
+		planId: plan.planId,
+		sourceSha: plan.sourceSha,
+		setupHead: plan.setupHead,
+	});
+	expect(applied.status).toBe(200);
+	expect(field(applied.body, 'warnings')).toEqual(warnings);
+	const events = logs.events();
+	expect(events).toContainEqual(expect.objectContaining({
+		event: 'choices.deprecated',
+		path: '/api/repositories/setup/preview',
+		keys: ['streams[0].versioning', 'streams[0].required'],
+	}));
+	expect(events).toContainEqual(expect.objectContaining({
+		event: 'choices.deprecated',
+		path: '/api/repositories/setup/apply',
+		keys: ['streams[0].versioning', 'streams[0].required'],
+	}));
 });
 
 test('a discovered repository can preview, open and refresh its setup PR', async () => {
@@ -92,6 +142,7 @@ test('a discovered repository can preview, open and refresh its setup PR', async
 	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, choices);
 	expect(applied.status).toBe(200);
+	expect(field(applied.body, 'warnings')).toBeUndefined();
 	expect(repository.pulls).toHaveLength(1);
 	const refreshed = await api('/api/repositories/setup/preview', { repository: repository.name });
 	expect(refreshed.status).toBe(200);

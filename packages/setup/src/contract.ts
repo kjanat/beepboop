@@ -6,10 +6,7 @@ import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { reservedOperations } from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartChannel } from '@/domain/release-start.ts';
 import { approvalPolicies, configurableStarts, startChannel, versionBump } from '@/domain/release-start.ts';
-import type {
-	ExistingTriggers,
-	TriggerHandover,
-} from '@/domain/setup-terms.ts';
+import type { ExistingTriggers, TriggerHandover } from '@/domain/setup-terms.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -38,7 +35,6 @@ import { isRecord } from '@/kernel/collections/records.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
-	looseStruct,
 	mapped,
 	matchesPattern,
 	mutableArray,
@@ -152,83 +148,111 @@ export const setupChoicesSchema = strictStruct(
 );
 export type SetupChoices = Decoded<typeof setupChoicesSchema>;
 
-const readableTriggerFields = {
-	existingTriggers: Schema.optional(existingTriggers),
-	triggers: Schema.optional(Schema.Literals(workflowTriggers)).annotate({ deprecated: true }),
-};
-function internalTriggers<T extends { existingTriggers?: ExistingTriggers; triggers?: TriggerHandover }>(
-	{ existingTriggers: handover, triggers, ...rest }: T,
+const readableTriggerFields = { existingTriggers: Schema.optional(existingTriggers) };
+const legacyTriggerFields = { triggers: Schema.optional(Schema.Literals(workflowTriggers)) };
+const unstatedTriggers: TriggerHandover = 'review';
+function internalTriggers<T extends { existingTriggers?: ExistingTriggers }>(
+	{ existingTriggers: handover, ...rest }: T,
 ) {
-	return { ...rest, triggers: handover ? triggersOfExistingTriggers[handover] : triggers ?? 'review' };
+	return { ...rest, triggers: handover ? triggersOfExistingTriggers[handover] : unstatedTriggers };
 }
 function readableTriggers<T extends { triggers: TriggerHandover }>({ triggers, ...rest }: T) {
 	return { ...rest, existingTriggers: existingTriggersNames[triggers] };
 }
+function upgradedTriggers<T extends { existingTriggers?: ExistingTriggers; triggers?: TriggerHandover }>(
+	{ existingTriggers: handover, triggers, ...rest }: T,
+) {
+	return internalTriggers({ ...rest, existingTriggers: handover ?? (triggers && existingTriggersNames[triggers]) });
+}
+const workflowFieldsWithoutTriggers = Struct.omit(generatedWorkflow.fields, ['triggers']);
+const operationFieldsWithoutTriggers = Struct.omit(operationFields, ['triggers']);
 export const setupWorkflowReadableCodec = mapped(
-	strictStruct({ ...Struct.omit(generatedWorkflow.fields, ['triggers']), ...readableTriggerFields }),
+	strictStruct({ ...workflowFieldsWithoutTriggers, ...readableTriggerFields }),
 	Schema.toType(generatedWorkflow),
 	internalTriggers,
 	readableTriggers,
 );
 export const setupOperationReadableCodec = mapped(
-	strictStruct({ ...Struct.omit(operationFields, ['triggers']), ...readableTriggerFields }).check(
+	strictStruct({ ...operationFieldsWithoutTriggers, ...readableTriggerFields }).check(
 		Schema.makeFilter(operationDependencyProblem),
 	),
 	Schema.toType(operation),
 	internalTriggers,
 	readableTriggers,
 );
-const readableStream = strictStruct(
-	mutableStruct({
-		...sharedStreamFields,
-		versionScope: Schema.optional(versionScope),
-		versioning: Schema.optional(Schema.Literals(streamVersioning)).annotate({ deprecated: true }),
-		publishWhen: Schema.optional(publishWhen),
-		approval: Schema.optional(Schema.Literals(approvalPolicies)).annotate({ deprecated: true }),
-		startFrom: Schema.optional(mutableArray(startChannel)),
-		start: Schema.optional(mutableArray(startChannel)).annotate({ deprecated: true }),
-		versionLands: Schema.optional(versionLands),
-		bump: Schema.optional(versionBump).annotate({ deprecated: true }),
-		mustPublish: Schema.optional(mutableArray(Schema.String)),
-		required: Schema.optional(mutableArray(Schema.String)).annotate({ deprecated: true }),
-		prepare: Schema.optional(setupWorkflowReadableCodec),
-		release: Schema.optional(setupWorkflowReadableCodec),
-		operations: Schema.optional(mutableArray(setupOperationReadableCodec)),
-	}).fields,
+const setupWorkflowLegacyCodec = mapped(
+	strictStruct({ ...workflowFieldsWithoutTriggers, ...readableTriggerFields, ...legacyTriggerFields }),
+	Schema.toType(generatedWorkflow),
+	upgradedTriggers,
+	readableTriggers,
 );
+const setupOperationLegacyCodec = mapped(
+	strictStruct({ ...operationFieldsWithoutTriggers, ...readableTriggerFields, ...legacyTriggerFields }).check(
+		Schema.makeFilter(operationDependencyProblem),
+	),
+	Schema.toType(operation),
+	upgradedTriggers,
+	readableTriggers,
+);
+const readableStreamFields = {
+	...sharedStreamFields,
+	versionScope,
+	publishWhen: Schema.optional(publishWhen),
+	startFrom: Schema.optional(mutableArray(startChannel)),
+	versionLands: Schema.optional(versionLands),
+	mustPublish: mutableArray(Schema.String),
+	prepare: Schema.optional(setupWorkflowReadableCodec),
+	release: Schema.optional(setupWorkflowReadableCodec),
+	operations: Schema.optional(mutableArray(setupOperationReadableCodec)),
+};
+const readableStream = strictStruct(readableStreamFields);
 type ReadableStream = Decoded<typeof readableStream>;
+const legacyStream = strictStruct({
+	...readableStreamFields,
+	versionScope: Schema.optional(versionScope),
+	versioning: Schema.optional(Schema.Literals(streamVersioning)),
+	approval: Schema.optional(Schema.Literals(approvalPolicies)),
+	start: Schema.optional(mutableArray(startChannel)),
+	bump: Schema.optional(versionBump),
+	mustPublish: Schema.optional(mutableArray(Schema.String)),
+	required: Schema.optional(mutableArray(Schema.String)),
+	prepare: Schema.optional(setupWorkflowLegacyCodec),
+	release: Schema.optional(setupWorkflowLegacyCodec),
+	operations: Schema.optional(mutableArray(setupOperationLegacyCodec)),
+});
+type LegacyStream = Decoded<typeof legacyStream>;
 function configurableStartsOf(channels: readonly StartChannel[]): ConfigurableStart[] {
 	return configurableStarts.filter(start => channels.includes(start));
 }
-function internalStream(stream: ReadableStream, context: ValidationContext): SetupStream {
-	const {
-		versionScope: scope,
-		versioning,
-		publishWhen: when,
-		approval,
-		startFrom,
-		start,
-		versionLands: lands,
-		bump,
-		mustPublish,
-		required,
-		...rest
-	} = stream;
-	const chosenVersioning = scope ? versioningOfVersionScope[scope] : versioning;
-	const chosenRequired = mustPublish ?? required;
-	if (!chosenVersioning) context.addIssue({ path: ['versionScope'], message: 'Missing key: versionScope' });
-	if (!chosenRequired) context.addIssue({ path: ['mustPublish'], message: 'Missing key: mustPublish' });
-	const policy = when ? approvalOfPublishWhen[when] : approval;
-	const landing = lands ? bumpOfVersionLands[lands] : bump;
-	const channels = startFrom ?? start;
+function internalStream(
+	{ versionScope: scope, publishWhen: when, startFrom, versionLands: lands, mustPublish, ...rest }: ReadableStream,
+): SetupStream {
 	return {
 		...rest,
-		versioning: chosenVersioning ?? 'workspace',
-		required: chosenRequired ?? [],
-		...(policy ? { approval: policy } : {}),
-		...(channels ? { start: configurableStartsOf(channels) } : {}),
-		...(landing ? { bump: landing } : {}),
+		versioning: versioningOfVersionScope[scope],
+		required: mustPublish,
+		...(when ? { approval: approvalOfPublishWhen[when] } : {}),
+		...(startFrom ? { start: configurableStartsOf(startFrom) } : {}),
+		...(lands ? { bump: bumpOfVersionLands[lands] } : {}),
 	};
+}
+function upgradedStream(stream: LegacyStream, context: ValidationContext): SetupStream {
+	const { versionScope: scope, versioning, approval, start, bump, mustPublish, required, ...rest } = stream;
+	const chosenScope = scope ?? (versioning && versionScopeNames[versioning]);
+	const chosenMustPublish = mustPublish ?? required;
+	if (!chosenScope) context.addIssue({ path: ['versionScope'], message: 'Missing key: versionScope' });
+	if (!chosenMustPublish) context.addIssue({ path: ['mustPublish'], message: 'Missing key: mustPublish' });
+	const when = rest.publishWhen ?? (approval && publishWhenNames[approval]);
+	const startFrom = rest.startFrom ?? start;
+	const lands = rest.versionLands ?? (bump && versionLandsNames[bump]);
+	return internalStream({
+		...rest,
+		versionScope: chosenScope ?? 'one-for-stream',
+		mustPublish: chosenMustPublish ?? [],
+		...(when ? { publishWhen: when } : {}),
+		...(startFrom ? { startFrom } : {}),
+		...(lands ? { versionLands: lands } : {}),
+	});
 }
 function readableStreamOf({ versioning, approval, start, bump, required, ...rest }: SetupStream): ReadableStream {
 	return {
@@ -246,14 +270,22 @@ export const setupStreamReadableCodec = mapped(
 	internalStream,
 	readableStreamOf,
 );
-export const setupChoicesReadableCodec = strictStruct(
-	mutableStruct({
-		streams: mutableArray(setupStreamReadableCodec),
-		/** Full commit of the published Actions distribution, required for external actions. */
-		actionsRevision: actionsRevisionField,
-	}).fields,
+const setupStreamLegacyCodec = mapped(
+	legacyStream,
+	Schema.toType(setupStream),
+	upgradedStream,
+	readableStreamOf,
 );
+export const setupChoicesReadableCodec = strictStruct({
+	streams: mutableArray(setupStreamReadableCodec),
+	/** Full commit of the published Actions distribution, required for external actions. */
+	actionsRevision: actionsRevisionField,
+});
 export type ReadableSetupChoices = typeof setupChoicesReadableCodec.Encoded;
+const setupChoicesLegacyCodec = strictStruct({
+	streams: mutableArray(setupStreamLegacyCodec),
+	actionsRevision: actionsRevisionField,
+});
 
 const deprecatedStreamKeys = [
 	{ key: 'versioning', replacement: 'versionScope' },
@@ -281,19 +313,29 @@ function deprecatedStreamKeysOf(stream: unknown, path: string): DeprecatedKey[] 
 		...operations.flatMap((entry, index) => deprecatedWorkflowKeys(entry, `${path}.operations[${index}]`)),
 	];
 }
-export function deprecatedSetupChoiceKeys(choices: unknown): DeprecatedKey[] {
+function deprecatedSetupChoiceKeys(choices: unknown): DeprecatedKey[] {
 	if (!isRecord(choices) || !Array.isArray(choices.streams)) return [];
 	return choices.streams.flatMap((stream, index) => deprecatedStreamKeysOf(stream, `streams[${index}]`));
 }
-export function deprecatedSetupChoiceWarnings(origin: string, choices: unknown): string[] {
-	return deprecatedSetupChoiceKeys(choices).map(entry =>
-		`${origin}: ${entry.key} is deprecated. Use ${entry.replacement}.`
-	);
+const deprecatedKey = mutableStruct({ key: Schema.String, replacement: Schema.String });
+export const setupChoicesInputCodec = mapped(
+	Schema.toEncoded(setupChoicesLegacyCodec),
+	mutableStruct({ choices: setupChoicesLegacyCodec, deprecatedKeys: mutableArray(deprecatedKey) }),
+	choices => ({ choices, deprecatedKeys: deprecatedSetupChoiceKeys(choices) }),
+	({ choices }) => choices,
+);
+export type SetupChoicesInput = Decoded<typeof setupChoicesInputCodec>;
+export function deprecatedSetupChoiceWarnings(origin: string, keys: readonly DeprecatedKey[]): string[] {
+	return keys.map(entry => `${origin}: ${entry.key} is deprecated. Use ${entry.replacement}.`);
 }
 
 export const setupPreviewRequest = mutableStruct({
 	repository: text,
 	choices: Schema.optional(setupChoicesReadableCodec),
+});
+export const setupPreviewRequestInput = mutableStruct({
+	...setupPreviewRequest.fields,
+	choices: Schema.optional(setupChoicesInputCodec),
 });
 export const setupApplyRequest = mutableStruct({
 	repository: text,
@@ -303,4 +345,11 @@ export const setupApplyRequest = mutableStruct({
 	setupHead: Schema.NullOr(Schema.String),
 	takeOver: Schema.optional(Schema.Boolean),
 });
-export const setupApplyResponse = looseStruct({ url: Schema.String });
+export const setupApplyRequestInput = mutableStruct({
+	...setupApplyRequest.fields,
+	choices: Schema.optional(setupChoicesInputCodec),
+});
+export const setupApplyResponse = mutableStruct({
+	url: Schema.String,
+	warnings: Schema.optional(mutableArray(Schema.String)),
+});

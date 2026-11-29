@@ -41,7 +41,7 @@ import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
+import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 import type { WorkflowAccess } from '@/setup/draft.ts';
@@ -96,18 +96,18 @@ export function rebuildingStatus(body: string): string {
 	return status ? `${status}\n\n${rebuilding}` : rebuilding;
 }
 export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupChoices } {
-	const parsed = safeDecode(setupChoicesReadableCodec, saved?.choices);
-	return parsed.success ? { saved: parsed.data } : {};
+	const parsed = safeDecode(setupChoicesInputCodec, saved?.choices);
+	return parsed.success ? { saved: parsed.data.choices } : {};
 }
 export const observationsKept = { observationsKept: true } as const;
 function storedObservation(choices: unknown, raw: unknown, inventory: Inventory): unknown {
-	const parsed = safeDecode(setupChoicesReadableCodec, choices);
+	const parsed = safeDecode(setupChoicesInputCodec, choices);
 	if (!parsed.success) return choices;
 	const streams = object(object(raw).streams);
 	const boxed = new Set(inventory.packages.filter(publishable).map(packageId));
-	return {
-		...parsed.data,
-		streams: parsed.data.streams.map(stream => {
+	return encodeSync(setupChoicesReadableCodec, {
+		...parsed.data.choices,
+		streams: parsed.data.choices.streams.map(stream => {
 			const workflows = object(object(streams[stream.name]).workflows);
 			return stream.observe
 				? {
@@ -131,7 +131,7 @@ function storedObservation(choices: unknown, raw: unknown, inventory: Inventory)
 				}
 				: stream;
 		}),
-	};
+	});
 }
 export function followsProposal(saved: SetupDocument | undefined, body: string): boolean {
 	return saved?.inferred === true || (saved?.inferred === undefined && body.includes(`\n${releasePlanHeading}\n`));
