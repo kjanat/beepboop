@@ -26,7 +26,13 @@ for (const key of globals) {
 descriptors.set('location', Object.getOwnPropertyDescriptor(globalThis, 'location'));
 Object.defineProperty(globalThis, 'location', {
 	configurable: true,
-	value: { pathname: '/repositories', search: '', reload: () => {}, assign: () => {} },
+	value: {
+		origin: window.location.origin,
+		pathname: window.location.pathname,
+		search: window.location.search,
+		reload: () => {},
+		assign: () => {},
+	},
 });
 window.document.body.innerHTML = `<article>
 	<details><summary><h2>owner/widget</h2><span class="badge" data-tone="ok">Ready</span></summary></details>
@@ -65,7 +71,8 @@ spyOn(globalThis, 'fetch').mockImplementation(
 		});
 	}, { preconnect: fetch.preconnect }),
 );
-await import(new URL('../../src/ui/browser/app.ts', import.meta.url).href);
+// Bun evaluates a module once per process, and the query makes app.ts bind to this file's document.
+await import(`${new URL('../../src/ui/browser/app.ts', import.meta.url).pathname}?discover-form`);
 
 afterAll(async () => {
 	await window.happyDOM.close();

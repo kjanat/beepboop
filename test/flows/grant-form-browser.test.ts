@@ -27,7 +27,12 @@ const reloads: string[] = [];
 descriptors.set('location', Object.getOwnPropertyDescriptor(globalThis, 'location'));
 Object.defineProperty(globalThis, 'location', {
 	configurable: true,
-	value: { pathname: '/credentials', search: '', reload: () => reloads.push('reload') },
+	value: {
+		origin: window.location.origin,
+		pathname: window.location.pathname,
+		search: window.location.search,
+		reload: () => reloads.push('reload'),
+	},
 });
 const repositories = JSON.stringify([{
 	id: 7,
@@ -54,7 +59,8 @@ spyOn(globalThis, 'fetch').mockImplementation(
 		return new Response(JSON.stringify({ granted: true }), { headers: { 'content-type': 'application/json' } });
 	}, { preconnect: fetch.preconnect }),
 );
-await import(new URL('../../src/ui/browser/app.ts', import.meta.url).href);
+// Bun evaluates a module once per process, and the query makes app.ts bind to this file's document.
+await import(`${new URL('../../src/ui/browser/app.ts', import.meta.url).pathname}?grant-form`);
 
 afterAll(async () => {
 	await window.happyDOM.close();
