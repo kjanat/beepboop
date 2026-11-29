@@ -9,7 +9,7 @@ import {
 	widget,
 	widgetConfiguration,
 } from '@root/test/support/repositories.ts';
-import { applySetup, discoverSetup, editPull, withDefaultPreset } from '@root/test/support/setup.ts';
+import { applySetup, discoverSetup, editPull, previewSetup, withDefaultPreset } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
@@ -38,6 +38,7 @@ import { cratePublishCommands } from '@/publication/crate-script.ts';
 import { releaseAfterMerge, setupBody } from '@/setup/body.ts';
 import { behaviourChanges, changeDetails, describeEdits, setupTitle } from '@/setup/changes.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
+import { branchConflictBlocker } from '@/setup/draft.ts';
 import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
@@ -98,6 +99,21 @@ test('a discovered repository can preview, open and refresh its setup PR', async
 	const reapplied = await applySetup(api, repository.name, next, next.choices);
 	expect(reapplied.status).toBe(200);
 	expect(repository.pulls).toHaveLength(1);
+});
+
+test('a setup branch commit without a GitHub account author blocks the setup preview', async () => {
+	const repository = widget(world.github, { configured: false });
+	const api = bearer(world, await world.cliSession());
+	const plan = await discoverSetup(api, repository.name);
+	expect((await applySetup(api, repository.name, plan, plan.choices)).status).toBe(200);
+	const pull = defined(repository.pulls[0]);
+	const untouched = await previewSetup(api, repository.name);
+	expect(untouched.branchConflict).toBe(false);
+	const unlinked = world.github.push(repository, { 'NOTES.md': 'edited by hand\n' }, 'Edit by hand', pull.head.ref);
+	unlinked.authorId = null;
+	const preview = await previewSetup(api, repository.name);
+	expect(preview.branchConflict).toBe(true);
+	expect(preview.blockers).toContain(branchConflictBlocker);
 });
 
 const workflowSchema = mutableStruct({
