@@ -1,3 +1,5 @@
+import { isRecord } from '@/kernel/collections/records.ts';
+
 const renamedOperationNames: Readonly<Record<string, string>> = { promote: 'release', release: 'observe-release' };
 const renamedPublicationIds: Readonly<Record<string, string>> = {
 	'refs:promote': 'refs:release',
@@ -6,10 +8,6 @@ const renamedPublicationIds: Readonly<Record<string, string>> = {
 const operationListKeys = ['operations', 'observe'];
 
 type Key = string | number | undefined;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function namesOperation(key: Key, parentKey: Key, grandparentKey: Key): boolean {
 	return key === 'operation' || parentKey === 'needs'

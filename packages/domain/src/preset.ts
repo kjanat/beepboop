@@ -5,7 +5,7 @@ export type BuiltinPresetName = (typeof builtinPresetNames)[number];
 export type PresetReference =
 	| { kind: 'github'; repository: string; preset: string; ref?: string }
 	| { kind: 'builtin'; preset: BuiltinPresetName };
-export const builtinPresetPrefix = 'beepboop:';
+const builtinPresetPrefix = 'beepboop:';
 export const defaultPreset = `${builtinPresetPrefix}default`;
 export const presetReferencePattern = new RegExp(
 	`^(?:github>(${repositoryNameText}):([\\w-]+)(?:#([\\w./-]+))?|${builtinPresetPrefix}(${

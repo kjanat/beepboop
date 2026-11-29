@@ -1,7 +1,6 @@
 import { Effect } from 'effect';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import type { ReleaseGraph } from '@/discovery/release-graph/graph.ts';
-import { inferReleaseGraph } from '@/discovery/release-graph/graph.ts';
 import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import type { BinaryCandidate, BinaryRelease } from '@/domain/binary-platforms.ts';
@@ -51,17 +50,6 @@ export function evidence(snapshot: Snapshot, inventory: Inventory): Effect.Effec
 				Effect.map(evidence => ({ ...evidence, ...(w.tagPatterns?.length ? { tagPatterns: w.tagPatterns } : {}) })),
 			),
 	);
-}
-export function suggestSetup(
-	snapshot: Snapshot,
-	inventory: Inventory,
-	resolved?: Configuration,
-): Effect.Effect<SetupChoices, DomainError> {
-	return Effect.gen(function*() {
-		const raw = yield* storedConfiguration(snapshot);
-		const workflows = yield* evidence(snapshot, inventory);
-		return suggested(snapshot, raw, workflows, inventory, inferReleaseGraph(snapshot, inventory), resolved);
-	});
 }
 export function suggested(
 	snapshot: Snapshot,

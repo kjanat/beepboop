@@ -11,7 +11,7 @@ import { candidateOf, leftOut, unbuildable } from '@/domain/binary-platforms.ts'
 import { isLockfile } from '@/domain/catalog.ts';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
-import { configurationPath } from '@/domain/configuration/path.ts';
+import { configurationPath, configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
@@ -746,7 +746,7 @@ function drafted(
 		if (!choices.streams.length) blockers.push('Select at least one release stream.');
 		if (choices.actionsRevision) configuration.actionsRevision = choices.actionsRevision;
 		else delete configuration.actionsRevision;
-		configuration.$schema ??= 'https://beepboop.kjanat.dev/schema/v1.json';
+		configuration.$schema ??= configurationSchemaUrl;
 		const fresh = !snapshot.files[configurationPath];
 		if (fresh && Object.hasOwn(streams, 'main')) configuration.extends = [defaultPreset];
 		configuration.streams = streams;

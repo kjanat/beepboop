@@ -1,5 +1,6 @@
 import { Effect, Schema, SchemaRepresentation } from 'effect';
 import { targetsSchema } from '@/discovery/managers/targets.ts';
+import { configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attempt, format, readText, refuse } from '@/tooling/runtime.ts';
@@ -8,9 +9,7 @@ export const schemaPath = new URL('../../../schemas/v1.json', import.meta.url).p
 
 export const renderedConfigurationSchema: Effect.Effect<string, ToolFailure> = Effect.gen(function*() {
 	const { $schema, ...rest } = yield* attempt(() => jsonSchema(configurationSchema));
-	const source = `${
-		JSON.stringify({ $schema, $id: 'https://beepboop.kjanat.dev/schema/v1.json', ...rest }, null, '\t')
-	}\n`;
+	const source = `${JSON.stringify({ $schema, $id: configurationSchemaUrl, ...rest }, null, '\t')}\n`;
 	return yield* format(schemaPath, source).pipe(
 		Effect.catch(() => refuse('Cannot format the generated configuration schema')),
 	);

@@ -86,7 +86,7 @@ const binding = {
 	setup: Schema.optional(workflowSetupValue),
 };
 export const bindingValue = mutableStruct(binding);
-export const streamValue = mutableStruct({
+const streamValue = mutableStruct({
 	versionFiles: Schema.optional(mutableArray(versionFileSchema)),
 	versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags'), prefix: Schema.String })),
 	packages: Schema.optional(strings),
@@ -124,7 +124,7 @@ export const subscriptionIssue = strictStruct({
 	title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 	body: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60_000)),
 });
-export const subscriptionValue = Schema.Union([
+const subscriptionValue = Schema.Union([
 	mutableStruct({
 		...subscriptionFields,
 		event: Schema.Literals(['release', 'package.version.changed', 'workflow_run']),

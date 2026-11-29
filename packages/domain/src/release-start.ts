@@ -3,7 +3,7 @@ import { workflowFilePattern } from '@/domain/catalog.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
 
-export const startChannels = ['action', 'dashboard', 'cli'] as const;
+const startChannels = ['action', 'dashboard', 'cli'] as const;
 export type StartChannel = typeof startChannels[number];
 export const startChannel = Schema.Literals(startChannels);
 export const configurableStarts = ['action'] as const;

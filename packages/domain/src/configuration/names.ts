@@ -9,6 +9,7 @@ import {
 	versionLandsNames,
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 
 interface Rename {
 	from: string;
@@ -47,10 +48,6 @@ const toReadable: Names = {
 	release: [{ from: 'approval', to: 'publishWhen', values: publishWhenNames }],
 	setup: [{ from: 'triggers', to: 'existingTriggers', values: existingTriggersNames }],
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function renamed(value: Record<string, unknown>, renames: readonly Rename[], winner: Winner): Record<string, unknown> {
 	const both = renames.filter(rename => Object.hasOwn(value, rename.from) && Object.hasOwn(value, rename.to));

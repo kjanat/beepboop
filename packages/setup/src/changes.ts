@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { object } from '@/discovery/managers/manifest-editing.ts';
 import { binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
@@ -32,14 +33,9 @@ interface FileChanges {
 	changes: Change[];
 }
 
-function record(value: unknown): Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
-		? Object.fromEntries(Object.entries(value))
-		: {};
-}
 function document(source: string): Record<string, unknown> | undefined {
 	try {
-		return record(parse(source));
+		return object(parse(source));
 	} catch {
 		return undefined;
 	}
@@ -91,7 +87,9 @@ function jobChanges(name: string, before: Record<string, unknown>, after: Record
 		}
 	}
 	const steps = (value: unknown) =>
-		Array.isArray(value) ? value.map(record).map((step, index) => [stepKey(step, index), step] as const) : [];
+		Array.isArray(value)
+			? value.map(entry => object(entry)).map((step, index) => [stepKey(step, index), step] as const)
+			: [];
 	const old = new Map(steps(before.steps)), next = new Map(steps(after.steps));
 	for (const [key, step] of next) {
 		const previous = old.get(key);
@@ -109,10 +107,10 @@ function workflowChanges(before: Record<string, unknown>, after: Record<string, 
 	for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])]) {
 		if (key !== 'jobs' && !structurallyEqual(before[key], after[key])) changes.push({ text: `changes \`${key}\`` });
 	}
-	const oldJobs = record(before.jobs), newJobs = record(after.jobs);
+	const oldJobs = object(before.jobs), newJobs = object(after.jobs);
 	for (const [name, job] of Object.entries(newJobs)) {
 		if (oldJobs[name] === undefined) changes.push({ text: `adds job \`${name}\`` });
-		else changes.push(...jobChanges(name, record(oldJobs[name]), record(job)));
+		else changes.push(...jobChanges(name, object(oldJobs[name]), object(job)));
 	}
 	for (const name of Object.keys(oldJobs)) {
 		if (newJobs[name] === undefined) changes.push({ text: `removes job \`${name}\`` });
@@ -143,10 +141,10 @@ const setupPath = /(?:^|\.)setup(?:\.|$)/;
 const renamedLine =
 	'Renames the settings to their current names: `publishWhen`, `versionLands`, `startFrom`, `mustPublish`, `versionScope` and `existingTriggers`.';
 function readable(source: string): Record<string, unknown> {
-	return record(readableConfiguration(document(source)));
+	return object(readableConfiguration(document(source)));
 }
 function renamesSettings(source: string): boolean {
-	return !!source && !structurallyEqual(record(document(source)), readable(source));
+	return !!source && !structurallyEqual(object(document(source)), readable(source));
 }
 const labelled: { pattern: RegExp; label: string }[] = [
 	{ pattern: /^streams\.[^.]+\.release\.publishWhen$/, label: 'publishWhen' },
@@ -167,7 +165,7 @@ function configurationChanges(before: Record<string, unknown>, after: Record<str
 	}));
 }
 function item(value: unknown): string {
-	const entry = record(value);
+	const entry = object(value);
 	if (typeof entry.via === 'string') {
 		return `\`${entry.via}\`${typeof entry.workflow === 'string' ? ` (\`${entry.workflow}\`)` : ''}`;
 	}
@@ -272,7 +270,7 @@ export function behaviourChanges(edits: Edit[]): string[] {
 }
 function buildJobs(source: string): Set<string> {
 	return new Set(
-		Object.keys(record(record(document(source)).jobs)).flatMap(job =>
+		Object.keys(object(object(document(source)).jobs)).flatMap(job =>
 			job.startsWith(binaryBuildJobPrefix) ? [job.slice(binaryBuildJobPrefix.length)] : []
 		),
 	);

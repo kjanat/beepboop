@@ -303,7 +303,7 @@ export function maintainSetup(
 	});
 }
 /** A binding without setup input predates repository-held setup; the stored choices fill it once. */
-export function setupMissing(raw: unknown, saved: SetupChoices): boolean {
+function setupMissing(raw: unknown, saved: SetupChoices): boolean {
 	const streams = object(object(raw).streams);
 	const lacking = (binding: unknown, file: string | undefined) =>
 		file !== undefined && object(binding).file === file && object(binding).setup === undefined;

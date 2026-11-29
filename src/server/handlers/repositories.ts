@@ -13,6 +13,7 @@ import { routes } from '@/contract/routes.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
 import { discover } from '@/discovery/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
@@ -124,8 +125,8 @@ export const repositoryEndpoints = {
 					takeOver,
 					coAuthored: true,
 				});
-			const content = plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after
-				?? snapshot.files['.github/beepboop.json'];
+			const content = plan.edits.find(edit => edit.path === configurationPath)?.after
+				?? snapshot.files[configurationPath];
 			const generated = new Map(
 				previous.flatMap(edit => {
 					const after = snapshot.files[edit.path];
@@ -155,7 +156,7 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 		const name = yield* ownerName(context, input.repository);
 		const id = yield* service.gateway.identify(name);
 		const snapshot = yield* repositorySnapshot(service.gateway, name, id);
-		const raw = yield* fromJson(snapshot.files['.github/beepboop.json'] ?? '{}');
+		const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 		const resolved = yield* resolveConfiguration(raw, ref => service.gateway.preset(ref)).pipe(
 			Effect.mapError(error =>
 				error instanceof Schema.SchemaError
@@ -171,9 +172,9 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 		const branchFiles = head ? yield* generatedFiles(service.gateway, name, id, head) : undefined;
 		const branchConflict = !!head && saved?.head !== head && !branchFiles;
 		const previous = branchFiles ?? setupEdits(saved);
-		const priorConfiguration = previous.find(edit => edit.path === '.github/beepboop.json')?.before ?? '';
+		const priorConfiguration = previous.find(edit => edit.path === configurationPath)?.before ?? '';
 		const open = typeof saved?.url === 'string' ? yield* openSetupPull(service.gateway, name, id) : undefined;
-		const proposed = open !== undefined && (snapshot.files['.github/beepboop.json'] ?? '') === priorConfiguration
+		const proposed = open !== undefined && (snapshot.files[configurationPath] ?? '') === priorConfiguration
 			&& !followsProposal(saved, open.body);
 		const choices = input.choices ?? (proposed ? saved?.choices : undefined);
 		const plan = yield* previewSetup(snapshot, inventory, choices, {
