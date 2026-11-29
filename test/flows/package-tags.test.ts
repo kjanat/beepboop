@@ -30,11 +30,11 @@ import { decodeSync } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration';
 import type { PackageTagRow } from '@/release/domain/package-tags.ts';
 import {
+	checkPackageTagPage,
+	checkPackageTagPages,
 	packageTagBase,
 	packageTagBudget,
 	packageTagGroups,
-	packageTagPage,
-	packageTagPages,
 	packageTagRows,
 	packageTagWindow,
 	taggedReleases,
@@ -552,7 +552,7 @@ test('a page checks eight rows at a time and starts none after its window', asyn
 	const page = await Effect.runPromise(
 		Effect.gen(function*() {
 			const fiber = yield* Effect.forkChild(
-				packageTagPage(rows, undefined, row =>
+				checkPackageTagPage(rows, undefined, row =>
 					Effect.sleep(packageTagWindow + 1).pipe(
 						Effect.as({ tag: row.tag, version: row.version, commit: row.commit, outcome: 'unpublished' as const }),
 					)),
@@ -571,7 +571,7 @@ test('a page checks eight rows at a time and starts none after its window', asyn
 		next: 'widget-v1.0.7',
 	});
 	const rest = await Effect.runPromise(
-		packageTagPage(
+		checkPackageTagPage(
 			rows,
 			page.next,
 			row =>
@@ -594,7 +594,7 @@ test('a release follows the pages until every row has its answer', async () => {
 	const results = await Effect.runPromise(
 		Effect.gen(function*() {
 			const fiber = yield* Effect.forkChild(
-				packageTagPages(rows, row =>
+				checkPackageTagPages(rows, row =>
 					Effect.sync(() => started.push(row.tag)).pipe(
 						Effect.andThen(Effect.sleep(packageTagWindow + 1)),
 						Effect.as({ tag: row.tag, version: row.version, commit: row.commit, outcome: 'unpublished' as const }),
@@ -614,7 +614,7 @@ test('a row still running when the page budget ends reports a failure', async ()
 	const page = await Effect.runPromise(
 		Effect.gen(function*() {
 			const fiber = yield* Effect.forkChild(
-				packageTagPage(rows, undefined, row =>
+				checkPackageTagPage(rows, undefined, row =>
 					row.tag === 'widget-v1.0.0'
 						? Effect.never
 						: Effect.succeed({ tag: row.tag, version: row.version, commit: row.commit, outcome: 'exists' as const })),

@@ -34,12 +34,13 @@ import { createDistribution, readDistributionFile, readDistributionMode } from '
 import { mergePublications } from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import type { PackageTagResult, PackageTagRow, Release } from '@/release/domain/package-tags.ts';
+import type { PackageTagView } from '@/release/domain/package-tag-page.ts';
+import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
+	checkPackageTagPage,
+	checkPackageTagPages,
 	frozenPackageTagRows,
 	packageTagGroups,
-	packageTagPage,
-	packageTagPages,
 	packageTagRows,
 	taggedReleases,
 } from '@/release/domain/package-tags.ts';
@@ -334,7 +335,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const context = gateway.verification(repository, repositoryId);
 				const create = (row: PackageTagRow) =>
 					signing.createTag(repository, repositoryId, { name: row.tag, commit: row.commit });
-				const check = (row: PackageTagRow): Effect.Effect<PackageTagResult> =>
+				const check = (row: PackageTagRow): Effect.Effect<PackageTagView> =>
 					Effect.gen(function*() {
 						const base = { tag: row.tag, version: row.version, commit: row.commit };
 						if (row.state === 'exists') return { ...base, outcome: 'exists' };
@@ -626,7 +627,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						refs => packageTagRows(groups, taggedReleases(policy.prefix, refs), refs),
 						apply,
 					);
-					const page = yield* packageTagPage(work.rows, after, work.check);
+					const page = yield* checkPackageTagPage(work.rows, after, work.check);
 					if (apply) {
 						const created = page.results.filter(result => result.outcome === 'created').map(result => result.tag);
 						yield* automation.store.audit(
@@ -651,7 +652,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const policy = releaseExecution?.workflow?.refs;
 					const version = releaseExecution?.version;
 					if (!releaseExecution || !references?.length || policy?.phase !== 'version' || !version) return;
-					const release: Release = { version, commit: releaseExecution.sourceSha };
+					const release: TaggedVersion = { version, commit: releaseExecution.sourceSha };
 					const frozen = releaseExecution.packageTags;
 					const work = Effect.gen(function*() {
 						const packages = frozen
@@ -666,7 +667,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 									: packageTagRows(packageTagGroups(references, policy.prefix, packages), [release], refs),
 							true,
 						);
-						const results = yield* packageTagPages(work.rows, work.check);
+						const results = yield* checkPackageTagPages(work.rows, work.check);
 						for (
 							const result of results.filter(result => result.outcome === 'failed' || result.outcome === 'conflict')
 						) {
