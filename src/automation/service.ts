@@ -28,7 +28,6 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
-import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -90,8 +89,6 @@ import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
 import {
-	approvedByMerge,
-	approvedByStart,
 	createExecution,
 	delegatedPreparation,
 	deriveExecution,
@@ -101,6 +98,13 @@ import type { AutomationEvent, Execution, ReleaseStarted, Stream } from '@/relea
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
+import {
+	preparedCommitHasARetiredReleaseExecution,
+	registriesHaveNotAnsweredDiagnostic,
+	releaseExecutionApprovedByThePush,
+	releaseExecutionApprovedForThePreparedTag,
+	releaseExecutionsThatMayHoldTheVersionCommit,
+} from '@/release/domain/planning/push-release-start-rules.ts';
 import { conflictMessage, streamModuleTagPrefixes, tagConflicts } from '@/release/domain/refs.ts';
 import {
 	manifestProblems,
@@ -443,9 +447,9 @@ export class AutomationService {
 		packages: Package[],
 	): Effect.Effect<Snapshot | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			for (const releaseExecution of releaseExecutions) {
-				if (retiredStates.includes(releaseExecution.state)) continue;
-				if (!structurallyEqual(releaseExecution.configuration.streams[streamName], stream)) continue;
+			for (
+				const releaseExecution of releaseExecutionsThatMayHoldTheVersionCommit(releaseExecutions, streamName, stream)
+			) {
 				const held = yield* this.releaseHeld(repository, stream, packages, releaseExecution.sourceSha).pipe(
 					recover(error =>
 						logFailure('version-commit.failed', error, {
@@ -507,14 +511,7 @@ export class AutomationService {
 				const packages = publishablePackages(repository.inventory.packages, stream.packages);
 				const unread = packages.filter(pkg => pkg.publicationStatus === 'failed');
 				if (unread.length) {
-					tagged.push({
-						code: 'release-unchecked',
-						severity: 'warning',
-						subject: { kind: 'stream', name },
-						message: `Beepboop starts no release of stream ${name} until its registries answer for ${
-							unread.map(packageId).join(', ')
-						}. The next push or discovery asks again.`,
-					});
+					tagged.push(registriesHaveNotAnsweredDiagnostic(name, unread.map(packageId)));
 					continue;
 				}
 				const version = unreleasedManifestVersion(packages);
@@ -583,11 +580,12 @@ export class AutomationService {
 				setupMerge ??= (yield* this.setupMerge(repository)) ?? null;
 				if (setupMerge?.sha === plan.sourceSha && !releaseAfterMerge(setupMerge.body)) continue;
 				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
-				const releaseExecution = started && held
-					? approvedByStart(reclaimed, started.started)
-					: merge && held && stream.release.publishWhen === 'version-pr-merged'
-					? approvedByMerge(reclaimed)
-					: reclaimed;
+				const releaseExecution = releaseExecutionApprovedByThePush(reclaimed, {
+					startedPreparation: started?.started,
+					mergedVersionPr: merge !== undefined,
+					preparedCommitStillHoldsTheRelease: held !== undefined,
+					publishWhen: stream.release.publishWhen,
+				});
 				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
@@ -632,11 +630,11 @@ export class AutomationService {
 				const claim = yield* this.tagClaims(repository, name, stream, version, snapshot.sha, tags);
 				if (claim.conflict) continue;
 				const reclaimed = reclaiming(created, claim.reclaims);
-				const releaseExecution = started
-					? { ...approvedByStart(reclaimed, started.started), initiatedBy: started.started.actor }
-					: merged && stream.release.publishWhen === 'version-pr-merged'
-					? approvedByMerge(reclaimed)
-					: reclaimed;
+				const releaseExecution = releaseExecutionApprovedForThePreparedTag(reclaimed, {
+					startedPreparation: started?.started,
+					mergedVersionPr: merged !== undefined,
+					publishWhen: stream.release.publishWhen,
+				});
 				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
@@ -662,9 +660,7 @@ export class AutomationService {
 			const merge = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
 			const releaseExecutions = yield* this.coordinators.releaseExecutions(repository.id, name, version);
 			const prepared = started?.sha ?? merge;
-			const retired = releaseExecutions.some(releaseExecution =>
-				releaseExecution.sourceSha === prepared && retiredStates.includes(releaseExecution.state)
-			);
+			const retired = preparedCommitHasARetiredReleaseExecution(releaseExecutions, prepared);
 			const held = prepared === undefined || retired
 				? undefined
 				: yield* this.releaseHeld(repository, stream, packages, prepared);
