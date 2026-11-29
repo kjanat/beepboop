@@ -5,7 +5,7 @@ import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
-import { gitHubActionsSettings } from '@/github/actions-settings.ts';
+import { githubActionsSettings } from '@/github/actions-settings.ts';
 import type { GitHubApp, GitHubAppKey, Permissions } from '@/github/app.ts';
 import { makeGitHubApp, missingInstallationPermissions } from '@/github/app.ts';
 import { downloadWorkflowArtifact } from '@/github/artifacts.ts';
@@ -19,7 +19,7 @@ import type { GitObject } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
-import { GitHubRejection, GitHubTransport, gitHubRequest, readGitHubResource } from '@/github/transport.ts';
+import { GitHubRejection, GitHubTransport, githubRequest, readGitHubResource } from '@/github/transport.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
@@ -46,7 +46,7 @@ export class RepositoryGateway {
 	): Effect.Effect<unknown, DomainError> {
 		const sent = this.api
 			? this.api.call(path, token, method, body, readOnlyGraphql)
-			: gitHubRequest(this.transport, path, token, method, body, readOnlyGraphql);
+			: githubRequest(this.transport, path, token, method, body, readOnlyGraphql);
 		return sent.pipe(
 			Effect.tapError(error =>
 				error instanceof GitHubRejection && error.status === 401 ? this.app.rejected(token) : Effect.void
@@ -142,7 +142,7 @@ export class RepositoryGateway {
 			actions_variables: 'read',
 			environments: 'read',
 		});
-		return () => gitHubActionsSettings(github, name);
+		return () => githubActionsSettings(github, name);
 	}
 	installation(name: string): Effect.Effect<InstallationState, DomainError> {
 		return this.viaGateway(this.app.installation(name));

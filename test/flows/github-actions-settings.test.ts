@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { decodeError } from '@/domain/problems/decoding.ts';
-import { gitHubActionsSettings } from '@/github/actions-settings.ts';
+import { githubActionsSettings } from '@/github/actions-settings.ts';
 
 function reader(responses: (path: string) => unknown) {
 	const paths: string[] = [];
-	const settings = gitHubActionsSettings(path => {
+	const settings = githubActionsSettings(path => {
 		paths.push(path);
 		return Effect.succeed(responses(path));
 	}, 'octo/tool');

@@ -16,7 +16,7 @@ import {
 	repositoryNodeSchema,
 } from '@/github/resources.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
-import { gitHubRequest } from '@/github/transport.ts';
+import { githubRequest } from '@/github/transport.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
@@ -92,7 +92,7 @@ export function pullRequestGitHub(
 ): PullRequestGitHub {
 	const request = (method: GitHubMethod, path: string, body?: unknown): Effect.Effect<unknown, Invalid> =>
 		Effect.suspend((): Effect.Effect<unknown, Invalid> =>
-			deadline - Date.now() <= 0 ? fail(budgetExceeded) : gitHubRequest(transport, path, token, method, body)
+			deadline - Date.now() <= 0 ? fail(budgetExceeded) : githubRequest(transport, path, token, method, body)
 		);
 	function decoded<S extends Contract>(schema: S, value: unknown): Effect.Effect<Decoded<S>, Invalid> {
 		return Effect.fromResult(decode(schema, value));

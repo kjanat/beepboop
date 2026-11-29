@@ -13,7 +13,7 @@ const organizationSettingPage = looseStruct({
 	variables: Schema.optional(mutableArray(namedSetting)),
 });
 
-export function gitHubActionsSettings(
+export function githubActionsSettings(
 	github: (path: string) => Effect.Effect<unknown, DomainError>,
 	repository: string,
 ): GitHubActionsSettings {

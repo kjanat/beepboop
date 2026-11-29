@@ -26,7 +26,7 @@ import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { classify, fromSync, recover } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { GitHubApp, makeGitHubApp } from '@/github/app.ts';
-import { GitHubTransport, gitHubRequest, readGitHubResource } from '@/github/transport.ts';
+import { GitHubTransport, githubRequest, readGitHubResource } from '@/github/transport.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
@@ -175,7 +175,7 @@ test('interruption aborts client, GitHub and registry transports', async () => {
 			const work = adapter === 'client'
 				? send(signal => transport('https://test', { signal }))
 				: adapter === 'github'
-				? gitHubRequest(transport, '/test', '')
+				? githubRequest(transport, '/test', '')
 				: registryRequest(transport, 'https://test').pipe(Effect.scoped);
 			const fiber = yield* Effect.forkChild(work);
 			yield* Deferred.await(started);

@@ -5,7 +5,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { gitHubRequest } from '@/github/transport.ts';
+import { githubRequest } from '@/github/transport.ts';
 
 let world: World;
 eachWorld(created => {
@@ -79,7 +79,7 @@ test('read-only tag queries retry server errors while mutation POSTs remain sing
 	expect(await Effect.runPromise(gateway.tagRefs(repository.name, repository.id))).toEqual([]);
 	expect(queries).toBe(2);
 	let mutations = 0;
-	const result = await Effect.runPromiseExit(gitHubRequest(
+	const result = await Effect.runPromiseExit(githubRequest(
 		async () => {
 			mutations++;
 			return new Response('Unavailable', { status: 503 });

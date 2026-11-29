@@ -12,7 +12,7 @@ import { validRepository } from '@/domain/repository-name.ts';
 import { githubUploadsOrigin, githubUserAgent } from '@/github/origins.ts';
 import type { UploadedReleaseAsset } from '@/github/resources.ts';
 import { draftReleaseUploadSchema, uploadedReleaseAssetSchema } from '@/github/resources.ts';
-import { gitHubRequest, githubApiVersion } from '@/github/transport.ts';
+import { githubApiVersion, githubRequest } from '@/github/transport.ts';
 import { runMain } from '@/host/main.ts';
 import { responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -137,7 +137,7 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 		const interrupted = new Set<string>();
 		const reconcile = Effect.gen(function*() {
 			const release = yield* Schema.decodeUnknownEffect(draftReleaseUploadSchema)(
-				yield* gitHubRequest(transport, releasePath, token),
+				yield* githubRequest(transport, releasePath, token),
 			);
 			if (!release.draft || release.id !== Number(id) || release.tag_name !== tag) {
 				return yield* fail(`Release ${id} is not the requested draft`);
@@ -149,7 +149,7 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 			const existing = new Map<string, UploadedReleaseAsset>();
 			for (let page = 1;; page++) {
 				const values = yield* Schema.decodeUnknownEffect(Schema.Array(uploadedReleaseAssetSchema))(
-					yield* gitHubRequest(transport, `${releasePath}/assets?per_page=100&page=${page}`, token),
+					yield* githubRequest(transport, `${releasePath}/assets?per_page=100&page=${page}`, token),
 				);
 				for (const asset of values) existing.set(asset.name, asset);
 				if (values.length < 100) break;
@@ -178,7 +178,7 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 					if (remote) {
 						const path = `/repos/${repository}/releases/assets/${remote.id}`;
 						const current = yield* Schema.decodeUnknownEffect(Schema.NullOr(uploadedReleaseAssetSchema))(
-							yield* gitHubRequest(transport, path, token),
+							yield* githubRequest(transport, path, token),
 						);
 						if (!current || current.id !== remote.id || current.name !== file.name || !emptyStarter(current)) {
 							return yield* new ActionFailure({
@@ -186,12 +186,12 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 								retryable: true,
 							});
 						}
-						yield* gitHubRequest(transport, path, token, 'DELETE');
+						yield* githubRequest(transport, path, token, 'DELETE');
 					}
 					interrupted.delete(file.name);
 					yield* upload(transport, endpoint, token, file, interrupted);
 				} else if (file.label !== undefined && remote.label !== file.label) {
-					const receipt = yield* gitHubRequest(
+					const receipt = yield* githubRequest(
 						transport,
 						`/repos/${repository}/releases/assets/${remote.id}`,
 						token,

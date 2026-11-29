@@ -47,7 +47,7 @@ function detailOf(body: string): string {
 
 class ServerError extends Data.TaggedError('ServerError')<{ readonly message: string }> {}
 
-function gitHubRejectionProblem(status: number, message: string, retryAt: number | undefined): ApiError {
+function githubRejectionProblem(status: number, message: string, retryAt: number | undefined): ApiError {
 	if (retryAt !== undefined) return { code: 'upstream', service: 'github', retryable: true };
 	if (status === 401 || status === 403) return { code: 'forbidden', reason: message };
 	return { code: 'precondition', diagnostics: [preconditionDiagnostic(message)] };
@@ -55,11 +55,11 @@ function gitHubRejectionProblem(status: number, message: string, retryAt: number
 
 export class GitHubRejection extends DomainError {
 	constructor(readonly status: number, message: string, readonly retryAt?: number) {
-		super({ problem: gitHubRejectionProblem(status, message, retryAt), message });
+		super({ problem: githubRejectionProblem(status, message, retryAt), message });
 	}
 }
 
-export const gitHubRequest = Effect.fn('GitHub.request')(function*(
+export const githubRequest = Effect.fn('GitHub.request')(function*(
 	transport: Fetcher,
 	path: string,
 	token: string,
@@ -164,15 +164,15 @@ export function readGitHubResource<S extends Contract>(
 	return call(path, token, method, body).pipe(Effect.flatMap(value => Effect.fromResult(decode(schema, value))));
 }
 
-export function gitHubRequests(transport: Fetcher): GitHubRequests {
+export function githubRequests(transport: Fetcher): GitHubRequests {
 	const call: GitHubRequests['call'] = (path, token, method, body, readOnlyGraphql) =>
-		gitHubRequest(transport, path, token, method, body, readOnlyGraphql);
+		githubRequest(transport, path, token, method, body, readOnlyGraphql);
 	return {
 		call,
 		read: (schema, path, token, method, body) => readGitHubResource(call, schema, path, token, method, body),
 	};
 }
 
-export function gitHubTransportLayer(transport: Fetcher): Layer.Layer<GitHubTransport> {
-	return Layer.succeed(GitHubTransport, gitHubRequests(transport));
+export function githubTransportLayer(transport: Fetcher): Layer.Layer<GitHubTransport> {
+	return Layer.succeed(GitHubTransport, githubRequests(transport));
 }

@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { repositoryNameParts } from '@/domain/repository-name.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
 import { workflowRunSchema } from '@/github/resources.ts';
-import { GitHubRejection, gitHubRequest } from '@/github/transport.ts';
+import { GitHubRejection, githubRequest } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 
@@ -18,7 +18,7 @@ function answering(status: number, message: string, headers: Record<string, stri
 
 async function rejection(status: number, message: string, headers?: Record<string, string>) {
 	const { transport } = answering(status, message, headers);
-	const failure = await Effect.runPromise(Effect.flip(gitHubRequest(transport, '/repos/octo/widget', 'token', 'POST')));
+	const failure = await Effect.runPromise(Effect.flip(githubRequest(transport, '/repos/octo/widget', 'token', 'POST')));
 	if (!(failure instanceof GitHubRejection)) throw new Error('Expected a GitHub rejection');
 	return failure;
 }
@@ -40,7 +40,7 @@ test('GitHub rejections name the problem their status describes', async () => {
 
 test('GitHub requests go to the API origin with the Beepboop user agent', async () => {
 	const { requests, transport } = answering(200, 'ok');
-	await Effect.runPromise(gitHubRequest(transport, '/repos/octo/widget', 'token'));
+	await Effect.runPromise(githubRequest(transport, '/repos/octo/widget', 'token'));
 	expect(requests).toEqual([{ url: `${githubApiOrigin}/repos/octo/widget`, userAgent: githubUserAgent }]);
 });
 

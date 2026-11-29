@@ -57,7 +57,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubAppKey } from '@/github/app.ts';
 import { GitHubApp, isolateGitHubApp } from '@/github/app.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
+import { GitHubTransport, githubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, PullRequestEdited, PullRequestMerged } from '@/github/webhooks.ts';
 import {
 	handledWebhookEvent,
@@ -1071,7 +1071,7 @@ export function applicationLayer(
 		Layer.succeed(ApplicationConfiguration, { env, defer }),
 		Layer.succeed(HttpTransport, { fetch: transport }),
 		databaseLayer(env.DB),
-		gitHubTransportLayer(transport),
+		githubTransportLayer(transport),
 		Layer.sync(GitHubApp, () => isolateGitHubApp(transport, env, env.ownerId)),
 		CoordinatorClient.layer(id => env.AUTOMATION.getByName(String(id))),
 	);
