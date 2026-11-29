@@ -15,6 +15,7 @@ import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
+import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
 import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
 import { RunCallbacks } from '@/automation/run-callbacks.ts';
 import { RunObservation } from '@/automation/run-observation.ts';
@@ -63,7 +64,6 @@ import type { CoordinatorServices } from '@/release/services/coordinator/layer.t
 import { coordinatorLayer } from '@/release/services/coordinator/layer.ts';
 import { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
 import type { PublishBudget } from '@/server/durable/publish-budget.ts';
-import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 export interface CoordinatorBindings extends AutomationBindings {

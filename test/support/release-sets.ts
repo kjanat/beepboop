@@ -4,9 +4,9 @@ import type { Repository, Run } from '@root/test/support/github.ts';
 import { dispatchedPublishWorkflow, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
+import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
-import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 
 type PlannedOperations = NonNullable<InputOf<typeof routes.releasesPlanSet>['plan']['operations']>;
 

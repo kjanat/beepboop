@@ -1,6 +1,8 @@
 import { Effect } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
 
 export interface ReleaseSteps {
 	readonly run: <A extends Rpc.Serializable<A>>(
@@ -8,7 +10,7 @@ export interface ReleaseSteps {
 		work: Effect.Effect<A, DomainError>,
 	) => Effect.Effect<A, DomainError>;
 	readonly sleep: (name: string, milliseconds: number) => Effect.Effect<void, DomainError>;
-	readonly wait: (name: string, type: string) => Effect.Effect<void, DomainError>;
+	readonly wait: (name: string, execution: ExecutionId) => Effect.Effect<void, DomainError>;
 }
 
 export interface ReleaseRun {
@@ -41,8 +43,8 @@ export const driveRelease = Effect.fnUntraced(function*(steps: ReleaseSteps, rel
 		'Load release operations',
 		client.releaseOperations(repositoryId, preparationId, workflowId),
 	);
-	const pending = new Map<string, Effect.Effect<void, DomainError>>();
-	const advance = (id: string, label: string): Effect.Effect<void, DomainError> =>
+	const pending = new Map<ExecutionId, Effect.Effect<void, DomainError>>();
+	const advance = (id: ExecutionId, label: string): Effect.Effect<void, DomainError> =>
 		Effect.gen(function*() {
 			for (let attempt = 0;; attempt++) {
 				// The journal records dispatch intent before GitHub is called. Replaying this
@@ -64,12 +66,12 @@ export const driveRelease = Effect.fnUntraced(function*(steps: ReleaseSteps, rel
 				yield* steps.wait(`${label}: wait ${attempt}`, id);
 			}
 		});
-	const run = (id: string): Effect.Effect<void, DomainError> =>
+	const run = (id: ExecutionId): Effect.Effect<void, DomainError> =>
 		Effect.gen(function*() {
 			const existing = pending.get(id);
 			if (existing) return yield* existing;
 			const operation = operations.find(operation => operation.id === id);
-			if (!operation) return yield* Effect.die(new Error('Release dependency is missing'));
+			if (!operation) return yield* precondition(`Release dependency is missing: ${id}`);
 			const once = yield* Effect.cached(Effect.gen(function*() {
 				yield* Effect.forEach(operation.dependencies, run, { concurrency: 'unbounded', discard: true });
 				if (operation.paced) {

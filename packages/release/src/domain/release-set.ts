@@ -11,22 +11,24 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
+import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
+import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 
 export interface ReleaseOperation {
-	id: string;
+	id: ExecutionId;
 	operation: string;
 	paced: boolean;
-	dependencies: string[];
+	dependencies: ExecutionId[];
 }
 
 export const releaseOperationsSchema: Schema.Codec<ReleaseOperation[], unknown> = mutableArray(mutableStruct({
-	id: Schema.String,
+	id: executionIdentifier,
 	operation: Schema.String,
 	paced: Schema.Boolean,
-	dependencies: mutableArray(Schema.String),
+	dependencies: mutableArray(executionIdentifier),
 }));
 
 function expandPackages(

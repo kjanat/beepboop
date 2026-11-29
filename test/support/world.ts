@@ -15,6 +15,7 @@ import { Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import { cliToken } from '@/auth/session-secrets.ts';
+import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
 import type { Automation, AutomationBindings } from '@/automation/service.ts';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -24,7 +25,6 @@ import { sha256Hex } from '@/kernel/schema/ids.ts';
 import type { CoordinatorBindings } from '@/server/durable/automation-coordinator.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { PublishBudget } from '@/server/durable/publish-budget.ts';
-import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 import { ReleaseWorkflow } from '@/server/durable/release-workflow.ts';
 import { serve } from '@/server/endpoint.ts';
 

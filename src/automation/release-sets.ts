@@ -16,6 +16,7 @@ import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys, wakeDue } from '@/release/adapters/do/keys.ts';
+import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
@@ -77,7 +78,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 							id,
 							operation: execution.package ? `${execution.operation} ${execution.package.id}` : execution.operation,
 							paced: paced(execution.package?.manager),
-							dependencies: execution.dependencies,
+							dependencies: execution.dependencies.map(dependency => executionIdentifier.make(dependency)),
 						}))),
 					{ concurrency: 'unbounded' },
 				);
@@ -128,8 +129,8 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				}
 				const instance = yield* launcher.get(workflowId);
 				const status = yield* instance.status;
-				if (['errored', 'terminated'].includes(status)) yield* workflowError(preparationId, workflowId, interruption);
-				if (!['complete', 'errored', 'terminated'].includes(status)) {
+				if (status === 'interrupted') yield* workflowError(preparationId, workflowId, interruption);
+				if (status === 'active') {
 					const members = wake === true ? undefined : wake.members;
 					for (const id of release.ids.filter(id => !members || members.includes(id))) {
 						yield* instance.notify(id);
@@ -175,7 +176,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 							execution.releaseSet.operationCount = compiled.length;
 						}
 					}
-					const value: ReleaseSetRecord = { target, ids: compiled.map(execution => execution.id), workflowId };
+					const value: ReleaseSetRecord = { target, ids: compiled.map(execution => executionIdentifier.make(execution.id)), workflowId };
 					const members = compiled.map((execution): Committed => ({
 						entity: 'execution',
 						id: execution.id,
@@ -276,7 +277,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					const workflowId = releaseSet?.workflowId;
 					if (!releaseSet || !workflowId) return;
 					const instance = yield* launcher.get(workflowId);
-					if (['errored', 'terminated'].includes(yield* instance.status)) {
+					if ((yield* instance.status) === 'interrupted') {
 						yield* instance.restart;
 						yield* workflowError(releaseSet.preparationId, workflowId, undefined);
 					}

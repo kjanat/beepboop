@@ -7,17 +7,19 @@ import { journalSequence, outboxEntry } from '@/persistence/durable/journal.ts';
 import { Keyspace, Singleton } from '@/persistence/durable/keyspace.ts';
 import { decodeStoredLedger } from '@/publication/ledger.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
+import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 
 export interface ReleaseSetRecord {
 	target: string;
-	ids: string[];
+	ids: ExecutionId[];
 	workflowId?: string;
 	started?: boolean;
 	completed?: boolean;
 }
 const releaseSetRecord: Schema.Codec<ReleaseSetRecord, unknown> = mutableStruct({
 	target: Schema.String,
-	ids: mutableArray(Schema.String),
+	ids: mutableArray(executionIdentifier),
 	workflowId: Schema.optional(Schema.String),
 	started: Schema.optional(Schema.Boolean),
 	completed: Schema.optional(Schema.Boolean),
