@@ -20,7 +20,12 @@ export interface AppCredentials {
 	readonly GITHUB_APP_PRIVATE_KEY: string;
 }
 
-export type Permissions = Readonly<Record<string, 'read' | 'write'>>;
+export const permissionLevels = ['read', 'write'] as const;
+export type PermissionLevel = (typeof permissionLevels)[number];
+export type Permissions = Readonly<Record<string, PermissionLevel>>;
+export function isPermissionLevel(value: unknown): value is PermissionLevel {
+	return permissionLevels.some(level => level === value);
+}
 
 export type { BotIdentity } from '@/github/bot-identity.ts';
 

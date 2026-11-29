@@ -6,6 +6,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { RepositoryGateway } from '@/automation/gateway.ts';
 import { Automation } from '@/automation/service';
+import type { Permissions } from '@/github/app.ts';
 import { isolateGitHubApp } from '@/github/app.ts';
 
 let world: World;
@@ -165,7 +166,7 @@ test('a cached token that GitHub rejects is replaced by the next request', async
 
 test('permission order does not split the token cache', async () => {
 	const mark = world.network.mark();
-	const issue = (permissions: Record<string, 'read' | 'write'>) =>
+	const issue = (permissions: Permissions) =>
 		world.run(Automation.use(service => service.gateway.token(repository.name, repository.id, permissions)));
 	const first = await issue({ contents: 'read', actions: 'read' });
 	expect(await issue({ actions: 'read', contents: 'read' })).toBe(first);

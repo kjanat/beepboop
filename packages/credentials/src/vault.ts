@@ -135,7 +135,7 @@ export class Vault {
 			const grants = yield* this.stores.grants.list({ alias });
 			const secret = yield* this.reveal(alias, actor);
 			return yield* Effect.forEach(grants.filter((g): g is SecretGrant => !isRuntimeGrant(g)), grant => {
-				const permissions: Record<string, 'read' | 'write'> = grant._tag === 'EnvironmentSecret'
+				const permissions: Permissions = grant._tag === 'EnvironmentSecret'
 					? { environments: 'write', contents: 'read' }
 					: { secrets: 'write', contents: 'read' };
 				return Effect.gen(function*(): Effect.fn.Return<SyncState, DomainError> {

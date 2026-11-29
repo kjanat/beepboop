@@ -1,7 +1,7 @@
 import { Effect, Exit } from 'effect';
 import type { RefState } from '@/domain/refs.ts';
 import { workflowRun } from '@/github/actions.ts';
-import type { BotIdentity, GitHubApp, InstallationState } from '@/github/app.ts';
+import type { BotIdentity, GitHubApp, InstallationState, Permissions } from '@/github/app.ts';
 import { makeGitHubApp, missingInstallationPermissions } from '@/github/app.ts';
 import { downloadWorkflowArtifact } from '@/github/artifacts.ts';
 import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
@@ -21,7 +21,6 @@ import { decode } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 
-type Permission = Record<string, 'read' | 'write'>;
 export class RepositoryGateway {
 	constructor(
 		credentials: Credentials,
@@ -84,11 +83,11 @@ export class RepositoryGateway {
 	token(
 		name: string,
 		id: number | undefined,
-		permissions: Permission = { contents: 'read', actions: 'read' },
+		permissions: Permissions = { contents: 'read', actions: 'read' },
 	): Effect.Effect<string, DomainError> {
 		return this.viaGateway(this.app.installationToken(name, id, permissions));
 	}
-	mintToken(name: string, id: number, permissions: Permission): Effect.Effect<string, DomainError> {
+	mintToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError> {
 		return this.viaGateway(this.app.mintToken(name, id, permissions));
 	}
 	readonly appPage: Effect.Effect<string, DomainError> = Effect.suspend(() => this.viaGateway(this.app.appPage));
@@ -116,7 +115,7 @@ export class RepositoryGateway {
 	tagRefs(name: string, id: number): Effect.Effect<RefState[], DomainError> {
 		return this.token(name, id, { contents: 'read' }).pipe(Effect.flatMap(token => tagRefs(this, name, token)));
 	}
-	verification(name: string, id: number, permissions?: Permission): VerificationContext {
+	verification(name: string, id: number, permissions?: Permissions): VerificationContext {
 		const installation = Effect.runSync(
 			Effect.cachedWithTTL(this.token(name, id, permissions), exit => Exit.isSuccess(exit) ? Infinity : 0),
 		);

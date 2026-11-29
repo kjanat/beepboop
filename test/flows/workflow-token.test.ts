@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
-import { issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
+import { decodeError } from '@/kernel/errors/decoding.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { dispatchedExecution } from '@/release/http/workflow.ts';
 
@@ -89,4 +90,15 @@ test('the token check sees the run title and workflow of the execution', () => {
 		workflow: { file: 'release.yml', ref: 'refs/heads/main' },
 		runTitle: 'Release 1.0.0 (exec-1-0)',
 	});
+});
+
+test('token permissions accept read and write levels for issuable permissions only', async () => {
+	const refused = (raw: unknown) => Effect.runPromise(tokenPermissions(raw).pipe(Effect.flip, Effect.map(decodeError)));
+	expect(await Effect.runPromise(tokenPermissions({ contents: 'write', issues: 'read' }))).toEqual({
+		contents: 'write',
+		issues: 'read',
+	});
+	expect(await refused({ contents: 'admin' })).toBe('Invalid token permission');
+	expect(await refused({ secrets: 'read' })).toBe('Invalid token permission');
+	expect(await refused({})).toBe('Token permissions required');
 });

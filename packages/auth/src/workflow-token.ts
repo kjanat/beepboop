@@ -1,14 +1,13 @@
 import { Effect, Option, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenPurpose } from '@/auth/contract.ts';
-import type { BotIdentity } from '@/github/app.ts';
+import type { BotIdentity, PermissionLevel, Permissions } from '@/github/app.ts';
+import { isPermissionLevel } from '@/github/app.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { forbidden, invalid } from '@/kernel/errors/domain-error.ts';
 import { yaml } from '@/kernel/parse/yaml.ts';
 import { array, record } from '@/kernel/schema/result.ts';
-
-export type TokenPermissions = Record<string, 'read' | 'write'>;
 
 const issuable = new Set(['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata']);
 
@@ -16,7 +15,7 @@ export interface TokenIssuer {
 	readonly botIdentity: Effect.Effect<BotIdentity, DomainError>;
 	defaultRevision(name: string, id: number): Effect.Effect<{ ref: string; sha: string }, DomainError>;
 	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError>;
-	mintToken(name: string, id: number, permissions: TokenPermissions): Effect.Effect<string, DomainError>;
+	mintToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
 }
 
@@ -150,13 +149,13 @@ function dispatchedByBeepboop(
 	});
 }
 
-export function tokenPermissions(raw: unknown): Effect.Effect<TokenPermissions, DomainError> {
+export function tokenPermissions(raw: unknown): Effect.Effect<Permissions, DomainError> {
 	return Effect.gen(function*() {
 		const entries = Object.entries(yield* Effect.fromResult(record(raw)));
 		if (!entries.length) return yield* invalid('Token permissions required', ['permissions']);
-		const permissions: TokenPermissions = {};
+		const permissions: Record<string, PermissionLevel> = {};
 		for (const [name, level] of entries) {
-			if (!issuable.has(name) || (level !== 'read' && level !== 'write')) {
+			if (!issuable.has(name) || !isPermissionLevel(level)) {
 				return yield* invalid('Invalid token permission', ['permissions', name]);
 			}
 			permissions[name] = level;
@@ -185,7 +184,7 @@ export function issueWorkflowToken(
 				return yield* forbidden('Workflow run was not started by the owner or a Beepboop operation');
 			}
 		}
-		let permissions: TokenPermissions;
+		let permissions: Permissions;
 		if (body.purpose === 'publish-actions') {
 			if (
 				!['workflow_dispatch', 'push'].includes(identity.event) || identity.helperSha
