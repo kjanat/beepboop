@@ -1,3 +1,8 @@
+import {
+	legacyStreamKeyOfStreamKey,
+	previousObservedReleaseWorkflowName,
+	previousReleaseStageName,
+} from '@/domain/configuration/legacy-names.ts';
 import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	existingTriggersOfLegacyTriggers,
@@ -29,11 +34,11 @@ const unchanged: Readonly<Record<string, string>> = {};
 const toLegacy: Names = {
 	winner: 'from',
 	stream: [
-		{ from: 'versionScope', to: 'versioning', values: legacyVersioningOfVersionScope },
-		{ from: 'startFrom', to: 'start', values: unchanged },
-		{ from: 'mustPublish', to: 'required', values: unchanged },
-		{ from: 'publicationNeeds', to: 'needs', values: unchanged },
-		{ from: 'distTags', to: 'channels', values: unchanged },
+		{ from: 'versionScope', to: legacyStreamKeyOfStreamKey.versionScope, values: legacyVersioningOfVersionScope },
+		{ from: 'startFrom', to: legacyStreamKeyOfStreamKey.startFrom, values: unchanged },
+		{ from: 'mustPublish', to: legacyStreamKeyOfStreamKey.mustPublish, values: unchanged },
+		{ from: 'publicationNeeds', to: legacyStreamKeyOfStreamKey.publicationNeeds, values: unchanged },
+		{ from: 'distTags', to: legacyStreamKeyOfStreamKey.distTags, values: unchanged },
 	],
 	prepare: [{ from: 'versionLands', to: 'bump', values: legacyBumpOfVersionLanding }],
 	release: [{ from: 'publishWhen', to: 'approval', values: legacyApprovalOfPublishWhen }],
@@ -42,11 +47,11 @@ const toLegacy: Names = {
 const toReadable: Names = {
 	winner: 'to',
 	stream: [
-		{ from: 'versioning', to: 'versionScope', values: versionScopeOfLegacyVersioning },
-		{ from: 'start', to: 'startFrom', values: unchanged },
-		{ from: 'required', to: 'mustPublish', values: unchanged },
-		{ from: 'needs', to: 'publicationNeeds', values: unchanged },
-		{ from: 'channels', to: 'distTags', values: unchanged },
+		{ from: legacyStreamKeyOfStreamKey.versionScope, to: 'versionScope', values: versionScopeOfLegacyVersioning },
+		{ from: legacyStreamKeyOfStreamKey.startFrom, to: 'startFrom', values: unchanged },
+		{ from: legacyStreamKeyOfStreamKey.mustPublish, to: 'mustPublish', values: unchanged },
+		{ from: legacyStreamKeyOfStreamKey.publicationNeeds, to: 'publicationNeeds', values: unchanged },
+		{ from: legacyStreamKeyOfStreamKey.distTags, to: 'distTags', values: unchanged },
 	],
 	prepare: [{ from: 'bump', to: 'versionLands', values: versionLandingOfLegacyBump }],
 	release: [{ from: 'approval', to: 'publishWhen', values: publishWhenOfLegacyApproval }],
@@ -100,9 +105,6 @@ function stream(value: unknown, names: Names): unknown {
 			: {}),
 	};
 }
-
-const previousReleaseStageName = 'promote';
-const previousObservedReleaseWorkflowName = 'release';
 
 function renamedKey(value: Record<string, unknown>, from: string, to: string): Record<string, unknown> {
 	if (!Object.hasOwn(value, from) || Object.hasOwn(value, to)) return value;

@@ -1,13 +1,14 @@
+import {
+	previousObservedReleaseWorkflowName,
+	previousOperationNames,
+	previousReleaseStageName,
+} from '@/domain/configuration/legacy-names.ts';
 import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 
-const renamedOperationNames: Readonly<Record<string, string>> = {
-	promote: releaseOperation,
-	release: observedReleaseWorkflowName,
-};
 const renamedPublicationIds: Readonly<Record<string, string>> = {
-	'refs:promote': 'refs:release',
-	'refs:release': `refs:${observedReleaseWorkflowName}`,
+	[`refs:${previousReleaseStageName}`]: `refs:${releaseOperation}`,
+	[`refs:${previousObservedReleaseWorkflowName}`]: `refs:${observedReleaseWorkflowName}`,
 };
 const operationListKeys = ['operations', 'observe'];
 
@@ -21,8 +22,10 @@ function namesOperation(key: Key, parentKey: Key, grandparentKey: Key): boolean 
 
 function renamedMemberKey(memberKey: string, member: unknown, objectKey: Key, objectParentKey: Key): string {
 	if (!isRecord(member)) return memberKey;
-	if (memberKey === 'promote' && objectParentKey === 'streams') return 'release';
-	if (memberKey === 'release' && objectKey === 'workflows') return observedReleaseWorkflowName;
+	if (memberKey === previousReleaseStageName && objectParentKey === 'streams') return releaseOperation;
+	if (memberKey === previousObservedReleaseWorkflowName && objectKey === 'workflows') {
+		return observedReleaseWorkflowName;
+	}
 	return memberKey;
 }
 
@@ -30,7 +33,7 @@ function renamed(value: unknown, key: Key, parentKey: Key, grandparentKey: Key):
 	if (typeof value === 'string') {
 		const publication = renamedPublicationIds[value];
 		if (publication !== undefined) return publication;
-		const operation = renamedOperationNames[value];
+		const operation = previousOperationNames[value];
 		return operation !== undefined && namesOperation(key, parentKey, grandparentKey) ? operation : value;
 	}
 	if (Array.isArray(value)) return value.map((entry, index) => renamed(entry, index, key, parentKey));
@@ -47,7 +50,7 @@ export function storedWithPreviousReleaseStageName(execution: unknown): boolean 
 	const configuration = isRecord(execution) ? execution.configuration : undefined;
 	const streams = isRecord(configuration) ? configuration.streams : undefined;
 	return isRecord(streams)
-		&& Object.values(streams).some(stream => isRecord(stream) && Object.hasOwn(stream, 'promote'));
+		&& Object.values(streams).some(stream => isRecord(stream) && Object.hasOwn(stream, previousReleaseStageName));
 }
 
 export function storedDocumentWithReleaseStageName(document: unknown): unknown {

@@ -1,4 +1,9 @@
 import { Effect, Struct } from 'effect';
+import {
+	legacyStreamKey,
+	previousObservedReleaseWorkflowName,
+	previousReleaseStageName,
+} from '@/domain/configuration/legacy-names.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
@@ -26,8 +31,8 @@ import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fields, ['actionsRevision']));
 
 // Stored execution and plan identities hash the release stage as promote and the adopted release.yml workflow as release.
-const releaseStageIdentityName = 'promote';
-const observedReleaseWorkflowIdentityName = 'release';
+const releaseStageIdentityName = previousReleaseStageName;
+const observedReleaseWorkflowIdentityName = previousObservedReleaseWorkflowName;
 
 function identifiedOperationName(name: string): string {
 	if (name === releaseOperation) return releaseStageIdentityName;
@@ -102,19 +107,11 @@ function identifiedRole(key: string, value: unknown): unknown {
 	};
 }
 
-const legacyStreamKeys: Readonly<Record<string, string>> = {
-	versionScope: 'versioning',
-	mustPublish: 'required',
-	publicationNeeds: 'needs',
-	distTags: 'channels',
-	startFrom: 'start',
-};
-
 function identifiedStream(stream: unknown): unknown {
 	if (!isRecord(stream)) return stream;
 	return Object.fromEntries(
 		Object.entries(stream).map(([field, value]) => {
-			const key = legacyStreamKeys[field] ?? field;
+			const key = legacyStreamKey(field) ?? field;
 			if (key === prepareOperation || key === releaseOperation) {
 				return [identifiedOperationName(key), identifiedRole(key, value)];
 			}
