@@ -5,6 +5,10 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 export const releaseKinds = ['observes', 'unpublishable', 'releases', 'prepares'] as const;
 export const streamRelease = mutableStruct({ kind: Schema.Literals(releaseKinds), summary: Schema.String });
 export type StreamRelease = Decoded<typeof streamRelease>;
+const startableReleaseKinds: readonly StreamRelease['kind'][] = ['releases', 'prepares'];
+export function startsReleases(release: StreamRelease | undefined): boolean {
+	return startableReleaseKinds.some(kind => kind === release?.kind);
+}
 
 export const repositoryView = looseStruct({
 	id: Schema.Finite,

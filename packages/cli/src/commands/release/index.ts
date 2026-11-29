@@ -16,6 +16,7 @@ import { followRelease } from '@/cli/render/follow';
 import { lookOf, step } from '@/cli/render/look';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output';
 import { routes } from '@/contract/routes';
+import { startsReleases } from '@/discovery/contract.ts';
 import { packageLabel } from '@/domain/package-label';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';
@@ -60,10 +61,7 @@ function releaseRepository(
 			configured,
 			([name, raw]) => decodeRelease(streamSchema, raw).pipe(Effect.map(stream => ({ name, stream }))),
 		);
-		const starts = (name: string) => {
-			const kind = repository.releases[name]?.kind;
-			return kind === 'releases' || kind === 'prepares';
-		};
+		const starts = (name: string) => startsReleases(repository.releases[name]);
 		const eligible = streams.filter(({ name, stream }) => starts(name) && stream.versioning !== 'independent');
 		let selected = options.stream;
 		if (!selected && eligible.length === 1) selected = eligible[0]?.name;
