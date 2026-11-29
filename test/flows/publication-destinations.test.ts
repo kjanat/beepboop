@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Channel } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import {
 	channelHref,
 	destinationHref,
@@ -15,7 +16,7 @@ const widget: Package = {
 	manager: 'npm',
 	name: 'widget',
 	manifest: 'package.json',
-	versionSource: 'package.json',
+	versionSource: fileSource('package.json', 'version'),
 	publication: { kind: 'registry' },
 	dependencies: [],
 };

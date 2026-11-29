@@ -7,6 +7,7 @@ import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import { versionSourceWrittenAsTextSchema } from '@/domain/version-tags.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 
@@ -48,7 +49,7 @@ export const setupPlan = mutableStruct({
 			name: Schema.String,
 			manifest: Schema.String,
 			publication,
-			versionSource: Schema.optional(Schema.String),
+			versionSource: Schema.optional(versionSourceWrittenAsTextSchema),
 			manager: Schema.optional(Schema.Literals(managerNames)),
 		})),
 		publicationOrder: Schema.optional(strings),

@@ -7,6 +7,7 @@ import { jsrManifest, jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { registry } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 const precedence = ['jsr.json', 'jsr.jsonc', 'deno.json', 'deno.jsonc'];
@@ -50,14 +51,15 @@ export const jsrDiscoverer: DiscovererOf<'jsr'> = {
 				name: manifest.name,
 				manifest: path,
 				...(typeof manifest.version === 'string' ? { version: manifest.version } : {}),
-				versionSource: `${path}#version`,
+				versionSource: fileSource(path, 'version'),
 				publication: registry,
 				dependencies: [],
 			});
 		}
 		return inventory;
 	},
-	ownsVersionSource: source => /(?:^|\/)(?:jsr|deno)\.jsonc?#version$/.test(source),
+	ownsVersionSource: source =>
+		source.kind === 'file' && source.key === 'version' && /(?:^|\/)(?:jsr|deno)\.jsonc?$/.test(source.file),
 	editVersion({ before, version }) {
 		const indent = jsonIndent(before);
 		return fromSync(() =>

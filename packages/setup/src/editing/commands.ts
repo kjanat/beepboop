@@ -3,7 +3,7 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { actionRelease } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import { tagPrefix } from '@/domain/version-tags.ts';
+import type { VersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
@@ -13,7 +13,7 @@ import { crateScript, plainCrateNames } from '@/publication/crate-script.ts';
 export interface Selection {
 	name: string;
 	actionRelease?: Decoded<typeof actionRelease>['kind'];
-	packages: { id: string; name: string; manifest: string; versionSource?: string; manager?: ManagerName }[];
+	packages: { id: string; name: string; manifest: string; versionSource?: VersionSource; manager?: ManagerName }[];
 }
 export function preparationReasons(plan: SetupPlan, selection: Selection): string[] {
 	const reasons: string[] = [];
@@ -25,7 +25,7 @@ export function preparationReasons(plan: SetupPlan, selection: Selection): strin
 	}
 	if (
 		selection.packages.length
-		&& selection.packages.every(pkg => pkg.versionSource !== undefined && tagPrefix(pkg.versionSource) !== undefined)
+		&& selection.packages.every(pkg => pkg.versionSource?.kind === 'tags')
 		&& !plan.preparation?.versionFileStreams.includes(selection.name)
 	) reasons.push('These packages take their versions from Git tags and need a preparation job.');
 	return reasons;

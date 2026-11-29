@@ -9,6 +9,7 @@ import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { readiness } from '@/domain/repository.ts';
 import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
+import { versionSourceText } from '@/domain/version-tags.ts';
 import { formatTime } from '@/kernel/time.ts';
 import {
 	capabilitySentence,
@@ -68,9 +69,11 @@ const packages = repository
 const [groups, recommended, bumps] = await Effect.runPromise(
 	Effect.all([
 		Effect.forEach(
-			[...new Set(packages.map(p => p.versionSource))],
+			[...new Set(packages.map(p => versionSourceText(p.versionSource)))],
 			(source, index) => {
-				const members = packages.filter(p => p.versionSource === source);
+				const members = packages.filter(p =>
+					versionSourceText(p.versionSource) === source
+				);
 				return recommendedVersion(members).pipe(Effect.map(version => ({
 					id: `group-${index + 1}`,
 					packages: members,

@@ -25,6 +25,7 @@ import { routes } from '@/contract/routes.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -465,7 +466,7 @@ test('GitHub package links preserve literal tags while GoReleaser keeps its vers
 			name: 'kjanat/kprint',
 			published: version,
 			manifest: '',
-			versionSource: '',
+			versionSource: fileSource(''),
 			publication: { kind: 'registry' },
 			dependencies: [],
 		}, 'kjanat/kprint');

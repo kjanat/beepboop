@@ -10,19 +10,21 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts';
+import type { VersionSource } from '@/domain/version-tags.ts';
+import { versionSourceText } from '@/domain/version-tags.ts';
 
 export interface Discoverer {
 	readonly name: ManagerName;
 	discover(snapshot: Snapshot): Inventory;
 	identity?(pkg: Package): Result.Result<PackageIdentity, InvalidPackageUrl>;
-	ownsVersionSource?(source: string): boolean;
+	ownsVersionSource?(source: VersionSource): boolean;
 	editVersion?(context: VersionEdit): Effect.Effect<string, DomainError>;
 	updateDependencies?(context: DependencyEdit): Effect.Effect<void, DomainError>;
 }
 export type DiscovererOf<M extends ManagerName> = Discoverer & { readonly name: M };
 export type Discoverers = { readonly [M in ManagerName]: DiscovererOf<M> };
 export interface VersionEdit {
-	source: string;
+	source: VersionSource;
 	before: string;
 	version: string;
 	packages: Package[];
@@ -52,7 +54,7 @@ export class DiscoveryRegistry {
 		const [manager] = managers;
 		return managers.length === 1 && manager?.editVersion
 			? manager.editVersion(context)
-			: Effect.fail(precondition(`Expected exactly one version editor for ${context.source}`));
+			: Effect.fail(precondition(`Expected exactly one version editor for ${versionSourceText(context.source)}`));
 	}
 	updateDependencies(context: DependencyEdit): Effect.Effect<void, DomainError> {
 		return Effect.forEach(this.discoverers.values(), manager => {

@@ -26,6 +26,7 @@ import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts'
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { PackageTagRow } from '@/release/domain/package-tags.ts';
@@ -135,7 +136,7 @@ function discovered(manager: 'cargo' | 'npm', name: string): Package {
 		name,
 		version: '1.0.0',
 		manifest: `${name}/${manager === 'npm' ? 'package.json' : 'Cargo.toml'}`,
-		versionSource: 'manifest:',
+		versionSource: fileSource(`${name}/${manager === 'npm' ? 'package.json' : 'Cargo.toml'}`),
 		publication: registry,
 		dependencies: [],
 	};
@@ -280,7 +281,7 @@ const widgetPackage: Package = {
 	name: 'widget',
 	version: '1.0.0',
 	manifest: 'package.json',
-	versionSource: 'manifest:package.json',
+	versionSource: fileSource('package.json', 'version'),
 	publication: registry,
 	dependencies: [],
 };

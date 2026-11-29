@@ -25,7 +25,7 @@ import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo 
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
-import { parseVersionSource, tagPrefix } from '@/domain/version-tags.ts';
+import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
@@ -922,15 +922,14 @@ function versionGroupOf(
 	).workspace;
 	const inherited = typeof object(object(workspace).package).version === 'string';
 	for (const pkg of packages) {
-		const parsed = parseVersionSource(pkg.versionSource);
-		const source = parsed.kind === 'file' ? parsed.file : '';
-		if (!source || carriers.has(source)) continue;
+		const source = pkg.versionSource;
+		if (source.kind !== 'file' || !source.file || carriers.has(source.file)) continue;
 		const status: Carrier['status'] = pkg.generated
 			? 'derived'
-			: pkg.manager === 'cargo' && inherited && pkg.versionSource.startsWith('Cargo.toml#workspace')
+			: pkg.manager === 'cargo' && inherited && source.file === 'Cargo.toml' && source.key?.startsWith('workspace')
 			? 'declared'
 			: 'inferred';
-		carriers.set(pkg.generated ? pkg.manifest : source, status);
+		carriers.set(pkg.generated ? pkg.manifest : source.file, status);
 	}
 	for (const pkg of packages.filter(pkg => pkg.manager === 'jsr' && !pkg.generated)) {
 		const manifest = pkg.manifest;

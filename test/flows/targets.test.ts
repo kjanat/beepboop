@@ -7,6 +7,7 @@ import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { targetsSchema } from '@/discovery/domain/managers/targets.ts';
 import { binaries, binaryAssetName, binaryTargets, defaultBinaryTargets } from '@/domain/binary-platforms.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -79,7 +80,11 @@ test('real npm descriptors discover every package with the correct shared versio
 		);
 		expect(result.diagnostics).toEqual([]);
 		expect(result.packages).toHaveLength(count);
-		expect(result.packages.every(pkg => pkg.versionSource === versionSource && pkg.generated && pkg.version)).toBe(
+		expect(
+			result.packages.every(pkg =>
+				versionSourceText(pkg.versionSource) === versionSource && pkg.generated && pkg.version
+			),
+		).toBe(
 			true,
 		);
 		if (name === 'actionlint') {
@@ -105,7 +110,9 @@ test('platform maps use declared dependencies and never invent npm names', async
 	const result = npmManager.discover(snapshot(files));
 	expect(result.diagnostics).toEqual([]);
 	expect(result.packages.map(pkg => pkg.name).sort()).toEqual(['@example/tool', ...Object.keys(dependencies)].sort());
-	expect(result.packages.every(pkg => pkg.versionSource === 'npm/tool/package.json#version')).toBe(true);
+	expect(result.packages.every(pkg => versionSourceText(pkg.versionSource) === 'npm/tool/package.json#version')).toBe(
+		true,
+	);
 	const inventory = emptyInventory();
 	expect(discoverNpmTargets(snapshot({ 'platforms.json': source }), inventory)).toBe(false);
 	expect(inventory.packages).toEqual([]);
@@ -284,7 +291,7 @@ test('independent platform maps own their facades and versions regardless of fil
 				expect(result.packages.find(pkg => pkg.name === `@example/${key}${suffix}`)).toMatchObject({
 					version,
 					manifest: `packages/${key}/scripts/platforms.json`,
-					versionSource: `packages/${key}/package.json#version`,
+					versionSource: fileSource(`packages/${key}/package.json`, 'version'),
 				});
 			}
 		}
@@ -309,7 +316,7 @@ test('shared maps support nested facades with independent versions and more spec
 				expect(result.packages.find(pkg => pkg.name === `@example/${key}${suffix}`)).toMatchObject({
 					version,
 					manifest: nested && key === 'b' ? 'packages/b/platforms.json' : 'scripts/platforms.json',
-					versionSource: `packages/${key}/package.json#version`,
+					versionSource: fileSource(`packages/${key}/package.json`, 'version'),
 				});
 			}
 		}

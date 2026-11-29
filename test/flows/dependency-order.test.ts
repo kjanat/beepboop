@@ -6,6 +6,7 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -34,7 +35,7 @@ function npm(
 		name,
 		version: '1.0.0',
 		manifest: `${name}/package.json`,
-		versionSource: `${name}/package.json`,
+		versionSource: fileSource(`${name}/package.json`, 'version'),
 		publication,
 		dependencies,
 	};

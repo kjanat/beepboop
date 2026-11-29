@@ -10,7 +10,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
-import { tagPrefix } from '@/domain/version-tags.ts';
+import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
@@ -71,21 +71,21 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 ): Effect.fn.Return<ReleasePlan, DomainError> {
 	const diagnostics: string[] = [],
 		changed = new Map<string, string>();
-	const sources = new Set(packages.map((p) => p.versionSource));
+	const sources = new Map(packages.map((p) => [versionSourceText(p.versionSource), p.versionSource]));
 	if (
 		selected
 		&& inventory.packages.some(
 			(p) =>
 				publishable(p)
-				&& sources.has(p.versionSource)
+				&& sources.has(versionSourceText(p.versionSource))
 				&& !packages.some((chosen) => chosen.manager === p.manager && chosen.name === p.name),
 		)
 	) {
 		return yield* precondition('Selected packages share a version source with packages outside the selection');
 	}
-	for (const source of sources) {
-		if (tagPrefix(source) !== undefined) continue;
-		const path = source.split('#')[0];
+	for (const source of sources.values()) {
+		if (source.kind !== 'file') continue;
+		const path = source.file;
 		if (!path) return yield* precondition('Invalid version source');
 		const before = changed.get(path) ?? snapshot.files[path];
 		if (before === undefined) return yield* precondition('Missing manifest');

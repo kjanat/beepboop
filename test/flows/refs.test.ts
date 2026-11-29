@@ -10,6 +10,7 @@ import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { semVer } from '@/domain/version.ts';
+import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/domain/refs.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
@@ -19,7 +20,7 @@ const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',
 	manifest: 'go/go.mod',
-	versionSource: 'tags:go/v',
+	versionSource: tagSource('go/v'),
 	publication: registry,
 	dependencies: [],
 };
@@ -27,14 +28,14 @@ const rootModule: Package = {
 	...goModule,
 	name: 'github.com/octo/shellcheck',
 	manifest: 'go.mod',
-	versionSource: 'tags:v',
+	versionSource: tagSource('v'),
 };
 const crate: Package = {
 	manager: 'cargo',
 	name: 'rshellcheck',
 	version: '1.0.0',
 	manifest: 'Cargo.toml',
-	versionSource: 'manifest:Cargo.toml',
+	versionSource: fileSource('Cargo.toml', 'package.version'),
 	publication: registry,
 	dependencies: [],
 };

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import type { Channel } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 
@@ -10,7 +11,7 @@ function pkg(manager: Package['manager'], name: string): Package {
 		manager,
 		name,
 		manifest: 'manifest',
-		versionSource: 'manifest',
+		versionSource: fileSource('manifest'),
 		publication: { kind: 'registry' },
 		dependencies: [],
 	};

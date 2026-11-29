@@ -8,7 +8,8 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { safeVersionPath } from '@/domain/version-files.ts';
-import { latestTag, parseVersionSource } from '@/domain/version-tags.ts';
+import type { VersionSource } from '@/domain/version-tags.ts';
+import { fileSource, latestTag, parseVersionSource, tagSource, versionSourceText } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -20,7 +21,7 @@ interface Group {
 	name: string;
 	platforms: { name: string; optional: boolean }[];
 	shim?: string;
-	versionSource?: string;
+	versionSource?: VersionSource;
 }
 interface MapFacade {
 	path: string;
@@ -69,10 +70,9 @@ function ownedMaps(
 	});
 }
 
-function readVersion(snapshot: Snapshot, source: string): { version?: string } | undefined {
-	const versionSource = parseVersionSource(source);
-	if (versionSource.kind === 'tags') return { version: latestTag(snapshot.tags ?? [], versionSource.prefix) };
-	const { file, key } = versionSource;
+function readVersion(snapshot: Snapshot, source: VersionSource): { version?: string } | undefined {
+	if (source.kind === 'tags') return { version: latestTag(snapshot.tags ?? [], source.prefix) };
+	const { file, key } = source;
 	if (!file || !key || !safeVersionPath(file)) return undefined;
 	const parsed = Result.try(() =>
 		file.endsWith('Cargo.toml') ? parseToml(snapshot.files[file] ?? '') : JSON.parse(snapshot.files[file] ?? '')
@@ -107,11 +107,13 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 		const raw = object(document);
 		const parsed = safeDecode(npmTargetDescriptor, document);
 		const groups: Group[] = [];
-		let sourceOverride: string | undefined;
+		let sourceOverride: VersionSource | undefined;
 		let bundle: string | undefined;
 		if (parsed.success) {
 			const descriptor = parsed.data;
-			sourceOverride = descriptor.versionSource;
+			sourceOverride = descriptor.versionSource === undefined
+				? undefined
+				: parseVersionSource(descriptor.versionSource);
 			bundle = descriptor.bundle?.name;
 			const facades = descriptor.platformScope !== undefined
 				? [{ name: descriptor.facade, pkg: descriptor.binary }]
@@ -168,7 +170,7 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 				}
 				groups.push({
 					name: facade.name,
-					versionSource: `${facade.path}#version`,
+					versionSource: fileSource(facade.path, 'version'),
 					platforms: facade.platforms.flatMap(({ names, optional }) => names.map(name => ({ name, optional }))),
 				});
 			}
@@ -187,19 +189,19 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 		const cargo = Result.try(() => object(parseToml(snapshot.files['Cargo.toml'] ?? '')));
 		const root = Result.isSuccess(cargo) ? cargo.success : {};
 		const defaultSource = typeof object(object(root.workspace).package).version === 'string'
-			? 'Cargo.toml#workspace.package.version'
+			? fileSource('Cargo.toml', 'workspace.package.version')
 			: typeof object(root.package).version === 'string'
-			? 'Cargo.toml#package.version'
+			? fileSource('Cargo.toml', 'package.version')
 			: snapshot.files['go.mod']
-			? 'tags:'
+			? tagSource('')
 			: facadeManifests.length === 1
-			? `${facadeManifests[0]?.path}#version`
+			? fileSource(`${facadeManifests[0]?.path}`, 'version')
 			: undefined;
 		const generated: Package[] = [];
 		const add = (
 			name: string,
 			dependencies: string[],
-			versionSource: string,
+			versionSource: VersionSource,
 			version: string | undefined,
 			optional = false,
 		) => {
@@ -216,7 +218,7 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 				optional,
 			});
 		};
-		let bundleVersion: { source: string; version?: string } | undefined;
+		let bundleVersion: { source: VersionSource; version?: string } | undefined;
 		for (const group of active) {
 			const versionSource = group.versionSource ?? sourceOverride ?? defaultSource;
 			if (!versionSource) {
@@ -225,7 +227,7 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 			}
 			const resolved = readVersion(snapshot, versionSource);
 			if (!resolved) {
-				invalid(`generated packages need a string version at ${versionSource}`);
+				invalid(`generated packages need a string version at ${versionSourceText(versionSource)}`);
 				continue;
 			}
 			bundleVersion = { source: versionSource, ...resolved };

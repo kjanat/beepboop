@@ -6,6 +6,7 @@ import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import type { Access } from '@/domain/repository.ts';
+import type { VersionSource } from '@/domain/version-tags.ts';
 
 export interface HookReference {
 	repository: string;
@@ -35,7 +36,7 @@ export interface Package {
 	version?: string;
 	published?: string;
 	manifest: string;
-	versionSource: string;
+	versionSource: VersionSource;
 	publication: PackagePublication;
 	dependencies: string[];
 }

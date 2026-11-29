@@ -48,6 +48,7 @@ import {
 	versionScopeDescription,
 } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
+import { tagVersionSourceSchema } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import {
 	actionsRevisionPattern,
@@ -100,7 +101,7 @@ const binding = {
 export const bindingValue = mutableStruct(binding);
 const streamValue = mutableStruct({
 	versionFiles: Schema.optional(mutableArray(versionFileSchema)),
-	versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags'), prefix: Schema.String })),
+	versionSource: Schema.optional(tagVersionSourceSchema),
 	packages: Schema.optional(strings),
 	companionModules: Schema.optional(strings),
 	packageTags: Schema.optional(strings),

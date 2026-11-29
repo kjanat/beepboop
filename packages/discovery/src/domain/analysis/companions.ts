@@ -1,6 +1,7 @@
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { observedTagPrefix } from '@/domain/ref-pattern.ts';
+import type { TagVersionSource } from '@/domain/version-tags.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 
@@ -8,7 +9,7 @@ interface Stream {
 	readonly name: string;
 	readonly packages: readonly string[];
 	readonly companionModules?: readonly string[];
-	readonly versionSource?: { readonly prefix: string };
+	readonly versionSource?: TagVersionSource;
 	readonly observe?: readonly { readonly ref?: string }[];
 	readonly release?: { readonly tagPrefix?: string; readonly binaries?: unknown };
 }

@@ -11,7 +11,7 @@ import { excluded, publishable, registry } from '@/domain/package-publication.ts
 import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { parseVersionSource } from '@/domain/version-tags.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 
 const defaultRegistry = /^https?:\/\/registry\.(?:npmjs\.org|yarnpkg\.com)(?:[/:?#]|$)/;
 function foreignRegistry(value: unknown): boolean {
@@ -87,7 +87,7 @@ export const npmDiscoverer: DiscovererOf<'npm'> = {
 				name: pkg.name,
 				...(typeof pkg.version === 'string' ? { version: pkg.version } : {}),
 				manifest: path,
-				versionSource: `${path}#version`,
+				versionSource: fileSource(path, 'version'),
 				publication: pkg.private === true
 					? excluded('private')
 					: foreignRegistry(object(pkg.publishConfig).registry)
@@ -113,13 +113,11 @@ export const npmDiscoverer: DiscovererOf<'npm'> = {
 		return inventory;
 	},
 	ownsVersionSource(source) {
-		const parsed = parseVersionSource(source);
-		return parsed.kind === 'file' && (parsed.file === 'package.json' || parsed.file.endsWith('/package.json'));
+		return source.kind === 'file' && (source.file === 'package.json' || source.file.endsWith('/package.json'));
 	},
 	editVersion({ source, before, version, packages }) {
 		return Effect.gen(function*() {
-			const parsed = parseVersionSource(source);
-			if (parsed.kind !== 'file' || !parsed.file || !parsed.key) return yield* precondition('Invalid version source');
+			if (source.kind !== 'file' || !source.file || !source.key) return yield* precondition('Invalid version source');
 			const data = yield* fromSync(() => object(JSON.parse(before)));
 			const pins = pinnedDependencies(
 				data,

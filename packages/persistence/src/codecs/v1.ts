@@ -7,6 +7,7 @@ import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { diagnostic, storedDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
+import { versionSourceReadingStoredTextSchema } from '@/domain/version-tags.ts';
 import { mapped, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
 
@@ -77,7 +78,7 @@ export const storedPackage = mutableStruct({
 	version: Schema.optional(Schema.String),
 	published: Schema.optional(Schema.String),
 	manifest: Schema.String,
-	versionSource: Schema.String,
+	versionSource: versionSourceReadingStoredTextSchema,
 	publication: Schema.optional(publication),
 	publish: Schema.optional(Schema.Boolean),
 	dependencies: strings,

@@ -4,6 +4,7 @@ import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 
 const identifier = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
@@ -31,7 +32,7 @@ export const vscodeDiscoverer: DiscovererOf<'vscode'> = {
 				name: `${manifest.publisher}.${manifest.name}`,
 				...(typeof manifest.version === 'string' ? { version: manifest.version } : {}),
 				manifest: path,
-				versionSource: `${path}#version`,
+				versionSource: fileSource(path, 'version'),
 				publication: manifest.private === true ? excluded('private') : registry,
 				dependencies: Array.isArray(manifest.extensionDependencies)
 					? manifest.extensionDependencies.filter(dependency => typeof dependency === 'string')

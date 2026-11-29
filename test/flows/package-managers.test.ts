@@ -6,6 +6,7 @@ import { withEnvironment } from '@root/test/support/process.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { writeRendered } from '@/host/rendered-file.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -611,7 +612,7 @@ test('a crate whose latest version the crates.io API cannot answer is read from 
 		name: 'svg-data',
 		version: '0.5.0',
 		manifest: 'Cargo.toml',
-		versionSource: 'manifest:Cargo.toml',
+		versionSource: fileSource('Cargo.toml', 'package.version'),
 		publication: { kind: 'registry' },
 		dependencies: [],
 	};

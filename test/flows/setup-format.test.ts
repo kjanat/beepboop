@@ -13,6 +13,7 @@ import { legacyConfiguration } from '@/domain/configuration/names.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { registry } from '@/domain/package-publication.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync, looseStruct, mutableStruct } from '@/kernel/schema/structs.ts';
 
 let world: World;
@@ -532,7 +533,7 @@ function crate(name: string): Package {
 		name,
 		version: '1.0.0',
 		manifest: 'Cargo.toml',
-		versionSource: 'Cargo.toml',
+		versionSource: fileSource('Cargo.toml', 'package.version'),
 		publication: registry,
 		dependencies: [],
 	};

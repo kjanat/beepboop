@@ -8,7 +8,7 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { parseVersionSource } from '@/domain/version-tags.ts';
+import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 function workspaceVersion(source: string): unknown {
@@ -82,8 +82,8 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 				version,
 				manifest: path,
 				versionSource: inherited
-					? 'Cargo.toml#workspace.package.version'
-					: `${path}#package.version`,
+					? fileSource('Cargo.toml', 'workspace.package.version')
+					: fileSource(path, 'package.version'),
 				publication: patched.has(parentDirectory(path))
 					? excluded('upstream-patch')
 					: publish === false
@@ -103,20 +103,20 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 		return inventory;
 	},
 	ownsVersionSource(source) {
-		const parsed = parseVersionSource(source);
-		return parsed.kind === 'file' && (parsed.file === 'Cargo.toml' || parsed.file.endsWith('/Cargo.toml'));
+		return source.kind === 'file' && (source.file === 'Cargo.toml' || source.file.endsWith('/Cargo.toml'));
 	},
 	editVersion({ source, before, version }) {
-		const parsed = parseVersionSource(source);
-		if (parsed.kind !== 'file' || !parsed.file || !parsed.key) {
+		if (source.kind !== 'file' || !source.file || !source.key) {
 			return Effect.fail(precondition('Invalid version source'));
 		}
-		const key = parsed.key;
+		const key = source.key;
 		const section = key.slice(0, -'.version'.length);
 		const after = key === 'workspace.package.version'
 			? editWorkspaceVersion(before, version)
 			: editTomlVersion(before, heading => heading === section, version);
-		return after === undefined ? Effect.fail(precondition(`Cannot safely edit ${source}`)) : Effect.succeed(after);
+		return after === undefined
+			? Effect.fail(precondition(`Cannot safely edit ${versionSourceText(source)}`))
+			: Effect.succeed(after);
 	},
 	updateDependencies({ snapshot, packages, version, changed }) {
 		// Update internal Cargo dependencies in every manifest, including unpublished consumers.

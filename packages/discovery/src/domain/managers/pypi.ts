@@ -8,6 +8,7 @@ import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { parsePackageIdentity } from '@/domain/purl/index.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 
 export const projectNamePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 export function normalizedProject(name: string): string {
@@ -39,14 +40,15 @@ export const pypiDiscoverer: DiscovererOf<'pypi'> = {
 				name: normalizedProject(project.name),
 				manifest: path,
 				...(typeof project.version === 'string' ? { version: project.version } : {}),
-				versionSource: `${path}#project.version`,
+				versionSource: fileSource(path, 'project.version'),
 				publication: hidden ? excluded('private') : registry,
 				dependencies: [],
 			});
 		}
 		return inventory;
 	},
-	ownsVersionSource: source => /(?:^|\/)pyproject\.toml#project\.version$/.test(source),
+	ownsVersionSource: source =>
+		source.kind === 'file' && source.key === 'project.version' && /(?:^|\/)pyproject\.toml$/.test(source.file),
 	editVersion({ before, version }) {
 		const after = editTomlVersion(before, heading => heading.trim() === 'project', version);
 		return after === undefined

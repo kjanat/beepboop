@@ -12,6 +12,7 @@ import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -36,7 +37,7 @@ const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',
 	manifest: 'go/go.mod',
-	versionSource: 'tags:go/v',
+	versionSource: tagSource('go/v'),
 	publication: registry,
 	dependencies: [],
 };
@@ -45,7 +46,7 @@ const crate: Package = {
 	name: 'rshellcheck',
 	version: '1.0.0',
 	manifest: 'Cargo.toml',
-	versionSource: 'manifest:Cargo.toml',
+	versionSource: fileSource('Cargo.toml', 'package.version'),
 	publication: registry,
 	dependencies: [],
 };

@@ -98,7 +98,7 @@ export function releasePaths(packages: Package[], stream: Stream): ReadonlySet<s
 		...packages.filter(pkg => !stream.packages || stream.packages.some(reference => matchesPackage(reference, pkg)))
 			.flatMap(pkg => [
 				pkg.manifest,
-				...(tagPrefix(pkg.versionSource) === undefined ? pkg.versionSource.split('#', 1) : []),
+				...(pkg.versionSource.kind === 'file' ? [pkg.versionSource.file] : []),
 			]),
 		...(stream.versionFiles ?? []).map(rule => rule.path),
 		...[...operations(stream).values()].map(binding => workflowPath(binding.file)),
