@@ -165,7 +165,7 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
 	const planned = await modes(
-		['releases', 'plan', repository.name, '--stream', 'main', '--releaseVersion', 'patch'],
+		['releases', 'plan', repository.name, '--stream', 'main', '--release-version', 'patch'],
 		'Reading octo/widget',
 	);
 	const { planId } = await Effect.runPromise(
@@ -174,10 +174,39 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 	expect(planned.tty).toBe(
 		`Version 1.0.1 from ${head.slice(0, 12)}\n`
 			+ 'edit package.json\n'
-			+ `Prepare it with: beepboop releases prepare octo/widget --stream main --releaseVersion patch --sourceSha ${head} --planId ${planId}\n`,
+			+ `Prepare it with: beepboop releases prepare octo/widget --stream main --release-version patch --source-sha ${head} --plan-id ${planId}\n`,
 	);
 	expect(planned.parsed).toHaveProperty('planId', planId);
 	expect(planned.parsed).toHaveProperty('starts', true);
+	const prepared = await runCli([
+		'releases',
+		'prepare',
+		repository.name,
+		'--stream',
+		'main',
+		'--release-version',
+		'patch',
+		'--source-sha',
+		head,
+		'--plan-id',
+		planId,
+	]);
+	expect(prepared.activity).toContainEqual({ type: 'spinner:start', text: 'Preparing octo/widget / main' });
+	expect(prepared.stdout.join('')).toMatch(
+		/^◷ (ready|running|succeeded|pending) [0-9a-f]{12} octo\/widget \/ main prepare 1\.0\.1 at /,
+	);
+	const listed = await Effect.runPromise(client.call(routes.executionsList, {}));
+	expect(listed.map(execution => [execution.operation, execution.started])).toEqual([['prepare', undefined]]);
+});
+
+test('the camelCase flag spellings still work and warn with their kebab-case names', async () => {
+	const repository = await discoveredWidget(world, token);
+	const head = world.github.head(repository);
+	const planned = await runCli(['releases', 'plan', repository.name, '--stream', 'main', '--releaseVersion', 'patch']);
+	expect([planned.exitCode, planned.stderr.join('')]).toEqual([0, expect.stringContaining('Use --release-version')]);
+	const { planId } = await Effect.runPromise(
+		client.call(routes.releasesPlan, { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } }),
+	);
 	const prepared = await runCli([
 		'releases',
 		'prepare',
@@ -191,12 +220,40 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 		'--planId',
 		planId,
 	]);
-	expect(prepared.activity).toContainEqual({ type: 'spinner:start', text: 'Preparing octo/widget / main' });
-	expect(prepared.stdout.join('')).toMatch(
-		/^◷ (ready|running|succeeded|pending) [0-9a-f]{12} octo\/widget \/ main prepare 1\.0\.1 at /,
-	);
-	const listed = await Effect.runPromise(client.call(routes.executionsList, {}));
-	expect(listed.map(execution => [execution.operation, execution.started])).toEqual([['prepare', undefined]]);
+	expect(prepared.exitCode).toBe(0);
+	for (const replacement of ['--release-version', '--source-sha', '--plan-id']) {
+		expect(prepared.stderr.join('')).toContain(`Use ${replacement}`);
+	}
+	const listed = await runCli(['executions', 'list', '--all', '--releaseVersion', '1.0.1', '--json']);
+	expect([listed.exitCode, listed.stderr.join('')]).toEqual([0, expect.stringContaining('Use --release-version')]);
+	const offline = ['--server', 'http://127.0.0.1:1'];
+	for (
+		const [args, replacement] of [
+			[['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'], '--source-sha'],
+			[['releases', 'start-set', '3ff28b790954', '--sourceSha', head], '--source-sha'],
+			[
+				['secrets', 'grant', repository.name, 'npm-token', '--secretName', 'NPM_TOKEN'],
+				'--secret-name',
+			],
+		] as const
+	) {
+		const warned = await app.execute([...args, ...offline], { isTTY: false, env: {} });
+		expect([args, warned.stderr.join('')]).toEqual([args, expect.stringContaining(`Use ${replacement}`)]);
+	}
+	for (
+		const [args, code] of [
+			[['executions', 'publish', '3ff28b790954'], 'SOURCE_SHA_REQUIRED'],
+			[['releases', 'start-set', '3ff28b790954'], 'SOURCE_SHA_REQUIRED'],
+			[['releases', 'plan', repository.name, '--stream', 'main'], 'VERSION_REQUIRED'],
+		] as const
+	) {
+		const refused = await app.execute([...args, ...offline, '--json'], { isTTY: false, env: {} });
+		expect([args, refused.exitCode === 0, refused.stdout.join('')]).toEqual([
+			args,
+			false,
+			expect.stringContaining(code),
+		]);
+	}
 });
 
 test('secrets and notifications list as tables, and adding and subscribing report the result', async () => {
@@ -389,15 +446,15 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	);
 	const reviewed = decodeSync(mutableStruct({ sourceSha: Schema.String, planId: Schema.String }), planned.parsed);
 	expect(planned.tty).toContain(
-		`Prepare it with: beepboop releases prepare-set octo/widget --stream main --plan ${plan} --sourceSha ${reviewed.sourceSha} --planId ${reviewed.planId}\n`,
+		`Prepare it with: beepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
 	);
 	const prepared = await runCli([
 		'releases',
 		'prepare-set',
 		...args.slice(2),
-		'--sourceSha',
+		'--source-sha',
 		reviewed.sourceSha,
-		'--planId',
+		'--plan-id',
 		reviewed.planId,
 	]);
 	expect([prepared.exitCode, prepared.stderr.join('')]).toEqual([0, '']);
@@ -411,7 +468,7 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const id = (await Effect.runPromise(client.call(routes.executionsList, {})))
 		.find(row => row.operation === 'prepare')?.id ?? '';
 	expect(preparation).toBe(id.slice(0, 12));
-	const startArgs = ['releases', 'start-set', id, '--sourceSha', merged.sha];
+	const startArgs = ['releases', 'start-set', id, '--source-sha', merged.sha];
 	const started = await runCli(startArgs);
 	expect([started.exitCode, started.stderr.join('')]).toEqual([0, '']);
 	expect(started.activity).toContainEqual({
@@ -427,7 +484,7 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const piped = await app.execute(startArgs, { isTTY: false, env: {} });
 	expect(piped.exitCode).toBe(0);
 	expect([...piped.stdout, ...piped.stderr].join('')).not.toContain('Starting the release set');
-	const deprecated = await runCli(['releases', 'start', id, '--sourceSha', merged.sha]);
+	const deprecated = await runCli(['releases', 'start', id, '--source-sha', merged.sha]);
 	expect(deprecated.stderr.join('')).toContain(
 		'beepboop releases start is deprecated. Use beepboop releases start-set.',
 	);
@@ -469,7 +526,7 @@ for (
 	test(`approval exposes structured ${problem.code} diagnostics through DreamCLI`, async () => {
 		const status = statusOf[problem.code];
 		const message = messageOf(problem);
-		const args = ['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'];
+		const args = ['executions', 'publish', '3ff28b790954', '--source-sha', '34bcd339d829'];
 		const respond = () =>
 			spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: message, problem }, { status }));
 		respond();

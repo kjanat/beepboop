@@ -7,6 +7,7 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { operationArg, operationFlag } from '@/cli/operation-flag.ts';
 import { followInterval, followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
+import { failure } from '@/cli/render/output.ts';
 import { executionTable, executionView } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
@@ -18,6 +19,7 @@ import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 
+const publishedSha = flag.string({ pattern: approvalShaPattern });
 const recoveryVerb = { reconcile: 'Reconciling', retry: 'Retrying', redispatch: 'Dispatching' } as const;
 const checkVerb = {
 	rerun: 'Rerunning the checks of',
@@ -100,7 +102,8 @@ export const executions = group('executions').description('Follow, publish, canc
 			.flag('stream', streamNameFlag.describe('Only this release stream'))
 			.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 			.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
-			.flag('releaseVersion', flag.string().describe('Only this version'))
+			.flag('release-version', flag.string().describe('Only this version'))
+			.flag('releaseVersion', flag.string().deprecated('Use --release-version'))
 			.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
 			.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 			.action(connected((client, { flags, out }) =>
@@ -111,7 +114,7 @@ export const executions = group('executions').description('Follow, publish, canc
 						stream: flags.stream,
 						operation: flags.operation,
 						state: flags.state ?? [],
-						version: flags.releaseVersion,
+						version: flags['release-version'] ?? flags.releaseVersion,
 						limit: flags.limit,
 					};
 					const repository = yield* listedRepository(client, filters);
@@ -127,12 +130,15 @@ export const executions = group('executions').description('Follow, publish, canc
 	)
 	.command(
 		base('publish', 'Publish a release waiting for you, from the exact reviewed source commit')
-			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
-				'sourceSha',
-				flag.string({ pattern: approvalShaPattern }).describe('Reviewed commit SHA, full or at least 7 characters')
-					.prompt({ kind: 'input', message: 'Reviewed source commit SHA (7+ characters)' })
-					.required(),
-			)
+			.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+			.flag('source-sha', publishedSha.describe('Reviewed commit SHA, full or at least 7 characters'))
+			.flag('sourceSha', publishedSha.deprecated('Use --source-sha'))
+			.interactive(({ flags }) => ({
+				'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
+					kind: 'input',
+					message: 'Reviewed source commit SHA (7+ characters)',
+				},
+			}))
 			.details('While checks run, press q to detach, Ctrl+C to cancel, or f to force publication.')
 			.flag(
 				'force',
@@ -141,12 +147,16 @@ export const executions = group('executions').description('Follow, publish, canc
 			.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
 			.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
 				const look = lookOf(out);
+				const reviewedSha = flags['source-sha'] ?? flags.sourceSha;
+				if (reviewedSha === undefined) {
+					return yield* Effect.fail(failure('Pass --source-sha with the reviewed commit SHA', 'SOURCE_SHA_REQUIRED'));
+				}
 				let execution = yield* step(
 					out,
-					`Publishing ${look.id(args.id)} at ${look.sha(flags.sourceSha)}`,
+					`Publishing ${look.id(args.id)} at ${look.sha(reviewedSha)}`,
 					client.call(routes.executionsPublish, {
 						id: args.id,
-						sourceSha: flags.sourceSha,
+						sourceSha: reviewedSha,
 						force: flags.force,
 						queue: true,
 					}),

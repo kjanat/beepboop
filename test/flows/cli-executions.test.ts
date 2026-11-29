@@ -108,10 +108,10 @@ test('executions list filters by stream, operation, state, version and limit', a
 	const outside = join(directory, 'plain');
 	await mkdir(outside);
 	const only = async (...args: string[]) => ids(await listed(args, outside));
-	expect(await only('--stream', 'main', '--operation', 'prepare', '--releaseVersion', '1.0.1')).toEqual([run.id]);
+	expect(await only('--stream', 'main', '--operation', 'prepare', '--release-version', '1.0.1')).toEqual([run.id]);
 	expect(await only('--stream', 'other')).toEqual([]);
 	expect(await only('--operation', 'release')).toEqual([]);
-	expect(await only('--releaseVersion', '9.9.9')).toEqual([]);
+	expect(await only('--release-version', '9.9.9')).toEqual([]);
 	expect(await only('--state', run.state, '--state', 'failed')).toEqual([run.id]);
 	expect(await only('--state', 'failed')).toEqual([]);
 	expect(await only('--limit', '1')).toEqual([run.id]);

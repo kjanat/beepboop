@@ -296,7 +296,7 @@ test('omitted bumps prompt for a meaningful choice and semantic versions remain 
 		repository.name,
 		'--stream',
 		'main',
-		'--releaseVersion',
+		'--release-version',
 		'patch',
 		'--json',
 	]);
@@ -444,7 +444,7 @@ test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audit
 		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, length),
 		'--json',
 	]);
@@ -522,7 +522,7 @@ test.each([
 		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, 12),
 		'--server',
 		server.url.origin,
@@ -577,7 +577,7 @@ test.each(['failed check', 'new version'] as const)('queued approval stops on %s
 		'executions',
 		'publish',
 		releaseExecution.id,
-		'--sourceSha',
+		'--source-sha',
 		merged.sha,
 		'--detach',
 		'--json',
@@ -617,7 +617,7 @@ test('approval refuses wrong or malformed commit references without changing the
 			'executions',
 			'publish',
 			releaseExecution.id.slice(0, 12),
-			'--sourceSha',
+			'--source-sha',
 			reference,
 			'--force',
 		]);
@@ -635,7 +635,7 @@ test('approval with a short commit still rejects a branch whose version changed 
 		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, 7),
 	]);
 	expect(refused.exitCode).not.toBe(0);
@@ -653,7 +653,7 @@ test('a matching commit cannot disambiguate a shared run ID prefix', async () =>
 		'INSERT INTO executions(id,repository_id,state,document,updated_at) SELECT ?,repository_id,state,document,updated_at FROM executions WHERE id=?',
 	)
 		.bind(twin, releaseExecution.id).run();
-	const refused = await run(['executions', 'publish', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
+	const refused = await run(['executions', 'publish', prefix, '--source-sha', merged.sha.slice(0, 7)]);
 	expect(refused.exitCode).not.toBe(0);
 	expect(refused.stderr.join('')).toContain(`Several executions start with ${prefix}`);
 	expect(world.github.dispatches).toHaveLength(0);
@@ -883,9 +883,9 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 			blocked: [`${conflict}. Release a new version.`],
 		},
 	);
-	const forced = await run(['executions', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--force']);
+	const forced = await run(['executions', 'publish', releaseExecution.id, '--source-sha', merged.sha, '--force']);
 	expect([forced.exitCode === 0, forced.stderr.join('')]).toEqual([false, expect.stringContaining(conflict)]);
-	expect((await run(['executions', 'approve', releaseExecution.id, '--sourceSha', merged.sha])).exitCode).not.toBe(0);
+	expect((await run(['executions', 'approve', releaseExecution.id, '--source-sha', merged.sha])).exitCode).not.toBe(0);
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
 	const cancelled = await run(['executions', 'cancel', releaseExecution.id, '--json']);
 	expect(cancelled.exitCode).toBe(0);

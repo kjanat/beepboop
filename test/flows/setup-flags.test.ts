@@ -582,7 +582,7 @@ function executionsListFlags(script: string, shell: (typeof shells)[number]): st
 		);
 }
 
-const executionsListOptions = ['repository', 'all', 'stream', 'operation', 'state', 'releaseVersion', 'limit', 'full'];
+const executionsListOptions = ['repository', 'all', 'stream', 'operation', 'state', 'release-version', 'limit', 'full'];
 
 test('completion scripts list the executions list flags in the executions list section', () => {
 	for (const shell of shells) {
