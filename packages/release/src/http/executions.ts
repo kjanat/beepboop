@@ -4,12 +4,12 @@ import { routes } from '@/contract/routes.ts';
 import { backfillRefusal } from '@/domain/configuration/backfill.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { gitRefSchema, releaseSchema } from '@/github/resources.ts';
 import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { backfillSource } from '@/release/domain/execution-facts.ts';
 import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import { admin } from '@/server/handlers/kit.ts';
 
@@ -101,10 +101,8 @@ export const executionEndpoints = {
 	executionsBackfill: admin(routes.executionsBackfill, (input, { service, actor }) =>
 		Effect.gen(function*() {
 			const parent = yield* execution(service, input.id, input.repositoryId);
-			const release = parent.release;
-			if (parent.operation !== releaseOperation || !release?.tag || release.releaseId === undefined) {
-				return yield* precondition('Backfill requires a release with a published GitHub release');
-			}
+			const release = backfillSource(parent);
+			if (!release) return yield* precondition('Backfill requires a release with a published GitHub release');
 			const repository = yield* requireReady(yield* service.catalog.refresh(parent.repository, parent.repositoryId));
 			const binding = repository.configuration.streams[parent.stream]?.workflows[input.operation];
 			const refusal = backfillRefusal(input.operation, binding, repository.defaultBranch);

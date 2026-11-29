@@ -5,7 +5,7 @@ import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { currentWorkflowRedispatchable } from '@/release/domain/execution/execution.ts';
 import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
+import type { Execution, ReleaseReference } from '@/release/domain/execution/types.ts';
 
 type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;
 
@@ -59,4 +59,12 @@ export function executionActions(execution: Execution): ExecutionActions {
 		reconcilable: execution.state === 'uncertain',
 		cancellable: !settledStates.includes(execution.state),
 	};
+}
+
+export type PublishedRelease = ReleaseReference & { readonly tag: string; readonly releaseId: number };
+
+export function backfillSource(execution: Pick<Execution, 'operation' | 'release'>): PublishedRelease | undefined {
+	const { release } = execution;
+	if (execution.operation !== releaseOperation || !release?.tag || release.releaseId === undefined) return undefined;
+	return { ...release, tag: release.tag, releaseId: release.releaseId };
 }
