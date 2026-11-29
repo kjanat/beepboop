@@ -1,6 +1,6 @@
 import { registryLabel } from '@/domain/catalog.ts';
-import { publicationStages } from '@/domain/publication-stages.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
 
@@ -152,7 +152,7 @@ export function streamSummary(
 	const needs = stream.needs ?? {};
 	if (Object.keys(needs).length) {
 		const ids = [...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)];
-		const stages = publicationStages(ids, needs);
+		const stages = dependencyStages(ids, needs);
 		lines.push(
 			`Publication order:\n${
 				stages.map((stage, index) => `  ${index + 1}. ${stage.length > 1 ? 'In parallel: ' : ''}${publishes(stage)}`)

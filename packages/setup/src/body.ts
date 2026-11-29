@@ -1,7 +1,6 @@
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
-import { publicationStages } from '@/domain/publication-stages.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
 import {
 	alwaysStarted,
@@ -22,6 +21,7 @@ import {
 	versionScopeNames,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
+import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
 import { startable } from '@/setup/contract.ts';
@@ -179,7 +179,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 			...(stream.needs && Object.keys(stream.needs).length
 				? [
 					'  - Publication order',
-					...publicationStages(
+					...dependencyStages(
 						[...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)],
 						stream.needs,
 					).map((stage, index) =>

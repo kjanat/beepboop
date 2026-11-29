@@ -1,5 +1,5 @@
-import { publicationStages } from '@/domain/publication-stages.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 function configuredStages(run: Execution): Map<string, string[]> {
@@ -10,7 +10,7 @@ function configuredStages(run: Execution): Map<string, string[]> {
 		[releaseOperation, [...stream.release.workflow?.needs ?? [], 'prepare']],
 		...Object.entries(stream.workflows).map(([name, binding]): [string, string[]] => [name, binding.needs ?? []]),
 	]);
-	const order = publicationStages([...needs.keys()], Object.fromEntries(needs)).flat();
+	const order = dependencyStages([...needs.keys()], Object.fromEntries(needs)).flat();
 	return new Map(order.map(name => [name, needs.get(name) ?? []]));
 }
 

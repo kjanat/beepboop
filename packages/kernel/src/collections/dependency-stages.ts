@@ -1,10 +1,10 @@
-export function publicationStages(
-	ids: readonly string[],
-	needs: Readonly<Record<string, readonly string[]>>,
-): string[][] {
+export function dependencyStages<K extends string>(
+	ids: readonly K[],
+	needs: Readonly<Partial<Record<K, readonly K[]>>>,
+): K[][] {
 	const remaining = [...new Set(ids)];
-	const done = new Set<string>();
-	const stages: string[][] = [];
+	const done = new Set<K>();
+	const stages: K[][] = [];
 	while (remaining.length) {
 		const ready = remaining.filter(id =>
 			(needs[id] ?? []).every(dependency => done.has(dependency) || !remaining.includes(dependency))
