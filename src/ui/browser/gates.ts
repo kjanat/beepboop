@@ -1,14 +1,11 @@
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
 import { gateTone } from '@/contract/views.ts';
-import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
-import { mutableStruct, numberFromInput } from '@/kernel/schema/structs.ts';
 import { api } from '@/ui/browser/api.ts';
-import { element, listen, node, report } from '@/ui/browser/dom.ts';
-
-const gateTarget = mutableStruct({ repositoryId: numberFromInput.check(Schema.isInt()), stream: textSchema });
+import { element, listen, node, Refused, report } from '@/ui/browser/dom.ts';
+import { decodeRouteRequestFromFormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
 
 function badge(view: GateView): HTMLSpanElement {
 	const shown = node('span', view.skipped ? 'off' : view.fact);
@@ -29,10 +26,10 @@ export function gates(details: HTMLDetailsElement): Effect.Effect<void, unknown>
 		const body = yield* element(form, 'tbody', HTMLTableSectionElement);
 		const table = yield* element(form, 'table', HTMLTableElement);
 		const commit = yield* element(form, '.gate-commit', HTMLElement);
-		const { repositoryId, stream } = yield* Schema.decodeUnknownEffect(gateTarget)({
-			repositoryId: details.dataset.repositoryId,
-			stream: details.dataset.stream,
-		});
+		const { repositoryId, stream } = yield* decodeRouteRequestFromFormStrings(
+			routes.repositoriesGates,
+			{ repositoryId: details.dataset.repositoryId, stream: details.dataset.stream },
+		).pipe(Effect.mapError(() => new Refused({ message: 'The dashboard sent a malformed release gate target.' })));
 		const render = (view: StreamGates) => {
 			commit.textContent = `Commit ${view.commit.slice(0, 7)}${view.version ? ` · ${view.version}` : ''}`;
 			body.replaceChildren(...view.gates.map(entry => {
