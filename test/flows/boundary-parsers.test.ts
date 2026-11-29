@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { Option } from 'effect';
-import { parseWatchedPackage } from '@/domain/catalog.ts';
 import { validDistributionPath } from '@/domain/distribution-validation.ts';
 import { botIdentityOf, botLogin, parseBotIdentity } from '@/github/bot-identity.ts';
+import { parseWatchedPackage } from '@/notifications/domain/watched-registries.ts';
 
 test('a watched package names a known registry and a package', () => {
 	expect(parseWatchedPackage('jsr:@scope/name')).toEqual({ registry: 'jsr', name: '@scope/name' });

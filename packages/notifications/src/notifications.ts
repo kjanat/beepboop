@@ -1,13 +1,13 @@
 import { Clock, Effect } from 'effect';
 import type { CredentialReader } from '@/credentials/vault.ts';
 import type { AuditAction } from '@/domain/audit.ts';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { formatWatchedPackage } from '@/domain/catalog.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, precondition } from '@/domain/problems/domain-error.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { DestinationInput } from '@/notifications/contract.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { formatWatchedPackage } from '@/notifications/domain/watched-registries.ts';
 import type {
 	DeliveryProblem,
 	DeliveryRecord,

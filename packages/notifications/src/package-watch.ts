@@ -1,13 +1,13 @@
 import { Clock, Effect } from 'effect';
 import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
-import type { WatchedPackageReference, WatchedRegistry } from '@/domain/catalog.ts';
-import { formatWatchedPackage } from '@/domain/catalog.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
+import type { WatchedPackageReference, WatchedRegistry } from '@/notifications/domain/watched-registries.ts';
+import { formatWatchedPackage } from '@/notifications/domain/watched-registries.ts';
 import { versionChanged } from '@/notifications/notification.ts';
 import type { Notifications } from '@/notifications/notifications.ts';
 import type { WatchedPackage } from '@/notifications/watched-package.ts';

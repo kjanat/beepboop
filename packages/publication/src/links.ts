@@ -1,4 +1,4 @@
-import type { ManagerDestinationId, WatchedRegistry } from '@/domain/catalog.ts';
+import type { ManagerDestinationId } from '@/domain/catalog.ts';
 
 function encodePath(...parts: string[]): string {
 	return parts.flatMap(part => part.split('/')).filter(Boolean).map(part =>
@@ -13,8 +13,8 @@ export function githubHref(repository: string, ...path: string[]): string {
 const packagePages = {
 	npm: name => `https://www.npmjs.com/package/${encodePath(name)}`,
 	jsr: name => `https://jsr.io/${name}`,
-} satisfies Record<WatchedRegistry, (name: string) => string>;
-export function watchedPackageHref(registry: WatchedRegistry, name: string): string {
+} satisfies Partial<Record<ManagerDestinationId, (name: string) => string>>;
+export function packagePageHref(registry: keyof typeof packagePages, name: string): string {
 	return packagePages[registry](name);
 }
 

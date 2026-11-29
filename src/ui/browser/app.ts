@@ -4,8 +4,6 @@ import type { RecoveryAction, Tone } from '@/contract/views.ts';
 import { parseRecoveryAction, releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
-import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
-import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -18,6 +16,10 @@ import {
 	numberFromInput,
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
+import type { NotificationKind } from '@/notifications/domain/notification-kinds.ts';
+import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
+import type { WatchedRegistry } from '@/notifications/domain/watched-registries.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
 import {

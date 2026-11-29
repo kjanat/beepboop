@@ -1,15 +1,12 @@
 import { Schema } from 'effect';
-import type { WatchedRegistry } from '@/domain/catalog.ts';
-import {
-	jsrPackageNamePattern,
-	notificationKinds,
-	npmPackageNamePattern,
-	watchedRegistries,
-} from '@/domain/catalog.ts';
+import { jsrPackageNamePattern, npmPackageNamePattern } from '@/domain/catalog.ts';
 import { credentialAlias } from '@/domain/credential-names.ts';
 import { notificationDestinationIdPattern } from '@/domain/destinations.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, matchesPattern, mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
+import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
+import type { WatchedRegistry } from '@/notifications/domain/watched-registries.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
 import { deliveryProblem, versionChangedPayload } from '@/notifications/notification.ts';
 
 const packageNames: Record<WatchedRegistry, RegExp> = {

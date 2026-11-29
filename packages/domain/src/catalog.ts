@@ -52,7 +52,9 @@ export const managerDestinationIds = [
 ] as const;
 export const channelDestinationIds = ['homebrew', 'scoop', 'aur'] as const;
 export const registryDestinationIds = [...managerDestinationIds, ...channelDestinationIds] as const;
-export const destinationIds = [...registryDestinationIds, 'winget'] as const;
+export const manifestDestinationIds = ['winget'] as const;
+export type ManifestDestinationId = (typeof manifestDestinationIds)[number];
+export const destinationIds = [...registryDestinationIds, ...manifestDestinationIds] as const;
 export type ManagerDestinationId = (typeof managerDestinationIds)[number];
 export type RegistryDestinationId = (typeof registryDestinationIds)[number];
 export type DestinationId = (typeof destinationIds)[number];
@@ -241,30 +243,3 @@ export function legacyJsrIdentity(identity: {
 	return identity.type === 'generic' && identity.namespace?.startsWith('@') === true
 		&& ['https://jsr.io', 'https://jsr.io/'].includes(identity.qualifiers?.repository_url ?? '');
 }
-
-export const watchedRegistries = ['npm', 'jsr'] as const satisfies readonly ManagerDestinationId[];
-export type WatchedRegistry = (typeof watchedRegistries)[number];
-export const watchedPackagePattern = new RegExp(`^(?:${watchedRegistries.join('|')}):.+$`);
-export interface WatchedPackageReference {
-	registry: WatchedRegistry;
-	name: string;
-}
-export function watchedRegistry(value: string): WatchedRegistry | undefined {
-	return watchedRegistries.find(candidate => candidate === value);
-}
-export function parseWatchedPackage(source: string): WatchedPackageReference | undefined {
-	const separator = source.indexOf(':');
-	if (separator < 1) return undefined;
-	const registry = watchedRegistry(source.slice(0, separator));
-	const name = source.slice(separator + 1);
-	return registry && name ? { registry, name } : undefined;
-}
-export function formatWatchedPackage(reference: WatchedPackageReference): string {
-	return `${reference.registry}:${reference.name}`;
-}
-export const notificationKinds = ['slack', 'http'] as const;
-export type NotificationKind = (typeof notificationKinds)[number];
-export const notificationKindLabels = {
-	slack: 'Slack',
-	http: 'HTTP webhook',
-} as const satisfies Record<NotificationKind, string>;

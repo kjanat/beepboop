@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { formatWatchedPackage } from '@/domain/catalog.ts';
 import type { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { formatWatchedPackage } from '@/notifications/domain/watched-registries.ts';
 import type { NotificationAudit, Notifications } from '@/notifications/notifications.ts';
 import { addWatch, clearManualWatch } from '@/notifications/package-watch.ts';
 

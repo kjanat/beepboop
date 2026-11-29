@@ -1,9 +1,10 @@
 import { Schema } from 'effect';
 import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
-import type { NotificationKind, WatchedPackageReference } from '@/domain/catalog.ts';
-import { watchedRegistries } from '@/domain/catalog.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
-import { watchedPackageHref } from '@/publication/links.ts';
+import type { NotificationKind } from '@/notifications/domain/notification-kinds.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
+import { packagePageHref } from '@/publication/links.ts';
 
 export const deliveryStates = ['pending', 'delivered', 'failed'] as const;
 export type DeliveryState = (typeof deliveryStates)[number];
@@ -144,6 +145,6 @@ export function versionChanged(
 		type: packageVersionChangedEvent,
 		package: { registry: reference.registry, name: reference.name },
 		version: { previous, current },
-		url: watchedPackageHref(reference.registry, reference.name),
+		url: packagePageHref(reference.registry, reference.name),
 	};
 }

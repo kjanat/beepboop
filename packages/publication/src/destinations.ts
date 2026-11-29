@@ -1,9 +1,8 @@
-import type { ManagerDestinationId } from '@/domain/catalog.ts';
+import type { ManagerDestinationId, ManifestDestinationId } from '@/domain/catalog.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import type {
 	Channel,
 	ChannelOutcome,
-	ManifestDestinationId,
 	RegistryOutcome,
 	RegistryState,
 } from '@/domain/destinations.ts';

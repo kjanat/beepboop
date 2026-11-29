@@ -3,8 +3,9 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
-import { destinationLabels, watchedRegistries } from '@/domain/catalog.ts';
-import { watchedPackageHref } from '@/publication/links.ts';
+import { destinationLabels } from '@/domain/catalog.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
+import { packagePageHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { packagesPage } from '@/server/views/packages.ts';
 
@@ -75,7 +76,7 @@ const packages = packagesPage(data);
 							<Badge tone="neutral" label={destinationLabels[pkg.registry]} />
 							{pkg.name}
 							<Arrow
-								href={watchedPackageHref(pkg.registry, pkg.name)}
+								href={packagePageHref(pkg.registry, pkg.name)}
 								label={`Open ${pkg.name} on ${destinationLabels[pkg.registry]}`}
 							/>
 						</td>

@@ -6,8 +6,9 @@ import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure } from '@/cli/render/output.ts';
 import { notificationTable } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
-import { notificationKinds, parseWatchedPackage, watchedPackagePattern } from '@/domain/catalog.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
+import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
+import { parseWatchedPackage, watchedPackagePattern } from '@/notifications/domain/watched-registries.ts';
 
 export const notifications = group('notifications').description('Send package releases to Slack and HTTPS webhooks')
 	.command(

@@ -1,13 +1,13 @@
 import { Effect } from 'effect';
 import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { parseWatchedPackage } from '@/domain/catalog.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import type { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { parseWatchedPackage } from '@/notifications/domain/watched-registries.ts';
 import { matchesSubscription } from '@/notifications/subscriptions.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution, SubscriptionDelivery } from '@/release/domain/execution/types.ts';

@@ -1,7 +1,6 @@
-import type { ManagerDestinationId, RegistryDestinationId } from '@/domain/catalog.ts';
+import type { ManagerDestinationId, ManifestDestinationId, RegistryDestinationId } from '@/domain/catalog.ts';
 import { channelDestinationIds, destinationLabels } from '@/domain/catalog.ts';
 
-export type ManifestDestinationId = 'winget';
 export type Destination =
 	| { kind: 'registry'; id: RegistryDestinationId; label: string }
 	| { kind: 'manifest'; id: ManifestDestinationId; label: string };

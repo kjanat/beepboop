@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
-import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
+import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
 import { projectedEntities } from '@/persistence/change-feed.ts';
 
 function checkedValues(table: string, column: string): string[] {

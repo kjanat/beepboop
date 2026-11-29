@@ -1,10 +1,11 @@
 import { Effect, Schema } from 'effect';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { DestinationInput } from '@/notifications/contract.ts';
+import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
 import type {
 	NotificationDestination,
 	NotificationSubscription,

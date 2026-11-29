@@ -1,9 +1,9 @@
 import { Effect, Schema } from 'effect';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { watchedRegistries } from '@/domain/catalog.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
 import type { RegistryAbsence, WatchedPackageState } from '@/notifications/watched-package.ts';
 import { absenceReason } from '@/notifications/watched-package.ts';
 import type { Sql } from '@/persistence/d1/database.ts';

@@ -1,4 +1,4 @@
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
 
 export type WatchedRelease =
 	| { readonly kind: 'unseen' }

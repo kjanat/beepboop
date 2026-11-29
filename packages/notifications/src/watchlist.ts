@@ -1,9 +1,9 @@
 import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
-import type { WatchedPackageReference } from '@/domain/catalog.ts';
-import { formatWatchedPackage, parseWatchedPackage, watchedRegistry } from '@/domain/catalog.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { readiness } from '@/domain/repository.ts';
+import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
+import { formatWatchedPackage, parseWatchedPackage, watchedRegistry } from '@/notifications/domain/watched-registries.ts';
 import type { WatchedPackageSources } from '@/notifications/watched-package.ts';
 
 export function watchlist(repositories: RepositoryRecord[]): WatchedPackageSources[] {
