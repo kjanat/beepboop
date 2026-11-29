@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { call, cliTransport } from '@root/test/support/client.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { withIdentity, workflowCall } from '@root/test/support/ledger.ts';
@@ -108,7 +108,7 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 	expect(run.headSha).toBe(current.sha);
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'backfill.yml');
-	const result = await begin(world, identity, started.id, 'main', 'backfill');
+	const result = await begin(world, identity, started.id, 'main', configuredOperationNamed('backfill'));
 	expect(JSON.parse(result.outputs.context ?? '{}')).toMatchObject({
 		sourceSha: commit,
 		upstreamRelease: { tag: 'v1.0.0', commit },

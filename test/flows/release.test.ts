@@ -505,17 +505,17 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			required: false,
 		};
 		const readable = [
-			run('crates', 5, { operation: 'crates', state: 'running', runId: 44, runAttempt: 1 }),
-			run('observe-release', 4, {
+			run('crates-execution', 5, { operation: 'crates', state: 'running', runId: 44, runAttempt: 1 }),
+			run('observe-release-execution', 4, {
 				operation: 'observe-release',
 				state: 'failed',
 				runId: 43,
 				runAttempt: 2,
 				publications: [{ ...wheel, outcome: 'succeeded' }, { ...notes, outcome: 'succeeded' }],
 			}),
-			run('release', 3, { state: 'succeeded', publications: [{ ...npm, outcome: 'succeeded' }] }),
-			run('release-cancelled', 2, { state: 'cancelled' }),
-			run('prepare', 1, { operation: 'prepare', state: 'succeeded' }),
+			run('release-execution', 3, { state: 'succeeded', publications: [{ ...npm, outcome: 'succeeded' }] }),
+			run('cancelled-release-execution', 2, { state: 'cancelled' }),
+			run('prepare-execution', 1, { operation: 'prepare', state: 'succeeded' }),
 		];
 		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 		const container = await experimental_AstroContainer.create();
@@ -572,11 +572,11 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 		});
 		expect(all('.stage-detail').map(detail => [detail.querySelector('.run-card')?.id, detail.hasAttribute('open')]))
 			.toEqual([
-				['prepare', false],
-				['release', false],
-				['release-cancelled', false],
-				['observe-release', true],
-				['crates', true],
+				['prepare-execution', false],
+				['release-execution', false],
+				['cancelled-release-execution', false],
+				['observe-release-execution', true],
+				['crates-execution', true],
 			]);
 		expect(page.document.body.textContent).not.toContain('Still to publish');
 		await page.happyDOM.close();
@@ -1124,10 +1124,10 @@ test('a newer active run decides the release badge over earlier verified publica
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const done = { ...inState(finished, 'succeeded'), id: 'done', publications: published, createdAt: 1 };
-	const rerun = { ...inState(finished, 'running'), id: 'rerun', publications: [], createdAt: 2 };
+	const rerun = { ...inState(finished, 'running'), id: 'newer', publications: [], createdAt: 2 };
 	const [release] = releaseSummaries([done, rerun]);
 	if (!release) throw new Error('No release');
-	expect([release.latest.id, release.verified, releaseStatus(release).label]).toEqual(['rerun', 1, 'In progress']);
+	expect([release.latest.id, release.verified, releaseStatus(release).label]).toEqual(['newer', 1, 'In progress']);
 });
 
 test('the release progress gives each summary one state, and the badge reads it', async () => {

@@ -32,7 +32,7 @@ import {
 	passChecks,
 	pythonMetadata,
 } from '@root/test/support/repositories.ts';
-import type { RunIdentity, World } from '@root/test/support/world.ts';
+import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
@@ -265,7 +265,11 @@ esac
 	chmodSync(join(bin, 'cargo'), 0o755);
 }
 
-function publishing(identity: RunIdentity, executionId: string, options: Cargo | Omit<Publishing, 'scratch'>) {
+function publishing(
+	identity: FakeWorkflowRunIdentity,
+	executionId: string,
+	options: Cargo | Omit<Publishing, 'scratch'>,
+) {
 	return publishWith(
 		world,
 		identity,
@@ -308,7 +312,7 @@ async function released(streams: Record<string, string[]>, layout = cargoLayout,
 	passChecks(repository, merged.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(60_000);
-	const begun = new Map<string, { execution: Execution; identity: RunIdentity }>();
+	const begun = new Map<string, { execution: Execution; identity: FakeWorkflowRunIdentity }>();
 	for (const releaseExecution of await releaseExecutions(api)) {
 		const run = repository.runs.find(entry => entry.inputs.beepboop_execution_id === releaseExecution.id);
 		if (!run) {
@@ -350,7 +354,7 @@ async function forcedRelease() {
 	return { execution: waiting, identity };
 }
 
-function started(begun: Map<string, { execution: Execution; identity: RunIdentity }>, name: string) {
+function started(begun: Map<string, { execution: Execution; identity: FakeWorkflowRunIdentity }>, name: string) {
 	const entry = begun.get(name);
 	if (!entry) throw new Error(`No ${name} run`);
 	return entry;
@@ -525,7 +529,7 @@ const publishFailed = [
 ];
 async function failRun(
 	repository: Repository,
-	identity: RunIdentity,
+	identity: FakeWorkflowRunIdentity,
 	executionId: string,
 	jobs: Run['jobs'] = publishFailed,
 ) {

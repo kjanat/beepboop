@@ -4,9 +4,13 @@ import { dirname, join } from 'node:path';
 import type { Repository, Run } from '@root/test/support/github.ts';
 import { botId } from '@root/test/support/github.ts';
 import { withConsoleLog } from '@root/test/support/process.ts';
-import type { RunIdentity, World } from '@root/test/support/world.ts';
+import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
+import type { Mode } from '@/actions/protocol.ts';
+import type { ConfiguredOperation, Operation } from '@/domain/release-operation.ts';
+import { configuredOperation } from '@/domain/release-operation.ts';
 import { git } from '@/host/git.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { bundleRuntime } from '@/tooling/actions/runtime-bundle.ts';
 
 export const tokenHost = 'pipelines.actions.githubusercontent.com';
@@ -79,8 +83,8 @@ async function withRuntime<A>(prefix: string, work: (directory: string, runtime:
 
 export function runAction(
 	world: World,
-	mode: string,
-	run: RunIdentity | string,
+	mode: Mode,
+	run: FakeWorkflowRunIdentity | string,
 	variables: Record<string, string>,
 ): Promise<ActionResult> {
 	return withRuntime('beepboop-action-', async (directory, runtime) => {
@@ -119,16 +123,24 @@ export function runAction(
 	});
 }
 
-export function runIdentity(repository: Repository, run: Pick<Run, 'id' | 'headSha'>, file: string): RunIdentity {
+export function runIdentity(
+	repository: Repository,
+	run: Pick<Run, 'id' | 'headSha'>,
+	file: string,
+): FakeWorkflowRunIdentity {
 	return { repository, runId: run.id, sha: run.headSha, file, actorId: botId };
+}
+
+export function configuredOperationNamed(name: string): ConfiguredOperation {
+	return decodeSync(configuredOperation, name);
 }
 
 export function begin(
 	world: World,
-	identity: RunIdentity,
+	identity: FakeWorkflowRunIdentity,
 	executionId: string,
 	stream: string,
-	operation: string,
+	operation: Operation,
 ): Promise<ActionResult> {
 	return runAction(world, 'begin', identity, { EXECUTION_ID: executionId, STREAM: stream, OPERATION: operation });
 }

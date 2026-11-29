@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { begin } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { runWorkflow } from '@root/test/support/repositories.ts';
@@ -578,7 +578,7 @@ test('a run that registers itself records the namespace of the ref it ran on', a
 			ref: `refs/${namespace}/${name}`,
 			event: 'push',
 		};
-		await begin(world, identity, '', stream.name, operation);
+		await begin(world, identity, '', stream.name, configuredOperationNamed(operation));
 	}
 	const journal = await world.coordinator(repository).exportJournal();
 	for (const entry of journal.filter(candidate => candidate.key.startsWith('execution:'))) {

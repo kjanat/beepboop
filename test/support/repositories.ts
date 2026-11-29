@@ -55,7 +55,7 @@ export const publishWorkflow = dispatchedPublishWorkflow(
 );
 
 export function workflowJob(on: string, steps: string, job = ''): string {
-	return `on: ${on}\njobs:\n  release:\n    runs-on: ubuntu-latest\n${job}    steps:\n${steps}`;
+	return `on: ${on}\njobs:\n  publish:\n    runs-on: ubuntu-latest\n${job}    steps:\n${steps}`;
 }
 
 export function runWorkflow(on: string, ...runs: string[]): string {

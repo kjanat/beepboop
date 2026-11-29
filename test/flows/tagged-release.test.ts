@@ -2,7 +2,15 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { begin, commitAll, materialize, runAction, runIdentity, runRuntime } from '@root/test/support/actions.ts';
+import {
+	begin,
+	commitAll,
+	configuredOperationNamed,
+	materialize,
+	runAction,
+	runIdentity,
+	runRuntime,
+} from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
@@ -411,7 +419,13 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		);
 		expect(crateExecution.version).toBe('1.1.0');
 		expect(crateExecution.sourceSha).toBe(released);
-		const crateRun = await begin(world, crates.identity, crateExecution.id, stream.name, 'crates');
+		const crateRun = await begin(
+			world,
+			crates.identity,
+			crateExecution.id,
+			stream.name,
+			configuredOperationNamed('crates'),
+		);
 		expect(crateRun.outputs['publication-url']).toBe('');
 		expect(JSON.parse(crateRun.outputs['publication-urls'] ?? '')).toEqual({
 			'pkg:cargo/lint-core': 'https://crates.io/crates/lint-core/1.1.0',
@@ -892,7 +906,7 @@ for (const scenario of ['observed', 'unobserved', 'renamed'] as const) {
 				runIdentity(repository, dispatched, 'publish-crates.yml'),
 				crates.id,
 				'lint',
-				'crates',
+				configuredOperationNamed('crates'),
 			);
 			expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ sourceSha: tagged, version: '1.0.0' });
 			expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -938,7 +952,7 @@ for (const rewritten of [false, true]) {
 					runIdentity(repository, dispatched, 'publish-crates.yml'),
 					crates.id,
 					'lint',
-					'crates',
+					configuredOperationNamed('crates'),
 				);
 				expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ sourceSha: run.headSha });
 				expect(one((await executions()).filter(entry => entry.operation === 'crates'), 'crates execution').state)

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHost, tokenRequest } from '@root/test/support/actions.ts';
 import { withConsoleLog, withEnvironment } from '@root/test/support/process.ts';
-import type { RunIdentity, World } from '@root/test/support/world.ts';
+import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import type { Invalid } from '@/actions/protocol.ts';
 import { call } from '@/actions/session.ts';
@@ -21,7 +21,7 @@ export interface Publishing {
 
 export async function withIdentity<A>(
 	world: World,
-	identity: RunIdentity,
+	identity: FakeWorkflowRunIdentity,
 	work: () => Promise<A>,
 	variables: Record<string, string> = {},
 ): Promise<A> {
@@ -33,7 +33,12 @@ export function workflowCall(world: World, path: `/api/workflow/${string}`, body
 	return call(new URL(world.env.APPLICATION_ORIGIN), path, body);
 }
 
-export async function publishWith(world: World, identity: RunIdentity, executionId: string, options: Publishing) {
+export async function publishWith(
+	world: World,
+	identity: FakeWorkflowRunIdentity,
+	executionId: string,
+	options: Publishing,
+) {
 	const logs: string[] = [];
 	const runner: Runner<Invalid> = {
 		executionId,

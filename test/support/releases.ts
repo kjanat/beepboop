@@ -2,6 +2,8 @@ import type { Api, Reply } from '@root/test/support/http.ts';
 import { field, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { Schema } from 'effect';
+import type { Operation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
@@ -40,14 +42,14 @@ export async function executions(api: Api): Promise<Execution[]> {
 }
 
 export function releasesOf<T extends { operation: string }>(listed: T[]): T[] {
-	return listed.filter(execution => execution.operation === 'release');
+	return listed.filter(execution => execution.operation === releaseOperation);
 }
 
 export async function releaseExecutions(api: Api): Promise<Execution[]> {
 	return releasesOf(await executions(api));
 }
 
-export async function only(api: Api, operation: string): Promise<Execution> {
+export async function only(api: Api, operation: Operation): Promise<Execution> {
 	return one((await executions(api)).filter(execution => execution.operation === operation), `${operation} execution`);
 }
 
@@ -55,7 +57,7 @@ export async function approveRelease(
 	api: Api,
 	sourceSha: string,
 ): Promise<{ releaseExecution: Execution; approved: Reply }> {
-	const releaseExecution = await only(api, 'release');
+	const releaseExecution = await only(api, releaseOperation);
 	const approved = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha });
 	return { releaseExecution, approved };
 }

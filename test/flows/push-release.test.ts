@@ -11,7 +11,7 @@ import { licenseText, npmManifest, passChecks, widget } from '@root/test/support
 import { applySetup, previewSetup } from '@root/test/support/setup.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
-import type { RunIdentity, World } from '@root/test/support/world.ts';
+import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
@@ -151,7 +151,7 @@ function objectId(object: string | undefined): string {
 	});
 	return hashed.stdout.trim();
 }
-async function pushRefs(identity: RunIdentity, executionId: string, repository: Repository) {
+async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, repository: Repository) {
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: executionId });
 	const changes = decodeSync(signedPlan, JSON.parse(planned.outputs.result ?? '')).changes;
 	for (const change of changes) {
@@ -166,7 +166,7 @@ async function pushRefs(identity: RunIdentity, executionId: string, repository: 
 async function taggedFailure(
 	approval: 'push' | 'required' = 'push',
 	existing?: string,
-	beforeFailure?: (identity: RunIdentity, id: string) => Promise<void>,
+	beforeFailure?: (identity: FakeWorkflowRunIdentity, id: string) => Promise<void>,
 ) {
 	key = signingKey('Release Bot (CI) <release@example.com>');
 	world.env.SIGNER = fakeSigner(key);

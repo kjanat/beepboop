@@ -52,7 +52,7 @@ const keys = Promise.all([
 	generateKeyPair('RS256', { extractable: true }).then(pair => exportPKCS8(pair.privateKey)),
 ]);
 
-export interface RunIdentity {
+export interface FakeWorkflowRunIdentity {
 	repository: Repository;
 	runId: number;
 	attempt?: number;
@@ -226,7 +226,7 @@ export class World {
 			.sign(this.openauth.privateKey);
 		return `__Host-beepboop_access=${access}`;
 	}
-	async runToken(run: RunIdentity): Promise<string> {
+	async runToken(run: FakeWorkflowRunIdentity): Promise<string> {
 		const ref = run.ref ?? `refs/heads/${run.repository.defaultBranch}`;
 		const workflowRef = `${run.repository.name}/.github/workflows/${run.file}@${ref}`;
 		return new SignJWT({

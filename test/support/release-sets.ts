@@ -7,13 +7,14 @@ import type { World } from '@root/test/support/world.ts';
 import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 
 type PlannedOperations = NonNullable<InputOf<typeof routes.releasesPlanSet>['plan']['operations']>;
 
 const buildThenRelease: PlannedOperations = [
 	{ id: 'build', group: 'widget' },
-	{ id: 'release', group: 'widget', needs: ['build'] },
+	{ id: releaseOperation, group: 'widget', needs: ['build'] },
 ];
 
 export async function releaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
@@ -115,7 +116,7 @@ export async function publish(
 	const run = lastRun(repository, 'publish.yml');
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
-	await begin(world, identity, execution, 'main', 'release');
+	await begin(world, identity, execution, 'main', releaseOperation);
 	await runAction(world, 'report', identity, {
 		EXECUTION_ID: execution,
 		PUBLICATIONS: JSON.stringify([
