@@ -7,6 +7,7 @@ import type { World } from '@root/test/support/world.ts';
 import type { ReleaseWorkflowParams } from '@/automation/release-workflow-launcher.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
+import { releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 
 type PlannedOperations = NonNullable<InputOf<typeof routes.releasesPlanSet>['plan']['operations']>;
 
@@ -60,7 +61,7 @@ export async function releaseSet(world: World, operations: PlannedOperations = b
 		{ preparationId: preparation.id, sourceSha: merged.sha },
 		transport,
 	);
-	const workflowId = `release-${preparation.id}`;
+	const workflowId = releaseSetWorkflowId(preparation.id);
 	const labels = new Map<string, string>([[preparation.id, 'preparation'], [merged.sha, 'merged']]);
 	for (const operation of started) labels.set(operation.id, operation.operation);
 	const steps = (record: WorkflowRecord<ReleaseWorkflowParams>) =>

@@ -81,6 +81,10 @@ function expandPackages(
 	});
 }
 
+export function releaseSetWorkflowId(preparationId: string): string {
+	return `release-${preparationId}`;
+}
+
 /** Compile a frozen preparation into operations for its verified merged revision. */
 export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): Effect.Effect<Execution[], DomainError> {
 	return Effect.gen(function*() {

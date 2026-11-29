@@ -20,7 +20,7 @@ import { executionIdentifier } from '@/release/domain/execution/execution-id.ts'
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
-import { compileReleaseSet } from '@/release/domain/release-set.ts';
+import { compileReleaseSet, releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 import { reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
@@ -101,9 +101,9 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				for (const operation of yield* operations(preparationId, workflowId)) {
 					const execution = yield* executions.get(operation.id);
 					if (!execution.releaseSet) continue;
-					execution.releaseSet.workflowError = error;
+					const failed = { ...execution, releaseSet: { ...execution.releaseSet, workflowError: error } };
 					yield* executions.commit([
-						{ entity: 'execution', id: execution.id, repositoryId: execution.repositoryId, value: execution },
+						{ entity: 'execution', id: failed.id, repositoryId: failed.repositoryId, value: failed },
 					]);
 				}
 			});
@@ -124,8 +124,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 							)
 						),
 					);
-					release.started = true;
-					yield* put(preparationId, release);
+					yield* put(preparationId, { ...release, started: true });
 				}
 				const instance = yield* launcher.get(workflowId);
 				const status = yield* instance.status;
@@ -168,27 +167,29 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 							return yield* precondition(`Generated preparation file changed: ${edit.path}`);
 						}
 					}
-					const compiled = yield* compileReleaseSet(preparation, snapshot);
-					const workflowId = `release-${preparationId}`;
-					for (const execution of compiled) {
-						if (execution.releaseSet) {
-							execution.releaseSet.workflowId = workflowId;
-							execution.releaseSet.operationCount = compiled.length;
-						}
-					}
+					const members = yield* compileReleaseSet(preparation, snapshot);
+					const workflowId = releaseSetWorkflowId(preparationId);
+					const compiled = members.map(execution =>
+						execution.releaseSet
+							? { ...execution, releaseSet: { ...execution.releaseSet, workflowId, operationCount: members.length } }
+							: execution
+					);
 					const value: ReleaseSetRecord = {
 						target,
 						ids: compiled.map(execution => executionIdentifier.make(execution.id)),
 						workflowId,
 					};
-					const members = compiled.map((execution): Committed => ({
+					const committedMembers = compiled.map((execution): Committed => ({
 						entity: 'execution',
 						id: execution.id,
 						repositoryId: execution.repositoryId,
 						value: execution,
 					}));
 					yield* executions.commit(
-						[{ entity: 'release-set', id: preparationId, repositoryId: preparation.repositoryId, value }, ...members],
+						[
+							{ entity: 'release-set', id: preparationId, repositoryId: preparation.repositoryId, value },
+							...committedMembers,
+						],
 						[Keyspace.write(Keys.releaseWake, preparationId, { due: now })],
 					);
 					return compiled;
