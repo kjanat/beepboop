@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { enableAutoMerge } from '@/automation/preparation-pull-requests';
+import { enableAutoMerge } from '@/automation/preparation-pull-requests.ts';
+import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
@@ -13,51 +14,8 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { decode, textSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { marked, placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
+import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
 
-const contentEditsSchema = mutableStruct({
-	data: mutableStruct({
-		repository: mutableStruct({
-			pullRequest: mutableStruct({
-				userContentEdits: mutableStruct({
-					nodes: mutableArray(
-						mutableStruct({
-							editor: Schema.NullOr(mutableStruct({ login: Schema.String })),
-							diff: Schema.NullOr(Schema.String),
-						}),
-					),
-				}),
-			}),
-		}),
-	}),
-});
-export function previousRender(
-	gateway: RepositoryGateway,
-	name: string,
-	number: number,
-	current: string,
-	token: string,
-): Effect.Effect<string, DomainError> {
-	return Effect.gen(function*() {
-		if (marked(current) || !current.trim()) return current;
-		const [owner = '', repository = ''] = name.split('/');
-		const { data } = yield* gateway.read(
-			contentEditsSchema,
-			'/graphql',
-			token,
-			'POST',
-			{
-				query:
-					'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:100){nodes{editor{login} diff}}}}}',
-				variables: { owner, name: repository, number },
-			},
-		);
-		const edits = data.repository.pullRequest.userContentEdits.nodes;
-		const bot = (yield* gateway.botIdentity).login.replace(/\[bot\]$/, '');
-		const render = edits.find(edit => edit.editor?.login === bot && typeof edit.diff === 'string');
-		return typeof render?.diff === 'string' ? render.diff : current;
-	});
-}
 function generatedComparison(gateway: RepositoryGateway, name: string, head: string, token: string) {
 	return Effect.gen(function*() {
 		const base = (yield* gateway.read(repositorySchema, `/repos/${name}`, token)).default_branch;

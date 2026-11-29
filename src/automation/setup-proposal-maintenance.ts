@@ -1,9 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Result, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { pullRequest } from '@/automation/preparation-pull-requests';
-import { repositorySnapshot } from '@/automation/snapshot';
-import type { Store } from '@/automation/store';
+import { pullRequest } from '@/automation/preparation-pull-requests.ts';
+import {
+	autoMergeSetup,
+	generatedFiles,
+	openSetupPull,
+	proposalScope,
+	revokeAutoMerge,
+	setupHead,
+	setupStatus,
+} from '@/automation/setup-proposal-pull-requests.ts';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
+import type { Store } from '@/automation/store.ts';
 import { discover } from '@/discovery/discover.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configuration/canonical.ts';
@@ -12,7 +21,7 @@ import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import type { Edit, Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
-import { packageMarkdown } from '@/domain/package-label';
+import { packageMarkdown } from '@/domain/package-label.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
 import { fromJson, fromPromise, fromSync, toDomainError } from '@/kernel/errors/classify.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
@@ -24,8 +33,8 @@ import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { record } from '@/kernel/schema/result.ts';
 import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { formatJson, json } from '@/kernel/text/json.ts';
-import { parse, replaceDocument, sql } from '@/persistence/d1/database';
-import { documentRow } from '@/persistence/d1/document-row';
+import { parse, replaceDocument, sql } from '@/persistence/d1/database.ts';
+import { documentRow } from '@/persistence/d1/document-row.ts';
 import { marked } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
@@ -34,15 +43,6 @@ import type { WorkflowAccess } from '@/setup/draft.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
-import {
-	autoMergeSetup,
-	generatedFiles,
-	openSetupPull,
-	proposalScope,
-	revokeAutoMerge,
-	setupHead,
-	setupStatus,
-} from '@/setup/server/pull-requests.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 import type { SetupChoices } from '@/setup/types.ts';
 

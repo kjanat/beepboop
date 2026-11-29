@@ -1,5 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { readiness } from '@/domain/repository';
 import { fromSync } from '@/kernel/errors/classify.ts';
@@ -8,7 +9,6 @@ import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { decodeSetupEditV1 } from '@/setup/edit.ts';
-import { maintainSetup } from '@/setup/server/maintenance.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 export class SetupRebuild extends Context.Service<SetupRebuild, {

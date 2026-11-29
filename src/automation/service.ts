@@ -7,6 +7,8 @@ import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import type { Credentials } from '@/automation/gateway.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests';
+import { currentOptions, maintainSetup, rebuildingStatus, setupEdits } from '@/automation/setup-proposal-maintenance.ts';
+import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import { repositorySnapshot } from '@/automation/snapshot';
 import { Store } from '@/automation/store';
 import { unchangedSince } from '@/automation/unchanged-paths';
@@ -93,8 +95,6 @@ import { setupChoicesSchema } from '@/setup/contract.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
-import { currentOptions, maintainSetup, rebuildingStatus, setupEdits } from '@/setup/server/maintenance.ts';
-import { openSetupPull, setupMerge, setupStatus } from '@/setup/server/pull-requests.ts';
 import { workflowCredentials } from '@/setup/workflows/integrate.ts';
 import { readBody } from '@/webhook';
 

@@ -1,5 +1,14 @@
 import { Effect, Schema } from 'effect';
 import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests';
+import {
+	followsProposal,
+	observationsKept,
+	sameEdits,
+	savedSetup,
+	setupEdits,
+	workflowAccess,
+} from '@/automation/setup-proposal-maintenance.ts';
+import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
 import { repositorySnapshot } from '@/automation/snapshot';
 import { routes } from '@/contract/routes';
 import { discover } from '@/discovery/discover.ts';
@@ -20,15 +29,6 @@ import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
-import {
-	followsProposal,
-	observationsKept,
-	sameEdits,
-	savedSetup,
-	setupEdits,
-	workflowAccess,
-} from '@/setup/server/maintenance.ts';
-import { generatedFiles, openSetupPull, setupHead } from '@/setup/server/pull-requests.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 
 function reference(input: string) {
