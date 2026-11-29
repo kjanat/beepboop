@@ -69,7 +69,7 @@ export function planReleaseSet(
 		const groupPackages = new Map<string, Package[]>();
 		for (const group of request.groups) {
 			group.packages = group.packages.map(reference => selectorKey(reference, inventory.packages));
-			if (groups.has(group.id)) return yield* precondition(`Duplicate release group: ${group.id}`);
+			if (groups.has(group.id)) return yield* precondition(`Duplicate planned group: ${group.id}`);
 			for (const name of group.packages) {
 				if (selected.has(name)) return yield* precondition(`Package selected more than once: ${name}`);
 				if (allowed && !allowed.some(reference => selectorKey(reference, inventory.packages) === name)) {
@@ -86,7 +86,7 @@ export function planReleaseSet(
 		for (const op of request.operations) {
 			if (operations.has(op.id)) return yield* precondition(`Duplicate operation: ${op.id}`);
 			const group = groups.get(op.group);
-			if (!group) return yield* precondition(`Unknown release group: ${op.group}`);
+			if (!group) return yield* precondition(`Unknown planned group: ${op.group}`);
 			if (new Set(op.outputs.map(output => output.id)).size !== op.outputs.length) {
 				return yield* precondition(`Duplicate output in ${op.id}`);
 			}
@@ -98,7 +98,7 @@ export function planReleaseSet(
 		let requiresPreparation = false;
 		for (const group of [...groups.values()].sort((a, b) => a.id.localeCompare(b.id))) {
 			const packages = groupPackages.get(group.id);
-			if (!packages) return yield* precondition(`Unknown release group: ${group.id}`);
+			if (!packages) return yield* precondition(`Unknown planned group: ${group.id}`);
 			const plan = yield* planReleaseFiles({ ...snapshot, files }, inventory, packages, group.version, true);
 			for (const edit of plan.edits) files[edit.path] = edit.after;
 			for (const diagnostic of plan.diagnostics) diagnostics.add(diagnostic);

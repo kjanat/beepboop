@@ -118,7 +118,7 @@ export class Executions extends Context.Service<Executions, {
 				const missing = yield* pendingContinuations(observed);
 				if (!missing.length) return [];
 				const record = yield* revisions.get(observed.repositoryId);
-				if (!record) return yield* precondition('Repository unavailable while completing observed operation');
+				if (!record) return yield* precondition('Repository unavailable while completing observed execution');
 				const next: Execution[] = [];
 				for (const operation of missing) {
 					const execution = yield* deriveExecution(observed, record, {

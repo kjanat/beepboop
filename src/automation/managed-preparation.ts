@@ -24,7 +24,7 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 				run: Effect.fnUntraced(function*(execution: Execution) {
 					const operation = execution.preparation;
 					if (operation?._tag !== 'Managed' || execution.workflow) {
-						return yield* precondition('Invalid managed operation');
+						return yield* precondition('Invalid managed preparation execution');
 					}
 					let current: Execution = execution;
 					yield* Effect.gen(function*() {
