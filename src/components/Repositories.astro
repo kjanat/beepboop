@@ -17,6 +17,7 @@ import { githubHref } from '@/publication/domain/links.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { repositoryStatus } from '@/server/views/tone.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 import {
@@ -164,7 +165,7 @@ function wingetDestination(repository: RepositoryRecord) {
 				{starting(repository) !== undefined && (
 					<a
 						class="button primary"
-						href={`/releases?repository=${repository.id}&stream=${
+						href={`${sectionPages.releases.path}?repository=${repository.id}&stream=${
 							encodeURIComponent(starting(repository) ?? '')
 						}`}
 						aria-label={`Prepare a release of ${repository.name}`}

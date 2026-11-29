@@ -17,6 +17,7 @@ import {
 	numberFromInput,
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
 import {
@@ -386,7 +387,7 @@ each('form[data-action="publish"]', form =>
 	}));
 const repositorySelection = find(document, '.selection select[name="repository"]', HTMLSelectElement);
 repositorySelection?.addEventListener('change', () => {
-	location.assign(`/releases?repository=${encodeURIComponent(repositorySelection.value)}`);
+	location.assign(`${sectionPages.releases.path}?repository=${encodeURIComponent(repositorySelection.value)}`);
 });
 
 rememberFolds(document, () => sessionStorage);
@@ -504,12 +505,12 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					fields: unversioned.map(entry => entry.versionField),
 				});
 			}
-			let run: { id: string };
+			let execution: { id: string };
 			if (action === 'release-set') {
 				const plan = yield* decoded(releaseSetRequest, { groups, operations }, 'The release set is not complete.');
 				const request = { ...common, plan };
 				const reviewed = yield* api(routes.releasesPlanSet, request);
-				run = yield* api(routes.releasesPrepareSet, {
+				execution = yield* api(routes.releasesPrepareSet, {
 					...request,
 					sourceSha: reviewed.sourceSha,
 					planId: reviewed.planId,
@@ -524,9 +525,9 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 						: { bump: data.versionMode },
 					'Choose a version or a bump.',
 				);
-				run = yield* submitRelease({ ...common, version });
+				execution = yield* submitRelease({ ...common, version });
 			}
-			yield* navigate(`/executions#${encodeURIComponent(run.id)}`);
+			yield* navigate(`${sectionPages.executions.path}#${encodeURIComponent(execution.id)}`);
 		} else if (action === 'discover') {
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.repositoriesDiscover,
@@ -538,7 +539,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const repository = yield* api(routes.repositoriesDiscover, request).pipe(
 				Effect.onError(() => Effect.sync(undo)),
 			);
-			yield* navigate(`/repositories?repository=${encodeURIComponent(repository.name)}`);
+			yield* navigate(`${sectionPages.repositories.path}?repository=${encodeURIComponent(repository.name)}`);
 		} else if (action === 'checks') {
 			const { id } = yield* routeRequestFromFormOrRefusal(
 				routes.executionsCancel,
@@ -579,7 +580,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					'The dashboard sent no release set or commit.',
 				),
 			);
-			yield* navigate('/executions');
+			yield* navigate(sectionPages.executions.path);
 		} else if (action === 'secret-save') {
 			const versions = yield* storedVersions(form);
 			const request = yield* routeRequestFromFormOrRefusal(

@@ -9,6 +9,7 @@ import { deliveryProblemLabel } from '@/domain/notification-delivery-payloads.ts
 import { notificationKindLabels } from '@/domain/notification-kinds.ts';
 import { registryPackageLabel } from '@/domain/package-label.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { notificationsPage } from '@/server/views/notifications.ts';
 import { deliveryStatus, destinationStatus } from '@/server/views/tone.ts';
 
@@ -21,13 +22,14 @@ const { destinations, deliveries } = notificationsPage(data);
 {!data.keys.length && (
 	<p class="notice">
 		Before adding a destination,
-		<a href="/security">enroll your first authenticator</a>.
+		<a href={sectionPages.security.path}>enroll your first authenticator</a>.
 	</p>
 )}
 {!data.secrets.length && (
 	<p class="notice">
-		Store each webhook URL as a <a href="/secrets">credential</a> first. A
-		destination sends to the URL saved under the credential you choose.
+		Store each webhook URL as a <a href={sectionPages.secrets.path}
+		>credential</a> first. A destination sends to the URL saved under the
+		credential you choose.
 	</p>
 )}
 <article>
@@ -130,7 +132,7 @@ const { destinations, deliveries } = notificationsPage(data);
 		</details>
 		<RemoveForm
 			action="notification-remove"
-			endpoint="/api/notifications/remove"
+			endpoint={routes.notificationsRemove.path}
 			name="id"
 			value={destination.id}
 			label={`Remove destination ${destination.name}`}

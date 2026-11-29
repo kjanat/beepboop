@@ -5,6 +5,7 @@ import ReleaseSummary from '@/components/ReleaseSummary.astro';
 import { executionTone } from '@/contract/views.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { overview } from '@/server/views/overview.ts';
 import { executionLabel } from '@/server/views/tone.ts';
 
@@ -28,15 +29,15 @@ const {
 	<li>Verify publications</li>
 </ol>
 <div class="overview-grid">
-	<a class="metric" href="/executions">
+	<a class="metric" href={sectionPages.executions.path}>
 		<strong>{attention}</strong>
 		<span>executions need attention</span>
 	</a>
-	<a class="metric" href="/executions">
+	<a class="metric" href={sectionPages.executions.path}>
 		<strong>{active}</strong>
 		<span>executions in progress</span>
 	</a>
-	<a class="metric" href="/repositories">
+	<a class="metric" href={sectionPages.repositories.path}>
 		<strong>{setup}</strong>
 		<span>repositories need setup</span>
 	</a>
@@ -49,7 +50,8 @@ const {
 			will review the packages and release workflows before opening its setup
 			pull request.
 		</p>
-		<a class="button primary" href="/repositories">Connect a repository</a>
+		<a class="button primary" href={sectionPages.repositories.path}
+		>Connect a repository</a>
 	</article>
 ) : (
 	 <>
@@ -67,7 +69,7 @@ const {
 								 label={executionStateLabel(execution)}
 							 />
 							 <Arrow
-								 href={`/executions#${execution.id}`}
+								 href={`${sectionPages.executions.path}#${execution.id}`}
 								 label={`Show the ${executionLabel(execution.operation).toLowerCase()}`}
 							 />
 						 </li>
@@ -76,7 +78,10 @@ const {
 						 <li class="run-link">
 							 {unreadable} stored
 							 {unreadable === 1 ? 'execution' : 'executions'} could not be read
-							 <Arrow href="/executions" label="Show executions" />
+							 <Arrow
+								 href={sectionPages.executions.path}
+								 label="Show executions"
+							 />
 						 </li>
 					 )}
 				 </ul>
@@ -84,7 +89,8 @@ const {
 		 )}
 		 <div class="section-heading">
 			 <h2>Recent releases</h2>
-			 <a class="button primary" href="/releases">Prepare a release</a>
+			 <a class="button primary" href={sectionPages.releases.path}
+			 >Prepare a release</a>
 		 </div>
 		 <ReleaseSummary releases={releases} />
 	 </>

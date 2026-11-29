@@ -7,6 +7,7 @@ import { executionTone, publicationTone } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { executionLabel, releaseStatus } from '@/server/views/tone.ts';
 
 interface Props {
@@ -53,7 +54,7 @@ const { releases } = Astro.props;
 						label={executionStateLabel(execution)}
 					/>
 					<Arrow
-						href={`/executions#${execution.id}`}
+						href={`${sectionPages.executions.path}#${execution.id}`}
 						label={`Show the ${executionLabel(execution.operation).toLowerCase()}`}
 					/>
 				</li>

@@ -7,6 +7,7 @@ import { destinationLabels } from '@/domain/catalog.ts';
 import { watchedRegistries } from '@/domain/watched-registries.ts';
 import { packagePageHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { packagesPage } from '@/server/views/packages.ts';
 
 interface Props {
@@ -95,7 +96,7 @@ const packages = packagesPage(data);
 										<li>
 											{name}
 											<Arrow
-												href={`/repositories?repository=${encodeURIComponent(name)}`}
+												href={`${sectionPages.repositories.path}?repository=${encodeURIComponent(name)}`}
 												label={`Show repository ${name}`}
 											/>
 										</li>
@@ -110,7 +111,7 @@ const packages = packagesPage(data);
 										<li>
 											{name}
 											<Arrow
-												href={`/repositories?repository=${encodeURIComponent(name)}`}
+												href={`${sectionPages.repositories.path}?repository=${encodeURIComponent(name)}`}
 												label={`Show repository ${name}`}
 											/>
 										</li>
@@ -149,7 +150,9 @@ const packages = packagesPage(data);
 										</form>
 									))}
 								</div>
-							) : <a href="/notifications">Add a destination</a>}
+							) : (
+								 <a href={sectionPages.notifications.path}>Add a destination</a>
+							 )}
 						</td>
 						<td>
 							{pkg.manual && (

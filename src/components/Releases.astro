@@ -113,7 +113,8 @@ const preparations = data.executions.filter(e =>
 			A release needs a repository configuration that describes its packages and
 			workflows.
 		</p>
-		<a class="button primary" href="/repositories">Set up a repository</a>
+		<a class="button primary" href={sectionPages.repositories.path}
+		>Set up a repository</a>
 	</article>
 ) : (
 	 <>
@@ -154,7 +155,7 @@ const preparations = data.executions.filter(e =>
 					 <p>
 						 Last recorded release: {recorded.version}
 						 <Arrow
-							 href={`/executions#${encodeURIComponent(recorded.id)}`}
+							 href={`${sectionPages.executions.path}#${encodeURIComponent(recorded.id)}`}
 							 label={`Open the execution of ${recorded.version}`}
 						 />
 					 </p>
@@ -162,7 +163,9 @@ const preparations = data.executions.filter(e =>
 				 {capability.kind === 'unpublishable' && (
 					 <a
 						 class="button"
-						 href={`/repositories?repository=${encodeURIComponent(repository.name)}`}
+						 href={`${sectionPages.repositories.path}?repository=${
+						 	encodeURIComponent(repository.name)
+						 }`}
 					 >Open release setup</a>
 				 )}
 			 </article>
@@ -182,8 +185,8 @@ const preparations = data.executions.filter(e =>
 					 data-action={stream?.versionScope === 'per-package' ? 'release-set' : 'release-prepare'}
 					 method="post"
 					 action={stream?.versionScope === 'per-package'
-					 ? '/api/releases/plan-set'
-					 : '/api/releases/plan'}
+					 ? routes.releasesPlanSet.path
+					 : routes.releasesPlan.path}
 				 >
 					 <input type="hidden" name="repositoryId" value={repository.id}>
 					 <input type="hidden" name="stream" value={streamName}>

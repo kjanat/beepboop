@@ -18,6 +18,7 @@ import {
 	releaseSummaries,
 } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { pipeline, progress } from '@/server/views/executions.ts';
 import {
 	executionLabel,
@@ -52,7 +53,7 @@ const pipelines = releaseSummaries(
 	<nav class="filters" aria-label="Repository">
 		<a
 			class="filter-link"
-			href="/executions"
+			href={sectionPages.executions.path}
 			aria-current={selected ? undefined : 'page'}
 		>
 			All repositories
@@ -60,7 +61,7 @@ const pipelines = releaseSummaries(
 		{repositories.map(name => (
 			<a
 				class="filter-link"
-				href={`/executions?repository=${encodeURIComponent(name)}`}
+				href={`${sectionPages.executions.path}?repository=${encodeURIComponent(name)}`}
 				aria-current={name === selected ? 'page' : undefined}
 			>{name}</a>
 		))}
@@ -159,7 +160,7 @@ const pipelines = releaseSummaries(
 			Prepare a release or connect an existing release workflow to start
 			tracking its results.
 		</p>
-		<a href="/releases">Prepare a release →</a>
+		<a href={sectionPages.releases.path}>Prepare a release →</a>
 	</article>
 )}
 {pipelines.map(release => {

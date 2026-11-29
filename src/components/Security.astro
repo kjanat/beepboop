@@ -47,7 +47,7 @@ const { data } = Astro.props;
 		{data.keys.length > 1 && (
 			<RemoveForm
 				action="key-remove"
-				endpoint="/api/authenticators/remove"
+				endpoint={routes.authenticatorsRemove.path}
 				name="id"
 				value={key.id}
 				label={`Remove authenticator ${key.label}`}
@@ -81,7 +81,7 @@ const { data } = Astro.props;
 					</span>
 					<RemoveForm
 						action="cli-revoke"
-						endpoint="/api/cli-sessions/revoke"
+						endpoint={routes.cliSessionsRevoke.path}
 						name="id"
 						value={session.id}
 						label={`Revoke CLI login ${session.id.slice(0, 12)}`}
