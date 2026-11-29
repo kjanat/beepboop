@@ -37,7 +37,10 @@ version, plan or confirmation. Arguments you pass skip their prompts, and script
 must pass every required input. `auth login --server URL --no-browser` prints
 the login link and leaves the browser closed.
 
-Flags use camelCase, such as `--releaseVersion`, `--sourceSha` and `--planId`.
+Flags use kebab-case, such as `--release-version`, `--source-sha` and
+`--plan-id`. The camelCase spellings `--releaseVersion`, `--sourceSha`,
+`--planId` and `--secretName` are deprecated. They still work and warn with the
+new name.
 The root `--version` flag prints the CLI version.
 
 The package is `@kjanat/beepboop` on npm and JSR. Install it with
@@ -138,13 +141,13 @@ separate steps. Take stream names from `repositories show`. The CLI looks up the
 repository by its enrolled name.
 
 ```sh
-beepboop releases plan kjanat/actionlint --stream main --releaseVersion 2.1.0
-beepboop releases prepare kjanat/actionlint --stream main --releaseVersion 2.1.0 \
-  --sourceSha REVIEWED_SOURCE_SHA --planId REVIEWED_PLAN_ID
+beepboop releases plan kjanat/actionlint --stream main --release-version 2.1.0
+beepboop releases prepare kjanat/actionlint --stream main --release-version 2.1.0 \
+  --source-sha REVIEWED_SOURCE_SHA --plan-id REVIEWED_PLAN_ID
 beepboop executions list
 beepboop executions list --all --state failed --state blocked
-beepboop executions publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA
-beepboop executions publish EXECUTION_ID --sourceSha REVIEWED_SOURCE_SHA --force
+beepboop executions publish EXECUTION_ID --source-sha REVIEWED_SOURCE_SHA
+beepboop executions publish EXECUTION_ID --source-sha REVIEWED_SOURCE_SHA --force
 beepboop executions cancel EXECUTION_ID
 beepboop executions recover EXECUTION_ID
 beepboop executions recover EXECUTION_ID --action retry
@@ -158,7 +161,7 @@ beepboop tags backfill
 `origin` remote as `release` does. Outside a checkout it shows every
 repository. `--repository NAME` or `BEEPBOOP_REPOSITORY` picks one, and `--all`
 shows every repository whatever the checkout says. `--stream`, `--operation`,
-`--releaseVersion` and `--limit` (1 to 200) narrow the list, and `--state` can repeat. `--json`
+`--release-version` and `--limit` (1 to 200) narrow the list, and `--state` can repeat. `--json`
 prints a summary per execution (id, repository, stream, operation, state, version,
 source commit, update time and each publication's id and outcome); add `--full`
 for the whole record.
@@ -194,8 +197,8 @@ Independent monorepo releases take a JSON plan, described in
 ```sh
 beepboop releases plan-set OWNER/REPO --stream main --plan release-plan.json
 beepboop releases prepare-set OWNER/REPO --stream main --plan release-plan.json \
-  --sourceSha REVIEWED_SOURCE_SHA --planId REVIEWED_PLAN_ID
-beepboop releases start-set PREPARATION_ID --sourceSha MERGED_COMMIT_SHA
+  --source-sha REVIEWED_SOURCE_SHA --plan-id REVIEWED_PLAN_ID
+beepboop releases start-set PREPARATION_ID --source-sha MERGED_COMMIT_SHA
 ```
 
 `releases start-set` accepts only preparations from `prepare-set`. Run it after
@@ -231,7 +234,7 @@ alias must appear in that stream's `credentials` list in `.github/beepboop.json`
 `--delivery runtime`, the default, makes the credentials action fetch the value
 during the run, for the granted workflow file, ref and environment. With
 `--delivery repository` or `--delivery environment`, Beepboop copies the value
-into the GitHub secret named by `--secretName` when you press **Copy latest
+into the GitHub secret named by `--secret-name` when you press **Copy latest
 value to GitHub** in the dashboard. Environment delivery also needs
 `--environment`.
 
@@ -353,13 +356,16 @@ beepboop adopt owner/repository --release-file release.yml \
   `--target` (repeats) picks its targets. Without `--target`, the saved targets
   stay. A release without saved targets gets the targets every chosen binary
   can build.
-- `--version-source`, `--version-files`, `--observe`, `--needs`, `--operations`
-  and `--actions-revision` take the JSON or text the choices file uses.
+- `--version-source`, `--version-files`, `--observe`, `--publication-needs`,
+  `--operations` and `--actions-revision` take the JSON or text the choices file uses.
 
 With `--choices`, a flag replaces that one field of the file. `--plan` refuses
-setup flags. The earlier flags `--required`, `--versioning`, `--start`, `--bump`,
-`--approval` and `--prepare-triggers` still work with their
-earlier values and print the current flag name.
+setup flags. These flags are deprecated: `--required` (use `--must-publish`),
+`--versioning` (`--version-scope`), `--start` (`--start-from`), `--bump`
+(`--version-lands`), `--approval` (`--publish-when`), `--needs`
+(`--publication-needs`), `--prepare-triggers` (`--prepare-existing-triggers`)
+and `--release-triggers` (`--release-existing-triggers`). They still work with
+their earlier values and print the current flag name.
 
 For automation, pass a JSON choices file with `--choices choices.json` and save
 the preview with `--output setup-plan.json`. That command only previews. After
@@ -380,13 +386,13 @@ preview. The dashboard goes through the same API and validation.
 A choices file holds `streams` and an optional `actionsRevision`, which is a
 release tag or a full commit of the published Actions. The choices file is the
 setup API and uses the names and values of `.github/beepboop.json`. The names
-`versioning`, `required`, `start`, `bump`, `approval` and a workflow's
-`triggers` are deprecated. They still load with their earlier values, and
+`versioning`, `required`, `start`, `bump`, `approval`, `needs` and a
+workflow's `triggers` are deprecated. They still load with their earlier values, and
 `beepboop adopt` warns for each one in a `--choices` or `--plan` file. Each
 stream has these fields:
 
 - `name`, `packages` (PURLs), `versionScope` (`one-for-stream`, `per-package`
-  or `none`) and `mustPublish` (PURLs).
+  or `none`), `mustPublish` (PURLs) and `publicationNeeds`.
 - `publishWhen`, `versionLands` and `startFrom` (`action` only), with the
   values of `.github/beepboop.json`.
 - `versionPrMerge`: `manual`, `squash`, `merge` or `rebase`, written to

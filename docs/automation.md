@@ -903,7 +903,7 @@ any tool that the runner lacks.
    tick it. With `version-commit-pushed`, Beepboop publishes the release once
    the commit has a verified signature and passing checks. With
    `approved-in-beepboop`, publish it with the Publish button in the dashboard,
-   or run `beepboop executions publish <execution-id> --sourceSha <merge-commit-sha>`.
+   or run `beepboop executions publish <execution-id> --source-sha <merge-commit-sha>`.
    `beepboop executions list` prints the execution ID.
 8. Publishing requires a verified commit signature, passing checks and a branch
    head that still points at that commit. A release skips an unfinished
@@ -1206,9 +1206,9 @@ run.
 
 The other two deliveries copy the value into a GitHub secret:
 
-- `--delivery repository --secretName CARGO_REGISTRY_TOKEN` targets a
+- `--delivery repository --secret-name CARGO_REGISTRY_TOKEN` targets a
   repository secret.
-- `--delivery environment --environment release --secretName CARGO_REGISTRY_TOKEN`
+- `--delivery environment --environment release --secret-name CARGO_REGISTRY_TOKEN`
   targets an environment secret.
 
 Copy the value with **Copy latest value to GitHub** on the Secrets page.

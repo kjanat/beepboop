@@ -149,7 +149,7 @@ beepboop secrets grant owner/repo crates-io --stream main --operation release
 `--delivery runtime` is the default and lets the credentials action fetch the
 value during the run. The run must match the granted workflow file, ref and
 job environment. `repository` and `environment` delivery copy the value into
-the GitHub secret named by `--secretName` when the user presses **Copy latest
+the GitHub secret named by `--secret-name` when the user presses **Copy latest
 value to GitHub** in the dashboard. The alias must already be in the stream's
 `credentials` list, which means the setup PR is merged.
 

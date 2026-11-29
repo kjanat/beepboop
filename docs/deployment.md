@@ -21,7 +21,7 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
 
 Run `bun run dev` (or `bun run start`) and open `http://localhost:4321`. Startup applies the D1
 migrations and projection backfill locally; it never migrates the deployed database. If you start Astro
-directly, first run `bun run db:local`. A missing `sessions` table means these
+directly, first run `bun run db:local`. A missing `ephemeral_documents` table means these
 migrations have not run against the local database. To prepare an isolated persistence
 directory, run `bun run db:local -- --persist-to /absolute/path/to/state` and use the
 same persistence directory for the local Worker. The default is `.wrangler/state`
