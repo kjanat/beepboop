@@ -9,7 +9,7 @@ import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { parsePackageIdentity } from '@/domain/purl/index.ts';
 
-export const projectName = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+export const projectNamePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 export function normalizedProject(name: string): string {
 	return name.toLowerCase().replace(/[-_.]+/g, '-');
 }
@@ -29,7 +29,7 @@ export const pypiDiscoverer: DiscovererOf<'pypi'> = {
 			const project = object(document.success.project);
 			if (typeof project.name !== 'string') continue;
 			inventory.managers = ['pypi'];
-			if (!projectName.test(project.name)) {
+			if (!projectNamePattern.test(project.name)) {
 				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', 'invalid Python project name'));
 				continue;
 			}

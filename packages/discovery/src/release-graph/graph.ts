@@ -11,7 +11,7 @@ import {
 	publishFolder,
 	workspaceScope,
 	workspaceSelectors,
-} from '@/discovery/release-graph/package-managers.ts';
+} from '@/discovery/release-graph/cli-flags.ts';
 import { packDirectories } from '@/discovery/release-graph/shell.ts';
 import type { ObservedDestination, Job, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
 import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';

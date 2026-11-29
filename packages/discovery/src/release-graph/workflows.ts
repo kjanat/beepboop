@@ -21,7 +21,7 @@ import {
 	withoutValueFlags,
 	workspaceScope,
 	workspaceSelectors,
-} from '@/discovery/release-graph/package-managers.ts';
+} from '@/discovery/release-graph/cli-flags.ts';
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/release-graph/shell.ts';
 import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';

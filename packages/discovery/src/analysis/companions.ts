@@ -16,7 +16,7 @@ export interface CompanionChoices {
 	readonly streams: readonly Stream[];
 }
 
-const release = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const releaseVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const code = /(?:^|\/)(?:go\.mod|go\.sum)$|\.go$/;
 
 function streamPrefixes(stream: Stream): string[] {
@@ -29,13 +29,13 @@ function streamPrefixes(stream: Stream): string[] {
 	];
 }
 function pushedPrefix(stream: Stream): string | undefined {
-	const releaseWorkflow = stream.release;
-	if (!releaseWorkflow) return undefined;
-	return releaseWorkflow.tagPrefix ?? (releaseWorkflow.binaries ? stream.versionSource?.prefix ?? 'v' : undefined);
+	const releaseStage = stream.release;
+	if (!releaseStage) return undefined;
+	return releaseStage.tagPrefix ?? (releaseStage.binaries ? stream.versionSource?.prefix ?? 'v' : undefined);
 }
 function versionsOf(tags: readonly string[], prefix: string): string[] {
 	return tags.flatMap(tag =>
-		tag.startsWith(prefix) && release.test(tag.slice(prefix.length)) ? [tag.slice(prefix.length)] : []
+		tag.startsWith(prefix) && releaseVersion.test(tag.slice(prefix.length)) ? [tag.slice(prefix.length)] : []
 	);
 }
 function templated(prefix: string): RegExp {

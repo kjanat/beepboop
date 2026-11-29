@@ -12,7 +12,7 @@ import {
 	workflowDocuments,
 	workflowEvents,
 } from '@/discovery/release-graph/calls.ts';
-import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/release-graph/package-managers.ts';
+import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/release-graph/cli-flags.ts';
 import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';

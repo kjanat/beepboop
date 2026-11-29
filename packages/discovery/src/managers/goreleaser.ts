@@ -22,7 +22,7 @@ function cargoName(snapshot: Snapshot): unknown {
 function moduleName(snapshot: Snapshot): string | undefined {
 	return parseGoMod(snapshot.files['go.mod'] ?? '')?.module.split('/').at(-1);
 }
-export function projectName(snapshot: Snapshot, config: Record<string, unknown>): string | undefined {
+function goreleaserProjectName(snapshot: Snapshot, config: Record<string, unknown>): string | undefined {
 	const release = object(config.release);
 	return [
 		config.project_name,
@@ -97,7 +97,7 @@ export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
 			}
 			const config = parsed.success;
 			result.managers = ['goreleaser'];
-			const name = projectName(snapshot, config);
+			const name = goreleaserProjectName(snapshot, config);
 			if (!name) {
 				result.diagnostics.push(fileProblem(path, 'invalid-manifest', `project_name cannot be derived`));
 				continue;
