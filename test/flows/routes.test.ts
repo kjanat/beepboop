@@ -116,6 +116,7 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/executions/backfill',
 		'POST /api/executions/checks',
 		'POST /api/credentials/deliver-secrets',
+		'POST /api/grants/revoke',
 		'GET /api/v1/changes',
 		'POST /api/v1/admin/reindex',
 		'POST /api/workflow/publish/next',
@@ -168,6 +169,33 @@ test('the old hook update path answers like the new one and warns that it is dep
 			replacement: '/api/hooks/update',
 		}),
 	);
+});
+
+test('every deprecated path logs route.deprecated with its replacement', async () => {
+	const token = await world.cliSession();
+	const deprecated = routeIds.flatMap(id => {
+		const { method, path, deprecatedPath } = routes[id];
+		return deprecatedPath ? [{ method, path: deprecatedPath, replacement: path }] : [];
+	});
+	expect(deprecated.map(entry => entry.path)).toEqual(expect.arrayContaining([
+		'/api/credentials/sync',
+		'/api/credentials/revoke',
+	]));
+	for (const { method, path, replacement } of deprecated) {
+		const logs = loggedErrors();
+		const response = await world.handle(
+			new Request(`${origin}${path}`, {
+				method,
+				headers: { Authorization: `Bearer ${token}` },
+				body: method === 'GET' ? null : '{}',
+			}),
+		);
+		expect({ path, events: logs.events() }).toEqual({
+			path,
+			events: expect.arrayContaining([expect.objectContaining({ event: 'route.deprecated', path, replacement })]),
+		});
+		expect({ path, status: response.status }).not.toEqual({ path, status: 404 });
+	}
 });
 
 test('contract calls round-trip through the server for a discovered repository', async () => {

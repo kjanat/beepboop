@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The stream keys `needs` and `channels` of `.github/beepboop.json` are now `publicationNeeds` and `distTags`. Both earlier keys still load and warn, and the format setup PR renames them. `prepare.version` has no effect and warns; setup and `beepboop:default` no longer write it.
 - `kjanat/beepboop/actions/release` is now `kjanat/beepboop/actions/start`. The old path still starts a release and warns. Setup writes `actions/start` into the Start release workflow.
 - `POST /api/workflow/release` is now `POST /api/workflow/publish-release`, the route of the `publish-release` Actions client mode. The old path still publishes the GitHub release, answers with a `Deprecation` header and logs `route.deprecated`.
+- `POST /api/credentials/sync` is a deprecated path of `POST /api/credentials/deliver-secrets`. It still copies the stored value to its GitHub secret grants, answers with a `Deprecation` header and logs `route.deprecated`.
+- Revoking a grant is `POST /api/grants/revoke`. `POST /api/credentials/revoke` still revokes the grant, answers with a `Deprecation` header and logs `route.deprecated`.
 - The `gitId` output of `actions/token` is now `git-identity`. Both carry the same JSON. Setup writes `git-identity` into the workflows it generates, and moves a `publish-refs` step that reads `gitId` to `git-identity`.
 - The `credentials` input of `actions/publish` is now `credential-env`. The old input still maps environment variables to aliases and warns.
 - The `pull-request-operation` output of `actions/pull-request` is now `pull-request-change`. Both carry the same value.

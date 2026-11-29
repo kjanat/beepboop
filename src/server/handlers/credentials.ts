@@ -42,16 +42,12 @@ export const credentialEndpoints = {
 		routes.credentialsDeliverSecrets,
 		(input, { service, adminActor }) => deliverCredentialSecrets(endpoints(service), input.alias, adminActor),
 	),
-	credentialsSync: elevated(
-		routes.credentialsSync,
-		(input, { service, adminActor }) => deliverCredentialSecrets(endpoints(service), input.alias, adminActor),
-	),
 	credentialsGrant: elevated(
 		routes.credentialsGrant,
 		(input, { service, adminActor }) => grantCredential(endpoints(service), input.selection, adminActor),
 	),
-	credentialsRevoke: elevated(
-		routes.credentialsRevoke,
+	grantsRevoke: elevated(
+		routes.grantsRevoke,
 		(input, { service, adminActor }) => revokeGrant(endpoints(service), input.grantId, adminActor),
 	),
 	workflowTriage: workflow(routes.workflowTriage, (_, { service, enrollment, identity }) =>

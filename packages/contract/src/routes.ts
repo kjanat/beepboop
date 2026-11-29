@@ -521,14 +521,7 @@ export const routes = {
 	credentialsDeliverSecrets: route({
 		method: 'POST',
 		path: '/api/credentials/deliver-secrets',
-		auth: 'elevated',
-		idempotent: false,
-		request: mutableStruct({ alias: text, proof }),
-		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
-	}),
-	credentialsSync: route({
-		method: 'POST',
-		path: '/api/credentials/sync',
+		deprecatedPath: '/api/credentials/sync',
 		auth: 'elevated',
 		idempotent: false,
 		request: mutableStruct({ alias: text, proof }),
@@ -542,9 +535,10 @@ export const routes = {
 		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
-	credentialsRevoke: route({
+	grantsRevoke: route({
 		method: 'POST',
-		path: '/api/credentials/revoke',
+		path: '/api/grants/revoke',
+		deprecatedPath: '/api/credentials/revoke',
 		auth: 'elevated',
 		idempotent: false,
 		request: mutableStruct({ grantId: text, proof }),

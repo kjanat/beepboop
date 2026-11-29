@@ -668,11 +668,11 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				)
 			) return;
 			const { grantId } = yield* routeRequestFromFormOrRefusal(
-				routes.credentialsRevoke,
+				routes.grantsRevoke,
 				data,
 				'The dashboard sent no grant ID.',
 			);
-			yield* elevatedApi(routes.credentialsRevoke, proof => ({ grantId, proof }), elevated(form));
+			yield* elevatedApi(routes.grantsRevoke, proof => ({ grantId, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'package-add' || action === 'package-remove') {
 			const route = action === 'package-add' ? routes.watchAdd : routes.watchRemove;

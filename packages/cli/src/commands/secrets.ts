@@ -183,7 +183,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 				Effect.gen(function*() {
 					const look = lookOf(out);
 					const result = yield* client.elevatedCall(
-						routes.credentialsRevoke,
+						routes.grantsRevoke,
 						proof => ({ grantId: args.grantId, proof }),
 						securityKey(ask),
 					);
