@@ -52,6 +52,10 @@ const executionColumns = `id, repository_id, state, document, ${validJson('$.cre
 const executionPage = 200;
 
 const onboardingRow = mutableStruct({ repository_id: Schema.Finite, document: Schema.String });
+const storedDocument = Schema.fromJsonString(Schema.Unknown);
+function storedExecution(document: string): Execution {
+	return decodeExecutionV1(decodeSync(storedDocument, document));
+}
 
 export function onboardingPulls(
 	rows: { repository_id: number; document: string }[],
@@ -116,7 +120,7 @@ export class Store {
 			const normalized = rows.map(row => {
 				let state = knownExecutionState(row.state);
 				try {
-					state = decodeExecutionV1(JSON.parse(row.document)).state;
+					state = storedExecution(row.document).state;
 				} catch (error) {
 					if (!isDecodingFailure(error)) throw error;
 				}
@@ -177,7 +181,7 @@ export class Store {
 	}
 	executions(repositoryId?: number): Effect.Effect<Execution[], DomainError> {
 		return this.executionRows(repositoryId).pipe(
-			Effect.flatMap(rows => fromSync(() => rows.map(row => decodeExecutionV1(JSON.parse(row.document))))),
+			Effect.flatMap(rows => fromSync(() => rows.map(row => storedExecution(row.document)))),
 			Effect.map(decoded => decoded.sort(newestActiveFirst)),
 		);
 	}
@@ -229,7 +233,7 @@ export class Store {
 				},
 				'Execution history maintenance is pending; run the database migration command before retrying',
 			).pipe(Effect.flatMap(rows => parse(mutableArray(executionRow), rows)));
-			const decoded = yield* fromSync(() => selected.map(row => decodeExecutionV1(JSON.parse(row.document))));
+			const decoded = yield* fromSync(() => selected.map(row => storedExecution(row.document)));
 			return decoded.sort(newestActiveFirst);
 		});
 	}
@@ -243,7 +247,7 @@ export class Store {
 				readableValues(
 					readEach(
 						rows,
-						row => decodeExecutionV1(JSON.parse(row.document)),
+						row => storedExecution(row.document),
 						(): { kind: 'unreadable' } => ({ kind: 'unreadable' }),
 					),
 				)
@@ -256,7 +260,7 @@ export class Store {
 			Effect.map(rows => {
 				const entries = readEach(
 					rows,
-					row => decodeExecutionV1(JSON.parse(row.document)),
+					row => storedExecution(row.document),
 					(row, error): UnreadableExecution => ({
 						kind: 'unreadable',
 						id: row.id,
