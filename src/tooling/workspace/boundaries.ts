@@ -27,11 +27,34 @@ const builtins = new Set(builtinModules);
 const rootAssets = ['schemas/', 'presets/'];
 const effectManifests = new Bun.Glob('**/node_modules/effect/package.json');
 const agentWorktrees = '.claude/worktrees/';
+const extension = /\.[a-z]+$/i;
 export const baselinePath = 'packages/tooling/boundaries-baseline.json';
 const baselineSchema = Schema.Array(Schema.Struct({ file: Schema.String, specifier: Schema.String }));
 
+export const layers = ['kernel', 'domain', 'adapter'] as const;
+export type Layer = (typeof layers)[number];
+const allowedTargets: Record<Layer, readonly Layer[]> = {
+	kernel: ['kernel'],
+	domain: ['kernel', 'domain'],
+	adapter: ['kernel', 'domain', 'adapter'],
+};
+
+export function layerOf(path: string): Layer {
+	if (path.startsWith('packages/kernel/')) return 'kernel';
+	if (path.startsWith('packages/domain/') || /^packages\/[^/]+\/src\/domain\//.test(path)) return 'domain';
+	return 'adapter';
+}
+
 export type Violation =
 	| { readonly _tag: 'OutsidePackage'; readonly file: string; readonly specifier: string; readonly target: string }
+	| {
+		readonly _tag: 'LayerCrossing';
+		readonly file: string;
+		readonly specifier: string;
+		readonly from: Layer;
+		readonly to: Layer;
+	}
+	| { readonly _tag: 'MissingExtension'; readonly file: string; readonly specifier: string; readonly target: string }
 	| { readonly _tag: 'Undeclared'; readonly file: string; readonly specifier: string; readonly dependency: string }
 	| { readonly _tag: 'Unresolved'; readonly file: string; readonly specifier: string }
 	| { readonly _tag: 'Cycle'; readonly packages: readonly string[] }
@@ -135,6 +158,10 @@ export function describe(violation: Violation): string {
 	switch (violation._tag) {
 		case 'OutsidePackage':
 			return `${violation.file} imports ${violation.specifier}, which resolves outside any package (${violation.target})`;
+		case 'LayerCrossing':
+			return `${violation.file} imports ${violation.specifier}, which crosses from the ${violation.from} layer into the ${violation.to} layer`;
+		case 'MissingExtension':
+			return `${violation.file} imports ${violation.specifier} without the extension of ${violation.target}`;
 		case 'Undeclared':
 			return `${violation.file} imports ${violation.specifier} without declaring ${violation.dependency}`;
 		case 'Unresolved':
@@ -182,6 +209,12 @@ export const checkBoundaries = Effect.fn('checkBoundaries')(function*(
 				}
 				if (rootAssets.some(asset => target.startsWith(asset))) continue;
 				const dependency = packages.get(packageOf(target) ?? '');
+				const from = layerOf(file), to = layerOf(target);
+				if (dependency && !allowedTargets[from].includes(to)) {
+					const key = JSON.stringify([file, specifier]);
+					if (tolerated.has(key)) seen.add(key);
+					else violations.push({ _tag: 'LayerCrossing', file, specifier, from, to });
+				}
 				if (!dependency) {
 					const key = JSON.stringify([file, specifier]);
 					if (tolerated.has(key)) seen.add(key);
@@ -199,15 +232,33 @@ export const checkBoundaries = Effect.fn('checkBoundaries')(function*(
 			if (named && named.directory !== owner.directory) {
 				edges.set(owner.name, (edges.get(owner.name) ?? new Set()).add(named.name));
 			}
-			if (named && exported(named, known, specifier, kind) === undefined) {
+			const exportedPath = named ? exported(named, known, specifier, kind) : undefined;
+			if (named && exportedPath === undefined) {
 				violations.push({ _tag: 'Unresolved', file, specifier });
 				continue;
+			}
+			if (exportedPath !== undefined && !allowedTargets[layerOf(file)].includes(layerOf(exportedPath))) {
+				const key = JSON.stringify([file, specifier]);
+				if (tolerated.has(key)) seen.add(key);
+				else {
+					violations.push({ _tag: 'LayerCrossing', file, specifier, from: layerOf(file), to: layerOf(exportedPath) });
+				}
 			}
 			if (named?.directory === owner.directory) continue;
 			const dependency = named?.name ?? packageName(specifier);
 			if (owner.dependencies.has(dependency)) continue;
 			if (owner.dependencies.has(typesPackage(dependency)) && typeOnly(file, source, specifier)) continue;
 			violations.push({ _tag: 'Undeclared', file, specifier, dependency });
+		}
+	}
+	for (const file of files.filter(isCode)) {
+		const source = yield* attemptPromise(() => Bun.file(join(root, file)).text());
+		for (const { specifier } of references(file, source)) {
+			if (!isLocal(aliases, specifier)) continue;
+			const [path] = splitQuery(specifier);
+			if (extension.test(path)) continue;
+			const target = resolveReference(aliases, known, file, specifier);
+			if (target?.endsWith('.ts')) violations.push({ _tag: 'MissingExtension', file, specifier, target });
 		}
 	}
 	for (const entry of baseline) {
@@ -234,7 +285,7 @@ export const boundariesCommand = Effect.fn('boundariesCommand')(function*(root: 
 		);
 	}
 	const baselined = report.baselined
-		? `; ${report.baselined} imports in ${baselinePath} still leave their package`
+		? `; ${report.baselined} imports in ${baselinePath} still break a package or layer boundary`
 		: '';
 	return `Checked ${report.files} files in ${report.packages} packages${baselined}`;
 });

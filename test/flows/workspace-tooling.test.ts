@@ -774,7 +774,7 @@ describe('boundaries', () => {
 		expect(await Effect.runPromise(boundariesCommand(root))).toBe('Checked 4 files in 2 packages');
 	});
 
-	test('legacy imports, escapes, undeclared edges, unresolved specifiers, cycles and a second effect copy are each reported', async () => {
+	test('legacy imports, escapes, layer crossings, missing extensions, undeclared edges, unresolved specifiers, cycles and a second effect copy are each reported', async () => {
 		repository({
 			'tsconfig.json': aliases.replace(
 				'"@/domain/*": ["./packages/domain/src/*"]',
@@ -808,16 +808,58 @@ describe('boundaries', () => {
 			'packages/cli/src/e.astro imports hast without declaring hast',
 			'packages/cli/src/f.js imports hast without declaring hast',
 			'packages/domain/src/c.ts imports @/kernel/a.ts without declaring @beepboop/kernel',
+			'packages/domain/src/c.ts imports @/cli/d.ts, which crosses from the domain layer into the adapter layer',
 			'packages/kernel/src/a.ts imports @/legacy.ts, which resolves outside any package (src/legacy.ts)',
+			'packages/kernel/src/a.ts imports @/domain/c.ts, which crosses from the kernel layer into the domain layer',
 			'packages/kernel/src/a.ts imports ../../../src/legacy, which resolves outside any package (src/legacy.ts)',
 			'packages/kernel/src/a.ts imports jsonc-parser without declaring jsonc-parser',
 			'packages/kernel/src/a.ts imports @/kernel/gone.ts, which resolves to no tracked file',
+			'packages/kernel/src/a.ts imports ../../../src/legacy without the extension of src/legacy.ts',
 			'Package cycle: @beepboop/kernel -> @beepboop/domain -> @beepboop/kernel',
 			'Package cycle: @beepboop/cli -> @beepboop/kernel -> @beepboop/domain -> @beepboop/cli',
 			'A second copy of effect is installed at node_modules/dep/node_modules/effect/package.json',
 			'A second copy of effect is installed at packages/domain/node_modules/effect/package.json',
 		]);
-		expect(await refusal(boundariesCommand(root))).toContain('14 package boundary violations');
+		expect(await refusal(boundariesCommand(root))).toContain('17 package boundary violations');
+	});
+
+	test('a domain module imports only kernel and domain modules, and every local import names its extension', async () => {
+		repository({
+			'tsconfig.json': aliases.replace(
+				'"@/domain/*": ["./packages/domain/src/*"]',
+				'"@/domain/*": ["./packages/domain/src/*"],\n\t\t\t"@/release/*": ["./packages/release/src/*"]',
+			),
+			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
+			'packages/kernel/src/k.ts': 'export const k = 1;\n',
+			'packages/domain/package.json':
+				'{ "name": "@beepboop/domain", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/release": "workspace:*" } }',
+			'packages/domain/src/d.ts':
+				"import { k } from '@/kernel/k.ts';\nimport { r } from '@beepboop/release/adapters/r.ts';\n",
+			'packages/release/package.json':
+				'{ "name": "@beepboop/release", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/domain": "workspace:*" } }',
+			'packages/release/src/domain/model.ts':
+				"import { k } from '@/kernel/k.ts';\nimport { d } from '@/domain/d.ts';\nimport { r } from '@/release/adapters/r.ts';\nimport { s } from '../services/s.ts';\n",
+			'packages/release/src/adapters/r.ts':
+				"import { model } from '@/release/domain/model.ts';\nimport { d } from '@/domain/d.ts';\n",
+			'packages/release/src/services/s.ts':
+				"import { r } from '@/release/adapters/r.ts';\nimport { k } from '@/kernel/k';\n",
+			'packages/tooling/boundaries-baseline.json': JSON.stringify([
+				{ file: 'packages/release/src/domain/model.ts', specifier: '../services/s.ts' },
+			]),
+			'src/app.ts': "import { r } from '@/release/adapters/r.ts';\nimport { k } from '@/kernel/k';\n",
+			'test/app.test.ts': "import { model } from '@/release/domain/model';\n",
+		});
+		const report = await Effect.runPromise(checkBoundaries(root));
+
+		expect(report.baselined).toBe(1);
+		expect(report.violations.map(describeViolation)).toEqual([
+			'packages/domain/src/d.ts imports @beepboop/release/adapters/r.ts, which crosses from the domain layer into the adapter layer',
+			'packages/release/src/domain/model.ts imports @/release/adapters/r.ts, which crosses from the domain layer into the adapter layer',
+			'packages/release/src/services/s.ts imports @/kernel/k without the extension of packages/kernel/src/k.ts',
+			'src/app.ts imports @/kernel/k without the extension of packages/kernel/src/k.ts',
+			'test/app.test.ts imports @/release/domain/model without the extension of packages/release/src/domain/model.ts',
+			'Package cycle: @beepboop/domain -> @beepboop/release -> @beepboop/domain',
+		]);
 	});
 
 	test('the baseline tolerates the imports it lists and reports listed imports that stopped happening', async () => {
@@ -848,7 +890,7 @@ describe('boundaries', () => {
 		write('packages/kernel/src/a.ts', "import { legacy } from '@/legacy.ts';\n");
 		write('packages/kernel/src/b.ts', 'export const b = 1;\n');
 		expect(await Effect.runPromise(boundariesCommand(root))).toBe(
-			'Checked 2 files in 1 packages; 1 imports in packages/tooling/boundaries-baseline.json still leave their package',
+			'Checked 2 files in 1 packages; 1 imports in packages/tooling/boundaries-baseline.json still break a package or layer boundary',
 		);
 	});
 
