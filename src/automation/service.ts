@@ -81,8 +81,8 @@ import { Notifications } from '@/notifications/notifications.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import { ChangeLog } from '@/persistence/d1/changes.ts';
 import { Database, databaseLayer, sql } from '@/persistence/d1/database.ts';
-import { OnboardingStore } from '@/persistence/d1/onboarding.ts';
 import { ScheduleStore } from '@/persistence/d1/schedules.ts';
+import { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import { registryLayer } from '@/publication/registries/registry.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
@@ -188,8 +188,8 @@ export class AutomationService {
 	get schedules() {
 		return this.dependencies.schedules;
 	}
-	get onboarding() {
-		return this.dependencies.onboarding;
+	get setupDocuments() {
+		return this.dependencies.setupDocuments;
 	}
 	get changes() {
 		return this.dependencies.changes;
@@ -716,7 +716,7 @@ export class AutomationService {
 		});
 	}
 	setupDocument(repositoryId: number): Effect.Effect<SetupDocument | undefined, DomainError> {
-		return this.onboarding.document(repositoryId).pipe(
+		return this.setupDocuments.document(repositoryId).pipe(
 			Effect.flatMap(document =>
 				document === undefined
 					? Effect.undefined
@@ -1002,7 +1002,7 @@ export interface AutomationDependencies {
 	readonly grants: GrantStore;
 	readonly secretDeliveries: SecretDeliveryStore;
 	readonly schedules: ScheduleStore;
-	readonly onboarding: OnboardingStore;
+	readonly setupDocuments: SetupDocumentStore;
 	readonly changes: ChangeLog;
 	readonly transport: Fetcher;
 	readonly coordinators: CoordinatorClient['Service'];
@@ -1039,7 +1039,7 @@ export const makeAutomation = Effect.gen(function*() {
 		grants: new GrantStore(db),
 		secretDeliveries: new SecretDeliveryStore(db),
 		schedules: new ScheduleStore(db),
-		onboarding: new OnboardingStore(db),
+		setupDocuments: new SetupDocumentStore(db),
 		changes: new ChangeLog(db),
 		transport,
 		coordinators,

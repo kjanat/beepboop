@@ -152,10 +152,10 @@ function wingetDestination(repository: RepositoryRecord) {
 						Refresh inspection
 					</button>
 				</form>
-				{data.onboarding.get(repository.id) && (
+				{data.setupPullRequestUrls.get(repository.id) && (
 					<a
 						class="button"
-						href={data.onboarding.get(repository.id)}
+						href={data.setupPullRequestUrls.get(repository.id)}
 						aria-label={`Review setup PR of ${repository.name}`}
 					>
 						Review setup PR ↗
@@ -182,7 +182,7 @@ function wingetDestination(repository: RepositoryRecord) {
 				<button class="primary">
 					{repository.configuration
 						? 'Edit release setup'
-						: data.onboarding.get(repository.id)
+						: data.setupPullRequestUrls.get(repository.id)
 						? 'Refresh setup proposal'
 						: 'Configure releases'}
 				</button>

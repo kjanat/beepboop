@@ -115,14 +115,14 @@ export const loaders = {
 	repositories: ({ query }) => withAutomation(service => {
 		return Effect.all([
 			repositories(service),
-			service.store.onboardingPulls(),
+			service.store.setupPullRequestUrls(),
 			panel('winget-latest', service.winget().latestByRepository()),
 		], concurrent).pipe(
-			Effect.map(([repositoryRows, onboarding, latestWinget]) => ({
+			Effect.map(([repositoryRows, setupPullRequestUrls, latestWinget]) => ({
 				section: 'repositories' as const,
 				repositories: repositoryRows,
 				selectedRepositoryName: parsedRepositoryNameQuery(query).repository,
-				onboarding,
+				setupPullRequestUrls,
 				latestWinget,
 			})),
 		);

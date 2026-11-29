@@ -70,14 +70,18 @@ export function optionalColumn<S extends Contract, T>(
 	return row => row === null ? Effect.undefined : parse(schema, row).pipe(Effect.map(pick));
 }
 
-const documentKeys: { readonly onboarding: 'repository_id'; readonly authenticators: 'id'; readonly grants: 'id' } = {
-	onboarding: 'repository_id',
+const documentKeys: {
+	readonly setup_documents: 'repository_id';
+	readonly authenticators: 'id';
+	readonly grants: 'id';
+} = {
+	setup_documents: 'repository_id',
 	authenticators: 'id',
 	grants: 'id',
 };
 export type DocumentTable = keyof typeof documentKeys;
 interface UpsertedColumns {
-	readonly onboarding: { readonly repository_id: number };
+	readonly setup_documents: { readonly repository_id: number };
 	readonly grants: { readonly id: string; readonly alias: string; readonly repository_id: number };
 }
 

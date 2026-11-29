@@ -182,7 +182,7 @@ export const repositoryEndpoints = {
 						takeOver,
 						coAuthored: true,
 					});
-				yield* service.onboarding.save(id, { ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) });
+				yield* service.setupDocuments.save(id, { ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) });
 				yield* service.store.audit(adminActor, 'repository.setup', String(id));
 				return { url: result.url, ...(warnings.length ? { warnings } : {}) };
 			}),

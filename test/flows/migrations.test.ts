@@ -55,7 +55,7 @@ const deployedWrites: { sql: string; values: (string | number)[] }[] = [
 	{ sql: 'INSERT OR IGNORE INTO schedules(id,last_tick) VALUES(?,?)', values: ['schedule-1', now] },
 	{
 		sql:
-			'INSERT INTO onboarding(repository_id,document) VALUES(?,?) ON CONFLICT(repository_id) DO UPDATE SET document=excluded.document',
+			'INSERT INTO setup_documents(repository_id,document) VALUES(?,?) ON CONFLICT(repository_id) DO UPDATE SET document=excluded.document',
 		values: [42, '{}'],
 	},
 	{

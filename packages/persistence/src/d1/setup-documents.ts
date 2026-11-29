@@ -4,17 +4,17 @@ import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { optionalColumn, sql, upsertDocument } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 
-export class OnboardingStore {
+export class SetupDocumentStore {
 	private readonly sql: Sql;
 	constructor(db: SqlDatabase | Sql) {
 		this.sql = sql(db);
 	}
 	document(repositoryId: number): Effect.Effect<string | undefined, DomainError> {
-		return this.sql.first('SELECT document FROM onboarding WHERE repository_id=?', repositoryId).pipe(
+		return this.sql.first('SELECT document FROM setup_documents WHERE repository_id=?', repositoryId).pipe(
 			Effect.flatMap(optionalColumn(documentRow, row => row.document)),
 		);
 	}
 	save(repositoryId: number, document: unknown): Effect.Effect<void, DomainError> {
-		return upsertDocument(this.sql, 'onboarding', { repository_id: repositoryId }, document);
+		return upsertDocument(this.sql, 'setup_documents', { repository_id: repositoryId }, document);
 	}
 }

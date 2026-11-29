@@ -658,14 +658,14 @@ test('a setup update whose saved choices lost observed needs and publications ge
 	const lose = async () => {
 		const row = decodeSync(
 			mutableStruct({ document: Schema.String }),
-			await world.db.prepare('SELECT document FROM onboarding WHERE repository_id=?').bind(repository.id).first(),
+			await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id).first(),
 		);
 		const { observationsKept: _kept, ...saved } = decodeSync(document, JSON.parse(row.document));
 		saved.inferred = false;
 		for (const stream of saved.choices.streams) {
 			stream.observe = stream.observe?.map(({ needs: _needs, ...entry }) => ({ ...entry, publications: [] }));
 		}
-		await world.db.prepare('UPDATE onboarding SET document=? WHERE repository_id=?').bind(
+		await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
 			JSON.stringify(saved),
 			repository.id,
 		).run();

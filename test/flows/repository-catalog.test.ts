@@ -119,7 +119,8 @@ test('resolve asks for the owner when two enrolled repositories share a name', a
 
 test('a failed setup step after a refresh is audited and the refresh still saves', async () => {
 	const repository = await discoveredWidget(world, await world.cliSession());
-	await world.db.prepare('INSERT INTO onboarding(repository_id,document) VALUES(?,?)').bind(repository.id, '{').run();
+	await world.db.prepare('INSERT INTO setup_documents(repository_id,document) VALUES(?,?)').bind(repository.id, '{')
+		.run();
 	const refreshed = await world.run(
 		Automation.use(service => service.catalog.refresh(repository.name, repository.id)),
 	);

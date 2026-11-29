@@ -344,17 +344,17 @@ test('a refreshed format PR that is closed is not reopened', async () => {
 
 async function handConfigured(): Promise<{ repository: Repository; canonical: string }> {
 	const configured = await managed();
-	await world.db.prepare('DELETE FROM onboarding WHERE repository_id=?').bind(configured.repository.id).run();
+	await world.db.prepare('DELETE FROM setup_documents WHERE repository_id=?').bind(configured.repository.id).run();
 	return configured;
 }
 const savedDocument = looseStruct({
 	choices: Schema.optional(Schema.Unknown),
 	formatOnly: Schema.optional(Schema.Boolean),
 });
-async function onboarding(repository: Repository) {
+async function savedSetupDocument(repository: Repository) {
 	const row = decodeSync(
 		mutableStruct({ document: Schema.String }),
-		await world.db.prepare('SELECT document FROM onboarding WHERE repository_id=?').bind(repository.id).first(),
+		await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id).first(),
 	);
 	return decodeSync(savedDocument, JSON.parse(row.document));
 }
@@ -371,14 +371,14 @@ test('an outdated configuration without saved choices gets one format PR with au
 	]);
 	expect(world.github.file(repository, configurationPath, updateBranch)).toBe(canonical);
 	expect(world.github.file(repository, '.github/workflows/release.yml', updateBranch)).toBe(workflow);
-	const saved = await onboarding(repository);
+	const saved = await savedSetupDocument(repository);
 	expect([saved.choices, saved.formatOnly]).toEqual([undefined, true]);
 });
 
-test('an onboarding record without choices gets a format PR', async () => {
+test('a setup document without choices gets a format PR', async () => {
 	const { repository, canonical } = await managed();
 	repository.allowAutoMerge = true;
-	await world.db.prepare('UPDATE onboarding SET document=? WHERE repository_id=?').bind(
+	await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
 		JSON.stringify({ url: `https://github.com/${repository.name}/pull/1`, content: canonical }),
 		repository.id,
 	).run();
@@ -407,13 +407,13 @@ test('a closed format PR without saved choices is not reopened', async () => {
 	expect(setupPulls(repository).map(entry => entry.state)).toEqual(['closed']);
 });
 
-test('an open setup PR without an onboarding record gets no second PR', async () => {
+test('an open setup PR without a setup document gets no second PR', async () => {
 	const { repository } = await handConfigured();
 	rewrite(repository, legacyConfiguration);
 	await tick();
 	const [pull] = setupPulls(repository);
 	if (!pull) throw new Error('Missing format PR');
-	await world.db.prepare('DELETE FROM onboarding WHERE repository_id=?').bind(repository.id).run();
+	await world.db.prepare('DELETE FROM setup_documents WHERE repository_id=?').bind(repository.id).run();
 	await tick();
 	expect(setupPulls(repository).map(entry => [entry.number, entry.head.sha])).toEqual([
 		[pull.number, pull.head.sha],
@@ -458,7 +458,7 @@ test('a format PR for a repository with saved choices carries the setup proposal
 	await tick();
 	const [pull] = setupPulls(repository);
 	expect(pull?.body).toContain('<!-- beepboop:choice:');
-	const saved = await onboarding(repository);
+	const saved = await savedSetupDocument(repository);
 	expect(saved.formatOnly).toBeUndefined();
 	expect(saved.choices).toBeDefined();
 });

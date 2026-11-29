@@ -169,7 +169,7 @@ export function maintainSetup(
 		const db = sql(store.db);
 		const row = yield* parse(
 			Schema.NullOr(documentRow),
-			yield* db.first('SELECT document FROM onboarding WHERE repository_id=?', id),
+			yield* db.first('SELECT document FROM setup_documents WHERE repository_id=?', id),
 		);
 		if (!row) return yield* formatSetup(store, gateway, snapshot, {}, undefined);
 		const saved = yield* Effect.fromResult(decode(setupDocumentSchema, yield* fromJson(row.document)));
@@ -195,13 +195,13 @@ export function maintainSetup(
 		const current = Effect.gen(function*() {
 			const now = yield* parse(
 				Schema.NullOr(documentRow),
-				yield* db.first('SELECT document FROM onboarding WHERE repository_id=?', id),
+				yield* db.first('SELECT document FROM setup_documents WHERE repository_id=?', id),
 			);
 			if (now?.document !== row.document) return yield* precondition(superseded);
 		});
 		const save = (next: SetupDocument) =>
 			// Do not overwrite a newer explicit setup operation or another reconciliation's journal.
-			replaceDocument(db, 'onboarding', id, row.document, next);
+			replaceDocument(db, 'setup_documents', id, row.document, next);
 		yield* Effect.gen(function*() {
 			const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 			const resolved = yield* repositoryConfiguration(gateway, raw);
@@ -365,7 +365,7 @@ function migrateSetup(
 			previouslyGeneratedSetupEdits: [],
 			coAuthored: true,
 		});
-		yield* replaceDocument(sql(store.db), 'onboarding', id, document, {
+		yield* replaceDocument(sql(store.db), 'setup_documents', id, document, {
 			...saved,
 			...result,
 			sourceSha: snapshot.sha,
@@ -435,11 +435,11 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 	const db = sql(store.db);
 	yield* document === undefined
 		? db.run(
-			'INSERT INTO onboarding(repository_id,document) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING',
+			'INSERT INTO setup_documents(repository_id,document) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING',
 			id,
 			JSON.stringify(next),
 		)
-		: replaceDocument(db, 'onboarding', id, document, next);
+		: replaceDocument(db, 'setup_documents', id, document, next);
 	if (pull) {
 		yield* store.audit(beepboopActor, 'repository.setup.refreshed', `${name} ${snapshot.sha} ${result.url}`);
 		return;

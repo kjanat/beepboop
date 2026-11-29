@@ -52,13 +52,13 @@ type ExecutionRow = Decoded<typeof executionRow>;
 const executionColumns = `id, repository_id, state, document, ${validJson('$.createdAt')} AS created`;
 const executionPage = 200;
 
-const onboardingRow = mutableStruct({ repository_id: Schema.Finite, document: Schema.String });
+const setupDocumentRow = mutableStruct({ repository_id: Schema.Finite, document: Schema.String });
 const storedDocument = Schema.fromJsonString(Schema.Unknown);
 function storedExecution(document: string): Execution {
 	return decodeExecutionV1(decodeSync(storedDocument, document));
 }
 
-export function onboardingPulls(
+export function setupPullRequestUrls(
 	rows: { repository_id: number; document: string }[],
 ): Effect.Effect<Map<number, string>, DomainError> {
 	return Effect.gen(function*() {
@@ -82,10 +82,10 @@ export class Store {
 		this.repositories = new RepositoryStore(db);
 		this.sql = sql(db);
 	}
-	onboardingPulls(): Effect.Effect<Map<number, string>, DomainError> {
-		return this.sql.all('SELECT repository_id, document FROM onboarding').pipe(
-			Effect.flatMap(rows => fromSync(() => decodeSync(mutableArray(onboardingRow), rows))),
-			Effect.flatMap(onboardingPulls),
+	setupPullRequestUrls(): Effect.Effect<Map<number, string>, DomainError> {
+		return this.sql.all('SELECT repository_id, document FROM setup_documents').pipe(
+			Effect.flatMap(rows => fromSync(() => decodeSync(mutableArray(setupDocumentRow), rows))),
+			Effect.flatMap(setupPullRequestUrls),
 		);
 	}
 	completionEvidence(visible: readonly CompletionCandidate[]) {
