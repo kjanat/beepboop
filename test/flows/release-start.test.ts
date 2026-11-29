@@ -1271,7 +1271,7 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	await begin(world, retried, id, 'main', 'release');
 	await runAction(world, 'refs-plan', retried, { EXECUTION_ID: id });
 	await runAction(world, 'refs-complete', retried, { EXECUTION_ID: id, VERSION_TAG: JSON.stringify(versionTag) });
-	await runAction(world, 'release', retried, { EXECUTION_ID: id });
+	await runAction(world, 'publish-release', retried, { EXECUTION_ID: id });
 	retry.status = 'completed';
 	retry.conclusion = 'success';
 	await world.workflowRun(repository, retry, 'success', 'workflow_dispatch');

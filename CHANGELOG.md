@@ -80,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Deprecated
 
 - `kjanat/beepboop/actions/release` is now `kjanat/beepboop/actions/start`. The old path still starts a release and warns. Setup writes `actions/start` into the Start release workflow.
+- `POST /api/workflow/release` is now `POST /api/workflow/publish-release`, the route of the `publish-release` Actions client mode. The old path still publishes the GitHub release, answers with a `Deprecation` header and logs `route.deprecated`.
 - The `gitId` output of `actions/token` is now `git-identity`. Both carry the same JSON. Setup writes `git-identity` into the workflows it generates, and moves a `publish-refs` step that reads `gitId` to `git-identity`.
 - The `credentials` input of `actions/publish` is now `credential-env`. The old input still maps environment variables to aliases and warns.
 - The `pull-request-operation` output of `actions/pull-request` is now `pull-request-change`. Both carry the same value.

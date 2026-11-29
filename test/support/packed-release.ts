@@ -246,7 +246,9 @@ export async function packedRelease(
 			VERSION_TAG: actionOutputs(output)['version-tag'] ?? '',
 		});
 		const refsCompletion = world.network.since(refsCompletionStart);
-		if (githubRelease) await runAction(world, 'release', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
+		if (githubRelease) {
+			await runAction(world, 'publish-release', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
+		}
 		world.npm.publish('widget', '1.1.0');
 		await runAction(world, 'report', releaseRunIdentity, {
 			EXECUTION_ID: releaseExecutionId,

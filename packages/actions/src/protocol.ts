@@ -30,7 +30,7 @@ export const modes = [
 	'triage',
 	'refs-plan',
 	'refs-complete',
-	'release',
+	'publish-release',
 	'token',
 ] as const;
 export type Mode = (typeof modes)[number];
@@ -44,7 +44,7 @@ export const modeRoutes = {
 	triage: routes.workflowTriage,
 	'refs-plan': routes.workflowRefsPlan,
 	'refs-complete': routes.workflowRefsComplete,
-	release: routes.workflowPublishRelease,
+	'publish-release': routes.workflowPublishRelease,
 	token: routes.workflowToken,
 } as const satisfies Record<Mode, AnyRoute>;
 
@@ -215,7 +215,7 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 						? { versionTag: yield* decode(refStateSchema, yield* json(environment.VERSION_TAG)) }
 						: {}),
 				};
-			case 'release':
+			case 'publish-release':
 				return { executionId };
 			case 'token':
 				return {

@@ -20,4 +20,4 @@ runs:
       id: client
       shell: bash
       env: { SERVICE_ORIGIN: "${{ inputs.service }}", EXECUTION_ID: "${{ inputs.execution-id }}" }
-      run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" release
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" publish-release

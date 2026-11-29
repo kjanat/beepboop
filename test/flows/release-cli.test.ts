@@ -1901,7 +1901,7 @@ test.each([false, true])('release follows each binary build leg and asset upload
 			if (!draft) throw new Error('The release has no draft');
 			draft.assets = [...assets];
 			world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), world.github.head(repository), true);
-			await runAction(world, 'release', runIdentity(repository, run, 'publish.yml'), {
+			await runAction(world, 'publish-release', runIdentity(repository, run, 'publish.yml'), {
 				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
 			});
 			run.status = 'completed';

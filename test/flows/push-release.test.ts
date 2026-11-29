@@ -232,7 +232,7 @@ test('a release of the same version takes over the tag of a failed release that 
 			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.0', outcome: 'succeeded' },
 		]),
 	});
-	await runAction(world, 'release', identity, { EXECUTION_ID: second.id });
+	await runAction(world, 'publish-release', identity, { EXECUTION_ID: second.id });
 	run.status = 'completed';
 	run.conclusion = 'success';
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -758,7 +758,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 			outcome: 'succeeded',
 		}]),
 	});
-	await runAction(world, 'release', identity, { EXECUTION_ID: releaseExecution.id });
+	await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseExecution.id });
 	current.status = 'completed';
 	current.conclusion = 'success';
 	await world.workflowRun(repository, current, 'success', 'workflow_dispatch');
@@ -799,7 +799,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.0', outcome: 'succeeded' },
 				]),
 			});
-			await runAction(world, 'release', identity, { EXECUTION_ID: releaseExecution.id });
+			await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseExecution.id });
 			current.status = 'completed';
 			current.conclusion = 'success';
 			await world.workflowRun(repository, current, 'success', 'workflow_dispatch');

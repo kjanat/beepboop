@@ -670,7 +670,8 @@ export const routes = {
 	}),
 	workflowPublishRelease: route({
 		method: 'POST',
-		path: '/api/workflow/release',
+		path: '/api/workflow/publish-release',
+		deprecatedPath: '/api/workflow/release',
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({ executionId: text }),

@@ -79,6 +79,7 @@ const legacy = [
 	'POST /api/workflow/triage',
 	'POST /api/workflow/refs-plan',
 	'POST /api/workflow/refs-complete',
+	'POST /api/workflow/publish-release',
 	'POST /api/workflow/release',
 ] as const;
 
@@ -476,7 +477,7 @@ test('the Actions request builders produce bodies the server parses', async () =
 		triage: 'workflowTriage',
 		'refs-plan': 'workflowRefsPlan',
 		'refs-complete': 'workflowRefsComplete',
-		release: 'workflowPublishRelease',
+		'publish-release': 'workflowPublishRelease',
 		token: 'workflowToken',
 	} as const satisfies Record<(typeof modes)[number], keyof typeof routes>;
 	const prepared = `${import.meta.dir}/prepared.json`;
