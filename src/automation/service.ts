@@ -41,7 +41,7 @@ import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import type { RefState } from '@/domain/refs.ts';
-import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { Access, ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -114,7 +114,7 @@ import { setupDocumentSchema } from '@/setup/document.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
-import { workflowCredentials } from '@/setup/workflows/integrate.ts';
+import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
 
 const webhookRepositoryIds = Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ id: countSchema }))));
 const webhookInstallationEvent = mutableStruct({
@@ -907,30 +907,7 @@ export class AutomationService {
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
 			for (const stream of choices.streams) {
-				const requested: { operation: string; alias: string; environment?: string }[] = [
-					...reservedOperations.flatMap(operation =>
-						Object.values(stream[operation]?.credentials ?? {}).map(alias => ({ operation, alias }))
-					),
-					...reservedOperations.flatMap(operation =>
-						workflowPaths(stream[operation]?.file).flatMap(path =>
-							workflowCredentials(merged.files[path], operation).credentials.map(credential => ({
-								operation,
-								...credential,
-							}))
-						)
-					),
-					...(stream.operations ?? []).flatMap(entry =>
-						Object.values(entry.credentials ?? {}).map(alias => ({ operation: entry.name, alias }))
-					),
-					...(stream.operations ?? []).flatMap(entry =>
-						workflowPaths(entry.file).flatMap(path =>
-							workflowCredentials(merged.files[path], entry.name).credentials.map(credential => ({
-								operation: entry.name,
-								...credential,
-							}))
-						)
-					),
-				];
+				const { requests: requested } = streamCredentialRequests(stream, merged.files);
 				const approved = ready.configuration.streams[stream.name]?.credentials ?? [];
 				for (const { operation, alias, environment } of requested) {
 					if (!approved.includes(alias) || environment?.includes('${{')) {

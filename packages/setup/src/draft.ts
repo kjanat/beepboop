@@ -27,7 +27,6 @@ import { fromPromise, fromSync, toDomainError } from '@/domain/problems/classify
 import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
-import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { defaultApprovalPolicy, defaultVersionBump, startWorkflowFile } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -61,6 +60,7 @@ import { heldNote } from '@/setup/body.ts';
 import { completeChoices, withDependencies, workflowPublishesGitHubRelease } from '@/setup/choices.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
+import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
 import { evidence, requirablePackage, storedConfiguration, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
@@ -69,7 +69,6 @@ import {
 	integrateReleaseWorkflow,
 	integrateWorkflow,
 	workflowActions,
-	workflowCredentials,
 } from '@/setup/workflows/integrate.ts';
 import { startWorkflow } from '@/setup/workflows/start.ts';
 
@@ -438,34 +437,13 @@ function drafted(
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
 			if (!selection.needs) delete updated.needs;
-			const requested = (operation: Operation, workflow: { file: string; job?: string } | undefined) => {
-				const file = workflow?.file;
-				const found = workflowCredentials(
-					file === undefined ? undefined : snapshot.files[workflowPath(file)],
-					operation,
-					workflow?.job,
+			const credentialRequests = streamCredentialRequests(selection, snapshot.files);
+			for (const { file, job } of credentialRequests.unresolvedJobs) {
+				blockers.push(
+					`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
 				);
-				for (const job of found.unresolved) {
-					blockers.push(
-						`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
-					);
-				}
-				return found.credentials.map(credential => ({ operation, file, ...credential }));
-			};
-			const granted = [
-				...reservedOperations.flatMap(operation =>
-					Object.values(selection[operation]?.credentials ?? {}).map(alias => ({
-						operation,
-						file: selection[operation]?.file,
-						alias,
-					}))
-				),
-				...reservedOperations.flatMap(operation => requested(operation, selection[operation])),
-				...(selection.operations ?? []).flatMap(entry =>
-					Object.values(entry.credentials ?? {}).map(alias => ({ operation: entry.name, file: entry.file, alias }))
-				),
-				...(selection.operations ?? []).flatMap(entry => requested(entry.name, entry)),
-			];
+			}
+			const granted = credentialRequests.requests;
 			const credentials = [
 				...new Set([
 					...(Array.isArray(current.credentials) ? current.credentials.map(String) : []),
@@ -474,9 +452,7 @@ function drafted(
 			];
 			if (credentials.length) updated.credentials = credentials;
 			for (const entry of new Map(granted.map(entry => [JSON.stringify(entry), entry])).values()) {
-				const environment = 'environment' in entry && typeof entry.environment === 'string'
-					? entry.environment
-					: undefined;
+				const environment = entry.environment;
 				if (environment?.includes('${{')) {
 					blockers.push(
 						`${entry.file}: give the job that requests ${entry.alias} a fixed environment name. Beepboop grants a credential to one named environment.`,
