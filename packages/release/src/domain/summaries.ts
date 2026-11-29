@@ -2,7 +2,8 @@ import { operations } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, selectorKey } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { compare, semVer } from '@/domain/version.ts';
+import { compareVersions } from '@/domain/semver.ts';
+import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { listOrder } from '@/release/domain/execution/order.ts';
@@ -113,7 +114,7 @@ export function needingUser(
 		const next = safeDecode(semVer, later), previous = safeDecode(semVer, earlier);
 		if (!next.success) return false;
 		if (!previous.success) return true;
-		const order = compare(next.data, previous.data);
+		const order = compareVersions(next.data, previous.data);
 		return order > 0 || (same && order === 0);
 	};
 	const superseded = (run: Execution) =>

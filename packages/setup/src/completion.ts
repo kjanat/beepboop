@@ -4,7 +4,7 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-policy.ts';
+import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';

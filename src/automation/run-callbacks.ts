@@ -9,7 +9,7 @@ import { parseIdentity } from '@/domain/package-identity.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { matchesRef } from '@/domain/ref-policy.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { workflowRunSchema } from '@/github/resources.ts';

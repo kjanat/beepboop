@@ -7,7 +7,7 @@ import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest } from '@/domain/problems/domain-error.ts';
-import { matchesRef } from '@/domain/ref-policy.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';

@@ -4,7 +4,7 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { semver } from '@/domain/semver.ts';
+import { parseSemVer } from '@/domain/version.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 
@@ -28,7 +28,7 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 	target: unknown,
 	rules: VersionFile[],
 ): Effect.fn.Return<ReleasePlan, DomainError> {
-	const version = (yield* Effect.fromResult(semver(target))).replace(/^v/, '');
+	const version = yield* Effect.fromResult(parseSemVer(target));
 	const files = { ...snapshot.files };
 	yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));

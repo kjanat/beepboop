@@ -2,7 +2,7 @@ import type { Scope } from 'effect';
 import { Effect, Result } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { semver } from '@/domain/semver.ts';
+import { parseSemVer } from '@/domain/version.ts';
 import { ResponseReadError, responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Outcome, Publication } from '@/publication/publication.ts';
@@ -157,8 +157,8 @@ function lookup(
 		if (version instanceof LookupFailure) {
 			return VerificationOutcome.LookupFailed({ url, reason: version.reason });
 		}
-		return Result.match(semver(version), {
-			onSuccess: (value): LookupOutcome => VerificationOutcome.Published({ version: value.replace(/^v/, '') }),
+		return Result.match(parseSemVer(version), {
+			onSuccess: (value): LookupOutcome => VerificationOutcome.Published({ version: value }),
 			onFailure: (): LookupOutcome => VerificationOutcome.LookupFailed({ url, reason: 'no valid version' }),
 		});
 	}).pipe(

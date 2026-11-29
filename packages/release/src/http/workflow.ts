@@ -11,7 +11,7 @@ import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, decodeRequest, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { matchesRef } from '@/domain/ref-policy.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';

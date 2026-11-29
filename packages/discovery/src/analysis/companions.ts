@@ -1,6 +1,6 @@
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
-import { observedTagPrefix } from '@/domain/ref-policy.ts';
+import { observedTagPrefix } from '@/domain/ref-pattern.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 

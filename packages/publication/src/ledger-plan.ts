@@ -9,7 +9,8 @@ import {
 } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { purl } from '@/domain/purl/index.ts';
-import { isPrerelease, semVer } from '@/domain/version.ts';
+import { isPrerelease } from '@/domain/semver.ts';
+import { semVer } from '@/domain/version.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { LedgerManager } from '@/publication/contract.ts';
 import { ledgerManagers } from '@/publication/contract.ts';

@@ -5,8 +5,9 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { ModuleTag, RefChange, RefPolicy, RefState } from '@/domain/refs.ts';
+import { aliasSeries, compareVersions, isPrerelease } from '@/domain/semver.ts';
 import type { SemVer } from '@/domain/version.ts';
-import { aliasSeries, compare, isPrerelease, parseTag, semVer, tagFor } from '@/domain/version.ts';
+import { parseTag, semVer, tagFor } from '@/domain/version.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
@@ -120,7 +121,7 @@ export function planRefs(
 					? [{ ...ref, version: candidate }]
 					: [];
 			});
-			if (versions.some(ref => compare(ref.version, normalized) > 0)) {
+			if (versions.some(ref => compareVersions(ref.version, normalized) > 0)) {
 				return yield* precondition('Alias update would downgrade its release series');
 			}
 			const old = refs.find(ref => ref.name === name);

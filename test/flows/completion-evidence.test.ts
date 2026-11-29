@@ -4,7 +4,7 @@ import { defined } from '@root/test/support/defined.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Store } from '@/automation/store.ts';
-import { compare, precedenceKey } from '@/domain/semver.ts';
+import { compareVersions, precedenceKey } from '@/domain/semver.ts';
 import type { Projection } from '@/persistence/d1/projection.ts';
 import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
@@ -70,7 +70,7 @@ test('binary completion keys preserve arbitrary precision SemVer precedence and 
 	for (const a of versions) {
 		for (const b of versions) {
 			const x = defined(precedenceKey(a)), y = defined(precedenceKey(b));
-			expect(x === y ? 0 : x < y ? -1 : 1).toBe(compare(a, b));
+			expect(x === y ? 0 : x < y ? -1 : 1).toBe(compareVersions(a, b));
 		}
 	}
 	expect(precedenceKey('v1.0.0')).toBe(precedenceKey('1.0.0'));
@@ -136,7 +136,7 @@ test('a release of the same version is proof for a preparation and for no other 
 		]));
 		const [built] = await Effect.runPromise(store.completionEvidence([preparation]));
 		expect(built?.completedAt).toBe(100);
-		expect(compare(built?.version ?? '', preparation.version)).toBe(0);
+		expect(compareVersions(built?.version ?? '', preparation.version)).toBe(0);
 		const query = defined(db.queries.at(-1));
 		const plan = JSON.stringify(db.sqlite.query(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.values));
 		expect(plan).toContain('release_completion_frontier_lookup');
@@ -205,7 +205,7 @@ test('frontier proofs remain equivalent for out-of-order and downgrade releases,
 			for (const version of ['1.0.0', '2.0.0', '3.0.0', '5.0.0', '9.0.0', '99.0.0']) {
 				for (const updatedAt of [0, 10, 20, 50, 90, 200]) {
 					const expected = reference.some(row =>
-						typeof row.version === 'string' && typeof row.at === 'number' && compare(row.version, version) > 0
+						typeof row.version === 'string' && typeof row.at === 'number' && compareVersions(row.version, version) > 0
 						&& row.at > updatedAt
 					);
 					const actual = await Effect.runPromise(store.completionEvidence([{ ...candidate, version, updatedAt }]));

@@ -2,7 +2,8 @@ import { Result } from 'effect';
 import { goreleaserConfig, npmTargets } from '@/domain/catalog.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import { compareVersions, semver } from '@/domain/semver.ts';
+import { compareVersions } from '@/domain/semver.ts';
+import { parseSemVer } from '@/domain/version.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 export const majorSuffix = /^v(?:[2-9]|[1-9][0-9]+)$/;
@@ -30,8 +31,8 @@ export function latestTag(
 	return tags.flatMap(tag => {
 		if (!tag.startsWith(prefix)) return [];
 		const version = tag.slice(prefix.length);
-		if (Result.isFailure(semver(version))) return [];
-		return accept(version) ? [version.replace(/^v/, '')] : [];
+		const parsed = parseSemVer(version);
+		return Result.isSuccess(parsed) && accept(version) ? [parsed.success] : [];
 	}).sort(compareVersions).at(-1);
 }
 export function latestReleaseTag(tags: readonly string[], prefix: string): string | undefined {

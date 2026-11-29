@@ -4,7 +4,7 @@ import { matchesPackage, publishablePackages } from '@/domain/package-identity.t
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
-import { semver } from '@/domain/semver.ts';
+import { parseSemVer } from '@/domain/version.ts';
 import type { VersionRequest } from '@/domain/version-request.ts';
 import { nextVersion } from '@/domain/version-request.ts';
 import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
@@ -106,7 +106,7 @@ export function delegatedPlan(
 	selected: string[] | undefined,
 ): Effect.Effect<ReleasePlan, DomainError> {
 	return Effect.gen(function*() {
-		const version = (yield* Effect.fromResult(semver(target))).replace(/^v/, '');
+		const version = yield* Effect.fromResult(parseSemVer(target));
 		const packages = publishablePackages(inventory.packages, selected);
 		const carried = packages.length > 0
 			&& packages.every(pkg => tagPrefix(pkg.versionSource) === undefined && pkg.version === version);
