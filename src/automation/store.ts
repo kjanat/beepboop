@@ -175,8 +175,9 @@ export class Store {
 					} ORDER BY ${executionOrderSql} LIMIT ?`,
 					values: [...(repositoryId === undefined ? [] : [repositoryId]), executionPage],
 				},
+				executionRow,
 				'Execution history maintenance is pending; run the database migration command before retrying',
-			).pipe(Effect.flatMap(rows => parse(mutableArray(executionRow), rows)));
+			);
 		});
 	}
 	executions(repositoryId?: number): Effect.Effect<Execution[], DomainError> {
@@ -231,8 +232,9 @@ export class Store {
 					} ORDER BY ${executionOrderSql} LIMIT ?`,
 					values: [...values, limit],
 				},
+				executionRow,
 				'Execution history maintenance is pending; run the database migration command before retrying',
-			).pipe(Effect.flatMap(rows => parse(mutableArray(executionRow), rows)));
+			);
 			const decoded = yield* fromSync(() => selected.map(row => storedExecution(row.document)));
 			return decoded.sort(newestActiveFirst);
 		});
@@ -284,7 +286,9 @@ export class Store {
 		decode: (value: unknown) => T,
 	): Effect.Effect<T | undefined, DomainError> {
 		return this.sql.first(`SELECT document FROM ${table} WHERE id=?`, id).pipe(
-			Effect.flatMap(row => row ? fromSync(() => decode(rowDocument(row))) : Effect.undefined),
+			Effect.flatMap(row =>
+				row ? rowDocument(row).pipe(Effect.flatMap(document => fromSync(() => decode(document)))) : Effect.undefined
+			),
 		);
 	}
 	activity(): Effect.Effect<ActivityEntry[], DomainError> {

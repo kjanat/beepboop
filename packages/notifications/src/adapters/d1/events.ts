@@ -18,7 +18,11 @@ export class ReleaseEvents {
 
 	event(id: string): Effect.Effect<AutomationEvent | undefined, DomainError> {
 		return this.sql.first('SELECT document FROM release_events WHERE id=?', id).pipe(
-			Effect.flatMap(row => row ? fromSync(() => this.decoders.decodeEvent(rowDocument(row))) : Effect.undefined),
+			Effect.flatMap(row =>
+				row
+					? rowDocument(row).pipe(Effect.flatMap(document => fromSync(() => this.decoders.decodeEvent(document))))
+					: Effect.undefined
+			),
 		);
 	}
 
@@ -59,8 +63,9 @@ export class ReleaseEvents {
 		return this.sql.all(
 			"SELECT document FROM subscription_deliveries WHERE state='pending' ORDER BY updated_at,id LIMIT 100",
 		).pipe(
-			Effect.flatMap(rows =>
-				fromSync(() => rows.map(row => decodeDeliveryV1(rowDocument(row), this.decoders.decodeExecution)))
+			Effect.flatMap(rows => Effect.forEach(rows, rowDocument)),
+			Effect.flatMap(documents =>
+				fromSync(() => documents.map(document => decodeDeliveryV1(document, this.decoders.decodeExecution)))
 			),
 		);
 	}
