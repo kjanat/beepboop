@@ -21,6 +21,7 @@ function namesOperation(key: Key, parentKey: Key, grandparentKey: Key): boolean 
 }
 
 function renamedMemberKey(memberKey: string, member: unknown, objectKey: Key, objectParentKey: Key): string {
+	if (objectKey === 'needsJobs') return previousOperationNames[memberKey] ?? memberKey;
 	if (!isRecord(member)) return memberKey;
 	if (memberKey === previousReleaseStageName && objectParentKey === 'streams') return releaseOperation;
 	if (memberKey === previousObservedReleaseWorkflowName && objectKey === 'workflows') {
@@ -55,4 +56,40 @@ export function storedWithPreviousReleaseStageName(execution: unknown): boolean 
 
 export function storedDocumentWithReleaseStageName(document: unknown): unknown {
 	return renamed(document, undefined, undefined, undefined);
+}
+
+function needsJobsKeysLeftBehindByReleaseStageRename(binding: Record<string, unknown>): boolean {
+	const { needs, needsJobs } = binding;
+	if (!Array.isArray(needs) || !isRecord(needsJobs)) return false;
+	return Object.keys(needsJobs).some(needed => {
+		const renamedOperation = previousOperationNames[needed];
+		return renamedOperation !== undefined && !needs.includes(needed) && needs.includes(renamedOperation);
+	});
+}
+
+export function storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename);
+	if (!isRecord(value)) return value;
+	const repaired = Object.fromEntries(
+		Object.entries(value).map(([memberKey, member]) => [
+			memberKey,
+			storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(member),
+		]),
+	);
+	const { needsJobs } = repaired;
+	return isRecord(needsJobs) && needsJobsKeysLeftBehindByReleaseStageRename(repaired)
+		? {
+			...repaired,
+			needsJobs: Object.fromEntries(
+				Object.entries(needsJobs).map(([needed, jobs]) => [previousOperationNames[needed] ?? needed, jobs]),
+			),
+		}
+		: repaired;
+}
+
+export function storedWithNeedsJobsKeysLeftBehindByReleaseStageRename(document: unknown): boolean {
+	if (Array.isArray(document)) return document.some(storedWithNeedsJobsKeysLeftBehindByReleaseStageRename);
+	if (!isRecord(document)) return false;
+	return needsJobsKeysLeftBehindByReleaseStageRename(document)
+		|| Object.values(document).some(storedWithNeedsJobsKeysLeftBehindByReleaseStageRename);
 }

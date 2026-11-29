@@ -47,7 +47,10 @@ import { migrateStoredDistTags } from '@/persistence/durable/dist-tag.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { migrateStoredPublishKinds } from '@/persistence/durable/publish-kind.ts';
 import { migrateStoredPypiPurls } from '@/persistence/durable/pypi-purl.ts';
-import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
+import {
+	migrateStoredExecutionsToReleaseStageName,
+	repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename,
+} from '@/persistence/durable/release-stage-name.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { PublicationLedger, RegistryVerification } from '@/publication/ledger/service.ts';
 import { PublishPacing } from '@/publication/publish-pace.ts';
@@ -159,6 +162,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		super(ctx, env);
 		void ctx.blockConcurrencyWhile(async () => {
 			await migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix);
+			await repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(ctx.storage, Keys.execution.prefix);
 			await migrateStoredPublishKinds(ctx.storage, { execution: Keys.execution.prefix, ledger: Keys.ledger.prefix });
 			await migrateStoredDistTags(ctx.storage, [
 				Keys.execution.prefix,

@@ -117,6 +117,12 @@ function renamedReferences(value: unknown, references: Readonly<Record<string, s
 		: value;
 }
 
+function renamedReferenceKeys(value: unknown, references: Readonly<Record<string, string>>): unknown {
+	return isRecord(value)
+		? Object.fromEntries(Object.entries(value).map(([key, entry]) => [references[key] ?? key, entry]))
+		: value;
+}
+
 function bindingWithRenamedReferences(
 	value: unknown,
 	operations: Readonly<Record<string, string>>,
@@ -126,6 +132,7 @@ function bindingWithRenamedReferences(
 	return {
 		...value,
 		...('needs' in value ? { needs: renamedReferences(value.needs, operations) } : {}),
+		...('needsJobs' in value ? { needsJobs: renamedReferenceKeys(value.needsJobs, operations) } : {}),
 		...('publications' in value ? { publications: renamedReferences(value.publications, publications) } : {}),
 		...(Array.isArray(value.artifactInputs)
 			? {
