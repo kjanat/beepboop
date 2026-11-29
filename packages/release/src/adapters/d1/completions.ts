@@ -5,12 +5,12 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { backfillPage, drainBackfill } from '@/persistence/d1/backfill-page.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { parse } from '@/persistence/d1/database.ts';
 import { jsonBatches } from '@/persistence/d1/json-batches.ts';
 import type { CompletionMetadata, ProjectionRules } from '@/persistence/d1/projection.ts';
 import { readyRead } from '@/persistence/d1/ready-read.ts';
+import { drainBackfill, rebuildProjection } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
@@ -69,11 +69,10 @@ export class CompletionStore {
 	private normalize(repositoryIds: number[] | undefined, limit = 10) {
 		return Effect.gen({ self: this }, function*() {
 			const rows = yield* this.sql.all(
-				backfillPage(
+				rebuildProjection(
 					'releases',
 					'id,repository_id,document,updated_at,revision',
-					'completion_format IS NULL',
-					repositoryIds === undefined ? '' : 'AND repository_id IN (SELECT value FROM json_each(?))',
+					repositoryIds === undefined ? 'all' : 'repository-ids',
 				),
 				...(repositoryIds === undefined ? [] : [JSON.stringify(repositoryIds)]),
 				limit,

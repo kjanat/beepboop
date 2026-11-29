@@ -12,13 +12,14 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
-import { backfillPage, drainBackfill } from '@/persistence/d1/backfill-page.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';
 import { rowDocument } from '@/persistence/d1/document-row.ts';
 import { GateSkipStore } from '@/persistence/d1/gate-skips.ts';
 import { jsonBatches } from '@/persistence/d1/json-batches.ts';
 import { readyRead } from '@/persistence/d1/ready-read.ts';
+import type { RebuildScope } from '@/persistence/d1/rebuild-projection.ts';
+import { drainBackfill, rebuildProjection } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { CompletionCandidate } from '@/release/adapters/d1/completions.ts';
 import { CompletionStore } from '@/release/adapters/d1/completions.ts';
@@ -106,10 +107,10 @@ export class Store {
 			Effect.map(rows => rows.map(row => ({ id: row.id, repositoryId: row.repository_id }))),
 		);
 	}
-	private normalizeExecutions(limit = 10, scope = '', values: (string | number)[] = []) {
+	private normalizeExecutions(limit = 10, scope: RebuildScope = 'all', values: (string | number)[] = []) {
 		return Effect.gen({ self: this }, function*() {
 			const rows = yield* this.sql.all(
-				backfillPage('executions', `${executionColumns},revision`, 'state_version IS NULL', scope),
+				rebuildProjection('executions', `${executionColumns},revision`, scope),
 				...values,
 				limit,
 			).pipe(
@@ -158,7 +159,7 @@ export class Store {
 		return Effect.gen({ self: this }, function*() {
 			yield* this.normalizeExecutions(
 				10,
-				repositoryId === undefined ? '' : 'AND repository_id=?',
+				repositoryId === undefined ? 'all' : 'repository-id',
 				repositoryId === undefined ? [] : [repositoryId],
 			);
 			return yield* readyRead(
@@ -211,9 +212,7 @@ export class Store {
 		return Effect.gen({ self: this }, function*() {
 			yield* this.normalizeExecutions(
 				10,
-				filter.repository === undefined
-					? ''
-					: 'AND repository_id IN (SELECT id FROM repositories WHERE LOWER(name)=LOWER(?))',
+				filter.repository === undefined ? 'all' : 'repository-name',
 				filter.repository === undefined ? [] : [filter.repository],
 			);
 			const selected = yield* readyRead(
