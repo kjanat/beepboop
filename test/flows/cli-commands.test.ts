@@ -199,6 +199,44 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 	expect(listed.map(execution => [execution.operation, execution.started])).toEqual([['prepare', undefined]]);
 });
 
+test('each beepboop runs command forwards to its executions command and warns with the replacement', async () => {
+	const repository = await discoveredWidget(world, token);
+	const id = '3ff28b790954';
+	const forwards = [
+		[['list', '--all', '--json'], ['list', '--all', '--json']],
+		[
+			['publish', id, '--source-sha', world.github.head(repository)],
+			['publish', id, '--source-sha', world.github.head(repository)],
+		],
+		[
+			['approve', id, '--source-sha', world.github.head(repository)],
+			['publish', id, '--source-sha', world.github.head(repository)],
+		],
+		[['checks', id, '--choice', 'rerun'], ['checks', id, '--choice', 'rerun']],
+		[['cancel', id], ['cancel', id]],
+		[['backfill', id, 'release'], ['backfill', id, 'release']],
+		[['recover', id, '--action', 'reconcile'], ['recover', id, '--action', 'reconcile']],
+	] as const;
+	for (const [old, current] of forwards) {
+		const forwarded = await app.execute(['runs', ...old], { isTTY: false, env: {} });
+		const direct = await app.execute(['executions', ...current], { isTTY: false, env: {} });
+		const [oldName = '', currentName = ''] = [old[0], current[0]];
+		expect([old, forwarded.exitCode, forwarded.stdout.join('')]).toEqual([
+			old,
+			direct.exitCode,
+			direct.stdout.join(''),
+		]);
+		expect([old, forwarded.stderr.join('')]).toEqual([
+			old,
+			expect.stringContaining(`beepboop runs ${oldName} is deprecated. Use beepboop executions ${currentName}.`),
+		]);
+		expect(direct.stderr.join('')).not.toContain('is deprecated');
+	}
+	const help = await app.execute(['--help'], { isTTY: false, env: {} });
+	expect(help.stdout.join('')).toContain('executions');
+	expect(help.stdout.join('')).not.toMatch(/^\s+runs\b/m);
+});
+
 test('the camelCase flag spellings still work and warn with their kebab-case names', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);

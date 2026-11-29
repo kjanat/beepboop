@@ -2,7 +2,7 @@ import type { CLIError, InteractiveResult, Out } from '@kjanat/dreamcli';
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { Client } from '@/cli/client/api.ts';
-import { base, connected, enrolled, repository, runCommand } from '@/cli/command.ts';
+import { base, connected, enrolled, renamedCommandNotice, repository, runCommand } from '@/cli/command.ts';
 import { releaseVersion } from '@/cli/commands/release/index.ts';
 import { readJson } from '@/cli/json-file.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
@@ -204,6 +204,10 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 const startSetCommandName = 'start-set';
 function startSetCommand(name: string) {
 	return base(name, 'Start publication for a completed monorepo release set')
+		.middleware(renamedCommandNotice(
+			name === startSetCommandName ? undefined : `releases ${name}`,
+			`releases ${startSetCommandName}`,
+		))
 		.arg('preparationId', arg.string().prompt({ kind: 'input', message: 'Preparation ID' }).required())
 		.flag('source-sha', reviewedSourceSha.describe('Reviewed source commit SHA'))
 		.flag('sourceSha', reviewedSourceSha.deprecated('Use --source-sha'))
@@ -218,9 +222,6 @@ function startSetCommand(name: string) {
 				const sourceSha = flags['source-sha'] ?? flags.sourceSha;
 				if (sourceSha === undefined) {
 					return yield* Effect.fail(failure('Pass --source-sha with the reviewed commit SHA', 'SOURCE_SHA_REQUIRED'));
-				}
-				if (name !== startSetCommandName) {
-					out.warn(`beepboop releases ${name} is deprecated. Use beepboop releases ${startSetCommandName}.`);
 				}
 				const look = lookOf(out);
 				yield* executionTable(

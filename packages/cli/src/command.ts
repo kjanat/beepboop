@@ -1,5 +1,5 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
-import { arg, command, flag } from '@kjanat/dreamcli';
+import { arg, command, flag, middleware } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { Client } from '@/cli/client/api.ts';
 import { ReportOutage, reportOutageOnce } from '@/cli/client/errors.ts';
@@ -23,6 +23,12 @@ export const base = (name: string, description: string, promptServer = false) =>
 					'Beepboop server origin',
 				),
 		);
+export function renamedCommandNotice(invoked: string | undefined, current: string) {
+	return middleware(async ({ out, next }) => {
+		if (invoked !== undefined) out.warn(`beepboop ${invoked} is deprecated. Use beepboop ${current}.`);
+		await next({});
+	});
+}
 export const repositoryArg = arg.string().prompt({
 	kind: 'input',
 	message: 'Repository (name, owner/name or GitHub URL)',
