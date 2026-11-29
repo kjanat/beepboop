@@ -19,7 +19,7 @@ import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { logFailure } from '@/kernel/logging/failure-log.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
-import { released } from '@/publication/ledger.ts';
+import { released, runHolder } from '@/publication/ledger.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { dependenciesReady, expectedRunTitle, inState, recheckable, reopened, runTitle, settleRun } from '@/release/domain/execution/execution.ts';
 import { resolveInputs } from '@/release/domain/execution/outputs.ts';
@@ -130,10 +130,10 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const ledger = yield* ledgers.get(execution.id);
 				if (ledger === undefined) return result.retry === 'runner-unassigned';
 				const open = ledger.records.filter(record =>
-					record.required && !released(record) && record.status.state !== 'uploaded'
+					record.required && !released(record)
 				);
 				if (!open.length) return false;
-				const holder = `${run.id}:${run.run_attempt}`;
+				const holder = runHolder(run.id, run.run_attempt);
 				return open.every(record =>
 					(record.status.state === 'failed-retryable' && record.status.holder === holder)
 					|| (result.retry === 'runner-unassigned' && record.status.state === 'planned')

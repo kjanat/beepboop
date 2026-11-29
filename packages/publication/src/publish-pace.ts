@@ -3,7 +3,8 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { fromPromise } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 
-export type PublishKind = 'new' | 'update';
+export const publishKinds = ['new', 'update'] as const;
+export type PublishKind = (typeof publishKinds)[number];
 
 export const publishBudgets: Record<PublishKind, { burst: number; interval: number }> = {
 	new: { burst: 5, interval: 600_000 },

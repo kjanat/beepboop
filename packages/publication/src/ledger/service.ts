@@ -1,7 +1,9 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
+import { registryLabel } from '@/domain/catalog.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { packageId, parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { publicationDependencyCycle } from '@/domain/publication-order.ts';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -18,10 +20,10 @@ import {
 	publicationOf,
 	publish,
 	rateLimit,
-	registries,
 	released,
 	reservation,
 	reuse,
+	runHolder,
 	view,
 } from '@/publication/ledger.ts';
 import type { LedgerExecution } from '@/publication/ledger-plan.ts';
@@ -107,7 +109,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 					_tag: 'SameRun',
 					mismatch: 'Publication identity mismatch',
 				});
-				return { execution, holder: `${identity.runId}:${identity.attempt}` };
+				return { execution, holder: runHolder(identity.runId, identity.attempt) };
 			});
 			const recordPublication = Effect.fnUntraced(function*(
 				executionId: string,
@@ -198,7 +200,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 				if (found.outcome === 'failed') {
 					return settled(
 						ledger,
-						fail(record, holder, `${registries[record.manager]} has a different ${label(record)}`, true, now),
+						fail(record, holder, `${registryLabel(record.manager)} has a different ${label(record)}`, true, now),
 					);
 				}
 				return Effect.undefined;
@@ -248,7 +250,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 							executions,
 							now,
 						);
-						if (cycle) return yield* precondition(`Publication dependency cycle at ${cycle.id}`);
+						if (cycle) return yield* precondition(publicationDependencyCycle(cycle.id));
 					}
 					return wait
 						? { kind: 'wait' as const, ...wait }
@@ -292,7 +294,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 							return {
 								kind: 'wait' as const,
 								until: now + unconfirmedRetry,
-								reason: `${registries[record.manager]} could not confirm whether it has ${label(record)}`,
+								reason: `${registryLabel(record.manager)} could not confirm whether it has ${label(record)}`,
 							};
 						}
 						if (paced(record.manager)) {
@@ -314,7 +316,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 								return {
 									kind: 'wait' as const,
 									until,
-									reason: `${registries[record.manager]} allows ${label(record)} at ${new Date(until).toISOString()}`,
+									reason: `${registryLabel(record.manager)} allows ${label(record)} at ${new Date(until).toISOString()}`,
 								};
 							}
 						}

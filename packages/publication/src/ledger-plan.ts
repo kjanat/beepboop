@@ -14,7 +14,7 @@ import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { LedgerManager } from '@/publication/contract.ts';
 import { ledgerManagers } from '@/publication/contract.ts';
 import type { Ledger, LedgerRecord } from '@/publication/ledger.ts';
-import { availability, label, released } from '@/publication/ledger.ts';
+import { availability, label, released, runHolder } from '@/publication/ledger.ts';
 import type { Publication } from '@/publication/publication.ts';
 
 const dependencyPoll = 30_000;
@@ -91,7 +91,7 @@ export function publicationDeadlock(
 		if (ledger.sourceSha !== current.sourceSha) continue;
 		const execution = active.get(ledger.executionId);
 		if (!execution?.runId) continue;
-		const holder = `${execution.runId}:${execution.runAttempt ?? 1}`;
+		const holder = runHolder(execution.runId, execution.runAttempt ?? 1);
 		for (const record of ledger.records) {
 			if (availability(record, holder, now).kind !== 'open') continue;
 			const blocker = dependencyBlocker(execution, record, holder, ledgers, executions, now);

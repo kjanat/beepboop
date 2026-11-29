@@ -5,16 +5,15 @@ import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { LedgerEntry, LedgerManager, LedgerPackage } from '@/publication/contract.ts';
+import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
 import { ledgerManagers, releasedState } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/publication.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
+import { publishKinds } from '@/publication/publish-pace.ts';
 
-export const registries: Record<LedgerManager, string> = {
-	cargo: registryLabel('cargo'),
-	pypi: registryLabel('pypi'),
-	npm: registryLabel('npm'),
-};
+export function runHolder(runId: number, runAttempt: number): string {
+	return `${runId}:${runAttempt}`;
+}
 export const leaseDuration = 15 * 60_000;
 export const rateLimitAttempts = 5;
 
@@ -55,7 +54,7 @@ const record = mutableStruct({
 	generated: Schema.optional(Schema.Boolean),
 	channel: Schema.optional(Schema.String),
 	digest: Schema.optional(Schema.String),
-	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
+	reservation: Schema.optional(Schema.Literals(publishKinds)),
 	notBefore: Schema.optional(Schema.Finite),
 	status,
 	attempts: mutableArray(attempt),
@@ -101,7 +100,7 @@ export function availability(record: LedgerRecord, holder: string, now: number):
 				? {
 					kind: 'wait',
 					until: status.retryAfter,
-					reason: `${registries[record.manager]} rate limits ${label(record)} until ${
+					reason: `${registryLabel(record.manager)} rate limits ${label(record)} until ${
 						new Date(status.retryAfter).toISOString()
 					}`,
 				}
@@ -111,7 +110,7 @@ export function availability(record: LedgerRecord, holder: string, now: number):
 				? {
 					kind: 'wait',
 					until: record.notBefore ?? now,
-					reason: `${registries[record.manager]} allows ${label(record)} at ${
+					reason: `${registryLabel(record.manager)} allows ${label(record)} at ${
 						new Date(record.notBefore ?? now).toISOString()
 					}`,
 				}
@@ -169,7 +168,7 @@ export function publish(record: LedgerRecord, holder: string, url: string, now: 
 export function rateLimit(record: LedgerRecord, holder: string, retryAfter: number, now: number): LedgerRecord {
 	const limited = record.attempts.filter(entry => entry.holder === holder && entry.event === 'rate-limited').length;
 	if (limited + 1 >= rateLimitAttempts) {
-		return fail(record, holder, `${registries[record.manager]} kept rate limiting ${label(record)}`, false, now);
+		return fail(record, holder, `${registryLabel(record.manager)} kept rate limiting ${label(record)}`, false, now);
 	}
 	return settle(
 		record,
