@@ -45,9 +45,9 @@ const { releases } = Astro.props;
 				))}
 			</ul>
 		)}
-		<ul class="run-links">
+		<ul class="execution-links">
 			{release.executions.map(execution => (
-				<li class="run-link">
+				<li class="execution-link">
 					{executionLabel(execution.operation)}
 					<Badge
 						tone={executionTone[execution.state]}

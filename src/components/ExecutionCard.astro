@@ -26,7 +26,7 @@ interface Props {
 const { execution, now, grouped = false } = Astro.props;
 const card = executionCard(execution, now);
 ---
-<article class="run-card" id={execution.id}>
+<article class="execution-card" id={execution.id}>
 	<div class="section-heading">
 		<div>
 			{!grouped && (

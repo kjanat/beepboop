@@ -68,7 +68,7 @@ const pipelines = releaseSummaries(
 	</nav>
 )}
 {releaseSetSummaries(executions).map(release => (
-	<article class="run-card">
+	<article class="execution-card">
 		<div class="section-heading">
 			<div>
 				<p class="eyebrow">{release.repository}</p>
@@ -142,7 +142,7 @@ const pipelines = releaseSummaries(
 	</article>
 ))}
 {unreadable.map(row => (
-	<article class="run-card" id={row.id}>
+	<article class="execution-card" id={row.id}>
 		<div class="section-heading">
 			<div>
 				<p class="eyebrow">Repository {row.repositoryId}</p>
@@ -169,7 +169,7 @@ const pipelines = releaseSummaries(
 	 <ExecutionCard execution={execution} now={now} />
  ));
 	return (
-	 <article class="run-card release-pipeline">
+	 <article class="execution-card release-pipeline">
 		 <div class="section-heading">
 			 <div>
 				 <p class="eyebrow">{release.repository} / {release.stream}</p>

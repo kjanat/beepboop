@@ -58,9 +58,9 @@ const {
 		 {attention > 0 && (
 			 <section class="attention" aria-labelledby="attention-heading">
 				 <h2 id="attention-heading">Needs your attention</h2>
-				 <ul class="run-links">
+				 <ul class="execution-links">
 					 {waiting.map(execution => (
-						 <li class="run-link">
+						 <li class="execution-link">
 							 {execution.repository} / {execution.stream}
 							 {execution.version ? ` ${execution.version}` : ''}:
 							 {executionLabel(execution.operation)}
@@ -75,7 +75,7 @@ const {
 						 </li>
 					 ))}
 					 {unreadable > 0 && (
-						 <li class="run-link">
+						 <li class="execution-link">
 							 {unreadable} stored
 							 {unreadable === 1 ? 'execution' : 'executions'} could not be read
 							 <Arrow

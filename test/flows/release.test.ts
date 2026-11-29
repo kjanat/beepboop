@@ -577,7 +577,9 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			tag,
 			href: `https://github.com/octo/widget/releases/tag/${tag}`,
 		});
-		expect(all('.stage-detail').map(detail => [detail.querySelector('.run-card')?.id, detail.hasAttribute('open')]))
+		expect(
+			all('.stage-detail').map(detail => [detail.querySelector('.execution-card')?.id, detail.hasAttribute('open')]),
+		)
 			.toEqual([
 				['prepare-execution', false],
 				['release-execution', false],
@@ -711,7 +713,7 @@ test('the executions page filters by repository and folds a settled release', as
 				card.querySelector('.release-detail')?.hasAttribute('open'),
 			]),
 			text: page.document.body.textContent,
-			broken: all('.run-card pre').map(error => error.textContent),
+			broken: all('.execution-card pre').map(error => error.textContent),
 			polled: page.document.querySelector('[data-executions-latest]')?.getAttribute('data-executions-repository'),
 		};
 		await page.happyDOM.close();
@@ -2144,14 +2146,14 @@ test('repository filters render only their own readable and unreadable execution
 		const page = new Window();
 		page.document.body.innerHTML = html;
 		expect(
-			[...page.document.querySelectorAll('.run-card .eyebrow')].every(element =>
+			[...page.document.querySelectorAll('.execution-card .eyebrow')].every(element =>
 				element.textContent.includes(name) || (name === 'octo/broken' && element.textContent === 'Repository 100')
 			),
 		).toBe(true);
 		expect(page.document.querySelector('[data-executions-latest]')?.getAttribute('data-executions-repository')).toBe(
 			name,
 		);
-		expect(page.document.querySelectorAll('.run-card pre')).toHaveLength(broken);
+		expect(page.document.querySelectorAll('.execution-card pre')).toHaveLength(broken);
 		await page.happyDOM.close();
 	}
 });
