@@ -13,6 +13,7 @@ import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 
 type Stream = SetupChoices['streams'][number];
 
@@ -186,7 +187,7 @@ function completeTaggedStream(
 			? {
 				prepare: {
 					file: unusedFile('prepare-release', taken),
-					job: 'prepare',
+					job: generatedJobNames.prepare,
 					triggers: 'review',
 					commands: preparation.join('\n'),
 					publicationSteps: {},
@@ -197,7 +198,7 @@ function completeTaggedStream(
 			? {
 				release: {
 					file: unusedFile(`release-${stream.name}`, taken),
-					job: 'release',
+					job: generatedJobNames.release,
 					triggers: 'review',
 					commands: '',
 					publicationSteps: {},

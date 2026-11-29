@@ -51,7 +51,7 @@ import type { SetupPlan } from '@/setup/plan.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import { pinned } from '@/setup/workflows/actions.ts';
-import { integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';
+import { integrateReleaseWorkflow, integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';
 
 const checkout = pinned('checkout');
 let world: World;
@@ -1031,6 +1031,47 @@ test('generated workflows keep every expression on one line', async () => {
 		"${{ case(steps.beepboop_publish.outcome == 'success', 'succeeded', steps.beepboop_publish.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed') }}",
 		"${{ case(steps.beepboop_refs.outcome == 'success', 'succeeded', steps.beepboop_refs.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed') }}",
 	]);
+});
+
+test('a shared workflow keeps its deprecated publish job, warns, and renames it when the release job is chosen', () => {
+	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
+	const snapshot = {
+		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: ['Cargo.toml'],
+	};
+	const packages = discover(snapshot).packages;
+	const workflow = { file: 'release.yml', triggers: 'review' as const, publicationSteps: {} };
+	const prepare = { ...workflow, commands: 'cargo update --workspace' };
+	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
+	const integrate = (source: string, job: string | undefined) => {
+		const integrated = integrateReleaseWorkflow(
+			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
+			'main',
+			prepare,
+			job === undefined ? release : { ...release, job },
+			packages,
+		);
+		if (Result.isFailure(integrated)) throw integrated.failure;
+		return integrated.success;
+	};
+	const generated = integrateReleaseWorkflow(snapshot, 'main', prepare, release, packages);
+	if (Result.isFailure(generated)) throw generated.failure;
+	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
+	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
+	const earlier = generated.success.content.replace('\n  release:\n', '\n  publish:\n');
+	expect(jobNames(earlier)).toEqual(['prepare', 'publish']);
+	const deprecated = 'release.yml: the job name publish is deprecated. Choose the job release to rename it.';
+	for (const job of [undefined, 'publish']) {
+		const kept = integrate(earlier, job);
+		expect([kept.blockers, jobNames(kept.content), kept.notes]).toEqual([[], ['prepare', 'publish'], [deprecated]]);
+	}
+	const renamed = integrate(earlier, 'release');
+	expect(renamed.blockers).toEqual([]);
+	expect(jobNames(renamed.content)).toEqual(['prepare', 'release']);
+	expect(renamed.notes).toEqual(['release.yml: the setup PR renames the job publish to release.']);
+	expect(renamed.content).toBe(generated.success.content);
 });
 
 test('a crate script report keeps a failed publish step failed when the job is cancelled', () => {

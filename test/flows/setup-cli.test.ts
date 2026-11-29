@@ -389,7 +389,7 @@ for (const mixed of ['pypi', 'npm'] as const) {
 		const workflow = decodeSync(
 			mutableStruct({
 				jobs: mutableStruct({
-					publish: mutableStruct({
+					release: mutableStruct({
 						steps: mutableArray(
 							looseStruct({ id: Schema.optional(Schema.String), uses: Schema.optional(Schema.String) }),
 						),
@@ -398,7 +398,7 @@ for (const mixed of ['pypi', 'npm'] as const) {
 			}),
 			parse(world.github.file(repository, '.github/workflows/release-mixed.yml', onboardingBranch) ?? ''),
 		);
-		const steps = workflow.jobs.publish.steps;
+		const steps = workflow.jobs.release.steps;
 		expect(steps.find(step => step.id === 'beepboop_publish')).toEqual({
 			id: 'beepboop_publish',
 			name: 'Publish selected packages',
@@ -1224,7 +1224,7 @@ test('a dependent matrix publish job is explained and steers to a generated rele
 	const output = result.stdout.join('');
 	expect(output).toContain('publish.yml has no job Beepboop can add this step to');
 	expect(output).toContain('its release triggers are shared by 2 jobs');
-	expect(output).toContain('release-vw-pkg.yml, publish job (generated)');
+	expect(output).toContain('release-vw-pkg.yml, release job (generated)');
 	expect(output).not.toContain('require explicit workflow integration');
 });
 

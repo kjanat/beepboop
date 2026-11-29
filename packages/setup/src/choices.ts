@@ -15,6 +15,7 @@ import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/setup/contract.
 import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 import { workflowActions } from '@/setup/workflows/integrate.ts';
 
 export function releases(
@@ -131,7 +132,7 @@ export function completeChoices(
 					stream.release ?? (stream.actionRelease
 						? {
 							file: actionReleaseWorkflowFile,
-							job: 'release',
+							job: generatedJobNames.release,
 							triggers: 'dispatchOnly',
 							commands: stream.actionRelease.kind === 'distribution'
 								? actionReleaseOffer(snapshot)?.commands ?? ''

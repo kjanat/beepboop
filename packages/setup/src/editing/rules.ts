@@ -3,7 +3,6 @@ import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary
 import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
-import { prepareOperation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, VersionBump } from '@/domain/release-start.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
@@ -12,6 +11,7 @@ import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupPlan } from '@/setup/plan.ts';
 import type { SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
+import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 
 export function packageCandidates(plan: SetupPlan): Selection['packages'] {
 	return plan.inventory.packages.flatMap((pkg, index) => {
@@ -64,7 +64,7 @@ export function binaryTargetDefaults(
 }
 
 export function generatedJob(role: ReservedOperation): string {
-	return role === prepareOperation ? 'prepare' : 'publish';
+	return generatedJobNames[role];
 }
 
 export function inferredJob(

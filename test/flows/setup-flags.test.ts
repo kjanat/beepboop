@@ -717,7 +717,7 @@ test('a flagged new workflow needs commands Beepboop cannot generate and a job i
 	expect(commanded.exitCode).toBe(0);
 	expect(decodeSync(previewed, JSON.parse(commanded.stdout.join(''))).choices.streams[0]?.release).toMatchObject({
 		file: 'release.yml',
-		job: 'publish',
+		job: 'release',
 		commands: './publish.sh',
 	});
 	world.github.create('octo/packages', {

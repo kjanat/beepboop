@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Result } from 'effect';
 import type { Alias, Document, Node } from 'yaml';
-import { isAlias, isMap, isNode, isSeq, parseDocument, visit } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
 import {
@@ -43,6 +43,7 @@ import {
 	refSteps,
 	releaseSteps,
 } from '@/setup/workflows/binaries.ts';
+import { deprecatedGeneratedReleaseJob, generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 
 const prepareMinutes = 120;
 export function publishMinutes(packages: number): number {
@@ -365,20 +366,34 @@ export function integrateReleaseWorkflow(
 ): Result.Result<Integration, DomainError> {
 	return Result.gen(function*() {
 		const path = workflowPath(releaseWorkflow.file);
-		const prepareJob = prepare.job ?? 'prepare', publishJob = releaseWorkflow.job ?? 'publish';
 		const fail = (message: string): Integration => ({
 			content: snapshot.files[path] ?? '',
 			blockers: [`${releaseWorkflow.file}: ${message}`],
 			notes: [],
 		});
-		if (prepare.file !== releaseWorkflow.file || prepareJob === publishJob) {
-			return fail('preparation and publication need different jobs');
-		}
 		const document = parseDocument(snapshot.files[path] ?? 'name: Release\non: {}\njobs: {}\n');
 		if (document.errors.length) return fail('invalid YAML');
 		const existing = snapshot.files[path] !== undefined;
 		const raw = yield* Result.try({ try: () => object(yamlData(document)), catch: toDomainError });
 		const jobs = object(raw.jobs);
+		const deprecatedJobPresent = !Object.hasOwn(jobs, generatedJobNames.release)
+			&& guards(jobs[deprecatedGeneratedReleaseJob], releaseOperation);
+		const renamesDeprecatedJob = deprecatedJobPresent && releaseWorkflow.job === generatedJobNames.release;
+		if (renamesDeprecatedJob) {
+			const jobsNode = document.get('jobs', true);
+			const pair = isMap(jobsNode)
+				? jobsNode.items.find(item => isScalar(item.key) && item.key.value === deprecatedGeneratedReleaseJob)
+				: undefined;
+			if (pair && isScalar(pair.key)) pair.key.value = generatedJobNames.release;
+			jobs[generatedJobNames.release] = jobs[deprecatedGeneratedReleaseJob];
+			delete jobs[deprecatedGeneratedReleaseJob];
+		}
+		const prepareJob = prepare.job ?? generatedJobNames.prepare;
+		const publishJob = releaseWorkflow.job
+			?? (deprecatedJobPresent ? deprecatedGeneratedReleaseJob : generatedJobNames.release);
+		if (prepare.file !== releaseWorkflow.file || prepareJob === publishJob) {
+			return fail('preparation and publication need different jobs');
+		}
 		const built = Object.keys(jobs).filter(name => ownedBinaryJob(name, object(jobs[name])));
 		if (
 			existing && (Object.keys(jobs).length - built.length !== 2
@@ -395,6 +410,15 @@ export function integrateReleaseWorkflow(
 		if (!existing && isMap(jobsNode)) jobsNode.flow = false;
 		let source = matchEnding(renderWorkflow(document), snapshot.files[path]);
 		const blockers: string[] = [], notes: string[] = [];
+		if (renamesDeprecatedJob) {
+			notes.push(
+				`${releaseWorkflow.file}: the setup PR renames the job ${deprecatedGeneratedReleaseJob} to ${generatedJobNames.release}.`,
+			);
+		} else if (publishJob === deprecatedGeneratedReleaseJob && deprecatedJobPresent) {
+			notes.push(
+				`${releaseWorkflow.file}: the job name ${deprecatedGeneratedReleaseJob} is deprecated. Choose the job ${generatedJobNames.release} to rename it.`,
+			);
+		}
 		for (const [operation, choice] of [[prepareOperation, prepare], [releaseOperation, releaseWorkflow]] as const) {
 			const result = yield* integrateWorkflow(
 				{ ...snapshot, files: { ...snapshot.files, [path]: source } },
