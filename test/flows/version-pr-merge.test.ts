@@ -335,7 +335,7 @@ for (const start of [false, true]) {
 			);
 			expect(prepared.status).toBe(200);
 			const request = { repositoryId: repository.id, stream: 'main', version: '1.0.1' };
-			const action = start ? 'release.start' : 'release.prepare';
+			const action = start ? 'execution.start' : 'execution.prepare';
 			const audit = () => world.db.prepare('SELECT id FROM audit WHERE action = ?').bind(action).all();
 			const accepted = await audit();
 			expect(accepted.results).toHaveLength(1);

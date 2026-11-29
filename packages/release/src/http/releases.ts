@@ -230,7 +230,7 @@ export function beginRelease(
 				initiatedBy: actor,
 				started: beginning.started,
 			});
-			yield* service.store.audit(actor, 'release.start', queued.id);
+			yield* service.store.audit(actor, 'execution.start', queued.id);
 			return queued;
 		}
 		if (beginning.kind === 'release-without-preparation') {
@@ -250,7 +250,7 @@ export function beginRelease(
 				releaseExecution.started = started;
 			}
 			const queued = yield* service.enqueue(repository, releaseExecution);
-			yield* service.store.audit(actor, 'release.prepare', queued.id);
+			yield* service.store.audit(actor, started ? 'execution.start' : 'execution.release', queued.id);
 			return queued;
 		}
 		const execution = yield* (
@@ -268,7 +268,7 @@ export function beginRelease(
 		if (started) execution.started = started;
 		if (versionPrMerge) execution.versionPrMerge = versionPrMerge;
 		const queued = yield* service.enqueue(repository, execution);
-		yield* service.store.audit(actor, started ? 'release.start' : 'release.prepare', queued.id);
+		yield* service.store.audit(actor, started ? 'execution.start' : 'execution.prepare', queued.id);
 		return queued;
 	});
 }
@@ -316,7 +316,7 @@ export const releaseEndpoints = {
 			if (input.planId !== planId) return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			const execution = yield* createReleasePreparation(repository, input.stream, plan);
 			execution.initiatedBy = context.actor;
-			yield* context.service.store.audit(context.actor, 'release.prepare-set', execution.id);
+			yield* context.service.store.audit(context.actor, 'execution.prepare-set', execution.id);
 			return executionViewOf(yield* context.service.enqueue(repository, execution));
 		})),
 	releasesStartSet: admin(routes.releasesStartSet, (input, { service, actor }) =>
@@ -328,7 +328,7 @@ export const releaseEndpoints = {
 				preparation.id,
 				input.sourceSha,
 			);
-			yield* service.store.audit(actor, 'release.start-set', preparation.id);
+			yield* service.store.audit(actor, 'execution.start-set', preparation.id);
 			return executionViewsOf(executions);
 		})),
 	hooksUpdate: admin(routes.hooksUpdate, (input, { service, actor }) =>
@@ -355,7 +355,7 @@ export const releaseEndpoints = {
 				edits,
 				coAuthored: true,
 			});
-			yield* service.store.audit(actor, 'hooks.prepare', result.url);
+			yield* service.store.audit(actor, 'hooks.update', result.url);
 			return result;
 		})),
 } as const;

@@ -94,9 +94,9 @@ test('release without the check publishes this release and leaves the stream gat
 	expect(chosen.status).toBe(200);
 	await world.wait(16_000);
 	expect(dispatched()).toEqual([id]);
-	const [skip] = await audit('release.checks.skip');
+	const [skip] = await audit('execution.checks.skip');
 	expect(skip?.target).toBe(`${id}: check test`);
-	expect((await audit('release.publish')).map(row => row.target)).toEqual([
+	expect((await audit('execution.publish')).map(row => row.target)).toEqual([
 		`${id}:${sha}:push skipping: check test failure, skipped by ${skip?.actor}`,
 	]);
 	const gates = decodeSync(
@@ -125,7 +125,7 @@ test('rerun and wait reruns the failed jobs and publishes once the check passes'
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(200);
 	const run = repository.runs.find(entry => entry.id === 7);
 	expect([run?.attempt, run?.status]).toEqual([2, 'queued']);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
 	await world.wait(60_000);
 	expect((await releaseExecutions(api)).map(entry => [entry.state, entry.reason])).toEqual([
 		['awaiting-approval', 'test running'],
@@ -288,7 +288,7 @@ test('rerun reruns every workflow run whose check failed, and refuses a run that
 	});
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(200);
 	expect(repository.runs.map(run => [run.id, run.attempt])).toEqual([[7, 2], [8, 2], [9, 1]]);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`, `${id}: 8`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`, `${id}: 8`]);
 	const again = await api('/api/executions/checks', { id, choice: 'rerun' });
 	expect([again.status, text(again.body, 'error')]).toEqual([422, 'No finished check run failed, so none can rerun']);
 }, 60_000);
@@ -303,7 +303,7 @@ test('release without the check also skips running checks, and always switches o
 	};
 	const once = await stopped(running);
 	expect((await once.api('/api/executions/checks', { id: once.id, choice: 'skip' })).status).toBe(200);
-	expect((await audit('release.checks.skip')).map(row => row.target)).toEqual([`${once.id}: check test, check lint`]);
+	expect((await audit('execution.checks.skip')).map(row => row.target)).toEqual([`${once.id}: check test, check lint`]);
 	await world.dispose();
 	world = await World.create();
 	const always = await stopped(running);
@@ -352,7 +352,7 @@ test('a choice on a started release whose checks pass by now restarts it', async
 	passChecks(repository, sha);
 	const chosen = await api('/api/executions/checks', { id, choice: 'skip' });
 	expect(text(chosen.body, 'state')).toBe('awaiting-approval');
-	expect(await audit('release.checks.skip')).toEqual([]);
+	expect(await audit('execution.checks.skip')).toEqual([]);
 	await world.wait(16_000);
 	expect(dispatched()).toEqual([id]);
 }, 60_000);
@@ -401,7 +401,7 @@ test('a rerun keeps the reruns GitHub accepted when a later rerun request fails'
 				: world.github.handle(request),
 	);
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).not.toBe(200);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
 	const stored = decodeSync(
 		mutableStruct({
 			reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),

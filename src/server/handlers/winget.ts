@@ -31,7 +31,7 @@ export const wingetEndpoints = {
 		Effect.gen(function*() {
 			const repository = yield* enrolled(service, input.repositoryId);
 			const result = yield* service.winget().submit(repository, input.releaseId, input.digest);
-			yield* service.store.audit(actor, 'winget.request', result.plan.id);
+			yield* service.store.audit(actor, 'winget.submit', result.plan.id);
 			return result;
 		})),
 } as const;

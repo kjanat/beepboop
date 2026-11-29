@@ -212,7 +212,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 			const admit = Effect.fnUntraced(function*(execution: Execution, actor: string, target: string) {
 				const clock = yield* Clock.Clock;
-				yield* store.audit(actor, 'release.publish', target);
+				yield* store.audit(actor, 'execution.publish', target);
 				const next = admittedToPublish(execution, clock.currentTimeMillisUnsafe());
 				yield* supersedeVersion(next);
 				yield* executions.put(next);
@@ -520,7 +520,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							);
 							next.reruns = [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }];
 							yield* executions.put(next);
-							yield* store.audit(actor, 'release.checks.rerun', `${id}: ${run}`);
+							yield* store.audit(actor, 'execution.checks.rerun', `${id}: ${run}`);
 						}
 					} else if (choice === 'skip') {
 						next.skippedGates = [
@@ -529,7 +529,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						];
 						yield* store.audit(
 							actor,
-							'release.checks.skip',
+							'execution.checks.skip',
 							`${id}: ${stopping.map(outcome => gateLabel(outcome.gate)).join(', ')}`,
 						);
 					} else {

@@ -446,7 +446,7 @@ test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audit
 		sourceSha: merged.sha,
 		state: 'ready',
 	});
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first();
 	expect(audit).toMatchObject({ target: `${releaseExecution.id}:${merged.sha}` });
 });
 
@@ -458,12 +458,12 @@ test('approval API rejects malformed commit references and audits a valid short 
 		const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha, force: true });
 		expect(response.status).toBe(400);
 		expect(await releaseExecutions()).toEqual(before);
-		expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toBeNull();
+		expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toBeNull();
 	}
 	const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: merged.sha.slice(0, 7) });
 	expect(response.status).toBe(200);
 	expect(response.body).toMatchObject({ id: releaseExecution.id, sourceSha: merged.sha, state: 'ready' });
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toEqual({
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toEqual({
 		target: `${releaseExecution.id}:${merged.sha}`,
 	});
 });
@@ -534,7 +534,7 @@ test.each([
 	if (action !== 'force') passChecks(repository, merged.sha);
 	await world.wait(65_000);
 	expect(world.github.dispatches).toHaveLength(action === 'cancel' ? 0 : 1);
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'release.publish'").all();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'execution.publish'").all();
 	expect(audit.results).toEqual(
 		action === 'cancel'
 			? []
@@ -617,7 +617,7 @@ test('approval refuses wrong or malformed commit references without changing the
 	}
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
 	expect(world.github.dispatches).toHaveLength(0);
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.publish'").first()).toBeNull();
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toBeNull();
 });
 
 test('approval with a short commit still rejects a branch whose version changed since', async () => {
@@ -808,6 +808,26 @@ test('releasing the version a delegated stream already carries creates its relea
 		expect.objectContaining({ version: '1.2.4', sourceSha: merged.sha, approvedBy: 'start' }),
 	]);
 	expect(world.github.dispatches.map(dispatch => dispatch.file)).not.toContain('prepare.yml');
+	const [started] = await releaseExecutions();
+	expect((await world.db.prepare('SELECT action FROM audit WHERE target=?').bind(started?.id).all()).results)
+		.toEqual([{ action: 'execution.start' }]);
+});
+
+test('releasing a carried version without a start audits the release execution it creates', async () => {
+	const { repository, merged } = await tagged();
+	passChecks(repository, merged.sha);
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 503 }));
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(1_000);
+	expect(await releaseExecutions()).toEqual([]);
+	const request = { repositoryId: repository.id, stream: 'main', version: '1.2.4' };
+	const plan = await Effect.runPromise(client.call(routes.releasesPlan, request));
+	const created = await Effect.runPromise(
+		client.call(routes.releasesPrepare, { ...request, sourceSha: plan.sourceSha, planId: plan.planId, start: false }),
+	);
+	expect([created.operation, created.version, created.started]).toEqual(['release', '1.2.4', undefined]);
+	expect((await world.db.prepare('SELECT action FROM audit WHERE target=?').bind(created.id).all()).results)
+		.toEqual([{ action: 'execution.release' }]);
 });
 
 test('releasing a carried version refuses a version tag on another commit', async () => {

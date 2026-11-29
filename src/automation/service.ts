@@ -318,7 +318,7 @@ export class AutomationService {
 			refreshed: (name, repository, saved, snapshot) =>
 				Effect.gen({ self: this }, function*() {
 					yield* this.releaseFromManifest(repository, saved).pipe(
-						this.store.auditFailure('beepboop', 'release.push.failed', name),
+						this.store.auditFailure('beepboop', 'execution.push.failed', name),
 					);
 					yield* maintainSetup(this.store, this.gateway, snapshot, this.publishingAccess(snapshot.repository)).pipe(
 						this.store.auditFailure('beepboop', 'repository.setup.failed', name),
@@ -562,7 +562,7 @@ export class AutomationService {
 					releaseExecution.approvedBy = 'start';
 					releaseExecution.started = started.started;
 				} else if (merge && held && stream.release.approval === 'merge') releaseExecution.approvedBy = 'merge';
-				yield* this.store.audit('beepboop', 'release.push', releaseExecution.id);
+				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
 		});
@@ -611,7 +611,7 @@ export class AutomationService {
 					releaseExecution.started = started.started;
 					releaseExecution.initiatedBy = started.started.actor;
 				} else if (merged && stream.release.approval === 'merge') releaseExecution.approvedBy = 'merge';
-				yield* this.store.audit('beepboop', 'release.push', releaseExecution.id);
+				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
 		});
@@ -763,7 +763,7 @@ export class AutomationService {
 				const observed = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
 				if (!(yield* this.coordinators.execution(repository.id, observed))) {
 					yield* this.coordinators.observeRun(repository.id, run.id);
-					yield* this.store.audit('beepboop', 'release.backfill', `${repository.name}:${tag.name}:${run.id}`);
+					yield* this.store.audit('beepboop', 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
 				}
 				return { run: run.id, file: binding.file, covered };
 			}

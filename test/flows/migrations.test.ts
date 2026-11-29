@@ -162,3 +162,38 @@ test('ephemeral documents keep their kind, drop kindless rows and lose the CLI a
 		{ action: 'grant.revoke' },
 	]);
 });
+
+test('stored audit actions on executions take the execution prefix and the hook and WinGet actions their route names', () => {
+	const migration = '0032_execution_audit_actions.sql';
+	const db = new TestD1(migrationFiles().filter(file => file < migration));
+	const renamed = {
+		'release.backfill': 'execution.backfill',
+		'release.checks.rerun': 'execution.checks.rerun',
+		'release.checks.skip': 'execution.checks.skip',
+		'release.prepare': 'execution.prepare',
+		'release.prepare-set': 'execution.prepare-set',
+		'release.prepared': 'execution.prepared',
+		'release.publish': 'execution.publish',
+		'release.push': 'execution.push',
+		'release.push.failed': 'execution.push.failed',
+		'release.start': 'execution.start',
+		'release.start-set': 'execution.start-set',
+		'hooks.prepare': 'hooks.update',
+		'winget.request': 'winget.submit',
+		'execution.cancel': 'execution.cancel',
+		'winget.submit': 'winget.submit',
+	};
+	for (const action of Object.keys(renamed)) {
+		db.sqlite.run('INSERT INTO audit(id,actor,action,target,created_at) VALUES(?,?,?,?,?)', [
+			action,
+			'admin',
+			action,
+			'x',
+			now,
+		]);
+	}
+	db.sqlite.run(readFileSync(join(migrationsDirectory, migration), 'utf8'));
+	expect(db.sqlite.query('SELECT id, action FROM audit ORDER BY id').all()).toEqual(
+		Object.entries(renamed).sort(([left], [right]) => left < right ? -1 : 1).map(([id, action]) => ({ id, action })),
+	);
+});

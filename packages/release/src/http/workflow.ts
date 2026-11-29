@@ -279,8 +279,8 @@ export const workflowEndpoints = {
 				context.identity,
 				edits,
 			);
-			const audit = store.audit(`run:${context.identity.runId}`, 'release.prepared', result.url)
-				.pipe(logRecovered('release.prepared-audit-failed', { executionId: execution.id }));
+			const audit = store.audit(`run:${context.identity.runId}`, 'execution.prepared', result.url)
+				.pipe(logRecovered('execution.prepared-audit-failed', { executionId: execution.id }));
 			if (context.service.defer) context.service.defer(Effect.runPromiseWith(yield* Effect.context())(audit));
 			else yield* audit;
 			return result;
