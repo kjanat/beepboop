@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1.ts';
 import { defined } from '@root/test/support/defined.ts';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
@@ -131,7 +132,7 @@ test('a release of the same version is proof for a preparation and for no other 
 		const store = new Store(db);
 		await Effect.runPromise(new ProjectionStore(db, projectionRules).apply([projection('same', '1.0.0', 50)]));
 		const proof = [{ repositoryId: 1, stream: defaultStreamName, version: '1.0.0', completedAt: 50 }];
-		const preparation = { ...candidate, operation: 'prepare' };
+		const preparation = { ...candidate, operation: operationOf('prepare') };
 		expect(await Effect.runPromise(store.completionEvidence([preparation]))).toEqual(proof);
 		expect(await Effect.runPromise(store.completionEvidence([{ ...preparation, updatedAt: 50 }]))).toEqual([]);
 		expect(await Effect.runPromise(store.completionEvidence([{ ...preparation, version: '1.0.1' }]))).toEqual([]);

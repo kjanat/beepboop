@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { runWorkflow } from '@root/test/support/repositories.ts';
@@ -399,7 +400,7 @@ test('a failed run counts as succeeded once every required publication is on the
 	const [first] = await complete(repository, failure);
 	expect([first?.state, first?.reason]).toEqual(['failed', 'GitHub workflow failed']);
 	world.npm.publish('widget', '1.2.0');
-	await world.coordinator(repository).recover(first?.id ?? '', 'reconcile', { kind: 'admin', subject: 'test' });
+	await world.coordinator(repository).recover(defined(first).id, 'reconcile', { kind: 'admin', subject: 'test' });
 	await world.wait(2_000);
 	const journal = await world.coordinator(repository).exportJournal();
 	const late = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => decodeExecutionV1(entry.value));
@@ -814,7 +815,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 		path: '.github/workflows/publish.yml',
 	});
 	const followed = executions.find(execution => execution.runId === 9002);
-	expect(followed?.operation).toBe('publish');
+	expect(followed?.operation).toBe<string | undefined>('publish');
 	expect(followed?.version).toBe('1.2.0');
 	expect(followed?.publications.map(publication => [publication.id, publication.outcome])).toEqual([
 		['pkg:npm/widget', 'succeeded'],
@@ -895,7 +896,7 @@ test("a tag glob on one workflow does not reclassify another workflow's branch r
 		'refs/tags/*',
 	]);
 	const [execution] = await observe(repository, 'push', 'main', '.github/workflows/snapshot.yml');
-	expect(execution?.operation).toBe('snapshot');
+	expect(execution?.operation).toBe<string | undefined>('snapshot');
 	expect(execution?.state).toBe('succeeded');
 	expect(execution?.version).toBeUndefined();
 });

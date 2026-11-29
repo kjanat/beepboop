@@ -145,8 +145,10 @@ test('a forced restart needs the whole stream and exactly one stopped release on
 	expect(restartIncludesWholeReleaseStream(stream(), inventory, undefined)).toBe(true);
 	expect(restartIncludesWholeReleaseStream(stream(), inventory, ['pkg:cargo/a'])).toBe(false);
 	const failed = stopped();
-	expect(stoppedReleaseOwningTag([failed], '1.2.0', tag)?.id).toBe('stopped');
-	expect(stoppedReleaseOwningTag([stopped({ state: 'cancelled' })], '1.2.0', tag)?.id).toBe('stopped');
+	expect(stoppedReleaseOwningTag([failed], '1.2.0', tag)?.id).toBe<string | undefined>('stopped');
+	expect(stoppedReleaseOwningTag([stopped({ state: 'cancelled' })], '1.2.0', tag)?.id).toBe<string | undefined>(
+		'stopped',
+	);
 	expect(stoppedReleaseOwningTag([failed, stopped({ id: 'other' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([stopped({ state: 'ready' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([failed], '1.2.0', { ...tag, commit: 'c'.repeat(40) })).toBeUndefined();

@@ -469,7 +469,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 					publication => [publication.id, publication.version, publication.outcome],
 				)
 			).sort();
-		expect(journaled.map(entry => [entry.operation, entry.state]).sort()).toEqual([
+		expect(journaled.map(entry => [entry.operation, entry.state]).sort()).toEqual<string[][]>([
 			['crates', 'succeeded'],
 			['observe-release', 'succeeded'],
 			['prepare', 'succeeded'],
@@ -783,7 +783,7 @@ test('the crates start once the build jobs pass while npm still runs', async () 
 	await notify('completed');
 	await world.wait(16_000);
 	expect(crateRuns()).toHaveLength(1);
-	expect((await executions()).map(entry => [entry.operation, entry.state]).sort()).toEqual([
+	expect((await executions()).map(entry => [entry.operation, entry.state]).sort()).toEqual<string[][]>([
 		['crates', 'running'],
 		['observe-release', 'failed'],
 	]);
@@ -805,7 +805,9 @@ test('the crates never start when a build job fails', async () => {
 	await notify('completed');
 	await world.wait(16_000);
 	expect(crateRuns()).toEqual([]);
-	expect((await executions()).map(entry => [entry.operation, entry.state])).toEqual([['observe-release', 'failed']]);
+	expect((await executions()).map(entry => [entry.operation, entry.state])).toEqual<string[][]>([
+		['observe-release', 'failed'],
+	]);
 }, 60_000);
 
 test('a completed run starts the crates when its build jobs passed, after tracking gave up', async () => {
@@ -831,7 +833,7 @@ test('a completed run starts the crates when its build jobs passed, after tracki
 	await notify('completed');
 	await world.wait(32_000);
 	expect(crateRuns()).toHaveLength(1);
-	expect((await executions()).map(entry => [entry.operation, entry.state]).sort()).toEqual([
+	expect((await executions()).map(entry => [entry.operation, entry.state]).sort()).toEqual<string[][]>([
 		['crates', 'running'],
 		['observe-release', 'failed'],
 	]);

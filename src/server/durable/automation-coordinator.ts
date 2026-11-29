@@ -28,6 +28,7 @@ import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -243,7 +244,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ repositoryId, stream },
 		);
 	}
-	execution(id: string): Promise<Execution | undefined> {
+	execution(id: ExecutionId): Promise<Execution | undefined> {
 		return this.run(ExecutionControl.use(control => control.execution(id)), 'coordinator.execution', {
 			executionId: id,
 		});
@@ -299,7 +300,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			executionId: id,
 		});
 	}
-	releaseOperations(preparationId: string, workflowId: string): Promise<ReleaseOperation[]> {
+	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<ReleaseOperation[]> {
 		return this.run(
 			ReleaseSets.use(sets => sets.operations(preparationId, workflowId)),
 			'coordinator.releaseOperations',
@@ -309,21 +310,25 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	reservePublishSlot(preparationId: string, workflowId: string, id: string): Promise<number> {
+	reservePublishSlot(preparationId: ExecutionId, workflowId: string, id: ExecutionId): Promise<number> {
 		return this.serial(
 			ReleaseSets.use(sets => sets.reserve(preparationId, workflowId, id)),
 			'coordinator.reservePublishSlot',
 			{ preparationId, workflowId, executionId: id },
 		);
 	}
-	operationDelay(preparationId: string, workflowId: string, id: string): Promise<number> {
+	operationDelay(preparationId: ExecutionId, workflowId: string, id: ExecutionId): Promise<number> {
 		return this.run(
 			ReleaseSets.use(sets => sets.delay(preparationId, workflowId, id)),
 			'coordinator.operationDelay',
 			{ preparationId, workflowId, executionId: id },
 		);
 	}
-	advanceReleaseOperation(preparationId: string, workflowId: string, id: string): Promise<Execution['state']> {
+	advanceReleaseOperation(
+		preparationId: ExecutionId,
+		workflowId: string,
+		id: ExecutionId,
+	): Promise<Execution['state']> {
 		return this.serial(
 			Effect.flatMap(
 				Reconciler,
@@ -334,21 +339,21 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ preparationId, workflowId, executionId: id },
 		);
 	}
-	releaseWorkflowInterrupted(preparationId: string, workflowId: string): Promise<void> {
+	releaseWorkflowInterrupted(preparationId: ExecutionId, workflowId: string): Promise<void> {
 		return this.serial(
 			ReleaseSets.use(sets => sets.interrupted(preparationId, workflowId)),
 			'coordinator.releaseWorkflowInterrupted',
 			{ preparationId, workflowId },
 		);
 	}
-	completeReleaseWorkflow(preparationId: string, workflowId: string): Promise<void> {
+	completeReleaseWorkflow(preparationId: ExecutionId, workflowId: string): Promise<void> {
 		return this.serial(
 			ReleaseSets.use(sets => sets.complete(preparationId, workflowId)),
 			'coordinator.completeReleaseWorkflow',
 			{ preparationId, workflowId },
 		);
 	}
-	startReleaseSet(preparationId: string, target: string): Promise<Execution[]> {
+	startReleaseSet(preparationId: ExecutionId, target: string): Promise<Execution[]> {
 		return this.serial(ReleaseSets.use(sets => sets.start(preparationId, target)), 'coordinator.startReleaseSet', {
 			preparationId,
 		});
@@ -359,18 +364,18 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			repositoryId: execution.repositoryId,
 		});
 	}
-	prepared(id: string, identity: RunIdentity, edits: Edit[]): Promise<PreparationResult> {
+	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<PreparationResult> {
 		return this.serial(RunCallbacks.use(callbacks => callbacks.prepared(id, identity, edits)), 'coordinator.prepared', {
 			executionId: id,
 		});
 	}
-	register(id: string, identity: RunIdentity): Promise<Execution> {
+	register(id: ExecutionId, identity: RunIdentity): Promise<Execution> {
 		return this.serial(RunCallbacks.use(callbacks => callbacks.register(id, identity)), 'coordinator.register', {
 			executionId: id,
 		});
 	}
 	refs(
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		complete = false,
 		suppliedFiles: DistributionFile[] = [],
@@ -385,7 +390,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	publishRelease(id: string, identity: RunIdentity): Promise<Execution> {
+	publishRelease(id: ExecutionId, identity: RunIdentity): Promise<Execution> {
 		return this.serial(
 			GitHubReleases.use(releases => releases.publish(id, identity)),
 			'coordinator.publishRelease',
@@ -407,7 +412,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		);
 	}
 	report(
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		publications: Publication[],
 		artifacts: Artifact[],
@@ -418,7 +423,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	publishNext(id: string, identity: RunIdentity): Promise<NextStep> {
+	publishNext(id: ExecutionId, identity: RunIdentity): Promise<NextStep> {
 		return this.serial(
 			Effect.gen(function*() {
 				const step = yield* (yield* PublicationLedger).next(id, identity);
@@ -430,7 +435,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	publishClaim(id: string, identity: RunIdentity, purl: string, digest: string): Promise<ClaimStep> {
+	publishClaim(id: ExecutionId, identity: RunIdentity, purl: string, digest: string): Promise<ClaimStep> {
 		return this.serial(
 			Effect.gen(function*() {
 				const step = yield* (yield* PublicationLedger).claim(id, identity, purl, digest);
@@ -442,14 +447,14 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	publishReport(id: string, identity: RunIdentity, report: PublishReport): Promise<ReportStep> {
+	publishReport(id: ExecutionId, identity: RunIdentity, report: PublishReport): Promise<ReportStep> {
 		return this.serial(
 			PublicationLedger.use(ledger => ledger.report(id, identity, report)),
 			'coordinator.publishReport',
 			{ executionId: id },
 		);
 	}
-	approve(id: string, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<Execution> {
+	approve(id: ExecutionId, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<Execution> {
 		return this.serial(
 			ExecutionControl.use(control => control.approve(id, commitSha, actor, mode)),
 			'coordinator.approve',
@@ -458,12 +463,12 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	binaryProgress(id: string): Promise<BinaryProgress> {
+	binaryProgress(id: ExecutionId): Promise<BinaryProgress> {
 		return this.run(ExecutionControl.use(control => control.binaryProgress(id)), 'coordinator.binaryProgress', {
 			executionId: id,
 		});
 	}
-	approvalReadiness(id: string): Promise<ApprovalReadiness> {
+	approvalReadiness(id: ExecutionId): Promise<ApprovalReadiness> {
 		return this.run(ExecutionControl.use(control => control.approvalReadiness(id)), 'coordinator.approvalReadiness', {
 			executionId: id,
 		});
@@ -474,7 +479,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			stream,
 		});
 	}
-	resolveChecks(id: string, choice: CheckChoice, actor: Actor): Promise<Execution> {
+	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<Execution> {
 		return this.serial(ApprovalGate.use(gate => gate.resolveChecks(id, choice, actor)), 'coordinator.resolveChecks', {
 			executionId: id,
 		});
@@ -485,7 +490,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		version: string,
 		primary: string,
 		conflicts: RefState[],
-		restartId?: string,
+		restartId?: ExecutionId,
 	): Promise<RefState[]> {
 		return this.run(
 			RefPublication.use(publication =>
@@ -496,12 +501,12 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		);
 	}
 
-	recover(id: string, action: RecoveryAction, actor: Actor): Promise<Execution> {
+	recover(id: ExecutionId, action: RecoveryAction, actor: Actor): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.recover(id, action, actor)), 'coordinator.recover', {
 			executionId: id,
 		});
 	}
-	cancel(id: string, actor: Actor): Promise<Execution> {
+	cancel(id: ExecutionId, actor: Actor): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.cancel(id, actor)), 'coordinator.cancel', {
 			executionId: id,
 		});

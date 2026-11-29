@@ -1,5 +1,7 @@
 import { Effect, Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey, soleMatch } from '@/domain/package-identity.ts';
 import { invalid } from '@/domain/parsing/schema-result.ts';
@@ -11,8 +13,6 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
-import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
-import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
@@ -174,7 +174,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			execution.releaseSet = { preparationId: preparation.id, group: operation.group, required: [] };
 			operations.push(execution);
 		}
-		const bindings = new Map(operations.map(op => [op.operation, op.workflow]));
+		const bindings = new Map<string, Execution['workflow']>(operations.map(op => [op.operation, op.workflow]));
 		yield* Effect.fromResult(dependencyOrder(
 			names,
 			name => {

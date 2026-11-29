@@ -121,7 +121,7 @@ test('the deployed Worker keeps writing after every migration, and this version 
 		{
 			id: 'audit-1',
 			actor: { kind: 'admin', subject: 'admin' },
-			action: 'release.prepare',
+			action: 'execution.prepare',
 			target: 'execution-1',
 			createdAt: now,
 		},

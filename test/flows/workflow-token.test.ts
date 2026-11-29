@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { Effect, Option, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
@@ -38,7 +39,11 @@ function issuer(title: string): TokenIssuer {
 
 function issued(execution: DispatchedExecution | undefined, title = 'Release 1.0.0 (exec-1)') {
 	const log = { audit: () => Effect.void, execution: () => Effect.succeed(execution) };
-	const body = { permissions: { contents: 'read' }, executionId: 'exec-1', includeBotIdentity: false } as const;
+	const body = {
+		permissions: { contents: 'read' },
+		executionId: executionIdOf('exec-1'),
+		includeBotIdentity: false,
+	} as const;
 	return Effect.runPromise(issueWorkflowToken(identity, body, 7, issuer(title), log).pipe(Effect.isSuccess));
 }
 

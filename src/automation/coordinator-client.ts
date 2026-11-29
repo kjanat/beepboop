@@ -6,6 +6,7 @@ import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -36,32 +37,32 @@ import { releaseOperationsSchema } from '@/release/domain/release-set.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 export interface CoordinatorRpc {
-	execution(id: string): Promise<unknown>;
+	execution(id: ExecutionId): Promise<unknown>;
 	enqueue(execution: Execution): Promise<unknown>;
-	register(id: string, identity: RunIdentity): Promise<unknown>;
-	prepared(id: string, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
-	report(id: string, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
+	register(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
+	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
+	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
 	refs(
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		complete?: boolean,
 		suppliedFiles?: DistributionFile[],
 		artifact?: DistributionArtifact,
 		versionTag?: RefState,
 	): Promise<unknown>;
-	publishRelease(id: string, identity: RunIdentity): Promise<unknown>;
+	publishRelease(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
 	releasePublished(tag: string): Promise<unknown>;
 	packagePublished(manager: ManagerName, name: string, version: string): Promise<unknown>;
-	publishNext(id: string, identity: RunIdentity): Promise<unknown>;
-	publishClaim(id: string, identity: RunIdentity, purl: string, digest: string): Promise<unknown>;
-	publishReport(id: string, identity: RunIdentity, report: PublishReport): Promise<unknown>;
-	approve(id: string, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
-	binaryProgress(id: string): Promise<unknown>;
-	approvalReadiness(id: string): Promise<unknown>;
+	publishNext(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
+	publishClaim(id: ExecutionId, identity: RunIdentity, purl: string, digest: string): Promise<unknown>;
+	publishReport(id: ExecutionId, identity: RunIdentity, report: PublishReport): Promise<unknown>;
+	approve(id: ExecutionId, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
+	binaryProgress(id: ExecutionId): Promise<unknown>;
+	approvalReadiness(id: ExecutionId): Promise<unknown>;
 	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
-	resolveChecks(id: string, choice: CheckChoice, actor: Actor): Promise<unknown>;
-	recover(id: string, action: RecoveryAction, actor: Actor): Promise<unknown>;
-	cancel(id: string, actor: Actor): Promise<unknown>;
+	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<unknown>;
+	recover(id: ExecutionId, action: RecoveryAction, actor: Actor): Promise<unknown>;
+	cancel(id: ExecutionId, actor: Actor): Promise<unknown>;
 	wake(): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
 	observeRun(repositoryId: number, runId: number): Promise<unknown>;
@@ -82,7 +83,7 @@ export interface CoordinatorRpc {
 		version: string,
 		primary: string,
 		conflicts: RefState[],
-		restartId?: string,
+		restartId?: ExecutionId,
 	): Promise<unknown>;
 	packageTags(
 		repositoryId: number,
@@ -94,13 +95,13 @@ export interface CoordinatorRpc {
 	reindex(repositoryId: number): Promise<unknown>;
 	releaseEvents(): Promise<unknown>;
 	acknowledgeReleaseEvent(id: string): Promise<unknown>;
-	startReleaseSet(preparationId: string, target: string): Promise<unknown>;
-	releaseOperations(preparationId: string, workflowId: string): Promise<unknown>;
-	reservePublishSlot(preparationId: string, workflowId: string, id: string): Promise<unknown>;
-	operationDelay(preparationId: string, workflowId: string, id: string): Promise<unknown>;
-	advanceReleaseOperation(preparationId: string, workflowId: string, id: string): Promise<unknown>;
-	releaseWorkflowInterrupted(preparationId: string, workflowId: string): Promise<unknown>;
-	completeReleaseWorkflow(preparationId: string, workflowId: string): Promise<unknown>;
+	startReleaseSet(preparationId: ExecutionId, target: string): Promise<unknown>;
+	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<unknown>;
+	reservePublishSlot(preparationId: ExecutionId, workflowId: string, id: ExecutionId): Promise<unknown>;
+	operationDelay(preparationId: ExecutionId, workflowId: string, id: ExecutionId): Promise<unknown>;
+	advanceReleaseOperation(preparationId: ExecutionId, workflowId: string, id: ExecutionId): Promise<unknown>;
+	releaseWorkflowInterrupted(preparationId: ExecutionId, workflowId: string): Promise<unknown>;
+	completeReleaseWorkflow(preparationId: ExecutionId, workflowId: string): Promise<unknown>;
 }
 
 const strings = mutableArray(Schema.String);
@@ -108,29 +109,29 @@ const executionState = Schema.Literals(executionStates);
 const executions = mutableArray(executionSchema);
 
 export class CoordinatorClient extends Context.Service<CoordinatorClient, {
-	readonly execution: (repositoryId: number, id: string) => Effect.Effect<Execution | undefined, DomainError>;
+	readonly execution: (repositoryId: number, id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly enqueue: (repositoryId: number, execution: Execution) => Effect.Effect<Execution, DomainError>;
 	readonly register: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly prepared: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		edits: Edit[],
 	) => Effect.Effect<PreparationResult, DomainError>;
 	readonly report: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		publications: Publication[],
 		artifacts: Artifact[],
 	) => Effect.Effect<Execution, DomainError>;
 	readonly refs: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		complete: boolean,
 		suppliedFiles?: DistributionFile[],
@@ -139,7 +140,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<RefPlan, DomainError>;
 	readonly publishRelease: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly releasePublished: (repositoryId: number, tag: string) => Effect.Effect<void, DomainError>;
@@ -151,48 +152,48 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<void, DomainError>;
 	readonly publishNext: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 	) => Effect.Effect<NextStep, DomainError>;
 	readonly publishClaim: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		purl: string,
 		digest: string,
 	) => Effect.Effect<ClaimStep, DomainError>;
 	readonly publishReport: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		identity: RunIdentity,
 		report: PublishReport,
 	) => Effect.Effect<ReportStep, DomainError>;
 	readonly approve: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		commitSha: string,
 		actor: Actor,
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly binaryProgress: (repositoryId: number, id: string) => Effect.Effect<BinaryProgress, DomainError>;
+	readonly binaryProgress: (repositoryId: number, id: ExecutionId) => Effect.Effect<BinaryProgress, DomainError>;
 	readonly approvalReadiness: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 	) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly gates: (repositoryId: number, stream: StreamName) => Effect.Effect<StreamGates, DomainError>;
 	readonly resolveChecks: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		choice: CheckChoice,
 		actor: Actor,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly recover: (
 		repositoryId: number,
-		id: string,
+		id: ExecutionId,
 		action: RecoveryAction,
 		actor: Actor,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly cancel: (repositoryId: number, id: string, actor: Actor) => Effect.Effect<Execution, DomainError>;
+	readonly cancel: (repositoryId: number, id: ExecutionId, actor: Actor) => Effect.Effect<Execution, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
 	readonly receive: (repositoryId: number, delivery: string, event: InboxEvent) => Effect.Effect<void, DomainError>;
 	readonly observeRun: (repositoryId: number, runId: number) => Effect.Effect<void, DomainError>;
@@ -225,7 +226,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		version: string,
 		primary: string,
 		conflicts: RefState[],
-		restartId?: string,
+		restartId?: ExecutionId,
 	) => Effect.Effect<RefState[], DomainError>;
 	readonly packageTags: (
 		repositoryId: number,
@@ -239,40 +240,40 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly acknowledgeReleaseEvent: (repositoryId: number, id: string) => Effect.Effect<void, DomainError>;
 	readonly startReleaseSet: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		target: string,
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly releaseOperations: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
 	) => Effect.Effect<ReleaseOperation[], DomainError>;
 	readonly reservePublishSlot: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
-		id: string,
+		id: ExecutionId,
 	) => Effect.Effect<number, DomainError>;
 	readonly operationDelay: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
-		id: string,
+		id: ExecutionId,
 	) => Effect.Effect<number, DomainError>;
 	readonly advanceReleaseOperation: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
-		id: string,
+		id: ExecutionId,
 	) => Effect.Effect<ExecutionState, DomainError>;
 	readonly releaseWorkflowInterrupted: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
 	) => Effect.Effect<void, DomainError>;
 	readonly completeReleaseWorkflow: (
 		repositoryId: number,
-		preparationId: string,
+		preparationId: ExecutionId,
 		workflowId: string,
 	) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/CoordinatorClient') {

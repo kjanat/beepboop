@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect } from 'effect';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
@@ -42,7 +43,7 @@ test('the selected publication owns the environment link even when the workflow 
 	const refs = { ...policy, aliases: [] };
 	const tagged = {
 		...run,
-		operation: 'github-release',
+		operation: operationOf('github-release'),
 		moduleTags: [{ id: go, prefix: 'go/v' }],
 		workflow: { ...workflow, refs, publications: [release] },
 	};
@@ -216,7 +217,7 @@ test('the release stage selects all stream packages even when only one is requir
 	if (!stream) throw new Error('Expected main stream');
 	stream.packages = [crate, 'pkg:npm/widget'];
 	stream.mustPublish = [crate];
-	const releaseStage = { ...run, operation: releaseOperation, configuration };
+	const releaseStage: Target = { ...run, operation: releaseOperation, configuration };
 	expect(plannedPublicationUrls(releaseStage)).toEqual({
 		publicationUrls: { [crate]: crateUrl, 'pkg:npm/widget': 'https://npm.im/package/widget/v/0.1.1' },
 	});

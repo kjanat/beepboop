@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, classifyRun } from '@/github/run-state.ts';
 import { parseGitHubRunConclusion, parseGitHubRunStatus } from '@/github/run-values.ts';
@@ -326,5 +327,5 @@ test('a release stage execution without declared publications requires the strea
 		'The workflow run reported no outcome for pkg:npm/widget.',
 	]);
 	expect(settleRun({ ...releaseStage, publications: [published] }, classifyRun(succeeded)).state).toBe('succeeded');
-	expect(unreported({ ...releaseStage, operation: 'mirror' })).toEqual([]);
+	expect(unreported({ ...releaseStage, operation: operationOf('mirror') })).toEqual([]);
 });

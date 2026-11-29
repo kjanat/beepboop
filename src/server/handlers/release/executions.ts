@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { backfillRefusal, backfillRefusalMessage } from '@/domain/configuration/backfill.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -27,7 +28,7 @@ function execution(
 		const known = matches[0]
 			?? (repositoryId === undefined && !shortId.test(id) ? yield* service.store.execution(id) : undefined);
 		const owner = repositoryId ?? known?.repositoryId;
-		const full = known?.id ?? id;
+		const full = known?.id ?? executionIdentifier.make(id);
 		const found = owner === undefined
 			? undefined
 			: yield* service.coordinators.execution(owner, full);

@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'bun:test';
 import { savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -79,7 +80,7 @@ async function insert(base: Awaited<ReturnType<typeof template>>, rows: Row[]) {
 }
 
 const listed = (input: Encoded<typeof executionFilter>) =>
-	Effect.runPromise(client.call(routes.executionsList, input)).then(rows => rows.map(entry => entry.id));
+	Effect.runPromise(client.call(routes.executionsList, input)).then((rows): string[] => rows.map(entry => entry.id));
 
 test('an old execution cancelled after a newer execution started is listed below it', async () => {
 	const base = await template();
@@ -99,8 +100,10 @@ test('an old execution cancelled after a newer execution started is listed below
 	expect(
 		(await Effect.runPromise(store.readExecutions())).map(entry => entry.kind === 'readable' ? entry.value.id : ''),
 	)
-		.toEqual(expected);
-	expect((await Effect.runPromise(store.executions(base.repositoryId))).map(entry => entry.id)).toEqual(expected);
+		.toEqual<string[]>(expected);
+	expect((await Effect.runPromise(store.executions(base.repositoryId))).map(entry => entry.id)).toEqual<string[]>(
+		expected,
+	);
 });
 
 test('unfinished executions are chosen before the 200 row limit, whatever finished executions were touched since', async () => {
@@ -143,7 +146,7 @@ test('legacy blocked rows rank by the state they decode to and stay inside the 2
 	expect(everything).not.toContain('legacy-stuck');
 	expect(await listed({ stream: 'main', limit: 1 })).toEqual(['legacy-awaiting']);
 	const read = await Effect.runPromise(new Store(world.db).readExecutions());
-	expect(read.flatMap(entry => entry.kind === 'readable' ? [entry.value.id] : [])).toEqual(everything);
+	expect(read.flatMap(entry => entry.kind === 'readable' ? [entry.value.id] : [])).toEqual<string[]>(everything);
 });
 
 test('blocked executions that stay blocked do not push an older pending execution out of the 200 row limit', async () => {
@@ -165,7 +168,7 @@ test('blocked executions that stay blocked do not push an older pending executio
 	expect(await listed({ stream: 'main', limit: 1 })).toEqual(['older-pending']);
 	expect(await listed({ states: 'pending,blocked', limit: 2 })).toEqual(['older-pending', 'blocked-200']);
 	const read = await Effect.runPromise(new Store(world.db).readExecutions());
-	expect(read.flatMap(entry => entry.kind === 'readable' ? [entry.value.id] : [])).toEqual(everything);
+	expect(read.flatMap(entry => entry.kind === 'readable' ? [entry.value.id] : [])).toEqual<string[]>(everything);
 });
 
 test('a malformed stored document stays an unreadable row and does not break ordering or filters', async () => {
@@ -230,7 +233,7 @@ test('the releases page still receives a fresh succeeded execution when 200 unfi
 		]),
 	]);
 	const data = await world.run(loaders.prepare({ env: world.env, actor: 'admin', query: {} }));
-	expect(data.executions.map(entry => entry.id)).toEqual(['done']);
+	expect(data.executions.map(entry => entry.id)).toEqual<string[]>(['done']);
 });
 
 test('the prepare page parses its repository ID and stream from the query', async () => {
@@ -277,7 +280,7 @@ test('a short ID is found by an index search on the execution ID', async () => {
 	await insert(base, [['abcdef0123456789', 'running', 1, 1], ['abcdef01ffffffff', 'running', 2, 2]]);
 	const store = new Store(world.db);
 	expect(await Effect.runPromise(store.executionsStarting('abcdef012'))).toEqual([
-		{ id: 'abcdef0123456789', repositoryId: base.repositoryId },
+		{ id: executionIdOf('abcdef0123456789'), repositoryId: base.repositoryId },
 	]);
 	expect(await Effect.runPromise(store.executionsStarting('abcdef01'))).toHaveLength(2);
 	expect(await Effect.runPromise(store.executionsStarting('abcdef02'))).toEqual([]);

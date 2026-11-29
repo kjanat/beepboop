@@ -154,7 +154,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					inventory: { ...source, workflows: configuration.workflows },
 				};
 				const entries: Committed[] = [];
-				const incoming = new Map([[releaseExecution.operation, releaseExecution.id]]);
+				const incoming = new Map<string, string>([[releaseExecution.operation, releaseExecution.id]]);
 				for (const operation of operations) {
 					const member = yield* deriveExecution(releaseExecution, revision, {
 						operation,

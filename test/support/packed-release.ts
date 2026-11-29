@@ -21,6 +21,7 @@ import { jsonFile, passChecks, widget, widgetConfiguration } from '@root/test/su
 import type { SigningKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { TagSignerBinding } from '@/domain/refs.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -70,7 +71,7 @@ export interface PackedSigning {
 
 export interface PackedRelease {
 	repository: Repository;
-	releaseExecutionId: string;
+	releaseExecutionId: ExecutionId;
 	plan: PackedRefPlan;
 	tags: Record<string, string>;
 	refsCompletion: Exchange[];
@@ -78,7 +79,7 @@ export interface PackedRelease {
 
 export async function packedRelease(
 	world: World,
-	beforeRefs?: (releaseExecutionId: string) => Promise<void>,
+	beforeRefs?: (releaseExecutionId: ExecutionId) => Promise<void>,
 	signing?: PackedSigning,
 	githubRelease = false,
 	companionModule?: string,

@@ -1,7 +1,8 @@
-import type { Effect } from 'effect';
-import { Struct } from 'effect';
+import { Effect, Struct } from 'effect';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
@@ -122,8 +123,10 @@ export function executionId(
 	stream: StreamName,
 	operation: string,
 	trigger: ExecutionTrigger,
-): Effect.Effect<string, DomainError> {
-	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger));
+): Effect.Effect<ExecutionId, DomainError> {
+	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger)).pipe(
+		Effect.map(id => executionIdentifier.make(id)),
+	);
 }
 
 function identityHash(repositoryId: number, scope: string, operation: string, key: string) {

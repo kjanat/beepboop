@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
@@ -39,7 +40,7 @@ async function versionPr(
 ) {
 	const { repository, api, prepared } = await requested(merge, allowAutoMerge, prepare, override);
 	expect(prepared.status).toBe(200);
-	return { repository, api, executionId: text(prepared.body, 'id') };
+	return { repository, api, executionId: executionIdOf(text(prepared.body, 'id')) };
 }
 
 async function requested(

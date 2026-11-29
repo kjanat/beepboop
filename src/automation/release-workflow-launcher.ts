@@ -1,11 +1,11 @@
 import { Context, Effect, Layer } from 'effect';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
 
 export interface ReleaseWorkflowParams {
 	repositoryId: number;
-	preparationId: string;
+	preparationId: ExecutionId;
 }
 
 export type ReleaseWorkflowStatus = 'active' | 'complete' | 'interrupted';

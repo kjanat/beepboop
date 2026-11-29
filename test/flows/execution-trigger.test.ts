@@ -32,7 +32,9 @@ test.each<[string, ExecutionTrigger]>([
 test('execution IDs hash the same key as the stored event ID they replace', async () => {
 	const legacy = (key: string) => sha256Hex(JSON.stringify([1, 'main', 'build', key]));
 	for (const key of ['observed:9001', `release:1.2.3:${sha}`, 'manual-run']) {
-		expect(await Effect.runPromise(executionId(1, defaultStreamName, 'build', parseExecutionTrigger(key)))).toBe(
+		expect(await Effect.runPromise(executionId(1, defaultStreamName, 'build', parseExecutionTrigger(key)))).toBe<
+			string
+		>(
 			await legacy(key),
 		);
 	}

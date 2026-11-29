@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { begin, runIdentity } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -36,6 +37,7 @@ import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -366,7 +368,7 @@ async function ledgerOf(repository: Repository, executionId: string) {
 	const value = journal.find(entry => entry.key === `ledger:${executionId}`)?.value;
 	return decodeSync(ledgerSchema, value);
 }
-async function executionOf(repository: Repository, executionId: string) {
+async function executionOf(repository: Repository, executionId: ExecutionId) {
 	const execution = await world.coordinator(repository).execution(executionId);
 	if (!execution) throw new Error('Missing execution');
 	return execution;
@@ -531,7 +533,7 @@ const publishFailed = [
 async function failRun(
 	repository: Repository,
 	identity: FakeWorkflowRunIdentity,
-	executionId: string,
+	executionId: ExecutionId,
 	jobs: Run['jobs'] = publishFailed,
 ) {
 	const run = repository.runs.find(entry => entry.id === identity.runId);
@@ -2360,25 +2362,26 @@ test('a paced crate operation in a release set reserves its crates.io slot once'
 	const { execution } = started(begun, 'main');
 	const storage = world.coordinators.instance(String(repository.id)).storage;
 	const coordinator = world.coordinator(repository);
+	const preparation = executionIdOf('preparation');
 	await storage.put('release-set:preparation', { target: 'main', ids: [execution.id], workflowId: 'workflow' });
 	const stored = await executionOf(repository, execution.id);
 	await storage.put(`execution:${execution.id}`, { ...stored, package: { id: core, manager: 'npm' } });
-	expect((await coordinator.releaseOperations('preparation', 'workflow')).map(operation => operation.paced)).toEqual([
+	expect((await coordinator.releaseOperations(preparation, 'workflow')).map(operation => operation.paced)).toEqual([
 		false,
 	]);
-	await expect(coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).rejects.toThrow(
+	await expect(coordinator.reservePublishSlot(preparation, 'workflow', execution.id)).rejects.toThrow(
 		'Operation is not a paced publication in this release',
 	);
 	await storage.put(`execution:${execution.id}`, { ...stored, package: { id: core, manager: 'cargo' } });
-	expect((await coordinator.releaseOperations('preparation', 'workflow')).map(operation => operation.paced)).toEqual([
+	expect((await coordinator.releaseOperations(preparation, 'workflow')).map(operation => operation.paced)).toEqual([
 		true,
 	]);
 	const now = Date.now();
 	await world.budgets.instance('crates-io').storage.put('arrival:update', now + 40 * 60_000);
 	const from = world.budgets.calls.length;
-	expect(await coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).toBe(11 * 60_000);
+	expect(await coordinator.reservePublishSlot(preparation, 'workflow', execution.id)).toBe(11 * 60_000);
 	world.advance(60_000);
-	expect(await coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).toBe(10 * 60_000);
+	expect(await coordinator.reservePublishSlot(preparation, 'workflow', execution.id)).toBe(10 * 60_000);
 	expect(budgetCalls(from)).toEqual([['PublishBudget:crates-io', 'reserve'], ['PublishBudget:crates-io', 'reserve']]);
 	expect(await arrivals()).toEqual([undefined, now + 41 * 60_000]);
 	const reserved = await executionOf(repository, execution.id);

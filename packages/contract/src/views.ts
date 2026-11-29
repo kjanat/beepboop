@@ -3,6 +3,7 @@ import { approvalReadinessFields } from '@/domain/approval-readiness.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { Grant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { approvalRequest, retiredStates } from '@/domain/execution-state-groups.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
@@ -81,7 +82,7 @@ export const executionPublicationView = mutableStruct({
 export type ExecutionPublicationView = Decoded<typeof executionPublicationView>;
 
 export const executionView = mutableStruct({
-	id: Schema.String,
+	id: executionIdentifier,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
 	stream: streamNameSchema,

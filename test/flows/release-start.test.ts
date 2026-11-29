@@ -17,6 +17,7 @@ import {
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { releaseStarts } from '@/domain/release-start.ts';
 import type { ApprovalPolicy, Versioning, VersionLandingRoute } from '@/domain/setup-terms.ts';
 import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
@@ -41,7 +42,7 @@ eachWorld(created => {
 });
 
 const plan = looseStruct({ sourceSha: Schema.String, planId: Schema.String, starts: Schema.Boolean });
-const execution = looseStruct({ id: Schema.String, operation: Schema.String, state: Schema.String });
+const execution = looseStruct({ id: executionIdentifier, operation: Schema.String, state: Schema.String });
 
 async function configured(
 	start: Decoded<typeof releaseStarts>,

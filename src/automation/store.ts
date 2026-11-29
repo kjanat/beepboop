@@ -2,6 +2,8 @@ import { Effect, Schema } from 'effect';
 import type { ExecutionFilter } from '@/contract/routes.ts';
 import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
@@ -95,14 +97,14 @@ export class Store {
 	execution(id: string): Effect.Effect<Execution | undefined, DomainError> {
 		return this.document('executions', id, decodeExecutionV1);
 	}
-	executionsStarting(prefix: string): Effect.Effect<{ id: string; repositoryId: number }[], DomainError> {
+	executionsStarting(prefix: string): Effect.Effect<{ id: ExecutionId; repositoryId: number }[], DomainError> {
 		return this.sql.all(
 			'SELECT id, repository_id FROM executions WHERE id>=?1 AND id<?2 ORDER BY id LIMIT 2',
 			prefix,
 			`${prefix}g`,
 		).pipe(
 			Effect.flatMap(rows =>
-				parse(mutableArray(mutableStruct({ id: Schema.String, repository_id: Schema.Finite })), rows)
+				parse(mutableArray(mutableStruct({ id: executionIdentifier, repository_id: Schema.Finite })), rows)
 			),
 			Effect.map(rows => rows.map(row => ({ id: row.id, repositoryId: row.repository_id }))),
 		);

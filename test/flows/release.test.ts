@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { defined } from '@root/test/support/defined.ts';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { ExecutionChanges } from '@root/test/support/executions.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import { ownerId } from '@root/test/support/github.ts';
@@ -329,12 +330,12 @@ test('the overview counts only executions that still need the user and shows eac
 	if (!record) throw new Error('No stored repository');
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
 		...inAnyState(finished, state),
-		id,
+		id: executionIdOf(id),
 		createdAt: at,
 		updatedAt: at,
 		...changes,
 	});
-	const prepared = { operation: 'prepare', publications: [], sourceSha: 'a'.repeat(40) };
+	const prepared = { operation: operationOf('prepare'), publications: [], sourceSha: 'a'.repeat(40) };
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const readable = [
 		run('prepare-failed', 1, { ...prepared, state: 'failed' }),
@@ -352,7 +353,7 @@ test('the overview counts only executions that still need the user and shows eac
 		repositories: { readable: [], unreadable: [] },
 		executions: { readable, unreadable: [] },
 	});
-	expect([view.attention, view.waiting.map(entry => entry.id), view.active]).toEqual([
+	expect([view.attention, view.waiting.map(entry => entry.id), view.active]).toEqual<(number | string[])[]>([
 		2,
 		['waiting', 'abandoned'],
 		1,
@@ -412,7 +413,7 @@ test('an execution cancelled after a newer release started stays below the unfin
 		{ state = finished.state, ...changes }: ExecutionChanges,
 	): Execution => ({
 		...inAnyState(finished, state),
-		id,
+		id: executionIdOf(id),
 		createdAt,
 		updatedAt,
 		publications: [],
@@ -434,7 +435,7 @@ test('an execution cancelled after a newer release started stays below the unfin
 		executions: { readable, unreadable: [] },
 	});
 	expect(view.releases.map(release => release.version)).toEqual(releases);
-	expect(view.waiting.map(entry => entry.id)).toEqual(['awaiting', 'stale-cancelled', 'stale-failed']);
+	expect(view.waiting.map(entry => entry.id)).toEqual<string[]>(['awaiting', 'stale-cancelled', 'stale-failed']);
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Overview.astro'));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
@@ -483,7 +484,7 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 		const { finished } = await finishedRelease('pending');
 		const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
 			...inAnyState(finished, state),
-			id,
+			id: executionIdOf(id),
 			createdAt: at,
 			updatedAt: at,
 			publications: [],
@@ -510,9 +511,9 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			required: false,
 		};
 		const readable = [
-			run('crates-execution', 5, { operation: 'crates', state: 'running', runId: 44, runAttempt: 1 }),
+			run('crates-execution', 5, { operation: operationOf('crates'), state: 'running', runId: 44, runAttempt: 1 }),
 			run('observe-release-execution', 4, {
-				operation: 'observe-release',
+				operation: operationOf('observe-release'),
 				state: 'failed',
 				runId: 43,
 				runAttempt: 2,
@@ -596,7 +597,7 @@ test('the executions page filters by repository and folds a settled release', as
 	const readable: Execution[] = [
 		inState({
 			...unstarted,
-			id: 'old-a',
+			id: executionIdOf('old-a'),
 			version: '1.0.0',
 
 			reason: `Cancelled by ${actor}`,
@@ -605,19 +606,22 @@ test('the executions page filters by repository and folds a settled release', as
 		}, 'cancelled'),
 		inState({
 			...unstarted,
-			id: 'old-b',
+			id: executionIdOf('old-b'),
 			version: '1.0.0',
 
 			reason: `Cancelled by ${actor}`,
 			createdAt: 2,
 			updatedAt: 2,
 		}, 'cancelled'),
-		inState({ ...finished, id: 'done', publications: published, createdAt: 3, updatedAt: 3 }, 'succeeded'),
+		inState(
+			{ ...finished, id: executionIdOf('done'), publications: published, createdAt: 3, updatedAt: 3 },
+			'succeeded',
+		),
 		inState({
 			...unstarted,
-			id: 'observed',
+			id: executionIdOf('observed'),
 			trigger: parseExecutionTrigger('observed:77'),
-			operation: 'crates',
+			operation: operationOf('crates'),
 
 			publications: [],
 			runId: 77,
@@ -626,7 +630,7 @@ test('the executions page filters by repository and folds a settled release', as
 		}, 'succeeded'),
 		inState({
 			...finished,
-			id: 'other',
+			id: executionIdOf('other'),
 			repository: 'octo/gadget',
 			repositoryId: 99,
 
@@ -650,13 +654,13 @@ test('the executions page filters by repository and folds a settled release', as
 	expect([...needingUser(unpublished)]).toEqual(['old-b']);
 	const hotfix = readable.map(run => run.version === '1.0.0' ? { ...run, version: '2.0.0' } : run);
 	expect([...needingUser(hotfix, completed)]).toEqual(['old-b']);
-	const set = (group: string) => ({ preparationId: 'set', group, required: [] });
+	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, required: [] });
 	const groups = readable.map(run => ({ ...run, releaseSet: set(run.version === '1.0.0' ? 'widget' : 'gadget') }));
 	expect([...needingUser(groups, completed)]).toEqual(['old-b']);
 	const prepared = {
 		...inState(finished, 'failed'),
-		id: 'prepare-failed',
-		operation: 'prepare',
+		id: executionIdOf('prepare-failed'),
+		operation: operationOf('prepare'),
 		publications: [],
 		createdAt: 1,
 		updatedAt: 1,
@@ -751,8 +755,8 @@ test('an earlier execution that still needs the user decides its stage and stays
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const readable: Execution[] = [
-		inState({ ...finished, id: 'unknown', publications: [], createdAt: 1 }, 'uncertain'),
-		inState({ ...finished, id: 'done', publications: published, createdAt: 2 }, 'succeeded'),
+		inState({ ...finished, id: executionIdOf('unknown'), publications: [], createdAt: 1 }, 'uncertain'),
+		inState({ ...finished, id: executionIdOf('done'), publications: published, createdAt: 2 }, 'succeeded'),
 	];
 	const [release] = releaseSummaries(readable);
 	if (!release) throw new Error('No release');
@@ -760,12 +764,12 @@ test('an earlier execution that still needs the user decides its stage and stays
 	expect([view?.status.label, view?.open, view?.stages.map(stage => [stage.execution?.id, stage.tone])]).toEqual([
 		'Needs attention',
 		true,
-		[['unknown', 'warn']],
+		[[executionIdOf('unknown'), 'warn']],
 	]);
 	expect(view?.stages.flatMap(stage => stage.executions).map(entry => [entry.execution.id, entry.earlier, entry.open]))
 		.toEqual([
-			['done', false, false],
-			['unknown', true, true],
+			[executionIdOf('done'), false, false],
+			[executionIdOf('unknown'), true, true],
 		]);
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();
@@ -869,10 +873,10 @@ test('a stage with one execution per package stays unfinished until every packag
 	const { finished } = await finishedRelease('pending');
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
 		...inAnyState(finished, state),
-		id,
+		id: executionIdOf(id),
 		createdAt: at,
 		updatedAt: at,
-		operation: 'publish',
+		operation: operationOf('publish'),
 		publications: [],
 		runAttempt: 1,
 		...changes,
@@ -890,9 +894,9 @@ test('a stage with one execution per package stays unfinished until every packag
 		'running, 1 of 2 packages succeeded, attempt 2',
 	]);
 	expect(stage?.executions.map(entry => [entry.execution.id, entry.earlier, entry.open])).toEqual([
-		['core-running', false, true],
-		['core-failed', true, false],
-		['cli-done', false, false],
+		[executionIdOf('core-running'), false, true],
+		[executionIdOf('core-failed'), true, false],
+		[executionIdOf('cli-done'), false, false],
 	]);
 	expect(pipeline(release, Date.now())?.status).toEqual({ tone: 'active', label: 'In progress' });
 });
@@ -920,7 +924,7 @@ test('stages follow the configured order and leave out the ones a release skippe
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
 		...inAnyState(finished, state),
 		configuration,
-		id,
+		id: executionIdOf(id),
 		createdAt: at,
 		updatedAt: at,
 		publications: [],
@@ -933,13 +937,13 @@ test('stages follow the configured order and leave out the ones a release skippe
 			stage => [stage.operation, stage.note, stage.executions.map(e => e.open)],
 		);
 	};
-	expect(stagesOf([run('lint', 1, { operation: 'lint', state: 'succeeded' })])).toEqual([
+	expect(stagesOf([run('lint', 1, { operation: operationOf('lint'), state: 'succeeded' })])).toEqual([
 		['lint', 'succeeded', [false]],
 		['release', 'not run', []],
 		['observe-release', 'not run', []],
 		['crates', 'not run', []],
 	]);
-	expect(stagesOf([run('observed', 1, { operation: 'observe-release', state: 'cancelled' })])).toEqual([
+	expect(stagesOf([run('observed', 1, { operation: operationOf('observe-release'), state: 'cancelled' })])).toEqual([
 		['observe-release', 'cancelled', [true]],
 		['crates', 'not run', []],
 	]);
@@ -985,8 +989,8 @@ test('a release stays publishing until the observed workflow that owns its packa
 	const observed = (state: Execution['state'], outcome: 'succeeded' | 'failed' | 'cancelled'): Execution =>
 		inAnyState({
 			...succeededRelease,
-			id: 'observed',
-			operation: 'publish',
+			id: executionIdOf('observed'),
+			operation: operationOf('publish'),
 			trigger: parseExecutionTrigger('observed:1'),
 			publications: [{ ...npm, outcome }],
 			createdAt: 2,
@@ -1044,12 +1048,12 @@ test('a later execution replaces a failed execution only for the same release ta
 	const { finished } = await finishedRelease('pending');
 	const run = (id: string, at: number, { state = 'failed', ...changes }: ExecutionChanges): Execution => ({
 		...inAnyState(finished, state),
-		id,
+		id: executionIdOf(id),
 		createdAt: at,
 		updatedAt: at,
 		...changes,
 	});
-	const set = (group: string) => ({ preparationId: 'set', group, required: [] });
+	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, required: [] });
 	const plan = (id: string) => ({
 		_tag: 'ReleaseSet' as const,
 		lockfiles: [],
@@ -1077,7 +1081,7 @@ test('a later execution replaces a failed execution only for the same release ta
 		prepare('z-failed', 5, 'z', 'failed'),
 		prepare('z-done', 6, 'z', 'succeeded'),
 	];
-	expect(readable.filter(entry => needingUser(readable).has(entry.id)).map(entry => entry.id)).toEqual([
+	expect(readable.filter(entry => needingUser(readable).has(entry.id)).map(entry => entry.id)).toEqual<string[]>([
 		'a-failed',
 		'x-failed',
 	]);
@@ -1085,14 +1089,14 @@ test('a later execution replaces a failed execution only for the same release ta
 
 test('an execution that publishes once its checks pass is not waiting for the user', async () => {
 	const { finished } = await finishedRelease('pending');
-	const waiting = { ...inState(finished, 'awaiting-approval'), id: 'waiting' };
-	const started = { ...waiting, id: 'started', approvedBy: 'start' as const };
+	const waiting = { ...inState(finished, 'awaiting-approval'), id: executionIdOf('waiting') };
+	const started = { ...waiting, id: executionIdOf('started'), approvedBy: 'start' as const };
 	const streams = finished.configuration.streams;
 	const stream = streams[finished.stream];
 	if (!stream) throw new Error('No stream');
 	const pushed = {
 		...waiting,
-		id: 'pushed',
+		id: executionIdOf('pushed'),
 		configuration: {
 			...finished.configuration,
 			streams: {
@@ -1129,8 +1133,8 @@ test('an execution that publishes once its checks pass is not waiting for the us
 test('a newer active execution decides the release badge over earlier verified publications', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
-	const done = { ...inState(finished, 'succeeded'), id: 'done', publications: published, createdAt: 1 };
-	const rerun = { ...inState(finished, 'running'), id: 'newer', publications: [], createdAt: 2 };
+	const done = { ...inState(finished, 'succeeded'), id: executionIdOf('done'), publications: published, createdAt: 1 };
+	const rerun = { ...inState(finished, 'running'), id: executionIdOf('newer'), publications: [], createdAt: 2 };
 	const [release] = releaseSummaries([done, rerun]);
 	if (!release) throw new Error('No release');
 	expect([release.latest.id, release.verified, releaseStatus(release).label]).toEqual(['newer', 1, 'In progress']);
@@ -1195,12 +1199,12 @@ test('the execution card wait names a merged version PR as its origin', async ()
 
 test('executions created in the same millisecond have one order whatever the input order', async () => {
 	const { finished } = await finishedRelease('pending');
-	const failed = { ...inState(finished, 'failed'), id: 'a-failed', createdAt: 5 };
-	const retried = { ...inState(finished, 'running'), id: 'b-running', createdAt: 5 };
+	const failed = { ...inState(finished, 'failed'), id: executionIdOf('a-failed'), createdAt: 5 };
+	const retried = { ...inState(finished, 'running'), id: executionIdOf('b-running'), createdAt: 5 };
 	for (const input of [[failed, retried], [retried, failed]]) {
 		const [release] = releaseSummaries(input);
 		expect([release?.latest.id, release?.executions.map(execution => execution.id), [...needingUser(input)]]).toEqual([
-			'b-running',
+			executionIdOf('b-running'),
 			['a-failed', 'b-running'],
 			[],
 		]);
@@ -1227,7 +1231,7 @@ test('an execution whose workflow run finished and whose publication cannot be r
 	expect(finished.publications.map(publication => publication.outcome)).toEqual(['skipped']);
 	expect(executionCard(finished, Date.now()).missing).toEqual(['pkg:npm/widget']);
 	const releaseSet = {
-		preparationId: 'preparation',
+		preparationId: executionIdOf('preparation'),
 		group: 'main',
 		required: [],
 		workflowId: 'set',
@@ -1339,7 +1343,7 @@ test('the state filter matches the state a stored blocked execution decodes to a
 	const store = new Store(world.db);
 	const found = async (states: Execution['state'][], limit?: number) =>
 		(await Effect.runPromise(store.filteredExecutions({ states, ...(limit === undefined ? {} : { limit }) })))
-			.map(execution => [execution.id, execution.state]);
+			.map((execution): string[] => [execution.id, execution.state]);
 	expect(await found(['verifying'])).toEqual([[finished.id, 'verifying']]);
 	expect(await found(['awaiting-approval'])).toEqual([['legacy-approval', 'awaiting-approval']]);
 	expect(await found(['blocked'])).toEqual([['legacy-blocked', 'blocked']]);
@@ -1549,8 +1553,8 @@ test('a later publication of the released version creates the package tags the r
 		world.github.verifiesTags = true;
 		await world.coordinator(repository).enqueue(inState({
 			...releaseExecution,
-			id: 'observed-publication',
-			operation: 'npm-backfill',
+			id: executionIdOf('observed-publication'),
+			operation: operationOf('npm-backfill'),
 			trigger: parseExecutionTrigger('observed:1'),
 		}, 'succeeded'));
 		await settled(() => repository.refs.has('tags/widget-v1.1.0'));
@@ -1901,7 +1905,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	};
 	const successful = (id: string, name: string): Execution => ({
 		...inState(finished, 'succeeded'),
-		id,
+		id: executionIdOf(id),
 		configuration,
 		publications: [{
 			id: `pkg:npm/${name}`,
@@ -1920,7 +1924,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	if (!completion) throw new Error('No completion record');
 	const failure = {
 		...inState(finished, 'failed'),
-		id: 'attention',
+		id: executionIdOf('attention'),
 		version: '1.0.0',
 		createdAt: completion.completedAt - 1,
 		updatedAt: completion.completedAt - 1,
@@ -1954,7 +1958,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 		expect(needingUser(data.executions.readable, data.completed).has(failure.id)).toBe(false);
 	}
 	await world.wait(1000);
-	await coordinator.enqueue({ ...successful('auxiliary', 'widget'), operation: 'extra' });
+	await coordinator.enqueue({ ...successful('auxiliary', 'widget'), operation: operationOf('extra') });
 	await coordinator.reindex(repository.id);
 	expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([completion]);
 	const laterFailure = { ...failure, updatedAt: completion.completedAt + 1 };
@@ -2005,7 +2009,7 @@ test('many legacy blocked execution IDs are normalized once without hiding an ol
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 	const store = new Store(world.db);
 	world.db.reset();
-	expect((await Effect.runPromise(store.executions()))[0]?.id).toBe('old-verifying');
+	expect((await Effect.runPromise(store.executions()))[0]?.id).toBe<string | undefined>('old-verifying');
 	expect(world.db.queries.length).toBeLessThan(30);
 	world.db.reset();
 	const runs = await Effect.runPromise(store.executions());

@@ -1,8 +1,9 @@
-import type { Actor } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import type { ExecutionApprover } from '@/domain/execution-approvers.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
@@ -10,6 +11,7 @@ import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
+import type { Operation } from '@/domain/release-operation.ts';
 import type { StartOrigin } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -100,7 +102,7 @@ export interface ReleaseStarted {
 export interface ExecutionCommonFields {
 	preparation?: Preparation;
 	releaseSet?: {
-		preparationId: string;
+		preparationId: ExecutionId;
 		group: string;
 		required: string[];
 		workflowId?: string;
@@ -117,11 +119,11 @@ export interface ExecutionCommonFields {
 	refNamespace?: RefNamespace;
 	upstreamRelease?: ReleaseReference;
 	release?: ReleaseReference;
-	id: string;
+	id: ExecutionId;
 	repositoryId: number;
 	repository: string;
 	stream: StreamName;
-	operation: string;
+	operation: Operation;
 	trigger: ExecutionTrigger;
 	configuration: Configuration;
 	configurationSha: string;
@@ -130,7 +132,7 @@ export interface ExecutionCommonFields {
 	workflowSha?: string;
 	helperShas?: string[];
 	version?: string;
-	dependencies: string[];
+	dependencies: ExecutionId[];
 	workflow?: WorkflowBinding & { ref: string };
 	runId?: number;
 	runAttempt?: number;
@@ -192,7 +194,7 @@ export type Execution = ExecutionIn<ExecutionState>;
 export interface ActivityEntry {
 	id: string;
 	actor: Actor;
-	action: string;
+	action: AuditAction;
 	target: string;
 	createdAt: number;
 }

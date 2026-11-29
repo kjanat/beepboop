@@ -1,4 +1,6 @@
 import { Schema } from 'effect';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { inboxEvent } from '@/github/webhooks.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -7,8 +9,6 @@ import { journalSequence, outboxEntry } from '@/persistence/durable/journal.ts';
 import { Keyspace, Singleton } from '@/persistence/durable/keyspace.ts';
 import { decodeStoredLedger } from '@/publication/ledger.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
-import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 
 export interface ReleaseSetRecord {
 	target: string;

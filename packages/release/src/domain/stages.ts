@@ -26,7 +26,7 @@ function follows(stage: string, started: ReadonlySet<string>, needs: ReadonlyMap
 
 export function pipelineStages(latest: Execution, executions: readonly Execution[]): string[] {
 	const needs = configuredStages(latest);
-	const started = new Set(executions.map(execution => execution.operation));
+	const started = new Set<string>(executions.map(execution => execution.operation));
 	return [
 		...[...needs.keys()].filter(name => started.has(name) || follows(name, started, needs)),
 		...[...started].filter(name => !needs.has(name)),

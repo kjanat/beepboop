@@ -1,5 +1,6 @@
 import { expect, setSystemTime, test } from 'bun:test';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { Effect, Exit, Layer } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -114,7 +115,7 @@ test('putting an execution stamps it, asks for a reconcile within fifteen second
 test('putting a release set member wakes its release workflow once per change and keeps its member list', async () => {
 	const memory = new MemoryStorage();
 	await memory.put('release-wake:p', { members: ['b'], due: 5 });
-	const releaseSet = { preparationId: 'p', group: 'g', required: [], workflowId: 'w' };
+	const releaseSet = { preparationId: executionIdOf('p'), group: 'g', required: [], workflowId: 'w' };
 	const exit = await run(
 		memory,
 		[],
@@ -190,9 +191,9 @@ test('reading the journal keeps unreadable executions apart, and getting a missi
 		}),
 	);
 	expect(exit).toEqual(Exit.succeed({
-		readable: ['a'],
+		readable: [executionIdOf('a')],
 		unreadable: ['b'],
-		all: ['a'],
+		all: [executionIdOf('a')],
 		missing: precondition('Unknown execution'),
 	}));
 });

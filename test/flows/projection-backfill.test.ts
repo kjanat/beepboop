@@ -127,7 +127,7 @@ test('cold requests repair one bounded tail and refuse partial execution or comp
 		db.reset();
 		const listed = await Effect.runPromise(new Store(db).executions());
 		expect(listed[0]?.state).toBe('verifying');
-		expect(listed[0]?.id).toBe('old-1199');
+		expect(listed[0]?.id).toBe<string | undefined>('old-1199');
 		expect(await Effect.runPromise(new Store(db).filteredExecutions({ states: ['verifying'] }))).toHaveLength(1);
 		expect(db.queries.some(query => query.writes)).toBe(false);
 	} finally {

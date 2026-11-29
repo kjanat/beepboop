@@ -1,4 +1,5 @@
 import { Schema } from 'effect';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -78,18 +79,18 @@ export const publishRunnerPaths = {
 	credentials: '/api/workflow/credentials',
 } as const;
 
-export const publishNextRequest = mutableStruct({ executionId: text });
-export const publishClaimRequest = mutableStruct({ executionId: text, purl: text, digest: text });
+export const publishNextRequest = mutableStruct({ executionId: executionIdentifier });
+export const publishClaimRequest = mutableStruct({ executionId: executionIdentifier, purl: text, digest: text });
 export const publishReportRequest = Schema.Union([
 	mutableStruct({
-		executionId: text,
+		executionId: executionIdentifier,
 		purl: text,
 		outcome: Schema.Literal('published'),
 		moveOn: Schema.optional(Schema.Literal(true)),
 	}),
-	mutableStruct({ executionId: text, purl: text, outcome: Schema.Literal('failed'), message: text }),
+	mutableStruct({ executionId: executionIdentifier, purl: text, outcome: Schema.Literal('failed'), message: text }),
 	mutableStruct({
-		executionId: text,
+		executionId: executionIdentifier,
 		purl: text,
 		outcome: Schema.Literal('rate-limited'),
 		retryAfter: Schema.optional(text),

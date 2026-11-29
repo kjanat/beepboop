@@ -5,6 +5,7 @@ import { gitOutput } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -171,8 +172,9 @@ test('executions list matches a renamed repository by identity, whatever name it
 });
 
 test('slimRun keeps only publication ids and outcomes', () => {
+	const id = executionIdOf('d');
 	const run: ExecutionView = {
-		id: 'd',
+		id,
 		repositoryId: 1,
 		repository: 'octo/tool',
 		stream: defaultStreamName,
@@ -186,7 +188,7 @@ test('slimRun keeps only publication ids and outcomes', () => {
 		requiredPublications: 1,
 	};
 	expect(slimRun(run)).toEqual({
-		id: 'd',
+		id,
 		repository: 'octo/tool',
 		stream: defaultStreamName,
 		operation: 'release',

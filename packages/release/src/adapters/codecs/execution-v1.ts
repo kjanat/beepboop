@@ -3,6 +3,7 @@ import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { approvalRequest } from '@/domain/execution-state-groups.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
@@ -18,7 +19,7 @@ import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { operationName, releaseOperation } from '@/domain/release-operation.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
@@ -210,7 +211,7 @@ export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
 const executionFields = {
 	preparation: Schema.optional(preparationSchema),
 	releaseSet: Schema.optional(mutableStruct({
-		preparationId: Schema.String,
+		preparationId: executionIdentifier,
 		group: Schema.String,
 		required: strings,
 		workflowId: Schema.optional(Schema.String),
@@ -232,11 +233,11 @@ const executionFields = {
 	refNamespace: Schema.optional(Schema.Literals(['heads', 'tags'])),
 	upstreamRelease: Schema.optional(releaseReference),
 	release: Schema.optional(releaseReference),
-	id: Schema.String,
+	id: executionIdentifier,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
 	stream: streamNameSchema,
-	operation: Schema.String,
+	operation: operationName,
 	trigger: executionTriggerSchema,
 	configuration: storedConfiguration,
 	configurationSha: Schema.String,
@@ -245,7 +246,7 @@ const executionFields = {
 	workflowSha: Schema.optional(Schema.String),
 	helperShas: Schema.optional(strings),
 	version: Schema.optional(Schema.String),
-	dependencies: strings,
+	dependencies: mutableArray(executionIdentifier),
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),
 	runId: Schema.optional(Schema.Finite),
 	runAttempt: Schema.optional(Schema.Finite),

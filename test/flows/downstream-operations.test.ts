@@ -129,13 +129,17 @@ test('an interrupted plan leaves no runnable operations and can be retried', asy
 	failure.mockRestore();
 	expect(await executions(repository)).toHaveLength(0);
 	await coordinator.enqueue(execution);
-	expect((await executions(repository)).map(run => run.operation).sort()).toEqual(['github-release', 'npm', 'release']);
+	expect((await executions(repository)).map(run => run.operation).sort()).toEqual<string[]>([
+		'github-release',
+		'npm',
+		'release',
+	]);
 });
 
 test('a shared prerequisite is planned once and unrelated workflows stay out of the release', async () => {
 	const { repository } = await releaseExecution(true, true);
 	const planned = await executions(repository);
-	expect(planned.map(run => run.operation).sort()).toEqual(['build', 'github-release', 'npm', 'release']);
+	expect(planned.map(run => run.operation).sort()).toEqual<string[]>(['build', 'github-release', 'npm', 'release']);
 	const build = planned.find(run => run.operation === 'build');
 	if (!build) throw new Error('Expected shared build');
 	for (const run of planned.filter(run => ['npm', 'github-release'].includes(run.operation))) {

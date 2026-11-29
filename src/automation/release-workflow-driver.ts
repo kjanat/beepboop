@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import type { ExecutionId } from '@/release/domain/execution/execution-id.ts';
 
 export interface ReleaseSteps {
 	readonly run: <A extends Rpc.Serializable<A>>(
@@ -15,7 +15,7 @@ export interface ReleaseSteps {
 
 export interface ReleaseRun {
 	readonly repositoryId: number;
-	readonly preparationId: string;
+	readonly preparationId: ExecutionId;
 	readonly workflowId: string;
 }
 

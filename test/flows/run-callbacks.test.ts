@@ -8,6 +8,7 @@ import { passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 
 let world: World;
 eachWorld(created => {
@@ -50,7 +51,7 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 	};
 	const coordinator = world.coordinator(repository);
 	const purl = 'pkg:npm/widget@1.1.0';
-	const callbacks = (id: string) => [
+	const callbacks = (id: ExecutionId) => [
 		refusal(coordinator.register(id, stranger)),
 		refusal(coordinator.prepared(id, stranger, [])),
 		refusal(coordinator.report(id, stranger, [], [])),

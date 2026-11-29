@@ -2,6 +2,8 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
 import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -13,7 +15,6 @@ import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { wakeDue } from '@/release/adapters/do/keys.ts';
-import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
@@ -25,18 +26,29 @@ import { ReleaseSetStore } from '@/release/services/coordinator/release-set-stor
 const interruption = 'Release coordination interrupted. Check coordination to resume.';
 
 export class ReleaseSets extends Context.Service<ReleaseSets, {
-	readonly start: (preparationId: string, target: string) => Effect.Effect<Execution[], DomainError>;
-	readonly operations: (preparationId: string, workflowId: string) => Effect.Effect<ReleaseOperation[], DomainError>;
-	readonly reserve: (preparationId: string, workflowId: string, id: string) => Effect.Effect<number, DomainError>;
-	readonly delay: (preparationId: string, workflowId: string, id: string) => Effect.Effect<number, DomainError>;
-	readonly advance: <R>(
-		preparationId: string,
+	readonly start: (preparationId: ExecutionId, target: string) => Effect.Effect<Execution[], DomainError>;
+	readonly operations: (
+		preparationId: ExecutionId,
 		workflowId: string,
-		id: string,
+	) => Effect.Effect<ReleaseOperation[], DomainError>;
+	readonly reserve: (
+		preparationId: ExecutionId,
+		workflowId: string,
+		id: ExecutionId,
+	) => Effect.Effect<number, DomainError>;
+	readonly delay: (
+		preparationId: ExecutionId,
+		workflowId: string,
+		id: ExecutionId,
+	) => Effect.Effect<number, DomainError>;
+	readonly advance: <R>(
+		preparationId: ExecutionId,
+		workflowId: string,
+		id: ExecutionId,
 		reconcile: (id: string) => Effect.Effect<void, DomainError, R>,
 	) => Effect.Effect<Execution['state'], DomainError, R>;
-	readonly interrupted: (preparationId: string, workflowId: string) => Effect.Effect<void, DomainError>;
-	readonly complete: (preparationId: string, workflowId: string) => Effect.Effect<void, DomainError>;
+	readonly interrupted: (preparationId: ExecutionId, workflowId: string) => Effect.Effect<void, DomainError>;
+	readonly complete: (preparationId: ExecutionId, workflowId: string) => Effect.Effect<void, DomainError>;
 	/** Persist wake-ups separately so failed delivery survives Worker restarts. */
 	readonly wake: Effect.Effect<void, DomainError>;
 	readonly deliver: (now: number) => Effect.Effect<void, DomainError>;
@@ -58,13 +70,13 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 			const launcher = yield* ReleaseWorkflowLauncher;
 
 			const record = sets.get;
-			const put = Effect.fnUntraced(function*(preparationId: string, value: ReleaseSetRecord) {
+			const put = Effect.fnUntraced(function*(preparationId: ExecutionId, value: ReleaseSetRecord) {
 				const preparation = yield* executions.get(preparationId);
 				yield* executions.commit([
 					{ entity: 'release-set', id: preparationId, repositoryId: preparation.repositoryId, value },
 				]);
 			});
-			const operations = Effect.fnUntraced(function*(preparationId: string, workflowId: string) {
+			const operations = Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
 				const release = yield* record(preparationId);
 				if (!release || release.workflowId !== workflowId) {
 					return yield* precondition('Release Workflow identity mismatch');
@@ -85,14 +97,14 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				const now = yield* Clock.currentTimeMillis;
 				return Math.max(0, ((yield* executions.get(id)).notBefore ?? 0) - now);
 			});
-			const member = Effect.fnUntraced(function*(preparationId: string, workflowId: string, id: string) {
+			const member = Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string, id: ExecutionId) {
 				const listed = yield* operations(preparationId, workflowId);
 				if (!listed.some(operation => operation.id === id)) {
 					return yield* precondition('Operation is not in this release');
 				}
 			});
 			const workflowError = Effect.fnUntraced(function*(
-				preparationId: string,
+				preparationId: ExecutionId,
 				workflowId: string,
 				error: string | undefined,
 			) {
@@ -106,7 +118,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				}
 			});
 			const deliverWake = Effect.fnUntraced(function*(
-				preparationId: string,
+				preparationId: ExecutionId,
 				release: ReleaseSetRecord & { workflowId: string },
 				wake: ReleaseWake,
 			) {
@@ -136,7 +148,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 			});
 
 			return ReleaseSets.of({
-				start: Effect.fnUntraced(function*(preparationId: string, target: string) {
+				start: Effect.fnUntraced(function*(preparationId: ExecutionId, target: string) {
 					const now = yield* Clock.currentTimeMillis;
 					const preparation = yield* executions.get(preparationId);
 					if (yield* automation.suspended(preparation.repositoryId)) {
@@ -194,7 +206,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					return compiled;
 				}),
 				operations,
-				reserve: Effect.fnUntraced(function*(preparationId: string, workflowId: string, id: string) {
+				reserve: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string, id: ExecutionId) {
 					const listed = yield* operations(preparationId, workflowId);
 					const execution = listed.some(operation => operation.id === id) ? yield* executions.get(id) : undefined;
 					const target = execution?.package;
@@ -217,7 +229,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					}
 					return yield* remaining(id);
 				}),
-				delay: Effect.fnUntraced(function*(preparationId: string, workflowId: string, id: string) {
+				delay: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string, id: ExecutionId) {
 					yield* member(preparationId, workflowId, id);
 					return yield* remaining(id);
 				}),
@@ -228,7 +240,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						Effect.map(execution => execution.state),
 					),
 				interrupted: (preparationId, workflowId) => workflowError(preparationId, workflowId, interruption),
-				complete: Effect.fnUntraced(function*(preparationId: string, workflowId: string) {
+				complete: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
 					for (const operation of yield* operations(preparationId, workflowId)) {
 						if ((yield* executions.get(operation.id)).state !== 'succeeded') {
 							return yield* precondition('Release is incomplete');

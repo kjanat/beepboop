@@ -3,6 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { AuditAction } from '@/domain/audit.ts';
 import { runActor } from '@/domain/audit.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
 import { array, record } from '@/domain/parsing/schema-result.ts';
@@ -114,19 +115,19 @@ export interface DispatchedExecution {
 
 export interface TokenAudit {
 	audit(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
-	execution(id: string): Effect.Effect<DispatchedExecution | undefined, DomainError>;
+	execution(id: ExecutionId): Effect.Effect<DispatchedExecution | undefined, DomainError>;
 }
 
 const dispatchedStates: readonly ExecutionState[] = ['dispatching', 'running', 'uncertain'];
 
 function dispatchedByBeepboop(
 	identity: RunIdentity,
-	executionId: unknown,
+	executionId: ExecutionId | undefined,
 	issuer: TokenIssuer,
 	log: TokenAudit,
 ): Effect.Effect<boolean, DomainError> {
 	return Effect.gen(function*() {
-		if (typeof executionId !== 'string' || !executionId || identity.event !== 'workflow_dispatch') return false;
+		if (executionId === undefined || identity.event !== 'workflow_dispatch') return false;
 		if (identity.actorId !== (yield* issuer.botIdentity).id) return false;
 		const execution = yield* log.execution(executionId);
 		const workflow = execution?.workflow;
@@ -159,7 +160,7 @@ export interface TokenRequest {
 	readonly permissions?: Permissions | undefined;
 	readonly purpose?: TokenPurpose | undefined;
 	readonly includeBotIdentity: boolean;
-	readonly executionId?: string | undefined;
+	readonly executionId?: ExecutionId | undefined;
 }
 
 export function issueWorkflowToken(

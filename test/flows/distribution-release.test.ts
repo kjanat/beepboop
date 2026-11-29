@@ -12,6 +12,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { Store } from '@/automation/store.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -134,7 +135,7 @@ async function fixture(
 	if (!record) throw new Error('Repository missing');
 	const ready = await world.run(requireReady(record));
 	const coordinator = world.coordinator(repository);
-	const create = async (operation: 'release' | 'aliases', dependencies: string[] = [], register = false) => {
+	const create = async (operation: 'release' | 'aliases', dependencies: ExecutionId[] = [], register = false) => {
 		const execution = await world.run(
 			createExecution(ready, {
 				stream: defaultStreamName,

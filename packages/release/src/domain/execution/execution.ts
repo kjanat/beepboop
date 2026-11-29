@@ -18,7 +18,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { GateFinding } from '@/domain/release-gates.ts';
 import { currentGateFindings } from '@/domain/release-gates.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
@@ -104,7 +104,9 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
 
-		const { stream: streamName, operation, trigger, version, upstreamRelease } = request;
+		const { stream: streamName, trigger, version, upstreamRelease } = request;
+		const operation = parseOperation(request.operation);
+		if (!operation) return yield* precondition(`Unknown operation ${request.operation}`);
 		const observed = request.observed === true;
 		const stream = source.configuration.streams[streamName];
 		if (!stream) return yield* precondition('Unknown stream');

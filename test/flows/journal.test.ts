@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { runAction } from '@root/test/support/actions.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { botId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
@@ -98,7 +99,7 @@ test('the change feed stays empty until something changes, and reindex rebuilds 
 		stream: 'main',
 		version: '1.1.0',
 	});
-	const preparedId = text(prepared.body, 'id');
+	const preparedId = executionIdOf(text(prepared.body, 'id'));
 	const first = await call(routes.changes, { since: 0, repositoryId: repository.id }, send);
 	expect(first.changes.map(entry => [entry.entity, entry.id])).toEqual([['execution', preparedId]]);
 	world.db.reset();
@@ -224,7 +225,10 @@ test('a poisoned execution is quarantined while the rest of the journal advances
 	await world.wait(20_000);
 	expect(repository.pulls.length).toBe(1);
 	const listed = await call(routes.executionsList, {}, send);
-	expect(listed.map(execution => [execution.id, execution.state])).toEqual([[text(prepared.body, 'id'), 'succeeded']]);
+	expect(listed.map(execution => [execution.id, execution.state])).toEqual([[
+		executionIdOf(text(prepared.body, 'id')),
+		'succeeded',
+	]]);
 	expect(journal.snapshot().get('quarantine:poisoned')).toEqual({
 		error: expect.stringContaining('at ["state"]'),
 		at: Date.parse('2026-11-04T09:00:15.000Z'),

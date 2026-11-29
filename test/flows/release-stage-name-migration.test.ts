@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { migrationFiles, TestD1 } from '@root/test/support/d1.ts';
 import { durableObjectState, MemoryStorage } from '@root/test/support/do-storage.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -233,14 +234,14 @@ test('the coordinator rewrites stored executions once before it reads them', asy
 	);
 	try {
 		while (await coordinated.get(releaseStageNameMigrationMarkerKey) !== true) await Bun.sleep(0);
-		expect((await coordinator.execution('stage-execution'))?.operation).toBe('release');
+		expect((await coordinator.execution(executionIdOf('stage-execution')))?.operation).toBe('release');
 	} finally {
 		await AutomationCoordinator.dispose(coordinator);
 	}
 });
 
 test('execution and plan identities of the release stage keep the hashes of stored executions', async () => {
-	const hashed = (operation: string) =>
+	const hashed = (operation: string): Promise<string> =>
 		Effect.runPromise(executionId(1, defaultStreamName, operation, parseExecutionTrigger('release:1')));
 	const stored = (operation: string) => sha256Hex(JSON.stringify([1, 'main', operation, 'release:1']));
 	expect(await hashed('release')).toBe(await stored('promote'));

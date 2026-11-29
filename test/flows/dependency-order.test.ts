@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import { jsonFile, publishWorkflow } from '@root/test/support/repositories.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
@@ -149,7 +150,7 @@ async function compile(
 		{ id: publishingOperation, group: 'widget', inputs: [{ operation: 'build', output: 'bin' }] },
 	]));
 	const preparation: Execution = {
-		id: 'preparation',
+		id: executionIdOf('preparation'),
 		repositoryId: 1,
 		repository: 'octo/widget',
 		stream: defaultStreamName,
@@ -181,8 +182,8 @@ async function compile(
 test('a compiled release set keeps producer order and refuses a cycle across plan and configuration', async () => {
 	const operations = await Effect.runPromise(await compile([]));
 	expect(operations.map(operation => [operation.operation, operation.workflow?.needs])).toEqual([
-		['build', []],
-		['publish', ['build']],
+		[operationOf('build'), []],
+		[operationOf('publish'), ['build']],
 	]);
 	expect(operations[1]?.dependencies).toEqual(operations.slice(0, 1).map(operation => operation.id));
 
@@ -192,7 +193,7 @@ test('a compiled release set keeps producer order and refuses a cycle across pla
 test('a compiled release set gives a release stage without publications the required publications', async () => {
 	const operations = await Effect.runPromise(await compile([], releaseOperation));
 	expect(operations.map(operation => [operation.operation, operation.workflow?.publications])).toEqual([
-		['build', undefined],
+		[operationOf('build'), undefined],
 		[releaseOperation, ['pkg:npm/widget']],
 	]);
 	const custom = await Effect.runPromise(await compile([]));

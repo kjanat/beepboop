@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { CheckRun, Repository } from '@root/test/support/github.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer, field, text } from '@root/test/support/http.ts';
@@ -408,7 +409,9 @@ test('a takeover leaves retries of other operations of its version alone', async
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
 	if (!second) throw new Error('Expected the takeover release');
-	await world.coordinator(repository).enqueue(inState({ ...second, id: 'downstream', operation: 'extra' }, 'failed'));
+	await world.coordinator(repository).enqueue(
+		inState({ ...second, id: executionIdOf('downstream'), operation: operationOf('extra') }, 'failed'),
+	);
 	const retried = await api('/api/executions/recover', { id: 'downstream', action: 'retry' });
 	expect(field(retried.body, 'error') ?? '').not.toContain('takes over the version tag');
 }, 60_000);
@@ -479,7 +482,7 @@ async function earlierRelease(change: (execution: Execution) => Execution, regis
 	const coordinator = world.coordinator(repository);
 	const failed = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.id === first.id);
 	if (!failed) throw new Error('Expected the failed release');
-	await coordinator.enqueue(change({ ...failed, id: 'earlier' }));
+	await coordinator.enqueue(change({ ...failed, id: executionIdOf('earlier') }));
 	const conflict = { name: 'v1.0.0', oid, commit: merged.sha };
 	const reclaim = () => coordinator.reclaimable(repository.id, defaultStreamName, '1.0.0', 'v1.0.0', [conflict]);
 	return { repository, api, conflict, reclaim };

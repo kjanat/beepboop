@@ -6,6 +6,7 @@ import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { parseActor, runAttemptActor } from '@/domain/audit.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -45,7 +46,7 @@ function publication({ required, channel, ...reported }: ReportedPublication): P
 	return { ...reported, ...(distTag === undefined ? {} : { distTag }), required: required !== false };
 }
 
-function owned(context: EnrolledContext, id: string): Effect.Effect<Execution, DomainError> {
+function owned(context: EnrolledContext, id: ExecutionId): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
 		const execution = yield* context.service.coordinators.execution(context.identity.repositoryId, id);
 		if (!execution || execution.repositoryId !== context.identity.repositoryId) {
@@ -55,7 +56,7 @@ function owned(context: EnrolledContext, id: string): Effect.Effect<Execution, D
 	});
 }
 
-function bound(context: EnrolledContext, id: string): Effect.Effect<Execution, DomainError> {
+function bound(context: EnrolledContext, id: ExecutionId): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
 		const execution = yield* owned(context, id);
 		const { identity } = context;

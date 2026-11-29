@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Exit } from 'effect';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
@@ -84,12 +85,17 @@ test('same-pass writes refresh cached negative and positive completion results a
 		outcome: 'succeeded',
 	}];
 	history.update(publication);
-	expect(history.completed(preparation, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual(['prepare', 'publish']);
+	expect(history.completed(preparation, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual<string[]>([
+		'prepare',
+		'publish',
+	]);
 	history.update(inState(publication, 'failed'));
 	expect(history.completed(preparation, ['pkg:npm/widget'])).toBeUndefined();
 	history.update({ ...publication, version: '2.0.0' });
 	expect(history.completed(preparation, ['pkg:npm/widget'])).toBeUndefined();
-	expect(history.completed({ ...publication, version: '2.0.0' }, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual([
+	expect(history.completed({ ...publication, version: '2.0.0' }, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual<
+		string[]
+	>([
 		'publish',
 	]);
 });
@@ -111,9 +117,9 @@ test('completion identity isolates source, configuration, stream and release-set
 		{ ...member, configurationSha: 'other' },
 		{ ...member, stream: streamName('other') },
 		{ ...member, version: '2.0.0' },
-		{ ...member, releaseSet: { preparationId: 'other', group: 'other', required: [] } },
+		{ ...member, releaseSet: { preparationId: executionIdOf('other'), group: 'other', required: [] } },
 	]) expect(history.completed(other, ['pkg:npm/widget'])).toBeUndefined();
-	expect(history.completed(member, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual(['published']);
+	expect(history.completed(member, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual<string[]>(['published']);
 	expect(history.completed(member, ['pkg:npm/missing'])).toBeUndefined();
 	expect(history.completed(member, [])).toBeUndefined();
 });
@@ -132,7 +138,7 @@ test('uncommitted caller mutations cannot change cached history membership or re
 	expect(history.completed(member, ['pkg:npm/widget'])).toBeUndefined();
 	history.update(member);
 	const committed = history.completed(member, ['pkg:npm/widget']);
-	expect(committed?.map(entry => entry.id)).toEqual(['member']);
+	expect(committed?.map(entry => entry.id)).toEqual<string[]>(['member']);
 	const publication = member.publications[0];
 	if (!publication) throw new Error('Missing fixture publication');
 	publication.outcome = 'failed';
@@ -170,5 +176,5 @@ test('a reconcile history records committed executions only while a reconcile ho
 	);
 
 	expect(exit).toEqual(Exit.succeed({ idle: undefined, held: history, refused: true, cleared: undefined }));
-	expect(history.completed(member, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual(['member']);
+	expect(history.completed(member, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual<string[]>(['member']);
 });

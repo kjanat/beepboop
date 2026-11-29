@@ -18,6 +18,7 @@ import {
 } from '@/contract/views.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
 import { GrantSelection, secretDeliveryStates } from '@/domain/credential-grants.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
 import {
@@ -277,7 +278,7 @@ export const routes = {
 		path: '/api/releases/start-set',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ preparationId: text, sourceSha: sha }),
+		request: mutableStruct({ preparationId: executionIdentifier, sourceSha: sha }),
 		response: mutableArray(executionView),
 	}),
 	releasesPlanSet: route({
@@ -566,7 +567,7 @@ export const routes = {
 			purpose: Schema.optional(Schema.Literals(tokenPurposes)),
 			includeBotIdentity: Schema.optional(Schema.Boolean),
 			identity: Schema.optional(Schema.Boolean),
-			executionId: Schema.optional(text),
+			executionId: Schema.optional(executionIdentifier),
 		}),
 		response: looseStruct({
 			token: Schema.String,
@@ -590,7 +591,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: Schema.Union([
-			mutableStruct({ executionId: text }),
+			mutableStruct({ executionId: executionIdentifier }),
 			mutableStruct({ stream: streamNameSchema, operation: operationName, version: Schema.optional(text) }),
 		]),
 		response: workflowBeginView,
@@ -600,7 +601,10 @@ export const routes = {
 		path: '/api/workflow/prepared',
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({ executionId: text, files: mutableArray(mutableStruct({ path: text, content: text })) }),
+		request: mutableStruct({
+			executionId: executionIdentifier,
+			files: mutableArray(mutableStruct({ path: text, content: text })),
+		}),
 		response: Schema.Union([preparationResultSchema, mutableStruct({ unchanged: Schema.Literal(true) })]),
 	}),
 	workflowReport: route({
@@ -609,7 +613,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			executionId: text,
+			executionId: executionIdentifier,
 			publications: Schema.optional(mutableArray(reportedPublicationSchema)),
 			artifacts: Schema.optional(mutableArray(reportedArtifactSchema)),
 		}),
@@ -620,7 +624,7 @@ export const routes = {
 		path: publishRunnerPaths.credentials,
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({ executionId: text, aliases: mutableArray(text) }),
+		request: mutableStruct({ executionId: executionIdentifier, aliases: mutableArray(text) }),
 		response: mutableRecord(Schema.String, Schema.String),
 	}),
 	workflowTriage: route({
@@ -637,7 +641,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			executionId: text,
+			executionId: executionIdentifier,
 			artifact: Schema.optional(mutableStruct({ id, digest: text })),
 			files: Schema.optional(mutableArray(mutableStruct({
 				path: text,
@@ -655,7 +659,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			executionId: text,
+			executionId: executionIdentifier,
 			versionTag: Schema.optional(mutableStruct({ name: text, oid: sha, commit: sha })),
 		}),
 		response: refPlanSchema,
@@ -666,7 +670,7 @@ export const routes = {
 		deprecatedPath: '/api/workflow/release',
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({ executionId: text }),
+		request: mutableStruct({ executionId: executionIdentifier }),
 		response: executionView,
 	}),
 	workflowPublishNext: route({
