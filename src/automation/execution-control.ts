@@ -9,6 +9,7 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress, RecoveryAction } from '@/contract/views.ts';
+import { binaryLegs } from '@/domain/binary-platforms.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -45,7 +46,6 @@ import { downstreamOperations } from '@/release/domain/planning/downstream-opera
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
-import { binaryLegs } from '@/setup/workflows/binaries.ts';
 
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
 	const upgraded: Execution = { ...prior, started };

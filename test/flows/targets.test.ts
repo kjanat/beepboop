@@ -5,7 +5,7 @@ import { Effect, Schema, Struct } from 'effect';
 import { discoverNpmTargets } from '@/discovery/managers/npm-targets.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { targetsSchema } from '@/discovery/managers/targets.ts';
-import { binaries, binaryTargets, defaultBinaryTargets } from '@/domain/binary-platforms.ts';
+import { binaries, binaryAssetName, binaryTargets, defaultBinaryTargets } from '@/domain/binary-platforms.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -22,7 +22,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { npmManager } from '@/publication/registries/npm.ts';
 import { offeredTargets } from '@/setup/options.ts';
-import { assetName, binaryJobs } from '@/setup/workflows/binaries.ts';
+import { binaryJobs } from '@/setup/workflows/binaries.ts';
 import { assertTargetsCurrent } from '@/tooling/schema/render.ts';
 
 const fixture = (name: string) => Bun.file(new URL(`../fixtures/targets/${name}.json`, import.meta.url));
@@ -373,7 +373,7 @@ test('new Go platforms generate executable cross-build jobs and retain existing 
 			},
 		},
 	});
-	expect(assetName(go, 'windows-amd64')).toBe('tool-windows-amd64.exe');
+	expect(binaryAssetName(go, 'windows-amd64')).toBe('tool-windows-amd64.exe');
 });
 
 test('Rust Android and BSD targets install cross and preserve native auditable builds', () => {

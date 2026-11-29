@@ -1,6 +1,6 @@
 import { beginJobId, begunSource, binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
-import { platforms } from '@/domain/binary-platforms.ts';
+import { binaryAssetName, platforms } from '@/domain/binary-platforms.ts';
 import { hostedRunners } from '@/domain/runners.ts';
 import { pinned } from '@/setup/workflows/actions.ts';
 
@@ -10,37 +10,11 @@ const matrix = (key: string) => expression(`matrix.${key}`);
 
 const begun = (output: 'sourceSha' | 'version') => expression(`needs.${beginJobId}.outputs.${output}`);
 
-export function assetName(build: BinaryBuild, target: BinaryTarget): string {
-	const names: Record<string, string> = { ...platforms[target].names, name: build.name, version: '{version}' };
-	return build.asset.replace(/\{([\w.]+)\}/g, (_, key: string) => names[key] ?? '');
-}
-
-export interface BinaryLeg {
-	build: string;
-	target: BinaryTarget;
-	job: string;
-	asset: string;
-}
-export function binaryLegs(release: BinaryRelease, version: string): BinaryLeg[] {
-	return release.builds.flatMap(build =>
-		release.targets.map(target => {
-			const names = platforms[target].names;
-			const label = build.toolchain === 'go' ? `${names['go.os']}/${names['go.arch']}` : names['rust.target'];
-			return {
-				build: build.name,
-				target,
-				job: `Build ${build.name} (${label})`,
-				asset: assetName(build, target).replaceAll('{version}', version),
-			};
-		})
-	);
-}
-
 export function assetConflicts(release: BinaryRelease): string[] {
 	const seen = new Map<string, string>(), conflicts: string[] = [];
 	for (const build of release.builds) {
 		for (const target of release.targets) {
-			const asset = assetName(build, target), owner = `${build.name} ${target}`;
+			const asset = binaryAssetName(build, target), owner = `${build.name} ${target}`;
 			const previous = seen.get(asset);
 			if (previous) conflicts.push(`${previous} and ${owner} both produce ${asset}`);
 			else seen.set(asset, owner);
@@ -73,7 +47,7 @@ function toolchain(build: BinaryBuild, targets: readonly BinaryTarget[]): Toolch
 			include: targets.map(target => ({
 				goos: platforms[target].names['go.os'],
 				goarch: platforms[target].names['go.arch'],
-				asset: assetName(build, target),
+				asset: binaryAssetName(build, target),
 			})),
 			setup: [{
 				uses: pinned('setupGo'),
@@ -102,7 +76,7 @@ function toolchain(build: BinaryBuild, targets: readonly BinaryTarget[]): Toolch
 			...(cross ? { builder: platforms[target].cargo === 'cross' ? 'cross' : 'cargo' } : {}),
 			target: platforms[target].names['rust.target'],
 			ext: platforms[target].names.ext,
-			asset: assetName(build, target),
+			asset: binaryAssetName(build, target),
 		})),
 		setup: [
 			{ uses: pinned('install'), with: { tool: `cargo-auditable@${cargoAuditable}`, fallback: 'none' } },

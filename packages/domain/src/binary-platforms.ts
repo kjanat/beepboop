@@ -356,3 +356,29 @@ export const platforms: Record<BinaryTarget, BuildPlatform> = {
 export function supportedTargets(toolchain: 'go' | 'cargo'): BinaryTarget[] {
 	return binaryTargets.filter(target => platforms[target][toolchain] !== false);
 }
+
+export function binaryAssetName(build: BinaryBuild, target: BinaryTarget): string {
+	const names: Record<string, string> = { ...platforms[target].names, name: build.name, version: '{version}' };
+	return build.asset.replace(/\{([\w.]+)\}/g, (_, key: string) => names[key] ?? '');
+}
+
+export interface BinaryLeg {
+	build: string;
+	target: BinaryTarget;
+	job: string;
+	asset: string;
+}
+export function binaryLegs(release: BinaryRelease, version: string): BinaryLeg[] {
+	return release.builds.flatMap(build =>
+		release.targets.map(target => {
+			const names = platforms[target].names;
+			const label = build.toolchain === 'go' ? `${names['go.os']}/${names['go.arch']}` : names['rust.target'];
+			return {
+				build: build.name,
+				target,
+				job: `Build ${build.name} (${label})`,
+				asset: binaryAssetName(build, target).replaceAll('{version}', version),
+			};
+		})
+	);
+}
