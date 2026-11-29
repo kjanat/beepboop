@@ -366,7 +366,6 @@ export function adoptionMarkdown(graph: ReleaseGraph, snapshot: Snapshot): strin
 		for (const item of group.evidence) {
 			lines.push(`- ${item.status === 'declared' ? 'Version evidence' : 'Version review'}: ${item.detail}`);
 		}
-		for (const gap of stream.gaps) lines.push(`- Gap: ${gap}`);
 		lines.push(`- ${startCommand(stream, snapshot)}`, '');
 	}
 	if (graph.incomplete.length) {

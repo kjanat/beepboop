@@ -1,8 +1,14 @@
 import { Result } from 'effect';
+import { parse as parseToml } from 'smol-toml';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 export function object(value: unknown): Record<string, unknown> {
 	return Result.getOrElse(record(value), () => ({}));
+}
+export function tomlTable(source: string | undefined): Record<string, unknown> | undefined {
+	if (source === undefined) return undefined;
+	const parsed = Result.try(() => object(parseToml(source)));
+	return Result.isSuccess(parsed) ? parsed.success : undefined;
 }
 export function glob(pattern: string, path: string): boolean {
 	const expression = pattern.split('**').map(part => part.split('*').map(escapeRegExp).join('[^/]*')).join('.*');

@@ -1,7 +1,5 @@
-import { Result } from 'effect';
-import { parse as parseToml } from 'smol-toml';
 import { unsettableVersion } from '@/discovery/analysis/go-version.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
 import type { BinaryCandidate } from '@/domain/binary-platforms.ts';
 import { supportedTargets } from '@/domain/binary-platforms.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
@@ -12,17 +10,13 @@ const unixCrates = new Set(['nix', 'uzers', 'users', 'termios', 'daemonize', 'fo
 const windowsRustix = new Set(['std', 'alloc', 'core', 'net', 'event', 'use-libc', 'rustc-dep-of-std']);
 const skippedGo = /(?:^|\/)(?:testdata|vendor|internal|examples?|_[^/]*)(?:\/|$)/;
 
-function toml(source: string | undefined): Record<string, unknown> | undefined {
-	const parsed = Result.try(() => object(parseToml(source ?? '')));
-	return Result.isSuccess(parsed) ? parsed.success : undefined;
-}
 function features(value: unknown): string[] {
 	const list = object(value).features;
 	return Array.isArray(list) ? list.map(String) : [];
 }
 
 export function cargoBinaryNames(snapshot: Snapshot, manifest: string): string[] {
-	const document = toml(snapshot.files[manifest]);
+	const document = tomlTable(snapshot.files[manifest] ?? '');
 	if (!document) return [];
 	const directory = parentDirectory(manifest);
 	const prefix = directory ? `${directory}/` : '';
@@ -40,9 +34,9 @@ export function cargoBinaryNames(snapshot: Snapshot, manifest: string): string[]
 export function unixDependencies(snapshot: Snapshot, manifest: string, seen = new Set<string>()): string[] {
 	if (seen.has(manifest)) return [];
 	seen.add(manifest);
-	const document = toml(snapshot.files[manifest]);
+	const document = tomlTable(snapshot.files[manifest] ?? '');
 	if (!document) return [];
-	const shared = object(object(toml(snapshot.files['Cargo.toml'])?.workspace).dependencies);
+	const shared = object(object(tomlTable(snapshot.files['Cargo.toml'] ?? '')?.workspace).dependencies);
 	const found: string[] = [];
 	for (const [key, value] of Object.entries(object(document.dependencies))) {
 		const inherited = object(value).workspace === true;

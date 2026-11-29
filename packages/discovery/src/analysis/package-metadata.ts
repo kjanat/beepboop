@@ -1,7 +1,6 @@
 import { Result } from 'effect';
-import { parse as parseToml } from 'smol-toml';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/analysis/metadata-fields.ts';
-import { glob, object } from '@/discovery/managers/manifest-editing.ts';
+import { glob, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -22,16 +21,12 @@ function beside(snapshot: Snapshot, dir: string, pattern: RegExp): boolean {
 		parentDirectory(path) === dir && pattern.test(path.slice(path.lastIndexOf('/') + 1))
 	);
 }
-function toml(source: string | undefined): Record<string, unknown> | undefined {
-	const parsed = Result.try(() => object(parseToml(source ?? '')));
-	return Result.isSuccess(parsed) ? parsed.success : undefined;
-}
 
 function cargoMissing(snapshot: Snapshot, pkg: Package): string[] {
-	const manifest = toml(snapshot.files[pkg.manifest]);
+	const manifest = tomlTable(snapshot.files[pkg.manifest] ?? '');
 	if (!manifest) return [];
 	const own = object(manifest.package);
-	const shared = object(object(toml(snapshot.files['Cargo.toml'])?.workspace).package);
+	const shared = object(object(tomlTable(snapshot.files['Cargo.toml'] ?? '')?.workspace).package);
 	const dir = parentDirectory(pkg.manifest);
 	const field = (key: string) =>
 		object(own[key]).workspace === true ? { value: shared[key], base: '' } : { value: own[key], base: dir };
@@ -66,7 +61,7 @@ function npmMissing(snapshot: Snapshot, pkg: Package): string[] {
 }
 
 function pypiMissing(snapshot: Snapshot, pkg: Package): string[] {
-	const project = object(toml(snapshot.files[pkg.manifest])?.project);
+	const project = object(tomlTable(snapshot.files[pkg.manifest] ?? '')?.project);
 	const dynamic = Array.isArray(project.dynamic) ? project.dynamic : [];
 	const dir = parentDirectory(pkg.manifest);
 	const file = (value: unknown) => typeof value === 'string' && exists(snapshot, dir, value);

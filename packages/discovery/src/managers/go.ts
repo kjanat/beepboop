@@ -26,7 +26,7 @@ interface ModulePath {
 function unquote(token: string): string {
 	return /^".*"$|^`.*`$/.test(token) ? token.slice(1, -1) : token;
 }
-function parseGoMod(source: string): GoMod | undefined {
+export function parseGoMod(source: string): GoMod | undefined {
 	let module: string | undefined;
 	const requires: string[] = [];
 	let block = false;

@@ -1,16 +1,10 @@
 import { Result } from 'effect';
-import { parse as parseToml } from 'smol-toml';
-import { inWorkspace, object } from '@/discovery/managers/manifest-editing.ts';
+import { inWorkspace, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
 type Read = (path: string) => string | undefined;
 
-function toml(source: string | undefined): Record<string, unknown> | undefined {
-	if (source === undefined) return undefined;
-	const parsed = Result.try(() => object(parseToml(source)));
-	return Result.isSuccess(parsed) ? parsed.success : undefined;
-}
 function strings(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
@@ -33,7 +27,7 @@ function pathDependencies(manifest: Record<string, unknown>, shared: Record<stri
 }
 
 export function cargoMembers(read: Read, paths: readonly string[]): (path: string) => boolean {
-	const root = toml(read('Cargo.toml'));
+	const root = tomlTable(read('Cargo.toml'));
 	if (!root || !('workspace' in root)) return () => false;
 	const workspace = object(root.workspace);
 	const members = strings(workspace.members);
@@ -46,7 +40,7 @@ export function cargoMembers(read: Read, paths: readonly string[]): (path: strin
 	);
 	for (let index = 0; index < queue.length; index++) {
 		const base = queue[index] ?? '';
-		const manifest = toml(read(base ? `${base}/Cargo.toml` : 'Cargo.toml'));
+		const manifest = tomlTable(read(base ? `${base}/Cargo.toml` : 'Cargo.toml'));
 		if (!manifest) continue;
 		for (const dependency of pathDependencies(manifest, shared)) {
 			const member = dependency.startsWith('/') ? resolve('', dependency.slice(1)) : resolve(base, dependency);
@@ -64,7 +58,7 @@ export function workspaceMembers(read: Read, paths: readonly string[]): (path: s
 	const npm = Result.try(() => object(JSON.parse(read('package.json') ?? '{}')));
 	const workspaces = Result.isSuccess(npm) ? npm.success.workspaces : undefined;
 	const pnpm = yaml(read('pnpm-workspace.yaml') ?? read('pnpm-workspace.yml') ?? '{}');
-	const uv = object(object(object(toml(read('pyproject.toml'))?.tool).uv).workspace);
+	const uv = object(object(object(tomlTable(read('pyproject.toml'))?.tool).uv).workspace);
 	const globs = [
 		...strings(Array.isArray(workspaces) ? workspaces : object(workspaces).packages),
 		...strings(Result.isSuccess(pnpm) ? pnpm.success.packages : undefined),

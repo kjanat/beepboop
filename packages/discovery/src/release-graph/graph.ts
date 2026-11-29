@@ -1,6 +1,8 @@
 import { parse as parseToml } from 'smol-toml';
 import { cargoBinaryNames } from '@/discovery/analysis/binary-candidates.ts';
+import { parseGoMod } from '@/discovery/managers/go.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
+import { normalizedProject } from '@/discovery/managers/pypi.ts';
 import { isPyproject, privateProject } from '@/discovery/managers/pyproject.ts';
 import {
 	crossesDirectories,
@@ -18,6 +20,7 @@ import {
 	literalPrefix,
 	workflowModels,
 } from '@/discovery/release-graph/workflows.ts';
+import { goreleaserConfig } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
@@ -69,7 +72,6 @@ export interface StreamWorkflow {
 }
 export interface StreamProposal {
 	id: string;
-	name: string;
 	trigger:
 		| { kind: 'tags'; prefix: string; patterns: string[] }
 		| { kind: 'release' }
@@ -83,7 +85,6 @@ export interface StreamProposal {
 	targets: Target[];
 	aliases: string[];
 	evidence: Evidence[];
-	gaps: string[];
 }
 export interface IncompleteProduct {
 	name: string;
@@ -273,9 +274,9 @@ function goreleaserConfigs(snapshot: Snapshot, text: string): string[] {
 	const configured = new Set(
 		[...text.matchAll(/(?:--config|-f)[= ]["']?([^\s"']+)/g)].flatMap(match => match[1] ?? []),
 	);
-	return Object.entries(snapshot.files).filter(([path]) =>
-		/^(?:\.config\/)?\.?goreleaser\.ya?ml$/.test(path) || configured.has(path)
-	).map(([, source]) => source);
+	return Object.entries(snapshot.files).filter(([path]) => goreleaserConfig.test(path) || configured.has(path)).map((
+		[, source],
+	) => source);
 }
 function cargoBinaries(snapshot: Snapshot): { name: string; manifest: string }[] {
 	return Object.keys(snapshot.files).flatMap(path =>
@@ -313,8 +314,8 @@ function normalized(name: string): string {
 function goModules(snapshot: Snapshot): string[] {
 	return Object.entries(snapshot.files).flatMap(([path, source]) => {
 		if (!/(?:^|\/)go\.mod$/.test(path)) return [];
-		const module = /^module\s+(\S+)/m.exec(source)?.[1];
-		return module ? [module] : [];
+		const parsed = parseGoMod(source);
+		return parsed ? [parsed.module] : [];
 	});
 }
 function images(text: string, repository: string): string[] {
@@ -680,7 +681,7 @@ function targetsOf(
 					? located.map(project => project.name)
 					: projects.filter(project => project.path === 'pyproject.toml').map(project => project.name);
 			};
-			const identify = (name: string) => `pkg:pypi/${name.toLowerCase().replace(/[-_.]+/g, '-')}`;
+			const identify = (name: string) => `pkg:pypi/${normalizedProject(name)}`;
 			const chosen = choose(found);
 			targets.push({
 				...base,
@@ -1038,7 +1039,7 @@ function facetsOf(graph: Graph, files: string[], targets: Target[]): string[] {
 
 const dependencyManifest =
 	/(?:^|\/)(?:Cargo\.(?:toml|lock)|go\.(?:mod|sum)|package\.json|[\w.-]*lock[\w.-]*|deno\.jsonc?)$/;
-function workflowEvidence(workflow: Workflow): Evidence[] {
+function releaseEvidenceOfWorkflow(workflow: Workflow): Evidence[] {
 	const evidence: Evidence[] = [];
 	const file = workflow.file;
 	const manifests = workflow.pathPatterns.filter(pattern => dependencyManifest.test(pattern));
@@ -1386,7 +1387,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		}
 		for (const file of memberFiles) {
 			const workflow = graph.byFile.get(file);
-			if (workflow) evidence.push(...workflowEvidence(workflow));
+			if (workflow) evidence.push(...releaseEvidenceOfWorkflow(workflow));
 		}
 		if (recoveries.length) {
 			evidence.push({
@@ -1430,7 +1431,6 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			});
 		}
 		const versionGroup = versionGroupOf(graph, memberFiles, trigger, targets);
-		const gaps: string[] = [];
 		for (const initiator of initiators) {
 			const linked = initiator.dispatches.some(file => memberFiles.includes(file))
 				|| (initiator.tags && trigger.kind === 'tags'
@@ -1446,7 +1446,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 				completions: graph.completions(initiator.workflow.file),
 				conditions: {},
 			});
-			evidence.push(...workflowEvidence(initiator.workflow));
+			evidence.push(...releaseEvidenceOfWorkflow(initiator.workflow));
 			evidence.push({
 				status: 'declared',
 				rule: 'release initiation',
@@ -1460,7 +1460,6 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		}
 		streams.push({
 			id: name,
-			name,
 			trigger,
 			workflows: roles,
 			channels: [...channels],
@@ -1469,7 +1468,6 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			targets,
 			aliases,
 			evidence,
-			gaps,
 		});
 	}
 	for (const stream of streams) {

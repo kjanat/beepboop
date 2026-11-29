@@ -1,5 +1,6 @@
 import { Result } from 'effect';
 import { parse as parseToml } from 'smol-toml';
+import { parseGoMod } from '@/discovery/managers/go.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
@@ -19,8 +20,7 @@ function cargoName(snapshot: Snapshot): unknown {
 	);
 }
 function moduleName(snapshot: Snapshot): string | undefined {
-	const module = /^\s*module\s+["`]?([^\s"`]+)/m.exec(snapshot.files['go.mod'] ?? '')?.[1];
-	return module?.split('/').at(-1);
+	return parseGoMod(snapshot.files['go.mod'] ?? '')?.module.split('/').at(-1);
 }
 export function projectName(snapshot: Snapshot, config: Record<string, unknown>): string | undefined {
 	const release = object(config.release);

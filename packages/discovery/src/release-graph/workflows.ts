@@ -1,8 +1,7 @@
 import { Result } from 'effect';
 import type { ParseError } from 'jsonc-parser';
 import { parse as parseJsonc } from 'jsonc-parser';
-import { parse as parseToml } from 'smol-toml';
-import { glob, object } from '@/discovery/managers/manifest-editing.ts';
+import { glob, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
 import { bindInputs, bindStep, disabled, expandStep, staticGuard } from '@/discovery/release-graph/bindings.ts';
 import {
 	actionBindings,
@@ -24,6 +23,7 @@ import {
 	workspaceSelectors,
 } from '@/discovery/release-graph/package-managers.ts';
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/release-graph/shell.ts';
+import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
@@ -315,13 +315,6 @@ function jsoncObject(source: string): Record<string, unknown> | undefined {
 	const value = object(parseJsonc(source, errors, { allowTrailingComma: true }));
 	return errors.length ? undefined : value;
 }
-function tomlObject(source: string): Record<string, unknown> | undefined {
-	try {
-		return object(parseToml(source));
-	} catch {
-		return undefined;
-	}
-}
 function miseTaskNames(entry: unknown): string[] {
 	if (typeof entry === 'string') return [entry];
 	if (Array.isArray(entry)) return typeof entry[0] === 'string' ? [entry[0]] : [];
@@ -378,7 +371,7 @@ function taskTable(snapshot: Snapshot, directory: string): TaskTable {
 		const source = snapshot.files[path];
 		if (source === undefined) continue;
 		present.add('mise');
-		const config = tomlObject(source);
+		const config = tomlTable(source);
 		if (!config) continue;
 		for (const [task, definition] of Object.entries(object(config.tasks))) {
 			const run = typeof definition === 'string' ? definition : object(definition).run;
@@ -420,7 +413,7 @@ function aliasTable(snapshot: Snapshot): Map<string, Task> {
 	for (const path of ['.cargo/config.toml', '.cargo/config']) {
 		const source = snapshot.files[path];
 		if (!source) continue;
-		const config = tomlObject(source);
+		const config = tomlTable(source);
 		if (!config) continue;
 		for (const [name, alias] of Object.entries(object(config.alias))) {
 			const body = Array.isArray(alias) ? alias.map(String).join(' ') : typeof alias === 'string' ? alias : '';
@@ -884,7 +877,7 @@ export function buildJob(
 	if (typeof environmentUrl === 'string') runs.push(environmentUrl);
 	return {
 		id,
-		needs: Array.isArray(job.needs) ? job.needs.map(String) : typeof job.needs === 'string' ? [job.needs] : [],
+		needs: jobNeeds(job.needs).filter(need => typeof need === 'string'),
 		...(called ? { calls: called.file } : {}),
 		...(called?.ref ? { callRef: called.ref } : {}),
 		...(typeof environment === 'string' ? { environment } : {}),
