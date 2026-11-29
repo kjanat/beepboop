@@ -21,7 +21,7 @@ import {
 	literalPrefix,
 	workflowModels,
 } from '@/discovery/release-graph/workflows.ts';
-import { goreleaserConfig } from '@/domain/catalog.ts';
+import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
@@ -451,8 +451,9 @@ function targetsOf(
 		const managed = (manager: Package['manager']) =>
 			inventory.packages.filter(pkg => pkg.manager === manager && publishable(pkg));
 		if (destination === 'npm' || destination === 'jsr' || destination === 'crates-io') {
-			const manager = destination === 'npm' ? 'npm' : destination === 'jsr' ? 'jsr' : 'cargo';
-			const candidates = managed(manager);
+			const candidates = inventory.packages.filter(pkg =>
+				managersPublishingTo(destination).includes(pkg.manager) && publishable(pkg)
+			);
 			const selections = [...new Set(found.map(sourceKey))].map(operation => {
 				const own = found.filter(entry => sourceKey(entry) === operation);
 				const workflow = own[0]?.workflow ?? '';
@@ -528,7 +529,7 @@ function targetsOf(
 					|| (directoryOf(pkg) !== ''
 						&& (directories.includes(directoryOf(pkg)) || citesDirectory(directoryOf(pkg))))
 					|| descriptors.some(source => new RegExp(`"${escapeRegExp(pkg.name)}"(?!\\s*:)`).test(source));
-				if (manager === 'cargo') {
+				if (destination === 'crates-io') {
 					const resolve = ({ command, directory }: { command: string; directory: string }) => {
 						const named = [...command.matchAll(/(?:-p|--package)(?:\s+|=)["']?([\w*?[\]-]+)/g)].flatMap(match =>
 							match[1] ?? []
@@ -741,7 +742,7 @@ function targetsOf(
 					names: [target ? `${target} releases` : `${repository} releases`],
 					packages: target
 						? []
-						: inventory.packages.filter(pkg => pkg.manager === 'github-release' || pkg.manager === 'goreleaser')
+						: inventory.packages.filter(pkg => managersPublishingTo('github-release').includes(pkg.manager))
 							.filter(publishable).map(packageId),
 					variants: kinds,
 					optionalVariants: [],
@@ -1554,16 +1555,10 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 				subject: pkg.name,
 				reason: `${exclusionLabel(pkg.publication) ?? 'excluded'} (${code(pkg.manifest)})`,
 			});
-		} else if (!targeted.has(packageId(pkg)) && pkg.manager !== 'github-release' && pkg.manager !== 'goreleaser') {
-			const destination = pkg.manager === 'cargo'
-				? 'crates.io'
-				: pkg.manager === 'go'
-				? 'the Go module proxy under a matching tag'
-				: pkg.manager === 'vscode'
-				? 'the Visual Studio Marketplace'
-				: pkg.manager === 'pypi'
-				? 'PyPI'
-				: pkg.manager;
+		} else if (!targeted.has(packageId(pkg)) && !managersPublishingTo('github-release').includes(pkg.manager)) {
+			const primary = managerSpec(pkg.manager).destinations?.primary;
+			const label = primary ? destinationLabels[primary] : pkg.manager;
+			const destination = pkg.manager === 'go' ? `the ${label} under a matching tag` : label;
 			omissions.push({
 				subject: pkg.name,
 				reason: `${code(pkg.manifest)} is publishable, but no release workflow publishes it to ${destination}`,

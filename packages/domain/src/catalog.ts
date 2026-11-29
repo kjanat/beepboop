@@ -217,6 +217,9 @@ type RegistryManager = {
 export function registryLabel(manager: RegistryManager): string {
 	return destinationLabels[managerCatalog[manager].destinations.primary];
 }
+export function managersPublishingTo(destination: string): ManagerName[] {
+	return managerNames.filter(name => managerSpec(name).destinations?.primary === destination);
+}
 export function destinationsOf(manager: ManagerName): ManagerDestinationId[] {
 	const mapped = managerSpec(manager).destinations;
 	return mapped ? [mapped.primary, ...mapped.secondary] : [];
