@@ -181,7 +181,7 @@ function registryOutcome(destination: ManagerDestinationId, result: LookupOutcom
 
 export class Registry extends Context.Service<Registry, {
 	readonly fetch: (url: string, init?: RequestInit) => Effect.Effect<Response, DomainError>;
-}>()('beepboop/Registry') {}
+}>()('beepboopbot/publication/Registry') {}
 
 export function registryLayer(transport: Fetcher): Layer.Layer<Registry> {
 	return Layer.succeed(Registry, {

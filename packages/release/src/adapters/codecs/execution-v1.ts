@@ -1,4 +1,5 @@
 import { Schema, SchemaGetter } from 'effect';
+import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -16,7 +17,7 @@ import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
-import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1.ts';
+import { identity, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
 import {
@@ -91,7 +92,7 @@ const outcome = Schema.Literals(outcomes);
 const publicationFields = mutableStruct({
 	identity: Schema.optional(identity),
 	id: Schema.String,
-	manager: managerName,
+	manager: managerNameSchema,
 	name: Schema.String,
 	version: Schema.String,
 	digest: Schema.optional(Schema.String),
@@ -248,7 +249,7 @@ const executionFields = {
 	github: Schema.optional(githubRunState),
 	attempts: Schema.Finite,
 	initiatedBy: Schema.optional(Schema.String),
-	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerName })),
+	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerNameSchema })),
 	publishKind: Schema.optional(Schema.Literals(['new', 'update'])),
 	notBefore: Schema.optional(Schema.Finite),
 	supersededRuns: Schema.optional(mutableArray(Schema.Finite)),

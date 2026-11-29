@@ -1,20 +1,20 @@
 import { Schema, Struct } from 'effect';
-import { managerDestinationIds, managerNames } from '@/domain/catalog.ts';
+import { managerDestinationIds } from '@/domain/catalog.ts';
+import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import type { ChannelOutcome, RegistryOutcome } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
-import { diagnostic, isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
+import { diagnostic, storedDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { mapped, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
 
-export const managerName = Schema.Literals(managerNames);
 export const shas = mutableRecord(Schema.String, Schema.String);
 export const storedDiagnostic = mutableStruct({
 	...diagnostic.fields,
 	...{
-		code: mapped(Schema.String, diagnostic.fields.code, code => isDiagnosticCode(code) ? code : 'legacy', code => code),
+		code: mapped(Schema.String, diagnostic.fields.code, storedDiagnosticCode, code => code),
 	},
 });
 
@@ -73,7 +73,7 @@ export const storedPackage = mutableStruct({
 	channels: Schema.optional(mutableArray(channel)),
 	generated: Schema.optional(Schema.Boolean),
 	optional: Schema.optional(Schema.Boolean),
-	manager: managerName,
+	manager: managerNameSchema,
 	name: Schema.String,
 	version: Schema.optional(Schema.String),
 	published: Schema.optional(Schema.String),

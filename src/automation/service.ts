@@ -1012,13 +1012,13 @@ export interface AutomationDependencies {
 export class ApplicationConfiguration extends Context.Service<ApplicationConfiguration, {
 	readonly env: ParsedAutomationBindings;
 	readonly defer?: (work: Promise<void>) => void;
-}>()('beepboop/ApplicationConfiguration') {}
+}>()('beepboop/automation/ApplicationConfiguration') {}
 
 export class HttpTransport
-	extends Context.Service<HttpTransport, { readonly fetch: Fetcher }>()('beepboop/HttpTransport')
+	extends Context.Service<HttpTransport, { readonly fetch: Fetcher }>()('beepboop/automation/HttpTransport')
 {}
-export class ApplicationVault extends Context.Service<ApplicationVault, Vault>()('beepboop/ApplicationVault') {}
-export class Automation extends Context.Service<Automation, AutomationService>()('beepboop/Automation') {}
+export class ApplicationVault extends Context.Service<ApplicationVault, Vault>()('beepboop/automation/ApplicationVault') {}
+export class Automation extends Context.Service<Automation, AutomationService>()('beepboop/automation/Automation') {}
 
 export const makeAutomation = Effect.gen(function*() {
 	const { env, defer } = yield* ApplicationConfiguration;

@@ -81,7 +81,7 @@ export function upsertDocument(
 	).pipe(Effect.asVoid);
 }
 
-export class Database extends Context.Service<Database, Sql>()('beepboop/Database') {}
+export class Database extends Context.Service<Database, Sql>()('beepboopbot/persistence/Database') {}
 
 export function databaseLayer(db: SqlDatabase): Layer.Layer<Database> {
 	return Layer.succeed(Database, sql(db));

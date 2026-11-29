@@ -74,7 +74,7 @@ export const bindingModes = ['observe', 'dispatch'] as const;
 export type BindingMode = (typeof bindingModes)[number];
 export const observeMode: BindingMode = 'observe';
 export const dispatchMode: BindingMode = 'dispatch';
-const managerName = Schema.Literals(managerNames);
+export const managerNameSchema = Schema.Literals(managerNames);
 
 const binding = {
 	outputs: Schema.optional(mutableArray(outputSchema)),
@@ -153,7 +153,7 @@ export const configurationValue = mutableStruct({
 	actionsRevision: Schema.optional(Schema.String),
 	winget: Schema.optional(wingetValue),
 	extends: strings,
-	managers: mutableArray(managerName),
+	managers: mutableArray(managerNameSchema),
 	streams: mutableRecord(Schema.String, streamValue),
 	subscriptions: mutableArray(subscriptionValue),
 });
@@ -564,7 +564,7 @@ export const configurationSchema = mapped(
 			extends: mutableArray(
 				Schema.String.check(matchesPattern(presetReferencePattern, { message: 'Invalid preset reference' })),
 			).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-			managers: mutableArray(managerName).pipe(
+			managers: mutableArray(managerNameSchema).pipe(
 				Schema.withDecodingDefault(Effect.succeed([...managerNames])),
 			),
 			streams: mutableRecord(identifier, streamSchema()).pipe(Schema.withDecodingDefault(Effect.succeed({}))),

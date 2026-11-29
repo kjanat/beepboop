@@ -1,4 +1,5 @@
 import { Schema } from 'effect';
+import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import type { DiscoveredWorkflow, Inventory, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import { identityOf, selectorKey } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
@@ -11,7 +12,6 @@ import { normalizePublication } from '@/persistence/codecs/stored.ts';
 import {
 	channel,
 	channelOutcome,
-	managerName,
 	shas,
 	storedDiagnostic,
 	storedPackage,
@@ -92,7 +92,7 @@ const inventory: Schema.Codec<StoredInventory, unknown> = mutableStruct({
 	destinations: Schema.optional(mutableArray(channelOutcome)),
 	packages: mutableArray(storedPackage),
 	workflows: mutableArray(discoveredWorkflow),
-	managers: mutableArray(managerName),
+	managers: mutableArray(managerNameSchema),
 	diagnostics: strings,
 	findings: Schema.optional(mutableArray(storedDiagnostic)),
 	publicationOrder: strings,

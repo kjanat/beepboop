@@ -40,6 +40,10 @@ export function isDiagnosticCode(value: string): value is DiagnosticCode {
 	return diagnosticCodes.some(code => code === value);
 }
 
+export function storedDiagnosticCode(code: string): DiagnosticCode {
+	return isDiagnosticCode(code) ? code : 'legacy';
+}
+
 export const diagnosticSubject = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('file'), path: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('package'), key: Schema.String }),
