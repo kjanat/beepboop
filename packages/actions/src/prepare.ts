@@ -128,4 +128,4 @@ function prepare(environment: NodeJS.ProcessEnv): Result.Result<void, Invalid> {
 	});
 }
 
-await runMain(Effect.fromResult(prepare(process.env)));
+if (import.meta.main) await runMain(Effect.fromResult(prepare(process.env)));

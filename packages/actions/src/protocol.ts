@@ -78,7 +78,7 @@ function tokenPurpose(value: string): Result.Result<TokenPurpose, ActionFailure>
 	return purpose ? Result.succeed(purpose) : refuse(`Unknown token purpose ${value}`);
 }
 
-function tokenPermissions(environment: Environment): Result.Result<Record<string, unknown>, Invalid> {
+function permissionInputs(environment: Environment): Result.Result<Record<string, unknown>, Invalid> {
 	return Result.gen(function*() {
 		const inputs = yield* record(yield* json(environment.INPUTS || '{}'));
 		const separate = Object.entries(inputs).flatMap(([input, level]) => {
@@ -187,7 +187,7 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 				return { executionId };
 			case 'token':
 				return {
-					permissions: yield* tokenPermissions(environment),
+					permissions: yield* permissionInputs(environment),
 					...(environment.TOKEN_PURPOSE ? { purpose: yield* tokenPurpose(environment.TOKEN_PURPOSE) } : {}),
 					includeBotIdentity: true,
 					...(executionId ? { executionId } : {}),

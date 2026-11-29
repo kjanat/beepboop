@@ -24,16 +24,19 @@ type Entry =
 	| { path: string; mode: string; type: 'blob' | 'commit'; sha: string }
 	| { path: string; mode: '100644'; type: 'blob'; sha: null };
 
+const pullRequestBudget = 300_000;
+const budgetExceeded = 'Pull request operation exceeded its five-minute budget; inspect the branch and rerun';
+
 function run(
 	root: string,
 	args: string[],
 	index?: string,
-	deadline = Date.now() + 30_000,
+	deadline = Date.now() + pullRequestBudget,
 ): Effect.Effect<Buffer, ActionFailure> {
 	return Effect.gen(function*() {
 		const remaining = deadline - Date.now();
 		if (remaining <= 0) {
-			return yield* fail('Pull request operation exceeded its five-minute budget; inspect the branch and rerun');
+			return yield* fail(budgetExceeded);
 		}
 		const result = yield* Effect.fromResult(
 			attempt(() =>
@@ -52,12 +55,12 @@ function run(
 	});
 }
 
-export function pullRequestTransport(token: string, transport: Fetcher, deadline = Date.now() + 300_000) {
+export function pullRequestTransport(token: string, transport: Fetcher, deadline = Date.now() + pullRequestBudget) {
 	return (method: string, path: string, body?: unknown, missing = false): Effect.Effect<unknown, ActionFailure> =>
 		Effect.gen(function*() {
 			const remaining = deadline - Date.now();
 			if (remaining <= 0) {
-				return yield* fail('Pull request operation exceeded its five-minute budget; inspect the branch and rerun');
+				return yield* fail(budgetExceeded);
 			}
 			const response = yield* attemptAsync(signal =>
 				transport(new URL(path, 'https://api.github.com'), {
@@ -154,7 +157,7 @@ function staged(
 
 export function pullRequest(environment: Environment): Effect.Effect<PullRequestResult, Invalid> {
 	return Effect.gen(function*() {
-		const deadline = Date.now() + 300_000;
+		const deadline = Date.now() + pullRequestBudget;
 		const need = (name: string) => Effect.fromResult(required(environment, name));
 		const root = yield* need('GITHUB_WORKSPACE');
 		const git = (...args: string[]) =>
