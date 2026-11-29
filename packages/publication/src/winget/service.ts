@@ -1,15 +1,7 @@
 import { Clock, Effect, Schema } from 'effect';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import {
-	countSchema,
-	decode,
-	looseSchema,
-	record,
-	shaSchema,
-	text,
-	textSchema,
-} from '@/domain/parsing/schema-result.ts';
+import { countSchema, decode, looseSchema, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -27,15 +19,30 @@ import {
 	gitRefSchema,
 } from '@/github/resources.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
-import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
 import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 import { generateManifests, renderManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
-import type { WinGetPlan, WinGetRelease, WinGetSubmission } from '@/publication/winget/submission.ts';
-import { parseSubmission, submissionBranch } from '@/publication/winget/submission.ts';
+import type {
+	PendingWinGetSubmission,
+	WinGetPlan,
+	WinGetRelease,
+	WinGetSubmission,
+} from '@/publication/winget/submission.ts';
+import {
+	failedWinGetSubmission,
+	parseSubmission,
+	submissionBranch,
+	winGetSubmissionCheckOutcomeOfCommit,
+	winGetSubmissionFromPullRequest,
+	winGetSubmissionId,
+	winGetSubmissionOpen,
+	winGetSubmissionPullRequest,
+	winGetSubmissionRetryable,
+	winGetSubmissionReviewOutcomeOfPullRequestReviews,
+} from '@/publication/winget/submission.ts';
 
 const releaseListing = mutableArray(mutableStruct({
 	id: looseSchema,
@@ -70,7 +77,6 @@ const winGetPull = mutableStruct({
 	merged_at: looseSchema,
 	state: looseSchema,
 });
-type WinGetPull = Decoded<typeof winGetPull>;
 const submitter = mutableStruct({ login: textSchema, id: countSchema });
 const branchComparison = mutableStruct({
 	files: mutableArray(mutableStruct({ status: looseSchema, filename: looseSchema })),
@@ -209,7 +215,7 @@ export class WinGetService {
 				Object.entries(renderManifests(manifests)).map(([name, content]) => [`${directory}/${name}`, content]),
 			);
 			const base = {
-				id: `${repo.id}:${releaseId}`,
+				id: winGetSubmissionId(repo.id, releaseId),
 				repositoryId: repo.id,
 				repository: repo.name,
 				releaseId,
@@ -237,14 +243,14 @@ export class WinGetService {
 	}
 	private replaceFailedPlan(
 		saved: WinGetSubmission,
-		pending: WinGetSubmission,
+		pending: PendingWinGetSubmission,
 		lease: string,
 	): Effect.Effect<void, DomainError> {
 		const self = this;
 		return Effect.gen(function*() {
 			const clock = yield* Clock.Clock;
 
-			if (saved.state !== 'failed' || saved.number || saved.url || saved.head) {
+			if (saved.state !== 'failed' || winGetSubmissionPullRequest(saved)) {
 				return yield* precondition('The previous plan is already submitted or in progress; it cannot be replaced');
 			}
 			const { token, fork } = yield* self.verifiedFork('Cannot verify the previous submission fork');
@@ -276,7 +282,7 @@ export class WinGetService {
 			if (!self.setup()) return yield* precondition('Configure the WinGet bot token and fork before submitting');
 			const plan = yield* self.plan(repo, releaseId);
 			if (plan.digest !== expectedDigest) return yield* precondition('Release or configuration changed; preview again');
-			const pending: WinGetSubmission = { plan, state: 'pending', updatedAt: clock.currentTimeMillisUnsafe() };
+			const pending: PendingWinGetSubmission = { plan, state: 'pending', updatedAt: clock.currentTimeMillisUnsafe() };
 			yield* self.submissions.insert(pending);
 			if (!(yield* self.get(plan.id))) {
 				return yield* precondition('This package version already has a different submission; inspect its existing PR');
@@ -381,39 +387,27 @@ export class WinGetService {
 							`Release: ${plan.releaseUrl}\nSource commit: ${plan.sourceSha}\n\nInstaller SHA-256 values verified against GitHub release assets.`,
 					});
 				}
-				const result = self.pullState(plan, pull, clock.currentTimeMillisUnsafe());
+				const result = winGetSubmissionFromPullRequest(plan, pull, clock.currentTimeMillisUnsafe());
 				attempted = result;
 				yield* self.submissions.save(result, lease).pipe(
 					logRecovered('winget.save-failed', { submissionId: plan.id, url: result.url }),
 				);
-				yield* self.audit.record('winget', 'winget.submit', result.url ?? plan.id).pipe(
+				yield* self.audit.record('winget', 'winget.submit', result.url).pipe(
 					logRecovered('winget.audit-failed', { submissionId: plan.id }),
 				);
 				return result;
 			}).pipe(
 				Effect.tapError(error =>
 					attempted
-						? self.submissions.save({
-							...attempted,
-							state: 'failed',
-							reason: decodeError(error),
-							updatedAt: clock.currentTimeMillisUnsafe(),
-						}, lease)
+						? self.submissions.save(
+							failedWinGetSubmission(attempted, decodeError(error), clock.currentTimeMillisUnsafe()),
+							lease,
+						)
 						: Effect.void
 				),
 				Effect.ensuring(self.submissions.unlock(plan.id, lease).pipe(Effect.ignore)),
 			);
 		});
-	}
-	private pullState(plan: WinGetPlan, pull: WinGetPull, now: number): WinGetSubmission {
-		return {
-			plan,
-			number: pull.number,
-			url: pull.html_url,
-			head: pull.head.sha,
-			state: pull.merged_at ? 'merged' : pull.state === 'closed' ? 'closed' : 'open',
-			updatedAt: now,
-		};
 	}
 	private openSubmissions(after: string | null): Effect.Effect<{ id: string; document: string }[], DomainError> {
 		return Effect.clockWith(clock => this.submissions.open(after, clock.currentTimeMillisUnsafe()));
@@ -423,61 +417,44 @@ export class WinGetService {
 		return Effect.gen(function*() {
 			const clock = yield* Clock.Clock;
 
-			if (!['pending', 'open'].includes(saved.state)) return;
+			if (!winGetSubmissionOpen(saved)) return;
 			const token = yield* Effect.fromResult(text(self.env.WINGET_GITHUB_TOKEN));
-			if (!saved.number) {
+			const pullRequest = winGetSubmissionPullRequest(saved);
+			if (!pullRequest) {
 				const fork = yield* Effect.fromResult(text(self.env.WINGET_FORK));
 				const plan = saved.plan;
 				const branch = submissionBranch(plan);
 				const recovered = yield* self.submissionPull(`${fork.split('/')[0]}:${branch}`, token);
 				if (!recovered) return;
 				yield* self.submissions.settle(
-					self.pullState(plan, recovered, clock.currentTimeMillisUnsafe()),
+					winGetSubmissionFromPullRequest(plan, recovered, clock.currentTimeMillisUnsafe()),
 					clock.currentTimeMillisUnsafe(),
 					clock.currentTimeMillisUnsafe(),
 				);
 				return;
 			}
-			const pull = yield* self.gateway.read(winGetPull, `/repos/${upstream}/pulls/${saved.number}`, token);
-			const next = self.pullState(saved.plan, pull, clock.currentTimeMillisUnsafe());
-			const checks = yield* self.gateway.read(
+			const pull = yield* self.gateway.read(winGetPull, `/repos/${upstream}/pulls/${pullRequest.number}`, token);
+			const observed = winGetSubmissionFromPullRequest(saved.plan, pull, clock.currentTimeMillisUnsafe());
+			const checkRuns = yield* self.gateway.read(
 				checkRunsSchema,
-				`/repos/${upstream}/commits/${next.head}/check-runs?per_page=100`,
+				`/repos/${upstream}/commits/${observed.head}/check-runs?per_page=100`,
 				token,
 			);
-			const runs = checks.check_runs;
-			const statuses = yield* self.gateway.read(
+			const commitStatus = yield* self.gateway.read(
 				commitStatusSchema,
-				`/repos/${upstream}/commits/${next.head}/status`,
+				`/repos/${upstream}/commits/${observed.head}/status`,
 				token,
 			);
 			const reviews = yield* self.gateway.read(
 				reviewList,
-				`/repos/${upstream}/pulls/${saved.number}/reviews?per_page=100`,
+				`/repos/${upstream}/pulls/${pullRequest.number}/reviews?per_page=100`,
 				token,
 			);
-			const latestReviews = new Map<string, string>();
-			for (const review of reviews) {
-				if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(String(review.state))) {
-					const user = yield* Effect.fromResult(record(review.user));
-					latestReviews.set(String(user.login), String(review.state));
-				}
-			}
-			next.reviews = [...latestReviews.values()].includes('CHANGES_REQUESTED')
-				? 'Changes requested'
-				: 'Awaiting review';
-			next.checks =
-				(Number(checks.total_count) > 100 || statuses.state === 'pending' && Number(statuses.total_count) > 0)
-					? 'pending'
-					: statuses.state === 'failure' || statuses.state === 'error'
-					? 'failed'
-					: runs.some(run => run.status !== 'completed')
-					? 'pending'
-					: runs.some(run => !['success', 'neutral', 'skipped'].includes(String(run.conclusion)))
-					? 'failed'
-					: runs.length || statuses.state === 'success' && Number(statuses.total_count) > 0
-					? 'passed'
-					: 'pending';
+			const next = {
+				...observed,
+				checks: winGetSubmissionCheckOutcomeOfCommit(checkRuns, commitStatus),
+				reviews: yield* Effect.fromResult(winGetSubmissionReviewOutcomeOfPullRequestReviews(reviews)),
+			};
 			yield* self.submissions.settle(next, next.updatedAt, clock.currentTimeMillisUnsafe());
 		});
 	}
@@ -516,8 +493,8 @@ export class WinGetService {
 			for (const release of yield* self.releases(repo)) {
 				if (since === undefined || release.publishedAt <= since) continue;
 				// Enabling automation must not submit historical releases without review.
-				const existing = yield* self.get(`${repo.id}:${release.id}`);
-				if (!existing || existing.state === 'failed' || existing.state === 'pending') {
+				const existing = yield* self.get(winGetSubmissionId(repo.id, release.id));
+				if (!existing || winGetSubmissionRetryable(existing)) {
 					yield* self.plan(repo, release.id).pipe(
 						Effect.flatMap(plan => self.submit(repo, release.id, plan.digest)),
 						recover(error => self.audit.record('winget', 'winget.failed', `${repo.name}: ${decodeError(error)}`)),

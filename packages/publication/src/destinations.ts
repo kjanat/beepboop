@@ -10,19 +10,21 @@ import type {
 import { channelKey, channelManifestFile, isChannelOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { githubHref, registryHref } from '@/publication/links.ts';
-import type { WinGetSubmission } from '@/publication/winget/submission.ts';
+import type { WinGetSubmission, WinGetSubmissionState } from '@/publication/winget/submission.ts';
+import { winGetSubmissionPullRequest } from '@/publication/winget/submission.ts';
 
 export type ManifestOutcome =
 	| { destination: ManifestDestinationId; state: 'unsubmitted' }
-	| { destination: ManifestDestinationId; state: WinGetSubmission['state']; version: string; url?: string };
+	| { destination: ManifestDestinationId; state: WinGetSubmissionState; version: string; url?: string };
 
 export function wingetOutcome(submission: WinGetSubmission | undefined): ManifestOutcome {
 	if (!submission) return { destination: 'winget', state: 'unsubmitted' };
+	const pullRequest = winGetSubmissionPullRequest(submission);
 	return {
 		destination: 'winget',
 		state: submission.state,
 		version: submission.plan.version,
-		...(submission.url ? { url: submission.url } : {}),
+		...(pullRequest ? { url: pullRequest.url } : {}),
 	};
 }
 

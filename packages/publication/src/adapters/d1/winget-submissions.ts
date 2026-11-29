@@ -6,7 +6,7 @@ import type { Sql } from '@/persistence/d1/database.ts';
 import { parse } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
-import { parseSubmission } from '@/publication/winget/submission.ts';
+import { openWinGetSubmissionStates, parseSubmission } from '@/publication/winget/submission.ts';
 
 const submissionRow = mutableStruct({ id: Schema.String, document: Schema.String });
 const watchRow = Schema.NullOr(mutableStruct({ since: Schema.Finite }));
@@ -103,7 +103,10 @@ export class WinGetSubmissions {
 
 	open(after: string | null, now: number): Effect.Effect<{ id: string; document: string }[], DomainError> {
 		return this.sql.all(
-			"SELECT id,document FROM winget_submissions WHERE json_extract(document,'$.state') IN ('open','pending') AND lease_until<? AND (? IS NULL OR id>?) ORDER BY id LIMIT 100",
+			`SELECT id,document FROM winget_submissions WHERE json_extract(document,'$.state') IN (${
+				openWinGetSubmissionStates.map(() => '?').join(',')
+			}) AND lease_until<? AND (? IS NULL OR id>?) ORDER BY id LIMIT 100`,
+			...openWinGetSubmissionStates,
 			now,
 			after,
 			after,

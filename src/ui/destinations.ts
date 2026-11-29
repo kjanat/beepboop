@@ -9,7 +9,7 @@ import {
 	primaryState,
 	repositoryChannelOutcomes,
 } from '@/publication/destinations.ts';
-import type { WinGetSubmission } from '@/publication/winget/submission.ts';
+import type { WinGetSubmissionReviewOutcome, WinGetSubmissionState } from '@/publication/winget/submission.ts';
 
 export interface DestinationEntry {
 	label: string;
@@ -31,7 +31,12 @@ export const submissionLabels = {
 	merged: 'Merged by Microsoft',
 	closed: 'Closed without merging',
 	failed: 'Submission failed',
-} as const satisfies Record<WinGetSubmission['state'], string>;
+} as const satisfies Record<WinGetSubmissionState, string>;
+
+export const submissionReviewLabels = {
+	'changes-requested': 'Changes requested',
+	'awaiting-review': 'Awaiting review',
+} as const satisfies Record<WinGetSubmissionReviewOutcome, string>;
 
 export function manifestEntry(outcome: ManifestOutcome): DestinationEntry {
 	if (outcome.state === 'unsubmitted') return { label: winget.label, status: 'No submission yet' };

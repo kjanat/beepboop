@@ -107,7 +107,14 @@ test('the WinGet outcome reports an unsubmitted repository or the latest submiss
 		state: 'pending',
 		version: '1.1.0',
 	});
-	expect(wingetOutcome({ plan, state: 'open', url: 'https://github.com/microsoft/winget-pkgs/pull/1', updatedAt: 1 }))
+	expect(wingetOutcome({
+		plan,
+		state: 'open',
+		number: 1,
+		url: 'https://github.com/microsoft/winget-pkgs/pull/1',
+		head: 'd'.repeat(40),
+		updatedAt: 1,
+	}))
 		.toEqual({
 			destination: 'winget',
 			state: 'open',

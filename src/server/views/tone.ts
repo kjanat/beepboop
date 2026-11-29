@@ -5,7 +5,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
-import type { WinGetSubmission } from '@/publication/winget/submission.ts';
+import type { WinGetSubmissionState } from '@/publication/winget/submission.ts';
 import { activeStates } from '@/release/domain/execution/states.ts';
 import type { ReleaseSetState, releaseSummaries } from '@/release/domain/summaries.ts';
 import { checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
@@ -16,7 +16,7 @@ export const submissionTone = {
 	merged: 'ok',
 	closed: 'warn',
 	failed: 'error',
-} as const satisfies Record<WinGetSubmission['state'], Tone>;
+} as const satisfies Record<WinGetSubmissionState, Tone>;
 
 export const releaseSetTone = {
 	succeeded: 'ok',
