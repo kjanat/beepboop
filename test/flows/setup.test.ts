@@ -1269,6 +1269,47 @@ test('setup refuses a selected version file that does not exist', async () => {
 	expect(plan.blockers).toContain('Stream main edits python/pyproject.toml, which does not exist');
 });
 
+test('setup preview and apply refuse a text version pattern that RE2 cannot compile, and preview a valid one', async () => {
+	const repository = binaryRepository();
+	const api = bearer(world, await world.cliSession());
+	const withPattern = (pattern: string) => {
+		const choices = binaryChoices();
+		const stream = choices.streams[0];
+		if (!stream) throw new Error('stream expected');
+		choices.streams[0] = {
+			...stream,
+			versionFiles: [{ path: 'README.md', format: 'text', pattern, template: '{version}' }],
+		};
+		return choices;
+	};
+	const reason = 'choices.streams.0.versionFiles.0.pattern: Expected an RE2-compatible regular expression: ';
+	const refusedPreview = await api('/api/repositories/setup/preview', {
+		repository: repository.name,
+		choices: withPattern('('),
+	});
+	expect(refusedPreview.status).toBe(400);
+	expect(JSON.stringify(refusedPreview.body)).toContain(reason);
+	const refusedApply = await api('/api/repositories/setup/apply', {
+		repository: repository.name,
+		choices: withPattern('('),
+		planId: 'plan',
+		sourceSha: 'a'.repeat(40),
+		setupHead: null,
+	});
+	expect(refusedApply.status).toBe(400);
+	expect(JSON.stringify(refusedApply.body)).toContain(reason);
+	const valid = 'version="(?<version>[^"]+)"';
+	const preview = await api('/api/repositories/setup/preview', {
+		repository: repository.name,
+		choices: withPattern(valid),
+	});
+	expect(preview.status).toBe(200);
+	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
+	expect(plan.choices.streams[0]?.versionFiles).toEqual([
+		{ path: 'README.md', format: 'text', pattern: valid, template: '{version}' },
+	]);
+});
+
 for (const name of ['build-signer', 'begin']) {
 	test(`binary builds refuse a foreign job named ${name}`, async () => {
 		const repository = binaryRepository();

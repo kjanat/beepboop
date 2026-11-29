@@ -7,7 +7,7 @@ import { npmTargets } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
-import { safeVersionPath } from '@/domain/version-files.ts';
+import { safeVersionPath } from '@/domain/version-file-rules.ts';
 import type { VersionSource } from '@/domain/version-tags.ts';
 import { fileSource, latestTag, parseVersionSource, tagSource, versionSourceText } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';

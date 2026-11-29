@@ -20,7 +20,7 @@ import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { safeVersionPath } from '@/domain/version-files.ts';
+import { safeVersionPath } from '@/domain/version-file-rules.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';

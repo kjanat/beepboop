@@ -23,7 +23,7 @@ import {
 	versionScope,
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
-import { versionFileSchema } from '@/domain/version-files.ts';
+import { versionFileRuleSchema } from '@/domain/version-file-rules.ts';
 import {
 	actionsRevisionPattern,
 	generatedWorkflow,
@@ -118,7 +118,7 @@ const sharedStreamFields = {
 			prefix: tagPrefixSchema,
 		}).fields,
 	)),
-	versionFiles: Schema.optional(mutableArray(versionFileSchema)),
+	versionFiles: Schema.optional(mutableArray(versionFileRuleSchema)),
 	companionModules: Schema.optional(mutableArray(Schema.String)),
 	observe: Schema.optional(mutableArray(observed)),
 	needs: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),

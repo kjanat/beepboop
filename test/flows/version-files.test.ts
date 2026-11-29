@@ -2,7 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { RE2JS } from 're2js';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
-import { versionFileSchema } from '@/domain/version-files.ts';
+import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 
 const literal = { path: 'README.md', format: 'text', prefix: 'version="', suffix: '"' };
@@ -13,10 +13,10 @@ test('adversarial version patterns finish within an externally enforced deadline
 		process.execPath,
 		'-e',
 		`
-		import { textVersionPattern } from './packages/domain/src/version-files.ts';
-		import { Result } from 'effect';
+		import { re2Pattern, textVersionPattern } from './packages/domain/src/version-files.ts';
+		import { Result, Schema } from 'effect';
 		for (const expression of ['(?<version>(a+)+)$', '(?<version>(a|aa)+)$']) {
-			const compiled = textVersionPattern(expression);
+			const compiled = textVersionPattern(Schema.decodeUnknownSync(re2Pattern)(expression));
 			if (Result.isFailure(compiled)) throw new Error('Expected supported pattern');
 			if (compiled.success.matcher('a'.repeat(100_000) + '!').find()) throw new Error('Unexpected match');
 		}
@@ -179,18 +179,16 @@ function patternEdit(expression: string) {
 			paths: ['README.md'],
 		},
 		files,
-		[{ path: 'README.md', format: 'text', pattern: expression, template: '{version}' }],
+		[{ path: 'README.md', format: 'text', pattern: decodeSync(re2Pattern, expression), template: '{version}' }],
 		{ release: '1.1.0' },
 	);
 	return { effect, files, original };
 }
 
-test('invalid regex syntax remains a recoverable failure when applying a rule directly', () => {
-	const { effect, files, original } = patternEdit('(');
-	const result = Effect.runSync(Effect.result(effect));
-	expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
-	expect(Result.isFailure(result) && result.failure.message).toBe('Invalid text version pattern');
-	expect(files['README.md']).toBe(original);
+test('an invalid regex is refused as an RE2 pattern before any rule can apply it', () => {
+	const parsed = safeDecode(re2Pattern, '(');
+	expect(parsed.success).toBe(false);
+	expect(parsed.success ? '' : parsed.error.message).toContain('Expected an RE2-compatible regular expression: ');
 });
 
 test('unexpected scanner exceptions remain defects and leave the file unchanged', () => {

@@ -48,6 +48,7 @@ import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
+import { requireRe2VersionFilePatterns } from '@/setup/version-file-patterns.ts';
 
 function reference(input: string) {
 	return repositoryReference(input).pipe(Effect.mapError(error => invalid(error.message, ['repository'])));
@@ -134,6 +135,7 @@ export const repositoryEndpoints = {
 		(input, context) =>
 			Effect.gen(function*() {
 				const warnings = yield* deprecatedChoiceWarnings(routes.setupPreview.path, input.choices);
+				yield* requireRe2VersionFilePatterns(input.choices?.choices);
 				const { plan } = yield* setupReview({ repository: input.repository, choices: input.choices?.choices }, context);
 				return encodeSync(setupPlan, { ...plan, notes: [...warnings, ...plan.notes] });
 			}),
@@ -145,6 +147,7 @@ export const repositoryEndpoints = {
 			Effect.gen(function*() {
 				const { service, adminActor } = context;
 				const warnings = yield* deprecatedChoiceWarnings(routes.setupApply.path, input.choices);
+				yield* requireRe2VersionFilePatterns(input.choices?.choices);
 				const { plan, head, snapshot, saved, previous, branchConflict, id, branch } = yield* setupReview(
 					{ repository: input.repository, choices: input.choices?.choices },
 					context,
