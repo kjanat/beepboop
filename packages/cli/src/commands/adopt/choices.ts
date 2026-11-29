@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Ask, CLIError, Out, SelectChoice } from '@kjanat/dreamcli';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { lookOf } from '@/cli/render/look.ts';
 import { failure, prompted } from '@/cli/render/output.ts';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
@@ -21,6 +21,7 @@ import {
 	publishWhenSentences,
 	startFromQuestion,
 	startFromSentences,
+	streamVersioning,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,
@@ -643,7 +644,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					`${stream.name}: versionScope. ${versionScopeQuestion}`,
 					preferring(entries, stream.versioning),
 				);
-				stream.versioning = versioning === 'independent' ? 'independent' : versioning === 'none' ? 'none' : 'workspace';
+				stream.versioning = safeDecode(Schema.Literals(streamVersioning), versioning).data ?? 'workspace';
 				yield* advanced(stream);
 			}
 			for (const { choice, stream, role } of created) {

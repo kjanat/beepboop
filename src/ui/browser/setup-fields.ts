@@ -176,13 +176,12 @@ export function workflow(
 	);
 	const known = initial && plan.workflows.find(w => w.file === initial.file);
 	const pairedInitially = preparing && initial && initial.file === publication?.file();
+	const preparationChoices: [string, string][] = [
+		['', 'Beepboop opens the version PR (no preparation job)'],
+		['same', 'Add a preparation job to the publishing workflow'],
+	];
 	const file = select(box, preparing ? 'How should release changes be prepared?' : 'Publishing workflow', [
-		...(preparing
-			? [
-				['', 'Beepboop opens the version PR (no preparation job)'],
-				['same', 'Add a preparation job to the publishing workflow'],
-			] as [string, string][]
-			: []),
+		...(preparing ? preparationChoices : []),
 		['new', preparing ? 'Create a separate preparation workflow' : 'Create a release workflow'],
 		...plan.workflows.map((w): [string, string] => [w.file, w.file]),
 	], pairedInitially ? 'same' : known ? initial.file : initial ? 'new' : preparing ? '' : 'new');

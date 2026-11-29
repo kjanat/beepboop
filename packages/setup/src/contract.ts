@@ -92,6 +92,8 @@ const operation = strictStruct(mutableStruct(operationFields).fields).check(
 	Schema.makeFilter(operationDependencyProblem),
 );
 export const actionReleaseWorkflowFile = 'release.yml';
+export const actionReleaseKinds = ['source', 'distribution'] as const;
+export const actionReleaseKind = Schema.Literals(actionReleaseKinds);
 /** Opt in to immutable patch releases and mutable major/minor action refs. */
 export const actionRelease = Schema.Union([
 	strictStruct({ kind: Schema.Literal('source') }),

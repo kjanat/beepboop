@@ -1,4 +1,4 @@
-import { Effect, Result } from 'effect';
+import { Effect, Result, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
@@ -10,6 +10,7 @@ import {
 	publishWhenSentences,
 	startFromEffect,
 	startFromSentences,
+	streamVersioning,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,
@@ -22,7 +23,7 @@ import {
 } from '@/domain/setup-terms.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec, setupStream } from '@/setup/contract.ts';
+import { actionReleaseKind, setupChoicesReadableCodec, setupStream } from '@/setup/contract.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
@@ -107,16 +108,15 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			return { input, pkg };
 		});
 		body.dataset.field = 'packages required';
+		const distributionChoice: [string, string] = [
+			'distribution',
+			'Publish generated files on version refs; keep the default branch source-only',
+		];
 		const action = plan.actionRelease
 			? select(body, 'GitHub Action release refs', [
 				['', 'Keep the current release setup'],
 				['source', 'Immutable patch GitHub Releases and mutable major/minor refs'],
-				...(plan.actionRelease.files.length
-					? [['distribution', 'Publish generated files on version refs; keep the default branch source-only']] as [
-						string,
-						string,
-					][]
-					: []),
+				...(plan.actionRelease.files.length ? [distributionChoice] : []),
 			], value.actionRelease?.kind ?? '')
 			: undefined;
 		if (action) action.dataset.field = 'actionRelease';
@@ -211,11 +211,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		);
 		const selection = () => ({
 			name: name.value,
-			actionRelease: action?.value === 'distribution'
-				? 'distribution' as const
-				: action?.value === 'source'
-				? 'source' as const
-				: undefined,
+			actionRelease: safeDecode(actionReleaseKind, action?.value).data,
 			packages: selected.filter(entry => entry.input.checked).map(entry => entry.pkg),
 		});
 		const published = () => {
@@ -272,11 +268,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					...value.packages.filter(id => ticked.includes(id)),
 					...ticked.filter(id => !value.packages.includes(id)),
 				];
-				const policy: Versioning = versioning.value === 'independent'
-					? 'independent'
-					: versioning.value === 'none'
-					? 'none'
-					: 'workspace';
+				const policy: Versioning = safeDecode(Schema.Literals(streamVersioning), versioning.value).data ?? 'workspace';
 				const publishWhen = chosenApproval(approval.value);
 				const landing = chosenBump(bump.value);
 				const merge = chosenMerge(merging.value, value.versionPrMerge);
