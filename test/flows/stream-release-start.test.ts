@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { startsReleases } from '@/discovery/domain/contract.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { startsReleases } from '@/domain/repository-release-view.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 

@@ -16,7 +16,6 @@ import {
 	streamGates,
 	workflowBeginView,
 } from '@/contract/views.ts';
-import { repositoryView } from '@/discovery/domain/contract.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
 import { GrantSelection, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
@@ -26,6 +25,7 @@ import { refPlanSchema } from '@/domain/refs.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
+import { repositoryView } from '@/domain/repository-release-view.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
