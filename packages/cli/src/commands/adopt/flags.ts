@@ -59,7 +59,8 @@ export const workflowFlagKinds = {
 	binaries: 'json',
 } as const satisfies Record<WorkflowField, FlagKind>;
 
-const fixedNames: Readonly<Record<string, readonly string[]>> = {
+type SetupFlagPathName = ChoicesField | StreamField | `${StreamField}.${WorkflowField}`;
+const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>> = {
 	streams: ['stream'],
 	name: ['stream'],
 	packages: ['package'],
@@ -81,15 +82,19 @@ const deprecatedNames = new Set([
 	'approval',
 	'prepare-triggers',
 ]);
-const currentValues: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+const currentValues = {
 	versioning: versioningOfVersionScope,
 	bump: bumpOfVersionLands,
 	approval: approvalOfPublishWhen,
 	triggers: triggersOfExistingTriggers,
-};
+} as const satisfies Partial<Record<StreamField | WorkflowField, Readonly<Record<string, string>>>>;
+function hasCurrentValues(field: string): field is keyof typeof currentValues {
+	return Object.hasOwn(currentValues, field);
+}
 function internal(field: string, value: unknown): unknown {
-	const values = currentValues[field];
-	return typeof value === 'string' && values && Object.hasOwn(values, value) ? values[value] : value;
+	if (typeof value !== 'string' || !hasCurrentValues(field)) return value;
+	const values: Readonly<Record<string, string>> = currentValues[field];
+	return Object.hasOwn(values, value) ? values[value] : value;
 }
 const roles = reservedOperations;
 
@@ -99,7 +104,7 @@ export interface SetupFlagPath {
 	names: readonly string[];
 }
 
-function named(path: string, kind: FlagKind): SetupFlagPath {
+function named(path: SetupFlagPathName, kind: FlagKind): SetupFlagPath {
 	return {
 		path,
 		kind,

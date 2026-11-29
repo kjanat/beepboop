@@ -1,3 +1,4 @@
+import type { ManagerName } from '@/domain/catalog.ts';
 import { registryLabel } from '@/domain/catalog.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
@@ -7,7 +8,7 @@ import type { SetupPlan } from '@/setup/plan.ts';
 
 type Stream = SetupChoices['streams'][number];
 
-const registries: Record<string, string> = {
+const registries: Partial<Record<ManagerName, string>> = {
 	cargo: registryLabel('cargo'),
 	npm: registryLabel('npm'),
 	jsr: registryLabel('jsr'),
@@ -34,7 +35,7 @@ export function streamSummary(
 		const release = ids.some(id => /^(?:pkg:github\/|github-release:)/.test(id));
 		for (const id of ids.filter(id => !/^(?:pkg:github\/|github-release:)/.test(id))) {
 			const pkg = packages.get(id);
-			const registry = pkg ? registries[pkg.manager ?? ''] ?? pkg.manager ?? 'its registry' : 'its registry';
+			const registry = pkg?.manager ? registries[pkg.manager] ?? pkg.manager : 'its registry';
 			groups.set(registry, [...groups.get(registry) ?? [], pkg?.name ?? id]);
 		}
 		return listed([
