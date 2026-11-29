@@ -19,7 +19,7 @@ import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evid
 import { binaryTargets, defaultBinaryTargets, supportedTargets } from '@/domain/binary-platforms.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
-import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { parseSetupPlan, parseSetupPlanInput } from '@/domain/setup-plan.ts';
 import {
 	publishWhenQuestion,
 	startFromQuestion,
@@ -787,6 +787,32 @@ test('a saved plan with the earlier choice names applies and warns about each na
 	expect(applied.stderr.join('')).toContain(
 		`--plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
 	);
+});
+
+test('a saved plan with the earlier plan field names applies and warns about each name', async () => {
+	const repository = bindingsRepository();
+	const choices = join(directory, 'choices.json'), output = join(directory, 'plan.json');
+	await Bun.write(choices, JSON.stringify(bindingsChoices));
+	await review(repository.name, choices, output);
+	const saved = decodeSync(mutableStruct({}).pipe(preserveUnknown), await Bun.file(output).json());
+	const offer = { manifests: ['action.yml'], files: [], missing: [], commands: '' };
+	await Bun.write(output, JSON.stringify({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }));
+	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
+	expect(applied.stderr.join('')).toContain(`--plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`);
+	expect(applied.stderr.join('')).toContain(`--plan ${output}: adoption is deprecated. Use releasePlanMarkdownLines.`);
+	const parsed = await Effect.runPromise(
+		parseSetupPlanInput({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }),
+	);
+	expect([parsed.plan.actionReleaseOffer, parsed.plan.releasePlanMarkdownLines]).toEqual([offer, ['## Release plan']]);
+	const current = await Effect.runPromise(
+		parseSetupPlanInput({ ...saved, actionReleaseOffer: offer, releasePlanMarkdownLines: ['## Release plan'] }),
+	);
+	expect([current.plan.actionReleaseOffer, current.plan.releasePlanMarkdownLines, current.deprecatedKeys]).toEqual([
+		offer,
+		['## Release plan'],
+		[],
+	]);
 });
 
 test('a plan with choice fields this CLI does not know asks for an upgrade and sends nothing', async () => {

@@ -151,7 +151,9 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			value: pkg.id,
 			label: `${packageLabel(pkg.id)} (${pkg.manifest})`,
 		}));
-		if (!packageChoices.length && !plan.actionRelease && !plan.choices.streams.some(stream => stream.observe?.length)) {
+		if (
+			!packageChoices.length && !plan.actionReleaseOffer && !plan.choices.streams.some(stream => stream.observe?.length)
+		) {
 			return yield* Effect.fail(
 				failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
 			);
@@ -342,7 +344,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					? keptDistributionCommands(previous)
 						?? distributionCommands(
 							previous,
-							plan.actionRelease?.commands || (yield* typedCommands(ask, 'this action', 'build')),
+							plan.actionReleaseOffer?.commands || (yield* typedCommands(ask, 'this action', 'build')),
 							suggested,
 						)
 					: integrated || (!preparing && !remaining.length)
@@ -530,10 +532,10 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 		const configure = (stream: SetupChoices['streams'][number]) =>
 			Effect.gen(function*() {
 				const previousPackages = [...stream.packages];
-				if (plan.actionRelease) {
+				if (plan.actionReleaseOffer) {
 					out.log(
 						`GitHub Action metadata: ${
-							plan.actionRelease.manifests.join(', ')
+							plan.actionReleaseOffer.manifests.join(', ')
 						}. Enable immutable Releases in repository settings before publishing; major/minor refs advance after publication.`,
 					);
 					const mode = yield* select(
@@ -542,7 +544,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						preferring([
 							{ value: 'off', label: 'Keep the current release setup' },
 							{ value: 'source', label: 'Immutable patch GitHub Releases and mutable major/minor refs' },
-							...(plan.actionRelease.files.length
+							...(plan.actionReleaseOffer.files.length
 								? [{
 									value: 'distribution',
 									label: 'Also publish generated files on version refs and retain source-only default-branch history',
@@ -561,7 +563,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 								kind: 'input',
 								message:
 									'Distribution files, comma-separated. Include every runtime asset, chunk and license; entry points are only a starting list.',
-								default: (previousDistribution ?? plan.actionRelease?.files)?.join(', ') ?? '',
+								default: (previousDistribution ?? plan.actionReleaseOffer?.files)?.join(', ') ?? '',
 							})
 						);
 						stream.actionRelease = {
@@ -573,7 +575,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						stream.release = {
 							file: actionReleaseWorkflowFile,
 							triggers: 'dispatchOnly',
-							commands: stream.actionRelease.kind === 'distribution' ? plan.actionRelease.commands : '',
+							commands: stream.actionRelease.kind === 'distribution' ? plan.actionReleaseOffer.commands : '',
 							publicationSteps: {},
 						};
 					}

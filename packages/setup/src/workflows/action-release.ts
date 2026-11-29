@@ -6,7 +6,7 @@ import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { rootPackageManifestFields } from '@/setup/workflows/root-package-manifest.ts';
 
 /** Entry points are a starting list; owners add chunks, licenses and runtime assets. */
-export function actionReleaseOffer(snapshot: Snapshot): SetupPlan['actionRelease'] {
+export function actionReleaseOffer(snapshot: Snapshot): SetupPlan['actionReleaseOffer'] {
 	const manifests = snapshot.paths.filter(path => /(?:^|\/)action\.ya?ml$/.test(path)).sort();
 	if (!manifests.length) return undefined;
 	const files = new Set<string>();

@@ -599,7 +599,7 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
-	expect(plan.adoption).toBeUndefined();
+	expect(plan.releasePlanMarkdownLines).toBeUndefined();
 	expect(plan.notes.some(note => note.includes('crates.io returned 404 for tool-core'))).toBe(true);
 	const body = setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' });
 	expect(body).toContain('crates.io returned 404 for tool-core');

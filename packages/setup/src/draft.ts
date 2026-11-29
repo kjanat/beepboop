@@ -256,7 +256,7 @@ function draftSetup(
 			: [];
 		const plan = {
 			...drafts,
-			...(actionReleaseOffer(snapshot) ? { actionRelease: actionReleaseOffer(snapshot) } : {}),
+			...(actionReleaseOffer(snapshot) ? { actionReleaseOffer: actionReleaseOffer(snapshot) } : {}),
 			...(publishingChecks.length ? { publishingChecks } : {}),
 			blockers: [...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
@@ -274,7 +274,17 @@ function draftSetup(
 			...(candidates.length ? { binaryCandidates: candidates } : {}),
 		};
 		return inferred
-			? { ...plan, adoption: releasePlanMarkdown(graph, snapshot, inventory, plan, proposedConfiguration, resolved) }
+			? {
+				...plan,
+				releasePlanMarkdownLines: releasePlanMarkdown(
+					graph,
+					snapshot,
+					inventory,
+					plan,
+					proposedConfiguration,
+					resolved,
+				),
+			}
 			: plan;
 	});
 }

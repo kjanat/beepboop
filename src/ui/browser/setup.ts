@@ -115,11 +115,11 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			'distribution',
 			'Publish generated files on version refs; keep the default branch source-only',
 		];
-		const action = plan.actionRelease
+		const action = plan.actionReleaseOffer
 			? select(body, 'GitHub Action release refs', [
 				['', 'Keep the current release setup'],
 				['source', 'Immutable patch GitHub Releases and mutable major/minor refs'],
-				...(plan.actionRelease.files.length ? [distributionChoice] : []),
+				...(plan.actionReleaseOffer.files.length ? [distributionChoice] : []),
 			], value.actionRelease?.kind ?? '')
 			: undefined;
 		if (action) action.dataset.field = 'actionRelease';
@@ -129,14 +129,14 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				'Distribution files (comma-separated; review entry points and add every runtime asset, chunk and license)',
 				value.actionRelease?.kind === 'distribution'
 					? value.actionRelease.files.join(', ')
-					: plan.actionRelease?.files.join(', ') ?? '',
+					: plan.actionReleaseOffer?.files.join(', ') ?? '',
 			)
 			: undefined;
 		if (action) {
 			hint(
 				body,
 				`Detected ${
-					plan.actionRelease?.manifests.join(', ')
+					plan.actionReleaseOffer?.manifests.join(', ')
 				}. Enable immutable Releases in repository settings before publishing. Review build commands and tool setup for generated files; publication requires permission to update the default branch with an ours merge.`,
 			);
 		}

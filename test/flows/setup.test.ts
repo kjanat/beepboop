@@ -938,11 +938,11 @@ test('setup delivers selected credentials to the publishing commands', async () 
 	const inferred = await Effect.runPromise(parseSetupPlan(
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
 	));
-	expect(inferred.adoption?.length).toBeGreaterThan(0);
+	expect(inferred.releasePlanMarkdownLines?.length).toBeGreaterThan(0);
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name, choices });
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
 	expect(plan.blockers).toEqual([]);
-	expect(plan.adoption).toBeUndefined();
+	expect(plan.releasePlanMarkdownLines).toBeUndefined();
 	const after = plan.edits.find(edit => edit.path === '.github/workflows/release-widget.yml')?.after ?? '';
 	const steps = decodeSync(binaryWorkflowSchema, parse(after)).jobs.publish?.steps ?? [];
 	const credentials = steps.findIndex(step => step.id === 'beepboop_credentials');
@@ -2216,7 +2216,7 @@ test("the adoption text states each stream's own publishWhen", async () => {
 	const plan = await Effect.runPromise(
 		parseSetupPlan((await api('/api/repositories/setup/preview', { repository: repository.name })).body),
 	);
-	const adoption = (plan.adoption ?? []).join('\n');
+	const adoption = (plan.releasePlanMarkdownLines ?? []).join('\n');
 	const section = (name: string) =>
 		adoption.slice(adoption.indexOf(`### Stream \`${name}\``)).split('### Stream')[1] ?? '';
 	expect(section('alpha')).toContain('without a start follows `publishWhen: version-pr-merged`:');
@@ -2237,7 +2237,7 @@ const releaseText = async (setup: { stream: Record<string, unknown>; preset?: bo
 	const plan = await Effect.runPromise(
 		parseSetupPlan((await api('/api/repositories/setup/preview', { repository: repository.name })).body),
 	);
-	return (plan.adoption ?? []).join('\n');
+	return (plan.releasePlanMarkdownLines ?? []).join('\n');
 };
 const widgetStream = (prepare: Record<string, unknown>, approval: string) => ({
 	packages: ['pkg:npm/widget'],

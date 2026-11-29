@@ -210,7 +210,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 		...(triggers.length ? [`${existingTriggersQuestion}:\n\n${triggers.map(line => `- ${line}`).join('\n')}`] : []),
 		'Change `versionScope`, workflows and `existingTriggers` in Beepboop under Repositories, Edit release setup.',
 		releaseAfterMergeBox(release),
-		...(plan.adoption?.length ? [mentionFree(plan.adoption.join('\n').trimEnd())] : []),
+		...(plan.releasePlanMarkdownLines?.length ? [mentionFree(plan.releasePlanMarkdownLines.join('\n').trimEnd())] : []),
 		...(notes.length ? [notes.map(note => `- ${noteMarkdown(plan, note)}`).join('\n')] : []),
 		...(update && plan.edits.length ? [changeDetails(plan.edits)] : []),
 	];

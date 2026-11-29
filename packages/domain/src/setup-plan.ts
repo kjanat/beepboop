@@ -30,10 +30,14 @@ const evidence = mutableStruct({
 	reports: Schema.Boolean,
 	publishes: Schema.Boolean,
 });
+const actionReleaseOffer = mutableStruct({
+	manifests: strings,
+	files: strings,
+	missing: strings,
+	commands: Schema.String,
+});
 export const setupPlan = mutableStruct({
-	actionRelease: Schema.optional(
-		mutableStruct({ manifests: strings, files: strings, missing: strings, commands: Schema.String }),
-	),
+	actionReleaseOffer: Schema.optional(actionReleaseOffer),
 	publishingChecks: Schema.optional(mutableArray(mutableStruct({
 		file: Schema.String,
 		subject: Schema.String,
@@ -63,7 +67,7 @@ export const setupPlan = mutableStruct({
 	edits: mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String })),
 	blockers: strings,
 	notes: strings,
-	adoption: Schema.optional(strings),
+	releasePlanMarkdownLines: Schema.optional(strings),
 	binaryCandidates: Schema.optional(mutableArray(mutableStruct({
 		package: Schema.String,
 		build: binaryBuild,
@@ -80,7 +84,20 @@ export const setupPlan = mutableStruct({
 export type SetupPlan = Decoded<typeof setupPlan>;
 export type PublishingCheck = NonNullable<SetupPlan['publishingChecks']>[number];
 
-const setupPlanInput = mutableStruct({ ...setupPlan.fields, choices: setupChoicesInputCodec });
+const setupPlanInput = mutableStruct({
+	...setupPlan.fields,
+	choices: setupChoicesInputCodec,
+	actionRelease: Schema.optional(actionReleaseOffer),
+	adoption: Schema.optional(strings),
+});
+const earlierActionReleaseOfferName: RenamedConfigurationKey = {
+	key: 'actionRelease',
+	replacement: 'actionReleaseOffer',
+};
+const earlierReleasePlanMarkdownLinesName: RenamedConfigurationKey = {
+	key: 'adoption',
+	replacement: 'releasePlanMarkdownLines',
+};
 export interface SetupPlanInput {
 	readonly plan: SetupPlan;
 	readonly deprecatedKeys: readonly RenamedConfigurationKey[];
@@ -93,8 +110,22 @@ export function parseSetupPlan(value: unknown): Effect.Effect<SetupPlan, DomainE
 export function parseSetupPlanInput(value: unknown): Effect.Effect<SetupPlanInput, DomainError> {
 	const parsed = safeDecode(setupPlanInput, value);
 	if (parsed.success) {
-		const { choices, ...plan } = parsed.data;
-		return Effect.succeed({ plan: { ...plan, choices: choices.choices }, deprecatedKeys: choices.deprecatedKeys });
+		const { choices, actionRelease, adoption, ...plan } = parsed.data;
+		const actionReleaseOffer = plan.actionReleaseOffer ?? actionRelease;
+		const releasePlanMarkdownLines = plan.releasePlanMarkdownLines ?? adoption;
+		return Effect.succeed({
+			plan: {
+				...plan,
+				...(actionReleaseOffer ? { actionReleaseOffer } : {}),
+				...(releasePlanMarkdownLines ? { releasePlanMarkdownLines } : {}),
+				choices: choices.choices,
+			},
+			deprecatedKeys: [
+				...choices.deprecatedKeys,
+				...(actionRelease ? [earlierActionReleaseOfferName] : []),
+				...(adoption ? [earlierReleasePlanMarkdownLinesName] : []),
+			],
+		});
 	}
 	const unknown =
 		schemaIssues(parsed.error).flatMap(issue =>

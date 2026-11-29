@@ -329,7 +329,7 @@ export function workflow(
 				? keptDistributionCommands(initial)
 					?? distributionCommands(
 						initial,
-						plan.actionRelease?.commands ?? '',
+						plan.actionReleaseOffer?.commands ?? '',
 						suggestedCommands(role, selection(), plan),
 					)
 				: suggestedCommands(role, selection(), plan);

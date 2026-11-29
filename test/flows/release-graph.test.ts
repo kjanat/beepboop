@@ -3121,7 +3121,7 @@ describe('adoption PR', () => {
 				tagPrefix: 'v',
 			},
 		}]);
-		expect(plan.adoption?.join('\n')).toContain('### Stream `main`');
+		expect(plan.releasePlanMarkdownLines?.join('\n')).toContain('### Stream `main`');
 		expect(plan.edits.map(edit => edit.path)).toEqual(['.github/beepboop.json', '.github/workflows/release-main.yml']);
 		expect(snapshot.files['.github/workflows/release.yml']).toBeDefined();
 		expect(plan.edits.some(edit => edit.path === '.github/workflows/release.yml')).toBe(false);
@@ -3135,7 +3135,7 @@ describe('adoption PR', () => {
 		const next = await Effect.runPromise(parseSetupPlan(again.body));
 		expect(next.choices).toEqual(plan.choices);
 		expect(next.edits).toEqual(plan.edits);
-		expect(next.adoption).toEqual(plan.adoption);
+		expect(next.releasePlanMarkdownLines).toEqual(plan.releasePlanMarkdownLines);
 	});
 });
 

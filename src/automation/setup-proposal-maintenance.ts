@@ -114,7 +114,7 @@ export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot,
 		content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? snapshot.files[configurationPath],
 		choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 		options: setupOptions(plan),
-		inferred: plan.adoption !== undefined,
+		inferred: plan.releasePlanMarkdownLines !== undefined,
 		edits: [...generated.values()],
 		...observationsKept,
 	};
@@ -226,7 +226,7 @@ export function maintainSetup(
 			const applied = {
 				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 				options: setupOptions(plan),
-				inferred: plan.adoption !== undefined,
+				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,
 			};
 			const pullRequestText = {
@@ -372,7 +372,7 @@ function migrateSetup(
 			content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
 			choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 			options: setupOptions(plan),
-			inferred: plan.adoption !== undefined,
+			inferred: plan.releasePlanMarkdownLines !== undefined,
 			edits: plan.edits,
 			...(missing ? { migration: 'proposed' } : {}),
 			...(format === undefined ? {} : { formatMigration: format }),

@@ -184,9 +184,9 @@ test('adoption offers action refs only for action metadata at root or nested pat
 	for (const path of ['action.yml', 'action.yaml', 'actions/tool/action.yml', 'packages/tool/action.yaml']) {
 		const source = snapshot({ [path]: 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
 		const plan = await preview(source);
-		expect(plan.actionRelease).toEqual({ manifests: [path], files: [], missing: [], commands: '' });
+		expect(plan.actionReleaseOffer).toEqual({ manifests: [path], files: [], missing: [], commands: '' });
 		expect(plan.choices.streams.every(stream => stream.actionRelease === undefined)).toBe(true);
-		expect((await Effect.runPromise(parseSetupPlan(plan))).actionRelease).toEqual(plan.actionRelease);
+		expect((await Effect.runPromise(parseSetupPlan(plan))).actionReleaseOffer).toEqual(plan.actionReleaseOffer);
 	}
 });
 
