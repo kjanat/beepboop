@@ -1,12 +1,12 @@
 import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
+import type { ProjectedEntity } from '@/domain/change-feed.ts';
+import { projectedEntities } from '@/domain/change-feed.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
-import type { ProjectedEntity } from '@/persistence/change-feed.ts';
-import { projectedEntities } from '@/persistence/change-feed.ts';
 import type { Projection } from '@/persistence/d1/projection.ts';
 import type { Singleton, Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';

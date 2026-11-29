@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
+import type { ProjectedEntity } from '@/domain/change-feed.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import type { ProjectedEntity } from '@/persistence/change-feed.ts';
 import type { Sql, SqlDatabase, SqlStatement } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
 

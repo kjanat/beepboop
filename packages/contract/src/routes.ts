@@ -20,6 +20,7 @@ import {
 import { GrantSelection } from '@/credentials/grant.ts';
 import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { repositoryView } from '@/discovery/domain/contract.ts';
+import { changesResponse } from '@/domain/change-feed.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
@@ -39,7 +40,6 @@ import {
 	refined,
 } from '@/kernel/schema/structs.ts';
 import { destinationInput, notificationsView, subscriptionInput, watchInput } from '@/notifications/contract.ts';
-import { changesResponse } from '@/persistence/change-feed.ts';
 import {
 	claimStep,
 	nextStep,
