@@ -122,7 +122,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						runAttempt: identity.attempt,
 						workflowSha: identity.workflowSha,
 						helperShas: [
-							...new Set([...(execution.helperShas ?? []), identity.helperSha ?? identity.workflowSha]),
+							...new Set([...(execution.helperShas ?? []), identity.reusableWorkflowSha ?? identity.workflowSha]),
 						],
 					}, 'running');
 					yield* executions.put(next);

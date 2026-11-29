@@ -473,7 +473,6 @@ test('the Actions request builders produce bodies the server parses', async () =
 		ARTIFACTS: '[]',
 		ALIASES: '["npm-token"]',
 		PERMISSIONS: '{"contents":"write"}',
-		TOKEN_IDENTITY: 'true',
 	};
 	try {
 		for (const mode of modes) {

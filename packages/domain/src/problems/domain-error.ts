@@ -11,7 +11,7 @@ export const resources = [
 	'credential',
 	'grant',
 	'route',
-	'security-key',
+	'authenticator',
 	'release-event',
 	'destination',
 	'stream',
@@ -20,7 +20,9 @@ export const resources = [
 export type Resource = (typeof resources)[number];
 
 export const conflictKinds = ['stale-plan', 'stale-revision', 'stale-version', 'override-digest', 'protocol'] as const;
-export const services = ['github', 'registry', 'd1', 'oidc'] as const;
+export const identityIssuers = ['github-actions', 'openauth'] as const;
+export type IdentityIssuer = (typeof identityIssuers)[number];
+export const services = ['github', 'registry', 'd1', ...identityIssuers] as const;
 
 export const issue = mutableStruct({
 	path: mutableArray(Schema.Union([Schema.String, Schema.Finite])),
@@ -79,7 +81,7 @@ const resourceLabels = {
 	credential: 'Stored value',
 	grant: 'Grant',
 	route: 'Route',
-	'security-key': 'Security key',
+	authenticator: 'Authenticator',
 	'release-event': 'Release event',
 	destination: 'Destination',
 	stream: 'Release stream',

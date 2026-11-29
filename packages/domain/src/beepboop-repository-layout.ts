@@ -1,0 +1,17 @@
+export const actionsPublicationSourcePaths = [
+	'bun.lock',
+	'bunfig.toml',
+	'mise.toml',
+	'package.json',
+	'tsconfig.json',
+	'packages/actions',
+	'packages/discovery',
+	'packages/domain',
+	'packages/github',
+	'packages/host',
+	'packages/kernel',
+	'packages/publication',
+	'src/contract/http.ts',
+	'src/tooling/actions',
+	'src/tooling/runtime.ts',
+] as const;

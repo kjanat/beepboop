@@ -1,5 +1,5 @@
 import { Schema, SchemaGetter, SchemaTransformation } from 'effect';
-import { tokenPurposes } from '@/auth/contract.ts';
+import { requestedPermissions } from '@/auth/contract.ts';
 import {
 	acknowledged,
 	approvalReadiness,
@@ -21,6 +21,7 @@ import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
 	looseStruct,
@@ -63,6 +64,24 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 );
 const proof = Schema.optional(text);
 const none = mutableStruct({});
+const authenticatorChallengeRequest = Schema.Union([
+	mutableStruct({ kind: Schema.Literal('authenticate') }),
+	mutableStruct({ kind: Schema.Literal('register'), label: Schema.optional(Schema.String), proof }),
+]);
+const deprecatedAuthenticatorChallengeRequest = mutableStruct({
+	register: Schema.optional(Schema.Boolean),
+	label: Schema.optional(Schema.String),
+	proof,
+}).pipe(Schema.decodeTo(authenticatorChallengeRequest, {
+	decode: SchemaGetter.transform(({ register, ...registration }) =>
+		register === true ? { kind: 'register' as const, ...registration } : { kind: 'authenticate' as const }
+	),
+	encode: SchemaGetter.transform(request =>
+		request.kind === 'register'
+			? { register: true, ...(request.label === undefined ? {} : { label: request.label }), proof: request.proof }
+			: { register: false }
+	),
+}));
 const executionRef = mutableStruct({ id: text, repositoryId: Schema.optional(id) });
 export const executionFilter = mutableStruct({
 	repository: Schema.optional(text),
@@ -389,7 +408,7 @@ export const routes = {
 		path: '/api/authenticators/options',
 		auth: 'admin',
 		idempotent: false,
-		request: mutableStruct({ register: Schema.optional(Schema.Boolean), label: Schema.optional(Schema.String), proof }),
+		request: Schema.Union([authenticatorChallengeRequest, deprecatedAuthenticatorChallengeRequest]),
 		response: securityChallenge,
 	}),
 	authenticatorsVerify: route({
@@ -518,8 +537,9 @@ export const routes = {
 		auth: 'workflow-token',
 		idempotent: false,
 		request: mutableStruct({
-			permissions: Schema.optional(Schema.Unknown),
+			permissions: Schema.optional(requestedPermissions),
 			purpose: Schema.optional(Schema.Literals(tokenPurposes)),
+			includeBotIdentity: Schema.optional(Schema.Boolean),
 			identity: Schema.optional(Schema.Boolean),
 			executionId: Schema.optional(text),
 		}),

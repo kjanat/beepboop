@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { CLISession as StoredCLISession } from '@/auth/adapters/d1/cli-sessions.ts';
+import type { CliSession as StoredCliSession } from '@/auth/adapters/d1/cli-sessions.ts';
 import type { Automation, AutomationBindings, AutomationService } from '@/automation/service.ts';
 import { withAutomation } from '@/automation/service.ts';
 import type { UnreadableExecution } from '@/automation/store.ts';
@@ -39,7 +39,7 @@ export function panel<T, R>(name: string, work: Effect.Effect<T, DomainError, R>
 
 export type SecretSummary = ActiveCredential;
 export type DeliverySummary = SecretDelivery;
-export type CLISession = StoredCLISession;
+export type CliSession = StoredCliSession;
 
 interface Rows<T, U> {
 	readable: T[];
@@ -197,7 +197,10 @@ export const loaders = {
 			)
 		),
 	security: ({ actor }) => withAutomation(service => {
-		return Effect.all([service.authentication.authenticators.list(actor), service.cliSessions.list()], concurrent).pipe(
+		return Effect.all(
+			[service.authentication.authenticators.list(actor), service.authentication.cliSessions.list()],
+			concurrent,
+		).pipe(
 			Effect.map(([keys, sessions]) => ({ section: 'security' as const, keys, cliSessions: sessions })),
 		);
 	}),

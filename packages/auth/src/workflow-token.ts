@@ -1,16 +1,26 @@
 import { Effect, Option, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { TokenPurpose } from '@/auth/contract.ts';
+import type { AuditAction } from '@/domain/audit.ts';
+import { runActor } from '@/domain/audit.ts';
+import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
+import { shortRefName } from '@/domain/git-ref-names.ts';
 import { array, record } from '@/domain/parsing/schema-result.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
 import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
-import type { BotIdentity, PermissionLevel, Permissions } from '@/github/app.ts';
-import { isPermissionLevel } from '@/github/app.ts';
+import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
+import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
+import type { Permissions } from '@/github/app.ts';
+import type { BotIdentity } from '@/github/bot-identity.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
+import type { WorkflowEventName } from '@/github/events.ts';
 
-const issuable = new Set(['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata']);
+export const issuablePermissions = ['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata'] as const;
+export type IssuablePermission = (typeof issuablePermissions)[number];
+function isIssuablePermission(name: string): name is IssuablePermission {
+	return issuablePermissions.some(permission => permission === name);
+}
 
 export interface TokenIssuer {
 	readonly botIdentity: Effect.Effect<BotIdentity, DomainError>;
@@ -20,25 +30,9 @@ export interface TokenIssuer {
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
 }
 
-const publishWorkflow = workflowPath('publish-actions.yml');
-
-export const publishCode = [
-	'bun.lock',
-	'bunfig.toml',
-	'mise.toml',
-	'package.json',
-	'tsconfig.json',
-	'packages/actions',
-	'packages/discovery',
-	'packages/domain',
-	'packages/github',
-	'packages/host',
-	'packages/kernel',
-	'packages/publication',
-	'src/contract/http.ts',
-	'src/tooling/actions',
-	'src/tooling/runtime.ts',
-] as const;
+const publishWorkflowFile = 'publish-actions.yml';
+const publishWorkflow = workflowPath(publishWorkflowFile);
+const publishEvents: ReadonlySet<WorkflowEventName> = new Set(['workflow_dispatch', 'push']);
 
 function objects(value: unknown): Record<string, unknown>[] {
 	const items = Result.getOrElse(array(value), () => [value]);
@@ -68,8 +62,8 @@ function localUses(source: string): Option.Option<string[]> {
 const definitionPaths = Effect.fnUntraced(function*(
 	files: RevisionFiles,
 ): Effect.fn.Return<Option.Option<ReadonlySet<string>>, DomainError> {
-	const covered = new Set<string>(publishCode);
-	if (publishCode.some(path => !files.entries.has(path))) return Option.none();
+	const covered = new Set<string>(actionsPublicationSourcePaths);
+	if (actionsPublicationSourcePaths.some(path => !files.entries.has(path))) return Option.none();
 	const pending = [publishWorkflow];
 	const isFile = (path: string) => /^1[02]0\d{3} /.test(files.entries.get(path) ?? '');
 	for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
@@ -118,7 +112,7 @@ export interface DispatchedExecution {
 }
 
 export interface TokenAudit {
-	audit(actor: string, action: string, target: string): Effect.Effect<void, DomainError>;
+	audit(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
 	execution(id: string): Effect.Effect<DispatchedExecution | undefined, DomainError>;
 }
 
@@ -140,7 +134,7 @@ function dispatchedByBeepboop(
 			|| !dispatchedStates.has(execution.state)
 			|| (execution.runId !== undefined && execution.runId !== identity.runId)
 			|| identity.workflowRef !== workflowRef(identity.repository, workflow.file, identity.ref)
-			|| identity.ref.replace(/^refs\/(?:heads|tags)\//, '') !== workflow.ref.replace(/^refs\/(?:heads|tags)\//, '')
+			|| shortRefName(identity.ref) !== shortRefName(workflow.ref)
 		) {
 			return false;
 		}
@@ -150,26 +144,21 @@ function dispatchedByBeepboop(
 	});
 }
 
-export function tokenPermissions(raw: unknown): Effect.Effect<Permissions, DomainError> {
+export function tokenPermissions(requested: Permissions | undefined): Effect.Effect<Permissions, DomainError> {
 	return Effect.gen(function*() {
-		const entries = Object.entries(yield* Effect.fromResult(record(raw)));
+		const entries = Object.entries(requested ?? {});
 		if (!entries.length) return yield* invalid('Token permissions required', ['permissions']);
-		const permissions: Record<string, PermissionLevel> = {};
-		for (const [name, level] of entries) {
-			if (!issuable.has(name) || !isPermissionLevel(level)) {
-				return yield* invalid('Invalid token permission', ['permissions', name]);
-			}
-			permissions[name] = level;
-		}
-		return permissions;
+		const refused = entries.find(([name]) => !isIssuablePermission(name));
+		if (refused) return yield* invalid('Invalid token permission', ['permissions', refused[0]]);
+		return Object.fromEntries(entries);
 	});
 }
 
 export interface TokenRequest {
-	permissions?: unknown;
-	purpose?: TokenPurpose;
-	identity?: boolean;
-	executionId?: string;
+	readonly permissions?: Permissions | undefined;
+	readonly purpose?: TokenPurpose | undefined;
+	readonly includeBotIdentity: boolean;
+	readonly executionId?: string | undefined;
 }
 
 export function issueWorkflowToken(
@@ -180,17 +169,17 @@ export function issueWorkflowToken(
 	log: TokenAudit,
 ): Effect.Effect<{ token: string; bot?: BotIdentity }, DomainError> {
 	return Effect.gen(function*() {
-		if (identity.actorId !== ownerId && body.purpose !== 'publish-actions') {
+		if (identity.actorId !== ownerId && body.purpose !== publishActionsPurpose) {
 			if (!(yield* dispatchedByBeepboop(identity, body.executionId, issuer, log))) {
 				return yield* forbidden('Workflow run was not started by the owner or a Beepboop operation');
 			}
 		}
 		let permissions: Permissions;
-		if (body.purpose === 'publish-actions') {
+		if (body.purpose === publishActionsPurpose) {
 			if (
-				!['workflow_dispatch', 'push'].includes(identity.event) || identity.helperSha
+				!publishEvents.has(identity.event) || identity.reusableWorkflowSha !== null
 				|| identity.workflowSha !== identity.sha
-				|| identity.workflowRef !== workflowRef(identity.repository, 'publish-actions.yml', identity.ref)
+				|| identity.workflowRef !== workflowRef(identity.repository, publishWorkflowFile, identity.ref)
 			) {
 				return yield* forbidden('Actions publication requires its own workflow on the default branch');
 			}
@@ -200,7 +189,7 @@ export function issueWorkflowToken(
 			) {
 				return yield* forbidden('Actions publication requires the owner or a Beepboop push');
 			}
-			const requested = yield* Effect.fromResult(record(body.permissions));
+			const requested = body.permissions ?? {};
 			if (Object.keys(requested).length !== 2 || requested.contents !== 'write' || requested.workflows !== 'write') {
 				return yield* forbidden('Actions publication requires only contents:write and workflows:write');
 			}
@@ -215,10 +204,10 @@ export function issueWorkflowToken(
 		} else {
 			permissions = yield* tokenPermissions(body.permissions);
 		}
-		const bot = body.identity === true ? yield* issuer.botIdentity : undefined;
+		const bot = body.includeBotIdentity ? yield* issuer.botIdentity : undefined;
 		const token = yield* issuer.mintToken(identity.repository, identity.repositoryId, permissions);
 		const granted = Object.entries(permissions).map(([name, level]) => `${name}:${level}`).join(',');
-		yield* log.audit(`run:${identity.runId}`, 'token.issued', `${identity.repository} ${granted}`);
+		yield* log.audit(runActor(identity), 'token.issued', `${identity.repository} ${granted}`);
 		return { token, ...(bot ? { bot } : {}) };
 	});
 }

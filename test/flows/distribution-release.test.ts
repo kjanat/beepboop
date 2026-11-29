@@ -158,6 +158,8 @@ async function fixture(
 			}@refs/heads/main`,
 			ref: 'refs/heads/main',
 			event: 'workflow_dispatch',
+			reusableWorkflowSha: null,
+			deploymentEnvironment: null,
 		};
 		repository.runs.push({
 			id: identity.runId,

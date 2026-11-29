@@ -17,6 +17,7 @@ import { eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema, Struct } from 'effect';
 import { Window } from 'happy-dom';
+import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
@@ -207,7 +208,6 @@ async function finishedRelease(outcome: 'pending' | 'skipped' | 'cancelled', pub
 	const token = await runAction(world, 'token', identity, {
 		EXECUTION_ID: releaseExecution.id,
 		PERMISSIONS: '{"contents":"read"}',
-		TOKEN_IDENTITY: 'true',
 	});
 	await runAction(world, 'report', identity, {
 		EXECUTION_ID: releaseExecution.id,
@@ -1966,7 +1966,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 	const record = await Effect.runPromise(store.repositories.get(repository.id));
 	if (!record) throw new Error('Missing repository');
 	const ready = await world.run(requireReady(record));
-	const identity = {
+	const identity: RunIdentity = {
 		repositoryId: repository.id,
 		repository: repository.name,
 		ownerId: Number(world.env.OWNER_ID),
@@ -1978,6 +1978,8 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 		workflowRef: `${repository.name}/.github/workflows/publish.yml@refs/heads/main`,
 		ref: 'refs/heads/main',
 		event: 'workflow_dispatch',
+		reusableWorkflowSha: null,
+		deploymentEnvironment: null,
 	};
 	const create = async (sourceSha: string) => {
 		const execution = await world.run(

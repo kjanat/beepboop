@@ -101,7 +101,7 @@ export class Vault {
 			const row = yield* this.stores.credentials.sealed(alias);
 			if (!row) return yield* notFound('credential', 'No stored value under this name', alias);
 			const value = yield* this.open(`${alias}:${row.version}:${row.keyId}`, row.keyId, row);
-			yield* this.audit.record(actor, 'credential.access', alias);
+			yield* this.audit.record(actor, 'credential.reveal', alias);
 			return { value, version: row.version };
 		});
 	}
@@ -111,7 +111,7 @@ export class Vault {
 		);
 	}
 	revoke(id: string, actor: string): Effect.Effect<void, DomainError> {
-		return this.stores.grants.delete(id).pipe(Effect.andThen(this.audit.record(actor, 'credential.revoke', id)));
+		return this.stores.grants.delete(id).pipe(Effect.andThen(this.audit.record(actor, 'grant.revoke', id)));
 	}
 	runtime(
 		alias: string,

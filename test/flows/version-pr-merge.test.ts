@@ -385,6 +385,8 @@ test('the prepared call answers before GitHub turns on auto-merge, and disposing
 			workflowRef: `${repository.name}/.github/workflows/prepare.yml@${ref}`,
 			ref,
 			event: 'workflow_dispatch',
+			reusableWorkflowSha: null,
+			deploymentEnvironment: null,
 		}, edits);
 		await reached.promise;
 		expect(await pending(answered, 'answered', 2_000)).toBe('answered');

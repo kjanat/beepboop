@@ -17,6 +17,8 @@ const identity: RunIdentity = {
 	workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',
 	ref: 'refs/heads/main',
 	event: 'workflow_dispatch',
+	reusableWorkflowSha: null,
+	deploymentEnvironment: null,
 };
 const bound: RunBinding = {
 	state: 'running',

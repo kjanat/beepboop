@@ -45,6 +45,8 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 		workflowRef: `${repository.name}/.github/workflows/other.yml@${ref}`,
 		ref,
 		event: 'workflow_dispatch',
+		reusableWorkflowSha: null,
+		deploymentEnvironment: null,
 	};
 	const coordinator = world.coordinator(repository);
 	const purl = 'pkg:npm/widget@1.1.0';

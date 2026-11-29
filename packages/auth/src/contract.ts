@@ -1,2 +1,4 @@
-export const tokenPurposes = ['publish-actions', ''] as const;
-export type TokenPurpose = (typeof tokenPurposes)[number];
+import { Schema } from 'effect';
+import { permissionLevels } from '@/github/app.ts';
+
+export const requestedPermissions = Schema.Record(Schema.String, Schema.Literals(permissionLevels));

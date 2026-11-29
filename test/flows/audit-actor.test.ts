@@ -127,9 +127,9 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	const db = new TestD1();
 	const store = new AuditStore(db);
 	const records = [
-		['run:12:7:2', 'credential.read', 'octo/widget'],
-		['run:9007199254740993', 'credential.read', 'octo/widget'],
-		['setup:exec-1', 'credential.read', 'octo/widget'],
+		['run:12:7:2', 'credential.reveal', 'octo/widget'],
+		['run:9007199254740993', 'credential.reveal', 'octo/widget'],
+		['setup:exec-1', 'credential.reveal', 'octo/widget'],
 	] as const;
 	for (const [actor, action, target] of records) await Effect.runPromise(store.record(actor, action, target));
 

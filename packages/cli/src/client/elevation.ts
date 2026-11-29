@@ -8,7 +8,7 @@ import { routes } from '@/contract/routes.ts';
 
 export function elevate(client: Client, prompts: SecurityKeyPrompts<CLIError>): Effect.Effect<string, CLIError> {
 	return Effect.gen(function*() {
-		const challenge = yield* client.call(routes.authenticatorsOptions, { register: false });
+		const challenge = yield* client.call(routes.authenticatorsOptions, { kind: 'authenticate' });
 		const response = yield* securityKeyAssertion(challenge.options, client.origin, prompts).pipe(
 			Effect.catchTag('SecurityKeyError', error => Effect.fail(failure(error.message, 'SECURITY_KEY'))),
 		);

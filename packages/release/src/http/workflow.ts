@@ -132,13 +132,24 @@ export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
 		(input, { env, identity, service }) =>
-			issueWorkflowToken(identity, input, Number(env.OWNER_ID), service.gateway, {
-				audit: (actor, action, target) => service.store.audit(actor, action, target),
-				execution: id =>
-					service.coordinators.execution(identity.repositoryId, id).pipe(
-						Effect.map(execution => execution && dispatchedExecution(execution)),
-					),
-			}),
+			issueWorkflowToken(
+				identity,
+				{
+					permissions: input.permissions,
+					purpose: input.purpose,
+					includeBotIdentity: input.includeBotIdentity ?? input.identity ?? false,
+					executionId: input.executionId,
+				},
+				env.ownerId,
+				service.gateway,
+				{
+					audit: (actor, action, target) => service.store.audit(actor, action, target),
+					execution: id =>
+						service.coordinators.execution(identity.repositoryId, id).pipe(
+							Effect.map(execution => execution && dispatchedExecution(execution)),
+						),
+				},
+			),
 	),
 	workflowStart: workflow(routes.workflowStart, (input, context) =>
 		Effect.gen(function*() {

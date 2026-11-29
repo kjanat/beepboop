@@ -11,6 +11,62 @@ export type Actor =
 	| { kind: 'notification'; destination: string }
 	| { kind: 'action-start'; repository: string; runId: number };
 
+export const auditActions = [
+	'admin.reindex',
+	'authenticator.remove',
+	'cli.revoke',
+	'cli.revoke-all',
+	'credential.grant',
+	'credential.replace',
+	'credential.reveal',
+	'execution.cancel',
+	'execution.quarantined',
+	'execution.reconcile',
+	'execution.redispatch',
+	'execution.retry',
+	'grant.revoke',
+	'hooks.prepare',
+	'inbox.dead',
+	'notification.remove',
+	'notification.save',
+	'notification.subscribe',
+	'notification.unsubscribe',
+	'observe.dead',
+	'package.unwatch',
+	'package.watch',
+	'release.backfill',
+	'release.checks.rerun',
+	'release.checks.skip',
+	'release.prepare',
+	'release.prepare-set',
+	'release.prepared',
+	'release.publish',
+	'release.push',
+	'release.push.failed',
+	'release.start',
+	'release.start-set',
+	'repository.package-tags',
+	'repository.setup',
+	'repository.setup.edited',
+	'repository.setup.failed',
+	'repository.setup.migrated',
+	'repository.setup.refreshed',
+	'stream.gate.restore',
+	'stream.gate.skip',
+	'token.issued',
+	'track.dead',
+	'winget.failed',
+	'winget.request',
+	'winget.submit',
+] as const;
+export type AuditAction = (typeof auditActions)[number];
+
+export interface RunAttempt {
+	readonly repositoryId: number;
+	readonly runId: number;
+	readonly attempt: number;
+}
+
 const setupPublishingActor = 'beepboop:setup-publishing';
 
 const systemLabels = {
@@ -78,6 +134,10 @@ export function formatActor(actor: Actor): string {
 		case 'action-start':
 			return `github-actions:${actor.repository}#${actor.runId}`;
 	}
+}
+
+export function runActor(run: RunAttempt): string {
+	return formatActor({ kind: 'run', runId: run.runId, repositoryId: run.repositoryId, attempt: run.attempt });
 }
 
 export function actorLabel(actor: Actor): string {

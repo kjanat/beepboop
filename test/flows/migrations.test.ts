@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
-import { TestD1 } from '@root/test/support/d1.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
-import { SessionStore } from '@/auth/adapters/d1/sessions.ts';
+import { EphemeralDocumentStore } from '@/auth/adapters/d1/ephemeral-documents.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 
 const now = Date.now();
@@ -11,7 +13,10 @@ const flow = JSON.stringify({ state: 'state', verifier: 'verifier', cli: null, r
 const approval = JSON.stringify({ subject: 'admin' });
 
 const deployedWrites: { sql: string; values: (string | number)[] }[] = [
-	{ sql: 'INSERT INTO sessions(id,document,expires_at) VALUES(?,?,?)', values: ['flow-1', flow, later] },
+	{
+		sql: 'INSERT INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)',
+		values: ['flow-1', 'login-flow', flow, later],
+	},
 	{
 		sql:
 			'INSERT INTO authenticators(id,subject,document) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM authenticators WHERE subject=?)',
@@ -20,8 +25,8 @@ const deployedWrites: { sql: string; values: (string | number)[] }[] = [
 	{ sql: 'INSERT INTO authenticators(id,subject,document) VALUES(?,?,?)', values: ['key-2', 'admin', '{}'] },
 	{ sql: 'INSERT INTO cli_sessions(id,subject,created_at) VALUES(?,?,?)', values: ['cli-1', 'admin', now] },
 	{
-		sql: 'INSERT OR IGNORE INTO sessions(id,document,expires_at) VALUES(?,?,?)',
-		values: ['cli-approval:1', approval, later],
+		sql: 'INSERT OR IGNORE INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)',
+		values: ['cli-approval:1', 'cli-approval', approval, later],
 	},
 	{
 		sql:
@@ -104,10 +109,56 @@ test('the deployed Worker keeps writing after every migration, and this version 
 		expect({ sql: write.sql, changes: result.meta.changes }).toEqual({ sql: write.sql, changes: 1 });
 	}
 
-	const sessions = new SessionStore(db);
-	expect(await Effect.runPromise(sessions.take('login-flow', 'flow-1'))).toEqual(JSON.parse(flow));
+	const sessions = new EphemeralDocumentStore(db);
+	expect(await Effect.runPromise(sessions.take('login-flow', 'flow-1'))).toEqual({
+		state: 'state',
+		verifier: 'verifier',
+		cliChallenge: null,
+		return: '/',
+	});
 	expect(await Effect.runPromise(sessions.take('cli-approval', 'cli-approval:1'))).toEqual(JSON.parse(approval));
 	expect(await Effect.runPromise(new AuditStore(db).recent())).toEqual([
 		{ id: 'audit-1', actor: 'admin', action: 'release.prepare', target: 'execution-1', createdAt: now },
+	]);
+});
+
+test('ephemeral documents keep their kind, drop kindless rows and lose the CLI approval id prefix', async () => {
+	const migration = '0027_ephemeral_document_kinds.sql';
+	const db = new TestD1(migrationFiles().filter(file => file < migration));
+	const challenge = 'a'.repeat(64);
+	for (
+		const [id, kind, document] of [
+			['kindless', null, approval],
+			[`cli-approval:${challenge}`, 'cli-approval', approval],
+			['flow-2', 'login-flow', JSON.stringify({ state: 's', verifier: 'v', cli: challenge, return: '/' })],
+		] as const
+	) {
+		db.sqlite.run('INSERT INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)', [id, kind, document, later]);
+	}
+	for (const action of ['credential.access', 'credential.revoke']) {
+		db.sqlite.run('INSERT INTO audit(id,actor,action,target,created_at) VALUES(?,?,?,?,?)', [
+			action,
+			'admin',
+			action,
+			'x',
+			now,
+		]);
+	}
+	db.sqlite.run(readFileSync(join(migrationsDirectory, migration), 'utf8'));
+	expect(db.sqlite.query('SELECT kind, id FROM sessions ORDER BY id').all()).toEqual([
+		{ kind: 'cli-approval', id: challenge },
+		{ kind: 'login-flow', id: 'flow-2' },
+	]);
+	const sessions = new EphemeralDocumentStore(db);
+	expect(await Effect.runPromise(sessions.take('cli-approval', challenge))).toEqual({ subject: 'admin' });
+	expect(await Effect.runPromise(sessions.take('login-flow', 'flow-2'))).toEqual({
+		state: 's',
+		verifier: 'v',
+		cliChallenge: challenge,
+		return: '/',
+	});
+	expect(db.sqlite.query('SELECT action FROM audit ORDER BY action').all()).toEqual([
+		{ action: 'credential.reveal' },
+		{ action: 'grant.revoke' },
 	]);
 });

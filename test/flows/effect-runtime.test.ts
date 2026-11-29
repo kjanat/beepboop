@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Result } from 'effect';
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Result } from 'effect';
 import { TestClock } from 'effect/testing';
-import { SessionStore } from '@/auth/adapters/d1/sessions.ts';
+import { EphemeralDocumentStore } from '@/auth/adapters/d1/ephemeral-documents.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import {
 	ApplicationConfiguration,
@@ -199,12 +199,12 @@ test('session expiry reads the supplied clock when the operation runs', async ()
 			}),
 		batch: () => Effect.succeed([]),
 	};
-	const open = new SessionStore(sql).open('login-flow', 'id', {
+	const open = new EphemeralDocumentStore(sql).open('login-flow', 'id', {
 		state: 'state',
 		verifier: 'verifier',
-		cli: null,
+		cliChallenge: null,
 		return: '/',
-	}, 5000);
+	}, Duration.seconds(5));
 	await Effect.runPromise(
 		Effect.gen(function*() {
 			yield* TestClock.setTime(1000);
@@ -289,6 +289,8 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 					throw new Error('Unused queue binding');
 				},
 				OWNER_ID: '1',
+				ownerId: 1,
+				vaultKeyring: { keys: new Map(), activeKeyId: '' },
 				GITHUB_APP_ID: 'test',
 				GITHUB_APP_PRIVATE_KEY: '',
 				GITHUB_WEBHOOK_SECRET: '',
@@ -305,11 +307,11 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 		Effect.gen(function*() {
 			const service = yield* Automation;
 			expect(yield* service.gateway.call('/injected', 'token')).toEqual({ injected: 'github' });
-			yield* service.sessions.open(
+			yield* service.authentication.ephemeralDocuments.open(
 				'login-flow',
 				'id',
-				{ state: 'state', verifier: 'verifier', cli: null, return: '/' },
-				1000,
+				{ state: 'state', verifier: 'verifier', cliChallenge: null, return: '/' },
+				Duration.seconds(1),
 			);
 			expect(service.dependencies.transport).toBe(http);
 			expect(service.vault()).toBe(vault);

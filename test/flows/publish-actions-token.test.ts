@@ -8,8 +8,10 @@ import { Effect, Schema } from 'effect';
 import { parse } from 'yaml';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenIssuer } from '@/auth/workflow-token.ts';
-import { issueWorkflowToken, publishCode } from '@/auth/workflow-token.ts';
+import { issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
+import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
 import { revisionFiles } from '@/github/contents.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { entrypoints } from '@/tooling/actions/runtime-bundle.ts';
@@ -37,7 +39,9 @@ const workflow = [
 const token = 'runs:\n  using: composite\n  steps:\n    - uses: $/actions/deps/bun\n';
 const bun = 'runs:\n  using: composite\n  steps: []\n';
 const code = Object.fromEntries(
-	publishCode.map(path => /\.\w+$/.test(path) ? [path, `${path}\n`] : [`${path}/index.ts`, `export {};\n`]),
+	actionsPublicationSourcePaths.map(path =>
+		/\.\w+$/.test(path) ? [path, `${path}\n`] : [`${path}/index.ts`, `export {};\n`]
+	),
 );
 
 function publishable(repository: Repository): string {
@@ -49,7 +53,11 @@ function publishable(repository: Repository): string {
 	}, 'Add the publish workflow').sha;
 }
 
-async function publicationToken(repository: Repository, sha: string, purpose = 'publish-actions'): Promise<number> {
+async function publicationToken(
+	repository: Repository,
+	sha: string,
+	purpose: string = publishActionsPurpose,
+): Promise<number> {
 	const bearer = await world.runToken({ repository, runId: 7, sha, file: 'publish-actions.yml', event: 'push' });
 	const response = await world.handle(
 		new Request(`${origin}/api/workflow/token`, {
@@ -98,6 +106,8 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 		workflowRef: 'octo/widget/.github/workflows/publish-actions.yml@refs/heads/main',
 		ref: 'refs/heads/main',
 		event: 'push',
+		reusableWorkflowSha: null,
+		deploymentEnvironment: null,
 	};
 	const issuer: TokenIssuer = {
 		botIdentity: Effect.succeed({ login: 'beepboop[bot]', id: 9, email: 'bot@example.com' }),
@@ -119,7 +129,11 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 		workflowRun: () => Effect.succeed({ title: '', path: '' }),
 	};
 	const log = { audit: () => Effect.void, execution: () => Effect.undefined };
-	const body = { purpose: 'publish-actions', permissions: { contents: 'write', workflows: 'write' } } as const;
+	const body = {
+		purpose: publishActionsPurpose,
+		permissions: { contents: 'write', workflows: 'write' },
+		includeBotIdentity: false,
+	} as const;
 	return Effect.runPromise(issueWorkflowToken(identity, body, 7, issuer, log).pipe(Effect.isSuccess));
 }
 
@@ -227,7 +241,10 @@ test('the publish code covers every module the publish job runs or bundles', asy
 	});
 	expect(result.success).toBe(true);
 	const local = [...loaded].map(path => relative(root, path)).filter(path => !path.includes('node_modules/'));
-	expect(local.filter(path => !publishCode.some(code => path === code || path.startsWith(`${code}/`)))).toEqual([]);
+	expect(
+		local.filter(path => !actionsPublicationSourcePaths.some(code => path === code || path.startsWith(`${code}/`))),
+	)
+		.toEqual([]);
 	const publishSteps = Schema.Struct({
 		jobs: Schema.Struct({
 			publish: Schema.Struct({
@@ -241,5 +258,5 @@ test('the publish code covers every module the publish job runs or bundles', asy
 		parse(await Bun.file(join(root, '.github/workflows/publish-actions.yml')).text()),
 	);
 	const declared = jobs.publish.steps.flatMap(step => step.env?.PUBLISH_CODE?.split(/\s+/) ?? []);
-	expect(declared).toEqual(['.github', ...publishCode]);
+	expect(declared).toEqual(['.github', ...actionsPublicationSourcePaths]);
 });

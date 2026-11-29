@@ -1,62 +1,68 @@
-import { Effect, Result, Schema } from 'effect';
-import type { SessionDocument, SessionKind } from '@/auth/session-documents.ts';
-import { sessionDocuments } from '@/auth/session-documents.ts';
+import { Clock, Duration, Effect, Result, Schema } from 'effect';
+import type { EphemeralDocument, EphemeralDocumentKind } from '@/auth/ephemeral-documents.ts';
+import { ephemeralDocuments } from '@/auth/ephemeral-documents.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { optionalColumn, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 
-export class SessionStore {
+export class EphemeralDocumentStore {
 	private readonly sql: Sql;
 	constructor(db: SqlDatabase | Sql) {
 		this.sql = sql(db);
 	}
-	open<K extends SessionKind>(
+	open<K extends EphemeralDocumentKind>(
 		kind: K,
 		id: string,
-		document: SessionDocument<K>,
-		lifetime: number,
+		document: EphemeralDocument<K>,
+		lifetime: Duration.Duration,
 	): Effect.Effect<void, DomainError> {
 		return this.insert('INSERT', kind, id, document, lifetime);
 	}
-	offer<K extends SessionKind>(
+	offer<K extends EphemeralDocumentKind>(
 		kind: K,
 		id: string,
-		document: SessionDocument<K>,
-		lifetime: number,
+		document: EphemeralDocument<K>,
+		lifetime: Duration.Duration,
 	): Effect.Effect<void, DomainError> {
 		return this.insert('INSERT OR IGNORE', kind, id, document, lifetime);
 	}
-	private insert<K extends SessionKind>(
+	private insert<K extends EphemeralDocumentKind>(
 		verb: 'INSERT' | 'INSERT OR IGNORE',
 		kind: K,
 		id: string,
-		document: SessionDocument<K>,
-		lifetime: number,
+		document: EphemeralDocument<K>,
+		lifetime: Duration.Duration,
 	): Effect.Effect<void, DomainError> {
-		return Effect.clockWith(clock => {
-			return this.sql.run(
+		return Effect.gen({ self: this }, function*() {
+			const encoded = yield* fromSync((): unknown => Schema.encodeUnknownSync(ephemeralDocuments[kind])(document));
+			const now = yield* Clock.currentTimeMillis;
+			yield* this.sql.run(
 				`${verb} INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)`,
 				id,
 				kind,
-				JSON.stringify(document),
-				clock.currentTimeMillisUnsafe() + lifetime,
-			).pipe(Effect.asVoid);
+				JSON.stringify(encoded),
+				now + Duration.toMillis(lifetime),
+			);
 		});
 	}
-	take<K extends SessionKind>(kind: K, id: string): Effect.Effect<SessionDocument<K> | undefined, DomainError> {
+	take<K extends EphemeralDocumentKind>(
+		kind: K,
+		id: string,
+	): Effect.Effect<EphemeralDocument<K> | undefined, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sql.first(
-				'DELETE FROM sessions WHERE id=? AND (kind=? OR kind IS NULL) AND expires_at>? RETURNING document',
-				id,
+				'DELETE FROM sessions WHERE kind=? AND id=? AND expires_at>? RETURNING document',
 				kind,
+				id,
 				clock.currentTimeMillisUnsafe(),
 			).pipe(
 				Effect.flatMap(optionalColumn(documentRow, row => row.document)),
 				Effect.map(document => {
 					if (document === undefined) return undefined;
 					const decoded = Result.try((): unknown => JSON.parse(document)).pipe(
-						Result.flatMap(Schema.decodeUnknownResult(sessionDocuments[kind])),
+						Result.flatMap(Schema.decodeUnknownResult(ephemeralDocuments[kind])),
 					);
 					return Result.getOrUndefined(decoded);
 				}),

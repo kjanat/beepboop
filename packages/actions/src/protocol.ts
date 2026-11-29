@@ -5,6 +5,8 @@ import { Data, Effect, Result } from 'effect';
 import { validDistributionArtifact, validDistributionPath } from '@/domain/distribution-validation.ts';
 import { array, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
+import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
@@ -70,6 +72,11 @@ function json(source: string): Result.Result<unknown, ActionFailure> {
 }
 
 const permissionInput = /^permission-([a-z]+(?:-[a-z]+)*)$/;
+
+function tokenPurpose(value: string): Result.Result<TokenPurpose, ActionFailure> {
+	const purpose = tokenPurposes.find(candidate => candidate === value);
+	return purpose ? Result.succeed(purpose) : refuse(`Unknown token purpose ${value}`);
+}
 
 function tokenPermissions(environment: Environment): Result.Result<Record<string, unknown>, Invalid> {
 	return Result.gen(function*() {
@@ -181,8 +188,8 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 			case 'token':
 				return {
 					permissions: yield* tokenPermissions(environment),
-					...(environment.TOKEN_PURPOSE ? { purpose: environment.TOKEN_PURPOSE } : {}),
-					...(environment.TOKEN_IDENTITY === 'true' ? { identity: true } : {}),
+					...(environment.TOKEN_PURPOSE ? { purpose: yield* tokenPurpose(environment.TOKEN_PURPOSE) } : {}),
+					includeBotIdentity: true,
 					...(executionId ? { executionId } : {}),
 				};
 		}

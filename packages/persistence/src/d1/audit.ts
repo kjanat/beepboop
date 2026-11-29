@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import type { AuditAction } from '@/domain/audit.ts';
 import { parseActor } from '@/domain/audit.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -25,7 +26,7 @@ export class AuditStore {
 	constructor(db: SqlDatabase | Sql) {
 		this.sql = sql(db);
 	}
-	record(actor: string, action: string, target: string): Effect.Effect<void, DomainError> {
+	record(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sql.run(
 				'INSERT INTO audit(id,actor,actor_json,action,target,created_at) VALUES(?,?,?,?,?,?)',

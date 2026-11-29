@@ -28,8 +28,6 @@ export function isPermissionLevel(value: unknown): value is PermissionLevel {
 	return permissionLevels.some(level => level === value);
 }
 
-export type { BotIdentity } from '@/github/bot-identity.ts';
-
 export const missingInstallationPermissions = 'GitHub App installation lacks required permissions';
 
 const tokenMargin = 5 * 60_000;

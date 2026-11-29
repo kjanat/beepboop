@@ -157,7 +157,7 @@ const browser = awaitWith(message => new Refused({ message }));
 function elevated(form: HTMLFormElement) {
 	return Effect.gen(function*() {
 		show('Touch your enrolled security key to approve this action.', form);
-		const challenge = yield* api(routes.authenticatorsOptions, { register: false });
+		const challenge = yield* api(routes.authenticatorsOptions, { kind: 'authenticate' });
 		const options = yield* decoded(requestOptions, challenge.options, 'The server sent invalid security-key options.');
 		const credential = yield* browser(() =>
 			navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })
@@ -638,7 +638,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* reload;
 		} else if (action === 'key-enroll') {
 			const proof = form.dataset.first === 'true' ? undefined : yield* elevated(form);
-			const challenge = yield* api(routes.authenticatorsOptions, { register: true, label: data.label, proof });
+			const challenge = yield* api(routes.authenticatorsOptions, { kind: 'register', label: data.label, proof });
 			show('Touch the security key you want to enroll.', form);
 			const options = yield* decoded(creationOptions, challenge.options, 'The server sent invalid enrollment options.');
 			const credential = yield* browser(() =>

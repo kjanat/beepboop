@@ -22,10 +22,8 @@ inputs:
     description: JSON object of GitHub App permissions, each read or write. Set either this input or the permission-* inputs. Without either, the token gets contents and pull requests write.
   execution-id:
     description: Beepboop execution ID, required when Beepboop dispatched the run
-    default: ""
   purpose:
     description: Optional publish-actions purpose for the owner-dispatched publication workflow on the current default branch
-    default: ""
 outputs:
   bot-login:
     description: Login of the configured Beepboop App bot
@@ -56,6 +54,5 @@ runs:
         INPUTS: ${{ toJSON(inputs) }}
         PERMISSIONS: ${{ inputs.permissions }}
         SERVICE_ORIGIN: ${{ inputs.service }}
-        TOKEN_IDENTITY: "true"
         TOKEN_PURPOSE: ${{ inputs.purpose }}
       run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" token

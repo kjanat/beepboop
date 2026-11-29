@@ -24,6 +24,8 @@ const identity: RunIdentity = {
 	workflowRef: `${repository}/.github/workflows/publish.yml@refs/heads/main`,
 	ref: 'refs/heads/main',
 	event: 'workflow_dispatch',
+	reusableWorkflowSha: null,
+	deploymentEnvironment: null,
 };
 const mainPath = 'dist/main.mjs';
 const postPath = 'dist/post.mjs';

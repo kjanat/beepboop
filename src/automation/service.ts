@@ -1,6 +1,4 @@
 import { Clock, Context, Effect, Layer, Result, Schema } from 'effect';
-import type { CLISessionStore } from '@/auth/adapters/d1/cli-sessions.ts';
-import type { SessionStore } from '@/auth/adapters/d1/sessions.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import { Authentication, authentication } from '@/auth/service.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
@@ -125,11 +123,13 @@ export interface AutomationBindings extends AuthBindings, Credentials, WinGetBin
 }
 export interface ParsedAutomationBindings extends AutomationBindings {
 	readonly vaultKeyring: VaultKeyring;
+	readonly ownerId: number;
 }
+export const ownerIdBinding = Schema.FiniteFromString.check(Schema.isInt()).check(Schema.isGreaterThan(0));
 
 export class AutomationService {
 	constructor(
-		readonly env: AutomationBindings,
+		readonly env: ParsedAutomationBindings,
 		readonly dependencies: AutomationDependencies,
 		readonly defer?: (work: Promise<void>) => void,
 	) {}
@@ -150,12 +150,6 @@ export class AutomationService {
 	}
 	get secretDeliveries() {
 		return this.dependencies.secretDeliveries;
-	}
-	get sessions() {
-		return this.dependencies.sessions;
-	}
-	get cliSessions() {
-		return this.dependencies.cliSessions;
 	}
 	get schedules() {
 		return this.dependencies.schedules;
@@ -768,7 +762,7 @@ export class AutomationService {
 			const payload = yield* Effect.fromResult(record(yield* fromJson(new TextDecoder().decode(bytes))));
 			if (event === 'installation' || event === 'installation_repositories') {
 				const installation = yield* Effect.fromResult(decode(webhookInstallationEvent, payload));
-				if (installation.installation.account.id !== Number(this.env.OWNER_ID)) {
+				if (installation.installation.account.id !== this.env.ownerId) {
 					return new Response(null, { status: 204 });
 				}
 				// Enrollment is explicit. Lifecycle events reconcile only repositories already enrolled.
@@ -794,7 +788,7 @@ export class AutomationService {
 				return new Response(null, { status: 202 });
 			}
 			const source = yield* Effect.fromResult(decode(webhookRepository, payload.repository));
-			if (source.owner.id !== Number(this.env.OWNER_ID)) {
+			if (source.owner.id !== this.env.ownerId) {
 				return new Response(null, { status: 204 });
 			}
 			const repository = yield* this.store.repositories.get(source.id);
@@ -1035,8 +1029,6 @@ export interface AutomationDependencies {
 	readonly credentials: CredentialStore;
 	readonly grants: GrantStore;
 	readonly secretDeliveries: SecretDeliveryStore;
-	readonly sessions: SessionStore;
-	readonly cliSessions: CLISessionStore;
 	readonly schedules: ScheduleStore;
 	readonly onboarding: OnboardingStore;
 	readonly changes: ChangeLog;
@@ -1045,7 +1037,7 @@ export interface AutomationDependencies {
 }
 
 export class ApplicationConfiguration extends Context.Service<ApplicationConfiguration, {
-	readonly env: AutomationBindings;
+	readonly env: ParsedAutomationBindings;
 	readonly defer?: (work: Promise<void>) => void;
 }>()('beepboop/ApplicationConfiguration') {}
 
@@ -1070,12 +1062,10 @@ export const makeAutomation = Effect.gen(function*() {
 		authentication: auth,
 		store: new Store(db),
 		vault,
-		gateway: new RepositoryGateway(env, Number(env.OWNER_ID), transport, defer, github, app),
+		gateway: new RepositoryGateway(env, env.ownerId, transport, defer, github, app),
 		credentials: new CredentialStore(db),
 		grants: new GrantStore(db),
 		secretDeliveries: new SecretDeliveryStore(db),
-		sessions: auth.sessions,
-		cliSessions: auth.cliSessions,
 		schedules: new ScheduleStore(db),
 		onboarding: new OnboardingStore(db),
 		changes: new ChangeLog(db),
@@ -1106,7 +1096,7 @@ export function applicationLayer(
 		Layer.succeed(HttpTransport, { fetch: transport }),
 		databaseLayer(env.DB),
 		gitHubTransportLayer(transport),
-		Layer.sync(GitHubApp, () => isolateGitHubApp(transport, env, Number(env.OWNER_ID))),
+		Layer.sync(GitHubApp, () => isolateGitHubApp(transport, env, env.ownerId)),
 		CoordinatorClient.layer(id => env.AUTOMATION.getByName(String(id))),
 	);
 	const secrets = Layer.effect(
@@ -1131,9 +1121,14 @@ export function applicationLayerFromUnparsedBindings(
 	defer?: (work: Promise<void>) => void,
 	transport: Fetcher = platformFetch,
 ) {
-	return Layer.unwrap(Result.match(parseVaultKeyring(env), {
-		onSuccess: vaultKeyring => Effect.succeed(applicationLayer({ ...env, vaultKeyring }, defer, transport)),
-		onFailure: problem => Effect.fail(precondition(describeVaultKeyringProblem(problem))),
+	return Layer.unwrap(Effect.gen(function*() {
+		const vaultKeyring = yield* Effect.fromResult(parseVaultKeyring(env)).pipe(
+			Effect.mapError(problem => precondition(describeVaultKeyringProblem(problem))),
+		);
+		const ownerId = yield* Schema.decodeEffect(ownerIdBinding)(env.OWNER_ID).pipe(
+			Effect.mapError(() => precondition('OWNER_ID must be a positive integer')),
+		);
+		return applicationLayer({ ...env, vaultKeyring, ownerId }, defer, transport);
 	}));
 }
 

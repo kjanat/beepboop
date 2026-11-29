@@ -7,23 +7,23 @@ import type { Sql, SqlDatabase, SqlResult } from '@/persistence/d1/database.ts';
 import { replaceDocument, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 
-export interface SavedCredential {
+export interface SavedAuthenticator {
 	label?: string;
 	id: string;
 	publicKey: string;
 	counter: number;
 	transports?: WebAuthnCredential['transports'];
 }
-const savedCredential: Schema.Codec<SavedCredential, unknown> = mutableStruct({
+const savedAuthenticator: Schema.Codec<SavedAuthenticator, unknown> = mutableStruct({
 	label: Schema.optional(Schema.String),
 	id: Schema.String,
 	publicKey: Schema.String,
 	counter: Schema.Finite,
 	transports: Schema.optional(mutableArray(Schema.String)),
 });
-export interface StoredCredential {
+export interface StoredAuthenticator {
 	document: string;
-	credential: SavedCredential;
+	authenticator: SavedAuthenticator;
 }
 type Written = Effect.Effect<SqlResult, DomainError>;
 
@@ -32,36 +32,36 @@ export class AuthenticatorStore {
 	constructor(db: SqlDatabase | Sql) {
 		this.sql = sql(db);
 	}
-	saved(subject: string): Effect.Effect<StoredCredential[], DomainError> {
+	saved(subject: string): Effect.Effect<StoredAuthenticator[], DomainError> {
 		return this.sql.all('SELECT document FROM authenticators WHERE subject=?', subject).pipe(
 			Effect.flatMap(rows =>
 				fromSync(() =>
 					rows.map(row => {
 						const { document } = decodeSync(documentRow, row);
-						return { document, credential: decodeSync(savedCredential, JSON.parse(document)) };
+						return { document, authenticator: decodeSync(savedAuthenticator, JSON.parse(document)) };
 					})
 				)
 			),
 		);
 	}
-	enrollInitial(subject: string, credential: SavedCredential): Written {
+	enrollInitial(subject: string, authenticator: SavedAuthenticator): Written {
 		return this.sql.run(
 			'INSERT INTO authenticators(id,subject,document) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM authenticators WHERE subject=?)',
-			credential.id,
+			authenticator.id,
 			subject,
-			JSON.stringify(credential),
+			JSON.stringify(authenticator),
 			subject,
 		);
 	}
-	enroll(subject: string, credential: SavedCredential): Written {
+	enroll(subject: string, authenticator: SavedAuthenticator): Written {
 		return this.sql.run(
 			'INSERT INTO authenticators(id,subject,document) VALUES(?,?,?)',
-			credential.id,
+			authenticator.id,
 			subject,
-			JSON.stringify(credential),
+			JSON.stringify(authenticator),
 		);
 	}
-	replace(id: string, document: string, next: SavedCredential): Written {
+	replace(id: string, document: string, next: SavedAuthenticator): Written {
 		return replaceDocument(this.sql, 'authenticators', 'id', id, document, next);
 	}
 	remove(subject: string, id: string): Written {

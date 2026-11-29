@@ -146,7 +146,7 @@ for (const kind of ['administrator', 'workflow'] as const) {
 			const unavailable = await authenticate(kind, value);
 			expect(Result.isFailure(unavailable) && unavailable.failure.problem).toEqual({
 				code: 'upstream',
-				service: 'oidc',
+				service: kind === 'administrator' ? 'openauth' : 'github-actions',
 				retryable: true,
 			});
 		}

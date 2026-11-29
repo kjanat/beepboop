@@ -69,7 +69,7 @@ test.each(
 )('authentication handles %s userHandle', async (_name, userHandle, validSignature, status) => {
 	const api = bearer(world, await world.cliSession());
 	const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-	const enrollment = await api('/api/authenticators/options', { register: true });
+	const enrollment = await api('/api/authenticators/options', { kind: 'register' });
 	const credential = await registration(text(field(enrollment.body, 'options'), 'challenge'), pair);
 	expect(
 		(await api('/api/authenticators/verify', {
@@ -77,7 +77,7 @@ test.each(
 			response: credential,
 		})).status,
 	).toBe(200);
-	const authentication = await api('/api/authenticators/options', { register: false });
+	const authentication = await api('/api/authenticators/options', { kind: 'authenticate' });
 	expect(authentication.status).toBe(200);
 	const clientDataJSON = Buffer.from(JSON.stringify({
 		type: 'webauthn.get',

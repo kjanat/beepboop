@@ -1,13 +1,14 @@
 import { env } from 'cloudflare:workers';
 import { Data, Effect, Result, Schema } from 'effect';
 import type { AutomationBindings, ParsedAutomationBindings } from '@/automation/service.ts';
+import { ownerIdBinding } from '@/automation/service.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
-import { matchesPattern, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 
 export class ConfigurationError extends Data.TaggedError('ConfigurationError')<{ readonly message: string }> {}
 
 const required = mutableStruct({
-	OWNER_ID: Schema.String.check(matchesPattern(/^[1-9][0-9]*$/)),
+	OWNER_ID: ownerIdBinding,
 	ADMIN_SUBJECT: Schema.String.check(Schema.isMinLength(1)),
 	APPLICATION_ORIGIN: Schema.String.check(Schema.makeFilter(value => URL.canParse(value))),
 	OPENAUTH_ISSUER: Schema.String.check(Schema.makeFilter(value => URL.canParse(value))),
@@ -30,7 +31,7 @@ export function parseBindings<T extends AutomationBindings>(
 	}
 	const vaultKeyring = parseVaultKeyring(source);
 	return Result.isSuccess(vaultKeyring)
-		? Effect.succeed({ ...source, vaultKeyring: vaultKeyring.success })
+		? Effect.succeed({ ...source, vaultKeyring: vaultKeyring.success, ownerId: result.data.OWNER_ID })
 		: Effect.fail(
 			new ConfigurationError({
 				message: `Worker configuration invalid: ${describeVaultKeyringProblem(vaultKeyring.failure)}`,

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from 'effect';
+import type { AuditAction } from '@/domain/audit.ts';
 import { recover, retryable } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -15,11 +16,11 @@ export const observeInterval = 60_000;
 export const trackInterval = 30_000;
 
 export class AuditTrail extends Context.Service<AuditTrail, {
-	readonly record: (action: string, target: string, failure: string) => Effect.Effect<void>;
+	readonly record: (action: AuditAction, target: string, failure: string) => Effect.Effect<void>;
 }>()('beepboopbot/release/AuditTrail') {}
 
 export interface RetryPolicy<A> {
-	readonly name: string;
+	readonly name: 'inbox' | 'observe' | 'track';
 	readonly space: Keyspace<A>;
 	readonly deadLetters?: { readonly space: Keyspace<A>; readonly id: (entry: A) => string };
 	readonly attempts: number;

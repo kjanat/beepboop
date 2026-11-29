@@ -69,7 +69,7 @@ const scheduledRepository = Effect.fnUntraced(function*(
 export function sweep(automation: AutomationService): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
-		yield* automation.sessions.sweep();
+		yield* automation.authentication.ephemeralDocuments.sweep();
 		yield* automation.changes.prune(clock.currentTimeMillisUnsafe() - changeRetention);
 		yield* Effect.suspend(() => deliverPending(automation.eventDelivery()));
 		yield* automation.winget().reconcile();

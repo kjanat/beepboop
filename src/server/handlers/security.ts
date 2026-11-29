@@ -5,13 +5,7 @@ import { admin, elevated } from '@/server/handlers/kit.ts';
 export const securityEndpoints = {
 	authenticatorsOptions: admin(
 		routes.authenticatorsOptions,
-		(input, { service, actor }) =>
-			service.authentication.authenticators.options(
-				actor,
-				input.register === true
-					? { kind: 'register', label: input.label, proof: input.proof }
-					: { kind: 'authenticate' },
-			),
+		(input, { service, actor }) => service.authentication.authenticators.options(actor, input),
 	),
 	authenticatorsVerify: admin(
 		routes.authenticatorsVerify,
@@ -34,13 +28,13 @@ export const securityEndpoints = {
 	),
 	cliSessionsRevoke: admin(routes.cliSessionsRevoke, (input, { service, actor }) =>
 		Effect.gen(function*() {
-			yield* service.cliSessions.revoke(input.id);
+			yield* service.authentication.cliSessions.revoke(input.id);
 			yield* service.store.audit(actor, 'cli.revoke', input.id.slice(0, 12));
 			return { ok: true };
 		})),
 	cliSessionsRevokeAll: admin(routes.cliSessionsRevokeAll, (_, { service, actor }) =>
 		Effect.gen(function*() {
-			yield* service.cliSessions.revokeAll();
+			yield* service.authentication.cliSessions.revokeAll();
 			yield* service.store.audit(actor, 'cli.revoke-all', 'all');
 			return { ok: true };
 		})),

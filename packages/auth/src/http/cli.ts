@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Duration, Effect } from 'effect';
 import { cliBearer, cliSubject } from '@/auth/cli-sessions.ts';
 import { AuthPages } from '@/auth/pages.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
@@ -8,12 +8,14 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { responseText } from '@/kernel/http/body.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
 
+export const cliApprovalLifetime = Duration.minutes(5);
+
 /** Browser approval and a one-time, verifier-bound exchange, using the existing OAuth login. */
 export function cliAuthRoute(
 	request: Request,
 	env: AuthBindings,
 	verify: (request: Request, env: AuthBindings) => Effect.Effect<string, DomainError>,
-	dependencies: Pick<AuthenticationDependencies, 'sessions' | 'cliSessions'>,
+	dependencies: Pick<AuthenticationDependencies, 'ephemeralDocuments' | 'cliSessions'>,
 ): Effect.Effect<Response, DomainError, AuthPages> {
 	return Effect.gen(function*() {
 		const url = new URL(request.url);
@@ -23,7 +25,7 @@ export function cliAuthRoute(
 			const verifier = yield* responseText(request).pipe(Effect.mapError(({ cause }) => toDomainError(cause)));
 			if (!loginSecretPattern.test(verifier)) return json({ error: 'Invalid login verifier' }, 400);
 			const hash = yield* fromPromise(() => sha256Hex(verifier));
-			const approval = yield* dependencies.sessions.take('cli-approval', `cli-approval:${hash}`);
+			const approval = yield* dependencies.ephemeralDocuments.take('cli-approval', hash);
 			if (approval === undefined) return json({ pending: true }, 202);
 			if (approval.subject !== env.ADMIN_SUBJECT) return json({ error: 'Access denied' }, 403);
 			const token = cliToken();
@@ -63,7 +65,7 @@ export function cliAuthRoute(
 		const approved = request.method === 'POST';
 		if (approved) {
 			if (request.headers.get('origin') !== env.APPLICATION_ORIGIN) return json({ error: 'Invalid origin' }, 403);
-			yield* dependencies.sessions.offer('cli-approval', `cli-approval:${challenge}`, { subject }, 300000);
+			yield* dependencies.ephemeralDocuments.offer('cli-approval', challenge, { subject }, cliApprovalLifetime);
 		}
 		const pages = yield* AuthPages;
 		return new Response(

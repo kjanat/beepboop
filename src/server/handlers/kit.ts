@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
-import type { AutomationBindings, AutomationService } from '@/automation/service.ts';
+import type { AutomationService, ParsedAutomationBindings } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
@@ -15,7 +15,7 @@ import { decodeSync } from '@/kernel/schema/structs.ts';
 
 export interface Context {
 	request: Request;
-	env: AutomationBindings;
+	env: ParsedAutomationBindings;
 	service: AutomationService;
 }
 export interface AdminContext extends Context {
@@ -108,7 +108,7 @@ function identify(context: Context, allowPullRequestTarget = false): Effect.Effe
 	return workflowIdentity(
 		context.request,
 		context.env.APPLICATION_ORIGIN,
-		Number(context.env.OWNER_ID),
+		context.env.ownerId,
 		context.service.authentication.workflowKeys,
 		allowPullRequestTarget,
 	);

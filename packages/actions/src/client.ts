@@ -76,23 +76,21 @@ function writeResult(mode: Mode, data: Record<string, unknown>, environment: Env
 			yield* writeOutput('typesafe-api-key', key);
 		} else if (mode === 'token') {
 			if (typeof data.token !== 'string') return yield* fail('Invalid token response');
-			if (environment.TOKEN_IDENTITY === 'true') {
-				const bot = parseBotIdentity(data.bot);
-				if (Option.isNone(bot)) return yield* fail('Invalid bot identity response');
-				const { login, id, email } = bot.value;
-				yield* writeOutput('bot-login', login);
-				yield* writeOutput('bot-id', String(id));
-				yield* writeOutput('bot-email', email);
-				yield* writeOutput(
-					'gitId',
-					JSON.stringify({
-						GIT_AUTHOR_NAME: login,
-						GIT_AUTHOR_EMAIL: email,
-						GIT_COMMITTER_NAME: login,
-						GIT_COMMITTER_EMAIL: email,
-					}),
-				);
-			}
+			const bot = parseBotIdentity(data.bot);
+			if (Option.isNone(bot)) return yield* fail('Invalid bot identity response');
+			const { login, id, email } = bot.value;
+			yield* writeOutput('bot-login', login);
+			yield* writeOutput('bot-id', String(id));
+			yield* writeOutput('bot-email', email);
+			yield* writeOutput(
+				'gitId',
+				JSON.stringify({
+					GIT_AUTHOR_NAME: login,
+					GIT_AUTHOR_EMAIL: email,
+					GIT_COMMITTER_NAME: login,
+					GIT_COMMITTER_EMAIL: email,
+				}),
+			);
 			yield* mask(data.token);
 			yield* writeOutput('token', data.token);
 		} else yield* writeOutput('result', JSON.stringify(data));

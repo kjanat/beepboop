@@ -1,13 +1,5 @@
 [
 	{
-		"file": "packages/auth/src/http/security.ts",
-		"specifier": "@/contract/routes.ts"
-	},
-	{
-		"file": "packages/auth/src/http/security.ts",
-		"specifier": "@/server/handlers/kit.ts"
-	},
-	{
 		"file": "packages/cli/src/client/api.ts",
 		"specifier": "@/contract/client.ts"
 	},

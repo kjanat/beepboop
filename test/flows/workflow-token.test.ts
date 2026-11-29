@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { Effect } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
+import { requestedPermissions } from '@/auth/contract.ts';
 import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -20,6 +21,8 @@ const identity: RunIdentity = {
 	workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',
 	ref: 'refs/heads/main',
 	event: 'workflow_dispatch',
+	reusableWorkflowSha: null,
+	deploymentEnvironment: null,
 };
 
 function issuer(title: string): TokenIssuer {
@@ -34,7 +37,7 @@ function issuer(title: string): TokenIssuer {
 
 function issued(execution: DispatchedExecution | undefined, title = 'Release 1.0.0 (exec-1)') {
 	const log = { audit: () => Effect.void, execution: () => Effect.succeed(execution) };
-	const body = { permissions: { contents: 'read' }, executionId: 'exec-1' };
+	const body = { permissions: { contents: 'read' }, executionId: 'exec-1', includeBotIdentity: false } as const;
 	return Effect.runPromise(issueWorkflowToken(identity, body, 7, issuer(title), log).pipe(Effect.isSuccess));
 }
 
@@ -94,12 +97,13 @@ test('the token check sees the run title and workflow of the execution', () => {
 });
 
 test('token permissions accept read and write levels for issuable permissions only', async () => {
-	const refused = (raw: unknown) => Effect.runPromise(tokenPermissions(raw).pipe(Effect.flip, Effect.map(decodeError)));
+	const refused = (requested: Record<string, 'read' | 'write'>) =>
+		Effect.runPromise(tokenPermissions(requested).pipe(Effect.flip, Effect.map(decodeError)));
 	expect(await Effect.runPromise(tokenPermissions({ contents: 'write', issues: 'read' }))).toEqual({
 		contents: 'write',
 		issues: 'read',
 	});
-	expect(await refused({ contents: 'admin' })).toBe('Invalid token permission');
+	expect(Schema.decodeUnknownOption(requestedPermissions)({ contents: 'admin' })).toEqual(Option.none());
 	expect(await refused({ secrets: 'read' })).toBe('Invalid token permission');
 	expect(await refused({})).toBe('Token permissions required');
 });
