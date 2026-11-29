@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
 import {
 	handWrittenReleaseWorkflowBeginningPromote,
 	handWrittenReleaseWorkflowBeginningRelease,
@@ -356,7 +357,7 @@ test('a current configuration without workflow access warns about each workflow 
 	await tick();
 	expect(setupPulls(repository)).toEqual([]);
 	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject, query: {} }));
-	const loaded: unknown = await import('../../src/components/Repositories.astro');
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Repositories.astro'));
 	const html = await (await experimental_AstroContainer.create()).renderToString(
 		decodeSync(componentModule, loaded).default,
 		{ props: { data }, request: new Request(`${origin}/repositories`) },
