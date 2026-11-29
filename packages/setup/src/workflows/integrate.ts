@@ -4,7 +4,11 @@ import type { Alias, Document, Node } from 'yaml';
 import { isAlias, isMap, isNode, isSeq, parseDocument, visit } from 'yaml';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
-import { actionRole, beepboopAction, beepboopActionReference } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
+import {
+	actionRole,
+	beepboopAction,
+	beepboopActionReference,
+} from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import {
 	beginJobId,
