@@ -15,7 +15,10 @@ test('an invalid package URL is a precondition failure with its own message', ()
 		thrown = error;
 	}
 	expect(classify(thrown, 'incident')).toEqual({
-		problem: { code: 'precondition', diagnostics: [{ code: 'unclassified-precondition', severity: 'blocking', message }] },
+		problem: {
+			code: 'precondition',
+			diagnostics: [{ code: 'unclassified-precondition', severity: 'blocking', message }],
+		},
 		message,
 	});
 });

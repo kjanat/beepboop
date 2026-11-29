@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Effect } from 'effect';
-import { Data, } from 'effect';
+import { Data } from 'effect';
 import { awaitWith, errorMessage } from '@/kernel/errors/refusal.ts';
 import { parseWith } from '@/kernel/schema/decode.ts';
 
