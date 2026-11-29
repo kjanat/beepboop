@@ -21,13 +21,13 @@ const { destinations, deliveries } = notificationsPage(data);
 {!data.keys.length && (
 	<p class="notice">
 		Before adding a destination,
-		<a href="/security">enroll your first security key</a>.
+		<a href="/security">enroll your first authenticator</a>.
 	</p>
 )}
 {!data.secrets.length && (
 	<p class="notice">
-		Store each webhook URL as a <a href="/secrets">secret</a> first. A
-		destination sends to the URL saved under the secret you choose.
+		Store each webhook URL as a <a href="/secrets">credential</a> first. A
+		destination sends to the URL saved under the credential you choose.
 	</p>
 )}
 <article>
@@ -69,7 +69,8 @@ const { destinations, deliveries } = notificationsPage(data);
 				<h2>{destination.name}</h2>
 				<dl class="fields metadata">
 					<Field label="Type">{notificationKindLabels[destination.kind]}</Field>
-					<Field label="Secret"><code>{destination.credential}</code></Field>
+					<Field label="Credential"><code
+						>{destination.credential}</code></Field>
 					<Field label="Packages">{destination.packages}</Field>
 				</dl>
 			</div>

@@ -64,21 +64,21 @@ export const sectionPages = {
 	},
 	secrets: {
 		path: '/secrets',
-		nav: 'Secrets',
-		title: 'Secrets',
+		nav: 'Credentials',
+		title: 'Credentials',
 		description: 'Store publishing credentials and choose which workflows may use them.',
 	},
 	activity: {
 		path: '/activity',
 		nav: 'Activity',
 		title: 'Activity',
-		description: 'The history of executions, access changes, and workflow requests.',
+		description: 'The history of executions, grant changes, and workflow requests.',
 	},
 	security: {
 		path: '/security',
-		nav: 'Security keys',
-		title: 'Security keys',
-		description: 'Use a physical security key to approve access to publishing credentials.',
+		nav: 'Authenticators',
+		title: 'Authenticators',
+		description: 'Use an authenticator to approve credential changes and grants.',
 	},
 } as const satisfies Record<Section, SectionPage>;
 

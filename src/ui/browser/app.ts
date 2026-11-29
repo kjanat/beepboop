@@ -91,7 +91,7 @@ function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Reco
 	panel.dataset.overwrite = '';
 	panel.className = 'confirm';
 	panel.setAttribute('role', 'alertdialog');
-	panel.append(node('p', `Overwrite secret ${alias} (version ${version})?`));
+	panel.append(node('p', `Overwrite credential ${alias} (version ${version})?`));
 	const cancel = node('button', 'Cancel');
 	cancel.type = 'button';
 	const overwrite = node('button', 'Overwrite');
@@ -146,13 +146,13 @@ function routeRequestFromFormOrRefusal<Q extends Contract, S extends Contract>(
 }
 function elevated(form: HTMLFormElement) {
 	return Effect.gen(function*() {
-		show('Touch your enrolled security key to approve this action.', form);
+		show('Touch your enrolled authenticator to approve this action.', form);
 		const challenge = yield* api(routes.authenticatorsOptions, { kind: 'authenticate' });
 		const options = yield* decoded(requestOptions, challenge.options, 'The server sent invalid security-key options.');
 		const credential = yield* browser(() =>
 			navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })
 		);
-		if (!(credential instanceof PublicKeyCredential)) return yield* refuse('Security key authentication cancelled.');
+		if (!(credential instanceof PublicKeyCredential)) return yield* refuse('Authenticator verification cancelled.');
 		const { proof } = yield* api(routes.authenticatorsVerify, { id: challenge.id, response: credential.toJSON() });
 		if (!proof) return yield* refuse('The server returned no security-key proof.');
 		return proof;
@@ -303,7 +303,7 @@ each('form[data-action="grant-save"]', form =>
 			if (help) {
 				help.textContent = selected && !selected.credentials.includes(alias.value)
 					? 'Runtime retrieval is unavailable until this name is added to this release stream’s credentials list in .github/beepboop.json. You can choose GitHub delivery instead.'
-					: 'Runtime retrieval uses the credentials Action. GitHub delivery is copied separately after saving access.';
+					: 'Runtime retrieval uses the credentials Action. GitHub delivery is copied separately after saving the grant.';
 			}
 		};
 		repository.addEventListener('change', () => {
@@ -585,7 +585,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsReplace,
 				data,
-				'Enter a secret name and a value.',
+				'Enter a credential name and a value.',
 			);
 			if (!overwriteConfirmed(form, request.alias, versions)) return;
 			const valueField = yield* field(form, 'value');
@@ -602,7 +602,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const { alias } = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsReveal,
 				data,
-				'The dashboard sent no secret name.',
+				'The dashboard sent no credential name.',
 			);
 			const result = yield* elevatedApi(
 				routes.credentialsReveal,
@@ -625,7 +625,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const { alias } = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsDeliverSecrets,
 				data,
-				'The dashboard sent no secret name.',
+				'The dashboard sent no credential name.',
 			);
 			const results = yield* elevatedApi(
 				routes.credentialsDeliverSecrets,
@@ -635,7 +635,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const failed = results.filter(r => r.state !== 'succeeded').length;
 			show(
 				failed
-					? `${failed} destination(s) failed. Refresh to see which permissions need another copy.`
+					? `${failed} destination(s) failed. Refresh to see which grants need another copy.`
 					: `Latest value copied to ${results.length} GitHub destination(s). Refresh to update their status.`,
 				form,
 			);
@@ -664,7 +664,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			if (
 				form.dataset.delivery !== 'runtime'
 				&& !confirm(
-					'Remove this permission? The value already copied to GitHub will remain there. Delete that GitHub secret separately to remove it.',
+					'Revoke this grant? The value already copied to GitHub will remain there. Delete that GitHub secret separately to remove it.',
 				)
 			) return;
 			const { grantId } = yield* routeRequestFromFormOrRefusal(
@@ -717,12 +717,12 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 		} else if (action === 'key-enroll') {
 			const proof = form.dataset.first === 'true' ? undefined : yield* elevated(form);
 			const challenge = yield* api(routes.authenticatorsOptions, { kind: 'register', label: data.label, proof });
-			show('Touch the security key you want to enroll.', form);
+			show('Touch the authenticator you want to enroll.', form);
 			const options = yield* decoded(creationOptions, challenge.options, 'The server sent invalid enrollment options.');
 			const credential = yield* browser(() =>
 				navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) })
 			);
-			if (!(credential instanceof PublicKeyCredential)) return yield* refuse('Security key enrollment cancelled.');
+			if (!(credential instanceof PublicKeyCredential)) return yield* refuse('Authenticator enrollment cancelled.');
 			yield* api(routes.authenticatorsVerify, { id: challenge.id, response: credential.toJSON() });
 			yield* reload;
 		} else if (action === 'cli-revoke' || action === 'cli-revoke-all') {
@@ -737,7 +737,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const { id } = yield* routeRequestFromFormOrRefusal(
 				routes.authenticatorsRemove,
 				data,
-				'The dashboard sent no security key ID.',
+				'The dashboard sent no authenticator ID.',
 			);
 			yield* elevatedApi(routes.authenticatorsRemove, proof => ({ id, proof }), elevated(form));
 			yield* reload;

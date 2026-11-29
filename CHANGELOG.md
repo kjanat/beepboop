@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A release whose required publications are all verified shows `✓` and its version. The badge tooltip carries the count of verified publications, or the note that the stream requires none. A release that waits on its commit shows what it waits for, such as `publish running`, `no verification check yet` or `checks failed: publish`, in the dashboard and the CLI. The dashboard shows the release policy as a tooltip.
 - `POST /api/releases/prepare` takes `"start"`. `"start": false` prepares the release, which then follows `release.publishWhen`, and `beepboop releases prepare` sends it. `beepboop release` and the dashboard send the preview's `"starts"` answer. `"start": true` on a stream that cannot start is refused. `"start": true` for a version that was prepared without a start starts that preparation and rewrites the publication sentence in its open version PR.
 - A Beepboop action leaves `service` empty by default and the runtime uses `https://beepboop.kjanat.dev`. The actions are named Beepboop begin, credentials, publish, report and start.
+- The dashboard calls a stored value a credential, a workflow's permission to use it a grant, and a security key an authenticator. The Secrets page is titled Credentials and the Security keys page is titled Authenticators; their paths stay `/secrets` and `/security`.
 
 ### Deprecated
 
