@@ -4,7 +4,7 @@ import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import { formatActor } from '@/domain/audit.ts';
+import { formatActor, runActor } from '@/domain/audit.ts';
 import { reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
@@ -279,7 +279,7 @@ export const workflowEndpoints = {
 				context.identity,
 				edits,
 			);
-			const audit = store.audit(`run:${context.identity.runId}`, 'execution.prepared', result.url)
+			const audit = store.audit(runActor(context.identity), 'execution.prepared', result.url)
 				.pipe(logRecovered('execution.prepared-audit-failed', { executionId: execution.id }));
 			if (context.service.defer) context.service.defer(Effect.runPromiseWith(yield* Effect.context())(audit));
 			else yield* audit;

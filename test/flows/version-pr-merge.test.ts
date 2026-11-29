@@ -128,6 +128,11 @@ test('versionPrMerge squash turns on auto-merge for a version PR that a preparat
 	const pull = one(repository.pulls, 'version PR');
 	expect([pull.state, pull.autoMerge]).toEqual(['open', 'SQUASH']);
 	expect(autoMergeOf(await only(api, 'prepare'))).toEqual({ method: 'squash', state: 'enabled' });
+	const run = one(repository.runs.filter(entry => entry.path === '.github/workflows/prepare.yml'), 'prepare run');
+	const audited = await world.db.prepare("SELECT actor, target FROM audit WHERE action='execution.prepared'").all();
+	expect(audited.results).toEqual([
+		{ actor: `run:${repository.id}:${run.id}:1`, target: `https://github.com/${repository.name}/pull/${pull.number}` },
+	]);
 });
 
 test('versionPrMerge manual leaves the version PR for you to merge', async () => {
