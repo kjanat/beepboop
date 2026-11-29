@@ -4,6 +4,7 @@ import { isScalar } from 'yaml';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { textVersionPattern } from '@/domain/version-files.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -87,7 +88,7 @@ function edit(source: string, rule: StructuredVersionFile, version: string): Eff
 				if (heading) section = (heading[1] ?? '').split('.');
 				else if (/^\s*\[/.test(line)) section = ['<unsupported table>'];
 				const match = line.match(/^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*(?:#.*)?\r?)$/);
-				if (!match || JSON.stringify([...section, ...(match[2] ?? '').split('.')]) !== JSON.stringify(rule.key)) {
+				if (!match || !structurallyEqual([...section, ...(match[2] ?? '').split('.')], rule.key)) {
 					return line;
 				}
 				count++;

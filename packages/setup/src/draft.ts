@@ -32,6 +32,7 @@ import {
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { fromPromise, fromSync, toDomainError } from '@/kernel/errors/classify.ts';
 import { blocking } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -158,7 +159,7 @@ function draftSetup(
 		);
 		const chosen = input === undefined ? undefined : yield* decodeRequest(setupChoicesSchema, input);
 		const choices = chosen ? completeChoices(snapshot, inventory, chosen, raw) : proposal;
-		const inferred = input === undefined || JSON.stringify(choices) === JSON.stringify(proposal);
+		const inferred = input === undefined || structurallyEqual(choices, proposal);
 		const { plan: drafts, proposed } = yield* drafted(
 			snapshot,
 			inventory,
@@ -771,7 +772,7 @@ function drafted(
 		const stored = yield* fromSync((): unknown => JSON.parse(before || '{}'));
 		const written = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
 		// Do not reformat an unchanged configuration simply to make a PR.
-		const after = JSON.stringify(stored) === JSON.stringify(written)
+		const after = structurallyEqual(stored, written)
 			? before
 			: formatJson(yield* Effect.fromResult(json(written)));
 		if (after !== before) edits.unshift({ path: configurationPath, before, after });

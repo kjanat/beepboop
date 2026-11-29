@@ -2,10 +2,8 @@ import { Predicate } from 'effect';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 
-function same(left: unknown, right: unknown): boolean {
-	return JSON.stringify(left) === JSON.stringify(right);
-}
 
 function unstated(value: Record<string, unknown>, inherited: unknown, stated: unknown): Record<string, unknown> {
 	if (!Predicate.isObject(inherited)) return value;
@@ -17,7 +15,7 @@ function unstated(value: Record<string, unknown>, inherited: unknown, stated: un
 			continue;
 		}
 		const base = inherited[key];
-		if (same(field, base)) continue;
+		if (structurallyEqual(field, base)) continue;
 		if (Predicate.isObject(field) && !Array.isArray(field) && Predicate.isObject(base)) {
 			const rest = unstated({ ...field }, base, undefined);
 			if (Object.keys(rest).length) kept[key] = rest;

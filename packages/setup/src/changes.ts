@@ -12,6 +12,7 @@ import {
 	versionPrMergeSentences,
 	versionPrMerges,
 } from '@/domain/setup-terms.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { listed } from '@/kernel/text/listing.ts';
 
 const longestTitle = 72;
@@ -34,9 +35,6 @@ function record(value: unknown): Record<string, unknown> {
 		? Object.fromEntries(Object.entries(value))
 		: {};
 }
-function same(left: unknown, right: unknown): boolean {
-	return JSON.stringify(left) === JSON.stringify(right);
-}
 function document(source: string): Record<string, unknown> | undefined {
 	try {
 		return record(parse(source));
@@ -55,7 +53,7 @@ function stepChange(
 	after: Record<string, unknown>,
 ): Change[] {
 	const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(name =>
-		!same(before[name], after[name])
+		!structurallyEqual(before[name], after[name])
 	);
 	if (!changed.length) return [];
 	const gitId = changed.includes('env') && JSON.stringify(after.env ?? {}).includes('outputs.gitId');
@@ -74,7 +72,7 @@ function stepChange(
 function jobChanges(name: string, before: Record<string, unknown>, after: Record<string, unknown>): Change[] {
 	const changes: Change[] = [];
 	for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])]) {
-		if (key === 'steps' || same(before[key], after[key])) continue;
+		if (key === 'steps' || structurallyEqual(before[key], after[key])) continue;
 		if (key === 'timeout-minutes') {
 			changes.push({
 				text: `job \`${name}\`: ${
@@ -99,7 +97,7 @@ function jobChanges(name: string, before: Record<string, unknown>, after: Record
 		else changes.push(...stepChange(name, key, previous, step));
 	}
 	for (const key of old.keys()) if (!next.has(key)) changes.push({ text: `job \`${name}\`: removes step \`${key}\`` });
-	if (!changes.length && !same(before.steps, after.steps)) {
+	if (!changes.length && !structurallyEqual(before.steps, after.steps)) {
 		changes.push({ text: `job \`${name}\`: reorders its steps` });
 	}
 	return changes;
@@ -107,7 +105,7 @@ function jobChanges(name: string, before: Record<string, unknown>, after: Record
 function workflowChanges(before: Record<string, unknown>, after: Record<string, unknown>): Change[] {
 	const changes: Change[] = [];
 	for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])]) {
-		if (key !== 'jobs' && !same(before[key], after[key])) changes.push({ text: `changes \`${key}\`` });
+		if (key !== 'jobs' && !structurallyEqual(before[key], after[key])) changes.push({ text: `changes \`${key}\`` });
 	}
 	const oldJobs = record(before.jobs), newJobs = record(after.jobs);
 	for (const [name, job] of Object.entries(newJobs)) {
@@ -136,7 +134,7 @@ interface LeafChange {
 function leafChanges(before: Record<string, unknown>, after: Record<string, unknown>): LeafChange[] {
 	const old = leaves(before), next = leaves(after);
 	return [...new Set([...old.keys(), ...next.keys()])]
-		.filter(path => !same(old.get(path), next.get(path)))
+		.filter(path => !structurallyEqual(old.get(path), next.get(path)))
 		.map(path => ({ path, before: old.get(path), after: next.get(path) }));
 }
 const setupPath = /(?:^|\.)setup(?:\.|$)/;
@@ -146,7 +144,7 @@ function readable(source: string): Record<string, unknown> {
 	return record(readableConfiguration(document(source)));
 }
 function renamesSettings(source: string): boolean {
-	return !!source && !same(record(document(source)), readable(source));
+	return !!source && !structurallyEqual(record(document(source)), readable(source));
 }
 const labelled: { pattern: RegExp; label: string }[] = [
 	{ pattern: /^streams\.[^.]+\.release\.publishWhen$/, label: 'publishWhen' },
@@ -180,7 +178,7 @@ function shown(value: unknown): string {
 }
 function valueChange(before: unknown, after: unknown): string {
 	if (Array.isArray(before) && Array.isArray(after)) {
-		const missing = (from: unknown[], to: unknown[]) => from.filter(value => !to.some(other => same(value, other)));
+		const missing = (from: unknown[], to: unknown[]) => from.filter(value => !to.some(other => structurallyEqual(value, other)));
 		const added = missing(after, before), removed = missing(before, after);
 		const parts = [
 			...(added.length ? [`adds ${added.map(item).join(', ')}`] : []),

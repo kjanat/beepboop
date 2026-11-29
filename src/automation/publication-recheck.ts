@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
@@ -102,7 +103,7 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 									: Effect.succeed(publication),
 						);
 						const next = rechecked({ ...execution, publications });
-						if (JSON.stringify(next) !== JSON.stringify(execution)) yield* executions.put(next);
+						if (!structurallyEqual(next, execution)) yield* executions.put(next);
 					}
 				}),
 			});

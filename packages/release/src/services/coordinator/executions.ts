@@ -1,5 +1,6 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { recover } from '@/kernel/errors/classify.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -144,7 +145,7 @@ export class Executions extends Context.Service<Executions, {
 				const set = execution.releaseSet;
 				if (!set?.workflowId) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));
-				} else if (JSON.stringify({ ...previous, updatedAt: 0 }) !== JSON.stringify({ ...execution, updatedAt: 0 })) {
+				} else if (!structurallyEqual({ ...previous, updatedAt: 0 }, { ...execution, updatedAt: 0 })) {
 					const wake = yield* storage.find(Keys.releaseWake, set.preparationId);
 					const members = wakeMembers(wake?.kind === 'readable' ? wake.value : undefined, execution.id);
 					extra.push(

@@ -3,6 +3,7 @@ import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { commitSchema, comparisonSchema, gitRefSchema } from '@/github/resources.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -45,7 +46,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const stream = execution.configuration.streams[execution.stream];
 				const record = yield* store.repositories.get(execution.repositoryId);
 				if (!stream || !record) return false;
-				if (JSON.stringify(record.configuration?.streams[execution.stream]) !== JSON.stringify(stream)) return false;
+				if (!structurallyEqual(record.configuration?.streams[execution.stream], stream)) return false;
 				const paths = releasePaths(record.inventory.packages, stream);
 				const kept = (commit: string) =>
 					unchangedSince(gateway, execution.repository, execution.repositoryId, commit, sha, paths);
