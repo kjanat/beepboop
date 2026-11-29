@@ -67,6 +67,7 @@ import { RepositoryRevisions } from '@/release/services/coordinator/executions.t
 import type { CoordinatorServices } from '@/release/services/coordinator/layer.ts';
 import { coordinatorLayer } from '@/release/services/coordinator/layer.ts';
 import { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
+import { pendingSetupEditStoreInDurableStorage } from '@/server/durable/pending-setup-edit-store.ts';
 import type { PublishBudget } from '@/server/durable/publish-budget.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
@@ -199,7 +200,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(ReleaseWorkflowLauncher.layer(() => env.RELEASE_WORKFLOW)),
 							Layer.provideMerge(PublishPacing.layer(name => env.PUBLISH_BUDGET.getByName(name))),
 							Layer.provideMerge(registryVerification),
-							Layer.provideMerge(Layer.merge(InboxRouter.layer, SetupRebuild.layer)),
+							Layer.provideMerge(
+								Layer.mergeAll(InboxRouter.layer, SetupRebuild.layer, pendingSetupEditStoreInDurableStorage),
+							),
 							Layer.provideMerge(coordinatorLayer(ctx.storage)),
 							Layer.provide(Layer.merge(projectionSink, repositoryRevisions)),
 							Layer.provideMerge(auditTrail),

@@ -3,14 +3,10 @@ import { Automation } from '@/automation/service.ts';
 import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor } from '@/domain/audit.ts';
-import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { readiness } from '@/domain/repository.ts';
-import { DurableStorage } from '@/persistence/durable/storage.ts';
-import { Keys } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { setupEditDelaySeconds } from '@/setup/body.ts';
-import { decodeSetupEditV1 } from '@/setup/edit.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 export class SetupRebuild extends Context.Service<SetupRebuild, {
@@ -38,6 +34,12 @@ export class SetupRebuild extends Context.Service<SetupRebuild, {
 	);
 }
 
+export class PendingSetupEditStore extends Context.Service<PendingSetupEditStore, {
+	readonly read: Effect.Effect<SetupEdit | undefined, DomainError>;
+	readonly write: (edit: SetupEdit) => Effect.Effect<void, DomainError>;
+	readonly clear: Effect.Effect<void, DomainError>;
+}>()('beepboop/automation/PendingSetupEditStore') {}
+
 export class SetupEdits extends Context.Service<SetupEdits, {
 	readonly edited: (edit: Omit<SetupEdit, 'due'>, changed: boolean) => Effect.Effect<boolean, DomainError>;
 	readonly rebuildDue: Effect.Effect<void, DomainError>;
@@ -45,12 +47,10 @@ export class SetupEdits extends Context.Service<SetupEdits, {
 	static readonly layer = Layer.effect(
 		SetupEdits,
 		Effect.gen(function*() {
-			const storage = yield* DurableStorage;
+			const pending = yield* PendingSetupEditStore;
 			const planner = yield* AlarmPlanner;
 			const port = yield* SetupRebuild;
-			const stored = storage.read(Keys.setupEdit).pipe(
-				Effect.flatMap(value => value === undefined ? Effect.undefined : fromSync(() => decodeSetupEditV1(value))),
-			);
+			const stored = pending.read;
 			yield* planner.register({ due: () => stored.pipe(Effect.map(edit => [edit?.due])) });
 			return SetupEdits.of({
 				edited: Effect.fnUntraced(function*(edit: Omit<SetupEdit, 'due'>, changed: boolean) {
@@ -58,7 +58,7 @@ export class SetupEdits extends Context.Service<SetupEdits, {
 					const previous = yield* stored;
 					if (previous ? previous.number === edit.number && previous.body === edit.body : !changed) return false;
 					const due = clock.currentTimeMillisUnsafe() + setupEditDelaySeconds * 1000;
-					yield* storage.write(Keys.setupEdit, { ...edit, due });
+					yield* pending.write({ ...edit, due });
 					yield* planner.arm(due);
 					return true;
 				}),
@@ -68,7 +68,7 @@ export class SetupEdits extends Context.Service<SetupEdits, {
 					if (!edit || edit.due > clock.currentTimeMillisUnsafe()) return;
 					yield* port.rebuild(edit);
 					const current = yield* stored;
-					if (current?.due === edit.due) yield* storage.clear(Keys.setupEdit);
+					if (current?.due === edit.due) yield* pending.clear;
 				}),
 			});
 		}),
