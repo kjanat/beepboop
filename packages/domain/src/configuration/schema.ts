@@ -6,7 +6,6 @@ import {
 	defaultWinGetTagPrefix,
 	jobKeyPattern,
 	managerNames,
-	relativeWinGetConfig,
 	winGetConfigPattern,
 	winGetTagPrefixPattern,
 	workflowFilePattern,
@@ -61,6 +60,7 @@ import { tagVersionSourceSchema } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import { tagPrefixSchema, workflowRefSchema, workflowSetup, workflowSetupValue } from '@/domain/workflow-setup.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
+import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -477,7 +477,7 @@ const winget = mapped(
 	strictStruct({
 		config: refined(
 			Schema.String.check(matchesPattern(winGetConfigPattern)),
-			relativeWinGetConfig,
+			repositoryRelativePath,
 			'Invalid WinGet configuration path',
 		).annotate({ description: 'Path to WinGet package JSON in the release commit' }),
 		tagPrefix: Schema.String.check(matchesPattern(winGetTagPrefixPattern)).pipe(

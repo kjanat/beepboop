@@ -7,10 +7,9 @@ import { npmTargets } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
-import { safeVersionPath } from '@/domain/version-file-rules.ts';
 import type { VersionSource } from '@/domain/version-tags.ts';
 import { fileSource, latestTag, parseVersionSource, tagSource, versionSourceText } from '@/domain/version-tags.ts';
-import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { parentDirectory, repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 interface Manifest {
@@ -73,7 +72,7 @@ function ownedMaps(
 function readVersion(snapshot: Snapshot, source: VersionSource): { version?: string } | undefined {
 	if (source.kind === 'tags') return { version: latestTag(snapshot.tags ?? [], source.prefix) };
 	const { file, key } = source;
-	if (!file || !key || !safeVersionPath(file)) return undefined;
+	if (!file || !key || !repositoryRelativePath(file)) return undefined;
 	const parsed = Result.try(() =>
 		file.endsWith('Cargo.toml') ? parseToml(snapshot.files[file] ?? '') : JSON.parse(snapshot.files[file] ?? '')
 	);

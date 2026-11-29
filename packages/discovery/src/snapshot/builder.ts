@@ -20,11 +20,10 @@ import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { safeVersionPath } from '@/domain/version-file-rules.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
-import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { parentDirectory, repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
 
 const excluded = /(?:^|\/)(?:node_modules|vendor|target|testdata|fixtures|\.git)\//;
@@ -244,7 +243,7 @@ export function buildSnapshot(
 	extraPaths: readonly string[] = [],
 ): Effect.Effect<Snapshot, DomainError> {
 	return Effect.gen(function*() {
-		if (extraPaths.some(path => !safeVersionPath(path))) return yield* precondition('Unsafe version file path');
+		if (extraPaths.some(path => !repositoryRelativePath(path))) return yield* precondition('Unsafe version file path');
 		const blobs = source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry =>
 			entry.path
 		);

@@ -1,16 +1,12 @@
 import { Effect, Schema } from 'effect';
-import { unsafeRelativePath } from '@/kernel/path/relative-path.ts';
+import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
 
 export const maximumTextVersionPatternLength = 4096;
 
-export function safeVersionPath(path: string): boolean {
-	return !path.includes('\\') && !unsafeRelativePath(path, ['', '.', '..', '.git']);
-}
-
 const common = {
-	path: refined(Schema.String, safeVersionPath, 'Expected a repository-relative path'),
+	path: refined(Schema.String, repositoryRelativePath, 'Expected a repository-relative path'),
 	group: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 	template: Schema.String.check(Schema.isMaxLength(1000)).pipe(Schema.withDecodingDefault(Effect.succeed('{version}'))),
 };

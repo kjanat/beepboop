@@ -84,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The dashboard calls a stored value a credential, a workflow's permission to use it a grant, and a security key an authenticator. The Secrets page is titled Credentials and the Security keys page is titled Authenticators; their paths stay `/secrets` and `/security`.
 - **Breaking:** stored repository and execution records keep each preset revision as `{ kind: "commit", sha }` for a GitHub preset or `{ kind: "content-digest", algorithm: "SHA-1", digest }` for a built-in `beepboop:` preset, instead of a bare SHA string. Records stored with the bare strings still load. An earlier Beepboop version cannot read the records this version writes.
 - **Breaking:** a stream name in a subscription's `stream` or `sourceStream`, in an API request and in `beepboop adopt --stream` must start with a lowercase letter and hold only lowercase letters, digits and hyphens, at most 64 characters, the rule that stream keys in `.github/beepboop.json` already follow. An API request with another stream name answers `400 invalid` instead of `404`, and `beepboop adopt --stream` refuses it with `INVALID_STREAM`.
+- **Breaking:** `winget.config` follows the repository-relative path rule of version files and distribution files: a path with an empty, `.` or `..` segment, or a `.git` segment in any letter case, is refused. A version file path with a `.git` segment in another letter case, such as `.GIT/version`, is refused too.
 
 ### Deprecated
 
