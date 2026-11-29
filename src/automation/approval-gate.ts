@@ -27,6 +27,7 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { checkRunsSchema, commitSchema, commitStatusSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { LedgerPackage } from '@/publication/contract.ts';
+import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
 import { settledStates } from '@/release/domain/execution/states.ts';
 import { admittedToPublish, reopenedForApproval, supersededBy } from '@/release/domain/execution/transitions.ts';
@@ -49,7 +50,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 	readonly approve: (
 		execution: Execution,
 		actor: string,
-		mode: 'immediate' | 'queue' | 'force',
+		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly review: (
 		execution: Execution,
@@ -218,7 +219,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			const approve = Effect.fnUntraced(function*(
 				execution: Execution,
 				actor: string,
-				mode: 'immediate' | 'queue' | 'force',
+				mode: ApprovalMode,
 			) {
 				const token = yield* gateway.token(execution.repository, execution.repositoryId);
 				const head = yield* commits.head(execution, token);

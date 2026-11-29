@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Publication } from '@/publication/publication.ts';
@@ -25,7 +26,11 @@ export function unresolved(execution: Execution): boolean {
 export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 	readonly recheck: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly probe: (execution: Execution) => Effect.Effect<void, DomainError>;
-	readonly packagePublished: (manager: string, name: string, version: string) => Effect.Effect<void, DomainError>;
+	readonly packagePublished: (
+		manager: ManagerName,
+		name: string,
+		version: string,
+	) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/PublicationRecheck') {
 	static readonly layer = Layer.effect(
 		PublicationRecheck,
@@ -87,7 +92,7 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 						if (checked._tag === 'Published') execution.publications.push(verifiedPublication(probe, checked));
 					}
 				}),
-				packagePublished: Effect.fnUntraced(function*(manager: string, name: string, version: string) {
+				packagePublished: Effect.fnUntraced(function*(manager: ManagerName, name: string, version: string) {
 					for (const execution of yield* executions.all) {
 						const matches = (publication: Publication) =>
 							verifiableCancellation(publication) && publication.manager === manager && publication.name === name

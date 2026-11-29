@@ -24,6 +24,7 @@ import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/s
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -48,6 +49,7 @@ import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
+import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type {
 	Artifact,
 	AutomationEvent,
@@ -396,7 +398,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{},
 		);
 	}
-	packagePublished(manager: string, name: string, version: string): Promise<void> {
+	packagePublished(manager: ManagerName, name: string, version: string): Promise<void> {
 		return this.serial(
 			PublicationRecheck.use(recheck => recheck.packagePublished(manager, name, version)),
 			'coordinator.packagePublished',
@@ -446,9 +448,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	approve(id: string, commitSha: string, actor: string, force = false, queue = false): Promise<Execution> {
+	approve(id: string, commitSha: string, actor: string, mode: ApprovalMode): Promise<Execution> {
 		return this.serial(
-			ExecutionControl.use(control => control.approve(id, commitSha, actor, force, queue)),
+			ExecutionControl.use(control => control.approve(id, commitSha, actor, mode)),
 			'coordinator.approve',
 			{
 				executionId: id,

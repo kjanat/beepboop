@@ -7,6 +7,7 @@ import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { gitRefSchema, releaseSchema } from '@/github/resources.ts';
+import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
@@ -78,8 +79,7 @@ export const executionEndpoints = {
 						found.id,
 						input.sourceSha,
 						actor,
-						input.force === true,
-						input.queue === true,
+						approvalModeOfPublishRequest(input),
 					)
 				),
 				Effect.map(executionViewOf),

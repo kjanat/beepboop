@@ -23,9 +23,21 @@ import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { deriveExecution, inState, neverDispatched, recoverable, reopened } from '@/release/domain/execution/execution.ts';
+import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
+import {
+	deriveExecution,
+	inState,
+	neverDispatched,
+	recoverable,
+	reopened,
+} from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
-import { cancelledBy, readyForFreshRun, reopenedForApproval, restartedRelease } from '@/release/domain/execution/transitions.ts';
+import {
+	cancelledBy,
+	readyForFreshRun,
+	reopenedForApproval,
+	restartedRelease,
+} from '@/release/domain/execution/transitions.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
@@ -63,8 +75,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		id: string,
 		commitSha: string,
 		actor: string,
-		force: boolean,
-		queue: boolean,
+		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly approvalReadiness: (id: string) => Effect.Effect<{ problems: string[]; blocked: string[] }, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
@@ -335,18 +346,18 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return execution;
 				}),
 				approve: Effect.fnUntraced(
-					function*(id: string, commitSha: string, actor: string, force: boolean, queue: boolean) {
+					function*(id: string, commitSha: string, actor: string, mode: ApprovalMode) {
 						const execution = yield* executions.get(id);
 						const reference = yield* Effect.fromResult(matches(commitSha, approvalShaPattern));
 						const commit = yield* Effect.fromResult(sha(execution.sourceSha));
 						if (
-							force && commit === reference && execution.approvedAt !== undefined
+							mode === 'force' && commit === reference && execution.approvedAt !== undefined
 							&& ['ready', 'dispatching', 'running', 'verifying', 'succeeded'].includes(execution.state)
 						) return execution;
 						if (execution.state !== 'awaiting-approval' || !commit.startsWith(reference)) {
 							return yield* precondition('This release is not waiting for you to publish that commit');
 						}
-						return yield* gate.approve(execution, actor, force ? 'force' : queue ? 'queue' : 'immediate');
+						return yield* gate.approve(execution, actor, mode);
 					},
 				),
 				approvalReadiness: Effect.fnUntraced(function*(id: string) {

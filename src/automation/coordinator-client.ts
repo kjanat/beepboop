@@ -1,7 +1,8 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, ExecutionState, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
-import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views.ts';
+import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import { approvalReadiness, binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -23,6 +24,9 @@ import {
 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
+import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
+import type { ExecutionState } from '@/release/domain/execution/states.ts';
+import { executionStates } from '@/release/domain/execution/states.ts';
 import type {
 	Artifact,
 	AutomationEvent,
@@ -50,11 +54,11 @@ export interface CoordinatorRpc {
 	): Promise<unknown>;
 	publishRelease(id: string, identity: RunIdentity): Promise<unknown>;
 	releasePublished(tag: string): Promise<unknown>;
-	packagePublished(manager: string, name: string, version: string): Promise<unknown>;
+	packagePublished(manager: ManagerName, name: string, version: string): Promise<unknown>;
 	publishNext(id: string, identity: RunIdentity): Promise<unknown>;
 	publishClaim(id: string, identity: RunIdentity, purl: string, digest: string): Promise<unknown>;
 	publishReport(id: string, identity: RunIdentity, report: PublishReport): Promise<unknown>;
-	approve(id: string, commitSha: string, actor: string, force?: boolean, queue?: boolean): Promise<unknown>;
+	approve(id: string, commitSha: string, actor: string, mode: ApprovalMode): Promise<unknown>;
 	binaryProgress(id: string): Promise<unknown>;
 	approvalReadiness(id: string): Promise<unknown>;
 	gates(repositoryId: number, stream: string): Promise<unknown>;
@@ -144,7 +148,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly releasePublished: (repositoryId: number, tag: string) => Effect.Effect<void, DomainError>;
 	readonly packagePublished: (
 		repositoryId: number,
-		manager: string,
+		manager: ManagerName,
 		name: string,
 		version: string,
 	) => Effect.Effect<void, DomainError>;
@@ -171,8 +175,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		id: string,
 		commitSha: string,
 		actor: string,
-		force: boolean,
-		queue: boolean,
+		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly binaryProgress: (repositoryId: number, id: string) => Effect.Effect<BinaryProgress, DomainError>;
 	readonly approvalReadiness: (
@@ -288,7 +291,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		const send = (
 			repositoryId: number,
 			rpc: (stub: CoordinatorRpc) => Promise<unknown>,
-		): Effect.Effect<void, DomainError> => fromPromise(() => rpc(coordinator(repositoryId))).pipe(Effect.asVoid);
+		): Effect.Effect<void, DomainError> => call(Schema.Undefined, repositoryId, rpc);
 		return Layer.succeed(CoordinatorClient, {
 			execution: (repositoryId, id) =>
 				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
@@ -310,8 +313,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(claimStep, repositoryId, rpc => rpc.publishClaim(id, identity, purl, digest)),
 			publishReport: (repositoryId, id, identity, report) =>
 				call(reportStep, repositoryId, rpc => rpc.publishReport(id, identity, report)),
-			approve: (repositoryId, id, commitSha, actor, force, queue) =>
-				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, force, queue)),
+			approve: (repositoryId, id, commitSha, actor, mode) =>
+				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
 			approvalReadiness: (repositoryId, id) => call(approvalReadiness, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
