@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitOutput, materialize, runRuntime } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt } from '@root/test/support/github.ts';
 import { one } from '@root/test/support/lists.ts';
@@ -309,10 +310,10 @@ test('binary bytes, symlinks, gitlinks and mode-only changes survive the full ac
 	const before = gitOutput(checkout.dir, ['diff', '--cached', '--binary']);
 	const result = await open(repository, checkout.dir);
 	expect(gitOutput(checkout.dir, ['diff', '--cached', '--binary'])).toBe(before);
-	const tree = repository.trees.get(world.github.resolve(repository, result.headSha ?? '').tree)!;
-	expect(repository.blobs.get(tree.get('binary.dat')!.sha)).toEqual(bytes);
+	const tree = defined(repository.trees.get(world.github.resolve(repository, result.headSha ?? '').tree));
+	expect(repository.blobs.get(defined(tree.get('binary.dat')).sha)).toEqual(bytes);
 	expect(tree.get('link')?.mode).toBe('120000');
-	expect(repository.blobs.get(tree.get('link')!.sha)?.toString()).toBe('README.md');
+	expect(repository.blobs.get(defined(tree.get('link')).sha)?.toString()).toBe('README.md');
 	expect(tree.get('README.md')?.mode).toBe('100755');
 	expect(tree.get('module')).toEqual({ mode: '160000', type: 'commit', sha: sub.sha });
 });

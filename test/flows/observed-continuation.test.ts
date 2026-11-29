@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
+import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -182,7 +183,7 @@ test('suspension during reconciliation prevents subsequent executions from advan
 				...ready,
 				configuration: {
 					...ready.configuration,
-					streams: { ...ready.configuration.streams, second: ready.configuration.streams.main! },
+					streams: { ...ready.configuration.streams, second: defined(ready.configuration.streams.main) },
 				},
 			},
 			{ stream: 'second', operation: 'follow0', eventId: 'second', sourceSha: stored.sha },

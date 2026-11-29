@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import {
 	jsonFile,
@@ -2756,7 +2757,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 	const body = setupBody(plan, { branch: updateBranch, defaultBranch: 'master' });
 	for (const tagPatterns of [[], ['v*']]) {
 		const observedStream = {
-			...plan.choices.streams[0]!,
+			...defined(plan.choices.streams[0]),
 			release: undefined,
 			observe: [{ name: 'publish', file: 'release.yml', ref: 'refs/heads/main', publications: ['pkg:npm/widget'] }],
 		};
@@ -2774,7 +2775,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 		choices: {
 			...plan.choices,
 			streams: [{
-				...plan.choices.streams[0]!,
+				...defined(plan.choices.streams[0]),
 				release: undefined,
 				observe: [
 					{ name: 'npm', file: 'release.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/widget'] },

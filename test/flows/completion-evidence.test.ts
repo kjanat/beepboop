@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1';
+import { defined } from '@root/test/support/defined.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Store } from '@/automation/store';
@@ -68,7 +69,7 @@ test('binary completion keys preserve arbitrary precision SemVer precedence and 
 	];
 	for (const a of versions) {
 		for (const b of versions) {
-			const x = precedenceKey(a)!, y = precedenceKey(b)!;
+			const x = defined(precedenceKey(a)), y = defined(precedenceKey(b));
 			expect(x === y ? 0 : x < y ? -1 : 1).toBe(compare(a, b));
 		}
 	}
@@ -100,7 +101,7 @@ for (const legacy of [false, true]) {
 				proof,
 			);
 			expect(db.queries).toHaveLength(3);
-			const query = db.queries.at(-1)!;
+			const query = defined(db.queries.at(-1));
 			const returned = db.sqlite.query(query.sql).all(...query.values);
 			expect(returned).toHaveLength(1);
 			expect(JSON.stringify(returned).length).toBeLessThan(256);
@@ -136,7 +137,7 @@ test('a release of the same version is proof for a preparation and for no other 
 		const [built] = await Effect.runPromise(store.completionEvidence([preparation]));
 		expect(built?.completedAt).toBe(100);
 		expect(compare(built?.version ?? '', preparation.version)).toBe(0);
-		const query = db.queries.at(-1)!;
+		const query = defined(db.queries.at(-1));
 		const plan = JSON.stringify(db.sqlite.query(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.values));
 		expect(plan).toContain('release_completion_frontier_lookup');
 	} finally {

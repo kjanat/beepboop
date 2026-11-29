@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
+import { defined } from '@root/test/support/defined.ts';
 import type { ExecutionChanges } from '@root/test/support/executions.ts';
 import { ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
@@ -629,7 +630,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 	const completed = [{
 		repositoryId: finished.repositoryId,
 		stream: finished.stream,
-		version: finished.version!,
+		version: defined(finished.version),
 		group: undefined,
 		completedAt: 3,
 	}];
@@ -1047,7 +1048,13 @@ test('a later run replaces a failed run only for the same release target', async
 		requiresPreparation: true,
 	});
 	const prepare = (id: string, at: number, group: string, state: Execution['state']) =>
-		run(id, at, { operation: 'prepare', version: undefined, plan: plan(group), publications: [], state });
+		run(id, at, {
+			operation: 'prepare',
+			version: undefined,
+			preparation: { _tag: 'Delegated', plan: plan(group) },
+			publications: [],
+			state,
+		});
 	const readable = [
 		run('a-failed', 1, { releaseSet: set('a') }),
 		run('b-done', 2, { releaseSet: set('b'), state: 'succeeded' }),
@@ -1813,7 +1820,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	const required = ['pkg:npm/widget', 'pkg:npm/other'];
 	const configuration = {
 		...finished.configuration,
-		streams: { ...finished.configuration.streams, main: { ...finished.configuration.streams.main!, required } },
+		streams: { ...finished.configuration.streams, main: { ...defined(finished.configuration.streams.main), required } },
 	};
 	const successful = (id: string, name: string): Execution => ({
 		...inState(finished, 'succeeded'),
@@ -1932,7 +1939,7 @@ test('many legacy blocked run IDs are normalized once without hiding an older ve
 	expect(reads.reduce((total, query) => total + world.db.sqlite.prepare(query.sql).all(...query.values).length, 0))
 		.toBe(200);
 	expect(world.db.queries.some(query => query.sql.startsWith('UPDATE executions'))).toBe(false);
-	const pending = reads.find(query => query.sql.includes('state_version IS NULL'))!;
+	const pending = defined(reads.find(query => query.sql.includes('state_version IS NULL')));
 	expect(JSON.stringify(world.db.sqlite.prepare(`EXPLAIN QUERY PLAN ${pending.sql}`).all(...pending.values))).toContain(
 		'executions_state_pending',
 	);
@@ -1961,10 +1968,10 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 		repository: repository.name,
 		ownerId: Number(world.env.OWNER_ID),
 		actorId: Number(world.env.OWNER_ID),
-		runId: parent.runId!,
-		attempt: parent.runAttempt!,
+		runId: defined(parent.runId),
+		attempt: defined(parent.runAttempt),
 		sha: parent.sourceSha,
-		workflowSha: parent.workflowSha!,
+		workflowSha: defined(parent.workflowSha),
 		workflowRef: `${repository.name}/.github/workflows/publish.yml@refs/heads/main`,
 		ref: 'refs/heads/main',
 		event: 'workflow_dispatch',

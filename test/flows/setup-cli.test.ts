@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import { ownerId, ownerLogin } from '@root/test/support/github.ts';
 import { plugin, publishWorkflow, widget } from '@root/test/support/repositories.ts';
@@ -156,7 +157,8 @@ test('interactive adoption gives a release group added after the proposal its ow
 		env: {},
 	});
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
-	const streams = JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding')!).streams;
+	const streams =
+		JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding'))).streams;
 	expect(streams.main.release.workflow.refs.prefix).toBe('v');
 	expect(streams.beta.release.workflow.refs.prefix).toBe('beta-v');
 });
@@ -215,7 +217,7 @@ test('interactive distribution adoption preserves reviewed assets and new comman
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
 	const prompt = session.prompts.find(prompt => prompt.message.startsWith('Distribution files,'));
 	expect(prompt?.kind).toBe('input');
-	const config = JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/setup-update')!);
+	const config = JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', 'automation/setup-update')));
 	expect(config.streams.main.release.workflow.refs.distribution.files).toEqual(files);
 	expect(config.streams.main.release.workflow.setup.commands).toContain('bun run build');
 });

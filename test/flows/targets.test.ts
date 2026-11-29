@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Validator } from '@cfworker/json-schema';
+import { defined } from '@root/test/support/defined.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { discoverNpmTargets } from '@/discovery/managers/npm-targets.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
@@ -433,12 +434,12 @@ test.each(['facade', 'platform', 'shim', 'bundle'])(
 			bundle: { name: 'bundle-b' },
 			versionSource: 'b/package.json#version',
 		};
-		if (kind === 'facade') b.facades[0]!.name = a.facades[0]!.name;
+		if (kind === 'facade') defined(b.facades[0]).name = defined(a.facades[0]).name;
 		if (kind === 'platform') {
 			b.scope = a.scope;
-			b.facades[0]!.pkg = a.facades[0]!.pkg;
+			defined(b.facades[0]).pkg = defined(a.facades[0]).pkg;
 		}
-		if (kind === 'shim') b.facades[0]!.shim = a.facades[0]!.shim;
+		if (kind === 'shim') defined(b.facades[0]).shim = defined(a.facades[0]).shim;
 		if (kind === 'bundle') b.bundle.name = a.bundle.name;
 		for (
 			const descriptors of [
