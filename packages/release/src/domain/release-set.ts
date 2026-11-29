@@ -191,7 +191,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 		const assigned = new Set<string>();
 		for (const group of plan.groups) {
 			const members = operations.filter(op => op.releaseSet?.group === group.id);
-			if (!members.length) return yield* precondition(`Release group has no operations: ${group.id}`);
+			if (!members.length) return yield* precondition(`Planned group has no operations: ${group.id}`);
 			const publications = new Set(
 				[...group.packages, ...members.flatMap(op => op.workflow?.publications ?? [])].map(reference =>
 					selectorKey(reference, inventory.packages)
@@ -229,7 +229,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			}
 		}
 		if (stream.mustPublish.some(id => !assigned.has(id))) {
-			return yield* precondition('Required publication is not assigned to a release group');
+			return yield* precondition('Required publication is not assigned to a planned group');
 		}
 		return operations;
 	});

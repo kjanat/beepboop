@@ -453,7 +453,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (action === 'redispatch') yield* dispatchCurrentWorkflow(execution);
 					else if (action === 'retry') {
 						if (!retiredStates.includes(execution.state)) {
-							return yield* precondition('Only failed or cancelled operations can be retried');
+							return yield* precondition('Only failed or cancelled executions can be retried');
 						}
 						if (execution.operation === prepareOperation && !execution.preparation) {
 							return yield* precondition('This preparation has no plan; prepare the release from Prepare a release');
@@ -489,7 +489,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						});
 						const run = yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token);
 						if (run.status === 'completed' && run.conclusion === 'success') {
-							return yield* precondition('Workflow run has already completed successfully; reconcile this operation');
+							return yield* precondition('Workflow run has already completed successfully; reconcile this execution');
 						}
 						if (run.status !== 'completed') {
 							const cancelled = yield* Effect.result(cancelWorkflowRun(gateway, execution.repository, run.id, token));
@@ -498,7 +498,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 								checked._tag === 'Success' && checked.success.status === 'completed'
 								&& checked.success.conclusion === 'success'
 							) {
-								return yield* precondition('Workflow run has already completed successfully; reconcile this operation');
+								return yield* precondition('Workflow run has already completed successfully; reconcile this execution');
 							}
 							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
 						}
