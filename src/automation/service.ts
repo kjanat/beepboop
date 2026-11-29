@@ -1118,7 +1118,6 @@ export function applicationLayer(
 	);
 }
 
-export function withAutomation<A, E, R>(
 export function applicationLayerFromUnparsedBindings(
 	env: AutomationBindings,
 	defer?: (work: Promise<void>) => void,
@@ -1130,6 +1129,7 @@ export function applicationLayerFromUnparsedBindings(
 	}));
 }
 
+export function withAutomation<A, E, R>(
 	use: (service: AutomationService) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | Automation> {
 	return Effect.flatMap(Automation, use);
