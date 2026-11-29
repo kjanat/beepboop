@@ -7,6 +7,7 @@ import type { Edit } from '@/domain/inventory.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { comparisonSchema, gitRefSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -146,7 +147,7 @@ export function proposalScope(
 	return Effect.gen(function*() {
 		if (edits.some(edit => edit.path !== configurationPath)) return 'workflows';
 		const rewritten = yield* fromSync((): unknown => JSON.parse(edits[0]?.after ?? 'null'));
-		return JSON.stringify(rewritten) === JSON.stringify(format) ? 'format' : 'settings';
+		return structurallyEqual(rewritten, format) ? 'format' : 'settings';
 	});
 }
 const disableSchema = mutableStruct({

@@ -41,6 +41,7 @@ import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, SetupPullEdit, SetupPullMerge } from '@/github/webhooks.ts';
 import { inboxEvent, verifySignature } from '@/github/webhooks.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { fromJson, fromSync, recover } from '@/kernel/errors/classify.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
 import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
@@ -396,7 +397,7 @@ export class AutomationService {
 		return Effect.gen({ self: this }, function*() {
 			for (const releaseExecution of releaseExecutions) {
 				if (retiredStates.includes(releaseExecution.state)) continue;
-				if (JSON.stringify(releaseExecution.configuration.streams[streamName]) !== JSON.stringify(stream)) continue;
+				if (!structurallyEqual(releaseExecution.configuration.streams[streamName], stream)) continue;
 				const held = yield* this.releaseHeld(repository, stream, packages, releaseExecution.sourceSha).pipe(
 					recover(error =>
 						logFailure('version-commit.failed', error, {
@@ -981,7 +982,7 @@ export class AutomationService {
 			const scheduled = yield* this.coordinators.setupEdited(
 				repository.id,
 				{ repositoryId: repository.id, number: pull.number, head: pull.head.sha, body, choices },
-				JSON.stringify(choices) !== JSON.stringify(base),
+				!structurallyEqual(choices, base),
 			);
 			if (scheduled) {
 				yield* setupStatus(this.gateway, repository.name, repository.id, pull.number, rebuildingStatus(body));
