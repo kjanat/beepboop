@@ -1,4 +1,4 @@
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { adoptedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -93,7 +93,6 @@ function stream(value: unknown, names: Names): unknown {
 
 const previousReleaseStageName = 'promote';
 const previousAdoptedReleaseWorkflowName = 'release';
-const adoptedReleaseWorkflowName = 'observe-release';
 
 function renamedKey(value: Record<string, unknown>, from: string, to: string): Record<string, unknown> {
 	if (!Object.hasOwn(value, from) || Object.hasOwn(value, to)) return value;

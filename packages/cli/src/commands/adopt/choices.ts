@@ -35,7 +35,7 @@ import { actionsRevisionPattern } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { bumpable, setupStream, startable } from '@/setup/contract.ts';
+import { actionReleaseWorkflowFile, bumpable, setupStream, startable } from '@/setup/contract.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile, ungenerated } from '@/setup/editing/commands.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
@@ -567,7 +567,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					}
 					if (stream.actionRelease && !stream.release) {
 						stream.release = {
-							file: 'release.yml',
+							file: actionReleaseWorkflowFile,
 							triggers: 'dispatchOnly',
 							commands: stream.actionRelease.kind === 'distribution' ? plan.actionRelease.commands : '',
 							publicationSteps: {},

@@ -6,6 +6,8 @@ export const prepareOperation = 'prepare';
 export const releaseOperation = 'release';
 export const reservedOperations = [prepareOperation, releaseOperation] as const;
 export type Operation = (typeof reservedOperations)[number];
+export const observedWorkflowPrefix = 'observe-';
+export const adoptedReleaseWorkflowName = `${observedWorkflowPrefix}${releaseOperation}`;
 export const configuredOperation = Schema.String.check(matchesPattern(identifierPattern)).pipe(
 	Schema.brand('ConfiguredOperation'),
 );

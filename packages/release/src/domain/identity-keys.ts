@@ -5,7 +5,7 @@ import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -19,7 +19,6 @@ const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fie
 // Stored execution and plan identities hash the release stage as promote and the adopted release.yml workflow as release.
 const releaseStageIdentityName = 'promote';
 const adoptedReleaseWorkflowIdentityName = 'release';
-const adoptedReleaseWorkflowName = 'observe-release';
 
 function identifiedOperationName(name: string): string {
 	if (name === releaseOperation) return releaseStageIdentityName;
