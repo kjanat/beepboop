@@ -1,6 +1,7 @@
 import { Effect, Result } from 'effect';
 import type { Scalar } from 'yaml';
 import { isMap, isScalar, isSeq } from 'yaml';
+import type { ManagerName } from '@/domain/catalog.ts';
 import { hookConfig } from '@/domain/catalog.ts';
 import type { Edit, HookReference, Snapshot } from '@/domain/inventory.ts';
 import { validYaml } from '@/domain/parsing/yaml.ts';
@@ -52,6 +53,12 @@ export function discoverHooks(snapshot: Snapshot): Result.Result<HookReference[]
 		return references;
 	});
 }
+export const hookUpdateManager: ManagerName = 'pre-commit';
+
+export function hookUpdateBranch(release: { repository: { id: number }; commit: string }): string {
+	return `release/hooks/${release.repository.id}/${release.commit}`;
+}
+
 export interface HookRelease {
 	repository: { name: string };
 	commit: string;

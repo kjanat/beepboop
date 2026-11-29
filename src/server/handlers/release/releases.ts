@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { planHookUpdates } from '@/discovery/managers/precommit.ts';
+import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
@@ -334,7 +334,7 @@ export const releaseEndpoints = {
 	hooksUpdate: admin(routes.hooksUpdate, (input, { service, actor }) =>
 		Effect.gen(function*() {
 			const repository = yield* ready(service, input.repositoryId);
-			if (!repository.configuration.managers.includes('pre-commit')) {
+			if (!repository.configuration.managers.includes(hookUpdateManager)) {
 				return yield* precondition('Hook manager is not enabled');
 			}
 			const event = yield* service.releaseEvents().event(input.releaseEventId);
@@ -345,17 +345,17 @@ export const releaseEndpoints = {
 			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
 			const edits = yield* planHookUpdates(snapshot, release);
 			if (input.preview !== false || !edits.length) {
-				return { sourceSha: snapshot.sha, upstreamRelease: release, edits };
+				return { kind: 'preview' as const, sourceSha: snapshot.sha, upstreamRelease: release, edits };
 			}
 			const result = yield* pullRequest(service.gateway, {
 				snapshot,
-				branch: `release/hooks/${release.repository.id}/${release.commit}`,
+				branch: hookUpdateBranch(release),
 				title: `chore: update hooks to ${release.version}`,
 				body: `Upstream: ${event.source}\nCommit: ${release.commit}`,
 				edits,
 				coAuthored: true,
 			});
 			yield* service.store.audit(actor, 'hooks.update', result.url);
-			return result;
+			return { kind: 'pull-request' as const, ...result };
 		})),
 } as const;

@@ -7,6 +7,7 @@ import {
 	credentialsView,
 	executionStates,
 	executionView,
+	hookUpdateReply,
 	packageTagPage,
 	planReview,
 	recoveryActions,
@@ -271,7 +272,7 @@ export const routes = {
 		auth: 'admin',
 		idempotent: false,
 		request: mutableStruct({ repositoryId: id, releaseEventId: text, preview: Schema.optional(Schema.Boolean) }),
-		response: Schema.Unknown,
+		response: hookUpdateReply,
 	}),
 	releasesStartSet: route({
 		method: 'POST',

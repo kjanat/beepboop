@@ -13,6 +13,7 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { outcomes } from '@/publication/domain/publication.ts';
 import {
+	editSchema,
 	preparationPlanSchema,
 	releaseReferenceSchema,
 	resolvedInputSchema,
@@ -117,6 +118,17 @@ export const workflowBeginView = mutableStruct({
 	upstreamRelease: Schema.optional(releaseReferenceSchema),
 	force: Schema.Boolean,
 });
+
+export const hookUpdateReply = Schema.Union([
+	mutableStruct({
+		kind: Schema.Literal('preview'),
+		sourceSha: Schema.String,
+		upstreamRelease: releaseReferenceSchema,
+		edits: mutableArray(editSchema),
+	}),
+	mutableStruct({ kind: Schema.Literal('pull-request'), url: Schema.String, head: Schema.String }),
+]);
+export type HookUpdateReply = Decoded<typeof hookUpdateReply>;
 
 export const binaryLegStates = ['waiting', 'running', 'succeeded', 'failed', 'skipped'] as const;
 export type BinaryLegState = (typeof binaryLegStates)[number];
