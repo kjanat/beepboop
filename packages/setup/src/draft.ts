@@ -240,7 +240,7 @@ function draftSetup(
 		const ineligible = choices.streams.flatMap(stream =>
 			!startable(stream) && stream.start?.length
 				? [
-					`${stream.name}: only a release group with \`versionScope: ${versionScopeNames.workspace}\` and a publishing workflow can use \`startFrom\`.`,
+					`${stream.name}: only a release group with \`versionScope: ${versionScopeNames.workspace}\` and a release workflow can use \`startFrom\`.`,
 				]
 				: []
 		);
@@ -362,7 +362,7 @@ function drafted(
 						managed
 							? heldNote
 							: observed
-							? 'Advisory: the existing publishing workflow controls publication; Beepboop only observes it.'
+							? 'Advisory: the existing release workflow controls publication; Beepboop only observes it.'
 							: 'Advisory: address this metadata before publishing.'
 					}`,
 				);

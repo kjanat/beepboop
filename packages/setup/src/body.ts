@@ -66,9 +66,9 @@ function noteMarkdown(plan: SetupPlan, note: string): string {
 function fixedStream(stream: SetupChoices['streams'][number]): string | undefined {
 	if (!stream.release) {
 		if (stream.observe?.some(entry => entry.publications.length)) {
-			return `Beepboop observes the existing publishing workflows for \`${stream.name}\`. Their own triggers start releases.`;
+			return `Beepboop observes the existing release workflows for \`${stream.name}\`. Their own triggers start releases.`;
 		}
-		return `\`${stream.name}\` has no publishing workflow, so it has no \`startFrom\`, \`versionLands\` or \`publishWhen\`.`;
+		return `\`${stream.name}\` has no release workflow, so it has no \`startFrom\`, \`versionLands\` or \`publishWhen\`.`;
 	}
 	if (!startable(stream)) {
 		return `\`${stream.name}\` versions each package on its own. Starting a release raises one version for the whole release group, so it offers no \`startFrom\`.`;

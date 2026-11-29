@@ -44,9 +44,9 @@ test('observed release publishing is described without inventing tag triggers or
 	expect(summary).not.toContain('Tags matching');
 	expect(summary).not.toContain('opens the version PR');
 	const body = setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' });
-	expect(body).toContain('observes the existing publishing workflows');
+	expect(body).toContain('observes the existing release workflows');
 	expect(body).toContain('Publication: observes `publish.yml`');
-	expect(body).not.toContain('has no publishing workflow');
+	expect(body).not.toContain('has no release workflow');
 });
 
 function cargoSnapshot(): Snapshot {
@@ -186,7 +186,7 @@ test('metadata remains advisory when no publishing workflow is selected', async 
 	const notes = plan.notes.join('\n');
 	expect(notes).toContain('Advisory: address this metadata before publishing.');
 	expect(notes).not.toContain('Beepboop holds its release');
-	expect(notes).not.toContain('the existing publishing workflow controls publication');
+	expect(notes).not.toContain('the existing release workflow controls publication');
 });
 
 function missingCrates(): PublishingAccess {

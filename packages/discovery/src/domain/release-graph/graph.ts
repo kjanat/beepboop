@@ -1549,7 +1549,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 	for (const initiator of initiators) {
 		if (!streams.some(stream => stream.workflows.some(entry => entry.file === initiator.workflow.file))) {
 			unresolved.push(
-				`${code(initiator.workflow.file)} starts releases, but no publishing workflow it starts could be identified.`,
+				`${code(initiator.workflow.file)} starts releases, but no release workflow it starts could be identified.`,
 			);
 		}
 	}

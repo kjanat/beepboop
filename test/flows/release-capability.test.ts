@@ -339,7 +339,7 @@ test('a stream without any workflow asks for a publishing workflow', async () =>
 	const repository = await configuredWidget(main => {
 		main.release = { approval: 'required' };
 	});
-	const summary = 'main has no publishing workflow. Add one in release setup.';
+	const summary = 'main has no release workflow. Add one in release setup.';
 	expect(await release(repository)).toEqual({ kind: 'unpublishable', summary });
 	const planned = await api('/api/releases/plan', { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	expect([planned.status, refusal(planned.body)]).toEqual([422, summary]);

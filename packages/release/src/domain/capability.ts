@@ -93,7 +93,7 @@ export function capabilitySentence(name: string, capability: ReleaseCapability):
 				)
 			} starts a release of ${name}. Beepboop records the run and starts no release of this stream.`;
 		case 'unpublishable':
-			return `${name} has no publishing workflow. Add one in release setup.`;
+			return `${name} has no release workflow. Add one in release setup.`;
 		case 'releases':
 			return `${name} has no version to write. The release goes straight to ${capability.workflow} and ${
 				capability.automatic

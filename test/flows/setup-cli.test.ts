@@ -135,8 +135,8 @@ test('interactive adoption gives a release group added after the proposal its ow
 		{
 			'main: adopt action release refs?': 'source',
 			'beta: adopt action release refs?': 'source',
-			'main: publishing workflow filename': 'release.yml',
-			'beta: publishing workflow filename': 'beta.yml',
+			'main: release workflow filename': 'release.yml',
+			'beta: release workflow filename': 'beta.yml',
 			'Release group name': 'beta',
 		},
 		{
@@ -1073,7 +1073,7 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 	const startPrompt = `main: startFrom. ${startFromQuestion}`;
 	const session = defaults(
 		{
-			'main: publishing workflow filename': 'release-tool.yml',
+			'main: release workflow filename': 'release-tool.yml',
 			'main: version tag prefix (empty uses the default)': 'tool-v',
 			[`main: versionLands. ${versionLandsQuestion}`]: 'pr',
 			[`main: versionPrMerge. ${versionPrMergeQuestion}`]: 'merge',

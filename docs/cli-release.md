@@ -46,7 +46,7 @@ files. The dashboard flow below remains available.
 
 1. Open **Prepare a release**, select `kjanat/beepboop` and stream `cli`, and
    preview an explicit first version such as `0.1.0`. `0.0.0` is an unpublished
-   baseline and the publishing workflow rejects it.
+   baseline and the release workflow rejects it.
 2. Prepare the reviewed plan. Beepboop dispatches `prepare-cli.yml`, which applies
    both manifest edits, installs dependencies, runs checks and package smoke
    tests, and submits the resulting files through `actions/prepare` for a PR.

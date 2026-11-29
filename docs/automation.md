@@ -35,9 +35,9 @@ out** lists packages and workflows that no release publishes, with the reason.
 Select **Configure releases**, or **Edit release setup** for an existing
 configuration. Each inferred stream shows a checked **Keep … with their own
 triggers** option. Clear it to configure that stream's workflows yourself.
-Select the packages, then create a publishing workflow or pick an existing one.
+Select the packages, then create a release workflow or pick an existing one.
 A new workflow gets an editable filename based on the package or repository
-name, a publishing job and the required dispatch trigger. Beepboop selects the
+name, a release job and the required dispatch trigger. Beepboop selects the
 job in an existing workflow when the workflow has a single job or a recognized
 integration. You choose a job only when its purpose is ambiguous.
 
@@ -71,7 +71,7 @@ Command boxes take Bash shell commands. For Cargo, npm and PyPI packages,
 Beepboop suggests preparation commands, and `beepboop publish` as the
 publication command. `beepboop publish` becomes an `actions/publish` step, as
 [Publish through Beepboop](#publish-through-beepboop) describes. You can edit
-every suggestion. For a publishing job in the repository's workflows, you can
+every suggestion. For a release job in the repository's workflows, you can
 map each package to one of its steps. Trigger replacement choices
 appear only for existing workflows with automatic triggers.
 [Adopt from the command line](#adopt-from-the-command-line) shows the same
@@ -103,7 +103,7 @@ checkout cleans the workspace. Custom refs, other repositories and multiple
 checkouts also need explicit integration.
 
 Preview shows the inspected commit, the configuration and workflow changes, and
-any unresolved requirements. An automatically triggered publishing workflow
+any unresolved requirements. An automatically triggered release workflow
 moves under Beepboop dispatch only after you explicitly choose
 `existingTriggers: replace-with-dispatch`. The proposal keeps existing build and publish commands. You choose
 missing commands and publication-step mappings. Matrix, reusable, dependent,
@@ -605,7 +605,7 @@ The action exits nonzero when a required package did not publish, after every
 package has its outcome. Beepboop stores each outcome on the execution. The
 workflow needs no `actions/report` step for these packages.
 
-When a run fails, the publishing job is its only failed job, and that attempt
+When a run fails, the release job is its only failed job, and that attempt
 left every required package that has not published `failed-retryable`, Beepboop
 re-runs the failed jobs. It does this after the first, second and third run
 attempts. A `failed-permanent` package, or a failed job besides the publishing
@@ -967,7 +967,7 @@ same source; tag sources follow the existing tag-based release path.
 
 Use the descriptor in the package build too, so the declared package names
 and published packages stay aligned. Bind the generated package identities to
-their publishing workflow in `.github/beepboop.json`, and include the required
+their release workflow in `.github/beepboop.json`, and include the required
 identities in `mustPublish`. Beepboop verifies their versions in npm after an
 observed publishing run.
 
@@ -1185,7 +1185,7 @@ with the `publish-new` and `publish-update` scopes, then follow these steps:
 `--operation` defaults to `release`, and `--stream` defaults to the only
 configured stream. `--delivery` defaults to `runtime`. A runtime grant covers
 the operation's workflow file and ref, and the job's GitHub environment. Pass
-`--environment <name>` when the publishing job sets `environment:`.
+`--environment <name>` when the release job sets `environment:`.
 `actions/publish` or `actions/credentials` then fetches the value during the
 run.
 

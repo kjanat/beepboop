@@ -208,7 +208,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					...(preparing && !reasons.length
 						? [{ value: 'managed', label: 'Beepboop opens the version PR (no preparation job)' }]
 						: []),
-					...(canShare ? [{ value: 'same', label: 'Add a preparation job to the publishing workflow' }] : []),
+					...(canShare ? [{ value: 'same', label: 'Add a preparation job to the release workflow' }] : []),
 					{ value: 'new', label: preparing ? 'Create a separate preparation workflow' : 'Create a release workflow' },
 					...plan.workflows.filter(w => !rejected.has(w.file)).map(w => ({
 						value: w.file,
@@ -267,7 +267,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						`${file}: not offered, ${
 							excluded.map(name =>
 								name === taken
-									? `${name} (already the publishing job)`
+									? `${name} (already the release job)`
 									: `${name} (${obstaclesOf(evidence, name)?.join(', ')})`
 							).join('; ')
 						}.`,
@@ -652,7 +652,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				choice.file = yield* prompted(() =>
 					ask({
 						kind: 'input',
-						message: `${stream.name}: ${role === prepareOperation ? 'preparation' : 'publishing'} workflow filename`,
+						message: `${stream.name}: ${role === prepareOperation ? 'preparation' : 'release'} workflow filename`,
 						default: before,
 						validate: value =>
 							workflowFilePattern.test(value) && (!files().includes(value) || value === before)

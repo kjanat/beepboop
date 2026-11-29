@@ -210,7 +210,7 @@ test('new publishing workflows get editable filenames, jobs and triggers automat
 	widget(world.github, { configured: false });
 	const form = await open('octo/widget');
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'new');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'new');
 	const filename = control(publishing, 'Workflow file (you can rename it)', window.HTMLInputElement);
 	expect(filename.value).toBe('release-widget.yml');
 	expect(control(publishing, 'Which job publishes these packages?', window.HTMLSelectElement).disabled).toBe(true);
@@ -247,7 +247,7 @@ test('managed preparation hides and disables all job and command inputs', async 
 		expect(input.hasAttribute('disabled')).toBe(true);
 		expect(input.closest('[hidden]')).not.toBeNull();
 	}
-	expect(preparing.textContent).toContain('Only the publishing workflow is needed.');
+	expect(preparing.textContent).toContain('Only the release workflow is needed.');
 	const override = control(form, 'Actions revision override (optional)', window.HTMLInputElement);
 	expect(override.closest('details')?.hasAttribute('open')).toBe(false);
 	expect(form.textContent).not.toContain('Keep unchanged;');
@@ -273,7 +273,7 @@ jobs:
 	}, 'Add a workflow with two jobs');
 	const form = await open(repository.name);
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'other.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'other.yml');
 	const job = control(publishing, 'Which job publishes these packages?', window.HTMLSelectElement);
 	expect(job.disabled).toBe(false);
 	expect(publishing.textContent).toContain('A job is a named group of steps');
@@ -284,7 +284,7 @@ jobs:
 	expect(control(publishing, `existingTriggers: ${existingTriggersQuestion}`, window.HTMLSelectElement).disabled).toBe(
 		false,
 	);
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'publish.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'publish.yml');
 	expect(job.disabled).toBe(true);
 	expect(publishing.textContent).toContain('Using the publish job');
 });
@@ -306,7 +306,7 @@ jobs:
 	});
 	const form = await open(repository.name);
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'publish.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'publish.yml');
 	const mapping = (name: string) => control(publishing, `Publishing step for ${name}`, window.HTMLSelectElement);
 	const commands = control(publishing, 'Shell commands that publish the selected packages', window.HTMLTextAreaElement);
 	expect(mapping('package-a').value).toBe('');
@@ -523,14 +523,14 @@ for (const locked of [false, true]) {
 		if (locked) world.github.push(repository, { 'package-lock.json': '{"lockfileVersion":3}\n' }, 'Add a lockfile');
 		const form = await open('octo/widget');
 		const publishing = role(form, 'release'), preparing = role(form, 'prepare');
-		const publication = control(publishing, 'Publishing workflow', window.HTMLSelectElement);
+		const publication = control(publishing, 'Release workflow', window.HTMLSelectElement);
 		const preparation = control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement);
 		change(publication, 'new');
 		change(preparation, 'same');
 		change(publication, 'publish.yml');
 		expect([...preparation.options].find(option => option.value === 'same')?.disabled).toBe(true);
 		expect(preparation.value).toBe(locked ? 'new' : '');
-		if (!locked) expect(preparing.textContent).toContain('Only the publishing workflow is needed.');
+		if (!locked) expect(preparing.textContent).toContain('Only the release workflow is needed.');
 		await act(form, 'preview');
 		expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	});

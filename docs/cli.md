@@ -298,10 +298,10 @@ A closed setup PR does not block a new one.
 Answer no to choose the setup yourself in the guided flow below. A proposal
 with unresolved requirements starts the guided flow directly.
 
-The guided flow asks for packages and publishing workflows. Beepboop names new
+The guided flow asks for packages and release workflows. Beepboop names new
 workflows after the selected package or the repository and writes their jobs
 and dispatch triggers. A Cargo release that updates a lockfile can use one
-workflow with a preparation job and a publishing job. Managed version PRs need
+workflow with a preparation job and a release job. Managed version PRs need
 no preparation job. For an existing workflow the CLI asks for a job only when
 it cannot tell which one publishes. You map publishing steps to packages
 explicitly.
@@ -409,7 +409,7 @@ A workflow choice has these fields:
   `dispatchOnly` replaces them with Beepboop dispatch. `preserve` keeps them
   and blocks any integration that conflicts with them. An existing workflow
   with push or tag triggers needs `dispatchOnly`, and when it has several jobs
-  you first move the publishing job into its own workflow.
+  you first move the release job into its own workflow.
 - `commands`, the Bash commands for the generated step.
 - `publicationSteps`, which maps PURLs to the IDs of the steps that publish
   them. A workflow that already reports through Beepboop needs no new mappings.
