@@ -148,7 +148,7 @@ export function begin(
 export function runRuntime(
 	entry: 'prepare' | 'pull-request' | 'refs',
 	env: Record<string, string>,
-): Promise<void> {
+): Promise<string> {
 	return withRuntime('beepboop-runtime-', async (directory, runtime) => {
 		const result = Bun.spawnSync(['bun', '--no-install', join(runtime, `${entry}.ts`)], {
 			cwd: directory,
@@ -159,6 +159,7 @@ export function runRuntime(
 		const stdout = result.stdout.toString();
 		const stderr = result.stderr.toString();
 		if (result.exitCode !== 0) throw new Error(`${entry} exited ${result.exitCode}\n${stdout}${stderr}`);
+		return stdout;
 	});
 }
 

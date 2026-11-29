@@ -226,7 +226,7 @@ test('the bundled entrypoint writes the step outputs', async () => {
 	directories.push(scratch);
 	const output = join(scratch, 'output');
 	writeFileSync(output, '');
-	await runRuntime('pull-request', {
+	const logs = await runRuntime('pull-request', {
 		GITHUB_WORKSPACE: checkout.dir,
 		GITHUB_REPOSITORY: 'octo/widget',
 		GITHUB_OUTPUT: output,
@@ -237,6 +237,9 @@ test('the bundled entrypoint writes the step outputs', async () => {
 	const written = readFileSync(output, 'utf8');
 	expect(written).toMatch(/^pull-request-change<<(value_[0-9a-f-]+)\nnone\n\1$/m);
 	expect(written).toMatch(/^pull-request-operation<<(value_[0-9a-f-]+)\nnone\n\1$/m);
+	expect(logs.split('\n')).toContain(
+		'::warning::The pull-request-operation output of actions/pull-request is deprecated; read pull-request-change',
+	);
 	expect(written).toMatch(/^pull-request-number<<(value_[0-9a-f-]+)\n\n\1$/m);
 });
 

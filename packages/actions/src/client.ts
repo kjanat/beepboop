@@ -10,7 +10,7 @@ import { parseBotIdentity } from '@/github/bot-identity.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
-import { mask, warning } from '@/host/workflow-commands.ts';
+import { mask, runWarning, warning } from '@/host/workflow-commands.ts';
 
 function outputWriter(environment: Environment) {
 	return (name: string, value: string) => writeOutputTo(environment.GITHUB_OUTPUT, name, value);
@@ -95,6 +95,7 @@ function writeToken(issued: ResponseOf<Routes['workflowToken']>, environment: En
 		});
 		yield* writeOutput('git-identity', gitIdentity);
 		yield* writeOutput('gitId', gitIdentity);
+		yield* runWarning('The gitId output of actions/token is deprecated; read git-identity');
 		yield* mask(issued.token);
 		yield* writeOutput('token', issued.token);
 	});

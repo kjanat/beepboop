@@ -20,6 +20,7 @@ import { gitHubRequest } from '@/github/transport.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
+import { runWarning } from '@/host/workflow-commands.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
@@ -345,6 +346,9 @@ export function writeResult(result: PullRequestResult): Effect.Effect<void, Outp
 		const change = result.kind === 'pull-request' ? result.change : 'none';
 		yield* writeOutput('pull-request-change', change);
 		yield* writeOutput('pull-request-operation', change);
+		yield* runWarning(
+			'The pull-request-operation output of actions/pull-request is deprecated; read pull-request-change',
+		);
 		yield* writeOutput('pull-request-number', result.kind === 'pull-request' ? String(result.number) : '');
 		yield* writeOutput('pull-request-url', result.kind === 'pull-request' ? result.url : '');
 		yield* writeOutput('pull-request-head-sha', result.kind === 'pull-request' ? result.headSha : '');
