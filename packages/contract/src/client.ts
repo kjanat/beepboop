@@ -126,8 +126,7 @@ export function elevatedCall<Q extends Contract, S extends Contract, E>(
 ): Effect.Effect<Decoded<S>, ApiFailure | Unreachable | InvalidRequest | E> {
 	return call(route, input(undefined), transport).pipe(
 		Effect.catchIf(
-			(error): error is ApiFailure =>
-				error._tag === 'ApiFailure' && error.problem?.code === 'security-key-required',
+			(error): error is ApiFailure => error._tag === 'ApiFailure' && error.problem?.code === 'security-key-required',
 			() => Effect.flatMap(prove, proof => call(route, input(proof), transport)),
 		),
 	);

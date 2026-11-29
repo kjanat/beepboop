@@ -1,7 +1,15 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import { elevate } from '@/cli/client/elevation.ts';
-import { invalidRequest, localFailure, reached, refusal, rejected, unreachable, warnOutage } from '@/cli/client/errors.ts';
+import {
+	invalidRequest,
+	localFailure,
+	reached,
+	refusal,
+	rejected,
+	unreachable,
+	warnOutage,
+} from '@/cli/client/errors.ts';
 import { login } from '@/cli/client/login.ts';
 import type { Session, SessionStore } from '@/cli/client/session-store.ts';
 import { readSession, removeSession, saveSession } from '@/cli/client/session-store.ts';
