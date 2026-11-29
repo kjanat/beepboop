@@ -15,6 +15,7 @@ export interface DistributionArtifact {
 }
 
 const manifestPath = 'beepboop-distribution.json';
+export const distributionArtifactMaximumBytes = 8 * 1024 * 1024;
 const manifestSchema = Schema.Struct({
 	version: Schema.Literal(1),
 	files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Literals(['100644', '100755']) })),
@@ -88,7 +89,12 @@ export function readDistributionArtifact(
 		if (currentRun.run_attempt !== identity.attempt) {
 			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
 		}
-		const bytes = yield* gateway.downloadWorkflowArtifact(identity.repository, artifact.id, token);
+		const bytes = yield* gateway.downloadWorkflowArtifact(
+			identity.repository,
+			artifact.id,
+			token,
+			distributionArtifactMaximumBytes,
+		);
 		const hash = yield* fromPromise(() => sha256Hex(new Uint8Array(bytes)));
 		if (hash !== artifact.digest) {
 			return yield* precondition('Distribution artifact digest mismatch');

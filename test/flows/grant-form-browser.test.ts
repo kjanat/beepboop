@@ -16,7 +16,6 @@ const globals = [
 	'HTMLTableSectionElement',
 	'HTMLDetailsElement',
 	'FormData',
-	'Option',
 	'Event',
 ] as const;
 const descriptors = new Map<string, PropertyDescriptor | undefined>();

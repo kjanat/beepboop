@@ -7,7 +7,8 @@ import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { invalid, record, strings } from '@/domain/parsing/schema-result.ts';
-import { parsePresetReference } from '@/domain/preset.ts';
+import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
+import { parsePresetReference, presetFile } from '@/domain/preset.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -56,7 +57,11 @@ export function mergeConfiguration(
 		return result;
 	});
 }
-export type PresetLoader = (reference: string) => Effect.Effect<{ value: unknown; sha: string }, DomainError>;
+export interface LoadedPreset {
+	readonly value: unknown;
+	readonly sha: string;
+}
+export type PresetLoader = (file: PublicRepositoryJsonFile) => Effect.Effect<LoadedPreset | undefined, DomainError>;
 export type ConfigurationOrigin = { kind: 'repository' } | { kind: 'preset'; reference: string };
 export interface DeprecatedKeyUse extends DeprecatedKey {
 	readonly origin: ConfigurationOrigin;
@@ -84,7 +89,14 @@ export function resolveConfiguration(
 	load: PresetLoader,
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
 	const presetShas: Record<string, string> = {};
-	const cache = new Map<string, { value: unknown; sha: string }>();
+	const cache = new Map<string, LoadedPreset>();
+	const published = (file: PublicRepositoryJsonFile) =>
+		load(file).pipe(
+			Effect.filterOrFail(
+				(found): found is LoadedPreset => found !== undefined,
+				() => precondition('Preset missing'),
+			),
+		);
 	const deprecated: DeprecatedKeyUse[] = [];
 	const visit = (raw: unknown, stack: string[]): Effect.Effect<Record<string, unknown>, DomainError> =>
 		Effect.gen(function*() {
@@ -103,7 +115,7 @@ export function resolveConfiguration(
 					return yield* precondition(`Preset cycle: ${[...stack, reference].join(' -> ')}`);
 				}
 				const loaded = cache.get(reference)
-					?? (yield* parsed.kind === 'builtin' ? builtinPreset(parsed.preset) : load(reference));
+					?? (yield* parsed.kind === 'builtin' ? builtinPreset(parsed.preset) : published(presetFile(parsed)));
 				cache.set(reference, loaded);
 				if (!shaPattern.test(loaded.sha)) return yield* precondition('Preset must resolve to a commit');
 				presetShas[reference] = loaded.sha;

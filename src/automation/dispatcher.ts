@@ -12,7 +12,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import type { WorkflowRun } from '@/github/resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { dispatchSchema, workflowRunSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { GitHubRunResult } from '@/github/run-state.ts';
 import { classifyRun } from '@/github/run-state.ts';
@@ -118,7 +118,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			});
 			const retryable = Effect.fnUntraced(function*(
 				execution: Execution,
-				run: Pick<WorkflowRun, 'id' | 'run_attempt'>,
+				run: Pick<GitHubWorkflowRun, 'id' | 'run_attempt'>,
 				result: GitHubRunResult,
 			) {
 				// Classify GitHub first: ledger evidence must never override cancellation,

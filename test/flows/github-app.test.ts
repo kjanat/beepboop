@@ -141,7 +141,9 @@ test('tokens minted for a workflow run are never reused', async () => {
 	const mark = world.network.mark();
 	const mint = () =>
 		world.run(
-			Automation.use(service => service.gateway.mintToken(repository.name, repository.id, { contents: 'read' })),
+			Automation.use(service =>
+				service.gateway.freshInstallationToken(repository.name, repository.id, { contents: 'read' })
+			),
 		);
 	expect(await mint()).not.toBe(await mint());
 	expect(calls(mark, 'POST', /\/access_tokens$/)).toBe(2);

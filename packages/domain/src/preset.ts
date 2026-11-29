@@ -12,6 +12,19 @@ export const presetReferencePattern = new RegExp(
 		builtinPresetNames.join('|')
 	}))$`,
 );
+export type GitHubPresetReference = Extract<PresetReference, { kind: 'github' }>;
+export interface PublicRepositoryJsonFile {
+	readonly repository: string;
+	readonly path: string;
+	readonly ref?: string;
+}
+export function presetFile(reference: GitHubPresetReference): PublicRepositoryJsonFile {
+	return {
+		repository: reference.repository,
+		path: `${reference.preset}.json`,
+		...(reference.ref === undefined ? {} : { ref: reference.ref }),
+	};
+}
 export function parsePresetReference(reference: string): PresetReference | undefined {
 	const [, repository, preset, ref, builtin] = presetReferencePattern.exec(reference) ?? [];
 	const named = builtinPresetNames.find(name => name === builtin);

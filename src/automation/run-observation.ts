@@ -16,13 +16,13 @@ import {
 } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { matchesRef } from '@/domain/ref-policy.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import type { WorkflowRun } from '@/github/resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { gitRefSchema, releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
@@ -74,7 +74,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 			});
 			const openGates = Effect.fnUntraced(function*(
 				repository: ReadyRepository,
-				run: WorkflowRun,
+				run: GitHubWorkflowRun,
 				token: string,
 				parents: Effect.Effect<Execution[], DomainError>,
 			) {
@@ -121,7 +121,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 			});
 			const observeRunOf = Effect.fnUntraced(function*(
 				repository: ReadyRepository,
-				run: WorkflowRun,
+				run: GitHubWorkflowRun,
 				token: string,
 				record: boolean,
 			) {

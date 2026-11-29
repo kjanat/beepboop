@@ -38,7 +38,7 @@ import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
-import { matchesRef } from '@/domain/ref-policy.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { Access, ReadyRepository } from '@/domain/repository.ts';
@@ -49,8 +49,8 @@ import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refus
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import type { GitHubAppKey } from '@/github/app.ts';
 import { GitHubApp, isolateGitHubApp } from '@/github/app.ts';
-import type { Credentials } from '@/github/repository-gateway.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
@@ -126,7 +126,7 @@ function inboxEventConcernsAutomation(event: InboxEvent): boolean {
 	return true;
 }
 
-export interface AutomationBindings extends AuthBindings, Credentials, WinGetBindings {
+export interface AutomationBindings extends AuthBindings, GitHubAppKey, WinGetBindings {
 	AUTOMATION: DurableObjectNamespace<AutomationCoordinator>;
 	OWNER_ID: string;
 	GITHUB_WEBHOOK_SECRET: string;
@@ -298,7 +298,7 @@ export class AutomationService {
 			installation: name => this.gateway.installation(name),
 			identify: name => this.gateway.identify(name),
 			snapshot: (name, id) => repositorySnapshot(this.gateway, name, id),
-			preset: reference => this.gateway.preset(reference),
+			preset: file => this.gateway.publicJsonFile(file),
 			inferConfiguration: inferredConfiguration,
 			setupPullOpen: (name, id) => openSetupPull(this.gateway, name, id).pipe(Effect.map(Boolean)),
 			resolvePublished: (inventory, name, id) =>

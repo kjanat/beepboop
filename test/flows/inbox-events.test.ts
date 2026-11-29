@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
+import type { PullRequestMerged } from '@/github/webhooks.ts';
 import { inboxEvent } from '@/github/webhooks.ts';
 import { decodeSync, encodeSync } from '@/kernel/schema/structs.ts';
 
-const merge = {
+const merge: PullRequestMerged = {
 	action: 'closed',
 	pull_request: {
 		number: 1,

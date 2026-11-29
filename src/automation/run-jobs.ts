@@ -1,13 +1,13 @@
 import { Effect } from 'effect';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
-import type { WorkflowRun } from '@/github/resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { workflowJobsSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
 
 export const runJobs = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
 	repository: string,
-	run: Pick<WorkflowRun, 'id' | 'run_attempt'>,
+	run: Pick<GitHubWorkflowRun, 'id' | 'run_attempt'>,
 	token: string,
 ) {
 	const jobs: RunJob[] = [];

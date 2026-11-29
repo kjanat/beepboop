@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
+import { distributionArtifactMaximumBytes, readDistributionArtifact } from '@/release/distribution/artifact.ts';
 
 const repository = 'octo/widget';
 const sourceSha = 'a'.repeat(40);
@@ -342,11 +342,11 @@ test('distribution downloads reject insecure redirect destinations without sendi
 		const location of ['http://artifact-storage.example/file', 'https://user:password@artifact-storage.example/file']
 	) {
 		const scenario = fixture({ location });
-		await expect(scenario.run()).rejects.toThrow('Invalid distribution artifact download URL');
+		await expect(scenario.run()).rejects.toThrow('Invalid workflow artifact download URL');
 		expect(scenario.calls.some(call => call.url === signedUrl)).toBe(false);
 	}
 	await expect(fixture({ redirectStatus: 200 }).run()).rejects.toThrow(
-		'did not provide a distribution artifact download URL',
+		'did not provide a workflow artifact download URL',
 	);
 });
 
@@ -363,7 +363,11 @@ test('distribution downloads stop and cancel the response stream at the size lim
 		},
 	});
 	const scenario = fixture({ download: stream });
-	await expect(Effect.runPromise(scenario.gateway.downloadWorkflowArtifact(repository, 456, 'synthetic')))
-		.rejects.toThrow('exceeds 8 MiB');
+	await expect(
+		Effect.runPromise(
+			scenario.gateway.downloadWorkflowArtifact(repository, 456, 'synthetic', distributionArtifactMaximumBytes),
+		),
+	)
+		.rejects.toThrow(`Workflow artifact exceeds ${distributionArtifactMaximumBytes} bytes`);
 	expect(cancelled).toBe(true);
 });

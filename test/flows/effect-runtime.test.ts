@@ -26,7 +26,7 @@ import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
 import { classify, fromSync, recover } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { GitHubApp, makeGitHubApp } from '@/github/app.ts';
-import { GitHubTransport, gitHubRequest } from '@/github/transport.ts';
+import { GitHubTransport, gitHubRequest, readGitHubResource } from '@/github/transport.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
@@ -263,14 +263,17 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	);
 	const http = () => Promise.resolve(Response.json({ injected: 'http' }));
 	const calls: string[] = [];
+	const injectedGitHubCall = (path: string) =>
+		Effect.sync(() => {
+			calls.push(path);
+			return { injected: 'github' };
+		});
 	const supplied = Layer.mergeAll(
 		Layer.succeed(Database, sql),
 		Layer.succeed(GitHubTransport, {
-			call: path =>
-				Effect.sync(() => {
-					calls.push(path);
-					return { injected: 'github' };
-				}),
+			call: injectedGitHubCall,
+			read: (schema, path, token, method, body) =>
+				readGitHubResource(injectedGitHubCall, schema, path, token, method, body),
 		}),
 		Layer.succeed(HttpTransport, { fetch: http }),
 		Layer.effect(GitHubApp, makeGitHubApp({ GITHUB_APP_ID: 'test', GITHUB_APP_PRIVATE_KEY: '' }, 1)),

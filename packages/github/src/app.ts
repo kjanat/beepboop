@@ -6,9 +6,10 @@ import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { InstallationState } from '@/domain/repository.ts';
-import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import { repositoryNameParts, repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import { botIdentityOf, botLogin } from '@/github/bot-identity.ts';
+import { githubWebOrigin } from '@/github/origins.ts';
 import { accessTokenSchema, appSchema, installationSchema, repositorySchema, userSchema } from '@/github/resources.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubTransport } from '@/github/transport.ts';
@@ -16,10 +17,13 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 
-export interface AppCredentials {
+export interface GitHubAppKey {
 	readonly GITHUB_APP_ID: string;
 	readonly GITHUB_APP_PRIVATE_KEY: string;
 }
+
+export const installationTokenReuses = ['reuse-cached-token', 'issue-fresh-token'] as const;
+export type InstallationTokenReuse = (typeof installationTokenReuses)[number];
 
 export const permissionLevels = ['read', 'write'] as const;
 export type PermissionLevel = (typeof permissionLevels)[number];
@@ -74,11 +78,7 @@ export class GitHubApp extends Context.Service<GitHubApp, {
 		name: string,
 		id: number | undefined,
 		permissions: Permissions,
-	) => Effect.Effect<string, DomainError, GitHubTransport>;
-	readonly mintToken: (
-		name: string,
-		id: number | undefined,
-		permissions: Permissions,
+		reuse: InstallationTokenReuse,
 	) => Effect.Effect<string, DomainError, GitHubTransport>;
 	readonly rejected: (token: string) => Effect.Effect<void>;
 }>()('beepboopbot/github/GitHubApp') {}
@@ -92,7 +92,7 @@ const isolateApps = new WeakMap<Fetcher, Map<string, IsolateApp>>();
 
 export function isolateGitHubApp(
 	transport: Fetcher,
-	credentials: AppCredentials,
+	credentials: GitHubAppKey,
 	ownerId: number,
 ): GitHubApp['Service'] {
 	const apps = isolateApps.get(transport) ?? new Map<string, IsolateApp>();
@@ -112,9 +112,7 @@ function read<S extends Contract>(
 	method?: GitHubMethod,
 	body?: unknown,
 ): Effect.Effect<Decoded<S>, DomainError, GitHubTransport> {
-	return GitHubTransport.use(github => github.call(path, token, method, body)).pipe(
-		Effect.flatMap(value => Effect.fromResult(decode(schema, value))),
-	);
+	return GitHubTransport.use(github => github.read(schema, path, token, method, body));
 }
 
 function remembered<Key, A, E, R>(
@@ -128,7 +126,7 @@ function remembered<Key, A, E, R>(
 	})));
 }
 
-export const makeGitHubApp = Effect.fnUntraced(function*(credentials: AppCredentials, ownerId: number) {
+export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppKey, ownerId: number) {
 	/** JWT for the configured App, never the workflow's GITHUB_TOKEN. */
 	const appToken = Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
@@ -149,7 +147,7 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: AppCredent
 
 	const appPage = Effect.gen(function*() {
 		const { slug } = yield* read(appSchema, '/app', yield* appToken);
-		return `https://github.com/apps/${encodeURIComponent(slug)}`;
+		return `${githubWebOrigin}/apps/${encodeURIComponent(slug)}`;
 	});
 
 	const ownerInstallation = (jwt: string) =>
@@ -194,13 +192,15 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: AppCredent
 	const issue = (key: TokenKey) =>
 		Effect.gen(function*() {
 			const { name, id, permissions } = key;
+			const parts = repositoryNameParts(name);
+			if (!parts) return yield* precondition('Invalid repository');
 			const issued = yield* read(
 				accessTokenSchema,
 				`/app/installations/${key.installation}/access_tokens`,
 				yield* appToken,
 				'POST',
 				{
-					...(id === undefined ? { repositories: [name.split('/')[1]] } : { repository_ids: [id] }),
+					...(id === undefined ? { repositories: [parts.repository] } : { repository_ids: [id] }),
 					permissions,
 				},
 			);
@@ -222,12 +222,12 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: AppCredent
 			return { token: issued.token, lifetime } satisfies IssuedToken;
 		});
 
-	const token = (name: string, id: number | undefined, permissions: Permissions, reuse: boolean) =>
+	const token = (name: string, id: number | undefined, permissions: Permissions, reuse: InstallationTokenReuse) =>
 		authorize(name, permissions).pipe(
 			Effect.flatMap(({ installation, suspended }) => {
 				const key = new TokenKey(installation, name, id, permissions);
 				if (suspended) return evict(cached => cached.installation === installation).pipe(Effect.andThen(issue(key)));
-				return reuse && id !== undefined ? remembered(tokens, key, issue(key)) : issue(key);
+				return reuse === 'reuse-cached-token' && id !== undefined ? remembered(tokens, key, issue(key)) : issue(key);
 			}),
 			Effect.map(issued => issued.token),
 		);
@@ -300,8 +300,7 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: AppCredent
 				if (installation.account.id !== ownerId) return yield* precondition('Owner mismatch');
 				return installation.suspended_at ? 'suspended' : 'active';
 			}),
-		installationToken: (name, id, permissions) => token(name, id, permissions, true),
-		mintToken: (name, id, permissions) => token(name, id, permissions, false),
+		installationToken: token,
 		rejected,
 	});
 });

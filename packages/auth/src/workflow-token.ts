@@ -26,7 +26,7 @@ export interface TokenIssuer {
 	readonly botIdentity: Effect.Effect<BotIdentity, DomainError>;
 	defaultRevision(name: string, id: number): Effect.Effect<{ ref: string; sha: string }, DomainError>;
 	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError>;
-	mintToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
+	freshInstallationToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
 }
 
@@ -205,7 +205,7 @@ export function issueWorkflowToken(
 			permissions = yield* tokenPermissions(body.permissions);
 		}
 		const bot = body.includeBotIdentity ? yield* issuer.botIdentity : undefined;
-		const token = yield* issuer.mintToken(identity.repository, identity.repositoryId, permissions);
+		const token = yield* issuer.freshInstallationToken(identity.repository, identity.repositoryId, permissions);
 		const granted = Object.entries(permissions).map(([name, level]) => `${name}:${level}`).join(',');
 		yield* log.audit(runActor(identity), 'token.issued', `${identity.repository} ${granted}`);
 		return { token, ...(bot ? { bot } : {}) };

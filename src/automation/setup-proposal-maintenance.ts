@@ -58,7 +58,7 @@ function repositoryConfiguration(
 	gateway: RepositoryGateway,
 	raw: unknown,
 ): Effect.Effect<ResolvedConfiguration, DomainError> {
-	return resolveConfiguration(raw, ref => gateway.preset(ref)).pipe(
+	return resolveConfiguration(raw, file => gateway.publicJsonFile(file)).pipe(
 		Effect.mapError(error => error instanceof Schema.SchemaError ? toDomainError(error) : error),
 	);
 }

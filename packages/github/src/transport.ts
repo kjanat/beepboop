@@ -1,6 +1,9 @@
 import { Clock, Context, Data, Effect, Layer } from 'effect';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import { legacyDiagnostic } from '@/domain/problems/diagnostics.ts';
+import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
+import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
 import { responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
@@ -44,9 +47,15 @@ function detailOf(body: string): string {
 
 class ServerError extends Data.TaggedError('ServerError')<{ readonly message: string }> {}
 
+function gitHubRejectionProblem(status: number, message: string, retryAt: number | undefined): ApiError {
+	if (retryAt !== undefined) return { code: 'upstream', service: 'github', retryable: true };
+	if (status === 401 || status === 403) return { code: 'forbidden', reason: message };
+	return { code: 'precondition', diagnostics: [legacyDiagnostic(message)] };
+}
+
 export class GitHubRejection extends DomainError {
 	constructor(readonly status: number, message: string, readonly retryAt?: number) {
-		super({ problem: { code: 'precondition', diagnostics: [legacyDiagnostic(message)] }, message });
+		super({ problem: gitHubRejectionProblem(status, message, retryAt), message });
 	}
 }
 
@@ -73,7 +82,7 @@ export const gitHubRequest = Effect.fn('GitHub.request')(function*(
 	const route = `${method} ${path.split('?')[0]}`;
 	const reach = Effect.tryPromise({
 		try: signal =>
-			transport(`https://api.github.com${path}`, {
+			transport(`${githubApiOrigin}${path}`, {
 				method,
 				redirect: 'manual',
 				signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
@@ -81,7 +90,7 @@ export const gitHubRequest = Effect.fn('GitHub.request')(function*(
 					...(token ? { Authorization: `Bearer ${token}` } : {}),
 					Accept: 'application/vnd.github+json',
 					'X-GitHub-Api-Version': githubApiVersion,
-					'User-Agent': 'beepboop',
+					'User-Agent': githubUserAgent,
 					'Content-Type': 'application/json',
 				},
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -140,19 +149,30 @@ export const gitHubRequest = Effect.fn('GitHub.request')(function*(
 	);
 });
 
-export class GitHubTransport extends Context.Service<GitHubTransport, {
-	readonly call: (
-		path: string,
-		token: string,
-		method?: GitHubMethod,
-		body?: unknown,
-		readOnlyGraphql?: boolean,
-	) => Effect.Effect<unknown, DomainError>;
-}>()('beepboopbot/github/GitHubTransport') {}
+export class GitHubTransport extends Context.Service<GitHubTransport, GitHubRequests>()(
+	'beepboopbot/github/GitHubTransport',
+) {}
+
+export function readGitHubResource<S extends Contract>(
+	call: GitHubRequests['call'],
+	schema: S,
+	path: string,
+	token: string,
+	method?: GitHubMethod,
+	body?: unknown,
+): Effect.Effect<Decoded<S>, DomainError> {
+	return call(path, token, method, body).pipe(Effect.flatMap(value => Effect.fromResult(decode(schema, value))));
+}
+
+export function gitHubRequests(transport: Fetcher): GitHubRequests {
+	const call: GitHubRequests['call'] = (path, token, method, body, readOnlyGraphql) =>
+		gitHubRequest(transport, path, token, method, body, readOnlyGraphql);
+	return {
+		call,
+		read: (schema, path, token, method, body) => readGitHubResource(call, schema, path, token, method, body),
+	};
+}
 
 export function gitHubTransportLayer(transport: Fetcher): Layer.Layer<GitHubTransport> {
-	return Layer.succeed(GitHubTransport, {
-		call: (path, token, method, body, readOnlyGraphql) =>
-			gitHubRequest(transport, path, token, method, body, readOnlyGraphql),
-	});
+	return Layer.succeed(GitHubTransport, gitHubRequests(transport));
 }

@@ -157,7 +157,7 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 		const id = yield* service.gateway.identify(name);
 		const snapshot = yield* repositorySnapshot(service.gateway, name, id);
 		const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
-		const resolved = yield* resolveConfiguration(raw, ref => service.gateway.preset(ref)).pipe(
+		const resolved = yield* resolveConfiguration(raw, file => service.gateway.publicJsonFile(file)).pipe(
 			Effect.mapError(error =>
 				error instanceof Schema.SchemaError
 					? domainError({ code: 'precondition', diagnostics: configurationDiagnostics(error) })

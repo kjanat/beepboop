@@ -2,10 +2,12 @@ import { expect, test } from 'bun:test';
 import { Effect, Result } from 'effect';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
+import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 
-const unreachable = (reference: string) => Effect.fail(precondition(`Loaded ${reference} from GitHub`));
+const unreachable = (file: PublicRepositoryJsonFile) =>
+	Effect.fail(precondition(`Loaded ${file.repository}/${file.path} from GitHub`));
 
 test('a built-in preset resolves inside Beepboop and records a content SHA', async () => {
 	const resolved = await Effect.runPromise(resolveConfiguration({
@@ -67,4 +69,17 @@ test('a preset reference names a GitHub preset or a built-in preset', async () =
 		Effect.result(resolveConfiguration({ extends: ['beepboop:nightly'] }, unreachable)),
 	);
 	expect(Result.isFailure(unknown) && unknown.failure.message).toBe('Invalid preset reference');
+});
+
+test('a GitHub preset asks the loader for its JSON file and a missing file names the preset missing', async () => {
+	const requested: PublicRepositoryJsonFile[] = [];
+	const missing = await Effect.runPromise(Effect.result(resolveConfiguration(
+		{ extends: ['github>octo/presets:release#v1'] },
+		file => Effect.sync(() => {
+			requested.push(file);
+			return undefined;
+		}),
+	)));
+	expect(requested).toEqual([{ repository: 'octo/presets', path: 'release.json', ref: 'v1' }]);
+	expect(Result.isFailure(missing) && missing.failure.message).toBe('Preset missing');
 });

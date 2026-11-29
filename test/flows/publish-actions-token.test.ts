@@ -125,7 +125,7 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 			};
 			return revisionFiles(github, name, sha, 'token');
 		},
-		mintToken: () => Effect.succeed('minted'),
+		freshInstallationToken: () => Effect.succeed('minted'),
 		workflowRun: () => Effect.succeed({ title: '', path: '' }),
 	};
 	const log = { audit: () => Effect.void, execution: () => Effect.undefined };

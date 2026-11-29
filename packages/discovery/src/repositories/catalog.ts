@@ -3,6 +3,7 @@ import { discover } from '@/discovery/discover.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
+import type { PresetLoader } from '@/domain/configuration/presets.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics, configurationProblem } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
@@ -28,7 +29,7 @@ export interface CatalogSources {
 	installation(name: string): Effect.Effect<InstallationState, DomainError>;
 	identify(name: string): Effect.Effect<number, DomainError>;
 	snapshot(name: string, id: number): Effect.Effect<Snapshot, DomainError>;
-	preset(reference: string): Effect.Effect<{ value: unknown; sha: string }, DomainError>;
+	preset: PresetLoader;
 	inferConfiguration(snapshot: Snapshot, inventory: Inventory): Effect.Effect<string | undefined, DomainError>;
 	setupPullOpen(name: string, id: number): Effect.Effect<boolean, DomainError>;
 	resolvePublished(inventory: Inventory, name: string, id: number): Effect.Effect<Inventory>;
@@ -128,7 +129,7 @@ export class RepositoryCatalog {
 			if (document) {
 				yield* Effect.gen({ self: this }, function*() {
 					const raw = yield* fromSync((): unknown => JSON.parse(document));
-					const resolved = yield* resolveConfiguration(raw, ref => this.sources.preset(ref));
+					const resolved = yield* resolveConfiguration(raw, this.sources.preset);
 					discovered.configuration = resolved.configuration;
 					discovered.presetShas = resolved.presetShas;
 					discovered.diagnostics.push(...deprecatedKeyDiagnostics(resolved.deprecatedKeys));

@@ -53,7 +53,12 @@ export const blobTreeSchema = mutableStruct({
 	truncated: Schema.Boolean,
 	tree: mutableArray(mutableStruct({ path: textSchema, type: textSchema, mode: textSchema, sha: textSchema })),
 });
-export const contentSchema = mutableStruct({ encoding: Schema.String, content: Schema.String, size: Schema.Finite });
+export const githubContentEncodings = ['base64', 'none'] as const;
+export const contentSchema = mutableStruct({
+	encoding: Schema.Literals(githubContentEncodings),
+	content: Schema.String,
+	size: Schema.Finite,
+});
 export const namedSchema = mutableStruct({ name: textSchema });
 export const matchingRefSchema = mutableStruct({ ref: textSchema });
 export const ruleSchema = mutableStruct({ type: Schema.String });
@@ -96,7 +101,7 @@ export const workflowRunSchema = mutableStruct({
 	head_branch: Schema.NullOr(Schema.String),
 	run_attempt: countSchema,
 });
-export type WorkflowRun = Decoded<typeof workflowRunSchema>;
+export type GitHubWorkflowRun = Decoded<typeof workflowRunSchema>;
 export const workflowRunsSchema = mutableStruct({ workflow_runs: mutableArray(workflowRunSchema) });
 export const workflowJobsSchema = mutableStruct({
 	total_count: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
@@ -111,10 +116,11 @@ export const workflowJobsSchema = mutableStruct({
 	})),
 });
 export const dispatchSchema = Schema.NullOr(mutableStruct({ workflow_run_id: Schema.optional(countSchema) }));
-const assetSchema = mutableStruct({
+export const githubReleaseAssetStates = ['uploaded', 'open', 'starter'] as const;
+export const releaseAssetSchema = mutableStruct({
 	id: countSchema,
 	name: textSchema,
-	state: Schema.String,
+	state: Schema.Literals(githubReleaseAssetStates),
 	content_type: textSchema,
 });
 export const releaseSchema = mutableStruct({
@@ -126,7 +132,7 @@ export const releaseSchema = mutableStruct({
 	prerelease: Schema.Boolean,
 	html_url: Schema.String,
 	author: identified,
-	assets: mutableArray(assetSchema),
+	assets: mutableArray(releaseAssetSchema),
 });
 export type GitHubRelease = Decoded<typeof releaseSchema>;
 export const releaseNotesSchema = mutableStruct({ body: Schema.String });
@@ -148,4 +154,8 @@ export const checkRunsSchema = mutableStruct({
 		}),
 	),
 });
-export const commitStatusSchema = mutableStruct({ state: Schema.String, total_count: Schema.Finite });
+export const githubCombinedCommitStatusStates = ['error', 'failure', 'pending', 'success'] as const;
+export const commitStatusSchema = mutableStruct({
+	state: Schema.Literals(githubCombinedCommitStatusStates),
+	total_count: Schema.Finite,
+});

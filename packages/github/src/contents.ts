@@ -1,12 +1,14 @@
 import { Effect, Option, Schema } from 'effect';
+import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { parsePresetReference } from '@/domain/preset.ts';
+import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { tagRefPrefix } from '@/domain/ref-policy.ts';
-import { rawFile, rawPreset } from '@/github/raw.ts';
+import { tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { validRepository } from '@/domain/repository-name.ts';
+import { rawFile, rawJsonFile } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
 	commitSchema,
@@ -141,16 +143,15 @@ export function snapshotSource(
 	});
 }
 
-export function loadPreset(
+export function readPublicJsonFile(
 	github: GitHubRequests,
 	transport: Fetcher,
-	reference: string,
-): Effect.Effect<{ value: unknown; sha: string }, DomainError> {
+	file: PublicRepositoryJsonFile,
+): Effect.Effect<LoadedPreset | undefined, DomainError> {
 	return Effect.gen(function*() {
-		const parsed = parsePresetReference(reference);
-		if (parsed?.kind !== 'github') return yield* precondition('Invalid preset');
-		const { repository: name, preset, ref } = parsed;
-		const published = yield* rawPreset(transport, name, preset, ref);
+		const { repository: name, path, ref } = file;
+		if (!validRepository(name)) return yield* precondition('Invalid repository');
+		const published = yield* rawJsonFile(transport, name, path, ref);
 		if (Option.isSome(published)) return published.value;
 		// Public presets need no installation grant; repository configuration cannot redirect credential-bearing requests.
 		const metadata = yield* github.read(repositorySchema, `/repos/${name}`, '');
@@ -159,8 +160,8 @@ export function loadPreset(
 			`/repos/${name}/commits/${encodeURIComponent(ref ?? metadata.default_branch)}`,
 			'',
 		);
-		const content = yield* readFile(github, name, `${preset}.json`, commitSha, '');
-		if (content === null) return yield* precondition('Preset missing');
+		const content = yield* readFile(github, name, path, commitSha, '');
+		if (content === null) return undefined;
 		return { value: yield* fromSync((): unknown => JSON.parse(content)), sha: commitSha };
 	});
 }
