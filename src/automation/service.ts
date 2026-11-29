@@ -6,8 +6,8 @@ import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
 	currentOptions,
 	maintainSetup,
+	previouslyGeneratedSetupEdits,
 	rebuildingStatus,
-	setupEdits,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import { Store } from '@/automation/store.ts';
@@ -883,7 +883,7 @@ export class AutomationService {
 			const proposed = yield* this.proposedSetup(repository, pull.number);
 			if (!proposed) return;
 			const { saved, choices } = proposed;
-			const generated = setupEdits(saved);
+			const generated = previouslyGeneratedSetupEdits(saved);
 			const workflowPaths = (file: string | undefined) => file === undefined ? [] : [workflowPath(file)];
 			const workflows = choices.streams.flatMap(stream => [
 				...workflowPaths(stream.prepare?.file),

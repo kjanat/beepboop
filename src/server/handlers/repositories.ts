@@ -1,10 +1,10 @@
 import { Effect, Schema } from 'effect';
 import {
 	followsProposal,
+	previouslyGeneratedSetupEdits,
 	proposedSetupDocumentFields,
 	sameEdits,
 	savedSetup,
-	setupEdits,
 	workflowAccess,
 } from '@/automation/setup-proposal-maintenance.ts';
 import {
@@ -177,7 +177,7 @@ export const repositoryEndpoints = {
 						body,
 						edits: plan.edits,
 						expectedHead: head ?? undefined,
-						setupEdits: previous,
+						previouslyGeneratedSetupEdits: previous,
 						takeOver,
 						coAuthored: true,
 					});
@@ -221,7 +221,7 @@ function setupReview(input: { repository: string; choices?: SetupChoices | undef
 		const head = yield* setupHead(service.gateway, name, id, branch);
 		const branchFiles = head ? yield* generatedFiles(service.gateway, name, id, head) : undefined;
 		const branchConflict = !!head && saved?.head !== head && !branchFiles;
-		const previous = branchFiles ?? setupEdits(saved);
+		const previous = branchFiles ?? previouslyGeneratedSetupEdits(saved);
 		const priorConfiguration = previous.find(edit => edit.path === configurationPath)?.before ?? '';
 		const open = saved?.url !== undefined ? yield* openSetupPull(service.gateway, name, id) : undefined;
 		const proposed = open !== undefined && (snapshot.files[configurationPath] ?? '') === priorConfiguration

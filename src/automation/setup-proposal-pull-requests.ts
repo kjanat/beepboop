@@ -20,7 +20,7 @@ import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
 
 export interface SetupProposalRewrite {
-	readonly setupEdits: Edit[];
+	readonly previouslyGeneratedSetupEdits: Edit[];
 	readonly existingPull?: number | undefined;
 	readonly takeOver?: boolean;
 }
@@ -33,7 +33,7 @@ function setupProposalBranchPolicy(
 ): PullRequestBranchPolicy {
 	const { name, id } = snapshot.repository;
 	return {
-		editsAlreadyOnBranch: rewrite?.setupEdits ?? [],
+		editsAlreadyOnBranch: rewrite?.previouslyGeneratedSetupEdits ?? [],
 		checkExistingBranchBeforeCommit: (branchHead, token) =>
 			Effect.gen(function*() {
 				if (!rewrite || rewrite.takeOver === true) return;
@@ -43,11 +43,12 @@ function setupProposalBranchPolicy(
 					token,
 				)).files;
 				if (
-					changed.length >= 300 || changed.some(file => !rewrite.setupEdits.some(edit => edit.path === file.filename))
+					changed.length >= 300
+					|| changed.some(file => !rewrite.previouslyGeneratedSetupEdits.some(edit => edit.path === file.filename))
 				) {
 					return yield* precondition('Setup branch contains unrelated changes; review it before refreshing');
 				}
-				for (const edit of rewrite.setupEdits) {
+				for (const edit of rewrite.previouslyGeneratedSetupEdits) {
 					if ((yield* gateway.file(name, edit.path, branchHead, token)) !== edit.after) {
 						return yield* precondition(`Setup branch was edited: ${edit.path}`);
 					}
@@ -82,11 +83,11 @@ export function setupProposalPullRequest<R = never>(
 	gateway: RepositoryGateway,
 	draft: Omit<PullRequestDraft<R>, 'branchPolicy'> & SetupProposalRewrite,
 ): Effect.Effect<{ url: string; head: string }, DomainError, R> {
-	const { setupEdits, existingPull, takeOver, ...pull } = draft;
+	const { previouslyGeneratedSetupEdits, existingPull, takeOver, ...pull } = draft;
 	return pullRequest(gateway, {
 		...pull,
 		branchPolicy: setupProposalBranchPolicy(gateway, draft.snapshot, draft.branch, {
-			setupEdits,
+			previouslyGeneratedSetupEdits,
 			existingPull,
 			...(takeOver === undefined ? {} : { takeOver }),
 		}),

@@ -79,7 +79,7 @@ function currentInventory(store: Store, snapshot: Snapshot): Effect.Effect<Inven
 		Effect.map(stored => withRegistryStatus(discover(snapshot), stored?.inventory)),
 	);
 }
-export function setupEdits(saved: SetupDocument | undefined): Edit[] {
+export function previouslyGeneratedSetupEdits(saved: SetupDocument | undefined): Edit[] {
 	if (Array.isArray(saved?.edits)) return decodeSync(editsSchema, saved.edits);
 	return saved?.content === undefined ? [] : [{ path: configurationPath, before: '', after: saved.content }];
 }
@@ -181,7 +181,7 @@ export function maintainSetup(
 		}
 		const generated = yield* generatedFiles(gateway, name, id, pull.head);
 		if (!generated && saved.head !== pull.head) return;
-		const previous = generated ?? (yield* fromSync(() => setupEdits(saved)));
+		const previous = generated ?? (yield* fromSync(() => previouslyGeneratedSetupEdits(saved)));
 		const inventory = yield* currentInventory(store, snapshot);
 		const summary = `Inspected [${snapshot.sha}](https://github.com/${name}/commit/${snapshot.sha}).\n\n`
 			+ 'Discovered packages:\n'
@@ -276,7 +276,7 @@ export function maintainSetup(
 				edits: plan.edits,
 				expectedHead: pull.head,
 				checkpoint: () => current,
-				setupEdits: previous,
+				previouslyGeneratedSetupEdits: previous,
 				existingPull: pull.number,
 				coAuthored: true,
 			});
@@ -362,7 +362,7 @@ function migrateSetup(
 			body: setupBody(plan, { branch, defaultBranch: snapshot.repository.defaultBranch }),
 			edits: plan.edits,
 			expectedHead: head ?? undefined,
-			setupEdits: [],
+			previouslyGeneratedSetupEdits: [],
 			coAuthored: true,
 		});
 		yield* replaceDocument(sql(store.db), 'onboarding', 'repository_id', id, document, {
@@ -419,7 +419,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 		}\n\n${changeDetails(edits)}\n`,
 		edits,
 		expectedHead: head ?? undefined,
-		setupEdits: pull ? setupEdits(saved) : [],
+		previouslyGeneratedSetupEdits: pull ? previouslyGeneratedSetupEdits(saved) : [],
 		existingPull: pull?.number,
 		coAuthored: true,
 	});

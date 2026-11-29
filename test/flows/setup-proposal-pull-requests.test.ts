@@ -28,7 +28,7 @@ async function openedSetupProposal() {
 	const edit: Edit = { path: configurationPath, before: snapshot.files[configurationPath] ?? '', after: '{}\n' };
 	const draft = { snapshot, branch: onboardingBranch, title: 'Set up releases', edits: [edit] };
 	const created = await Effect.runPromise(
-		setupProposalPullRequest(gateway, { ...draft, body: 'First plan', setupEdits: [] }),
+		setupProposalPullRequest(gateway, { ...draft, body: 'First plan', previouslyGeneratedSetupEdits: [] }),
 	);
 	return { repository, gateway, snapshot, edit, draft, created, pull: one(repository.pulls, 'setup PR') };
 }
@@ -62,7 +62,7 @@ test('a setup proposal refuses a branch that someone edited or extended, unless 
 			...draft,
 			body: 'Plan',
 			expectedHead: edited.sha,
-			setupEdits: [edit],
+			previouslyGeneratedSetupEdits: [edit],
 		})),
 	).toBe(`Setup branch was edited: ${configurationPath}`);
 	const extended = world.github.push(repository, { 'NOTES.md': 'notes\n' }, 'Notes', onboardingBranch);
@@ -71,7 +71,7 @@ test('a setup proposal refuses a branch that someone edited or extended, unless 
 			...draft,
 			body: 'Plan',
 			expectedHead: extended.sha,
-			setupEdits: [edit],
+			previouslyGeneratedSetupEdits: [edit],
 		})),
 	).toBe('Setup branch contains unrelated changes; review it before refreshing');
 	const taken = await Effect.runPromise(
@@ -79,7 +79,7 @@ test('a setup proposal refuses a branch that someone edited or extended, unless 
 			...draft,
 			body: 'Plan',
 			expectedHead: extended.sha,
-			setupEdits: [edit],
+			previouslyGeneratedSetupEdits: [edit],
 			takeOver: true,
 		}),
 	);
@@ -94,7 +94,7 @@ test('a setup proposal refuses to update a pull request that was closed during t
 			...draft,
 			body: 'Plan',
 			expectedHead: created.head,
-			setupEdits: [edit],
+			previouslyGeneratedSetupEdits: [edit],
 			existingPull: pull.number,
 		})),
 	).toBe('Setup pull request changed during refresh');
