@@ -45,3 +45,5 @@ export type RegistryOutcome = ({ destination: ManagerDestinationId } & RegistryS
 export function isChannelOutcome(outcome: RegistryOutcome): outcome is ChannelOutcome {
 	return channelDestinationIds.some(id => id === outcome.destination);
 }
+
+export const notificationDestinationIdPattern = /^[\w-]{1,64}$/;

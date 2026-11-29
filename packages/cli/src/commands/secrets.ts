@@ -7,8 +7,12 @@ import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { credentialTables } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
+import {
+	credentialAliasDescription,
+	credentialAliasPattern,
+	githubSecretNamePattern,
+} from '@/domain/credential-names.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { credentialAliasDescription, credentialAliasPattern, githubSecretNamePattern } from '@/kernel/schema/ids.ts';
 
 function securityKey(
 	ask: (prompt: { kind: 'password'; message: string }) => Promise<unknown>,

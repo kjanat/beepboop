@@ -2,9 +2,10 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path';
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
+import { cliTokenPattern } from '@/auth/session-secrets.ts';
 import { local } from '@/cli/client/errors.ts';
 import { failure, signIn } from '@/cli/render/output.ts';
-import { cliTokenPattern, sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/schema/ids.ts';
 
 export interface Session {
 	token: string;

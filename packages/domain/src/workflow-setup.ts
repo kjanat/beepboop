@@ -1,8 +1,8 @@
 import { Effect, Schema, Struct } from 'effect';
 import { binaries } from '@/domain/binary-platforms.ts';
 import { refPattern, tagPrefixPattern, validRef, validTagPrefix, workflowFilePattern } from '@/domain/catalog.ts';
+import { credentialAliasPattern, githubSecretNamePattern } from '@/domain/credential-names.ts';
 import { existingTriggers, existingTriggersDescription, triggersOfExistingTriggers } from '@/domain/setup-terms.ts';
-import { credentialAliasPattern, githubSecretNamePattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
 	mapped,

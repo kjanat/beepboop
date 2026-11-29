@@ -18,8 +18,8 @@ import {
 import { repositoryView } from '@/discovery/contract.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
+import { approvalShaPattern } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
-import { approvalShaPattern } from '@/kernel/schema/ids.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
 	looseStruct,

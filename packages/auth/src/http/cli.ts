@@ -2,10 +2,11 @@ import { Effect } from 'effect';
 import { cliBearer, cliSubject } from '@/auth/cli-sessions.ts';
 import { AuthPages } from '@/auth/pages.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
+import { cliToken, confirmationCode, loginSecretPattern } from '@/auth/session-secrets.ts';
 import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { responseText } from '@/kernel/http/body.ts';
-import { cliToken, confirmationCode, loginSecretPattern, sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/schema/ids.ts';
 
 /** Browser approval and a one-time, verifier-bound exchange, using the existing OAuth login. */
 export function cliAuthRoute(

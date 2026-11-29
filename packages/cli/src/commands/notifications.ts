@@ -7,7 +7,7 @@ import { emit, failure } from '@/cli/render/output.ts';
 import { notificationTable } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
 import { notificationKinds, parseWatchedPackage, watchedPackagePattern } from '@/domain/catalog.ts';
-import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
+import { credentialAliasPattern } from '@/domain/credential-names.ts';
 
 export const notifications = group('notifications').description('Send package releases to Slack and HTTPS webhooks')
 	.command(

@@ -1,7 +1,8 @@
 import { Schema } from 'effect';
 import type { WatchedRegistry } from '@/domain/catalog.ts';
 import { jsrPackageNamePattern, notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
-import { credentialAliasPattern, notificationDestinationIdPattern } from '@/kernel/schema/ids.ts';
+import { credentialAliasPattern } from '@/domain/credential-names.ts';
+import { notificationDestinationIdPattern } from '@/domain/destinations.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, matchesPattern, mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
 

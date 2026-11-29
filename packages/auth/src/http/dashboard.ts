@@ -5,13 +5,13 @@ import { cliAuthRoute } from '@/auth/http/cli.ts';
 import { AuthPages } from '@/auth/pages.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import type { LoginFlow } from '@/auth/session-documents.ts';
+import { loginSecretPattern } from '@/auth/session-secrets.ts';
 import { text } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { loginSecretPattern } from '@/kernel/schema/ids.ts';
 
 export const dashboardSignOutPath = '/auth/logout';
 

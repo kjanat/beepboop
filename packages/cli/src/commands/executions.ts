@@ -11,8 +11,8 @@ import { routes } from '@/contract/routes.ts';
 import type { ExecutionStateView, ExecutionView } from '@/contract/views.ts';
 import { executionStates, recoveryActions } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
+import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
-import { approvalShaPattern } from '@/kernel/schema/ids.ts';
 
 const recoveryVerb = { reconcile: 'Reconciling', retry: 'Retrying', redispatch: 'Dispatching' } as const;
 const checkVerb = {

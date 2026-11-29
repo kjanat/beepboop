@@ -1,10 +1,11 @@
 import { Effect } from 'effect';
 import type { CLISessionStore } from '@/auth/adapters/d1/cli-sessions.ts';
 import type { AuthBindings } from '@/auth/service.ts';
+import { cliTokenPattern } from '@/auth/session-secrets.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { unauthenticated } from '@/domain/problems/domain-error.ts';
-import { cliTokenPattern, sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/schema/ids.ts';
 
 type CLIEnvironment = Pick<AuthBindings, 'ADMIN_SUBJECT'> & Partial<Pick<AuthBindings, 'DB'>>;
 export function cliBearer(request: Request): string | undefined {
