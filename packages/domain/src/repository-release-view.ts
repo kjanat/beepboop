@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import { legacyVersionLandings } from '@/domain/setup-terms.ts';
+import { legacyVersionLandings, versionLandingSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -10,7 +10,8 @@ export const streamRelease = Schema.Union([
 	mutableStruct({
 		kind: Schema.Literal('prepares'),
 		summary: Schema.String,
-		lands: Schema.Literals(legacyVersionLandings),
+		lands: Schema.Literals(legacyVersionLandings).annotate({ deprecated: true }),
+		versionLands: versionLandingSchema,
 		through: Schema.Literals(preparationRouteKinds),
 	}),
 ]);

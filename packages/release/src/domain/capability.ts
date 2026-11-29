@@ -121,6 +121,7 @@ export function streamReleases(repository: RepositoryRecord): Record<string, Str
 					kind: capability.kind,
 					summary,
 					lands: legacyBumpOfVersionLanding[capability.lands],
+					versionLands: capability.lands,
 					through: capability.through.kind,
 				}
 				: { kind: capability.kind, summary };

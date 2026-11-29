@@ -1,3 +1,4 @@
+import { versionLandingOfPreparationResult } from '@/domain/preparation-result.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { requiredPublications } from '@/release/domain/execution-facts.ts';
@@ -28,7 +29,12 @@ export function executionViewOf(execution: Execution) {
 			: githubHref(execution.repository, 'actions', 'runs', String(execution.runId)),
 		releaseUrl: tag === undefined ? undefined : githubHref(execution.repository, 'releases', 'tag', tag),
 		workflowFile: execution.workflow?.file,
-		preparationResult: result && { kind: result.kind, url: result.url, head: result.head },
+		preparationResult: result && {
+			kind: result.kind,
+			versionLands: versionLandingOfPreparationResult[result.kind],
+			url: result.url,
+			head: result.head,
+		},
 		publications: execution.publications.map(({ id, name, manager, version, outcome }) => ({
 			id,
 			name,

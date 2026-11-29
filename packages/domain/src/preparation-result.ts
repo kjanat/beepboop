@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
+import type { AutoMergeMethod, VersionLanding } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -9,6 +9,10 @@ export type AutoMerge =
 export type PreparationResult =
 	| { kind: 'pull-request'; url: string; head: string; autoMerge?: AutoMerge }
 	| { kind: 'commit'; url: string; head: string };
+export const versionLandingOfPreparationResult = {
+	'pull-request': 'via-version-pr',
+	commit: 'via-direct-commit',
+} as const satisfies Record<PreparationResult['kind'], VersionLanding>;
 
 const autoMergeMethod = Schema.Literals(autoMergeMethods);
 export const autoMergeSchema = Schema.Union([

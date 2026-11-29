@@ -273,7 +273,13 @@ async function configuredWidget(change: (main: Record<string, unknown>) => void)
 test('a stream that prepares names where the version lands', async () => {
 	const repository = await configuredWidget(() => {});
 	const summary = 'Beepboop opens a version PR that writes the new version of main to the package manifests.';
-	expect(await release(repository)).toEqual({ kind: 'prepares', summary, lands: 'pr', through: 'manifests' });
+	expect(await release(repository)).toEqual({
+		kind: 'prepares',
+		summary,
+		lands: 'pr',
+		versionLands: 'via-version-pr',
+		through: 'manifests',
+	});
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
 	expect(form.buttons).toEqual(['Choose', 'Release']);
@@ -308,6 +314,7 @@ test('a stream with a preparation workflow names it', async () => {
 		kind: 'prepares',
 		summary: 'prepare.yml prepares the new version of main.',
 		lands: 'pr',
+		versionLands: 'via-version-pr',
 		through: 'workflow',
 	});
 });
@@ -331,6 +338,7 @@ test('a tag-versioned stream with version files names them', async () => {
 		kind: 'prepares',
 		summary: 'Beepboop opens a version PR that writes the new version of main to VERSION and docs/version.json.',
 		lands: 'pr',
+		versionLands: 'via-version-pr',
 		through: 'files',
 	});
 });

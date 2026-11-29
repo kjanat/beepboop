@@ -9,7 +9,15 @@ import { workflowChoices } from '@/server/views/workflows.ts';
 
 test('only a stream that releases or prepares starts a release', () => {
 	expect(startsReleases({ kind: 'releases', summary: '' })).toBe(true);
-	expect(startsReleases({ kind: 'prepares', summary: '', lands: 'pr', through: 'manifests' })).toBe(true);
+	expect(
+		startsReleases({
+			kind: 'prepares',
+			summary: '',
+			lands: 'pr',
+			versionLands: 'via-version-pr',
+			through: 'manifests',
+		}),
+	).toBe(true);
 	expect(startsReleases({ kind: 'observes', summary: '' })).toBe(false);
 	expect(startsReleases({ kind: 'unpublishable', summary: '' })).toBe(false);
 	expect(startsReleases(undefined)).toBe(false);
