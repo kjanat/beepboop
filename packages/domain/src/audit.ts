@@ -1,3 +1,5 @@
+import { repositoryNameText } from '@/domain/repository-name.ts';
+
 export const systemComponents = ['beepboop', 'winget'] as const;
 export type SystemComponent = (typeof systemComponents)[number];
 export type Actor =
@@ -91,8 +93,10 @@ function parseRun(value: string): Actor | undefined {
 		: { kind: 'run', runId, repositoryId, attempt };
 }
 
+const actionStartPattern = new RegExp(`^github-actions:(${repositoryNameText})#([1-9][0-9]*)$`);
+
 function parseActionStart(value: string): Actor | undefined {
-	const start = /^github-actions:([\w.-]+\/[\w.-]+)#([1-9][0-9]*)$/.exec(value);
+	const start = actionStartPattern.exec(value);
 	const runId = identifier(start?.[2]);
 	return start?.[1] === undefined || runId === undefined
 		? undefined
@@ -157,8 +161,4 @@ export function actorLabel(actor: Actor): string {
 		case 'admin':
 			return 'Administrator';
 	}
-}
-
-export function runRepository(target: string): string | undefined {
-	return /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)/.exec(target)?.[1];
 }

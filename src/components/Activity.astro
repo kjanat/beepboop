@@ -1,7 +1,8 @@
 ---
 import Arrow from '@/components/Arrow.astro';
 import Time from '@/components/Time.astro';
-import { actorLabel, parseActor, runRepository } from '@/domain/audit.ts';
+import { actorLabel, parseActor } from '@/domain/audit.ts';
+import { repositoryNameText } from '@/domain/repository-name.ts';
 import { githubHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 
@@ -9,6 +10,12 @@ interface Props {
 	data: ViewOf<'activity'>;
 }
 const { data } = Astro.props;
+const runTarget = new RegExp(
+	`^(?:https://github\\.com/)?(${repositoryNameText})`,
+);
+function runRepository(target: string): string | undefined {
+	return runTarget.exec(target)?.[1];
+}
 function activityActor(
 	value: string,
 	target: string,

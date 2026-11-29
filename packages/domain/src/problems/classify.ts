@@ -8,7 +8,6 @@ interface Classified {
 	message: string;
 }
 
-const d1Failure = /^D1_ERROR\b/;
 const rpcDomainError = Schema.TaggedStruct('DomainError', {
 	problem: apiError,
 	message: Schema.String,
@@ -22,10 +21,6 @@ export function classify(error: unknown, incident: string): Classified {
 	}
 	if (error instanceof Schema.SchemaError) {
 		const problem: ApiError = { code: 'internal', incident };
-		return { problem, message: messageOf(problem) };
-	}
-	if (error instanceof Error && d1Failure.test(error.message)) {
-		const problem: ApiError = { code: 'upstream', service: 'd1', retryable: true };
 		return { problem, message: messageOf(problem) };
 	}
 	if (error instanceof SyntaxError) {

@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
-import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
+import type { ApiError } from '@/domain/problems/domain-error.ts';
+import { DomainError, messageOf } from '@/domain/problems/domain-error.ts';
 import { parseWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 
@@ -29,17 +30,29 @@ export interface Sql {
 	readonly batch: (statements: SqlStatement[]) => Effect.Effect<unknown[], DomainError>;
 }
 
+const d1Failure = /^D1_ERROR\b/;
+const d1Unavailable: ApiError = { code: 'upstream', service: 'd1', retryable: true };
+
+function d1Error(error: unknown): DomainError {
+	return error instanceof Error && d1Failure.test(error.message)
+		? new DomainError({ problem: d1Unavailable, message: messageOf(d1Unavailable), detail: error.message, cause: error })
+		: toDomainError(error);
+}
+
+function d1<A>(run: () => Promise<A>): Effect.Effect<A, DomainError> {
+	return Effect.tryPromise({ try: run, catch: d1Error });
+}
+
 export function sql(db: SqlDatabase | Sql): Sql {
 	if ('statement' in db) return db;
 	const statement = (query: string, ...values: unknown[]) =>
 		values.length ? db.prepare(query).bind(...values) : db.prepare(query);
 	return {
 		statement,
-		first: (query, ...values) => fromPromise(() => statement(query, ...values).first()),
-		all: (query, ...values) =>
-			fromPromise(() => statement(query, ...values).all()).pipe(Effect.map(result => result.results)),
-		run: (query, ...values) => fromPromise(() => statement(query, ...values).run()),
-		batch: statements => fromPromise(() => db.batch(statements)),
+		first: (query, ...values) => d1(() => statement(query, ...values).first()),
+		all: (query, ...values) => d1(() => statement(query, ...values).all()).pipe(Effect.map(result => result.results)),
+		run: (query, ...values) => d1(() => statement(query, ...values).run()),
+		batch: statements => d1(() => db.batch(statements)),
 	};
 }
 
