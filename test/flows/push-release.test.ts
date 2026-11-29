@@ -6,6 +6,7 @@ import { eachDirectory } from '@root/test/support/directories.ts';
 import type { CheckRun, Repository } from '@root/test/support/github.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer, field, text } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { releaseExecutions } from '@root/test/support/releases.ts';
 import { licenseText, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { applySetup, previewSetup } from '@root/test/support/setup.ts';
@@ -286,6 +287,7 @@ test('a run of the failed release that still runs keeps its tag', async () => {
 
 test('a version on its registry under another dist-tag stops the takeover at its ref step', async () => {
 	const { repository, api, oid } = await taggedFailure('push', undefined, async (identity, id) => {
+		const logs = loggedErrors();
 		await runAction(world, 'report', identity, {
 			EXECUTION_ID: id,
 			PUBLICATIONS: JSON.stringify([
@@ -299,6 +301,12 @@ test('a version on its registry under another dist-tag stops the takeover at its
 				},
 			]),
 		});
+		expect(logs.events()).toContainEqual(expect.objectContaining({
+			event: 'route.deprecated',
+			path: '/api/workflow/report',
+			field: 'publications[].channel',
+			replacement: 'publications[].distTag',
+		}));
 	});
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);

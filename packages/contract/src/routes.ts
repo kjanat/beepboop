@@ -47,6 +47,7 @@ import { setupPlan } from '@/domain/setup-plan.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
+import { reportedArtifactSchema, reportedPublicationSchema } from '@/domain/workflow-report.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
@@ -608,8 +609,8 @@ export const routes = {
 		idempotent: true,
 		request: mutableStruct({
 			executionId: text,
-			publications: Schema.optional(mutableArray(Schema.Unknown)),
-			artifacts: Schema.optional(mutableArray(Schema.Unknown)),
+			publications: Schema.optional(mutableArray(reportedPublicationSchema)),
+			artifacts: Schema.optional(mutableArray(reportedArtifactSchema)),
 		}),
 		response: executionView,
 	}),

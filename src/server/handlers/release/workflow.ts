@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import type { DispatchedExecution } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { routes } from '@/contract/routes.ts';
@@ -6,24 +6,21 @@ import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { parseActor, runAttemptActor } from '@/domain/audit.ts';
-import { reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { conflict, decodeRequest, forbidden, precondition } from '@/domain/problems/domain-error.ts';
+import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { outcomes } from '@/domain/publication-outcomes.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
-import { mutableStruct } from '@/kernel/schema/structs.ts';
-import { timestamp } from '@/kernel/schema/timestamp.ts';
+import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
-import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 import {
 	preparedFilesMatchingPlan,
 	workflowRunReleaseStartRefusal,
@@ -34,8 +31,6 @@ import { deprecatedField, workflow, workflowToken } from '@/server/handlers/kit.
 import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
 import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
 
-const reportedOutcomes = [...outcomes, 'rate-limited'] as const;
-
 export function dispatchedExecution(execution: Execution): DispatchedExecution {
 	return {
 		repositoryId: execution.repositoryId,
@@ -45,42 +40,10 @@ export function dispatchedExecution(execution: Execution): DispatchedExecution {
 		runTitle: expectedRunTitle(execution),
 	};
 }
-const reportedFields = mutableStruct({
-	id: Schema.String.check(Schema.isMinLength(1)),
-	manager: Schema.Literals(reportableManagerNames).annotate({ message: 'Invalid publication' }),
-	name: Schema.String.check(Schema.isMinLength(1)),
-	version: Schema.String.check(Schema.isMinLength(1)),
-	required: Schema.optional(Schema.Unknown),
-	digest: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
-	url: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
-	distTag: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
-	channel: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
-	outcome: Schema.Literals(reportedOutcomes).annotate({ message: 'Invalid publication' }),
-	retryAfter: Schema.optional(Schema.Unknown),
-});
-function publication(raw: unknown): Effect.Effect<Publication, DomainError> {
-	return Effect.gen(function*() {
-		const { required, outcome, retryAfter, channel, ...reported } = yield* decodeRequest(reportedFields, raw);
-		const distTag = reported.distTag ?? channel;
-		const common = { ...reported, ...(distTag === undefined ? {} : { distTag }), required: required !== false };
-		if (outcome !== 'rate-limited') return { ...common, outcome };
-		return {
-			...common,
-			outcome,
-			retryAfter: yield* decodeRequest(
-				timestamp,
-				retryAfter,
-			),
-		};
-	});
+function publication({ required, channel, ...reported }: ReportedPublication): Publication {
+	const distTag = reported.distTag ?? channel;
+	return { ...reported, ...(distTag === undefined ? {} : { distTag }), required: required !== false };
 }
-const artifact: Schema.Codec<Artifact, unknown> = mutableStruct({
-	id: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
-	runId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
-	name: Schema.String.check(Schema.isMinLength(1)),
-	digest: Schema.String.check(Schema.isMinLength(1)),
-	expiresAt: Schema.String.check(Schema.isMinLength(1)),
-});
 
 function owned(context: EnrolledContext, id: string): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
@@ -296,8 +259,12 @@ export const workflowEndpoints = {
 	workflowReport: workflow(routes.workflowReport, (input, context) =>
 		Effect.gen(function*() {
 			yield* bound(context, input.executionId);
-			const publications = yield* Effect.forEach(input.publications ?? [], publication);
-			const artifacts = yield* Effect.forEach(input.artifacts ?? [], raw => decodeRequest(artifact, raw));
+			const reported = input.publications ?? [];
+			if (reported.some(entry => entry.channel !== undefined)) {
+				yield* deprecatedField(routes.workflowReport, 'publications[].channel', 'publications[].distTag');
+			}
+			const publications = reported.map(publication);
+			const artifacts = input.artifacts ?? [];
 			return executionViewOf(
 				yield* context.service.coordinators.report(
 					context.identity.repositoryId,
