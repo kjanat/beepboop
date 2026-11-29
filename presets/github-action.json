@@ -21,7 +21,7 @@
 			},
 			"workflows": {
 				"aliases": {
-					"file": "aliases.yml",
+					"file": "action-aliases.yml",
 					"needs": [
 						"release"
 					],

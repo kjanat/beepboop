@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { materialize } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { npmManifest } from '@root/test/support/repositories.ts';
-import { Effect, Result } from 'effect';
+import { Effect, Result, Schema } from 'effect';
 import { parse, stringify } from 'yaml';
 import { requestBody } from '@/actions/protocol.ts';
 import { discover } from '@/discovery/domain/discover.ts';
+import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
+import { actionAliasesWorkflowFile, actionReleaseWorkflowFile } from '@/setup/contract.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
@@ -25,6 +28,23 @@ function snapshot(files: Record<string, string>): Snapshot {
 function preview(source: Snapshot, choices?: SetupChoices) {
 	return Effect.runPromise(previewSetup(source, discover(source), choices, { head: null }));
 }
+
+test('the github-action preset names the release and aliases workflows that setup generates', () => {
+	const file = mutableStruct({ file: Schema.String });
+	const preset = decodeSync(
+		mutableStruct({
+			streams: mutableStruct({
+				main: mutableStruct({
+					release: mutableStruct({ workflow: file }),
+					workflows: mutableStruct({ aliases: file }),
+				}),
+			}),
+		}),
+		builtinPresets['github-action'],
+	);
+	expect(preset.streams.main.release.workflow.file).toBe(actionReleaseWorkflowFile);
+	expect(preset.streams.main.workflows.aliases.file).toBe(actionAliasesWorkflowFile('main'));
+});
 
 test('Yarn build suggestions respect the packageManager major version', () => {
 	for (const [version, install] of [['1.22.22', '--frozen-lockfile'], ['4.10.3', '--immutable']]) {

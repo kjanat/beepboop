@@ -47,7 +47,13 @@ import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
 import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { bumpable, setupChoicesInputCodec, setupChoicesSchema, startable } from '@/setup/contract.ts';
+import {
+	actionAliasesWorkflowFile,
+	bumpable,
+	setupChoicesInputCodec,
+	setupChoicesSchema,
+	startable,
+} from '@/setup/contract.ts';
 import type { SetupPlan } from '@/setup/plan.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
@@ -647,7 +653,7 @@ function drafted(
 			}
 			if (selection.bump) updated.prepare = { ...object(updated.prepare), bump: selection.bump };
 			if (selection.actionRelease && selection.release) {
-				const file = `${selection.name === 'main' ? 'action' : selection.name}-aliases.yml`;
+				const file = actionAliasesWorkflowFile(selection.name);
 				const previousAlias = object(object(current.workflows).aliases), aliasRefs = object(previousAlias.refs);
 				const ownedAlias = previousAlias.file === file && aliasRefs.phase === 'aliases'
 					&& Array.isArray(previousAlias.needs) && previousAlias.needs.length === 1
