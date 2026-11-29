@@ -42,7 +42,7 @@ import { repositoryName, repositoryReference } from '@/github/repository-referen
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
-import { admin, adminWithRequestDecoder, storedRepository } from '@/server/handlers/kit.ts';
+import { admin, adminWithRequestDecoder, deprecatedField, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import { encodeSetupDocumentForStorage } from '@/setup/document.ts';
@@ -101,12 +101,7 @@ export const repositoryEndpoints = {
 		routes.repositoriesGateSkip,
 		(input, context) =>
 			input.skip === false
-				? Effect.logWarning('route.deprecated').pipe(
-					Effect.annotateLogs({
-						path: routes.repositoriesGateSkip.path,
-						field: 'skip',
-						replacement: routes.repositoriesGateRestore.path,
-					}),
+				? deprecatedField(routes.repositoriesGateSkip, 'skip', routes.repositoriesGateRestore.path).pipe(
 					Effect.andThen(changeGate(input, context, 'restore')),
 				)
 				: changeGate(input, context, 'skip'),

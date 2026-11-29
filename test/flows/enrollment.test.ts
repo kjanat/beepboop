@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { KeyObject, sign } from 'node:crypto';
 import { bearer, field, text } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -112,6 +113,26 @@ test.each(
 	expect(verified.status).toBe(status);
 	if (status === 200) expect(text(verified.body, 'proof')).not.toBe('');
 	else expect(verified.body).not.toHaveProperty('proof');
+});
+
+test('a challenge request with the deprecated register field still answers and warns', async () => {
+	const api = bearer(world, await world.cliSession());
+	const deprecation = expect.objectContaining({
+		event: 'route.deprecated',
+		path: '/api/authenticators/options',
+		field: 'register',
+		replacement: 'kind',
+	});
+	const current = loggedErrors();
+	expect((await api('/api/authenticators/options', { kind: 'register' })).status).toBe(200);
+	expect(current.events()).not.toContainEqual(deprecation);
+	const registering = loggedErrors();
+	expect((await api('/api/authenticators/options', { register: true })).status).toBe(200);
+	expect(registering.events()).toContainEqual(deprecation);
+	const authenticating = loggedErrors();
+	const refused = await api('/api/authenticators/options', { register: false });
+	expect([refused.status, text(refused.body, 'error')]).toEqual([422, 'Enroll an authenticator first.']);
+	expect(authenticating.events()).toContainEqual(deprecation);
 });
 
 test('two initial enrollment challenges can commit only one first key', async () => {

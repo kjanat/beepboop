@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
@@ -31,10 +32,19 @@ async function workflowToken(body: Record<string, unknown>): Promise<{ status: n
 
 test('a token request names the bot identity by includeBotIdentity or by the deprecated identity field', async () => {
 	expect(await workflowToken({})).toEqual({ status: 200, bot: undefined });
-	for (const body of [{ includeBotIdentity: true }, { identity: true }]) {
+	for (const [body, warned] of [[{ includeBotIdentity: true }, false], [{ identity: true }, true]] as const) {
+		const logs = loggedErrors();
 		const issued = await workflowToken(body);
 		expect(issued.status).toBe(200);
 		expect(issued.bot).toMatchObject({ login: expect.stringMatching(/\[bot\]$/) });
+		const deprecation = expect.objectContaining({
+			event: 'route.deprecated',
+			path: '/api/workflow/token',
+			field: 'identity',
+			replacement: 'includeBotIdentity',
+		});
+		if (warned) expect(logs.events()).toContainEqual(deprecation);
+		else expect(logs.events()).not.toContainEqual(deprecation);
 	}
 });
 

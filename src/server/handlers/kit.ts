@@ -53,6 +53,10 @@ export function readyRepository(
 	return storedRepository(service, id, missing).pipe(Effect.flatMap(requireReady));
 }
 
+export function deprecatedField(route: AnyRoute, field: string, replacement: string): Effect.Effect<void> {
+	return Effect.logWarning('route.deprecated').pipe(Effect.annotateLogs({ path: route.path, field, replacement }));
+}
+
 export interface Endpoint<R extends AnyRoute> {
 	route: R;
 	run(context: Context, read: Effect.Effect<unknown, DomainError>): Effect.Effect<unknown, DomainError>;

@@ -30,7 +30,7 @@ import {
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import type { EnrolledContext } from '@/server/handlers/kit.ts';
-import { workflow, workflowToken } from '@/server/handlers/kit.ts';
+import { deprecatedField, workflow, workflowToken } from '@/server/handlers/kit.ts';
 import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
 import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
 
@@ -139,24 +139,28 @@ export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
 		(input, { env, identity, service }) =>
-			issueWorkflowToken(
-				identity,
-				{
-					permissions: input.permissions,
-					purpose: input.purpose,
-					includeBotIdentity: input.includeBotIdentity ?? input.identity ?? false,
-					executionId: input.executionId,
-				},
-				env.ownerId,
-				service.gateway,
-				{
-					audit: (actor, action, target) => service.store.audit(parseActor(actor), action, target),
-					execution: id =>
-						service.coordinators.execution(identity.repositoryId, id).pipe(
-							Effect.map(execution => execution && dispatchedExecution(execution)),
-						),
-				},
-			),
+			(input.identity === undefined
+				? Effect.void
+				: deprecatedField(routes.workflowToken, 'identity', 'includeBotIdentity')).pipe(
+					Effect.andThen(issueWorkflowToken(
+						identity,
+						{
+							permissions: input.permissions,
+							purpose: input.purpose,
+							includeBotIdentity: input.includeBotIdentity ?? input.identity ?? false,
+							executionId: input.executionId,
+						},
+						env.ownerId,
+						service.gateway,
+						{
+							audit: (actor, action, target) => service.store.audit(parseActor(actor), action, target),
+							execution: id =>
+								service.coordinators.execution(identity.repositoryId, id).pipe(
+									Effect.map(execution => execution && dispatchedExecution(execution)),
+								),
+						},
+					)),
+				),
 	),
 	workflowStart: workflow(routes.workflowStart, (input, context) =>
 		Effect.gen(function*() {

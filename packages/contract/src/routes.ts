@@ -88,16 +88,7 @@ const deprecatedAuthenticatorChallengeRequest = mutableStruct({
 	register: Schema.optional(Schema.Boolean),
 	label: Schema.optional(Schema.String),
 	proof,
-}).pipe(Schema.decodeTo(authenticatorChallengeRequest, {
-	decode: SchemaGetter.transform(({ register, ...registration }) =>
-		register === true ? { kind: 'register' as const, ...registration } : { kind: 'authenticate' as const }
-	),
-	encode: SchemaGetter.transform(request =>
-		request.kind === 'register'
-			? { register: true, ...(request.label === undefined ? {} : { label: request.label }), proof: request.proof }
-			: { register: false }
-	),
-}));
+});
 const executionRef = mutableStruct({ id: text, repositoryId: Schema.optional(id) });
 export const executionFilter = mutableStruct({
 	repository: Schema.optional(text),

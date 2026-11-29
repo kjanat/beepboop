@@ -99,6 +99,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `POST /api/workflow/release` is now `POST /api/workflow/publish-release`, the route of the `publish-release` Actions client mode. The old path still publishes the GitHub release, answers with a `Deprecation` header and logs `route.deprecated`.
 - `POST /api/credentials/sync` is a deprecated path of `POST /api/credentials/deliver-secrets`. It still copies the stored value to its GitHub secret grants, answers with a `Deprecation` header and logs `route.deprecated`.
 - Revoking a grant is `POST /api/grants/revoke`. `POST /api/credentials/revoke` still revokes the grant, answers with a `Deprecation` header and logs `route.deprecated`.
+- The `identity` field of `POST /api/workflow/token` is now `includeBotIdentity`. A request with `identity` still returns the bot identity and logs `route.deprecated` with the field and its replacement.
+- The `register` field of `POST /api/authenticators/options` is now `kind`. A request with `register` still answers and logs `route.deprecated` with the field and its replacement.
 - The `gitId` output of `actions/token` is now `git-identity`. Both carry the same JSON. Setup writes `git-identity` into the workflows it generates, and moves a `publish-refs` step that reads `gitId` to `git-identity`.
 - The `credentials` input of `actions/publish` is now `credential-env`. The old input still maps environment variables to aliases and warns.
 - The `pull-request-operation` output of `actions/pull-request` is now `pull-request-change`. Both carry the same value.
