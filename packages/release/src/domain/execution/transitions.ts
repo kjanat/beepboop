@@ -88,6 +88,12 @@ export function admittedToPublish(execution: Execution, approvedAt: number): Exe
 	return withoutReason(inState({ ...execution, approvedAt }, 'ready'));
 }
 
+export function withoutApprovalRequest(execution: Execution): Execution {
+	if (execution.state !== 'awaiting-approval') return execution;
+	const { approvalRequest: _approvalRequest, ...fields } = execution;
+	return fields;
+}
+
 export function reopenedForApproval(execution: Execution): Execution {
 	return withoutReason(inState({ ...execution, publications: reopened(execution.publications) }, 'awaiting-approval'));
 }

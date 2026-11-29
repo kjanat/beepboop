@@ -39,7 +39,7 @@ export interface CatalogSources {
 		repository: RepositoryRecord,
 		document: string,
 		snapshot: Snapshot,
-	): Effect.Effect<void, DomainError>;
+	): Effect.Effect<RepositoryRecord, DomainError>;
 }
 
 export class RepositoryCatalog {
@@ -159,8 +159,7 @@ export class RepositoryCatalog {
 			}
 			discovered.inventory = yield* this.sources.resolvePublished(discovered.inventory, name, id);
 			const { repository, document: saved } = yield* this.sources.store.saveDiscovery(discovered);
-			yield* this.sources.refreshed(name, repository, saved, snapshot);
-			return repository;
+			return yield* this.sources.refreshed(name, repository, saved, snapshot);
 		}).pipe(
 			Effect.withSpan('repository.refresh', { attributes: { repositoryId: id, repository: name } }),
 			Effect.annotateLogs({ repositoryId: id, repository: name }),

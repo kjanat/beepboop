@@ -31,7 +31,7 @@ import {
 } from '@/publication/registries/verify.ts';
 import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
 import { createDistribution, readDistributionFile, readDistributionMode } from '@/release/distribution/validation.ts';
-import { mergePublications } from '@/release/domain/execution/execution.ts';
+import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { PackageTagView } from '@/release/domain/package-tag-page.ts';
@@ -416,7 +416,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 						);
 					}
 				}
-				if (!execution.refPlan) {
+				let plan = execution.refPlan;
+				if (!plan) {
 					if (complete) return yield* precondition('Ref plan has not been authorized');
 					const read = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 					yield* requireImmutableReleases({
@@ -477,16 +478,15 @@ export class RefPublication extends Context.Service<RefPublication, {
 						yield* modulePrefixes(execution),
 						execution.reclaims ?? [],
 					);
-					execution.refPlan = yield* signing.sign({
+					plan = yield* signing.sign({
 						repository: execution.repository,
 						executionId: id,
 						version,
 						changes,
 						...(distribution ? { distribution } : {}),
 					});
-					yield* executions.put(execution);
+					yield* executions.put({ ...execution, refPlan: plan });
 				}
-				const plan = execution.refPlan;
 				if (!complete && plan.distribution && policy.distribution) {
 					if (
 						files.length !== policy.distribution.files.length
@@ -527,8 +527,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 				if (complete) {
 					const problem = yield* distributionProblem(execution, plan, refs);
 					if (problem) return yield* precondition(problem);
-					if (request.versionTag) {
-						const tag = request.versionTag;
+					const tag = request.versionTag;
+					if (tag) {
 						const primary = plan.changes[0];
 						if (
 							policy.phase !== 'version' || tag.name !== `${policy.prefix}${version}`
@@ -541,17 +541,19 @@ export class RefPublication extends Context.Service<RefPublication, {
 						if (execution.confirmedTagOid && execution.confirmedTagOid !== tag.oid) {
 							return yield* precondition('Confirmed version tag changed');
 						}
-						execution.confirmedTagOid = tag.oid;
 					}
-					execution.publications = yield* mergePublications(execution.publications, [{
-						id: `refs:${execution.operation}`,
-						manager: 'workflow',
-						name: execution.repository,
-						version,
-						outcome: 'succeeded',
-						required: true,
-					}]);
-					yield* executions.put(execution);
+					const confirmed: Execution = tag ? { ...execution, confirmedTagOid: tag.oid } : execution;
+					yield* executions.put(withPublications(
+						confirmed,
+						yield* mergePublications(confirmed.publications, [{
+							id: `refs:${confirmed.operation}`,
+							manager: 'workflow',
+							name: confirmed.repository,
+							version,
+							outcome: 'succeeded',
+							required: true,
+						}]),
+					));
 				}
 				return plan;
 			});

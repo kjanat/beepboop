@@ -30,7 +30,12 @@ import type { LedgerPackage } from '@/publication/contract.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
 import { settledStates } from '@/release/domain/execution/states.ts';
-import { admittedToPublish, reopenedForApproval, supersededBy } from '@/release/domain/execution/transitions.ts';
+import {
+	admittedToPublish,
+	reopenedForApproval,
+	supersededBy,
+	withoutApprovalRequest,
+} from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { CommitGates, GateOutcome } from '@/release/domain/gate-evaluation.ts';
 import { commitGateFindings, mergedOutcomes, stoppedByGateFindings } from '@/release/domain/gate-evaluation.ts';
@@ -379,9 +384,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						if (Result.isFailure(result)) {
 							const { failure } = result;
 							if (failure.problem.code !== 'precondition') return yield* failure;
-							const next = { ...execution, reason: failure.message };
-							delete next.approvalRequest;
-							yield* executions.put(next);
+							yield* executions.put(withoutApprovalRequest({ ...execution, reason: failure.message }));
 							return 'continue' as const;
 						}
 						if (result.success.state === 'awaiting-approval') return 'continue' as const;
@@ -490,7 +493,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							? [{ gate: { kind: 'metadata' as const }, state: 'failed' as const, fact: 'incomplete' }]
 							: []),
 					]).filter(outcome => outcome.state !== 'passed' && !skips.some(skip => sameGate(skip.gate, outcome.gate)));
-					const next = execution.state === 'failed' ? reopenedForApproval(execution) : withoutReason(execution);
+					let next = execution.state === 'failed' ? reopenedForApproval(execution) : withoutReason(execution);
 					if (!stopping.length) {
 						if (execution.state !== 'failed') return yield* precondition('No check stops this release');
 						yield* executions.put(next);
@@ -518,15 +521,21 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 								token,
 								'POST',
 							);
-							next.reruns = [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }];
+							next = {
+								...next,
+								reruns: [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }],
+							};
 							yield* executions.put(next);
 							yield* store.audit(actor, 'execution.checks.rerun', `${id}: ${run}`);
 						}
 					} else if (choice === 'skip') {
-						next.skippedGates = [
-							...(execution.skippedGates ?? []),
-							...stopping.map(outcome => ({ gate: outcome.gate, actor, at })),
-						];
+						next = {
+							...next,
+							skippedGates: [
+								...(execution.skippedGates ?? []),
+								...stopping.map(outcome => ({ gate: outcome.gate, actor, at })),
+							],
+						};
 						yield* store.audit(
 							actor,
 							'execution.checks.skip',

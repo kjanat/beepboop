@@ -83,7 +83,14 @@ import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
-import { createExecution, deriveExecution } from '@/release/domain/execution/execution.ts';
+import {
+	approvedByMerge,
+	approvedByStart,
+	createExecution,
+	delegatedPreparation,
+	deriveExecution,
+	reclaiming,
+} from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { AutomationEvent, Execution, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
@@ -207,55 +214,61 @@ export class AutomationService {
 			if (execution.preparation?._tag === 'Managed') return yield* this.coordinators.enqueue(repository.id, execution);
 			const existing = yield* this.coordinators.execution(repository.id, execution.id);
 			if (existing) return yield* this.coordinators.enqueue(repository.id, execution);
-			const stream = execution.configuration.streams[execution.stream];
-			if (
-				execution.operation === prepareOperation
-				&& !execution.preparation
-				&& execution.version
-				&& stream?.prepare.strategy !== 'workflow'
-			) {
-				const snapshot = yield* repositorySnapshot(
-					this.gateway,
-					repository.name,
-					repository.id,
-					execution.sourceSha,
-					(stream?.versionFiles ?? []).map(rule => rule.path),
-				);
-				if (versionsInFiles(repository.inventory)) {
-					const plan = yield* planRelease(
-						snapshot,
-						repository.inventory,
-						execution.version,
-						stream?.packages,
-						undefined,
-						stream?.versionFiles,
-					);
-					execution.preparation = { _tag: 'Delegated', plan };
-				}
-			}
-			for (const operation of execution.workflow?.needs ?? []) {
+			const prepared = yield* this.delegatedPreparation(repository, execution);
+			for (const operation of prepared.workflow?.needs ?? []) {
 				const dependency = yield* (
-					deriveExecution(execution, repository, {
-						stream: execution.stream,
+					deriveExecution(prepared, repository, {
+						stream: prepared.stream,
 						operation,
-						trigger: execution.trigger,
-						sourceSha: execution.sourceSha,
-						version: execution.version,
-						upstreamRelease: execution.upstreamRelease,
+						trigger: prepared.trigger,
+						sourceSha: prepared.sourceSha,
+						version: prepared.version,
+						upstreamRelease: prepared.upstreamRelease,
 					})
 				);
 				yield* this.enqueue(repository, dependency);
 			}
-			if (execution.workflow?.ref?.includes('*')) {
+			if (prepared.workflow?.ref?.includes('*')) {
 				return yield* precondition(
 					'Dispatch requires an exact workflow ref; wildcard bindings support observation only',
 				);
 			}
-			return yield* this.coordinators.enqueue(repository.id, execution);
+			return yield* this.coordinators.enqueue(repository.id, prepared);
 		}).pipe(
 			Effect.withSpan('release.enqueue', { attributes: { repositoryId: repository.id, executionId: execution.id } }),
 			Effect.annotateLogs({ repositoryId: repository.id, executionId: execution.id }),
 		);
+	}
+	private delegatedPreparation(
+		repository: ReadyRepository,
+		execution: Execution,
+	): Effect.Effect<Execution, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			const stream = execution.configuration.streams[execution.stream];
+			if (
+				execution.operation !== prepareOperation
+				|| execution.preparation
+				|| !execution.version
+				|| stream?.prepare.strategy === 'workflow'
+			) return execution;
+			const snapshot = yield* repositorySnapshot(
+				this.gateway,
+				repository.name,
+				repository.id,
+				execution.sourceSha,
+				(stream?.versionFiles ?? []).map(rule => rule.path),
+			);
+			if (!versionsInFiles(repository.inventory)) return execution;
+			const plan = yield* planRelease(
+				snapshot,
+				repository.inventory,
+				execution.version,
+				stream?.packages,
+				undefined,
+				stream?.versionFiles,
+			);
+			return delegatedPreparation(execution, plan);
+		});
 	}
 	winget() {
 		return new WinGetService(this.store.db, this.gateway, this.env);
@@ -317,13 +330,12 @@ export class AutomationService {
 			wake: id => this.coordinators.wake(id),
 			refreshed: (name, repository, saved, snapshot) =>
 				Effect.gen({ self: this }, function*() {
-					yield* this.releaseFromManifest(repository, saved).pipe(
-						this.store.auditFailure('beepboop', 'execution.push.failed', name),
-					);
+					const released = yield* this.releaseFromManifest(name, repository, saved);
 					yield* maintainSetup(this.store, this.gateway, snapshot, this.publishingAccess(snapshot.repository)).pipe(
 						this.store.auditFailure('beepboop', 'repository.setup.failed', name),
 					);
-					yield* this.winget().watch(repository);
+					yield* this.winget().watch(released);
+					return released;
 				}),
 		});
 	}
@@ -455,17 +467,25 @@ export class AutomationService {
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
 		);
 	}
-	private releaseFromManifest(stored: RepositoryRecord, saved: string): Effect.Effect<void, DomainError> {
+	private releaseFromManifest(
+		name: string,
+		stored: RepositoryRecord,
+		saved: string,
+	): Effect.Effect<RepositoryRecord, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const state = readiness(stored);
-			if (state.kind !== 'ready') return;
+			if (state.kind !== 'ready') return stored;
 			const tagged: Diagnostic[] = [];
 			const exit = yield* Effect.exit(this.releaseStreams(state.repository, tagged));
-			if (tagged.length) {
-				stored.diagnostics.push(...tagged);
-				yield* this.store.repositories.replaceDiscovery(saved, stored);
-			}
-			return yield* exit;
+			const record = tagged.length ? { ...stored, diagnostics: [...stored.diagnostics, ...tagged] } : stored;
+			const persisted: Effect.Effect<void, DomainError> = tagged.length
+				? this.store.repositories.replaceDiscovery(saved, record)
+				: Effect.void;
+			yield* persisted.pipe(
+				Effect.andThen(exit),
+				this.store.auditFailure('beepboop', 'execution.push.failed', name),
+			);
+			return record;
 		});
 	}
 	private releaseStreams(repository: ReadyRepository, tagged: Diagnostic[]): Effect.Effect<void, DomainError> {
@@ -545,7 +565,7 @@ export class AutomationService {
 						continue;
 					}
 				}
-				const releaseExecution = yield* (
+				const created = yield* (
 					createExecution(repository, {
 						stream: name,
 						operation: releaseOperation,
@@ -554,14 +574,15 @@ export class AutomationService {
 						version,
 					})
 				);
-				if (reclaims.length) releaseExecution.reclaims = reclaims;
-				if (yield* this.coordinators.execution(repository.id, releaseExecution.id)) continue;
+				if (yield* this.coordinators.execution(repository.id, created.id)) continue;
 				setupMerge ??= (yield* this.setupMerge(repository)) ?? null;
 				if (setupMerge?.sha === plan.sourceSha && !releaseAfterMerge(setupMerge.body)) continue;
-				if (started && held) {
-					releaseExecution.approvedBy = 'start';
-					releaseExecution.started = started.started;
-				} else if (merge && held && stream.release.approval === 'merge') releaseExecution.approvedBy = 'merge';
+				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
+				const releaseExecution = started && held
+					? approvedByStart(reclaimed, started.started)
+					: merge && held && stream.release.approval === 'merge'
+					? approvedByMerge(reclaimed)
+					: reclaimed;
 				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
@@ -595,22 +616,22 @@ export class AutomationService {
 					? yield* planVersionFiles(snapshot, version, stream.versionFiles)
 					: undefined;
 				if (plan?.edits.length || plan?.requiresPreparation) continue;
-				const releaseExecution = yield* createExecution(repository, {
+				const created = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,
 					trigger: { kind: 'release', version, sourceSha: snapshot.sha },
 					sourceSha: snapshot.sha,
 					version,
 				});
-				if (yield* this.coordinators.execution(repository.id, releaseExecution.id)) continue;
+				if (yield* this.coordinators.execution(repository.id, created.id)) continue;
 				const claim = yield* this.tagClaims(repository, name, stream, version, snapshot.sha, tags);
 				if (claim.conflict) continue;
-				releaseExecution.reclaims = claim.reclaims;
-				if (started) {
-					releaseExecution.approvedBy = 'start';
-					releaseExecution.started = started.started;
-					releaseExecution.initiatedBy = started.started.actor;
-				} else if (merged && stream.release.approval === 'merge') releaseExecution.approvedBy = 'merge';
+				const reclaimed = reclaiming(created, claim.reclaims);
+				const releaseExecution = started
+					? { ...approvedByStart(reclaimed, started.started), initiatedBy: started.started.actor }
+					: merged && stream.release.approval === 'merge'
+					? approvedByMerge(reclaimed)
+					: reclaimed;
 				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}

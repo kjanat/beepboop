@@ -171,33 +171,33 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						run.status === 'completed' ? yield* runJobs(gateway, execution.repository, run, token) : [],
 					);
 					if (result.observation.completed) {
-						yield* recheck.probe(execution);
-						const limited = execution.publications.flatMap(publication =>
+						const probed = yield* recheck.probe(execution);
+						const limited = probed.publications.flatMap(publication =>
 							publication.outcome === 'rate-limited' ? [Date.parse(publication.retryAfter)] : []
 						);
 						if (
 							limited.length && (result.retry || result.observation.kind === 'succeeded'
 								|| (!result.jobs.length && ['failed', 'timed-out'].includes(result.observation.kind)))
 						) {
-							yield* sets.rateLimited(execution, runId, limited);
+							yield* sets.rateLimited(probed, runId, limited);
 							return;
 						}
-						const settled = settleRun(execution, result);
+						const settled = settleRun(probed, result);
 						if (
 							settled.state === 'failed' && runAttempt <= automaticRetries
-							&& (yield* retryable(execution, run, result))
+							&& (yield* retryable(probed, run, result))
 						) {
 							const retried = yield* Effect.result(redispatch(
-								{ ...execution, runAttempt },
-								reopened(execution.publications),
+								{ ...probed, runAttempt },
+								reopened(probed.publications),
 								{ kind: 'automatic-retry', attempt: runAttempt, failure: githubFailureReason(result) },
 							));
 							if (retried._tag === 'Success') return;
 						}
 						const ended = {
 							...settled,
-							runAttempt: execution.workflow?.refs?.distribution && !execution.refPlan
-								? execution.runAttempt
+							runAttempt: probed.workflow?.refs?.distribution && !probed.refPlan
+								? probed.runAttempt
 								: runAttempt,
 						};
 						yield* executions.put(
@@ -270,25 +270,25 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					yield* executions.put(inState({ ...execution, reason }, 'failed'));
 					return;
 				}
-				execution.resolvedInputs = yield* resolveInputs(execution, all);
-				const draftRelease = yield* releases.draft(execution);
-				if (draftRelease) execution.draftRelease = draftRelease;
-				busy.add(execution.stream);
+				const resolved: Execution = { ...execution, resolvedInputs: yield* resolveInputs(execution, all) };
+				const draftRelease = yield* releases.draft(resolved);
+				const ready: Execution = draftRelease ? { ...resolved, draftRelease } : resolved;
+				busy.add(ready.stream);
 				yield* executions.put(
-					dispatchingSince({ ...execution, attempts: execution.attempts + 1 }, clock.currentTimeMillisUnsafe()),
+					dispatchingSince({ ...ready, attempts: ready.attempts + 1 }, clock.currentTimeMillisUnsafe()),
 				);
 				const dispatched = yield* Effect.result(gateway.read(
 					dispatchSchema,
-					`/repos/${execution.repository}/actions/workflows/${workflow.file}/dispatches`,
+					`/repos/${ready.repository}/actions/workflows/${workflow.file}/dispatches`,
 					token,
 					'POST',
 					{
 						ref: workflow.ref,
 						inputs: {
 							...workflow.inputs,
-							...(execution.package ? { package: execution.package.id } : {}),
-							...(execution.titled ? { [titleInput]: runTitle(execution) } : {}),
-							[executionIdInput]: execution.id,
+							...(ready.package ? { package: ready.package.id } : {}),
+							...(ready.titled ? { [titleInput]: runTitle(ready) } : {}),
+							[executionIdInput]: ready.id,
 						},
 					},
 				));
@@ -296,8 +296,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					const error = dispatched.failure;
 					if (!(error instanceof GitHubRejection)) return yield* error;
 					yield* executions.put(inState({
-						...execution,
-						attempts: execution.attempts + 1,
+						...ready,
+						attempts: ready.attempts + 1,
 						notBefore: error.retryAt,
 						reason: `Dispatch rejected: ${decodeError(error)}`,
 					}, error.retryAt === undefined ? 'failed' : 'ready'));
@@ -305,7 +305,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				}
 				const runId = dispatched.success?.workflow_run_id;
 				if (runId) {
-					yield* executions.put(inState({ ...execution, attempts: execution.attempts + 1, runId }, 'running'));
+					yield* executions.put(inState({ ...ready, attempts: ready.attempts + 1, runId }, 'running'));
 				}
 			});
 

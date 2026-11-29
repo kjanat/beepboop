@@ -12,7 +12,13 @@ import type { GitHubRelease } from '@/github/resources.ts';
 import { gitRefSchema, releaseNotesSchema, releaseSchema } from '@/github/resources.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
 import { observedDistribution } from '@/release/distribution/observation.ts';
-import { mergePublications, publishedAfterFailure, recoverable, settle } from '@/release/domain/execution/execution.ts';
+import {
+	mergePublications,
+	publishedAfterFailure,
+	recoverable,
+	settle,
+	withoutReason,
+} from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseTarget } from '@/release/domain/github-release.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
@@ -208,8 +214,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				if (native || next.state === 'cancelled' || next.state === 'blocked') {
 					const settled = settle(next, true);
 					if (settled.state !== 'succeeded') return input;
-					delete settled.reason;
-					return settled;
+					return withoutReason(settled);
 				}
 				return publishedAfterFailure(next) ?? next;
 			});

@@ -31,7 +31,7 @@ import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { createExecution, deriveExecution, inState } from '@/release/domain/execution/execution.ts';
+import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
@@ -178,16 +178,17 @@ export class RunObservation extends Context.Service<RunObservation, {
 							version,
 							observed: true,
 						});
+						const dependencies = (yield* executions.all).filter(other =>
+							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
+							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
+						).map(other => other.id);
 						const execution = inState({
 							...created,
 							runId: run.id,
 							runAttempt: run.run_attempt,
 							refNamespace: tagged ? 'tags' : 'heads',
+							dependencies,
 						}, 'running');
-						execution.dependencies = (yield* executions.all).filter(other =>
-							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
-							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
-						).map(other => other.id);
 						if (version) {
 							const target = yield* tagTarget(branch);
 							if (!target) {
@@ -238,6 +239,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							yield* settle(execution);
 							continue;
 						}
+						const publications: Publication[] = [];
 						for (const pkg of observed) {
 							if (!canVerifyPublication(pkg.manager)) continue;
 							const released = version === undefined ? pkg.version : observedVersion(pkg, branch, version);
@@ -252,7 +254,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 								required: !pkg.optional,
 							};
 							const context = gateway.verification(repository.name, repository.id);
-							execution.publications.push(
+							publications.push(
 								verifiedPublication(
 									publication,
 									yield* verifyPublication(publication, automation.dependencies.transport, context),
@@ -266,7 +268,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 								`/repos/${repository.name}/releases/tags/${encodeURIComponent(branch)}`,
 								token,
 							);
-							execution.publications.push({
+							publications.push({
 								id: releaseId,
 								manager: 'github-release',
 								name: repository.name,
@@ -276,7 +278,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 								...(typeof release?.html_url === 'string' ? { url: release.html_url } : {}),
 							});
 						}
-						yield* settle(execution);
+						yield* settle(withPublications(execution, [...execution.publications, ...publications]));
 					}
 				}
 				return observedExecutions;

@@ -56,7 +56,11 @@ function catalog(overrides: Partial<CatalogSources> = {}) {
 		setupPullOpen: () => Effect.succeed(false),
 		resolvePublished: inventory => Effect.succeed(inventory),
 		wake: id => Effect.sync(() => void calls.woken.push(id)),
-		refreshed: (name, repository) => Effect.sync(() => void calls.refreshed.push({ name, repository })),
+		refreshed: (name, repository) =>
+			Effect.sync(() => {
+				calls.refreshed.push({ name, repository });
+				return repository;
+			}),
 		...overrides,
 	};
 	return { catalog: new RepositoryCatalog(sources), calls };

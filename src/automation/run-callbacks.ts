@@ -23,6 +23,7 @@ import {
 	expectedRunTitle,
 	inState,
 	mergePublications,
+	preparationFinished,
 	settleRun,
 	validatePublicationIdentity,
 } from '@/release/domain/execution/execution.ts';
@@ -142,8 +143,9 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
 					if (preparation.result) return preparation.result;
-					preparation.edits = ordered;
-					yield* executions.put(execution);
+					const edited = { ...preparation, edits: ordered };
+					const submitting: Execution = { ...execution, preparation: edited };
+					yield* executions.put(submitting);
 					const source = yield* repositorySnapshot(
 						gateway,
 						execution.repository,
@@ -151,17 +153,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						execution.sourceSha,
 						ordered.map(edit => edit.path),
 					);
-					const result = yield* writer.submit(preparationRequest(execution, preparation, source, {
+					const submitted = yield* writer.submit(preparationRequest(submitting, edited, source, {
 						branch: `release/${execution.stream}/${execution.id}`,
 						title: `chore(release): prepare ${execution.version ?? 'release set'}`,
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
-							preparationBody(execution)
+							preparationBody(submitting)
 						}`,
 						edits: ordered,
 					}));
-					preparation.result = result;
-					yield* executions.put(execution);
-					return result;
+					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
+					return submitted.result;
 				}),
 				report: Effect.fnUntraced(function*(
 					id: string,

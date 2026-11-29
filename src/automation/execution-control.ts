@@ -39,6 +39,7 @@ import {
 	readyForFreshRun,
 	reopenedForApproval,
 	restartedRelease,
+	withoutApprovalRequest,
 } from '@/release/domain/execution/transitions.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -49,13 +50,15 @@ import { Executions, RepositoryRevisions } from '@/release/services/coordinator/
 
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
 	const upgraded: Execution = { ...prior, started };
-	if (upgraded.preparation?._tag === 'Managed') {
-		upgraded.preparation = {
-			...upgraded.preparation,
-			body: upgraded.preparation.body.replace(preparationBody(prior), preparationBody(upgraded)),
-		};
-	}
-	return upgraded;
+	return upgraded.preparation?._tag === 'Managed'
+		? {
+			...upgraded,
+			preparation: {
+				...upgraded.preparation,
+				body: upgraded.preparation.body.replace(preparationBody(prior), preparationBody(upgraded)),
+			},
+		}
+		: upgraded;
 }
 
 export class ExecutionControl extends Context.Service<ExecutionControl, {
@@ -314,13 +317,12 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (
 						prior?.state === 'awaiting-approval' && prior.approvedBy === undefined && execution.approvedBy === 'start'
 					) {
-						const started: Execution = {
+						const started = withoutApprovalRequest({
 							...prior,
 							approvedBy: execution.approvedBy,
 							...(execution.started ? { started: execution.started } : {}),
 							...(execution.initiatedBy ? { initiatedBy: execution.initiatedBy } : {}),
-						};
-						delete started.approvalRequest;
+						});
 						yield* executions.put(started);
 						return started;
 					}

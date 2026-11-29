@@ -11,6 +11,7 @@ import {
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { RefState } from '@/domain/refs.ts';
 import type { GateFinding } from '@/domain/release-gates.ts';
 import { currentGateFindings } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -27,7 +28,10 @@ import type {
 	Execution,
 	ExecutionIn,
 	ExecutionState,
+	PreparationPlan,
+	PreparationResult,
 	ReleaseReference,
+	ReleaseStarted,
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
 import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
@@ -289,6 +293,27 @@ export function settleRun(execution: Execution, result: RunOutcome): Execution {
 export function withoutReason(execution: Execution): Execution {
 	const { reason: _reason, ...rest } = execution;
 	return rest;
+}
+export function delegatedPreparation(execution: Execution, plan: PreparationPlan): Execution {
+	return { ...execution, preparation: { _tag: 'Delegated', plan } };
+}
+export function reclaiming(execution: Execution, reclaims: RefState[]): Execution {
+	return { ...execution, reclaims };
+}
+export function approvedByStart(execution: Execution, started: ReleaseStarted): Execution {
+	return { ...execution, approvedBy: 'start', started };
+}
+export function approvedByMerge(execution: Execution): Execution {
+	return { ...execution, approvedBy: 'merge' };
+}
+export function withPublications(execution: Execution, publications: Publication[]): Execution {
+	return { ...execution, publications };
+}
+export function preparationCheckpoint(execution: Execution, head: string): Execution {
+	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, head } } : execution;
+}
+export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
+	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;
 }
 export function neverDispatched(execution: Execution): boolean {
 	return execution.attempts === 0 && execution.approvedAt === undefined;

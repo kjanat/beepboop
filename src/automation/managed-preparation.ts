@@ -6,7 +6,7 @@ import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
+import { inState, preparationFinished, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { landsByCommit, preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -44,7 +44,7 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 						);
 						current = inState({ ...execution, attempts: execution.attempts + 1 }, 'running');
 						yield* executions.put(current);
-						const result = yield* writer.submit(
+						const submitted = yield* writer.submit(
 							preparationRequest(current, operation, snapshot, {
 								branch: operation.branch,
 								title: operation.title,
@@ -52,14 +52,19 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 								edits: operation.plan.edits,
 							}),
 						);
-						current = withoutReason(inState({ ...current, preparation: { ...operation, result } }, 'succeeded'));
+						current = withoutReason(
+							inState(preparationFinished(submitted.execution, submitted.result), 'succeeded'),
+						);
 						yield* executions.put(current);
 					}).pipe(
 						recover(error =>
-							executions.put(inState(
-								{ ...current, reason: decodeError(error) },
-								landsByCommit(current) && error.problem.code === 'precondition' ? 'failed' : 'uncertain',
-							))
+							Effect.gen(function*() {
+								const checkpointed = (yield* executions.stored(current.id)) ?? current;
+								yield* executions.put(inState(
+									{ ...checkpointed, reason: decodeError(error) },
+									landsByCommit(checkpointed) && error.problem.code === 'precondition' ? 'failed' : 'uncertain',
+								));
+							})
 						),
 					);
 				}),
