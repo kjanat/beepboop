@@ -173,7 +173,7 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 		const branchConflict = !!head && saved?.head !== head && !branchFiles;
 		const previous = branchFiles ?? setupEdits(saved);
 		const priorConfiguration = previous.find(edit => edit.path === configurationPath)?.before ?? '';
-		const open = typeof saved?.url === 'string' ? yield* openSetupPull(service.gateway, name, id) : undefined;
+		const open = saved?.url !== undefined ? yield* openSetupPull(service.gateway, name, id) : undefined;
 		const proposed = open !== undefined && (snapshot.files[configurationPath] ?? '') === priorConfiguration
 			&& !followsProposal(saved, open.body);
 		const choices = input.choices ?? (proposed ? saved?.choices : undefined);
@@ -184,8 +184,8 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 			workflowAccess: yield* workflowAccess(service.gateway, name, id),
 			branchConflict,
 			presetShas: resolved.presetShas,
-			...(typeof saved?.url === 'string'
-				? { prior: { url: saved.url, content: typeof saved.content === 'string' ? saved.content : undefined } }
+			...(saved?.url !== undefined
+				? { prior: { url: saved.url, content: saved.content } }
 				: {}),
 		}, resolved.configuration);
 		const deprecations = messages(deprecatedKeyDiagnostics(resolved.deprecatedKeys));
