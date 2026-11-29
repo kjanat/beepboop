@@ -85,3 +85,9 @@ test('the D1 migration renames channel to distTag in executions, release events 
 	expect(document('release_events')).toEqual({ id: 'r', release: { publications: [after] } });
 	expect(document('subscription_deliveries')).toEqual({ id: 'd', execution: stored(after) });
 });
+
+test('an empty coordinator writes no dist-tag marker', async () => {
+	const storage = new MemoryStorage();
+	await migrateStoredDistTags(storage, ['execution:', 'release:']);
+	expect(await storage.get(distTagMigrationMarkerKey)).toBeUndefined();
+});

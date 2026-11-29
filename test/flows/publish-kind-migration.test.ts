@@ -70,3 +70,9 @@ test('the D1 migration renames reservation to publishKind in stored executions a
 	expect(documents('executions')).toEqual([{ id: 'a', publishKind: 'update' }, { id: 'b' }]);
 	expect(documents('subscription_deliveries')).toEqual([{ id: 'd', execution: { id: 'x', publishKind: 'new' } }]);
 });
+
+test('an empty coordinator writes no publish-kind marker', async () => {
+	const storage = new MemoryStorage();
+	await migrateStoredPublishKinds(storage, { execution: 'execution:', ledger: 'ledger:' });
+	expect(await storage.get(publishKindMigrationMarkerKey)).toBeUndefined();
+});

@@ -6,6 +6,7 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -34,10 +35,6 @@ function identifiedOperation(operation: string): string {
 
 function identifiedPublicationId(id: string): string {
 	return id.startsWith('refs:') ? `refs:${identifiedOperationName(id.slice('refs:'.length))}` : id;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function mappedStrings(value: unknown, map: (entry: string) => string): unknown {

@@ -303,6 +303,7 @@ test('unreadable stored data stays recoverable while decoder defects escape', as
 	expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
 	const repository = widget(world.github);
 	const instance = world.coordinators.instance(String(repository.id));
+	await instance.startupFinished();
 	const value = {
 		get id() {
 			throw bug;

@@ -1,12 +1,9 @@
 import { Result } from 'effect';
 import { legacyPypiIdentity, parseReleaseIdentity } from '@/domain/package-identity.ts';
 import { purl } from '@/domain/purl/index.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 
 export const legacyPypiPurlPrefix = 'pkg:generic/pypi/';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function legacyIdentityShaped(value: Record<string, unknown>): boolean {
 	return typeof value.type === 'string' && typeof value.name === 'string'

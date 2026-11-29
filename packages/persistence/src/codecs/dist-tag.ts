@@ -1,6 +1,4 @@
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from '@/kernel/collections/records.ts';
 
 function publicationShaped(value: Record<string, unknown>): boolean {
 	return typeof value.manager === 'string' && typeof value.name === 'string' && typeof value.version === 'string'

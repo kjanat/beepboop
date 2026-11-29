@@ -15,6 +15,7 @@ import type { GateFinding } from '@/domain/release-gates.ts';
 import { currentGateFindings } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
+import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
@@ -114,10 +115,10 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		if (
 			!observed
 			&& (!workflow?.events.includes('workflow_dispatch')
-				|| !workflow.dispatchInputs.includes('beepboop_execution_id')
+				|| !workflow.dispatchInputs.includes(executionIdInput)
 				|| binding.mode === 'observe')
 		) {
-			return yield* precondition('Workflow needs workflow_dispatch and beepboop_execution_id');
+			return yield* precondition(`Workflow needs workflow_dispatch and ${executionIdInput}`);
 		}
 		const tagsModules = binding.refs?.phase === 'version';
 		const absent = tagsModules
@@ -162,7 +163,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 					),
 				}
 				: {}),
-			...(workflow?.dispatchInputs.includes('beepboop_title') ? { titled: true } : {}),
+			...(workflow?.dispatchInputs.includes(titleInput) ? { titled: true } : {}),
 			attempts: 0,
 			publications: [],
 			artifacts: [],

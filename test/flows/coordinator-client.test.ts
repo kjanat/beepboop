@@ -18,7 +18,8 @@ test('a coordinator result that does not match its schema fails as an internal e
 		withAutomation(service => Effect.flip(service.coordinators.preparationVersions(7, 'main'))),
 	);
 	expect(versions.problem.code).toBe('internal');
-	expect(await world.run(withAutomation(service => service.coordinators.wake(7)))).toBeUndefined();
+	const woken = await world.run(withAutomation(service => Effect.flip(service.coordinators.wake(7))));
+	expect(woken.problem.code).toBe('internal');
 	expect(await world.run(withAutomation(service => service.coordinators.releaseExecutions(7, 'main', '1.0.0'))))
 		.toEqual([]);
 });

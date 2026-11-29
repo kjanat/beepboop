@@ -141,3 +141,9 @@ test('the D1 migration rewrites generic PyPI PURLs in every stored document', as
 	}
 	expect(stored('executions', 'view')).toEqual(current);
 });
+
+test('an empty coordinator writes no PyPI PURL marker', async () => {
+	const storage = new MemoryStorage();
+	await migrateStoredPypiPurls(storage, ['execution:', 'ledger:']);
+	expect(await storage.get(pypiPurlMigrationMarkerKey)).toBeUndefined();
+});

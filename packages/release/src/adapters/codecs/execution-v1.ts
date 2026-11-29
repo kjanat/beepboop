@@ -1,4 +1,4 @@
-import { Schema } from 'effect';
+import { Schema, SchemaGetter } from 'effect';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -405,9 +405,21 @@ function currentShape(stored: StoredExecution): Execution {
 			return { ...fields, state };
 	}
 }
+const storedPublicationDistTags = Schema.Unknown.pipe(Schema.decodeTo(Schema.Unknown, {
+	decode: SchemaGetter.transform(storedWithDistTags),
+	encode: SchemaGetter.transform(value => value),
+}));
 export function decodeExecutionV1(value: unknown): Execution {
-	return currentState(identifyExecution(currentShape(decodeSync(storedExecutionSchema, storedWithDistTags(value)))));
+	return currentState(
+		identifyExecution(currentShape(decodeSync(storedExecutionSchema, decodeSync(storedPublicationDistTags, value)))),
+	);
 }
 export function decodeEventV1(value: unknown): AutomationEvent {
-	return decodeSync(automationEventSchema, storedWithDistTags(value));
+	return decodeSync(automationEventSchema, decodeSync(storedPublicationDistTags, value));
 }
+export {
+	edit as editSchema,
+	plan as preparationPlanSchema,
+	releaseReference as releaseReferenceSchema,
+	resolvedInput as resolvedInputSchema,
+};

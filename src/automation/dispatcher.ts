@@ -11,6 +11,7 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
+import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { dispatchSchema, workflowRunSchema, workflowRunsSchema } from '@/github/resources.ts';
@@ -286,8 +287,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						inputs: {
 							...workflow.inputs,
 							...(execution.package ? { package: execution.package.id } : {}),
-							...(execution.titled ? { beepboop_title: runTitle(execution) } : {}),
-							beepboop_execution_id: execution.id,
+							...(execution.titled ? { [titleInput]: runTitle(execution) } : {}),
+							[executionIdInput]: execution.id,
 						},
 					},
 				));

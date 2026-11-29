@@ -1,11 +1,9 @@
+import { isRecord } from '@/kernel/collections/records.ts';
+
 export const publishKindMigrationMarkerKey = 'storage-migration:publish-kind';
 const durableObjectPutBatchLimit = 128;
 
 type MigratedStorage = Pick<DurableObjectStorage, 'get' | 'list' | 'put'>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function withPublishKind(value: Record<string, unknown>): Record<string, unknown> {
 	const { reservation, ...rest } = value;
@@ -28,12 +26,15 @@ export async function migrateStoredPublishKinds(
 ): Promise<void> {
 	if (await storage.get(publishKindMigrationMarkerKey) === true) return;
 	const rewritten: [string, unknown][] = [];
+	let listed = 0;
 	for (const [prefix, rename] of [[prefixes.execution, renamedExecution], [prefixes.ledger, renamedLedger]] as const) {
 		for (const [key, value] of await storage.list<unknown>({ prefix })) {
+			listed++;
 			const next = rename(value);
 			if (next !== undefined) rewritten.push([key, next]);
 		}
 	}
+	if (!listed) return;
 	for (let start = 0; start < rewritten.length; start += durableObjectPutBatchLimit) {
 		await storage.put(Object.fromEntries(rewritten.slice(start, start + durableObjectPutBatchLimit)));
 	}
