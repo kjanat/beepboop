@@ -61,7 +61,7 @@ const widened: readonly Case[] = [
 	{
 		input: 'run:12:7:2',
 		shown: { kind: 'admin' },
-		stored: { kind: 'run', runId: 7, repositoryId: 12, attempt: 2 },
+		stored: { kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 },
 	},
 	{ input: 'setup:exec-1', shown: { kind: 'admin' }, stored: { kind: 'setup', execution: 'exec-1' } },
 	{ input: 'setup:a:b', shown: { kind: 'admin' }, stored: { kind: 'setup', execution: 'a:b' } },
@@ -112,16 +112,16 @@ test('the largest exact run identifiers stay run actors', () => {
 		kind: 'run',
 		runId: largest,
 		repositoryId: largest,
-		attempt: largest,
+		runAttempt: largest,
 	});
 });
 
 test('a run actor carries its repository and attempt together or not at all', () => {
 	type Run = Extract<Actor, { kind: 'run' }>;
-	expectTypeOf<{ kind: 'run'; runId: number; attempt: number }>().not.toExtend<Run>();
+	expectTypeOf<{ kind: 'run'; runId: number; runAttempt: number }>().not.toExtend<Run>();
 	expectTypeOf<{ kind: 'run'; runId: number; repositoryId: number }>().not.toExtend<Run>();
 	expectTypeOf<{ kind: 'run'; runId: number }>().toExtend<Run>();
-	expectTypeOf<{ kind: 'run'; runId: number; repositoryId: number; attempt: number }>().toExtend<Run>();
+	expectTypeOf<{ kind: 'run'; runId: number; repositoryId: number; runAttempt: number }>().toExtend<Run>();
 });
 
 test('the audit table stores the parsed actor and the activity table renders it', async () => {
@@ -136,7 +136,7 @@ test('the audit table stores the parsed actor and the activity table renders it'
 
 	const stored = db.sqlite.query('SELECT actor, actor_json FROM audit ORDER BY rowid').all();
 	expect(stored).toEqual([
-		{ actor: 'run:12:7:2', actor_json: '{"kind":"run","runId":7,"repositoryId":12,"attempt":2}' },
+		{ actor: 'run:12:7:2', actor_json: '{"kind":"run","runId":7,"repositoryId":12,"runAttempt":2}' },
 		{ actor: 'run:9007199254740993', actor_json: '{"kind":"admin","subject":"run:9007199254740993"}' },
 		{ actor: 'setup:exec-1', actor_json: '{"kind":"setup","execution":"exec-1"}' },
 	]);

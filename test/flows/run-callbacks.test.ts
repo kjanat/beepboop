@@ -39,7 +39,7 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 		ownerId,
 		actorId: botId,
 		runId: 9_999,
-		attempt: 1,
+		runAttempt: 1,
 		sha: merged.sha,
 		workflowSha: merged.sha,
 		workflowRef: `${repository.name}/.github/workflows/other.yml@${ref}`,

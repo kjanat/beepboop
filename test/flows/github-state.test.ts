@@ -248,7 +248,7 @@ test('a stored operator cancellation decodes with the actor who cancelled it', (
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(github))).cancelledBy).toBeUndefined();
 	const recorded = { ...legacy, cancelledBy: '7' };
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(recorded))).cancelledBy).toEqual({ kind: 'admin', subject: '7' });
-	const typed = { ...legacy, cancelledBy: { kind: 'run' as const, runId: 9, repositoryId: 3, attempt: 2 } };
+	const typed = { ...legacy, cancelledBy: { kind: 'run' as const, runId: 9, repositoryId: 3, runAttempt: 2 } };
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(typed))).cancelledBy).toEqual(typed.cancelledBy);
 });
 

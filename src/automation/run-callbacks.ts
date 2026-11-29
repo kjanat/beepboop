@@ -86,7 +86,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.supersededRuns?.includes(identity.runId)) {
 						return yield* precondition('A newer run of this execution replaced this run');
 					}
-					if (execution.runAttempt && identity.attempt < execution.runAttempt) {
+					if (execution.runAttempt && identity.runAttempt < execution.runAttempt) {
 						return yield* precondition('Stale run attempt');
 					}
 					const token = yield* gateway.token(execution.repository, execution.repositoryId);
@@ -95,7 +95,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						run.repository.id !== execution.repositoryId
 						|| run.head_sha !== identity.sha
 						|| run.path !== workflowPath(workflow.file)
-						|| run.run_attempt !== identity.attempt
+						|| run.run_attempt !== identity.runAttempt
 					) {
 						return yield* precondition('Run identity mismatch');
 					}
@@ -116,7 +116,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						resolvedInputs,
 
 						runId: identity.runId,
-						runAttempt: identity.attempt,
+						runAttempt: identity.runAttempt,
 						workflowSha: identity.workflowSha,
 						helperShas: [
 							...new Set([...(execution.helperShas ?? []), identity.reusableWorkflowSha ?? identity.workflowSha]),

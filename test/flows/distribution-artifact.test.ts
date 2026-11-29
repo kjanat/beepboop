@@ -18,7 +18,7 @@ const identity: RunIdentity = {
 	ownerId: 1,
 	actorId: 1,
 	runId: 123,
-	attempt: 2,
+	runAttempt: 2,
 	sha: runSha,
 	workflowSha: runSha,
 	workflowRef: `${repository}/.github/workflows/publish.yml@refs/heads/main`,
@@ -121,7 +121,7 @@ function fixture(options: {
 				return Response.json({ run_started_at: options.startedAt ?? '2026-11-17T12:00:00Z' });
 			}
 			if (url.pathname === `/repos/${repository}/actions/runs/123`) {
-				return Response.json({ run_attempt: options.currentAttempt ?? identity.attempt });
+				return Response.json({ run_attempt: options.currentAttempt ?? identity.runAttempt });
 			}
 			if (url.pathname.includes('/contents/')) {
 				expect(url.searchParams.get('ref')).toBe(sourceSha);

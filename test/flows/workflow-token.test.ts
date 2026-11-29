@@ -16,7 +16,7 @@ const identity: RunIdentity = {
 	ownerId: 7,
 	actorId: 9,
 	runId: 42,
-	attempt: 1,
+	runAttempt: 1,
 	sha: 'a'.repeat(40),
 	workflowSha: 'a'.repeat(40),
 	workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',

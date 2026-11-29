@@ -2031,7 +2031,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 		ownerId: Number(world.env.OWNER_ID),
 		actorId: Number(world.env.OWNER_ID),
 		runId: defined(parent.runId),
-		attempt: defined(parent.runAttempt),
+		runAttempt: defined(parent.runAttempt),
 		sha: parent.sourceSha,
 		workflowSha: defined(parent.workflowSha),
 		workflowRef: `${repository.name}/.github/workflows/publish.yml@refs/heads/main`,
@@ -2054,7 +2054,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 			...execution,
 
 			runId: identity.runId,
-			runAttempt: identity.attempt,
+			runAttempt: identity.runAttempt,
 			workflowSha: identity.workflowSha,
 		}, 'running'));
 		return execution;

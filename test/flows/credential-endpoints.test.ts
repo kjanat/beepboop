@@ -106,7 +106,7 @@ test('workflow credential delivery refuses an alias the stream does not request 
 		ownerId: 7,
 		actorId: 7,
 		runId: 7,
-		attempt: 1,
+		runAttempt: 1,
 		sha: 'a'.repeat(40),
 		workflowSha: 'a'.repeat(40),
 		reusableWorkflowSha: null,

@@ -8,7 +8,7 @@ export const actorSchema = Schema.Union([
 		kind: Schema.Literal('run'),
 		runId: Schema.Finite,
 		repositoryId: Schema.Finite,
-		attempt: Schema.Finite,
+		runAttempt: Schema.Finite,
 	}),
 	mutableStruct({ kind: Schema.Literal('run'), runId: Schema.Finite }),
 	mutableStruct({ kind: Schema.Literal('system'), component: Schema.Literals(systemComponents) }),

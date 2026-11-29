@@ -97,7 +97,7 @@ function bound(context: EnrolledContext, id: string): Effect.Effect<Execution, D
 		const { identity } = context;
 		if (
 			execution.runId !== identity.runId
-			|| execution.runAttempt !== identity.attempt
+			|| execution.runAttempt !== identity.runAttempt
 			|| execution.workflowSha !== identity.workflowSha
 		) {
 			return yield* forbidden('Execution run mismatch');

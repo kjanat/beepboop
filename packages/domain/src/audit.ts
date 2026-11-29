@@ -4,8 +4,8 @@ export const systemComponents = ['beepboop', 'winget'] as const;
 export type SystemComponent = (typeof systemComponents)[number];
 export type Actor =
 	| { kind: 'admin'; subject: string }
-	| { kind: 'run'; runId: number; repositoryId?: never; attempt?: never }
-	| { kind: 'run'; runId: number; repositoryId: number; attempt: number }
+	| { kind: 'run'; runId: number; repositoryId?: never; runAttempt?: never }
+	| { kind: 'run'; runId: number; repositoryId: number; runAttempt: number }
 	| { kind: 'system'; component: SystemComponent }
 	| { kind: 'setup'; execution: string }
 	| { kind: 'setup-publishing' }
@@ -66,7 +66,7 @@ export type AuditAction = (typeof auditActions)[number];
 export interface RunAttempt {
 	readonly repositoryId: number;
 	readonly runId: number;
-	readonly attempt: number;
+	readonly runAttempt: number;
 }
 
 const setupPublishingActor = 'beepboop:setup-publishing';
@@ -87,10 +87,10 @@ function parseRun(value: string): Actor | undefined {
 	if (runId === undefined) return undefined;
 	if (run?.[1] === undefined && run?.[3] === undefined) return { kind: 'run', runId };
 	const repositoryId = identifier(run?.[1]);
-	const attempt = identifier(run?.[3]);
-	return repositoryId === undefined || attempt === undefined
+	const runAttempt = identifier(run?.[3]);
+	return repositoryId === undefined || runAttempt === undefined
 		? undefined
-		: { kind: 'run', runId, repositoryId, attempt };
+		: { kind: 'run', runId, repositoryId, runAttempt };
 }
 
 const actionStartPattern = new RegExp(`^github-actions:(${repositoryNameText})#([1-9][0-9]*)$`);
@@ -124,7 +124,7 @@ export function formatActor(actor: Actor): string {
 		case 'run':
 			return actor.repositoryId === undefined
 				? `run:${actor.runId}`
-				: `run:${actor.repositoryId}:${actor.runId}:${actor.attempt}`;
+				: `run:${actor.repositoryId}:${actor.runId}:${actor.runAttempt}`;
 		case 'system':
 			return actor.component;
 		case 'setup':
@@ -145,7 +145,7 @@ export const beepboopActor: Actor = { kind: 'system', component: 'beepboop' };
 export const wingetActor: Actor = { kind: 'system', component: 'winget' };
 
 export function runAttemptActor(run: RunAttempt): Actor {
-	return { kind: 'run', runId: run.runId, repositoryId: run.repositoryId, attempt: run.attempt };
+	return { kind: 'run', runId: run.runId, repositoryId: run.repositoryId, runAttempt: run.runAttempt };
 }
 
 export function runActor(run: RunAttempt): string {

@@ -16,7 +16,7 @@ export interface RunIdentity {
 	readonly ownerId: number;
 	readonly actorId: number;
 	readonly runId: number;
-	readonly attempt: number;
+	readonly runAttempt: number;
 	readonly sha: string;
 	readonly workflowSha: string;
 	readonly workflowRef: string;
@@ -77,7 +77,7 @@ export function workflowIdentity(
 			ownerId: payload.repository_owner_id,
 			actorId: payload.actor_id,
 			runId: payload.run_id,
-			attempt: payload.run_attempt,
+			runAttempt: payload.run_attempt,
 			sha: payload.sha,
 			workflowSha: payload.workflow_sha,
 			reusableWorkflowSha: payload.job_workflow_sha === undefined || payload.job_workflow_ref === payload.workflow_ref

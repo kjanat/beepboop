@@ -150,7 +150,7 @@ async function fixture(
 			ownerId,
 			actorId: ownerId,
 			runId: operation === 'release' ? 123 : 124,
-			attempt: 1,
+			runAttempt: 1,
 			sha: workflowSha,
 			workflowSha,
 			workflowRef: `${repository.name}/.github/workflows/${
@@ -181,7 +181,7 @@ async function fixture(
 				? { attempts: 1 }
 				: {
 					runId: identity.runId,
-					runAttempt: identity.attempt,
+					runAttempt: identity.runAttempt,
 					workflowSha,
 					...(options.cancelled ? { reason: 'Cancelled by a stale client' } : {}),
 				}),

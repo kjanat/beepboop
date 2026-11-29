@@ -387,7 +387,7 @@ test('the prepared call answers before GitHub turns on auto-merge, and disposing
 			ownerId,
 			actorId: botId,
 			runId: run.id,
-			attempt: 1,
+			runAttempt: 1,
 			sha: run.headSha,
 			workflowSha: run.headSha,
 			workflowRef: `${repository.name}/.github/workflows/prepare.yml@${ref}`,

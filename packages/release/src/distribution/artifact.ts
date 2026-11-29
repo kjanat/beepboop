@@ -70,7 +70,7 @@ export function readDistributionArtifact(
 		) return yield* precondition('Distribution artifact does not belong to this workflow run and digest');
 		const attempt = yield* gateway.read(
 			Schema.Struct({ run_started_at: Schema.String }),
-			`/repos/${identity.repository}/actions/runs/${identity.runId}/attempts/${identity.attempt}`,
+			`/repos/${identity.repository}/actions/runs/${identity.runId}/attempts/${identity.runAttempt}`,
 			token,
 		);
 		const createdAt = Date.parse(metadata.created_at), startedAt = Date.parse(attempt.run_started_at);
@@ -82,7 +82,7 @@ export function readDistributionArtifact(
 			`/repos/${identity.repository}/actions/runs/${identity.runId}`,
 			token,
 		);
-		if (currentRun.run_attempt !== identity.attempt) {
+		if (currentRun.run_attempt !== identity.runAttempt) {
 			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
 		}
 		const bytes = yield* gateway.downloadWorkflowArtifact(

@@ -22,7 +22,7 @@ export const WorkflowRunGuard = {
 		if (
 			binding.state !== 'running' || binding.repositoryId !== identity.repositoryId
 			|| (expectation._tag === 'SameRunAndName' && binding.repository !== identity.repository)
-			|| binding.runId !== identity.runId || binding.runAttempt !== identity.attempt
+			|| binding.runId !== identity.runId || binding.runAttempt !== identity.runAttempt
 			|| binding.workflowSha !== identity.workflowSha
 		) return yield* precondition(expectation.mismatch);
 	}),

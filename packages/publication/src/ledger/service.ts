@@ -110,7 +110,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 					_tag: 'SameRun',
 					mismatch: 'Publication identity mismatch',
 				});
-				return { execution, holder: runHolder(identity.runId, identity.attempt) };
+				return { execution, holder: runHolder(identity.runId, identity.runAttempt) };
 			});
 			const recordPublication = Effect.fnUntraced(function*(
 				executionId: string,

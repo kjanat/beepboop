@@ -100,7 +100,7 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 		ownerId: 7,
 		actorId: 7,
 		runId: 900,
-		attempt: 1,
+		runAttempt: 1,
 		sha: run,
 		workflowSha: run,
 		workflowRef: 'octo/widget/.github/workflows/publish-actions.yml@refs/heads/main',

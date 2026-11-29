@@ -197,3 +197,31 @@ test('stored audit actions on executions take the execution prefix and the hook 
 		Object.entries(renamed).sort(([left], [right]) => left < right ? -1 : 1).map(([id, action]) => ({ id, action })),
 	);
 });
+
+test('stored run actors name their attempt runAttempt', () => {
+	const migration = '0033_audit_actor_run_attempt.sql';
+	const db = new TestD1(migrationFiles().filter(file => file < migration));
+	const rows = [
+		['run-attempt', 'run:12:7:2', '{"kind":"run","runId":7,"repositoryId":12,"attempt":2}'],
+		['run-short', 'run:7', '{"kind":"run","runId":7}'],
+		['admin', 'octo', '{"kind":"admin","subject":"octo"}'],
+		['untyped', 'octo', null],
+	] as const;
+	for (const [id, actor, json] of rows) {
+		db.sqlite.run('INSERT INTO audit(id,actor,actor_json,action,target,created_at) VALUES(?,?,?,?,?,?)', [
+			id,
+			actor,
+			json,
+			'credential.reveal',
+			'x',
+			now,
+		]);
+	}
+	db.sqlite.run(readFileSync(join(migrationsDirectory, migration), 'utf8'));
+	expect(db.sqlite.query('SELECT id, actor_json FROM audit ORDER BY id').all()).toEqual([
+		{ id: 'admin', actor_json: '{"kind":"admin","subject":"octo"}' },
+		{ id: 'run-attempt', actor_json: '{"kind":"run","runId":7,"repositoryId":12,"runAttempt":2}' },
+		{ id: 'run-short', actor_json: '{"kind":"run","runId":7}' },
+		{ id: 'untyped', actor_json: null },
+	]);
+});
