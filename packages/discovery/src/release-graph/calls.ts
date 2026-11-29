@@ -9,6 +9,7 @@ import {
 	matrixLimit,
 	staticGuard,
 } from '@/discovery/release-graph/bindings.ts';
+import { workflowDirectory } from '@/domain/workflow-path.ts';
 import { yaml } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 
@@ -26,15 +27,15 @@ export interface WorkflowCall {
 	guard?: string;
 }
 
-const workflowPath = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const workflowYamlFilePattern = new RegExp(`^${escapeRegExp(workflowDirectory)}[^/]+\\.ya?ml$`);
 
 export function workflowDocuments(files: Iterable<readonly [string, string]>): WorkflowDocument[] {
 	return [...files].flatMap(([path, source]) => {
-		if (!workflowPath.test(path)) return [];
+		if (!workflowYamlFilePattern.test(path)) return [];
 		const parsed = yaml(source);
 		return Result.isFailure(parsed)
 			? []
-			: [{ file: path.slice('.github/workflows/'.length), path, document: parsed.success }];
+			: [{ file: path.slice(workflowDirectory.length), path, document: parsed.success }];
 	});
 }
 
@@ -48,7 +49,10 @@ export function workflowEvents(document: Record<string, unknown>): string[] {
 }
 
 export function ownWorkflow(uses: string, repository: string): { file: string; ref?: string } | undefined {
-	const match = new RegExp(`^(?:\\./|\\$/|${escapeRegExp(repository)}/)\\.github/workflows/([^@]+?)(?:@(.+))?$`, 'i')
+	const match = new RegExp(
+		`^(?:\\./|\\$/|${escapeRegExp(repository)}/)${escapeRegExp(workflowDirectory)}([^@]+?)(?:@(.+))?$`,
+		'i',
+	)
 		.exec(
 			uses,
 		);

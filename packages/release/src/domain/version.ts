@@ -6,6 +6,7 @@ import { compareVersions } from '@/domain/semver.ts';
 import type { VersionRequest } from '@/domain/version-request.ts';
 import { nextVersion } from '@/domain/version-request.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { distinct } from '@/kernel/collections/distinct.ts';
 import { blocking } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -100,7 +101,7 @@ export function releasePaths(packages: Package[], stream: Stream): ReadonlySet<s
 				...(tagPrefix(pkg.versionSource) === undefined ? pkg.versionSource.split('#', 1) : []),
 			]),
 		...(stream.versionFiles ?? []).map(rule => rule.path),
-		...[...operations(stream).values()].map(binding => `.github/workflows/${binding.file}`),
+		...[...operations(stream).values()].map(binding => workflowPath(binding.file)),
 	]);
 }
 

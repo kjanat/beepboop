@@ -7,6 +7,7 @@ import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { releaseStarts, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
@@ -24,7 +25,7 @@ export function releases(
 	if (stream.actionRelease) return !!workflow;
 	if (!workflow || workflow.binaries || stream.observe?.length || stream.versionSource) return false;
 	const release = `github-release:${snapshot.repository.name}`;
-	const source = snapshot.files[`.github/workflows/${workflow.file}`];
+	const source = snapshot.files[workflowPath(workflow.file)];
 	return Array.isArray(previous.publications) && previous.publications.includes(release)
 		|| !!workflow.tagPrefix && source === undefined || workflowActions(source).has('publish-release');
 }
@@ -70,14 +71,14 @@ export function completeChoices(
 				const build = actionReleaseOffer(snapshot)?.commands ?? '';
 				const publication = suggestedCommands(operation, scope, context);
 				const combined = operation === releaseOperation && stream.actionRelease?.kind === 'distribution'
-						&& snapshot.files[`.github/workflows/${workflow.file}`] === undefined && workflow.commands === build
+						&& snapshot.files[workflowPath(workflow.file)] === undefined && workflow.commands === build
 						&& build
 					? [build, publication].filter(Boolean).join('\n')
 					: workflow.commands;
 				const commands = refreshedCommands(operation, combined, scope, candidates, context);
 				const generated = commands !== ''
 					&& (commands === suggestedCommands(operation, scope, context) || crateScript(commands));
-				const source = snapshot.files[`.github/workflows/${workflow.file}`];
+				const source = snapshot.files[workflowPath(workflow.file)];
 				const tagged = source === undefined || workflowActions(source).has('publish-refs');
 				return {
 					...workflow,

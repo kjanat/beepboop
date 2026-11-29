@@ -1,6 +1,7 @@
 import { Effect, Option, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenPurpose } from '@/auth/contract.ts';
+import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
 import type { BotIdentity, PermissionLevel, Permissions } from '@/github/app.ts';
 import { isPermissionLevel } from '@/github/app.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
@@ -19,7 +20,7 @@ export interface TokenIssuer {
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
 }
 
-const publishWorkflow = '.github/workflows/publish-actions.yml';
+const publishWorkflow = workflowPath('publish-actions.yml');
 
 export const publishCode = [
 	'bun.lock',
@@ -138,14 +139,14 @@ function dispatchedByBeepboop(
 			!execution || !workflow || execution.repositoryId !== identity.repositoryId
 			|| !dispatchedStates.has(execution.state)
 			|| (execution.runId !== undefined && execution.runId !== identity.runId)
-			|| identity.workflowRef !== `${identity.repository}/.github/workflows/${workflow.file}@${identity.ref}`
+			|| identity.workflowRef !== workflowRef(identity.repository, workflow.file, identity.ref)
 			|| identity.ref.replace(/^refs\/(?:heads|tags)\//, '') !== workflow.ref.replace(/^refs\/(?:heads|tags)\//, '')
 		) {
 			return false;
 		}
 		const run = yield* issuer.workflowRun(identity.repository, identity.repositoryId, identity.runId);
 		return (execution.runId === identity.runId || run.title === execution.runTitle)
-			&& run.path === `.github/workflows/${workflow.file}`;
+			&& run.path === workflowPath(workflow.file);
 	});
 }
 
@@ -189,7 +190,7 @@ export function issueWorkflowToken(
 			if (
 				!['workflow_dispatch', 'push'].includes(identity.event) || identity.helperSha
 				|| identity.workflowSha !== identity.sha
-				|| identity.workflowRef !== `${identity.repository}/.github/workflows/publish-actions.yml@${identity.ref}`
+				|| identity.workflowRef !== workflowRef(identity.repository, 'publish-actions.yml', identity.ref)
 			) {
 				return yield* forbidden('Actions publication requires its own workflow on the default branch');
 			}

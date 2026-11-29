@@ -12,6 +12,7 @@ import {
 	versionPrMergeSentences,
 	versionPrMerges,
 } from '@/domain/setup-terms.ts';
+import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { listed } from '@/kernel/text/listing.ts';
 
@@ -292,7 +293,7 @@ export function describeEdits(edits: Edit[]): FileChanges[] {
 }
 export function setupTitle(branch: string, edits: Edit[]): string {
 	if (branch === onboardingBranch) return 'chore: configure release automation';
-	const workflows = edits.filter(edit => edit.path.startsWith('.github/workflows/'));
+	const workflows = edits.filter(edit => isWorkflowPath(edit.path));
 	const before = new Set(workflows.flatMap(edit => [...buildJobs(edit.before)]));
 	const after = new Set(workflows.flatMap(edit => [...buildJobs(edit.after)]));
 	const added = [...after].filter(name => !before.has(name)), removed = [...before].filter(name => !after.has(name));

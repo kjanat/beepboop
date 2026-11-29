@@ -7,6 +7,7 @@ import { matchesPackage, parseReleaseIdentity, publishablePackages } from '@/dom
 import { publishable } from '@/domain/package-publication.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/kernel/errors/diagnostics.ts';
 
 function versioned(reference: string): boolean {
@@ -149,12 +150,12 @@ export function validateAgainst(
 		for (const [operation, binding] of operations) {
 			const at: DiagnosticSubject = { kind: 'binding', stream: name, operation };
 			const severity = binding.backfill || dispatched.has(operation) ? 'blocking' : 'warning';
-			if (!paths.has(`.github/workflows/${binding.file}`)) {
+			if (!paths.has(workflowPath(binding.file))) {
 				report(
 					severity,
 					'binding-missing',
 					at,
-					`Stream ${name} ${operation} uses .github/workflows/${binding.file}, which does not exist`,
+					`Stream ${name} ${operation} uses ${workflowPath(binding.file)}, which does not exist`,
 				);
 				continue;
 			}

@@ -7,3 +7,7 @@ export function workflowPath(file: string): string {
 export function isWorkflowPath(path: string): boolean {
 	return path.startsWith(workflowDirectory);
 }
+
+export function workflowRef(repository: string, file: string, ref: string): string {
+	return `${repository}/${workflowPath(file)}@${ref}`;
+}

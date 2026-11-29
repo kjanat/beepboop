@@ -12,6 +12,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { startsFrom } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { requireReady } from '@/domain/repository';
+import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import { messages } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { conflict, decodeRequest, forbidden, precondition } from '@/kernel/errors/domain-error.ts';
@@ -147,13 +148,13 @@ export const workflowEndpoints = {
 			let repository = yield* requireReady(context.enrollment);
 			const branch = `refs/heads/${repository.defaultBranch}`;
 			if (identity.ref !== branch) return yield* forbidden(`Start the release from ${repository.defaultBranch}`);
-			const file = identity.workflowRef.startsWith(`${identity.repository}/.github/workflows/`)
-				? identity.workflowRef.slice(`${identity.repository}/.github/workflows/`.length, -`@${branch}`.length)
+			const file = identity.workflowRef.startsWith(`${identity.repository}/${workflowDirectory}`)
+				? identity.workflowRef.slice(`${identity.repository}/${workflowDirectory}`.length, -`@${branch}`.length)
 				: undefined;
 			const permitted = (candidate: ReadyRepository) => {
 				const start = startsFrom(candidate.configuration.streams[input.stream]?.start, 'action');
 				return start?.via === 'action' && start.workflow === file
-					&& identity.workflowRef === `${identity.repository}/.github/workflows/${start.workflow}@${branch}`;
+					&& identity.workflowRef === workflowRef(identity.repository, start.workflow, branch);
 			};
 			if (!permitted(repository)) {
 				return yield* forbidden(`${file ?? identity.workflowRef} cannot start releases of ${input.stream}`);

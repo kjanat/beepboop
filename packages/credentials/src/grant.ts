@@ -3,6 +3,7 @@ import { Schema, SchemaTransformation } from 'effect';
 import { workflowFilePattern } from '@/domain/catalog.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import { workflowRef } from '@/domain/workflow-path.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { decodeRequest } from '@/kernel/errors/domain-error.ts';
@@ -128,7 +129,7 @@ export interface WorkflowRun {
 }
 export function allowsRun(grant: Grant, operation: string, run: WorkflowRun): boolean {
 	return runtimeGrant(grant, operation, run.repository, run.ref) && grant.environment === run.environment
-		&& run.workflowRef === `${run.repository}/.github/workflows/${grant.workflow}@${run.ref}`;
+		&& run.workflowRef === workflowRef(run.repository, grant.workflow, run.ref);
 }
 export interface WorkflowBinding {
 	readonly operation: string;

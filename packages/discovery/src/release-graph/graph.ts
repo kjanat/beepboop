@@ -22,6 +22,7 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
@@ -1615,10 +1616,10 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 	const notes = workflows.filter(workflow =>
 		workflow.jobs.some(job => job.actions.length || job.runs.length)
 		&& /(?:\$\/|\.\/|kjanat\/beepboop\/)actions\/token\b/.test(
-			snapshot.files[`.github/workflows/${workflow.file}`] ?? '',
+			snapshot.files[workflowPath(workflow.file)] ?? '',
 		)
 		&& !/(?:\$\/|\.\/|kjanat\/beepboop\/)actions\/(?:begin|report)\b/.test(
-			snapshot.files[`.github/workflows/${workflow.file}`] ?? '',
+			snapshot.files[workflowPath(workflow.file)] ?? '',
 		)
 	).map(workflow =>
 		`${code(workflow.file)} already requests a Beepboop token, but reports no executions; observation adds that.`

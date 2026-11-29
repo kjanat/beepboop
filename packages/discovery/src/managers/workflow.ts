@@ -5,6 +5,7 @@ import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { workflowEvents } from '@/discovery/release-graph/calls.ts';
 import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import { workflowDirectory } from '@/domain/workflow-path.ts';
 import { fileProblem } from '@/kernel/errors/diagnostics.ts';
 import { yaml } from '@/kernel/parse/yaml.ts';
 export const workflowDiscoverer: DiscovererOf<'workflow'> = {
@@ -15,7 +16,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 		for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 			if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) continue;
 			const parsed = Result.all({
-				evidence: workflowEvidence(path.slice('.github/workflows/'.length), source),
+				evidence: workflowEvidence(path.slice(workflowDirectory.length), source),
 				workflow: yaml(source),
 			});
 			if (Result.isFailure(parsed)) {
@@ -49,7 +50,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 				...(Array.isArray(push.branches) ? { branchPatterns: push.branches.map(String) } : {}),
 				...(createsRelease ? { createsRelease } : {}),
 				...(ledger ? { ledger } : {}),
-				file: path.slice('.github/workflows/'.length),
+				file: path.slice(workflowDirectory.length),
 				name: String(workflow.name ?? path),
 				events,
 				jobs: Object.keys(jobs),

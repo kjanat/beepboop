@@ -12,6 +12,7 @@ import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
@@ -306,7 +307,7 @@ export function integrateWorkflow(
 	release = false,
 	distributionFiles?: string[],
 ): Result.Result<Integration, DomainError> {
-	const path = `.github/workflows/${choice.file}`, original = snapshot.files[path];
+	const path = workflowPath(choice.file), original = snapshot.files[path];
 	const document = parseDocument(original ?? `name: ${workflowName(stream, operation)}\non: {}\njobs: {}\n`);
 	if (document.errors.length) return Result.fail(precondition(`${choice.file}: invalid YAML`));
 	return Result.try({
@@ -353,7 +354,7 @@ export function integrateReleaseWorkflow(
 	distributionFiles?: string[],
 ): Result.Result<Integration, DomainError> {
 	return Result.gen(function*() {
-		const path = `.github/workflows/${releaseWorkflow.file}`;
+		const path = workflowPath(releaseWorkflow.file);
 		const prepareJob = prepare.job ?? 'prepare', publishJob = releaseWorkflow.job ?? 'publish';
 		const fail = (message: string): Integration => ({
 			content: snapshot.files[path] ?? '',

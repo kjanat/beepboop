@@ -15,6 +15,7 @@ import { publishable } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -45,7 +46,7 @@ export function evidence(snapshot: Snapshot, inventory: Inventory): Effect.Effec
 	return Effect.forEach(
 		inventory.workflows,
 		w =>
-			Effect.fromResult(workflowEvidence(w.file, snapshot.files[`.github/workflows/${w.file}`] ?? '')).pipe(
+			Effect.fromResult(workflowEvidence(w.file, snapshot.files[workflowPath(w.file)] ?? '')).pipe(
 				Effect.map(evidence => ({ ...evidence, ...(w.tagPatterns?.length ? { tagPatterns: w.tagPatterns } : {}) })),
 			),
 	);

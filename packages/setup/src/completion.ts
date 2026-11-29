@@ -5,6 +5,7 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
@@ -134,7 +135,7 @@ function completeTaggedStream(
 	);
 	const starter = (stream.observe ?? []).find(entry => entry.ref === `refs/tags/${tagPrefix}*`);
 	const observed = [...new Set(starter?.publications ?? [])];
-	const starterJobs = starter && workflowJobs(snapshot.files[`.github/workflows/${starter.file}`] ?? '');
+	const starterJobs = starter && workflowJobs(snapshot.files[workflowPath(starter.file)] ?? '');
 	const gate = starter && starterJobs
 		? gateJobs(
 			starterJobs,

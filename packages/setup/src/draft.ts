@@ -31,6 +31,7 @@ import {
 } from '@/domain/setup-terms.ts';
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
+import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { fromPromise, fromSync, toDomainError } from '@/kernel/errors/classify.ts';
@@ -422,7 +423,7 @@ function drafted(
 			const requested = (operation: string, workflow: { file: string; job?: string } | undefined) => {
 				const file = workflow?.file;
 				const found = workflowCredentials(
-					file === undefined ? undefined : snapshot.files[`.github/workflows/${file}`],
+					file === undefined ? undefined : snapshot.files[workflowPath(file)],
 					operation,
 					workflow?.job,
 				);
@@ -633,7 +634,7 @@ function drafted(
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
-				const path = `.github/workflows/${workflow.file}`, before = snapshot.files[path] ?? '';
+				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 			if (selection.bump) updated.prepare = { ...object(updated.prepare), bump: selection.bump };
@@ -647,7 +648,7 @@ function drafted(
 					&& aliasRefs.aliases.includes('minor');
 				if (
 					selectedFiles.has(file) || Object.keys(previousAlias).length > 0 && !ownedAlias
-					|| snapshot.paths.includes(`.github/workflows/${file}`) && !ownedAlias
+					|| snapshot.paths.includes(workflowPath(file)) && !ownedAlias
 				) {
 					blockers.push(
 						`${file}: the aliases operation or workflow is already in use; resolve the collision before adopting action releases.`,
@@ -674,7 +675,7 @@ function drafted(
 					);
 					blockers.push(...generated.blockers);
 					notes.push(...generated.notes);
-					const path = `.github/workflows/${file}`, before = snapshot.files[path] ?? '';
+					const path = workflowPath(file), before = snapshot.files[path] ?? '';
 					if (before !== generated.content) edits.push({ path, before, after: generated.content });
 				}
 			}
@@ -701,7 +702,7 @@ function drafted(
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
-				const path = `.github/workflows/${workflow.file}`, before = snapshot.files[path] ?? '';
+				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 			if (shared && selection.prepare && selection.release) {
@@ -721,7 +722,7 @@ function drafted(
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
-				const path = `.github/workflows/${selection.release.file}`, before = snapshot.files[path] ?? '';
+				const path = workflowPath(selection.release.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 		}
@@ -732,7 +733,7 @@ function drafted(
 			if (selectedFiles.has(startWorkflowFile)) {
 				blockers.push(`${startWorkflowFile}: one workflow cannot start releases and run a release role.`);
 			}
-			const path = `.github/workflows/${startWorkflowFile}`, before = snapshot.files[path] ?? '';
+			const path = workflowPath(startWorkflowFile), before = snapshot.files[path] ?? '';
 			const after = startWorkflow([firstDispatched, ...laterDispatched], choices.actionsRevision);
 			if (after !== before) edits.push({ path, before, after });
 		}
@@ -780,7 +781,7 @@ function drafted(
 			? { url: baseline.prior.url, superseded: !!before && baseline.prior.content !== before }
 			: undefined;
 		const access = baseline.workflowAccess;
-		if (access?.kind === 'missing' && edits.some(edit => edit.path.startsWith('.github/workflows/'))) {
+		if (access?.kind === 'missing' && edits.some(edit => isWorkflowPath(edit.path))) {
 			blockers.push(
 				`The GitHub App installation needs Workflows: write permission before this proposal can edit workflows. Update permissions for ${access.appPage} and approve the installation update, then preview again.`,
 			);

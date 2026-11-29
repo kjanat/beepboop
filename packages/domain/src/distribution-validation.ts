@@ -1,10 +1,11 @@
+import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { sha256HexPattern } from '@/kernel/schema/ids.ts';
 
 export function validDistributionPath(path: string): boolean {
 	return path.length > 0 && !path.startsWith('/') && !path.includes('\\') && !path.includes('\0')
 		&& !path.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')
 		&& path.toLowerCase() !== '.github' && path.toLowerCase() !== '.github/workflows'
-		&& !path.toLowerCase().startsWith('.github/workflows/');
+		&& !isWorkflowPath(path.toLowerCase());
 }
 
 export function distributionPathProblem(paths: readonly string[]): string | undefined {

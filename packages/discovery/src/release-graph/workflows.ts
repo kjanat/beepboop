@@ -25,6 +25,7 @@ import {
 } from '@/discovery/release-graph/package-managers.ts';
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/release-graph/shell.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { yaml } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
@@ -758,7 +759,7 @@ function stepEffects(
 		const given = Object.values(inputs).filter(value => typeof value === 'string').join('\n');
 		const own = new RegExp(`^${escapeRegExp(snapshot.repository.name)}/([^@]+?)/?@`, 'i').exec(uses)?.[1];
 		const local = localAction(uses) ?? own;
-		if (local && !local.startsWith('.github/workflows/')) {
+		if (local && !isWorkflowPath(local)) {
 			const found = actionEffects(snapshot, local, seen, inputs);
 			return { effects: [...alias, ...found.effects], runs: found.runs, action: local };
 		}
