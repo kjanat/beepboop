@@ -68,7 +68,7 @@ export function checkPublishing(
 					add(
 						pkg.name,
 						'failed',
-						`crates.io lookup failed for ${pkg.name}: ${version.reason} (${version.url}). Retry adoption after resolving the lookup failure.`,
+						`crates.io lookup failed for ${pkg.name}: ${version.reason} (${version.url}). Run setup again after resolving the lookup failure.`,
 					);
 				}
 			}
@@ -99,7 +99,7 @@ export function checkPublishing(
 						}
 						if (environment?.includes('${{')) {
 							return yield* precondition(
-								'The publishing environment uses an expression that cannot be resolved during adoption',
+								'The publishing environment uses an expression that cannot be resolved during setup',
 							);
 						}
 						if (!(yield* settings.environmentExists(environment ?? ''))) {

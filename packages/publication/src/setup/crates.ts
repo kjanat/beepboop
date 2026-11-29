@@ -81,7 +81,7 @@ export function trustedPublisher(
 		Effect.orElseSucceed(() => ({
 			status: 'failed' as const,
 			message:
-				`crates.io trusted-publisher request failed for ${crate}. Retry adoption after resolving the registry error.`,
+				`crates.io trusted-publisher request failed for ${crate}. Run setup again after resolving the registry error.`,
 		})),
 	);
 }

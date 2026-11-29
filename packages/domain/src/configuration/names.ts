@@ -1,4 +1,4 @@
-import { adoptedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
+import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
 	existingTriggersNames,
@@ -102,7 +102,7 @@ function stream(value: unknown, names: Names): unknown {
 }
 
 const previousReleaseStageName = 'promote';
-const previousAdoptedReleaseWorkflowName = 'release';
+const previousObservedReleaseWorkflowName = 'release';
 
 function renamedKey(value: Record<string, unknown>, from: string, to: string): Record<string, unknown> {
 	if (!Object.hasOwn(value, from) || Object.hasOwn(value, to)) return value;
@@ -150,8 +150,8 @@ function roleWithRenamedReferences(
 function operationRenamesOfStream(value: Record<string, unknown>): Record<string, string> {
 	const workflows = isRecord(value.workflows) ? value.workflows : {};
 	return {
-		...(Object.hasOwn(workflows, previousAdoptedReleaseWorkflowName)
-			? { [previousAdoptedReleaseWorkflowName]: adoptedReleaseWorkflowName }
+		...(Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
+			? { [previousObservedReleaseWorkflowName]: observedReleaseWorkflowName }
 			: {}),
 		...(Object.hasOwn(workflows, previousReleaseStageName) ? {} : { [previousReleaseStageName]: releaseOperation }),
 	};
@@ -165,7 +165,7 @@ function streamWithReleaseStageName(value: unknown): unknown {
 	);
 	const row = renamedKey(value, previousReleaseStageName, releaseOperation);
 	const workflows = isRecord(row.workflows)
-		? renamedKey(row.workflows, previousAdoptedReleaseWorkflowName, adoptedReleaseWorkflowName)
+		? renamedKey(row.workflows, previousObservedReleaseWorkflowName, observedReleaseWorkflowName)
 		: row.workflows;
 	return {
 		...row,
@@ -297,11 +297,11 @@ function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
 				replacement: `${path}.${releaseOperation}`,
 			}]
 			: []),
-		...(Object.hasOwn(workflows, previousAdoptedReleaseWorkflowName)
+		...(Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
 			? [{
 				kind: 'renamed' as const,
-				key: `${path}.workflows.${previousAdoptedReleaseWorkflowName}`,
-				replacement: `${path}.workflows.${adoptedReleaseWorkflowName}`,
+				key: `${path}.workflows.${previousObservedReleaseWorkflowName}`,
+				replacement: `${path}.workflows.${observedReleaseWorkflowName}`,
 			}]
 			: []),
 		...renamedKeysAt(value, toReadable.stream, path),

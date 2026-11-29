@@ -671,7 +671,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			) continue;
 			yield* configure(structuredClone(proposed));
 		}
-		if (!choices.streams.length) return yield* Effect.fail(failure('Select at least one release stream', 'NO_GROUPS'));
+		if (!choices.streams.length) return yield* Effect.fail(failure('Select at least one release stream', 'NO_STREAMS'));
 		if (
 			yield* prompted(() =>
 				ask({

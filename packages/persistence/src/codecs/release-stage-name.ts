@@ -1,13 +1,13 @@
-import { adoptedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
+import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 
 const renamedOperationNames: Readonly<Record<string, string>> = {
 	promote: releaseOperation,
-	release: adoptedReleaseWorkflowName,
+	release: observedReleaseWorkflowName,
 };
 const renamedPublicationIds: Readonly<Record<string, string>> = {
 	'refs:promote': 'refs:release',
-	'refs:release': `refs:${adoptedReleaseWorkflowName}`,
+	'refs:release': `refs:${observedReleaseWorkflowName}`,
 };
 const operationListKeys = ['operations', 'observe'];
 
@@ -22,7 +22,7 @@ function namesOperation(key: Key, parentKey: Key, grandparentKey: Key): boolean 
 function renamedMemberKey(memberKey: string, member: unknown, objectKey: Key, objectParentKey: Key): string {
 	if (!isRecord(member)) return memberKey;
 	if (memberKey === 'promote' && objectParentKey === 'streams') return 'release';
-	if (memberKey === 'release' && objectKey === 'workflows') return adoptedReleaseWorkflowName;
+	if (memberKey === 'release' && objectKey === 'workflows') return observedReleaseWorkflowName;
 	return memberKey;
 }
 

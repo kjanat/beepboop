@@ -6,7 +6,7 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { observedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalOfPublishWhen, landingRouteOfVersionLands, versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -21,12 +21,12 @@ const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fie
 
 // Stored execution and plan identities hash the release stage as promote and the adopted release.yml workflow as release.
 const releaseStageIdentityName = 'promote';
-const adoptedReleaseWorkflowIdentityName = 'release';
+const observedReleaseWorkflowIdentityName = 'release';
 
 function identifiedOperationName(name: string): string {
 	if (name === releaseOperation) return releaseStageIdentityName;
 	if (name === releaseStageIdentityName) return `workflow:${name}`;
-	if (name === adoptedReleaseWorkflowName) return adoptedReleaseWorkflowIdentityName;
+	if (name === observedReleaseWorkflowName) return observedReleaseWorkflowIdentityName;
 	return name;
 }
 

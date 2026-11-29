@@ -40,7 +40,7 @@ configuration file model and the schemas of the API contract.
 | configured operation | An operation that `streams.<s>.workflows` names, such as `aliases`.                                                                                                                                            | `ConfiguredOperation`, `configuredOperation`, `operations(stream)`                           |                                                                        |
 | workflow binding     | The workflow file, ref, inputs, mode and publications that run one operation.                                                                                                                                  | `WorkflowBinding`, `bindingValue`, `bindingSchema`                                           |                                                                        |
 | binding mode         | `dispatch`: Beepboop starts the workflow. `observe`: the workflow starts itself and Beepboop watches it.                                                                                                       | `BindingMode`, `bindingModes`, `observeMode`, `dispatchMode`                                 |                                                                        |
-| observed workflow    | A binding in `observe` mode. Adoption names it `observe-<name>`.                                                                                                                                               | `observedWorkflowPrefix`, `adoptedReleaseWorkflowName` (`observe-release`)                   | `release` for the observed `release.yml` (deprecated alias)            |
+| observed workflow    | A binding in `observe` mode. Setup names it `observe-<name>`.                                                                                                                                                  | `observedWorkflowPrefix`, `observedReleaseWorkflowName` (`observe-release`)                  | `release` for the observed `release.yml` (deprecated alias)            |
 | binding `needs`      | The operations that must succeed before a binding runs.                                                                                                                                                        | `binding.needs`                                                                              |                                                                        |
 | binding `required`   | Whether a binding must succeed for the stream. It defaults to `true`.                                                                                                                                          | `binding.required`                                                                           |                                                                        |
 | version scope        | Which packages share a version: `one-for-stream`, `per-package` or `none`.                                                                                                                                     | `versionScope`, `VersionScope`, `versionScopes` (`setup-terms.ts`)                           | `versioning`, `workspace`, `independent` (deprecated aliases)          |
@@ -209,7 +209,7 @@ gate evaluation.
 | group                 | A planned group of a release set.                                                                                  | Release (`PlannedGroup`)                                                      |
 | group                 | A command group of the CLI, such as `executions`.                                                                  | CLI (dreamcli `group`)                                                        |
 | phase                 | The `version` or `aliases` part of a ref policy. Undecided, see [Undecided terms](#undecided-terms).               | Domain (`RefPolicy.phase`)                                                    |
-| phase                 | The publication order of a discovered release target, a number.                                                    | Discovery (`ReleaseTarget.phase`)                                             |
+| publication order     | The publication order of a discovered release target, a number.                                                    | Discovery (`Target.order`)                                                    |
 | required              | A binding that must succeed (`binding.required`).                                                                  | Domain (`WorkflowBinding`)                                                    |
 | required publication  | A publication of a package in `mustPublish`.                                                                       | Release (`Publication.required`)                                              |
 | needs                 | The operations that must succeed before a binding runs (`binding.needs`).                                          | Domain (`WorkflowBinding`)                                                    |
@@ -547,13 +547,11 @@ Status: undecided.
 
 `refs.phase` is a configuration key with the values `version` and `aliases`
 (`packages/domain/src/refs.ts:12`, `packages/domain/src/configuration/schema.ts:220`,
-`presets/github-action.json:13,29`). Discovery also uses `phase` for the
-publication order number of a release target
-(`packages/discovery/src/domain/release-graph/graph.ts:62`).
+`presets/github-action.json:13,29`).
 
 Options:
 
-1. Keep `phase` as the ref policy term and rename the discovery field.
+1. Keep `phase` as the ref policy term.
 2. Rename the configuration key, such as `refs.kind` or `refs.scope`, and read
    `phase` as a deprecated alias that warns.
 

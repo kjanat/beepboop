@@ -59,7 +59,7 @@ export interface Target {
 	variants: string[];
 	optionalVariants: string[];
 	operations: string[];
-	phase: number;
+	order: number;
 	required: boolean;
 	downstream: boolean;
 	repository?: string;
@@ -425,7 +425,7 @@ function targetsOf(
 	graph: Graph,
 	files: string[],
 	entries: { workflow: string; job: Job; effect: StepEffect }[],
-	phases: ReadonlyMap<string, number>,
+	orders: ReadonlyMap<string, number>,
 ): Target[] {
 	const { snapshot, inventory } = graph;
 	const repository = snapshot.repository.name;
@@ -439,7 +439,7 @@ function targetsOf(
 	const targets: Target[] = [];
 	for (const [destination, found] of byDestination) {
 		const operations = [...new Set(found.map(entry => `${entry.workflow}#${entry.job.id}`))];
-		const phase = Math.min(...found.map(entry => phases.get(`${entry.workflow}#${entry.job.id}`) ?? 0));
+		const order = Math.min(...found.map(entry => orders.get(`${entry.workflow}#${entry.job.id}`) ?? 0));
 		const repositoryTarget =
 			found.flatMap(entry =>
 				(entry.effect.kind === 'publish' || entry.effect.kind === 'release') && entry.effect.repository
@@ -451,7 +451,7 @@ function targetsOf(
 			destination,
 			selection: 'cited',
 			operations,
-			phase,
+			order,
 			downstream: downstreamDestinations.includes(destination),
 			required: !optionalDestinations.includes(destination),
 			...(repositoryTarget ? { repository: repositoryTarget } : {}),
@@ -651,7 +651,7 @@ function targetsOf(
 				targets.push({
 					...base,
 					selection,
-					phase: phase + offset / 100,
+					order: order + offset / 100,
 					names: variants.length === group.length
 						? [`${variants.length} generated platform packages`]
 						: group.map(pkg => pkg.name),
@@ -750,7 +750,7 @@ function targetsOf(
 				targets.push({
 					...shared,
 					operations: [...new Set(subset.map(entry => `${entry.workflow}#${entry.job.id}`))],
-					phase: Math.min(...subset.map(entry => phases.get(`${entry.workflow}#${entry.job.id}`) ?? 0)),
+					order: Math.min(...subset.map(entry => orders.get(`${entry.workflow}#${entry.job.id}`) ?? 0)),
 					...(target ? { repository: target } : binaries.length ? { binaries } : {}),
 					names: [target ? `${target} releases` : `${repository} releases`],
 					packages: target
@@ -812,10 +812,10 @@ function targetsOf(
 		}
 		targets.push({ ...base, names: [destination], packages: [], variants: [], optionalVariants: [] });
 	}
-	return targets.sort((a, b) => a.phase - b.phase || a.destination.localeCompare(b.destination));
+	return targets.sort((a, b) => a.order - b.order || a.destination.localeCompare(b.destination));
 }
 
-function phasesOf(graph: Graph, files: string[]): Map<string, number> {
+function publicationOrdersOf(graph: Graph, files: string[]): Map<string, number> {
 	const result = new Map<string, number>();
 	const visit = (file: string, offset: number, seen: Set<string>) => {
 		if (seen.has(file)) return;
@@ -1244,8 +1244,8 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		const called = new Set(files.flatMap(file => graph.jobs(file)).map(entry => entry.workflow));
 		const memberFiles = [...new Set([...files, ...called])];
 		const entries = memberFiles.flatMap(file => graph.memberEffects(file, memberFiles));
-		const phases = phasesOf(graph, files);
-		const targets = targetsOf(graph, memberFiles, entries, phases);
+		const orders = publicationOrdersOf(graph, files);
+		const targets = targetsOf(graph, memberFiles, entries, orders);
 		const [kind, value = ''] = key.split(/:(.*)/s);
 		const tagWorkflow = heads.find(head => tagFamilies(head).length);
 		const trigger: StreamProposal['trigger'] = kind === 'tags'
@@ -1263,7 +1263,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 				const prefix = tagPrefix(pkg.versionSource);
 				return prefix !== undefined && (trigger.prefix === prefix || trigger.prefix === prefix.replace(/v$/, ''));
 			});
-			const last = Math.max(0, ...targets.map(target => target.phase));
+			const last = Math.max(0, ...targets.map(target => target.order));
 			if (modules.length) {
 				targets.push({
 					destination: 'go-proxy',
@@ -1273,7 +1273,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					variants: [],
 					optionalVariants: [],
 					operations: [...new Set(targets.flatMap(target => target.operations))],
-					phase: last + 1,
+					order: last + 1,
 					required: true,
 					downstream: false,
 				});
@@ -1517,7 +1517,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			)
 				|| workflow.workflowRuns.some(source => names.includes(source)))
 		);
-		const last = Math.max(0, ...stream.targets.map(target => target.phase));
+		const last = Math.max(0, ...stream.targets.map(target => target.order));
 		for (const follower of followers) {
 			stream.workflows.push({
 				file: follower.file,
@@ -1543,7 +1543,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					variants: [],
 					optionalVariants: [],
 					operations: [...new Set(docs.map(entry => `${entry.workflow}#${entry.job.id}`))],
-					phase: last + 1,
+					order: last + 1,
 					required: false,
 					downstream: false,
 				});

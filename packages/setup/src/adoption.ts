@@ -307,7 +307,7 @@ const roles: Record<StreamProposal['workflows'][number]['role'], string> = {
 	maintenance: 'runs separately to maintain aliases, release notes or downstream packages',
 };
 
-export function adoptionMarkdown(graph: ReleaseGraph, snapshot: Snapshot): string[] {
+export function releaseGraphMarkdown(graph: ReleaseGraph, snapshot: Snapshot): string[] {
 	const lines: string[] = [releasePlanHeading, ''];
 	if (graph.mirror) {
 		lines.push(
@@ -354,9 +354,9 @@ export function adoptionMarkdown(graph: ReleaseGraph, snapshot: Snapshot): strin
 		lines.push(`- Version: ${source}.${carriers}`);
 		if (stream.targets.length) {
 			lines.push('- Publication order:');
-			const phases = [...new Set(stream.targets.map(target => target.phase))].sort((a, b) => a - b);
-			phases.forEach((phase, index) => {
-				for (const target of stream.targets.filter(candidate => candidate.phase === phase)) {
+			const orders = [...new Set(stream.targets.map(target => target.order))].sort((a, b) => a - b);
+			orders.forEach((order, index) => {
+				for (const target of stream.targets.filter(candidate => candidate.order === order)) {
 					lines.push(`  ${index + 1}. ${targetLine(target)}`);
 				}
 			});

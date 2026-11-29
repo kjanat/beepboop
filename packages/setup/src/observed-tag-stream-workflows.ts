@@ -135,8 +135,8 @@ function generatedWorkflowsForObservedTagStream(
 	const moduleIds = modules.filter(module => !released(module)).map(({ pkg }) => packageId(pkg));
 	const crateIds = new Map(crates.map(pkg => [pkg.name, packageId(pkg)]));
 	const proposal = graph.streams.find(entry => entry.id === stream.name);
-	const phases = new Map(
-		(proposal?.targets ?? []).flatMap(target => target.packages.map(id => [id, target.phase] as const)),
+	const orders = new Map(
+		(proposal?.targets ?? []).flatMap(target => target.packages.map(id => [id, target.order] as const)),
 	);
 	const starter = (stream.observe ?? []).find(entry => entry.ref === `refs/tags/${tagPrefix}*`);
 	const observed = [...new Set(starter?.publications ?? [])];
@@ -157,8 +157,8 @@ function generatedWorkflowsForObservedTagStream(
 		if (unique.length) needs[id] = unique;
 	};
 	for (const id of observed) {
-		const phase = phases.get(id) ?? 0;
-		depend(id, [...moduleIds, ...observed.filter(other => (phases.get(other) ?? 0) < phase)]);
+		const order = orders.get(id) ?? 0;
+		depend(id, [...moduleIds, ...observed.filter(other => (orders.get(other) ?? 0) < order)]);
 	}
 	for (const pkg of crates) {
 		depend(packageId(pkg), [

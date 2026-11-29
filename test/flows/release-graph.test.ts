@@ -31,7 +31,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { adoptionChoices, adoptionMarkdown } from '@/setup/adoption.ts';
+import { adoptionChoices, releaseGraphMarkdown } from '@/setup/adoption.ts';
 
 const snapshotSchema = mutableStruct({
 	repository: mutableStruct({ id: Schema.Finite, name: Schema.String, defaultBranch: Schema.String }),
@@ -74,7 +74,7 @@ function plan(snapshot: Snapshot) {
 		snapshot,
 		graph,
 		choices: adoptionChoices(graph, inventory),
-		markdown: adoptionMarkdown(graph, snapshot).join('\n'),
+		markdown: releaseGraphMarkdown(graph, snapshot).join('\n'),
 	};
 }
 
@@ -137,8 +137,8 @@ describe('release streams', () => {
 		expect(stubs.trigger).toMatchObject({ kind: 'tags', prefix: 'stubs-v' });
 		expect(target(stubs, 'pypi').names).toEqual(['pykeepass-stubs']);
 		expect(target(main, 'pypi').names).toEqual(['kp2bw']);
-		expect(target(main, 'github-release').phase).toBeLessThan(target(main, 'pypi').phase);
-		expect(target(main, 'pypi').phase).toBeLessThan(target(main, 'oci').phase);
+		expect(target(main, 'github-release').order).toBeLessThan(target(main, 'pypi').order);
+		expect(target(main, 'pypi').order).toBeLessThan(target(main, 'oci').order);
 		expect(target(main, 'oci').names).toEqual(['ghcr.io/kjanat/kp2bw']);
 		expect(main.aliases).toContain('publish.yml#finalize');
 		expect(choices.map(choice => [choice.name, choice.packages, choice.versionSource])).toEqual([
@@ -168,10 +168,10 @@ describe('release streams', () => {
 		const facades = npm.find(candidate => candidate.names.includes('@svg-toolkit/svg-lint'));
 		const bundle = npm.find(candidate => candidate.names.includes('@kjanat/svg-toolkit'));
 		expect(platforms && facades && bundle).toBeTruthy();
-		expect(platforms?.phase).toBeLessThan(facades?.phase ?? 0);
-		expect(facades?.phase).toBeLessThan(bundle?.phase ?? 0);
+		expect(platforms?.order).toBeLessThan(facades?.order ?? 0);
+		expect(facades?.order).toBeLessThan(bundle?.order ?? 0);
 		const crates = targets(main, 'crates-io');
-		expect(crates.map(candidate => candidate.phase)).toEqual([...crates.map(candidate => candidate.phase)].sort());
+		expect(crates.map(candidate => candidate.order)).toEqual([...crates.map(candidate => candidate.order)].sort());
 		expect(crates[0]?.names).toContain('svg-data');
 		expect(crates.at(-1)?.names).toEqual(['svg-language-server']);
 		expect(targets(main, 'pypi')).toEqual([]);
@@ -194,9 +194,9 @@ describe('release streams', () => {
 	test('micro509 and dreamcli keep npm and JSR together without private tooling', async () => {
 		const micro509 = await load('micro509');
 		const main = stream(micro509.graph, 'main');
-		expect(target(main, 'npm').phase).toBe(target(main, 'jsr').phase);
-		expect(target(main, 'npm').phase).toBeLessThan(target(main, 'github-release').phase);
-		expect(target(main, 'github-release').phase).toBeLessThan(target(main, 'docs').phase);
+		expect(target(main, 'npm').order).toBe(target(main, 'jsr').order);
+		expect(target(main, 'npm').order).toBeLessThan(target(main, 'github-release').order);
+		expect(target(main, 'github-release').order).toBeLessThan(target(main, 'docs').order);
 		expect(main.versionGroup.carriers).toContainEqual({ path: 'jsr.json', status: 'derived' });
 		expect(omitted(micro509.graph, '@micro509/tsdown-plugin-argon2')).toStartWith('private');
 		expect(omitted(micro509.graph, 'pkg-pr-new.yml')).toContain('pull-request preview');
@@ -205,8 +205,8 @@ describe('release streams', () => {
 		const release = stream(dreamcli.graph, 'dreamcli');
 		expect(release.trigger).toEqual({ kind: 'dispatch', workflow: 'publish.yml' });
 		expect(destinations(release)).toEqual(['docs', 'jsr', 'npm']);
-		expect(target(release, 'npm').phase).toBe(target(release, 'jsr').phase);
-		expect(target(release, 'npm').phase).toBeLessThan(target(release, 'docs').phase);
+		expect(target(release, 'npm').order).toBe(target(release, 'jsr').order);
+		expect(target(release, 'npm').order).toBeLessThan(target(release, 'docs').order);
 		expect(omitted(dreamcli.graph, '@kjanat/dreamcli-docs')).toStartWith('private');
 	});
 
@@ -218,7 +218,7 @@ describe('release streams', () => {
 		expect(target(main, 'npm').names.sort()).toEqual(['@kjanat/rshellcheck', '@kjanat/rshellcheck-wasm']);
 		expect(rules(main)).toContain('destination recovery');
 		expect(main.aliases).toEqual(['release.yml#upstream-aliases']);
-		expect(target(main, 'github-release').phase).toBeLessThan(target(main, 'npm').phase);
+		expect(target(main, 'github-release').order).toBeLessThan(target(main, 'npm').order);
 		expect(omissions(graph, 'shellcheck-rs-workspace').sort()).toEqual([
 			'private (`package.json`)',
 			'private (`pyproject.toml`)',
@@ -285,7 +285,7 @@ describe('release streams', () => {
 		expect(target(main, 'npm').names).toEqual(['@kprint/kprint']);
 		expect(destinations(main)).toEqual(expect.arrayContaining(['aur', 'homebrew', 'scoop']));
 		expect(roleOf(main, 'release.yml')).toBe('initiator');
-		const order = targets(crates, 'crates-io').map(candidate => candidate.phase);
+		const order = targets(crates, 'crates-io').map(candidate => candidate.order);
 		expect(order).toEqual([...order].sort());
 	});
 
@@ -330,7 +330,7 @@ describe('release streams', () => {
 		expect(rules(producer)).toContain('destination recovery');
 		const sorter = stream((await load('dprint-plugin-sortpackagejson')).graph, 'main');
 		expect(target(sorter, 'npm').names).toEqual(['@kjanat/dprint-plugin-sortpackagejson']);
-		expect(target(sorter, 'github-release').phase).toBeLessThan(target(sorter, 'npm').phase);
+		expect(target(sorter, 'github-release').order).toBeLessThan(target(sorter, 'npm').order);
 		const zig = stream((await load('dprint-plugin-zig')).graph, 'main');
 		expect(destinations(zig)).toEqual(['github-release', 'jsr', 'npm']);
 		const schemaSort = stream((await load('dprint-plugin-json-schema-sort')).graph, 'main');
