@@ -6,9 +6,8 @@ import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
 import type { WinGetSubmissionState } from '@/publication/winget/submission.ts';
-import { activeStates } from '@/release/domain/execution/states.ts';
-import type { ReleaseSetState, releaseSummaries } from '@/release/domain/summaries.ts';
-import { checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
+import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
+import { checksPolicy, releaseProgress, runStateLabel } from '@/release/domain/summaries.ts';
 
 export const submissionTone = {
 	pending: 'waiting',
@@ -51,26 +50,32 @@ export function shownReason(reason: string | undefined): string | undefined {
 	return reason?.replace(/\b[0-9a-f]{32,64}\b/g, id => id.slice(0, 12));
 }
 
-function releaseState(release: ReturnType<typeof releaseSummaries>[number]): Status {
+function releaseState(release: ReleaseSummary): Status {
 	const { latest } = release;
-	if (publishesAutomatically(latest)) {
-		return { tone: 'active', label: shownReason(latest.reason) ?? runStateLabel(latest), detail: checksPolicy };
+	const progress = releaseProgress(release);
+	switch (progress.kind) {
+		case 'publishing-automatically':
+			return { tone: 'active', label: shownReason(latest.reason) ?? runStateLabel(latest), detail: checksPolicy };
+		case 'awaiting-approval':
+			return { tone: 'warn', label: 'Waiting for you to publish' };
+		case 'attention':
+			return { tone: 'warn', label: 'Needs attention' };
+		case 'in-progress':
+			return { tone: 'active', label: 'In progress' };
+		case 'waiting-to-start':
+			return { tone: 'waiting', label: 'Waiting to start' };
+		case 'verified':
+			return { tone: 'ok', label: release.version ? `✓ ${release.version}` : '✓' };
+		case 'publishing':
+			return { tone: 'active', label: 'Publishing' };
+		case 'prepared':
+			return { tone: 'waiting', label: 'Prepared', detail: 'No release execution yet' };
+		case 'execution':
+			return { tone: executionTone[progress.state], label: runStateLabel(latest) };
 	}
-	if (latest.state === 'awaiting-approval') return { tone: 'warn', label: 'Waiting for you to publish' };
-	if (release.attention) return { tone: 'warn', label: 'Needs attention' };
-	if (activeStates.includes(latest.state)) return { tone: 'active', label: 'In progress' };
-	if (latest.state === 'pending') return { tone: 'waiting', label: 'Waiting to start' };
-	if (release.publications.length && release.verified === release.publications.length) {
-		return { tone: 'ok', label: release.version ? `✓ ${release.version}` : '✓' };
-	}
-	if (release.publishing) return { tone: 'active', label: 'Publishing' };
-	if (latest.state === 'succeeded' && latest.operation === prepareOperation) {
-		return { tone: 'waiting', label: 'Prepared', detail: 'No release execution yet' };
-	}
-	return { tone: executionTone[latest.state], label: runStateLabel(latest) };
 }
 
-export function releaseStatus(release: ReturnType<typeof releaseSummaries>[number]): Status {
+export function releaseStatus(release: ReleaseSummary): Status {
 	const status = releaseState(release);
 	const count = release.publications.length
 		? `${release.verified} of ${release.publications.length} required publications verified`

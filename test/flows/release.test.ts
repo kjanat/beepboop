@@ -22,6 +22,7 @@ import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
 import { routes } from '@/contract/routes.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -42,9 +43,11 @@ import { createExecution, inState, runFailedNote } from '@/release/domain/execut
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
+import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
 	checksPolicy,
 	needingUser,
+	releaseProgress,
 	releaseSetSummaries,
 	releaseSummaries,
 	runStateLabel,
@@ -1124,6 +1127,34 @@ test('a newer active run decides the release badge over earlier verified publica
 	const [release] = releaseSummaries([done, rerun]);
 	if (!release) throw new Error('No release');
 	expect([release.latest.id, release.verified, releaseStatus(release).label]).toEqual(['rerun', 1, 'In progress']);
+});
+
+test('the release progress gives each summary one state, and the badge reads it', async () => {
+	const { finished } = await finishedRelease('pending');
+	const [release] = releaseSummaries([inState(finished, 'succeeded')]);
+	if (!release) throw new Error('No release');
+	const summaries: ReleaseSummary[] = [
+		{ ...release, latest: { ...inState(finished, 'awaiting-approval'), approvedBy: 'start' } },
+		{ ...release, latest: inState(finished, 'awaiting-approval') },
+		{ ...release, latest: inState(finished, 'failed'), attention: true },
+		{ ...release, latest: inState(finished, 'running') },
+		{ ...release, latest: inState(finished, 'pending') },
+		{ ...release, publications: [{ id: 'pkg:npm/widget', outcome: 'succeeded' }], verified: 1 },
+		{ ...release, publications: [{ id: 'pkg:npm/widget', outcome: 'waiting' }], verified: 0, publishing: true },
+		{ ...release, latest: { ...inState(finished, 'succeeded'), operation: prepareOperation }, publications: [] },
+		{ ...release, latest: inState(finished, 'cancelled'), publications: [] },
+	];
+	expect(summaries.map(summary => [releaseProgress(summary), releaseStatus(summary).label])).toEqual([
+		[{ kind: 'publishing-automatically' }, 'waiting for checks'],
+		[{ kind: 'awaiting-approval' }, 'Waiting for you to publish'],
+		[{ kind: 'attention' }, 'Needs attention'],
+		[{ kind: 'in-progress' }, 'In progress'],
+		[{ kind: 'waiting-to-start' }, 'Waiting to start'],
+		[{ kind: 'verified' }, `✓ ${release.version}`],
+		[{ kind: 'publishing' }, 'Publishing'],
+		[{ kind: 'prepared' }, 'Prepared'],
+		[{ kind: 'execution', state: 'cancelled' }, 'cancelled'],
+	]);
 });
 
 test('runs created in the same millisecond have one order whatever the input order', async () => {

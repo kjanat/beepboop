@@ -9,6 +9,7 @@ import type { Publication } from '@/publication/publication.ts';
 import { listOrder } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import {
+	activeStates,
 	settledStates,
 	statesNeedingAttention,
 	statesShowingTheGitHubRunLabel,
@@ -193,6 +194,32 @@ export function releaseSummaries(
 			{ unfinished: b.unfinished, createdAt: b.latest.createdAt, id: b.latest.id },
 		)
 	);
+}
+
+export type ReleaseSummary = ReturnType<typeof releaseSummaries>[number];
+
+export type ReleaseProgress =
+	| { kind: 'publishing-automatically' }
+	| { kind: 'awaiting-approval' }
+	| { kind: 'attention' }
+	| { kind: 'in-progress' }
+	| { kind: 'waiting-to-start' }
+	| { kind: 'verified' }
+	| { kind: 'publishing' }
+	| { kind: 'prepared' }
+	| { kind: 'execution'; state: Execution['state'] };
+
+export function releaseProgress(release: ReleaseSummary): ReleaseProgress {
+	const { latest } = release;
+	if (publishesAutomatically(latest)) return { kind: 'publishing-automatically' };
+	if (latest.state === 'awaiting-approval') return { kind: 'awaiting-approval' };
+	if (release.attention) return { kind: 'attention' };
+	if (activeStates.includes(latest.state)) return { kind: 'in-progress' };
+	if (latest.state === 'pending') return { kind: 'waiting-to-start' };
+	if (release.publications.length && release.verified === release.publications.length) return { kind: 'verified' };
+	if (release.publishing) return { kind: 'publishing' };
+	if (latest.state === 'succeeded' && latest.operation === prepareOperation) return { kind: 'prepared' };
+	return { kind: 'execution', state: latest.state };
 }
 
 export const releaseSetStates = ['succeeded', 'attention', 'awaiting-approval', 'in-progress'] as const;

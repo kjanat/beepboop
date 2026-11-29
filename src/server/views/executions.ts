@@ -15,7 +15,7 @@ import { activeStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
-import type { releaseSummaries } from '@/release/domain/summaries.ts';
+import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
 import { releaseStatus, shownReason } from '@/server/views/tone.ts';
@@ -94,13 +94,11 @@ export function executionCard(run: Execution, now: number) {
 	};
 }
 
-type Release = ReturnType<typeof releaseSummaries>[number];
-
 const urgency: readonly Tone[] = ['error', 'warn', 'active', 'waiting', 'ok', 'neutral'];
 const inFlight: readonly Execution['state'][] = ['pending', 'ready', 'dispatching', 'running', 'verifying'];
 
 /** One release as a row of stages, like a workflow run and its jobs. */
-export function pipeline(release: Release, now: number) {
+export function pipeline(release: ReleaseSummary, now: number) {
 	if (release.version === undefined) return undefined;
 	const operations = pipelineStages(release.latest, release.runs);
 	const newest: Execution[] = [];
