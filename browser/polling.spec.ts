@@ -18,10 +18,12 @@ const snapshot = (updatedAt: number) => [{
 	repositoryId: 1,
 	repository: 'o/r',
 	stream: 'release',
-	operation: 'publish',
+	operation: 'release',
 	state: 'running',
 	sourceSha: 'a'.repeat(40),
 	updatedAt,
+	publications: [],
+	requiredPublications: 0,
 }];
 
 test('slow snapshots stay serial and the next poll waits for completion', async ({ page }) => {
