@@ -603,18 +603,16 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					fields: [yield* field(form, 'delivery')],
 				});
 			}
-			yield* elevatedApi(routes.credentialsGrant, proof => ({
-				selection: {
-					alias: data.alias,
-					repositoryId: Number(data.repositoryId),
-					stream: selected.stream,
-					operation: selected.operation,
-					delivery: data.delivery,
-					environment: data.environment,
-					secretName: data.secretName,
-				},
-				proof,
-			}), elevated(form));
+			const selection = yield* decoded(routes.credentialsGrant.request.fields.selection, {
+				alias: data.alias,
+				repositoryId: Number(data.repositoryId),
+				stream: selected.stream,
+				operation: selected.operation,
+				delivery: data.delivery,
+				environment: data.environment,
+				secretName: data.secretName,
+			}, 'Choose a credential alias, a delivery and a workflow.');
+			yield* elevatedApi(routes.credentialsGrant, proof => ({ selection, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'grant-revoke') {
 			if (
