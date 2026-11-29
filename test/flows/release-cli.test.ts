@@ -7,6 +7,7 @@ import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
+import { ownerId, ownerLogin } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
@@ -983,7 +984,7 @@ test('a version-file-only preparation does not promise or create publication aft
 	const [pull] = repository.pulls;
 	if (!pull) throw new Error('No preparation pull request');
 	expect(world.github.resolve(repository, pull.head.sha).message).toContain(
-		'Co-authored-by: kjanat <6353477+kjanat@users.noreply.github.com>',
+		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
 	world.github.merge(repository, pull.number);
 	expect((await world.push(repository)).status).toBe(202);

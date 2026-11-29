@@ -24,7 +24,7 @@ import type { VerificationContext } from '@/publication/registries/context.ts';
 export class RepositoryGateway {
 	constructor(
 		credentials: Credentials,
-		ownerId: number,
+		readonly ownerId: number,
 		private transport: Fetcher = platformFetch,
 		readonly defer?: (work: Promise<void>) => void,
 		private api?: GitHubTransport['Service'],

@@ -5,6 +5,7 @@ import type { PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { ownerId, ownerLogin } from '@root/test/support/github.ts';
 import { plugin, publishWorkflow, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -244,7 +245,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
 	expect(world.github.resolve(repository, 'automation/onboarding').message).toContain(
-		'Co-authored-by: kjanat <6353477+kjanat@users.noreply.github.com>',
+		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
 	world.github.merge(repository, 1);
 	const reopened = await run(['setup', repository.name], ['release-widget.yml', 'managed', false]);

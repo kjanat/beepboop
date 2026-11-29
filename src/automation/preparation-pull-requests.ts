@@ -6,6 +6,7 @@ import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
+import { coAuthorTrailer } from '@/github/co-author.ts';
 import {
 	comparisonSchema,
 	createdSchema,
@@ -25,7 +26,6 @@ import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { AutoMerge, PreparationResult } from '@/release/domain/execution/types.ts';
 import { placeBlock, setupBlock } from '@/setup/blocks.ts';
 
-const coAuthor = 'Co-authored-by: kjanat <6353477+kjanat@users.noreply.github.com>';
 const autoMergeSchema = mutableStruct({
 	data: Schema.optional(Schema.NullOr(mutableStruct({
 		enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
@@ -114,7 +114,9 @@ export function pullRequest<R = never>(
 			token,
 			setupEdits ? snapshot.sha : base,
 			edits,
-			coAuthored ? `${title}\n\n${coAuthor}` : title,
+			coAuthored
+				? `${title}\n\n${coAuthorTrailer({ login: yield* gateway.ownerLogin(), id: gateway.ownerId })}`
+				: title,
 		);
 		const rules = yield* gateway.read(
 			Schema.NullOr(mutableArray(ruleSchema)),

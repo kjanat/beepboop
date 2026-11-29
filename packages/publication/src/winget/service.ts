@@ -4,6 +4,7 @@ import { repositorySnapshot } from '@/automation/snapshot';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { readiness } from '@/domain/repository';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import { coAuthorTrailer } from '@/github/co-author.ts';
 import {
 	checkRunsSchema,
 	commitStatusSchema,
@@ -325,8 +326,9 @@ export class WinGetService {
 						const bot = yield* self.gateway.botIdentity;
 						const { login, id: submitterId } = yield* self.gateway.read(submitter, '/user', token);
 						const created = yield* self.gateway.read(createdSchema, `/repos/${fork}/git/commits`, token, 'POST', {
-							message:
-								`New version: ${plan.packageIdentifier} ${plan.version}\n\nCo-authored-by: ${login} <${submitterId}+${login}@users.noreply.github.com>`,
+							message: `New version: ${plan.packageIdentifier} ${plan.version}\n\n${
+								coAuthorTrailer({ login, id: submitterId })
+							}`,
 							author: { name: bot.login, email: bot.email },
 							tree: tree.sha,
 							parents: [parent],
