@@ -3,6 +3,7 @@ import { Effect, Result, Schema, Struct } from 'effect';
 import { legacyConfiguration, readableConfiguration } from '@/domain/configuration/names.ts';
 import { parseRepositoryConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import type { ApprovalPolicy } from '@/domain/release-start.ts';
 import { approvalPolicyOf } from '@/domain/release-start.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
@@ -36,6 +37,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { setupDocumentSchema } from '@/setup/document.ts';
 
 const root = new URL('../../', import.meta.url);
 
@@ -173,4 +175,12 @@ test.each([
 	['automation/onboarding-2', false],
 ])('%s is a setup branch: %p', (ref, expected) => {
 	expect(isSetupBranch(ref)).toBe(expected);
+});
+
+test('a saved setup document keeps unknown fields and refuses a mistyped known one', () => {
+	expect(Result.getOrThrow(decode(setupDocumentSchema, { url: 'https://github.com/o/r/pull/1', extra: 1 }))).toEqual({
+		url: 'https://github.com/o/r/pull/1',
+		extra: 1,
+	});
+	expect(Result.isFailure(decode(setupDocumentSchema, { url: 1 }))).toBe(true);
 });
