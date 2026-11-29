@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import { cargoJobPackages } from '@/discovery/release-graph/graph.ts';
-import { publishingJobs } from '@/discovery/workflow-analysis/publishing-jobs.ts';
+import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/workflow-analysis/publishing-jobs.ts';
 import { references, usedActions } from '@/discovery/workflow-analysis/workflow-references.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
@@ -100,8 +100,8 @@ export function checkPublishing(
 					);
 				}
 			}
-			const publishers = publishingJobs(snapshot, file);
-			for (const failure of publishers.failures) add(file, 'failed', failure);
+			const publishers = cratesPublishingJobs(snapshot, file);
+			for (const failure of publishers.failures) add(file, 'failed', traversalFailureMessage(failure));
 			for (const publisher of publishers.jobs) {
 				const { job, raw, document } = publisher;
 				const selected = cargoJobPackages(snapshot, inventory, publisher.file, job).filter(id => ids.has(id));

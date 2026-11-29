@@ -30,11 +30,30 @@ function bind(value: unknown, inputs: Record<string, string>, matrix: Record<str
 	return forwardInput(value, inputs, matrix);
 }
 
+export type TraversalFailure =
+	| { readonly kind: 'cycle-or-limit'; readonly trail: readonly string[] }
+	| { readonly kind: 'missing'; readonly file: string }
+	| { readonly kind: 'foreign'; readonly uses: string };
+
+export function traversalFailureMessage(failure: TraversalFailure): string {
+	switch (failure.kind) {
+		case 'cycle-or-limit':
+			return `Reusable workflow traversal cannot inspect ${failure.trail.join(' → ')} (cycle or limit).`;
+		case 'missing':
+			return `Reusable workflow ${failure.file} is missing from the inspected revision.`;
+		case 'foreign':
+			return `Cannot inspect reusable workflow ${failure.uses} from this repository revision.`;
+	}
+}
+
 const secretReference = /^\s*\$\{\{\s*secrets(?:\.([\w]+)|\[['"]([\w]+)['"]\])\s*\}\}\s*$/;
 
-export function publishingJobs(snapshot: Snapshot, root: string): { jobs: PublishingJob[]; failures: string[] } {
+export function cratesPublishingJobs(
+	snapshot: Snapshot,
+	root: string,
+): { jobs: PublishingJob[]; failures: TraversalFailure[] } {
 	const documents = new Map(workflowDocuments(Object.entries(snapshot.files)).map(doc => [doc.file, doc]));
-	const jobs: PublishingJob[] = [], failures: string[] = [];
+	const jobs: PublishingJob[] = [], failures: TraversalFailure[] = [];
 	let visits = 0;
 	const visit = (
 		file: string,
@@ -45,12 +64,12 @@ export function publishingJobs(snapshot: Snapshot, root: string): { jobs: Publis
 		trail: string[],
 	) => {
 		if (++visits > callLimit || trail.includes(file)) {
-			failures.push(`Reusable workflow traversal cannot inspect ${[...trail, file].join(' → ')} (cycle or limit).`);
+			failures.push({ kind: 'cycle-or-limit', trail: [...trail, file] });
 			return;
 		}
 		const entry = documents.get(file);
 		if (!entry) {
-			failures.push(`Reusable workflow ${file} is missing from the inspected revision.`);
+			failures.push({ kind: 'missing', file });
 			return;
 		}
 		const document = object(bind(entry.document, inputs, {}));
@@ -75,7 +94,7 @@ export function publishingJobs(snapshot: Snapshot, root: string): { jobs: Publis
 				if (typeof raw.uses === 'string') {
 					const target = ownWorkflow(raw.uses, snapshot.repository.name);
 					if (!target || (target.ref && target.ref !== snapshot.sha)) {
-						failures.push(`Cannot inspect reusable workflow ${raw.uses} from this repository revision.`);
+						failures.push({ kind: 'foreign', uses: raw.uses });
 						continue;
 					}
 					const callee = documents.get(target.file);
