@@ -2,6 +2,7 @@ import type { Stream } from '@/domain/configuration/schema.ts';
 import { observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 
 export function releaseWorkflowTagPrefix(stream: Stream): string | undefined {
@@ -29,7 +30,7 @@ export type StartRefusal =
 	| { readonly kind: 'only-some-packages-selected' }
 	| { readonly kind: 'version-outside-package-manifests' };
 
-export function startRefusalMessage(stream: string, refusal: StartRefusal): string {
+export function startRefusalMessage(stream: StreamName, refusal: StartRefusal): string {
 	switch (refusal.kind) {
 		case 'needs-one-shared-version':
 			return `${stream} cannot start releases: it needs one shared version`;

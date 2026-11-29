@@ -5,6 +5,7 @@ import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releaseExecutions } from '@root/test/support/releases.ts';
 import { npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
@@ -261,14 +262,14 @@ test.each(
 	const executions = states.map((state, index) => ({
 		id: `r${index}`,
 		operation: 'release',
-		stream: 'main',
+		stream: defaultStreamName,
 		state,
 		createdAt: index,
 	}));
 	expect(
 		gatedRelease(
-			[...executions, { id: 'other', operation: 'release', stream: 'cli', state: 'blocked', createdAt: 9 }],
-			'main',
+			[...executions, { id: 'other', operation: 'release', stream: streamName('cli'), state: 'blocked', createdAt: 9 }],
+			defaultStreamName,
 		)?.id,
 	)
 		.toBe(expected);

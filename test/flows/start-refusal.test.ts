@@ -64,5 +64,5 @@ test('each start refusal names the stream and the reason', () => {
 			'main keeps its version outside package manifests, and merging a version bump there does not start publication',
 		],
 	];
-	for (const [refusal, message] of refusals) expect(startRefusalMessage('main', refusal)).toBe(message);
+	for (const [refusal, message] of refusals) expect(startRefusalMessage(defaultStreamName, refusal)).toBe(message);
 });

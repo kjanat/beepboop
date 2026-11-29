@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -148,9 +149,9 @@ export function legacyGateFindings(reason: string | undefined): GateFinding[] {
 }
 
 const waiting = ['pending', 'blocked', 'awaiting-approval'];
-export function gatedRelease<T extends { operation: string; stream: string; state: string; createdAt: number }>(
+export function gatedRelease<T extends { operation: string; stream: StreamName; state: string; createdAt: number }>(
 	executions: readonly T[],
-	stream: string,
+	stream: StreamName,
 ): T | undefined {
 	const releaseExecutions = executions
 		.filter(execution => execution.operation === releaseOperation && execution.stream === stream)

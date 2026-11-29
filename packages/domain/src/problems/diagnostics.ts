@@ -1,4 +1,5 @@
 import { Schema } from 'effect';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { distinct } from '@/kernel/collections/distinct.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
@@ -47,8 +48,8 @@ export function storedDiagnosticCode(code: string): DiagnosticCode {
 export const diagnosticSubject = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('file'), path: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('package'), key: Schema.String }),
-	mutableStruct({ kind: Schema.Literal('stream'), name: Schema.String }),
-	mutableStruct({ kind: Schema.Literal('binding'), stream: Schema.String, operation: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('stream'), name: streamNameSchema }),
+	mutableStruct({ kind: Schema.Literal('binding'), stream: streamNameSchema, operation: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('credential'), alias: Schema.String }),
 ]);
 export type DiagnosticSubject = Decoded<typeof diagnosticSubject>;

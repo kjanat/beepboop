@@ -24,7 +24,8 @@ import {
 	versionScope,
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
-import { streamNameSchema } from '@/domain/stream-name.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
 import { versionFileRuleSchema } from '@/domain/version-file-rules.ts';
 import { generatedWorkflow, tagPrefixSchema, workflowRefSchema, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -86,8 +87,8 @@ const operation = strictStruct(mutableStruct(operationFields).fields).check(
 );
 export const actionReleaseWorkflowFile = 'release.yml';
 export const actionAliasesOperation = decodeSync(configuredOperation, 'aliases');
-export function actionAliasesWorkflowFile(stream: string): string {
-	return `${stream === 'main' ? 'action' : stream}-aliases.yml`;
+export function actionAliasesWorkflowFile(stream: StreamName): string {
+	return `${stream === defaultStreamName ? 'action' : stream}-aliases.yml`;
 }
 export const actionReleaseKinds = ['source', 'distribution'] as const;
 export const actionReleaseKind = Schema.Literals(actionReleaseKinds);

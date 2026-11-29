@@ -45,7 +45,7 @@ test('the github-action preset names the release and aliases workflows that setu
 		builtinPresets['github-action'],
 	);
 	expect(preset.streams.main.release.workflow.file).toBe(actionReleaseWorkflowFile);
-	expect(preset.streams.main.workflows.aliases.file).toBe(actionAliasesWorkflowFile('main'));
+	expect(preset.streams.main.workflows.aliases.file).toBe(actionAliasesWorkflowFile(defaultStreamName));
 });
 
 test('Yarn build suggestions respect the packageManager major version', () => {
