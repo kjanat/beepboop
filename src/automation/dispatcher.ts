@@ -34,6 +34,7 @@ import {
 import { resolveInputs } from '@/release/domain/execution/outputs.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import { runningStates } from '@/release/domain/execution/states.ts';
+import type { RedispatchCause } from '@/release/domain/execution/transitions.ts';
 import { redispatched } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
@@ -51,7 +52,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 	readonly redispatch: (
 		execution: Execution,
 		publications: Publication[],
-		requested: string,
+		cause: RedispatchCause,
 	) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/Dispatcher') {
 	static readonly layer = Layer.effect(
@@ -70,7 +71,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const redispatch = Effect.fnUntraced(function*(
 				execution: Execution,
 				publications: Publication[],
-				requested: string,
+				cause: RedispatchCause,
 			) {
 				const clock = yield* Clock.Clock;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, {
@@ -105,13 +106,13 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						'POST',
 					);
 					yield* executions.put(
-						redispatched(execution, publications, requested, {
+						redispatched(execution, publications, cause, {
 							kind: 'rerun-failed-jobs',
 							runAttempt: run.run_attempt,
 						}),
 					);
 				} else {
-					yield* executions.put(redispatched(execution, publications, requested, { kind: 'new-run' }));
+					yield* executions.put(redispatched(execution, publications, cause, { kind: 'new-run' }));
 				}
 				yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
 			});
@@ -188,7 +189,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 							const retried = yield* Effect.result(redispatch(
 								{ ...execution, runAttempt },
 								reopened(execution.publications),
-								`Attempt ${runAttempt}: ${githubFailureReason(result)}; retrying open publications`,
+								{ kind: 'automatic-retry', attempt: runAttempt, failure: githubFailureReason(result) },
 							));
 							if (retried._tag === 'Success') return;
 						}

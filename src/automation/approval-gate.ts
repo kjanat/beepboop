@@ -43,6 +43,8 @@ const passingConclusions = ['success', 'neutral', 'skipped'];
 type GateSubject =
 	& Pick<Execution, 'repository' | 'repositoryId' | 'sourceSha' | 'configuration' | 'stream'>
 	& Partial<Pick<Execution, 'reruns'>>;
+export type ReconcileStep = 'continue' | 'stop';
+
 export class ApprovalGate extends Context.Service<ApprovalGate, {
 	readonly problems: (execution: Execution) => Effect.Effect<string[], DomainError>;
 	readonly metadataBlocks: (execution: Execution) => Effect.Effect<string[], DomainError>;
@@ -55,7 +57,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 	readonly review: (
 		execution: Execution,
 		executions: Execution[],
-	) => Effect.Effect<'continue' | 'stop', DomainError>;
+	) => Effect.Effect<ReconcileStep, DomainError>;
 	readonly gates: (repositoryId: number, stream: string) => Effect.Effect<StreamGates, DomainError>;
 	readonly resolveChecks: (id: string, choice: CheckChoice, actor: string) => Effect.Effect<Execution, DomainError>;
 }>()('beepboop/automation/ApprovalGate') {

@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
-import { approvalReadiness, binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
+import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
@@ -9,7 +9,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
-import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import { claimStep, nextStep, reportStep } from '@/publication/contract.ts';
@@ -24,6 +23,8 @@ import {
 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
+import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
+import { approvalReadinessSchema } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import { executionStates } from '@/release/domain/execution/states.ts';
@@ -181,7 +182,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly approvalReadiness: (
 		repositoryId: number,
 		id: string,
-	) => Effect.Effect<Decoded<typeof approvalReadiness>, DomainError>;
+	) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly gates: (repositoryId: number, stream: string) => Effect.Effect<StreamGates, DomainError>;
 	readonly resolveChecks: (
 		repositoryId: number,
@@ -316,7 +317,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			approve: (repositoryId, id, commitSha, actor, mode) =>
 				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
-			approvalReadiness: (repositoryId, id) => call(approvalReadiness, repositoryId, rpc => rpc.approvalReadiness(id)),
+			approvalReadiness: (repositoryId, id) =>
+				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
 			resolveChecks: (repositoryId, id, choice, actor) =>
 				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),

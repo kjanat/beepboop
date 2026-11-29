@@ -5,6 +5,7 @@ import {
 	cancelledBy,
 	deferredForRateLimit,
 	readyForFreshRun,
+	redispatchCauseText,
 	redispatched,
 	reopenedForApproval,
 	restartedRelease,
@@ -82,17 +83,19 @@ test('a fresh run forgets the old run, its artifacts and its open publications',
 
 test('a redispatch reruns the failed jobs of the same run or readies a new one', () => {
 	const failed = execution({});
-	const rerun = redispatched(failed, failed.publications, 'Retry requested', {
-		kind: 'rerun-failed-jobs',
-		runAttempt: 3,
-	});
+	const rerun = redispatched(
+		failed,
+		failed.publications,
+		{ kind: 'retry-requested' },
+		{ kind: 'rerun-failed-jobs', runAttempt: 3 },
+	);
 	expect([rerun.state, rerun.runId, rerun.runAttempt, rerun.reason]).toEqual([
 		'uncertain',
 		7,
 		3,
 		'Retry requested; re-running the failed jobs',
 	]);
-	const fresh = redispatched(failed, [], 'Retry requested', { kind: 'new-run' });
+	const fresh = redispatched(failed, [], { kind: 'retry-requested' }, { kind: 'new-run' });
 	expect([fresh.state, fresh.runId, fresh.supersededRuns, fresh.reason]).toEqual([
 		'ready',
 		undefined,
@@ -202,4 +205,25 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 	const building: GateOutcome = { gate: { kind: 'check', name: 'build' }, state: 'waiting', fact: 'running' };
 	const broken: GateOutcome = { ...building, state: 'failed', fact: 'failure' };
 	expect(mergedOutcomes([building, broken, building])).toEqual([broken]);
+});
+
+test('a redispatch names its cause in the execution reason', () => {
+	expect([
+		redispatchCauseText({ kind: 'start-requested' }),
+		redispatchCauseText({ kind: 'forced-restart' }),
+		redispatchCauseText({ kind: 'retry-requested' }),
+		redispatchCauseText({ kind: 'automatic-retry', attempt: 2, failure: 'test failed' }),
+	]).toEqual([
+		'Start requested',
+		'Forced restart',
+		'Retry requested',
+		'Attempt 2: test failed; retrying open publications',
+	]);
+	const retried = redispatched(
+		execution({}),
+		[],
+		{ kind: 'automatic-retry', attempt: 2, failure: 'test failed' },
+		{ kind: 'new-run' },
+	);
+	expect(retried.reason).toBe('Attempt 2: test failed; retrying open publications; dispatching a new run');
 });

@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer } from 'effect';
+import type { ReconcileStep } from '@/automation/approval-gate.ts';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher } from '@/automation/dispatcher.ts';
 import { ManagedPreparation } from '@/automation/managed-preparation.ts';
@@ -17,8 +18,6 @@ import { ReleaseHistory } from '@/release/domain/history.ts';
 import { AlarmPlanner, reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
-
-type Step = 'continue' | 'stop';
 
 export class Reconciler extends Context.Service<Reconciler, {
 	readonly reconcile: (onlyExecution?: string) => Effect.Effect<void, DomainError>;
@@ -52,7 +51,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				all: Execution[],
 				active: Execution[],
 				busy: Set<string>,
-			): Effect.fn.Return<Step, DomainError> {
+			): Effect.fn.Return<ReconcileStep, DomainError> {
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
 				if (yield* recheck.recheck(execution)) return 'continue';
 				if (execution.state === 'succeeded') {

@@ -23,6 +23,7 @@ import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
+import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
 	deriveExecution,
@@ -77,7 +78,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		actor: string,
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly approvalReadiness: (id: string) => Effect.Effect<{ problems: string[]; blocked: string[] }, DomainError>;
+	readonly approvalReadiness: (id: string) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
 	readonly recover: (id: string, action: RecoveryAction, actor: string) => Effect.Effect<Execution, DomainError>;
 	readonly cancel: (id: string, actor: string) => Effect.Effect<Execution, DomainError>;
@@ -202,7 +203,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			});
 			const restartPreparation = Effect.fnUntraced(function*(prior: Execution, started: ReleaseStarted) {
 				const upgraded = startedPreparation(prior, prior.started?.force ? { ...started, force: true } : started);
-				yield* dispatcher.redispatch(upgraded, reopened(upgraded.publications), 'Start requested');
+				yield* dispatcher.redispatch(upgraded, reopened(upgraded.publications), { kind: 'start-requested' });
 				yield* supersedePending(upgraded);
 				yield* restate(prior, upgraded);
 				return yield* executions.get(upgraded.id);
@@ -213,7 +214,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					case 'unchanged':
 						return prior;
 					case 'redispatch':
-						yield* dispatcher.redispatch(restart.execution, restart.publications, 'Forced restart');
+						yield* dispatcher.redispatch(restart.execution, restart.publications, { kind: 'forced-restart' });
 						return yield* executions.get(prior.id);
 					case 'fresh-run':
 					case 'awaiting-approval':
@@ -451,7 +452,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (execution.operation === releaseOperation && neverDispatched(execution)) {
 							yield* executions.put(reopenedForApproval(execution));
 							yield* wake;
-						} else yield* dispatcher.redispatch(execution, reopened(execution.publications), 'Retry requested');
+						} else {
+							yield* dispatcher.redispatch(execution, reopened(execution.publications), { kind: 'retry-requested' });
+						}
 					} else {
 						const published = yield* releases.published(execution);
 						if (published.state === 'succeeded') yield* storeReleasePlan(published, true);

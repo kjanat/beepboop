@@ -23,6 +23,25 @@ export function readyForFreshRun(execution: Execution, workflow: Execution['work
 	}, 'ready');
 }
 
+export type RedispatchCause =
+	| { kind: 'start-requested' }
+	| { kind: 'forced-restart' }
+	| { kind: 'retry-requested' }
+	| { kind: 'automatic-retry'; attempt: number; failure: string };
+
+export function redispatchCauseText(cause: RedispatchCause): string {
+	switch (cause.kind) {
+		case 'start-requested':
+			return 'Start requested';
+		case 'forced-restart':
+			return 'Forced restart';
+		case 'retry-requested':
+			return 'Retry requested';
+		case 'automatic-retry':
+			return `Attempt ${cause.attempt}: ${cause.failure}; retrying open publications`;
+	}
+}
+
 export type RedispatchTarget =
 	| { kind: 'rerun-failed-jobs'; runAttempt: number }
 	| { kind: 'new-run' };
@@ -30,19 +49,20 @@ export type RedispatchTarget =
 export function redispatched(
 	execution: Execution,
 	publications: Publications,
-	cause: string,
+	cause: RedispatchCause,
 	target: RedispatchTarget,
 ): ExecutionIn<'uncertain'> | ExecutionIn<'ready'> {
+	const reason = redispatchCauseText(cause);
 	if (target.kind === 'rerun-failed-jobs') {
 		return inState({
 			...execution,
 			github: undefined,
 			runAttempt: target.runAttempt,
-			reason: `${cause}; re-running the failed jobs`,
+			reason: `${reason}; re-running the failed jobs`,
 			publications,
 		}, 'uncertain');
 	}
-	return inState({ ...withoutRun(execution), reason: `${cause}; dispatching a new run`, publications }, 'ready');
+	return inState({ ...withoutRun(execution), reason: `${reason}; dispatching a new run`, publications }, 'ready');
 }
 
 export function supersededBy(execution: Execution, newer: string): ExecutionIn<'cancelled'> {

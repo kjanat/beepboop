@@ -49,6 +49,7 @@ import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
+import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type {
 	Artifact,
@@ -462,7 +463,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			executionId: id,
 		});
 	}
-	approvalReadiness(id: string): Promise<{ problems: string[]; blocked: string[] }> {
+	approvalReadiness(id: string): Promise<ApprovalReadiness> {
 		return this.run(ExecutionControl.use(control => control.approvalReadiness(id)), 'coordinator.approvalReadiness', {
 			executionId: id,
 		});
