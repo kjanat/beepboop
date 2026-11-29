@@ -91,7 +91,8 @@ test('a suspended repository refuses releases and returns only where GitHub rest
 	const suspendedAt = Date.now();
 	const refused = { status: 422, error: 'GitHub App access to octo/widget is suspended or removed' };
 	expect(refusal(await api('/api/releases/plan', request))).toEqual(refused);
-	expect(refusal(await api('/api/releases/plan-set', { ...request, plan: { groups: [] } }))).toEqual(refused);
+	const plan = { groups: [{ id: 'widget', packages: ['pkg:npm/widget'], version: '1.1.0' }] };
+	expect(refusal(await api('/api/releases/plan-set', { ...request, plan }))).toEqual(refused);
 	expect(refusal(await api('/api/releases/prepare', { ...request, sourceSha: 'a'.repeat(40), planId: 'x' })))
 		.toEqual(refused);
 	const begin = await bearer(

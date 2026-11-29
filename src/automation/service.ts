@@ -1017,7 +1017,9 @@ export class ApplicationConfiguration extends Context.Service<ApplicationConfigu
 export class HttpTransport
 	extends Context.Service<HttpTransport, { readonly fetch: Fetcher }>()('beepboop/automation/HttpTransport')
 {}
-export class ApplicationVault extends Context.Service<ApplicationVault, Vault>()('beepboop/automation/ApplicationVault') {}
+export class ApplicationVault
+	extends Context.Service<ApplicationVault, Vault>()('beepboop/automation/ApplicationVault')
+{}
 export class Automation extends Context.Service<Automation, AutomationService>()('beepboop/automation/Automation') {}
 
 export const makeAutomation = Effect.gen(function*() {
@@ -1092,14 +1094,15 @@ export function applicationLayerFromUnparsedBindings(
 	defer?: (work: Promise<void>) => void,
 	transport: Fetcher = platformFetch,
 ) {
+	const bindings = { ...env };
 	return Layer.unwrap(Effect.gen(function*() {
-		const vaultKeyring = yield* Effect.fromResult(parseVaultKeyring(env)).pipe(
+		const vaultKeyring = yield* Effect.fromResult(parseVaultKeyring(bindings)).pipe(
 			Effect.mapError(problem => precondition(describeVaultKeyringProblem(problem))),
 		);
-		const ownerId = yield* Schema.decodeEffect(ownerIdBinding)(env.OWNER_ID).pipe(
+		const ownerId = yield* Schema.decodeEffect(ownerIdBinding)(bindings.OWNER_ID).pipe(
 			Effect.mapError(() => precondition('OWNER_ID must be a positive integer')),
 		);
-		return applicationLayer({ ...env, vaultKeyring, ownerId }, defer, transport);
+		return applicationLayer({ ...bindings, vaultKeyring, ownerId }, defer, transport);
 	}));
 }
 
