@@ -228,8 +228,8 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
-export type SettledRunState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
-export function completion(execution: Execution, runSucceeded: boolean): SettledRunState {
+export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
+export function completion(execution: Execution, runSucceeded: boolean): CompletionState {
 	if (!runSucceeded) {
 		return requiredPublications(execution).length && completion(execution, true) === 'succeeded'
 			? 'succeeded'
@@ -253,7 +253,7 @@ export function completion(execution: Execution, runSucceeded: boolean): Settled
 	return open.every(recheckable) ? 'verifying' : 'blocked';
 }
 export const runFailedNote = 'The workflow run failed after every required publication succeeded.';
-export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn<SettledRunState> {
+export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn<CompletionState> {
 	const state = completion(execution, runSucceeded);
 	return !runSucceeded && state === 'succeeded'
 		? { ...inState(execution, state), reason: runFailedNote }

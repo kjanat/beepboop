@@ -8,10 +8,10 @@ import RecoverForm from '@/components/RecoverForm.astro';
 import { executionTone, publicationTone } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import {
+	executionStateLabel,
 	needingUser,
 	releaseSetSummaries,
 	releaseSummaries,
-	runStateLabel,
 } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { pipeline, progress } from '@/server/views/executions.ts';
@@ -37,7 +37,7 @@ const pipelines = releaseSummaries(
 	executions,
 	[],
 	needingUser(executions, Astro.props.data.completed),
-).sort((a, b) => first(a.runs) - first(b.runs));
+).sort((a, b) => first(a.executions) - first(b.executions));
 ---
 <span
 	data-executions-latest={latest}
@@ -98,7 +98,7 @@ const pipelines = releaseSummaries(
 					</tr>
 				</thead>
 				<tbody>
-					{release.runs.map(execution => (
+					{release.executions.map(execution => (
 						<tr>
 							<td>{execution.releaseSet?.group}</td>
 							<td>{execution.version}</td>
@@ -160,7 +160,7 @@ const pipelines = releaseSummaries(
 )}
 {pipelines.map(release => {
 	const view = pipeline(release, now);
-	if (!view) return release.runs.map(execution => (
+	if (!view) return release.executions.map(execution => (
 	 <ExecutionCard execution={execution} now={now} />
  ));
 	return (
@@ -181,8 +181,8 @@ const pipelines = releaseSummaries(
 						 aria-hidden="true"
 					 ></span>
 					 <span class="stage-text">
-						 {stage.run
-						 	? <a href={`#${stage.run.id}`}>{stage.operation}</a>
+						 {stage.execution
+						 	? <a href={`#${stage.execution.id}`}>{stage.operation}</a>
 						 	: <span>{stage.operation}</span>}
 						 <small>
 							 {stage.note}
@@ -238,22 +238,22 @@ const pipelines = releaseSummaries(
 					 </table>
 				 </div>
 			 )}
-			 {view.stages.flatMap(stage => stage.runs).map(entry => (
+			 {view.stages.flatMap(stage => stage.executions).map(entry => (
 				 <details
 					 class="stage-detail"
 					 open={entry.open}
-					 data-fold={`execution:${entry.run.id}`}
+					 data-fold={`execution:${entry.execution.id}`}
 				 >
 					 <summary class="stage-summary">
-						 {executionLabel(entry.run.operation)}
-						 {entry.run.package && ` ${packageLabel(entry.run.package.id)}`}
+						 {executionLabel(entry.execution.operation)}
+						 {entry.execution.package && ` ${packageLabel(entry.execution.package.id)}`}
 						 {entry.earlier && ' (earlier execution)'}
 						 <Badge
-							 tone={executionTone[entry.run.state]}
-							 label={runStateLabel(entry.run)}
+							 tone={executionTone[entry.execution.state]}
+							 label={executionStateLabel(entry.execution)}
 						 />
 					 </summary>
-					 <ExecutionCard execution={entry.run} now={now} grouped />
+					 <ExecutionCard execution={entry.execution} now={now} grouped />
 				 </details>
 			 ))}
 		 </details>

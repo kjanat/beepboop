@@ -16,7 +16,7 @@ import {
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { runStateLabel } from '@/release/domain/summaries.ts';
+import { executionStateLabel } from '@/release/domain/summaries.ts';
 
 function execution(): Execution {
 	return decodeExecutionV1({
@@ -89,7 +89,7 @@ for (const status of ['queued', 'requested', 'pending', 'waiting']) {
 		]);
 		const waiting = settleRun(execution(), result);
 		expect(waiting.state).toBe('running');
-		expect(runStateLabel(waiting)).toBe(`waiting on GitHub (${status})`);
+		expect(executionStateLabel(waiting)).toBe(`waiting on GitHub (${status})`);
 	});
 }
 
@@ -308,10 +308,10 @@ test('persisting an action-required run with pending publications preserves its 
 
 test('a successful GitHub run does not hide a blocked or failed publication lifecycle', () => {
 	const blocked = settleRun(execution(), classifyRun(succeeded));
-	expect([blocked.state, runStateLabel(blocked)]).toEqual(['blocked', 'blocked']);
+	expect([blocked.state, executionStateLabel(blocked)]).toEqual(['blocked', 'blocked']);
 	const source = { ...execution(), publications: [{ ...published, outcome: 'failed' as const }] };
 	const broken = settleRun(source, classifyRun(succeeded));
-	expect([broken.state, runStateLabel(broken)]).toEqual(['failed', 'failed']);
+	expect([broken.state, executionStateLabel(broken)]).toEqual(['failed', 'failed']);
 });
 
 test('a release stage execution without declared publications requires the stream publications', () => {

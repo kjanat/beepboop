@@ -7,8 +7,8 @@ export interface Listed {
 	id: string;
 }
 
-export function listed(run: Execution): Listed {
-	return { unfinished: unfinishedStates.includes(run.state), createdAt: run.createdAt, id: run.id };
+export function listed(execution: Execution): Listed {
+	return { unfinished: unfinishedStates.includes(execution.state), createdAt: execution.createdAt, id: execution.id };
 }
 
 export function listOrder(a: Listed, b: Listed): number {

@@ -3,7 +3,7 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import ReleaseSummary from '@/components/ReleaseSummary.astro';
 import { executionTone } from '@/contract/views.ts';
-import { runStateLabel } from '@/release/domain/summaries.ts';
+import { executionStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { overview } from '@/server/views/overview.ts';
 import { executionLabel } from '@/server/views/tone.ts';
@@ -57,18 +57,18 @@ const {
 			 <section class="attention" aria-labelledby="attention-heading">
 				 <h2 id="attention-heading">Needs your attention</h2>
 				 <ul class="run-links">
-					 {waiting.map(run => (
+					 {waiting.map(execution => (
 						 <li class="run-link">
-							 {run.repository} / {run.stream}
-							 {run.version ? ` ${run.version}` : ''}:
-							 {executionLabel(run.operation)}
+							 {execution.repository} / {execution.stream}
+							 {execution.version ? ` ${execution.version}` : ''}:
+							 {executionLabel(execution.operation)}
 							 <Badge
-								 tone={executionTone[run.state]}
-								 label={runStateLabel(run)}
+								 tone={executionTone[execution.state]}
+								 label={executionStateLabel(execution)}
 							 />
 							 <Arrow
-								 href={`/executions#${run.id}`}
-								 label={`Show the ${executionLabel(run.operation).toLowerCase()}`}
+								 href={`/executions#${execution.id}`}
+								 label={`Show the ${executionLabel(execution.operation).toLowerCase()}`}
 							 />
 						 </li>
 					 ))}

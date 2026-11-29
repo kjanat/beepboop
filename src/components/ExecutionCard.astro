@@ -10,7 +10,7 @@ import { executionTone, publicationTone } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { runStateLabel } from '@/release/domain/summaries.ts';
+import { executionStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
 import { executionLabel } from '@/server/views/tone.ts';
 
@@ -38,7 +38,7 @@ const card = executionCard(execution, now);
 		</div>
 		<Badge
 			tone={executionTone[execution.state]}
-			label={runStateLabel(execution)}
+			label={executionStateLabel(execution)}
 		/>
 	</div>
 	<p title={card.wait?.detail}>{card.note}</p>

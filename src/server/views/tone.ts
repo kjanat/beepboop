@@ -7,7 +7,7 @@ import { readiness } from '@/domain/repository.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
 import type { WinGetSubmissionState } from '@/publication/winget/submission.ts';
 import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
-import { checksPolicy, releaseProgress, runStateLabel } from '@/release/domain/summaries.ts';
+import { checksPolicy, executionStateLabel, releaseProgress } from '@/release/domain/summaries.ts';
 
 export const submissionTone = {
 	pending: 'waiting',
@@ -55,7 +55,7 @@ function releaseState(release: ReleaseSummary): Status {
 	const progress = releaseProgress(release);
 	switch (progress.kind) {
 		case 'publishing-automatically':
-			return { tone: 'active', label: shownReason(latest.reason) ?? runStateLabel(latest), detail: checksPolicy };
+			return { tone: 'active', label: shownReason(latest.reason) ?? executionStateLabel(latest), detail: checksPolicy };
 		case 'awaiting-approval':
 			return { tone: 'warn', label: 'Waiting for you to publish' };
 		case 'attention':
@@ -71,7 +71,7 @@ function releaseState(release: ReleaseSummary): Status {
 		case 'prepared':
 			return { tone: 'waiting', label: 'Prepared', detail: 'No release execution yet' };
 		case 'execution':
-			return { tone: executionTone[progress.state], label: runStateLabel(latest) };
+			return { tone: executionTone[progress.state], label: executionStateLabel(latest) };
 	}
 }
 

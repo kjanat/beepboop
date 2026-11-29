@@ -50,11 +50,11 @@ import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
 	checksPolicy,
+	executionStateLabel,
 	needingUser,
 	releaseProgress,
 	releaseSetSummaries,
 	releaseSummaries,
-	runStateLabel,
 } from '@/release/domain/summaries.ts';
 import { loaders } from '@/server/loaders.ts';
 import { executionCard, pipeline } from '@/server/views/executions.ts';
@@ -358,7 +358,7 @@ test('the overview counts only runs that still need the user and shows each vers
 	]);
 	const statuses = Object.fromEntries(
 		view.releases.map(
-			release => [release.version, [release.runs.map(entry => entry.id), releaseStatus(release).label]],
+			release => [release.version, [release.executions.map(entry => entry.id), releaseStatus(release).label]],
 		),
 	);
 	expect(statuses).toEqual({
@@ -756,15 +756,16 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 	const [release] = releaseSummaries(readable);
 	if (!release) throw new Error('No release');
 	const view = pipeline(release, Date.now());
-	expect([view?.status.label, view?.open, view?.stages.map(stage => [stage.run?.id, stage.tone])]).toEqual([
+	expect([view?.status.label, view?.open, view?.stages.map(stage => [stage.execution?.id, stage.tone])]).toEqual([
 		'Needs attention',
 		true,
 		[['unknown', 'warn']],
 	]);
-	expect(view?.stages.flatMap(stage => stage.runs).map(entry => [entry.run.id, entry.earlier, entry.open])).toEqual([
-		['done', false, false],
-		['unknown', true, true],
-	]);
+	expect(view?.stages.flatMap(stage => stage.executions).map(entry => [entry.execution.id, entry.earlier, entry.open]))
+		.toEqual([
+			['done', false, false],
+			['unknown', true, true],
+		]);
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
@@ -882,12 +883,12 @@ test('a stage with one execution per package stays unfinished until every packag
 	]);
 	if (!release) throw new Error('No release');
 	const stage = pipeline(release, Date.now())?.stages.find(entry => entry.operation === 'publish');
-	expect([stage?.run?.id, stage?.tone, stage?.note]).toEqual([
+	expect([stage?.execution?.id, stage?.tone, stage?.note]).toEqual([
 		'core-running',
 		'active',
 		'running, 1 of 2 packages succeeded, attempt 2',
 	]);
-	expect(stage?.runs.map(entry => [entry.run.id, entry.earlier, entry.open])).toEqual([
+	expect(stage?.executions.map(entry => [entry.execution.id, entry.earlier, entry.open])).toEqual([
 		['core-running', false, true],
 		['core-failed', true, false],
 		['cli-done', false, false],
@@ -928,7 +929,7 @@ test('stages follow the configured order and leave out the ones a release skippe
 		const [release] = releaseSummaries(runs);
 		if (!release) throw new Error('No release');
 		return pipeline(release, Date.now())?.stages.map(
-			stage => [stage.operation, stage.note, stage.runs.map(e => e.open)],
+			stage => [stage.operation, stage.note, stage.executions.map(e => e.open)],
 		);
 	};
 	expect(stagesOf([run('lint', 1, { operation: 'lint', state: 'succeeded' })])).toEqual([
@@ -1100,7 +1101,7 @@ test('a run that publishes once its checks pass is not waiting for the user', as
 		},
 	};
 	const runs = [waiting, started, pushed];
-	expect(runs.map(entry => [entry.id, needingUser(runs).has(entry.id), runStateLabel(entry)])).toEqual([
+	expect(runs.map(entry => [entry.id, needingUser(runs).has(entry.id), executionStateLabel(entry)])).toEqual([
 		['waiting', true, 'waiting for you to publish'],
 		['started', false, 'waiting for checks'],
 		['pushed', false, 'waiting for checks'],
@@ -1197,7 +1198,7 @@ test('runs created in the same millisecond have one order whatever the input ord
 	const retried = { ...inState(finished, 'running'), id: 'b-running', createdAt: 5 };
 	for (const input of [[failed, retried], [retried, failed]]) {
 		const [release] = releaseSummaries(input);
-		expect([release?.latest.id, release?.runs.map(run => run.id), [...needingUser(input)]]).toEqual([
+		expect([release?.latest.id, release?.executions.map(execution => execution.id), [...needingUser(input)]]).toEqual([
 			'b-running',
 			['a-failed', 'b-running'],
 			[],
