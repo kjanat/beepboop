@@ -957,7 +957,9 @@ function integrate(
 		const issued = steps.some(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
 		const insert = (key: string) => /^\$\{\{\s*insert\s*\}\}$/.test(key);
 		const stale = (key: string) =>
-			insert(key) && /^\$\{\{\s*fromJSON\(steps\.[A-Za-z_][\w-]*\.outputs\.gitId\)\s*\}\}$/.test(String(env[key]));
+			insert(key)
+			&& /^\$\{\{\s*fromJSON\(steps\.[A-Za-z_][\w-]*\.outputs\.(?:gitId(?:\s*\|\|\s*'\{\}')?|git-identity)\)\s*\}\}$/
+				.test(String(env[key]));
 		const identified = Object.keys(env).some(key => (insert(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME');
 		if (!source || !issued || identified) return step;
 		const kept = Object.fromEntries(Object.entries(env).filter(([key]) => !stale(key)));

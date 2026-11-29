@@ -55,12 +55,12 @@ function stepChange(
 		!structurallyEqual(before[name], after[name])
 	);
 	if (!changed.length) return [];
-	const gitId = changed.includes('env') && JSON.stringify(after.env ?? {}).includes('outputs.gitId');
-	if (gitId) {
+	const identity = changed.includes('env') && JSON.stringify(after.env ?? {}).includes('outputs.git-identity');
+	if (identity) {
 		return [{
 			text:
 				`job \`${job}\`, step \`${key}\`: reads the git identity from the token step and uses an empty identity when that step is skipped`,
-			label: 'gitId fallback',
+			label: 'git identity fallback',
 		}];
 	}
 	if (changed.length === 1 && changed[0] === 'uses') {
@@ -218,7 +218,7 @@ function behaviour({ path, before, after }: LeafChange): string {
 }
 const workflowEffects: Record<string, string> = {
 	'job timeouts': 'Jobs get timeouts that stop a hung run.',
-	'gitId fallback': 'The ref-publishing step keeps its git identity when the token step is skipped.',
+	'git identity fallback': 'The ref-publishing step keeps its git identity when the token step is skipped.',
 	'action references': 'Workflow steps move to newer Beepboop action references.',
 };
 export function behaviourChanges(edits: Edit[]): string[] {
@@ -311,7 +311,7 @@ export function setupTitle(branch: string, edits: Edit[]): string {
 	const title = `chore: update release setup (${named.join(', ')})`;
 	return named.length && title.length <= longestTitle ? title : 'chore: update release setup';
 }
-const upkeep = new Set(['setup in beepboop.json', 'job timeouts', 'gitId fallback', 'action references']);
+const upkeep = new Set(['setup in beepboop.json', 'job timeouts', 'git identity fallback', 'action references']);
 export function changeDetails(edits: Edit[]): string {
 	return `<details>\n<summary>Every changed file and path</summary>\n\n${
 		describeEdits(edits).map(file =>
