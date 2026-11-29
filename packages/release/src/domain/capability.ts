@@ -104,7 +104,7 @@ export function capabilitySentence(name: string, capability: ReleaseCapability):
 			const target = through.kind === 'manifests' ? 'the package manifests' : listed(through.paths, 'and');
 			return capability.lands === 'commit'
 				? `Beepboop commits the new version of ${name} to ${target}.`
-				: `Beepboop opens a preparation pull request that writes the new version of ${name} to ${target}.`;
+				: `Beepboop opens a version PR that writes the new version of ${name} to ${target}.`;
 		}
 	}
 }

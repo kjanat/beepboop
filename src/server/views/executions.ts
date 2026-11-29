@@ -68,7 +68,7 @@ export function executionCard(run: Execution, now: number) {
 	const origin = run.started
 		? [`Started from ${startLabels[run.started.via]}.`]
 		: run.approvedBy === 'merge'
-		? ['You merged the preparation PR.']
+		? ['You merged the version PR.']
 		: [];
 	return {
 		name: [run.repository, run.stream, run.operation, run.version].filter(Boolean).join(' '),

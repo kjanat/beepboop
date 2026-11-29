@@ -186,7 +186,7 @@ export async function packedRelease(
 		prepareRun.conclusion = 'success';
 		await world.workflowRun(repository, prepareRun, 'success', 'workflow_dispatch');
 		await world.wait(1_000);
-		const pull = one(repository.pulls, 'preparation pull request');
+		const pull = one(repository.pulls, 'version PR');
 		const released = commitAll(checkout.dir, 'Release 1.1.0');
 		const merged = world.github.merge(repository, pull.number);
 		world.github.relabel(repository, merged.sha, released);

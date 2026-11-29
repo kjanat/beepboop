@@ -180,7 +180,7 @@ for (const outcome of [429, 422, 'reset', 204] as const) {
 		const api = bearer(world, session);
 		await prepareRelease(api, { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 		await world.wait(20_000);
-		const merged = world.github.merge(repository, one(repository.pulls, 'preparation PR').number);
+		const merged = world.github.merge(repository, one(repository.pulls, 'version PR').number);
 		passChecks(repository, merged.sha);
 		await world.push(repository);
 		await world.wait(1_000);
@@ -308,7 +308,7 @@ test('an automatic WinGet submission that fails to plan leaves an audit entry', 
 });
 
 for (const when of ['before update', 'during update'] as const) {
-	test(`a preparation PR retargeted ${when} is rejected without metadata updates`, async () => {
+	test(`a version PR retargeted ${when} is rejected without metadata updates`, async () => {
 		const repository = widget(world.github);
 		const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
 		const snapshot = await Effect.runPromise(repositorySnapshot(gateway, repository.name, repository.id));
@@ -339,7 +339,7 @@ for (const when of ['before update', 'during update'] as const) {
 			Effect.result(refreshPullRequest(gateway, snapshot, 'release/base', 'Updated', '', created.head)),
 		);
 		expect(result._tag === 'Failure' && result.failure.message).toBe(
-			`The preparation PR #${stored.number} targets maintenance; retarget it to ${repository.defaultBranch} to continue this release.`,
+			`The version PR #${stored.number} targets maintenance; retarget it to ${repository.defaultBranch} to continue this release.`,
 		);
 		expect(world.network.since(mark).filter(call => /\/labels|\/assignees|\/requested_reviewers/.test(call.url)))
 			.toEqual([]);

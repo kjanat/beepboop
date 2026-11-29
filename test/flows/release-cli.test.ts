@@ -919,7 +919,7 @@ test('an acceptable grant asks for the security key once and stores the grant', 
 	expect(JSON.parse(again.stdout.join(''))).toHaveProperty('error.message', 'Unknown grant');
 });
 
-test('managed manifest plans with custom version files release after the preparation PR is merged', async () => {
+test('managed manifest plans with custom version files release after the version PR is merged', async () => {
 	const repository = await seed();
 	const configuration = decodeSync(
 		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
@@ -938,7 +938,7 @@ test('managed manifest plans with custom version files release after the prepara
 	expect(prepared.stdout.join('')).not.toContain('runs publish');
 	expect(plans.at(-1)?.edits.map(edit => edit.path).sort()).toEqual(['VERSION', 'package.json']);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	expect(world.github.file(repository, 'VERSION', pull.head.sha)).toBe('version=1.0.1\n');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
@@ -984,7 +984,7 @@ test('a version-file-only preparation does not promise or create publication aft
 	expect(plans.at(-1)?.edits.map(edit => edit.path)).toEqual(['VERSION']);
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	expect(world.github.resolve(repository, pull.head.sha).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);

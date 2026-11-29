@@ -335,7 +335,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		prepareRun.conclusion = 'success';
 		await completed(repository, prepareRun, 'workflow_dispatch');
 
-		const pull = one(repository.pulls.filter(entry => entry.state === 'open'), 'preparation pull request');
+		const pull = one(repository.pulls.filter(entry => entry.state === 'open'), 'version PR');
 		const released = commitAll(checkout.dir, 'Release 1.1.0');
 		const merged = world.github.merge(repository, pull.number);
 		world.github.relabel(repository, merged.sha, released);

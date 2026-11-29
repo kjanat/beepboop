@@ -84,7 +84,7 @@ test('a managed release travels from discovery to a verified publication', async
 	expect(text(prepared.body, 'state')).toBe('ready');
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	expect(world.github.file(repository, 'package.json', pull.head.sha)).toContain('"version": "1.1.0"');
 
 	const merged = world.github.merge(repository, pull.number);
@@ -1290,7 +1290,7 @@ test('a release whose workflow branch was deleted fails with the missing ref nam
 	await prepareRelease(api, { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	repository.refs.set('heads/release-line', merged.sha);
@@ -1327,7 +1327,7 @@ test('a merge-approved release whose merge cannot be confirmed waits for approva
 	await prepareRelease(api, { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 

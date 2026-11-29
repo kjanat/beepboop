@@ -48,7 +48,7 @@ export const sectionPages = {
 		path: '/releases',
 		nav: 'Prepare a release',
 		title: 'Prepare a release',
-		description: 'Choose what to release, review the changes, then open a preparation pull request.',
+		description: 'Choose what to release, review the changes, then open a version PR.',
 	},
 	executions: {
 		path: '/executions',

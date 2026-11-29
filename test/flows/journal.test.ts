@@ -127,7 +127,7 @@ test('a Beepboop-dispatched run gets a token while D1 holds no rows', async () =
 	await prepareRelease(api, { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	await world.push(repository);

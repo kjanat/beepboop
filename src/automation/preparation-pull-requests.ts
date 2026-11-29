@@ -36,14 +36,20 @@ const autoMergeSchema = mutableStruct({
 		mutableArray(mutableStruct({ type: Schema.optional(Schema.String), message: Schema.String })),
 	),
 });
-function preparationPullNumber(repository: string, url: string): Effect.Effect<number, DomainError> {
+export type PullRequestSubject = 'version PR' | 'setup PR';
+
+function pullRequestNumber(
+	repository: string,
+	url: string,
+	subject: PullRequestSubject,
+): Effect.Effect<number, DomainError> {
 	return Effect.gen(function*() {
 		const parsed = URL.parse(url);
 		const prefix = `/${repository}/pull/`;
 		if (
 			parsed?.origin !== 'https://github.com' || !parsed.pathname.startsWith(prefix)
 			|| !/^[1-9][0-9]*$/.test(parsed.pathname.slice(prefix.length))
-		) return yield* precondition('Invalid preparation PR identity');
+		) return yield* precondition(`Invalid ${subject} identity`);
 		return Number(parsed.pathname.slice(prefix.length));
 	});
 }
@@ -240,7 +246,7 @@ export function commitVersion<R = never>(
 		return { url: `https://github.com/${name}/commit/${commit}`, head: commit, kind: 'commit' as const };
 	});
 }
-/** Bind release execution to the merged preparation pull request. */
+/** Bind release execution to the merged version PR. */
 function mergedPreparationPull(
 	gateway: RepositoryGateway,
 	repository: string,
@@ -249,12 +255,12 @@ function mergedPreparationPull(
 	token: string,
 ): Effect.Effect<{ mergeSha: string; base: string; defaultBranch: string; head: string }, DomainError> {
 	return Effect.gen(function*() {
-		const number = yield* preparationPullNumber(repository, result.url);
+		const number = yield* pullRequestNumber(repository, result.url, 'version PR');
 		const pull = yield* gateway.read(pullSchema, `/repos/${repository}/pulls/${number}`, token);
 		const base = pull.base;
 		const mergeSha = pull.merged === true ? yield* gateway.mergeCommit(repository, number, token) : undefined;
 		if (!mergeSha || base.repo.id !== repositoryId) {
-			return yield* precondition('The preparation PR is not merged');
+			return yield* precondition('The version PR is not merged');
 		}
 		return { mergeSha, base: base.ref, defaultBranch: base.repo.default_branch, head: pull.head.sha };
 	});
@@ -270,7 +276,7 @@ export function preparedSnapshot(
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
 		const pull = yield* mergedPreparationPull(gateway, repository, repositoryId, result, token);
-		if (pull.head !== result.head) return yield* precondition('The preparation PR is not merged');
+		if (pull.head !== result.head) return yield* precondition('The version PR is not merged');
 		if (pull.mergeSha !== (yield* Effect.fromResult(sha(target)))) {
 			return yield* precondition('Target is not the merged preparation revision');
 		}
@@ -302,7 +308,7 @@ export function preparationMerge(
 				token,
 			);
 			if (carried.status !== 'ahead') {
-				return yield* precondition('The merged preparation PR no longer carries its version commit');
+				return yield* precondition('The merged version PR no longer carries its version commit');
 			}
 		}
 		const comparison = yield* gateway.read(
@@ -390,11 +396,11 @@ export function enableAutoMerge(
 	repositoryId: number,
 	url: string,
 	method: AutoMergeMethod,
-	subject: 'version PR' | 'setup PR',
+	subject: PullRequestSubject,
 ): Effect.Effect<AutoMerge, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'write', pull_requests: 'write' });
-		const number = yield* preparationPullNumber(repository, url);
+		const number = yield* pullRequestNumber(repository, url, subject);
 		const pull = yield* gateway.read(pullSchema, `/repos/${repository}/pulls/${number}`, token);
 		const response = yield* gateway.read(autoMergeSchema, '/graphql', token, 'POST', {
 			query:
@@ -432,7 +438,7 @@ export function restatePreparation(
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { pull_requests: 'write' });
-		const number = yield* preparationPullNumber(repository, url);
+		const number = yield* pullRequestNumber(repository, url, 'version PR');
 		const pull = yield* gateway.read(pullSchema, `/repos/${repository}/pulls/${number}`, token);
 		const body = typeof pull.body === 'string' ? pull.body : '';
 		if (pull.state !== 'open' || !body.includes(previous)) return;
@@ -463,13 +469,13 @@ function finishPullRequest(
 		}
 		if (pulls[0] && pulls[0].state !== 'open') {
 			return yield* precondition(
-				`The preparation PR #${pulls[0].number} was closed without merging. Reopen it to continue this release.`,
+				`The version PR #${pulls[0].number} was closed without merging. Reopen it to continue this release.`,
 			);
 		}
 		const existing = pulls[0];
 		const validBase = (pull: Decoded<typeof pullSchema>) =>
 			pull.base.ref === snapshot.repository.defaultBranch ? Effect.void : precondition(
-				`The preparation PR #${pull.number} targets ${pull.base.ref}; retarget it to ${snapshot.repository.defaultBranch} to continue this release.`,
+				`The version PR #${pull.number} targets ${pull.base.ref}; retarget it to ${snapshot.repository.defaultBranch} to continue this release.`,
 			);
 		if (existing) yield* validBase(existing);
 		const previousBody = typeof existing?.body === 'string' ? existing.body : '';

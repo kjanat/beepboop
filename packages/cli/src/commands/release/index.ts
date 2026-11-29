@@ -284,7 +284,7 @@ function releaseRepository(
 		out.log(
 			committing
 				? `Beepboop commits the version bump to ${repository.defaultBranch}.`
-				: 'Review and merge the preparation PR.',
+				: 'Review and merge the version PR.',
 		);
 		if (stream.versionSource?.kind === 'tags') {
 			out.log(

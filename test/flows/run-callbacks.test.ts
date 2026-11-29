@@ -25,7 +25,7 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 	await prepareRelease(api, { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	await world.wait(20_000);
 	const preparation = await only(api, 'prepare');
-	const merged = world.github.merge(repository, one(repository.pulls, 'preparation PR').number);
+	const merged = world.github.merge(repository, one(repository.pulls, 'version PR').number);
 	passChecks(repository, merged.sha);
 	await world.push(repository);
 	await world.wait(1_000);
