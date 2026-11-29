@@ -216,3 +216,58 @@ export function legacyConfiguration(value: unknown): unknown {
 export function readableConfiguration(value: unknown): unknown {
 	return convert(value, toReadable);
 }
+
+export interface DeprecatedKey {
+	readonly key: string;
+	readonly replacement: string;
+}
+
+function renamedKeysAt(
+	value: unknown,
+	renames: readonly Rename[],
+	path: string,
+): DeprecatedKey[] {
+	if (!isRecord(value)) return [];
+	return renames.flatMap(rename =>
+		Object.hasOwn(value, rename.from) ? [{ key: `${path}.${rename.from}`, replacement: `${path}.${rename.to}` }] : []
+	);
+}
+
+function bindingDeprecations(value: unknown, path: string): DeprecatedKey[] {
+	return isRecord(value) ? renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`) : [];
+}
+
+function roleDeprecations(value: unknown, renames: readonly Rename[], path: string): DeprecatedKey[] {
+	return [
+		...renamedKeysAt(value, renames, path),
+		...(isRecord(value) ? bindingDeprecations(value.workflow, `${path}.workflow`) : []),
+	];
+}
+
+function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
+	if (!isRecord(value)) return [];
+	const workflows = isRecord(value.workflows) ? value.workflows : {};
+	const stage = Object.hasOwn(value, releaseOperation) ? releaseOperation : previousReleaseStageName;
+	return [
+		...(Object.hasOwn(value, previousReleaseStageName)
+			? [{ key: `${path}.${previousReleaseStageName}`, replacement: `${path}.${releaseOperation}` }]
+			: []),
+		...(Object.hasOwn(workflows, previousAdoptedReleaseWorkflowName)
+			? [{
+				key: `${path}.workflows.${previousAdoptedReleaseWorkflowName}`,
+				replacement: `${path}.workflows.${adoptedReleaseWorkflowName}`,
+			}]
+			: []),
+		...renamedKeysAt(value, toReadable.stream, path),
+		...roleDeprecations(value.prepare, toReadable.prepare, `${path}.prepare`),
+		...roleDeprecations(value[stage], toReadable.release, `${path}.${stage}`),
+		...Object.entries(workflows).flatMap(([name, binding]) =>
+			bindingDeprecations(binding, `${path}.workflows.${name}`)
+		),
+	];
+}
+
+export function deprecatedKeys(value: unknown): DeprecatedKey[] {
+	if (!isRecord(value) || !isRecord(value.streams)) return [];
+	return Object.entries(value.streams).flatMap(([name, stream]) => streamDeprecations(stream, `streams.${name}`));
+}

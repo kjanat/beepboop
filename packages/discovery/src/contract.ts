@@ -13,6 +13,7 @@ export const repositoryView = looseStruct({
 	sha: Schema.String,
 	suspended: Schema.optional(Schema.Boolean),
 	diagnostics: mutableArray(Schema.String),
+	findings: Schema.optional(mutableArray(looseStruct({ severity: Schema.String, message: Schema.String }))),
 	configuration: Schema.optional(looseStruct({ streams: mutableRecord(Schema.String, Schema.Unknown) })),
 	releases: mutableRecord(Schema.String, streamRelease),
 });

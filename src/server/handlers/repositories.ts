@@ -4,12 +4,13 @@ import { repositorySnapshot } from '@/automation/snapshot';
 import { routes } from '@/contract/routes';
 import { discover } from '@/discovery/discover.ts';
 import { encodeRepository } from '@/discovery/repositories/codec-v1.ts';
-import { resolveConfiguration } from '@/domain/configuration/presets.ts';
+import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
 import { fromJson } from '@/kernel/errors/classify.ts';
+import { messages } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { conflict, domainError, invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
@@ -186,6 +187,16 @@ function setupReview(input: { repository: string; choices?: unknown }, context: 
 				? { prior: { url: saved.url, content: typeof saved.content === 'string' ? saved.content : undefined } }
 				: {}),
 		}, resolved.configuration);
-		return { id, snapshot, saved, head, branchConflict, previous, plan, branch };
+		const deprecations = messages(deprecatedKeyDiagnostics(resolved.deprecatedKeys));
+		return {
+			id,
+			snapshot,
+			saved,
+			head,
+			branchConflict,
+			previous,
+			plan: { ...plan, notes: [...deprecations, ...plan.notes] },
+			branch,
+		};
 	});
 }

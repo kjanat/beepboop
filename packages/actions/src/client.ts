@@ -4,10 +4,11 @@ import { Clock, Effect, Option, Schema } from 'effect';
 import type { Environment, Mode } from '@/actions/protocol.ts';
 import { attempt, endpoints, exchange, fail, parseMode, requestBody, required } from '@/actions/protocol.ts';
 import { identityToken, postJson, readServiceOrigin } from '@/actions/session.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import { parseBotIdentity } from '@/github/bot-identity.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
-import { mask } from '@/host/workflow-commands.ts';
+import { mask, warning } from '@/host/workflow-commands.ts';
 import { text } from '@/kernel/schema/result.ts';
 
 function writeResult(mode: Mode, data: Record<string, unknown>, environment: Environment) {
@@ -24,6 +25,8 @@ function writeResult(mode: Mode, data: Record<string, unknown>, environment: Env
 			yield* writeOutput('publication-url', publicationUrl);
 			yield* writeOutput('publication-urls', JSON.stringify(publicationUrls));
 			yield* writeOutput('execution-id', id);
+			const warnings = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.String))(data.configurationWarnings ?? []);
+			for (const message of warnings) yield* warning(message, configurationPath);
 			const directory = yield* Effect.fromResult(required(environment, 'RUNNER_TEMP'));
 			const contextFile = join(directory, `release-context-${crypto.randomUUID()}.json`);
 			yield* Effect.fromResult(attempt(() => writeFileSync(contextFile, JSON.stringify(data), { mode: 0o600 })));

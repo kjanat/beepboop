@@ -31,6 +31,7 @@ export const diagnosticCodes = [
 	'release-unchecked',
 	'companion-module',
 	'package-tag',
+	'deprecated-key',
 ] as const;
 export type DiagnosticCode = (typeof diagnosticCodes)[number];
 

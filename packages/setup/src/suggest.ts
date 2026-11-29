@@ -7,8 +7,8 @@ import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidenc
 import type { BinaryCandidate, BinaryRelease } from '@/domain/binary-platforms.ts';
 import { defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { legacyConfiguration } from '@/domain/configuration/names.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
-import { configurationPath } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';

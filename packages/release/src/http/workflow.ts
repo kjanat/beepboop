@@ -12,6 +12,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { startsFrom } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository';
 import { requireReady } from '@/domain/repository';
+import { messages } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { conflict, decodeRequest, forbidden, precondition } from '@/kernel/errors/domain-error.ts';
 import { logRecovered } from '@/kernel/logging/failure-log.ts';
@@ -193,7 +194,11 @@ export const workflowEndpoints = {
 				id,
 				context.identity,
 			);
+			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			return {
+				configurationWarnings: messages(
+					(repository?.diagnostics ?? []).filter(entry => entry.code === 'deprecated-key'),
+				),
 				...plannedPublicationUrls(registered),
 				id: registered.id,
 				repositoryId: registered.repositoryId,

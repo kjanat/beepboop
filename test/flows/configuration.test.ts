@@ -8,12 +8,18 @@ import type { Reply } from '@root/test/support/http.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { jsonFile, passChecks, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
-import { eachWorld } from '@root/test/support/world.ts';
+import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
+import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Result, Schema, Struct } from 'effect';
 import { decodeRepositoryV1 } from '@/discovery/repositories/codec-v1.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
-import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
+import { deprecatedKeys } from '@/domain/configuration/names.ts';
+import {
+	deprecatedKeyDiagnostics,
+	parseRepositoryConfiguration,
+	resolveConfiguration,
+} from '@/domain/configuration/presets.ts';
 import { configurationSchema, issueMessage } from '@/domain/configuration/schema.ts';
 import {
 	identityOf,
@@ -41,7 +47,13 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration';
 import { executionId, planIdentity, releaseEventId } from '@/release/domain/identity-keys.ts';
+import { loaders } from '@/server/loaders';
 import { assertCurrent, schemaPath } from '@/tooling/schema/render';
+
+type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
+const componentModule = mutableStruct({
+	default: Schema.declare<Component>((value): value is Component => typeof value === 'function'),
+});
 
 let world: World;
 eachWorld(created => {
@@ -886,4 +898,80 @@ test('invalid record keys and explicit null stay invalid in the runtime and publ
 		expect(safeDecode(configurationSchema, value).success).toBe(false);
 		expect(validator.validate(value).valid).toBe(false);
 	}
+});
+
+test('a deprecated key loads under its new name and warns in the refresh, the setup preview and the dashboard', async () => {
+	const repository = widget(world.github);
+	const document = decodeSync(
+		looseStruct({ streams: looseStruct({ main: looseStruct({ release: Schema.Unknown }) }) }),
+		JSON.parse(widgetConfiguration('merge')),
+	);
+	const { release, ...main } = document.streams.main;
+	const legacy = { ...document, streams: { main: { ...main, promote: release } } };
+	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(legacy) }, 'Keep the promote key');
+	passChecks(repository, world.github.head(repository));
+	const api = bearer(world, await world.cliSession());
+	const warning = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
+
+	const discovered = await api('/api/repositories/discover', { repository: 'octo/widget' });
+	expect(discovered.status).toBe(200);
+	expect(field(discovered.body, 'findings')).toEqual([
+		{
+			code: 'deprecated-key',
+			severity: 'warning',
+			subject: { kind: 'file', path: '.github/beepboop.json' },
+			message: warning,
+		},
+	]);
+	expect(diagnostics(discovered)).toEqual([]);
+	const configuration = field(field(field(discovered.body, 'configuration'), 'streams'), 'main');
+	expect(field(field(configuration, 'release'), 'approval')).toBe('merge');
+	const plan = await api('/api/releases/plan', { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
+	expect(plan.status).toBe(200);
+
+	const preview = await api('/api/repositories/setup/preview', { repository: 'octo/widget' });
+	expect(preview.status).toBe(200);
+	expect(field(preview.body, 'notes')).toEqual(expect.arrayContaining([warning]));
+
+	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject }));
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Repositories.astro'));
+	const html = await (await experimental_AstroContainer.create()).renderToString(
+		decodeSync(componentModule, loaded).default,
+		{ props: { data }, request: new Request(`${origin}/repositories`) },
+	);
+	expect(html).toContain(`<p class="notice">${warning}</p>`);
+});
+
+test('deprecated keys name the file or preset that uses them', async () => {
+	const preset = {
+		streams: {
+			main: {
+				versioning: 'workspace',
+				prepare: { bump: 'pr' },
+				workflows: { mirror: { file: 'mirror.yml', setup: { triggers: 'review' } } },
+			},
+		},
+	};
+	const file = {
+		extends: ['github>octo/presets:release#' + 'a'.repeat(40)],
+		streams: {
+			main: { promote: { approval: 'merge' }, workflows: { release: { file: 'release.yml', mode: 'observe' } } },
+		},
+	};
+	const resolved = await Effect.runPromise(
+		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
+	);
+	expect(resolved.configuration.streams.main?.release.approval).toBe('merge');
+	expect(deprecatedKeyDiagnostics(resolved.deprecatedKeys).map(entry => entry.message)).toEqual([
+		'.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.',
+		'.github/beepboop.json: streams.main.workflows.release is deprecated. Use streams.main.workflows.observe-release.',
+		'.github/beepboop.json: streams.main.promote.approval is deprecated. Use streams.main.promote.publishWhen.',
+		'Preset github>octo/presets:release#' + 'a'.repeat(40)
+		+ ': streams.main.versioning is deprecated. Use streams.main.versionScope.',
+		'Preset github>octo/presets:release#' + 'a'.repeat(40)
+		+ ': streams.main.prepare.bump is deprecated. Use streams.main.prepare.versionLands.',
+		'Preset github>octo/presets:release#' + 'a'.repeat(40)
+		+ ': streams.main.workflows.mirror.setup.triggers is deprecated. Use streams.main.workflows.mirror.setup.existingTriggers.',
+	]);
+	expect(deprecatedKeys({ streams: { main: { release: { publishWhen: 'version-pr-merged' } } } })).toEqual([]);
 });

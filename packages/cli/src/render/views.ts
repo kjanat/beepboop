@@ -24,6 +24,10 @@ function rows<T>(out: Out, value: T, render: (look: Look) => Record<string, stri
 	});
 }
 
+function repositoryWarnings(repository: RepositoryView): string[] {
+	return (repository.findings ?? []).flatMap(finding => finding.severity === 'warning' ? [finding.message] : []);
+}
+
 export function repositoryTable(out: Out, repositories: readonly RepositoryView[]) {
 	return rows(out, repositories, look =>
 		repositories.map(row => ({
@@ -33,6 +37,8 @@ export function repositoryTable(out: Out, repositories: readonly RepositoryView[
 			streams: Object.keys(row.configuration?.streams ?? {}).join(', '),
 			problems: row.diagnostics.length
 				? look.state('failed', row.diagnostics.join('; '))
+				: repositoryWarnings(row).length
+				? look.state('attention', repositoryWarnings(row).join('; '))
 				: look.state('published', 'none'),
 		})), 'No repositories are enrolled.');
 }
@@ -101,6 +107,7 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 			);
 		}
 		for (const problem of repository.diagnostics) out.log(look.state('failed', problem));
+		for (const warning of repositoryWarnings(repository)) out.log(look.state('attention', warning));
 	});
 }
 

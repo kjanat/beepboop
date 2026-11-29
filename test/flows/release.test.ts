@@ -117,8 +117,23 @@ test('a managed release travels from discovery to a verified publication', async
 	if (!run) throw new Error('No workflow run');
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
+	const deprecation = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
+	await world.db.prepare(
+		"UPDATE repositories SET document=json_insert(document,'$.findings[#]',json(?)) WHERE id=?",
+	).bind(
+		JSON.stringify({
+			code: 'deprecated-key',
+			severity: 'warning',
+			subject: { kind: 'file', path: '.github/beepboop.json' },
+			message: deprecation,
+		}),
+		repository.id,
+	).run();
 	const begun = await begin(world, identity, releaseExecution.id, 'main', 'release');
 	expect(begun.outputs['execution-id']).toBe(releaseExecution.id);
+	expect(begun.logs.filter(line => line.startsWith('::warning'))).toEqual([
+		`::warning file=.github/beepboop.json::${deprecation}`,
+	]);
 	expect(text(JSON.parse(begun.outputs.context ?? '{}'), 'state')).toBe('running');
 
 	world.npm.publish('widget', '1.1.0');

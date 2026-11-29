@@ -1,6 +1,6 @@
 import { parse } from 'yaml';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
-import { configurationPath } from '@/domain/configuration/schema.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import {

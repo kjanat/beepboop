@@ -1,10 +1,13 @@
 import type { Schema } from 'effect';
 import { Effect, Result } from 'effect';
 import { builtinPreset } from '@/domain/configuration/builtin-presets.ts';
-import { legacyConfiguration } from '@/domain/configuration/names.ts';
+import type { DeprecatedKey } from '@/domain/configuration/names.ts';
+import { deprecatedKeys, legacyConfiguration } from '@/domain/configuration/names.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
+import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
@@ -53,19 +56,43 @@ export function mergeConfiguration(
 	});
 }
 export type PresetLoader = (reference: string) => Effect.Effect<{ value: unknown; sha: string }, DomainError>;
+export type ConfigurationOrigin = { kind: 'repository' } | { kind: 'preset'; reference: string };
+export interface DeprecatedKeyUse extends DeprecatedKey {
+	readonly origin: ConfigurationOrigin;
+}
 export interface ResolvedConfiguration {
 	configuration: Configuration;
 	presetShas: Record<string, string>;
+	deprecatedKeys: DeprecatedKeyUse[];
 }
+export function deprecatedKeyDiagnostics(uses: readonly DeprecatedKeyUse[]): Diagnostic[] {
+	return uses.map(use => {
+		const path = use.origin.kind === 'repository' ? configurationPath : use.origin.reference;
+		const place = use.origin.kind === 'repository' ? configurationPath : `Preset ${use.origin.reference}`;
+		return {
+			code: 'deprecated-key',
+			severity: 'warning',
+			subject: { kind: 'file', path },
+			message: `${place}: ${use.key} is deprecated. Use ${use.replacement}.`,
+		};
+	});
+}
+
 export function resolveConfiguration(
 	value: unknown,
 	load: PresetLoader,
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
 	const presetShas: Record<string, string> = {};
 	const cache = new Map<string, { value: unknown; sha: string }>();
+	const deprecated: DeprecatedKeyUse[] = [];
 	const visit = (raw: unknown, stack: string[]): Effect.Effect<Record<string, unknown>, DomainError> =>
 		Effect.gen(function*() {
 			if (stack.length > 16) return yield* precondition('Preset nesting limit exceeded');
+			const reference = stack.at(-1);
+			const origin: ConfigurationOrigin = reference === undefined
+				? { kind: 'repository' }
+				: { kind: 'preset', reference };
+			deprecated.push(...deprecatedKeys(raw).map(key => ({ ...key, origin })));
 			const data = yield* Effect.fromResult(record(legacyConfiguration(raw)));
 			let resolved: Record<string, unknown> = {};
 			for (const reference of yield* Effect.fromResult(strings(data.extends ?? []))) {
@@ -87,6 +114,6 @@ export function resolveConfiguration(
 	return Effect.gen(function*() {
 		const merged = yield* visit(value, []);
 		const configuration = yield* Effect.fromResult(parseRepositoryConfiguration(merged));
-		return { configuration, presetShas };
+		return { configuration, presetShas, deprecatedKeys: deprecated };
 	});
 }

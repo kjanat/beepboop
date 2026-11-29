@@ -105,6 +105,25 @@ test('repositories show names the workflow that starts releases', async () => {
 	expect(shown.stdout.join('')).toMatch(/\nmain {4}ship\.yml {7}/);
 });
 
+test('repositories show and list warn about a deprecated configuration key', async () => {
+	const repository = widget(world.github);
+	world.npm.publish('widget', '1.0.0');
+	const configuration = editableConfiguration();
+	const { release, ...main } = configuration.streams.main;
+	world.github.push(
+		repository,
+		{ '.github/beepboop.json': JSON.stringify({ ...configuration, streams: { main: { ...main, promote: release } } }) },
+		'Keep the promote key',
+	);
+	await call(routes.repositoriesDiscover, { repository: repository.name }, cliTransport(world, token));
+	const warning = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
+	const shown = await runCli(['repositories', 'show', repository.name]);
+	expect(shown.exitCode).toBe(0);
+	expect(shown.stdout.join('')).toContain(`${warning}\n`);
+	const listed = await runCli(['repositories', 'list']);
+	expect(listed.stdout.join('')).toContain(warning);
+});
+
 test('runs list, cancel and recover show each operation with its state', async () => {
 	const { prepared } = await preparation();
 	const short = prepared.id.slice(0, 12);

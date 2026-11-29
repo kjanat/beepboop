@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { enableAutoMerge } from '@/automation/preparation-pull-requests';
-import { configurationPath } from '@/domain/configuration/schema.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';

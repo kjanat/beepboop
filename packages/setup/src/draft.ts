@@ -11,9 +11,10 @@ import { candidateOf, leftOut, unbuildable } from '@/domain/binary-platforms.ts'
 import { isLockfile } from '@/domain/catalog.ts';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
-import { configurationDiagnostics, configurationPath } from '@/domain/configuration/schema.ts';
+import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label';

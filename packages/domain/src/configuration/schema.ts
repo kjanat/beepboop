@@ -10,6 +10,7 @@ import {
 	winGetTagPrefixPattern,
 	workflowFilePattern,
 } from '@/domain/catalog.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { parseReleaseIdentity } from '@/domain/package-identity.ts';
@@ -595,8 +596,6 @@ export const configurationSchema = mapped(
 ).annotate({ title: 'Repository release automation' });
 export type ConfigurationInput = Encoded<typeof configurationSchema>;
 export type Configuration = Decoded<typeof configurationSchema>;
-
-export const configurationPath = '.github/beepboop.json';
 
 function codeOf(issue: ReturnType<typeof schemaIssues>[number]): DiagnosticCode {
 	if (issue.code !== 'custom') return 'invalid-configuration';
