@@ -49,7 +49,7 @@ const installer = strictStruct({
 	]),
 	InstallerType: installerType,
 });
-export const wingetConfiguration = strictStruct({
+export const winGetConfiguration = strictStruct({
 	packageIdentifier: versionManifest.fields.PackageIdentifier,
 	defaultLocale: versionManifest.fields.DefaultLocale.pipe(Schema.withDecodingDefault(Effect.succeed('en-US'))),
 	releaseNotesUrl: Schema.String.check(Schema.isMinLength(1)),
@@ -61,9 +61,9 @@ export const wingetConfiguration = strictStruct({
 		url: Schema.String.check(Schema.isMinLength(1)),
 	})).check(Schema.isMinLength(1)).check(Schema.isMaxLength(1024)),
 });
-export type WingetConfiguration = Encoded<typeof wingetConfiguration>;
+export type WinGetConfiguration = Encoded<typeof winGetConfiguration>;
 export interface GenerateOptions {
-	configuration: WingetConfiguration;
+	configuration: WinGetConfiguration;
 	version: string;
 	tag?: string;
 	releaseDate: string;
@@ -92,7 +92,7 @@ export function capReleaseNotes(
 }
 export function generateManifests(options: GenerateOptions): Effect.Effect<Manifests, DomainError> {
 	return Effect.gen(function*() {
-		const config = yield* fromSync(() => decodeSync(wingetConfiguration, options.configuration));
+		const config = yield* fromSync(() => decodeSync(winGetConfiguration, options.configuration));
 		const version = options.version;
 		const tag = yield* releaseTag(version, options.tag);
 		const variables = { version, tag: encodeURIComponent(tag) };

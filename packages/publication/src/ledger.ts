@@ -243,7 +243,7 @@ export function view(record: LedgerRecord): LedgerPackage {
 		manifest: record.manifest,
 		required: record.required,
 		...(record.generated ? { generated: true } : {}),
-		...(record.distTag ? { distTag: record.distTag, channel: record.distTag } : {}),
+		...(record.distTag ? { distTag: record.distTag } : {}),
 	};
 }
 

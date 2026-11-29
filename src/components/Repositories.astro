@@ -55,14 +55,14 @@ function recording(repository: RepositoryRecord) {
 function wingetDestination(repository: RepositoryRecord) {
 	const policy = repository.configuration?.winget;
 	if (!policy) return undefined;
-	if (data.latestWinget.kind === 'failed') {
+	if (data.latestWinGet.kind === 'failed') {
 		return {
 			policy,
 			title: 'WinGet manifest',
 			entry: { label: winget.label, status: 'Submission status unavailable' },
 		};
 	}
-	const submission = data.latestWinget.value.get(repository.id);
+	const submission = data.latestWinGet.value.get(repository.id);
 	return {
 		policy,
 		title: submission?.plan.packageIdentifier ?? 'WinGet manifest',

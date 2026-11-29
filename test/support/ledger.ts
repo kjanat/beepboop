@@ -17,6 +17,7 @@ export interface Publishing {
 	provenance?: boolean;
 	tarballs?: string;
 	exists?: Runner<Invalid>['exists'];
+	answer?: (path: `/api/workflow/${string}`, value: unknown) => unknown;
 }
 
 export async function withIdentity<A>(
@@ -45,7 +46,8 @@ export async function publishWith(
 		credentials: options.credentials ?? {},
 		provenance: options.provenance === true,
 		...(options.tarballs ? { tarballs: options.tarballs } : {}),
-		call: (path, body) => workflowCall(world, path, body),
+		call: (path, body) =>
+			workflowCall(world, path, body).pipe(Effect.map(value => options.answer ? options.answer(path, value) : value)),
 		run: options.run,
 		sleep: milliseconds => Effect.sync(() => world.advance(milliseconds)),
 		exists: options.exists ?? (() => false),

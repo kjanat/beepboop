@@ -37,6 +37,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
 import { publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -1123,6 +1124,38 @@ test('an npm prerelease publishes under the stream prerelease channel without pr
 		env: { NPM_TOKEN: 'npm-secret', 'npm_config_//registry.npmjs.org/:_authToken': 'npm-secret' },
 	});
 	expect(world.npm.packages.get(npm)?.tags).toEqual({ latest: '1.0.0', next: '1.1.0-rc.1' });
+}, 60_000);
+
+test('the runner reads a dist tag sent as the deprecated channel and warns', async () => {
+	servePypi();
+	world.npm.publish(npm, '1.0.0');
+	const { begun } = await released({ main: [npmId] }, bindingsLayout, '1.1.0-rc.1');
+	const { execution, identity } = started(begun, 'main');
+	const state: Bindings = { commands: [] };
+	const sent: unknown[] = [];
+	const asChannel = (value: unknown): unknown => {
+		if (!isRecord(value) || !isRecord(value.package)) return value;
+		const { distTag, ...pkg } = value.package;
+		return { ...value, package: distTag === undefined ? pkg : { ...pkg, channel: distTag } };
+	};
+	const { result, logs } = await publishing(identity, execution.id, {
+		run: bindings(state, '1.1.0-rc.1'),
+		credentials: { NPM_TOKEN: 'npm-token' },
+		answer: (_path, value) => {
+			sent.push(value);
+			return asChannel(value);
+		},
+	});
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(state.commands.find(entry => entry.command.startsWith('npm publish'))?.command).toBe(
+		'npm publish --access public --tag next',
+	);
+	expect(logs).toContain(
+		'::warning::Beepboop sent the dist tag of pkg:npm/%40octo/lint@1.1.0-rc.1 as the deprecated channel field. Update the Beepboop server.',
+	);
+	const packages = sent.flatMap(value => isRecord(value) && isRecord(value.package) ? [value.package] : []);
+	expect(packages.length).toBeGreaterThan(0);
+	expect(packages.map(pkg => [pkg.distTag, 'channel' in pkg])).toEqual(packages.map(() => ['next', false]));
 }, 60_000);
 
 const tool = 'pkg:npm/%40octo/tool', toolLinux = 'pkg:npm/%40octo/tool-linux-x64';

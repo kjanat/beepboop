@@ -58,9 +58,9 @@ export interface Target {
 	packages: string[];
 	variants: string[];
 	optionalVariants: string[];
-	operations: string[];
+	jobs: string[];
 	order: number;
-	required: boolean;
+	mustPublish: boolean;
 	downstream: boolean;
 	repository?: string;
 	binaries?: string[];
@@ -438,7 +438,7 @@ function targetsOf(
 	}
 	const targets: Target[] = [];
 	for (const [destination, found] of byDestination) {
-		const operations = [...new Set(found.map(entry => `${entry.workflow}#${entry.job.id}`))];
+		const jobs = [...new Set(found.map(entry => `${entry.workflow}#${entry.job.id}`))];
 		const order = Math.min(...found.map(entry => orders.get(`${entry.workflow}#${entry.job.id}`) ?? 0));
 		const repositoryTarget =
 			found.flatMap(entry =>
@@ -450,10 +450,10 @@ function targetsOf(
 		const base: Omit<Target, 'names' | 'packages' | 'variants' | 'optionalVariants'> = {
 			destination,
 			selection: 'cited',
-			operations,
+			jobs,
 			order,
 			downstream: downstreamDestinations.includes(destination),
-			required: !optionalDestinations.includes(destination),
+			mustPublish: !optionalDestinations.includes(destination),
 			...(repositoryTarget ? { repository: repositoryTarget } : {}),
 		};
 		const effectText = found.map(entry =>
@@ -749,7 +749,7 @@ function targetsOf(
 				const subset = found.filter(entry => releaseRepository(entry) === target);
 				targets.push({
 					...shared,
-					operations: [...new Set(subset.map(entry => `${entry.workflow}#${entry.job.id}`))],
+					jobs: [...new Set(subset.map(entry => `${entry.workflow}#${entry.job.id}`))],
 					order: Math.min(...subset.map(entry => orders.get(`${entry.workflow}#${entry.job.id}`) ?? 0)),
 					...(target ? { repository: target } : binaries.length ? { binaries } : {}),
 					names: [target ? `${target} releases` : `${repository} releases`],
@@ -1272,9 +1272,9 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					packages: modules.map(packageId),
 					variants: [],
 					optionalVariants: [],
-					operations: [...new Set(targets.flatMap(target => target.operations))],
+					jobs: [...new Set(targets.flatMap(target => target.jobs))],
 					order: last + 1,
-					required: true,
+					mustPublish: true,
 					downstream: false,
 				});
 			}
@@ -1542,9 +1542,9 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					packages: [],
 					variants: [],
 					optionalVariants: [],
-					operations: [...new Set(docs.map(entry => `${entry.workflow}#${entry.job.id}`))],
+					jobs: [...new Set(docs.map(entry => `${entry.workflow}#${entry.job.id}`))],
 					order: last + 1,
-					required: false,
+					mustPublish: false,
 					downstream: false,
 				});
 			}

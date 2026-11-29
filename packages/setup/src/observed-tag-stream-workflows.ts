@@ -145,9 +145,7 @@ function generatedWorkflowsForObservedTagStream(
 		? gateJobs(
 			starterJobs,
 			(proposal?.targets ?? []).flatMap(target =>
-				target.operations.flatMap(operation =>
-					operation.startsWith(`${starter.file}#`) ? [operation.slice(starter.file.length + 1)] : []
-				)
+				target.jobs.flatMap(job => job.startsWith(`${starter.file}#`) ? [job.slice(starter.file.length + 1)] : [])
 			),
 		)
 		: [];

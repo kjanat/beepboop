@@ -136,7 +136,7 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 	for (const rule of rules) {
 		const group = rule.group ?? (Object.keys(versions).length === 1 ? Object.keys(versions)[0] : undefined);
 		const version = group && Object.hasOwn(versions, group) ? versions[group] : undefined;
-		if (!version) return yield* precondition(`Version file needs a known release group: ${rule.path}`);
+		if (!version) return yield* precondition(`Version file needs a known version group: ${rule.path}`);
 		const selector = rule.format === 'text'
 			? 'pattern' in rule ? rule.pattern : [rule.prefix, rule.suffix]
 			: rule.key;

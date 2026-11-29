@@ -8,6 +8,7 @@ import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/ana
 import type { LedgerEntry, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import {
 	claimStep,
+	deprecatedLedgerPackageChannel,
 	nextStep,
 	publishRunnerPaths,
 	publishWaitMinutes,
@@ -283,6 +284,12 @@ function classify(result: Command): Report {
 export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry[], E | RunnerFailure> {
 	const step = <S extends Contract>(path: `/api/workflow/publish/${string}`, schema: S, body: object) =>
 		runner.call(path, { executionId: runner.executionId, ...body }).pipe(
+			Effect.tap(value =>
+				Effect.sync(() => {
+					const deprecated = deprecatedLedgerPackageChannel(value);
+					if (deprecated) runner.log(`::warning::${deprecated}`);
+				})
+			),
 			Effect.flatMap(value =>
 				Effect.fromResult(attempt((): Decoded<S> => decodeSync(schema, value))).pipe(
 					Effect.mapError(() => new RunnerFailure({ message: `Beepboop answered ${path} with an unknown step` })),

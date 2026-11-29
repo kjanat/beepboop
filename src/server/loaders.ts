@@ -118,12 +118,12 @@ export const loaders = {
 			service.store.setupPullRequestUrls(),
 			panel('winget-latest', service.winget().latestByRepository()),
 		], concurrent).pipe(
-			Effect.map(([repositoryRows, setupPullRequestUrls, latestWinget]) => ({
+			Effect.map(([repositoryRows, setupPullRequestUrls, latestWinGet]) => ({
 				section: 'repositories' as const,
 				repositories: repositoryRows,
 				selectedRepositoryName: parsedRepositoryNameQuery(query).repository,
 				setupPullRequestUrls,
-				latestWinget,
+				latestWinGet,
 			})),
 		);
 	}),

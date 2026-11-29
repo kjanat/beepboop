@@ -25,7 +25,7 @@ import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
 import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
-import { generateManifests, renderManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
+import { generateManifests, renderManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
 import type {
 	PendingWinGetSubmission,
 	WinGetPlan,
@@ -174,7 +174,7 @@ export class WinGetService {
 			const snapshot = yield* repositorySnapshot(self.gateway, repo.name, repo.id, tag, [policy.config]);
 			const source = yield* Effect.fromResult(text(snapshot.files[policy.config]));
 			const configuration = yield* Effect.fromResult(
-				decode(wingetConfiguration, yield* fromSync((): unknown => JSON.parse(source))),
+				decode(winGetConfiguration, yield* fromSync((): unknown => JSON.parse(source))),
 			);
 			const assets = yield* self.gateway.read(
 				releaseAssets,

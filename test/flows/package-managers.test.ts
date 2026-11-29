@@ -25,7 +25,7 @@ import type { HomebrewConfiguration } from '@/publication/distribution/homebrew.
 import { generateCask } from '@/publication/distribution/homebrew.ts';
 import type { ScoopConfiguration } from '@/publication/distribution/scoop.ts';
 import { generateManifest, scoopConfiguration } from '@/publication/distribution/scoop.ts';
-import { generateManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
+import { generateManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { managerRegistry } from '@/publication/registries/builtins.ts';
 import { cargoManager, crateIndexUrl } from '@/publication/registries/cargo.ts';
@@ -385,7 +385,7 @@ test('WinGet rejects installer typos and maps malformed release URLs to CLI fail
 		installers: [{ architecture: 'x64', asset: 'kprint.exe', url: 'https://example.com/{asset}' }],
 	} as const;
 	expect(
-		safeDecode(wingetConfiguration, {
+		safeDecode(winGetConfiguration, {
 			...configuration,
 			installer: { ...configuration.installer, InstallerSwitchess: { Silent: '/S' } },
 		}).success,

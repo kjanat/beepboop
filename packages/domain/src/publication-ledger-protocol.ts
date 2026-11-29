@@ -1,7 +1,8 @@
 import { Schema } from 'effect';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { mapped, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const ledgerManagers = ['cargo', 'pypi', 'npm'] as const;
 export const publishWaitMinutes = 30;
@@ -17,7 +18,7 @@ export function releasedState(state: LedgerState): boolean {
 	return releasedLedgerStates.some(released => released === state);
 }
 
-export const ledgerPackage = mutableStruct({
+const ledgerPackageFields = {
 	purl: text,
 	id: text,
 	manager: Schema.Literals(ledgerManagers),
@@ -27,10 +28,25 @@ export const ledgerPackage = mutableStruct({
 	required: Schema.Boolean,
 	generated: Schema.optional(Schema.Boolean),
 	distTag: Schema.optional(text),
-	channel: Schema.optional(text),
 	force: Schema.optional(Schema.Boolean),
-});
+};
+export const ledgerPackage = mapped(
+	mutableStruct({ ...ledgerPackageFields, channel: Schema.optional(text).annotate({ deprecated: true }) }),
+	mutableStruct(ledgerPackageFields),
+	({ channel, ...pkg }) => {
+		const distTag = pkg.distTag ?? channel;
+		return distTag === undefined ? pkg : { ...pkg, distTag };
+	},
+	pkg => pkg,
+);
 export type LedgerPackage = Decoded<typeof ledgerPackage>;
+export function deprecatedLedgerPackageChannel(step: unknown): string | undefined {
+	if (!isRecord(step) || !isRecord(step.package)) return undefined;
+	const { package: pkg } = step;
+	return typeof pkg.channel === 'string' && pkg.distTag === undefined && typeof pkg.purl === 'string'
+		? `Beepboop sent the dist tag of ${pkg.purl} as the deprecated channel field. Update the Beepboop server.`
+		: undefined;
+}
 
 export const ledgerEntry = Schema.Union([
 	mutableStruct({ purl: text, required: Schema.Boolean, state: Schema.Literals(openLedgerStates) }),

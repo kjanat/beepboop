@@ -67,7 +67,7 @@ export function adoptionChoices(
 		const verifiable = stream.targets.filter(target => target.destination !== 'open-vsx');
 		const packages = [...new Set(verifiable.flatMap(target => target.packages))].filter(id => known.has(id));
 		const optional = new Set(
-			verifiable.flatMap(target => target.required ? target.optionalVariants : target.packages),
+			verifiable.flatMap(target => target.mustPublish ? target.optionalVariants : target.packages),
 		);
 		const required = packages.filter(id => {
 			const pkg = known.get(id);
@@ -110,8 +110,8 @@ export function adoptionChoices(
 			const families = [
 				...new Set(entry.tagPatterns.filter(pattern => !pattern.startsWith('!')).map(literalPrefix)),
 			].filter(Boolean);
-			const compatible = (operation: string, prefix: string | undefined) => {
-				const [file = '', job = '', ...guard] = operation.split('#');
+			const compatible = (jobReference: string, prefix: string | undefined) => {
+				const [file = '', job = '', ...guard] = jobReference.split('#');
 				const parts = [members.get(file)?.conditions[job], guard.join('#')].filter(Boolean);
 				const condition = parts.join(' ');
 				if (prefix === undefined || !condition || families.length < 2) return true;
@@ -139,17 +139,17 @@ export function adoptionChoices(
 				const negative = mentions.filter(mention => mention.negated).map(mention => mention.family);
 				return positive.length ? positive.includes(prefix) : !negative.includes(prefix);
 			};
-			const ownOperation = (operation: string) => files.some(file => operation.startsWith(`${file}#`));
+			const ownJob = (job: string) => files.some(file => job.startsWith(`${file}#`));
 			const coveredFor = (prefix?: string) =>
 				new Set(
 					verifiable.flatMap(target =>
 						target.destination === 'github-release' && entry.events.includes('release')
 							? target.packages
 							: target.sources
-							? Object.entries(target.sources).filter(([operation]) =>
-								ownOperation(operation) && compatible(operation, prefix)
-							).flatMap(([, ids]) => ids)
-							: target.operations.some(ownOperation)
+							? Object.entries(target.sources).filter(([job]) => ownJob(job) && compatible(job, prefix)).flatMap((
+								[, ids],
+							) => ids)
+							: target.jobs.some(ownJob)
 							? target.packages
 							: []
 					),
@@ -159,7 +159,7 @@ export function adoptionChoices(
 				repository !== undefined
 				&& verifiable.some(target =>
 					target.destination === 'github-release' && target.repository === undefined
-					&& target.operations.some(operation => ownOperation(operation) && compatible(operation, prefix))
+					&& target.jobs.some(job => ownJob(job) && compatible(job, prefix))
 				);
 			const tagged = entry.tagPatterns.length > 0 || entry.events.includes('release');
 			const dispatched = entry.events.includes('workflow_dispatch') || self.events.includes('workflow_dispatch');
@@ -259,12 +259,12 @@ function targetLine(target: Target): string {
 			? list(target.names)
 			: 'packages named at run time';
 	const flags = [
-		...(target.required ? [] : ['optional']),
+		...(target.mustPublish ? [] : ['optional']),
 		...(target.downstream ? ['submission; merged availability is checked separately'] : []),
 		...(target.repository ? [`published to ${code(target.repository)}`] : []),
 	];
 	return `${labels[target.destination]}: ${names}${flags.length ? ` (${flags.join('; ')})` : ''}, from ${
-		list(target.operations)
+		list(target.jobs)
 	}`;
 }
 

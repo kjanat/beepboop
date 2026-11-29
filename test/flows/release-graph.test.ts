@@ -240,7 +240,7 @@ describe('release streams', () => {
 		expect(main.aliases).toContain('major-tag.yml#move');
 		expect(target(main, 'pypi').names).toEqual(['actionlint-kjanat']);
 		expect(target(main, 'winget').downstream).toBe(true);
-		expect(target(main, 'winget').required).toBe(false);
+		expect(target(main, 'winget').mustPublish).toBe(false);
 		expect(main.versionGroup.carriers).toEqual([
 			{ path: 'distribution/npm/targets.json', status: 'derived' },
 		]);
@@ -262,7 +262,7 @@ describe('release streams', () => {
 		expect(main.facets).toContain('debian-package');
 		expect(target(main, 'github-release').variants).toContain('Debian packages');
 		expect(main.workflows.map(entry => entry.file).sort()).toEqual(['build.yml', 'ci.yml', 'release.yml']);
-		expect(target(main, 'github-release').operations).toEqual(['release.yml#publish']);
+		expect(target(main, 'github-release').jobs).toEqual(['release.yml#publish']);
 		expect(roleOf(main, 'build.yml')).toBe('called');
 		expect(go.choices[0]?.observe?.map(binding => binding.file)).toEqual(['release.yml']);
 		const master = await load('udm-iptv-master');
@@ -280,8 +280,8 @@ describe('release streams', () => {
 		expect(compatibility?.detail).toContain('`kprint` also ships as `dprint`');
 		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([streamName('crates'), defaultStreamName]);
 		expect(main.channels).toEqual(expect.arrayContaining(['nightly', 'prerelease']));
-		expect(target(main, 'oci').required).toBe(true);
-		expect(target(main, 'oci-artifact').required).toBe(false);
+		expect(target(main, 'oci').mustPublish).toBe(true);
+		expect(target(main, 'oci-artifact').mustPublish).toBe(false);
 		expect(target(main, 'npm').names).toEqual(['@kprint/kprint']);
 		expect(destinations(main)).toEqual(expect.arrayContaining(['aur', 'homebrew', 'scoop']));
 		expect(roleOf(main, 'release.yml')).toBe('initiator');
@@ -1164,7 +1164,7 @@ describe('release streams', () => {
 			1,
 			'octo/tool',
 		));
-		expect(target(stream(release.graph, 'main'), 'github-release').operations).toEqual(['release.yml#release']);
+		expect(target(stream(release.graph, 'main'), 'github-release').jobs).toEqual(['release.yml#release']);
 	});
 
 	test('rehearsals, staging registries and release tooling', async () => {
