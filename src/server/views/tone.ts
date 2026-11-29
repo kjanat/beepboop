@@ -1,9 +1,9 @@
-import type { Status, Tone } from '@/contract/views';
-import { executionTone } from '@/contract/views';
+import type { Status, Tone } from '@/contract/views.ts';
+import { executionTone } from '@/contract/views.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import type { Readiness } from '@/domain/repository';
-import { readiness } from '@/domain/repository';
+import type { Readiness } from '@/domain/repository.ts';
+import { readiness } from '@/domain/repository.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
 import { activeStates } from '@/release/domain/execution/states.ts';

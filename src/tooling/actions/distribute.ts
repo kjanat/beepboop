@@ -7,9 +7,9 @@ import { git as runGit } from '@/host/git.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { matchesPattern } from '@/kernel/schema/structs.ts';
-import { bundleRuntime } from '@/tooling/actions/runtime-bundle';
-import type { ToolFailure } from '@/tooling/runtime';
-import { attempt, main, parse, refuse, temporaryDirectory } from '@/tooling/runtime';
+import { bundleRuntime } from '@/tooling/actions/runtime-bundle.ts';
+import type { ToolFailure } from '@/tooling/runtime.ts';
+import { attempt, main, parse, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
 
 const actionsSource = 'packages/actions/actions';
 const actionsBranch = 'refs/heads/actions';

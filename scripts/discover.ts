@@ -11,8 +11,8 @@ import type { Contract } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 import { adoptionChoices, adoptionMarkdown } from '@/setup/adoption.ts';
-import type { ToolFailure } from '@/tooling/runtime';
-import { attempt, main, parse, refuse } from '@/tooling/runtime';
+import type { ToolFailure } from '@/tooling/runtime.ts';
+import { attempt, main, parse, refuse } from '@/tooling/runtime.ts';
 
 function command(args: string[]): Effect.Effect<string, ToolFailure> {
 	return attempt(() => Bun.spawnSync(args)).pipe(

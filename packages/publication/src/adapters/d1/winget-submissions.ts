@@ -2,9 +2,9 @@ import { Effect, Schema } from 'effect';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { Sql } from '@/persistence/d1/database';
-import { parse } from '@/persistence/d1/database';
-import { documentRow } from '@/persistence/d1/document-row';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { parse } from '@/persistence/d1/database.ts';
+import { documentRow } from '@/persistence/d1/document-row.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
 import { parseSubmission } from '@/publication/winget/submission.ts';
 

@@ -1,7 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
-import type { ReadyRepository } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
 import { publishWhenNames, publishWhenSentences } from '@/domain/setup-terms.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';

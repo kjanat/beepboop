@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';

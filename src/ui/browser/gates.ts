@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
-import { routes } from '@/contract/routes';
-import type { GateView, StreamGates, Tone } from '@/contract/views';
+import { routes } from '@/contract/routes.ts';
+import type { GateView, StreamGates, Tone } from '@/contract/views.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
-import { api } from '@/ui/browser/api';
+import { api } from '@/ui/browser/api.ts';
 import { element, listen, node, report } from '@/ui/browser/dom.ts';
 
 const tones = { passed: 'ok', waiting: 'waiting', failed: 'error', absent: 'neutral' } as const satisfies Record<

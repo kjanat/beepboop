@@ -14,7 +14,7 @@ import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import type { RunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';

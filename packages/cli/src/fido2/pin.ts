@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, createECDH, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { Result } from 'effect';
-import type { CborMap } from '@/cli/fido2/cbor';
-import { bytes } from '@/cli/fido2/cbor';
-import type { SecurityKeyError } from '@/cli/fido2/types';
-import { attemptSecurityKey } from '@/cli/fido2/types';
+import type { CborMap } from '@/cli/fido2/cbor.ts';
+import { bytes } from '@/cli/fido2/cbor.ts';
+import type { SecurityKeyError } from '@/cli/fido2/types.ts';
+import { attemptSecurityKey } from '@/cli/fido2/types.ts';
 import { sha256 } from '@/kernel/crypto/sha256.ts';
 
 export interface PinProtocol {

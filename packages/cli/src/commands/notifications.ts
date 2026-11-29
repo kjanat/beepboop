@@ -1,11 +1,11 @@
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { Client } from '@/cli/client/api';
-import { base, connected, runCommand } from '@/cli/command';
-import { lookOf, step } from '@/cli/render/look';
-import { emit, failure } from '@/cli/render/output';
-import { notificationTable } from '@/cli/render/views';
-import { routes } from '@/contract/routes';
+import { Client } from '@/cli/client/api.ts';
+import { base, connected, runCommand } from '@/cli/command.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit, failure } from '@/cli/render/output.ts';
+import { notificationTable } from '@/cli/render/views.ts';
+import { routes } from '@/contract/routes.ts';
 import { notificationKinds, parseWatchedPackage, watchedPackagePattern } from '@/domain/catalog.ts';
 import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
 

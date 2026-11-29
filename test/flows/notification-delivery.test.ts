@@ -9,13 +9,13 @@ import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Layer, Schema } from 'effect';
 import { parse as parseToml } from 'smol-toml';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import { parseActor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { Notifications, notificationQueueMaxRetries } from '@/notifications/delivery.ts';
 import { versionChanged } from '@/notifications/notification.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 import {
 	consumeNotificationQueue,
 	NotificationQueueConsumer,

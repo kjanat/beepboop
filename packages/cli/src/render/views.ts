@@ -1,11 +1,11 @@
 import type { Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import type { Look } from '@/cli/render/look';
-import { lookOf, registryOf, table } from '@/cli/render/look';
-import { emit } from '@/cli/render/output';
-import { executionLookState, stateOf } from '@/cli/render/states';
-import type { CredentialsView, ExecutionStateView, ExecutionView } from '@/contract/views';
-import { planReview } from '@/contract/views';
+import type { Look } from '@/cli/render/look.ts';
+import { lookOf, registryOf, table } from '@/cli/render/look.ts';
+import { emit } from '@/cli/render/output.ts';
+import { executionLookState, stateOf } from '@/cli/render/states.ts';
+import type { CredentialsView, ExecutionStateView, ExecutionView } from '@/contract/views.ts';
+import { planReview } from '@/contract/views.ts';
 import type { RepositoryView } from '@/discovery/contract.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 import type { NotificationsView } from '@/notifications/contract.ts';

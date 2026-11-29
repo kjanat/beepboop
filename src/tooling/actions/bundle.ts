@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
-import { bundleRuntime, entrypoints } from '@/tooling/actions/runtime-bundle';
-import { attempt, checkArguments, main, refuse, temporaryDirectory } from '@/tooling/runtime';
+import { bundleRuntime, entrypoints } from '@/tooling/actions/runtime-bundle.ts';
+import { attempt, checkArguments, main, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
 
 const verify = Effect.scoped(Effect.gen(function*() {
 	const output = yield* temporaryDirectory('beepboop-actions-');

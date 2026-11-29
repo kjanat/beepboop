@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
-import { sql } from '@/persistence/d1/database';
+import { sql } from '@/persistence/d1/database.ts';
 import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
 

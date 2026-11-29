@@ -1,6 +1,6 @@
 import { Schema, SchemaGetter, SchemaTransformation } from 'effect';
 import { tokenPurposes } from '@/auth/contract.ts';
-import { changesResponse } from '@/contract/changes';
+import { changesResponse } from '@/contract/changes.ts';
 import {
 	acknowledged,
 	approvalReadiness,
@@ -14,7 +14,7 @@ import {
 	securityChallenge,
 	securityProof,
 	streamGates,
-} from '@/contract/views';
+} from '@/contract/views.ts';
 import { repositoryView } from '@/discovery/contract.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';

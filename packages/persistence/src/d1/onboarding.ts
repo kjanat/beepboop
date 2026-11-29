@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
-import { optionalColumn, sql, upsertDocument } from '@/persistence/d1/database';
-import { documentRow } from '@/persistence/d1/document-row';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
+import { optionalColumn, sql, upsertDocument } from '@/persistence/d1/database.ts';
+import { documentRow } from '@/persistence/d1/document-row.ts';
 
 export class OnboardingStore {
 	private readonly sql: Sql;

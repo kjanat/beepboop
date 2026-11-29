@@ -1,6 +1,6 @@
 import { Data, Effect } from 'effect';
-import { isJson } from '@/contract/http';
-import type { Method, Route } from '@/contract/routes';
+import { isJson } from '@/contract/http.ts';
+import type { Method, Route } from '@/contract/routes.ts';
 import type { ApiError } from '@/kernel/errors/domain-error.ts';
 import { errorEnvelope, securityKeyRequired } from '@/kernel/errors/domain-error.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';

@@ -12,7 +12,7 @@ import { issueWorkflowToken, publishCode } from '@/auth/workflow-token.ts';
 import { revisionFiles } from '@/github/contents.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { decode } from '@/kernel/schema/result.ts';
-import { entrypoints } from '@/tooling/actions/runtime-bundle';
+import { entrypoints } from '@/tooling/actions/runtime-bundle.ts';
 
 let world: World;
 eachWorld(created => {

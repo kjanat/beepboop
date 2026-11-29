@@ -3,9 +3,9 @@ import { Effect, Schema } from 'effect';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { Sql, SqlDatabase, SqlResult } from '@/persistence/d1/database';
-import { replaceDocument, sql } from '@/persistence/d1/database';
-import { documentRow } from '@/persistence/d1/document-row';
+import type { Sql, SqlDatabase, SqlResult } from '@/persistence/d1/database.ts';
+import { replaceDocument, sql } from '@/persistence/d1/database.ts';
+import { documentRow } from '@/persistence/d1/document-row.ts';
 
 export interface SavedCredential {
 	label?: string;

@@ -1,12 +1,12 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { base, connected, enrolled, repository } from '@/cli/command';
-import type { SecurityKeyPrompts } from '@/cli/fido2/index';
-import { lookOf, step } from '@/cli/render/look';
-import { emit, failure, prompted, unprompted } from '@/cli/render/output';
-import { credentialTables } from '@/cli/render/views';
-import { routes } from '@/contract/routes';
+import { base, connected, enrolled, repository } from '@/cli/command.ts';
+import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
+import { credentialTables } from '@/cli/render/views.ts';
+import { routes } from '@/contract/routes.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { credentialAliasDescription, credentialAliasPattern, githubSecretNamePattern } from '@/kernel/schema/ids.ts';
 

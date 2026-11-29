@@ -1,6 +1,6 @@
-import type { State } from '@/cli/render/look';
-import type { BinaryProgress, ExecutionStateView, PackageTagView, Tone } from '@/contract/views';
-import { executionTone, publicationTone } from '@/contract/views';
+import type { State } from '@/cli/render/look.ts';
+import type { BinaryProgress, ExecutionStateView, PackageTagView, Tone } from '@/contract/views.ts';
+import { executionTone, publicationTone } from '@/contract/views.ts';
 import type { GitHubJobKind } from '@/domain/github-run-state.ts';
 
 const stateTable = {

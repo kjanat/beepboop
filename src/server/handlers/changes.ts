@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import { notFound } from '@/kernel/errors/domain-error.ts';
-import { admin, elevated } from '@/server/handlers/kit';
+import { admin, elevated } from '@/server/handlers/kit.ts';
 
 export const changeEndpoints = {
 	changes: admin(routes.changes, (input, { service }) => service.changes.since(input.since, input.repositoryId)),

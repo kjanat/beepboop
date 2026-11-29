@@ -17,7 +17,7 @@ import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
-import { packageMarkdown } from '@/domain/package-label';
+import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { defaultPreset } from '@/domain/preset.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';

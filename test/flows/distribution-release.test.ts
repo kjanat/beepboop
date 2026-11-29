@@ -10,10 +10,10 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { Store } from '@/automation/store';
+import { Store } from '@/automation/store.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan } from '@/domain/refs.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 

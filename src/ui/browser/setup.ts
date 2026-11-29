@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import {
@@ -33,9 +33,9 @@ import {
 } from '@/setup/editing/rules.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import type { SetupChoices, SetupPlan, Versioning } from '@/setup/types.ts';
-import { api } from '@/ui/browser/api';
-import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom';
-import { element, hint, issueText, jsonEditor, label, select, text, workflow } from '@/ui/browser/setup-fields';
+import { api } from '@/ui/browser/api.ts';
+import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';
+import { element, hint, issueText, jsonEditor, label, select, text, workflow } from '@/ui/browser/setup-fields.ts';
 
 const streamHelp: Record<StreamField, string> = {
 	name: '',

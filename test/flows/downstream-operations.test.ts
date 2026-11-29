@@ -3,8 +3,8 @@ import type { Repository } from '@root/test/support/github.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Automation } from '@/automation/service';
-import { requireReady } from '@/domain/repository';
+import { Automation } from '@/automation/service.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 

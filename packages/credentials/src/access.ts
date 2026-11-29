@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { Grant } from '@/credentials/grant.ts';
 import { requestGrant } from '@/credentials/grant.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import type { ReadyRepository } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { record, text } from '@/kernel/schema/result.ts';

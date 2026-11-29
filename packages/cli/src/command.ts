@@ -1,11 +1,11 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
 import { arg, command, flag } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { Client } from '@/cli/client/api';
-import { ReportOutage, reportOutageOnce } from '@/cli/client/errors';
-import { defaultServer } from '@/cli/config';
-import { diagnostics } from '@/cli/render/output';
-import { routes } from '@/contract/routes';
+import { Client } from '@/cli/client/api.ts';
+import { ReportOutage, reportOutageOnce } from '@/cli/client/errors.ts';
+import { defaultServer } from '@/cli/config.ts';
+import { diagnostics } from '@/cli/render/output.ts';
+import { routes } from '@/contract/routes.ts';
 
 export const base = (name: string, description: string, promptServer = false) =>
 	command(name).description(description)

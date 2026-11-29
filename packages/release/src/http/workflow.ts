@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
 import type { DispatchedExecution } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken } from '@/auth/workflow-token.ts';
-import { repositorySnapshot } from '@/automation/snapshot';
-import { routes } from '@/contract/routes';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { formatActor } from '@/domain/audit.ts';
 import { isLockfile, reportableManagerNames } from '@/domain/catalog.ts';
@@ -10,8 +10,8 @@ import type { Edit } from '@/domain/inventory.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { startsFrom } from '@/domain/release-start.ts';
-import type { ReadyRepository } from '@/domain/repository';
-import { requireReady } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import { messages } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -25,8 +25,8 @@ import { createExecution, expectedRunTitle } from '@/release/domain/execution/ex
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import { beginRelease, releasePlan } from '@/release/http/releases.ts';
-import type { EnrolledContext } from '@/server/handlers/kit';
-import { workflow, workflowToken } from '@/server/handlers/kit';
+import type { EnrolledContext } from '@/server/handlers/kit.ts';
+import { workflow, workflowToken } from '@/server/handlers/kit.ts';
 
 const reportedOutcomes = [...outcomes, 'rate-limited'] as const;
 

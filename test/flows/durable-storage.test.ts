@@ -6,7 +6,7 @@ import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { Projection } from '@/persistence/d1/projection';
+import type { Projection } from '@/persistence/d1/projection.ts';
 import { Journal, ProjectionSink } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace, Singleton } from '@/persistence/durable/keyspace.ts';

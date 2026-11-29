@@ -1,15 +1,15 @@
 import { Effect } from 'effect';
-import type { AutomationService } from '@/automation/service';
-import { routes } from '@/contract/routes';
+import type { AutomationService } from '@/automation/service.ts';
+import { routes } from '@/contract/routes.ts';
 import { backfillRefusal } from '@/domain/configuration/backfill.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
 import { gitRefSchema, releaseSchema } from '@/github/resources.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { admin } from '@/server/handlers/kit';
+import { admin } from '@/server/handlers/kit.ts';
 
 const shortId = /^[0-9a-f]{8,63}$/;
 

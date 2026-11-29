@@ -7,7 +7,7 @@ import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { diagnostic, isDiagnosticCode } from '@/kernel/errors/diagnostics.ts';
 import { stringsSchema as strings } from '@/kernel/schema/result.ts';
 import { mapped, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { normalizePublication } from '@/persistence/codecs/stored';
+import { normalizePublication } from '@/persistence/codecs/stored.ts';
 
 export const managerName = Schema.Literals(managerNames);
 export const shas = mutableRecord(Schema.String, Schema.String);

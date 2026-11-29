@@ -1,7 +1,7 @@
 import type { World } from '@root/test/support/world.ts';
 import { origin } from '@root/test/support/world.ts';
-import type { Outgoing } from '@/contract/client';
-import { bearerHeaders } from '@/contract/http';
+import type { Outgoing } from '@/contract/client.ts';
+import { bearerHeaders } from '@/contract/http.ts';
 
 export interface Reply {
 	status: number;

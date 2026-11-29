@@ -16,8 +16,8 @@ import {
 } from '@/domain/package-identity.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import type { ReadyRepository } from '@/domain/repository';
-import { readiness } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
+import { readiness } from '@/domain/repository.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowRun } from '@/github/resources.ts';

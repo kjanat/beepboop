@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, ExecutionStateView, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views';
-import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views';
+import type { BinaryProgress, ExecutionStateView, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';

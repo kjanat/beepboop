@@ -5,8 +5,8 @@ import { parseSync } from 'rolldown/utils';
 import { jsonIndent } from '@/discovery/managers/manifest-editing.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
-import type { ToolFailure } from '@/tooling/runtime';
-import { parse, refuse } from '@/tooling/runtime';
+import type { ToolFailure } from '@/tooling/runtime.ts';
+import { parse, refuse } from '@/tooling/runtime.ts';
 
 export const packageManifest = mutableStruct({ name: Schema.String, version: Schema.String });
 

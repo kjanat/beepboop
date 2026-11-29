@@ -1,4 +1,4 @@
-import { readiness } from '@/domain/repository';
+import { readiness } from '@/domain/repository.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import { activeStates } from '@/release/domain/execution/states.ts';
 import { needingUser, releaseSummaries } from '@/release/domain/summaries.ts';

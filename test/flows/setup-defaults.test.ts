@@ -13,7 +13,7 @@ import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Predicate } from 'effect';
 import type { HTMLFormElement } from 'happy-dom';
 import { Window } from 'happy-dom';
-import { app } from '@/cli/main';
+import { app } from '@/cli/main.ts';
 import {
 	choicesEditors,
 	choicesFields,

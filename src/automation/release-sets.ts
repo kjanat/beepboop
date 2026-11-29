@@ -1,5 +1,5 @@
 import { Clock, Context, Effect, Layer } from 'effect';
-import { preparedSnapshot } from '@/automation/preparation-pull-requests';
+import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
 import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';

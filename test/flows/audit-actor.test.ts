@@ -7,7 +7,7 @@ import { Effect, Schema } from 'effect';
 import type { Actor } from '@/domain/audit.ts';
 import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import { AuditStore } from '@/persistence/d1/audit';
+import { AuditStore } from '@/persistence/d1/audit.ts';
 
 type Shown = { kind: 'admin' } | { kind: 'run'; runId: number } | { kind: 'system'; component: string };
 

@@ -5,7 +5,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { roundName, untilSlotHeld } from '@/automation/release-workflow-driver.ts';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 
 let world: World;
 eachWorld(created => {

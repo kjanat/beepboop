@@ -1,21 +1,21 @@
 import { expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
-import { tokenRequest } from '@root/test/support/actions';
-import type { World } from '@root/test/support/world';
-import { adminSubject, eachWorld, issuer, origin } from '@root/test/support/world';
+import { tokenRequest } from '@root/test/support/actions.ts';
+import type { World } from '@root/test/support/world.ts';
+import { adminSubject, eachWorld, issuer, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { createContext } from 'astro/middleware';
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Schema } from 'effect';
 import { identityToken } from '@/actions/session.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
-import { Client } from '@/cli/client/api';
+import { Client } from '@/cli/client/api.ts';
 import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
 import { fromSync, recover } from '@/kernel/errors/classify.ts';
 import { responseBytes } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { yamlData, yamlDocument } from '@/kernel/parse/yaml.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import { onRequest } from '@/middleware';
+import { onRequest } from '@/middleware.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { goManager } from '@/publication/registries/go.ts';
 import { jsrManager } from '@/publication/registries/jsr.ts';
@@ -26,8 +26,8 @@ import { registryLayer } from '@/publication/registries/registry.ts';
 import { verifyRegistry } from '@/publication/registries/verification.ts';
 import { vscodeManager } from '@/publication/registries/vscode.ts';
 import { setUpJsrPackage } from '@/publication/setup/jsr.ts';
-import { loaders } from '@/server/loaders';
-import { temporaryDirectory } from '@/tooling/runtime';
+import { loaders } from '@/server/loaders.ts';
+import { temporaryDirectory } from '@/tooling/runtime.ts';
 
 let world: World;
 eachWorld(created => {
@@ -181,7 +181,7 @@ test('the incoming CLI token body is cancelled when its request is aborted', asy
 	await interruptBody(response => {
 		const request = new Request(`${origin}/auth/cli/token`, { method: 'POST', body: response.body });
 		return Effect.flatMap(
-			Effect.promise(() => import('@/server/endpoint')),
+			Effect.promise(() => import('@/server/endpoint.ts')),
 			({ handleRequest }) => handleRequest(request),
 		)
 			.pipe(Effect.provide(world.application));

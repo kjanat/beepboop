@@ -9,119 +9,119 @@
 	},
 	{
 		"file": "packages/auth/src/http/security.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/auth/src/http/security.ts",
-		"specifier": "@/server/handlers/kit"
+		"specifier": "@/server/handlers/kit.ts"
 	},
 	{
 		"file": "packages/cli/src/client/api.ts",
-		"specifier": "@/contract/client"
+		"specifier": "@/contract/client.ts"
 	},
 	{
 		"file": "packages/cli/src/client/api.ts",
-		"specifier": "@/contract/http"
+		"specifier": "@/contract/http.ts"
 	},
 	{
 		"file": "packages/cli/src/client/api.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/client/elevation.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/client/errors.ts",
-		"specifier": "@/contract/client"
+		"specifier": "@/contract/client.ts"
 	},
 	{
 		"file": "packages/cli/src/client/login.ts",
-		"specifier": "@/contract/client"
+		"specifier": "@/contract/client.ts"
 	},
 	{
 		"file": "packages/cli/src/command.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/adopt/complete.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/adopt/index.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/notifications.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/release/index.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/release/review.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/releases.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/releases.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/repositories.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/executions.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/executions.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/secrets.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/tags.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/commands/tags.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/cli/src/render/follow.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/cli/src/render/follow.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/cli/src/render/states.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/cli/src/render/views.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/persistence/src/d1/changes.ts",
-		"specifier": "@/contract/changes"
+		"specifier": "@/contract/changes.ts"
 	},
 	{
 		"file": "packages/persistence/src/d1/projection.ts",
-		"specifier": "@/contract/changes"
+		"specifier": "@/contract/changes.ts"
 	},
 	{
 		"file": "packages/persistence/src/durable/journal.ts",
-		"specifier": "@/contract/changes"
+		"specifier": "@/contract/changes.ts"
 	},
 	{
 		"file": "packages/publication/src/winget/service.ts",
@@ -129,7 +129,7 @@
 	},
 	{
 		"file": "packages/publication/src/winget/service.ts",
-		"specifier": "@/automation/snapshot"
+		"specifier": "@/automation/snapshot.ts"
 	},
 	{
 		"file": "packages/release/src/distribution/artifact.ts",
@@ -145,47 +145,47 @@
 	},
 	{
 		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/automation/service"
+		"specifier": "@/automation/service.ts"
 	},
 	{
 		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/server/handlers/kit"
+		"specifier": "@/server/handlers/kit.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/preparation-pull-requests"
+		"specifier": "@/automation/preparation-pull-requests.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/service"
+		"specifier": "@/automation/service.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/snapshot"
+		"specifier": "@/automation/snapshot.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/server/handlers/kit"
+		"specifier": "@/server/handlers/kit.ts"
 	},
 	{
 		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/automation/snapshot"
+		"specifier": "@/automation/snapshot.ts"
 	},
 	{
 		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/contract/routes"
+		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/server/handlers/kit"
+		"specifier": "@/server/handlers/kit.ts"
 	},
 	{
 		"file": "packages/server/src/durable/automation-coordinator.ts",
@@ -269,7 +269,7 @@
 	},
 	{
 		"file": "packages/server/src/durable/automation-coordinator.ts",
-		"specifier": "@/contract/views"
+		"specifier": "@/contract/views.ts"
 	},
 	{
 		"file": "packages/server/src/durable/release-workflow.ts",

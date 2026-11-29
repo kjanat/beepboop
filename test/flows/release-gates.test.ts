@@ -7,7 +7,7 @@ import { npmManifest, passChecks, widget } from '@root/test/support/repositories
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
-import { streamGates } from '@/contract/views';
+import { streamGates } from '@/contract/views.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gatedRelease } from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';

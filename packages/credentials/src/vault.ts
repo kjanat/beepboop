@@ -14,7 +14,7 @@ import { fromPromise } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { forbidden, invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
-import type { AuditStore } from '@/persistence/d1/audit';
+import type { AuditStore } from '@/persistence/d1/audit.ts';
 
 export interface CredentialStores {
 	readonly credentials: CredentialStore;

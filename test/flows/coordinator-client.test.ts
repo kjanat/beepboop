@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { withAutomation } from '@/automation/service';
+import { withAutomation } from '@/automation/service.ts';
 
 let world: World;
 eachWorld(created => {

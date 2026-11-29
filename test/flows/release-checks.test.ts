@@ -8,7 +8,7 @@ import { npmManifest, passChecks, widget } from '@root/test/support/repositories
 import { eachWorld, origin, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
-import { streamGates } from '@/contract/views';
+import { streamGates } from '@/contract/views.ts';
 import { stoppedByGates } from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { executionCard } from '@/server/views/executions.ts';

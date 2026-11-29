@@ -1,8 +1,8 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import { failure } from '@/cli/render/output';
+import { failure } from '@/cli/render/output.ts';
 import type { BinaryBuild } from '@/domain/binary-platforms.ts';
-import { packageLabel } from '@/domain/package-label';
+import { packageLabel } from '@/domain/package-label.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import {

@@ -17,10 +17,10 @@ import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema, Struct } from 'effect';
 import { Window } from 'happy-dom';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
-import { Automation } from '@/automation/service';
-import { Store } from '@/automation/store';
-import { routes } from '@/contract/routes';
-import { requireReady } from '@/domain/repository';
+import { Automation } from '@/automation/service.ts';
+import { Store } from '@/automation/store.ts';
+import { routes } from '@/contract/routes.ts';
+import { requireReady } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -46,11 +46,11 @@ import {
 	releaseSummaries,
 	runStateLabel,
 } from '@/release/domain/summaries.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 import { executionCard, pipeline } from '@/server/views/executions.ts';
-import { overview } from '@/server/views/overview';
-import { releaseStatus } from '@/server/views/tone';
-import { packageDestinations } from '@/ui/destinations';
+import { overview } from '@/server/views/overview.ts';
+import { releaseStatus } from '@/server/views/tone.ts';
+import { packageDestinations } from '@/ui/destinations.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({

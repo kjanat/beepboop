@@ -1,8 +1,8 @@
 import { CLIError } from '@kjanat/dreamcli';
 import { Context, Effect } from 'effect';
-import { failure, signIn } from '@/cli/render/output';
-import type { ApiFailure, Unreachable } from '@/contract/client';
-import { failureOf } from '@/contract/client';
+import { failure, signIn } from '@/cli/render/output.ts';
+import type { ApiFailure, Unreachable } from '@/contract/client.ts';
+import { failureOf } from '@/contract/client.ts';
 import type { ErrorCode } from '@/kernel/errors/domain-error.ts';
 
 const codes = {

@@ -1,15 +1,15 @@
 import { Effect } from 'effect';
-import { pullRequest } from '@/automation/preparation-pull-requests';
-import type { AutomationService } from '@/automation/service';
-import { repositorySnapshot } from '@/automation/snapshot';
-import { routes } from '@/contract/routes';
+import { pullRequest } from '@/automation/preparation-pull-requests.ts';
+import type { AutomationService } from '@/automation/service.ts';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { routes } from '@/contract/routes.ts';
 import { planHookUpdates } from '@/discovery/managers/precommit.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
-import type { ReadyRepository } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
 import { semver } from '@/domain/semver.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { releaseTagPrefix } from '@/domain/start-refusal.ts';
@@ -27,8 +27,8 @@ import { planRelease, selectedReleasePackages } from '@/release/domain/planning/
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 import { conflictMessage, releaseCommit } from '@/release/domain/refs.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
-import type { AdminContext } from '@/server/handlers/kit';
-import { admin, readyRepository } from '@/server/handlers/kit';
+import type { AdminContext } from '@/server/handlers/kit.ts';
+import { admin, readyRepository } from '@/server/handlers/kit.ts';
 
 export interface Selected {
 	repository: ReadyRepository;

@@ -7,9 +7,9 @@ import { npmManifest, publishWorkflow, widget } from '@root/test/support/reposit
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { Automation } from '@/automation/service';
-import { routes } from '@/contract/routes';
-import { requireReady } from '@/domain/repository';
+import { Automation } from '@/automation/service.ts';
+import { routes } from '@/contract/routes.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { createExecution, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;

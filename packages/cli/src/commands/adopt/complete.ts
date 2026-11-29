@@ -1,10 +1,10 @@
 import type { CLIError, CLISchema, CommandSchema, CompletionContext, CompletionHandler } from '@kjanat/dreamcli';
 import { flag, parse } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { Client } from '@/cli/client/api';
-import { defaultServer } from '@/cli/config';
-import { checkoutRepository } from '@/cli/git-checkout';
-import { routes } from '@/contract/routes';
+import { Client } from '@/cli/client/api.ts';
+import { defaultServer } from '@/cli/config.ts';
+import { checkoutRepository } from '@/cli/git-checkout.ts';
+import { routes } from '@/contract/routes.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import type { SetupPlan } from '@/setup/types.ts';
 
@@ -52,7 +52,7 @@ function adoptedRepository(
 function candidates(pick: (plan: SetupPlan) => readonly string[]): CompletionHandler {
 	return context =>
 		Effect.runPromise(Effect.gen(function*() {
-			const { app } = yield* Effect.promise(() => import('@/cli/main'));
+			const { app } = yield* Effect.promise(() => import('@/cli/main.ts'));
 			const client = yield* Client.at(
 				flagValue(context.argv, 'server') ?? context.env.BEEPBOOP_SERVER ?? defaultServer,
 			);

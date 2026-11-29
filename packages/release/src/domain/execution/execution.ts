@@ -9,7 +9,7 @@ import {
 	publishablePackages,
 } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import type { ReadyRepository } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';

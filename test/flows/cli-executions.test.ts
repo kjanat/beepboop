@@ -9,12 +9,12 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
-import type { Client } from '@/cli/client/api';
+import type { Client } from '@/cli/client/api.ts';
 import { slimRun } from '@/cli/commands/executions.ts';
-import { app } from '@/cli/main';
-import type { executionFilter } from '@/contract/routes';
-import { routes } from '@/contract/routes';
-import type { ExecutionView } from '@/contract/views';
+import { app } from '@/cli/main.ts';
+import type { executionFilter } from '@/contract/routes.ts';
+import { routes } from '@/contract/routes.ts';
+import type { ExecutionView } from '@/contract/views.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

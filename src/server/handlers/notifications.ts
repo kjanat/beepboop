@@ -1,4 +1,4 @@
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import {
 	listNotifications,
 	removeDestination,
@@ -6,7 +6,7 @@ import {
 	setSubscription,
 } from '@/notifications/http/notifications.ts';
 import { unwatchPackage, watchPackage } from '@/notifications/http/packages.ts';
-import { admin } from '@/server/handlers/kit';
+import { admin } from '@/server/handlers/kit.ts';
 
 export const notificationEndpoints = {
 	notificationsList: admin(routes.notificationsList, (_, { service }) => listNotifications(service.notifications())),

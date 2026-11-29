@@ -3,7 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { requireImmutableReleases } from '@/automation/immutable-release.ts';
 import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
-import type { PackageTagPage } from '@/contract/views';
+import type { PackageTagPage } from '@/contract/views.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { tagObjectId } from '@/domain/refs.ts';

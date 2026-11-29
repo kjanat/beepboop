@@ -1,6 +1,6 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { failure } from '@/cli/render/output';
+import { failure } from '@/cli/render/output.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
 import { git } from '@/host/git.ts';
 

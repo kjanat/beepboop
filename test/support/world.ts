@@ -14,7 +14,7 @@ import { FakeWorkflow } from '@root/test/support/workflows.ts';
 import { Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
-import type { Automation, AutomationBindings } from '@/automation/service';
+import type { Automation, AutomationBindings } from '@/automation/service.ts';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import * as fetcher from '@/kernel/http/fetcher.ts';
@@ -25,7 +25,7 @@ import { AutomationCoordinator } from '@/server/durable/automation-coordinator.t
 import { PublishBudget } from '@/server/durable/publish-budget.ts';
 import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 import { ReleaseWorkflow } from '@/server/durable/release-workflow.ts';
-import { serve } from '@/server/endpoint';
+import { serve } from '@/server/endpoint.ts';
 
 const productionFetch = fetcher.platformFetch;
 

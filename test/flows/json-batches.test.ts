@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
-import { jsonBatches } from '@/persistence/d1/json-batches';
+import { jsonBatches } from '@/persistence/d1/json-batches.ts';
 
 test('JSON parameters count exact UTF-8 bytes including enclosing arrays and commas', () => {
 	for (const length of [999_995, 999_996, 999_997, 999_998]) {

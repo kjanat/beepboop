@@ -6,7 +6,7 @@ import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics, configurationProblem } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
-import type { Access, RepositoryDiscovery } from '@/domain/repository';
+import type { Access, RepositoryDiscovery } from '@/domain/repository.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
 import type { InstallationState } from '@/github/app.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';

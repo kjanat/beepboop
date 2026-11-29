@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
-import { repositorySnapshot } from '@/automation/snapshot';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';

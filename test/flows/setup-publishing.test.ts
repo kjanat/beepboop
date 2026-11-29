@@ -5,7 +5,7 @@ import { applySetup, previewSetup } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { Automation } from '@/automation/service';
+import { Automation } from '@/automation/service.ts';
 
 let world: World;
 eachWorld(created => {

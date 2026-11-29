@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect';
 import type { HTMLDetailsElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({

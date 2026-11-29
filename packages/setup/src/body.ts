@@ -1,7 +1,7 @@
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
-import { packageMarkdown } from '@/domain/package-label';
-import { publicationStages } from '@/domain/publication-stages';
+import { packageMarkdown } from '@/domain/package-label.ts';
+import { publicationStages } from '@/domain/publication-stages.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
 import {
 	alwaysStarted,

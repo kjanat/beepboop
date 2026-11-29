@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { routes } from '@/contract/routes';
-import { admin, elevated } from '@/server/handlers/kit';
+import { routes } from '@/contract/routes.ts';
+import { admin, elevated } from '@/server/handlers/kit.ts';
 
 export const securityEndpoints = {
 	authenticatorsOptions: admin(

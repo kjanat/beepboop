@@ -1,15 +1,15 @@
 import type { CLIError, InteractiveResult, Out } from '@kjanat/dreamcli';
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { Client } from '@/cli/client/api';
-import { base, connected, enrolled, repository, runCommand } from '@/cli/command';
-import { releaseVersion } from '@/cli/commands/release/index';
-import { readJson } from '@/cli/json-file';
-import { lookOf, step } from '@/cli/render/look';
-import { emit, failure } from '@/cli/render/output';
-import { executionTable, executionView, planView } from '@/cli/render/views';
-import { routes } from '@/contract/routes';
-import { executionView as executionViewSchema } from '@/contract/views';
+import { Client } from '@/cli/client/api.ts';
+import { base, connected, enrolled, repository, runCommand } from '@/cli/command.ts';
+import { releaseVersion } from '@/cli/commands/release/index.ts';
+import { readJson } from '@/cli/json-file.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit, failure } from '@/cli/render/output.ts';
+import { executionTable, executionView, planView } from '@/cli/render/views.ts';
+import { routes } from '@/contract/routes.ts';
+import { executionView as executionViewSchema } from '@/contract/views.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 

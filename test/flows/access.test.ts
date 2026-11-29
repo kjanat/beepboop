@@ -11,9 +11,9 @@ import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema, Struct } from 'effect';
-import { Automation, withAutomation } from '@/automation/service';
-import { Store } from '@/automation/store';
-import { readiness } from '@/domain/repository';
+import { Automation, withAutomation } from '@/automation/service.ts';
+import { Store } from '@/automation/store.ts';
+import { readiness } from '@/domain/repository.ts';
 import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -29,7 +29,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({

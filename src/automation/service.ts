@@ -6,7 +6,7 @@ import { Authentication, authentication } from '@/auth/service.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import type { Credentials } from '@/automation/gateway.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
-import { preparationMerge } from '@/automation/preparation-pull-requests';
+import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
 	currentOptions,
 	maintainSetup,
@@ -14,9 +14,9 @@ import {
 	setupEdits,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot';
-import { Store } from '@/automation/store';
-import { unchangedSince } from '@/automation/unchanged-paths';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { Store } from '@/automation/store.ts';
+import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { configuredGrant } from '@/credentials/access.ts';
 import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
@@ -36,8 +36,8 @@ import { publishable } from '@/domain/package-publication.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import type { Access, ReadyRepository } from '@/domain/repository';
-import { readiness, requireReady } from '@/domain/repository';
+import type { Access, ReadyRepository } from '@/domain/repository.ts';
+import { readiness, requireReady } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
 import { semVer } from '@/domain/version.ts';
@@ -71,11 +71,11 @@ import type { NotificationQueue } from '@/notifications/delivery.ts';
 import { Notifications } from '@/notifications/delivery.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent } from '@/notifications/event-delivery.ts';
-import { AuditStore } from '@/persistence/d1/audit';
-import { ChangeLog } from '@/persistence/d1/changes';
-import { Database, databaseLayer, sql } from '@/persistence/d1/database';
-import { OnboardingStore } from '@/persistence/d1/onboarding';
-import { ScheduleStore } from '@/persistence/d1/schedules';
+import { AuditStore } from '@/persistence/d1/audit.ts';
+import { ChangeLog } from '@/persistence/d1/changes.ts';
+import { Database, databaseLayer, sql } from '@/persistence/d1/database.ts';
+import { OnboardingStore } from '@/persistence/d1/onboarding.ts';
+import { ScheduleStore } from '@/persistence/d1/schedules.ts';
 import { registryLayer } from '@/publication/registries/registry.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
@@ -104,7 +104,7 @@ import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { workflowCredentials } from '@/setup/workflows/integrate.ts';
-import { readBody } from '@/webhook';
+import { readBody } from '@/webhook.ts';
 
 const webhookInstallation = mutableStruct({ account: mutableStruct({ id: looseSchema }) });
 const webhookRepositoryIds = Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ id: countSchema }))));

@@ -1,5 +1,5 @@
 import { registryLabel } from '@/domain/catalog.ts';
-import { publicationStages } from '@/domain/publication-stages';
+import { publicationStages } from '@/domain/publication-stages.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import type { SetupChoices, SetupPlan } from '@/setup/types.ts';

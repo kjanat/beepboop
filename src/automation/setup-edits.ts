@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/automation/snapshot.ts';
-import { readiness } from '@/domain/repository';
+import { readiness } from '@/domain/repository.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';

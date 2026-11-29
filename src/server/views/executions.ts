@@ -1,8 +1,8 @@
-import type { Status, Tone } from '@/contract/views';
-import { executionTone } from '@/contract/views';
+import type { Status, Tone } from '@/contract/views.ts';
+import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { matchesPublication } from '@/domain/package-identity.ts';
-import { packageLabel } from '@/domain/package-label';
+import { packageLabel } from '@/domain/package-label.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';

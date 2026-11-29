@@ -7,7 +7,7 @@ import type { WorkflowRun } from '@/credentials/grant.ts';
 import { grantRow } from '@/credentials/grant.ts';
 import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
-import type { ReadyRepository } from '@/domain/repository';
+import type { ReadyRepository } from '@/domain/repository.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { conflict, forbidden, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 

@@ -4,7 +4,7 @@ import type { Repository, Run } from '@root/test/support/github.ts';
 import { dispatchedPublishWorkflow, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 
 const buildThenRelease = [{ id: 'build', group: 'widget' }, { id: 'release', group: 'widget', needs: ['build'] }];

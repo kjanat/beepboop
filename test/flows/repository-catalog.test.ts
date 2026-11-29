@@ -3,7 +3,7 @@ import { discoveredWidget } from '@root/test/support/client.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Logger, Schema } from 'effect';
-import { Automation } from '@/automation/service';
+import { Automation } from '@/automation/service.ts';
 import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import type { CatalogSources } from '@/discovery/repositories/catalog.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';

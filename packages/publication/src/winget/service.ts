@@ -1,8 +1,8 @@
 import { Clock, Effect, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { repositorySnapshot } from '@/automation/snapshot';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { readiness } from '@/domain/repository';
+import { readiness } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
 import {
@@ -21,9 +21,9 @@ import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { countSchema, decode, looseSchema, record, shaSchema, text, textSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { AuditStore } from '@/persistence/d1/audit';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
-import { sql } from '@/persistence/d1/database';
+import { AuditStore } from '@/persistence/d1/audit.ts';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
+import { sql } from '@/persistence/d1/database.ts';
 import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 import { generateManifests, renderManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
 import type { WinGetPlan, WinGetRelease, WinGetSubmission } from '@/publication/winget/submission.ts';

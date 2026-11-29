@@ -4,9 +4,9 @@ import { grantRow, parseGrant } from '@/credentials/grant.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
-import { parse, sql, upsertDocument } from '@/persistence/d1/database';
-import { documentRow } from '@/persistence/d1/document-row';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
+import { parse, sql, upsertDocument } from '@/persistence/d1/database.ts';
+import { documentRow } from '@/persistence/d1/document-row.ts';
 
 export class GrantStore {
 	private readonly sql: Sql;

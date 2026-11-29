@@ -1,8 +1,8 @@
 import { Effect, Schema, SchemaRepresentation } from 'effect';
 import { targetsSchema } from '@/discovery/managers/targets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
-import type { ToolFailure } from '@/tooling/runtime';
-import { attempt, format, readText, refuse } from '@/tooling/runtime';
+import type { ToolFailure } from '@/tooling/runtime.ts';
+import { attempt, format, readText, refuse } from '@/tooling/runtime.ts';
 
 export const schemaPath = new URL('../../../schemas/v1.json', import.meta.url).pathname;
 

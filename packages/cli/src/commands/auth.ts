@@ -1,10 +1,10 @@
 import type { SpinnerHandle } from '@kjanat/dreamcli';
 import { flag, group } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import { openBrowser } from '@/cli/browser-launch';
-import { base, connected } from '@/cli/command';
-import { lookOf, step } from '@/cli/render/look';
-import { emit } from '@/cli/render/output';
+import { openBrowser } from '@/cli/browser-launch.ts';
+import { base, connected } from '@/cli/command.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit } from '@/cli/render/output.ts';
 import { looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 const sessionStatus = looseStruct({ subject: Schema.String });

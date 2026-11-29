@@ -3,12 +3,12 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Field from '@/components/Field.astro';
 import Time from '@/components/Time.astro';
-import { routes } from '@/contract/routes';
-import { readiness } from '@/domain/repository';
+import { routes } from '@/contract/routes.ts';
+import { readiness } from '@/domain/repository.ts';
 import { githubHref } from '@/publication/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { submissionTone } from '@/server/views/tone.ts';
-import { submissionLabels } from '@/ui/destinations';
+import { submissionLabels } from '@/ui/destinations.ts';
 
 interface Props {
 	data: ViewOf<'winget'>;

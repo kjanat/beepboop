@@ -3,17 +3,17 @@ import schema from '@root/schemas/v1.json' with { type: 'json' };
 import { Effect } from 'effect';
 import { authRoute } from '@/auth/http/dashboard.ts';
 import { AuthPages } from '@/auth/pages.ts';
-import type { Automation, AutomationService } from '@/automation/service';
-import { withAutomation } from '@/automation/service';
-import type { Method, RouteId } from '@/contract/routes';
-import { routeIds, routes } from '@/contract/routes';
+import type { Automation, AutomationService } from '@/automation/service.ts';
+import { withAutomation } from '@/automation/service.ts';
+import type { Method, RouteId } from '@/contract/routes.ts';
+import { routeIds, routes } from '@/contract/routes.ts';
 import { fromSync } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { domainError, notFound } from '@/kernel/errors/domain-error.ts';
 import { authPages } from '@/server/auth-pages.ts';
-import { endpoints } from '@/server/handlers/index';
-import type { Endpoint } from '@/server/handlers/kit';
-import { readBody } from '@/webhook';
+import { endpoints } from '@/server/handlers/index.ts';
+import type { Endpoint } from '@/server/handlers/kit.ts';
+import { readBody } from '@/webhook.ts';
 
 interface RawRoute {
 	methods: readonly Method[];

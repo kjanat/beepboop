@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests';
+import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import {
 	followsProposal,
 	observationsKept,
@@ -9,8 +9,8 @@ import {
 	workflowAccess,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot';
-import { routes } from '@/contract/routes';
+import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { routes } from '@/contract/routes.ts';
 import { discover } from '@/discovery/discover.ts';
 import { encodeRepository } from '@/discovery/repositories/codec-v1.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
@@ -23,8 +23,8 @@ import { messages } from '@/kernel/errors/diagnostics.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { conflict, domainError, invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
-import type { Context } from '@/server/handlers/kit';
-import { admin, storedRepository } from '@/server/handlers/kit';
+import type { Context } from '@/server/handlers/kit.ts';
+import { admin, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';

@@ -8,10 +8,10 @@ import { eachDirectory } from '@root/test/support/directories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import { Client } from '@/cli/client/api';
-import { describedSetupFlags, setupFlagRecord } from '@/cli/commands/adopt/flag-builders';
-import { choicesFlagKinds, setupFlagPaths, streamFlagKinds, workflowFlagKinds } from '@/cli/commands/adopt/flags';
-import { app } from '@/cli/main';
+import { Client } from '@/cli/client/api.ts';
+import { describedSetupFlags, setupFlagRecord } from '@/cli/commands/adopt/flag-builders.ts';
+import { choicesFlagKinds, setupFlagPaths, streamFlagKinds, workflowFlagKinds } from '@/cli/commands/adopt/flags.ts';
+import { app } from '@/cli/main.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import {

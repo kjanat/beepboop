@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { buildState, executionLookState, packageTagState, publicationLookState, stateOf } from '@/cli/render/states';
-import type { BinaryProgress } from '@/contract/views';
-import { executionStates, executionTone, publicationTone } from '@/contract/views';
+import { buildState, executionLookState, packageTagState, publicationLookState, stateOf } from '@/cli/render/states.ts';
+import type { BinaryProgress } from '@/contract/views.ts';
+import { executionStates, executionTone, publicationTone } from '@/contract/views.ts';
 
 const leg: BinaryProgress['legs'][number] = { build: 'cli', target: 'linux-x64', job: 'build', state: 'running' };
 

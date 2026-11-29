@@ -2,9 +2,9 @@ import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { createCaptureOutput } from '@kjanat/dreamcli/testkit';
 import { Duration, Effect } from 'effect';
 import { TestClock } from 'effect/testing';
-import { Client } from '@/cli/client/api';
-import { followInterval, followLimit, followRelease } from '@/cli/render/follow';
-import { temporaryDirectory } from '@/tooling/runtime';
+import { Client } from '@/cli/client/api.ts';
+import { followInterval, followLimit, followRelease } from '@/cli/render/follow.ts';
+import { temporaryDirectory } from '@/tooling/runtime.ts';
 
 afterEach(() => mock.restore());
 

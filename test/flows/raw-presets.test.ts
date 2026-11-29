@@ -8,7 +8,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { RepositoryGateway } from '@/automation/gateway.ts';
-import { Automation } from '@/automation/service';
+import { Automation } from '@/automation/service.ts';
 
 let world: World;
 let presets: Repository;

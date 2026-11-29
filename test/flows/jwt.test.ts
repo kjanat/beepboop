@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import type { World } from '@root/test/support/world';
-import { adminSubject, eachWorld, epoch, issuer, origin } from '@root/test/support/world';
+import type { World } from '@root/test/support/world.ts';
+import { adminSubject, eachWorld, epoch, issuer, origin } from '@root/test/support/world.ts';
 import { Effect, Result } from 'effect';
 import type { JWTPayload } from 'jose';
 import { decodeJwt, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
-import { Automation } from '@/automation/service';
+import { Automation } from '@/automation/service.ts';
 
 let world: World;
 eachWorld(created => {

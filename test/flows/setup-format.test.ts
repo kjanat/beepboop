@@ -6,7 +6,7 @@ import { applyChoices, previewSetup } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
-import { Automation } from '@/automation/service';
+import { Automation } from '@/automation/service.ts';
 import { setupAutoMerge } from '@/automation/setup-proposal-pull-requests.ts';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { legacyConfiguration } from '@/domain/configuration/names.ts';

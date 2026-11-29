@@ -1,6 +1,6 @@
 import { operations } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { readiness } from '@/domain/repository';
+import { readiness } from '@/domain/repository.ts';
 
 export function workflowChoices(stored: RepositoryRecord) {
 	const state = readiness(stored);

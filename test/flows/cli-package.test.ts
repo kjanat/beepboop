@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect, Exit } from 'effect';
-import { generatedJsr, leakedSpecifiers } from '@/tooling/cli/manifest';
+import { generatedJsr, leakedSpecifiers } from '@/tooling/cli/manifest.ts';
 
 test('the CLI bundle check finds workspace specifiers in every import form', () => {
 	const bundle = [

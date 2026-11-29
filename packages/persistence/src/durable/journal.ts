@@ -1,12 +1,12 @@
 import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
-import type { ProjectedEntity } from '@/contract/changes';
-import { projectedEntities } from '@/contract/changes';
+import type { ProjectedEntity } from '@/contract/changes.ts';
+import { projectedEntities } from '@/contract/changes.ts';
 import { recover } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { logFailure } from '@/kernel/logging/failure-log.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
-import type { Projection } from '@/persistence/d1/projection';
+import type { Projection } from '@/persistence/d1/projection.ts';
 import type { Singleton, Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';

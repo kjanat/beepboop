@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { Sql } from '@/persistence/d1/database';
-import { parse } from '@/persistence/d1/database';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { parse } from '@/persistence/d1/database.ts';
 
 interface Query {
 	query: string;

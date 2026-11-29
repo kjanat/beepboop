@@ -3,7 +3,7 @@ import { call, cliTransport } from '@root/test/support/client.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import { Notifications } from '@/notifications/delivery.ts';
 import { versionChanged } from '@/notifications/notification.ts';
 import { addWatch, packageWatches, pollPackages } from '@/notifications/package-watch.ts';

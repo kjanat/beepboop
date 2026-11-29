@@ -3,12 +3,12 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
 import { isDecodingFailure } from '@/kernel/errors/decoding.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { backfillPage, drainBackfill } from '@/persistence/d1/backfill-page';
-import type { Sql } from '@/persistence/d1/database';
-import { parse } from '@/persistence/d1/database';
-import { jsonBatches } from '@/persistence/d1/json-batches';
-import type { CompletionMetadata, ProjectionRules } from '@/persistence/d1/projection';
-import { readyRead } from '@/persistence/d1/ready-read';
+import { backfillPage, drainBackfill } from '@/persistence/d1/backfill-page.ts';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { parse } from '@/persistence/d1/database.ts';
+import { jsonBatches } from '@/persistence/d1/json-batches.ts';
+import type { CompletionMetadata, ProjectionRules } from '@/persistence/d1/projection.ts';
+import { readyRead } from '@/persistence/d1/ready-read.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 

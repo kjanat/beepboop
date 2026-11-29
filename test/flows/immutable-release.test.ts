@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { requireImmutableReleases, verifyImmutableRelease } from '@/automation/immutable-release';
+import { requireImmutableReleases, verifyImmutableRelease } from '@/automation/immutable-release.ts';
 import { decode } from '@/kernel/schema/result.ts';
 
 function repository(response: unknown) {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { Effect, Exit } from 'effect';
-import { registry } from '@/tooling/cli/registry';
+import { registry } from '@/tooling/cli/registry.ts';
 
 const root = join(import.meta.dir, '../..');
 

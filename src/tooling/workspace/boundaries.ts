@@ -1,10 +1,10 @@
 import { builtinModules } from 'node:module';
 import { dirname, join } from 'node:path';
 import { Effect, Result, Schema } from 'effect';
-import type { ToolFailure } from '@/tooling/runtime';
-import { attemptPromise, main, parse, readJson, refuse } from '@/tooling/runtime';
-import { exported, packageName, readWorkspaces } from '@/tooling/workspace/manifests';
-import type { Alias } from '@/tooling/workspace/modules';
+import type { ToolFailure } from '@/tooling/runtime.ts';
+import { attemptPromise, main, parse, readJson, refuse } from '@/tooling/runtime.ts';
+import { exported, packageName, readWorkspaces } from '@/tooling/workspace/manifests.ts';
+import type { Alias } from '@/tooling/workspace/modules.ts';
 import {
 	candidatePaths,
 	isCode,
@@ -20,7 +20,7 @@ import {
 	specifierForms,
 	splitQuery,
 	trackedFiles,
-} from '@/tooling/workspace/modules';
+} from '@/tooling/workspace/modules.ts';
 
 const platformModules = /^(?:node:|bun:|cloudflare:|astro:|virtual:)|^bun$/;
 const builtins = new Set(builtinModules);

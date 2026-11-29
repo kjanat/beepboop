@@ -5,10 +5,10 @@ import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
 import { blocking, legacyDiagnostic, messages } from '@/kernel/errors/diagnostics.ts';
 import { stringsSchema as strings } from '@/kernel/schema/result.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { storedConfiguration } from '@/persistence/codecs/configuration';
-import type { StoredPackage } from '@/persistence/codecs/stored';
-import { normalizePublication } from '@/persistence/codecs/stored';
-import { channel, channelOutcome, managerName, shas, storedDiagnostic, storedPackage } from '@/persistence/codecs/v1';
+import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
+import type { StoredPackage } from '@/persistence/codecs/stored.ts';
+import { normalizePublication } from '@/persistence/codecs/stored.ts';
+import { channel, channelOutcome, managerName, shas, storedDiagnostic, storedPackage } from '@/persistence/codecs/v1.ts';
 
 export type StoredInventory = Omit<Inventory, 'packages' | 'diagnostics'> & {
 	packages: StoredPackage[];

@@ -7,8 +7,8 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Fiber, Result, Schema, Struct } from 'effect';
 import { TestClock } from 'effect/testing';
-import { ApiFailure } from '@/contract/client';
-import { routeIds, routes } from '@/contract/routes';
+import { ApiFailure } from '@/contract/client.ts';
+import { routeIds, routes } from '@/contract/routes.ts';
 import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -23,8 +23,8 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { serve } from '@/server/endpoint';
-import { rawRoutes, resolve } from '@/server/router';
+import { serve } from '@/server/endpoint.ts';
+import { rawRoutes, resolve } from '@/server/router.ts';
 
 const legacy = [
 	'GET /health',

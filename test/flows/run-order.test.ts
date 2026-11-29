@@ -6,10 +6,10 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
-import { Store } from '@/automation/store';
-import type { Client } from '@/cli/client/api';
-import type { executionFilter } from '@/contract/routes';
-import { routes } from '@/contract/routes';
+import { Store } from '@/automation/store.ts';
+import type { Client } from '@/cli/client/api.ts';
+import type { executionFilter } from '@/contract/routes.ts';
+import { routes } from '@/contract/routes.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -24,7 +24,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 
 let world: World, directory: string, client: Client, token: string;
 eachWorld(created => {

@@ -23,12 +23,12 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { strip } from 'ansispeck';
 import { Effect, Schema, Struct } from 'effect';
-import type { Client } from '@/cli/client/api';
-import { saveSession } from '@/cli/client/session-store';
-import { checkoutRepository } from '@/cli/git-checkout';
-import { app } from '@/cli/main';
-import { routes } from '@/contract/routes';
-import { binaryProgress, planReview } from '@/contract/views';
+import type { Client } from '@/cli/client/api.ts';
+import { saveSession } from '@/cli/client/session-store.ts';
+import { checkoutRepository } from '@/cli/git-checkout.ts';
+import { app } from '@/cli/main.ts';
+import { routes } from '@/contract/routes.ts';
+import { binaryProgress, planReview } from '@/contract/views.ts';
 import { publishWhenNames, startFromEffect } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {

@@ -7,7 +7,7 @@ import { SessionStore } from '@/auth/adapters/d1/sessions.ts';
 import { remoteKeys } from '@/auth/jwks.ts';
 import { Authenticators } from '@/auth/webauthn.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 
 export interface AuthBindings {
 	DB: SqlDatabase;

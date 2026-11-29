@@ -1,23 +1,23 @@
 import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { arg, flag, wasExplicit } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import type { Client } from '@/cli/client/api';
-import { base, connected } from '@/cli/command';
-import type { ReleaseOptions } from '@/cli/commands/release/review';
+import type { Client } from '@/cli/client/api.ts';
+import { base, connected } from '@/cli/command.ts';
+import type { ReleaseOptions } from '@/cli/commands/release/review.ts';
 import {
 	decodeRelease,
 	printPreview,
 	streamSchema,
 	summarySchema,
 	versionPrMergeOf,
-} from '@/cli/commands/release/review';
-import { checkoutRepository } from '@/cli/git-checkout';
-import { followRelease } from '@/cli/render/follow';
-import { lookOf, step } from '@/cli/render/look';
-import { emit, failure, prompted, unprompted } from '@/cli/render/output';
-import { routes } from '@/contract/routes';
+} from '@/cli/commands/release/review.ts';
+import { checkoutRepository } from '@/cli/git-checkout.ts';
+import { followRelease } from '@/cli/render/follow.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
+import { routes } from '@/contract/routes.ts';
 import { startsReleases } from '@/discovery/contract.ts';
-import { packageLabel } from '@/domain/package-label';
+import { packageLabel } from '@/domain/package-label.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';
 import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';

@@ -13,10 +13,10 @@ import {
 	authenticationLayer,
 	automationLayer,
 	HttpTransport,
-} from '@/automation/service';
-import { Store } from '@/automation/store';
-import { call, send } from '@/contract/client';
-import { routes } from '@/contract/routes';
+} from '@/automation/service.ts';
+import { Store } from '@/automation/store.ts';
+import { call, send } from '@/contract/client.ts';
+import { routes } from '@/contract/routes.ts';
 import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
@@ -27,14 +27,14 @@ import { GitHubTransport, gitHubRequest } from '@/github/transport.ts';
 import { classify, fromSync, recover } from '@/kernel/errors/classify.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
-import { AuditStore } from '@/persistence/d1/audit';
-import type { Sql } from '@/persistence/d1/database';
-import { Database } from '@/persistence/d1/database';
+import { AuditStore } from '@/persistence/d1/audit.ts';
+import type { Sql } from '@/persistence/d1/database.ts';
+import { Database } from '@/persistence/d1/database.ts';
 import { https } from '@/publication/distribution/assets.ts';
 import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import { latestVersion, registryRequest } from '@/publication/registries/verification.ts';
-import { capture } from '@/tooling/runtime';
-import { readBody } from '@/webhook';
+import { capture } from '@/tooling/runtime.ts';
+import { readBody } from '@/webhook.ts';
 
 test('recovery handles typed failures and preserves defects and interruption', async () => {
 	const recovered = recover(() => Effect.succeed('recovered'));

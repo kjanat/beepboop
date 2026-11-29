@@ -5,8 +5,8 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { Store } from '@/automation/store';
-import { requireReady } from '@/domain/repository';
+import { Store } from '@/automation/store.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;

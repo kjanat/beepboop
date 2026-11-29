@@ -3,11 +3,11 @@ import { Effect } from 'effect';
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
-import { routes } from '@/contract/routes';
-import type { Status } from '@/contract/views';
+import { routes } from '@/contract/routes.ts';
+import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
-import { readiness } from '@/domain/repository';
+import { readiness } from '@/domain/repository.ts';
 import { formatTime } from '@/kernel/time.ts';
 import {
 	capabilitySentence,
@@ -19,7 +19,7 @@ import type { ViewOf } from '@/server/loaders.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
 import { sectionPages } from '@/server/sections.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
-import { primaryStatus } from '@/ui/destinations';
+import { primaryStatus } from '@/ui/destinations.ts';
 
 interface Props {
 	data: ViewOf<'releases'>;

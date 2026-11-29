@@ -45,10 +45,10 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { storedConfiguration } from '@/persistence/codecs/configuration';
+import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { executionId, planIdentity, releaseEventId } from '@/release/domain/identity-keys.ts';
-import { loaders } from '@/server/loaders';
-import { assertCurrent, schemaPath } from '@/tooling/schema/render';
+import { loaders } from '@/server/loaders.ts';
+import { assertCurrent, schemaPath } from '@/tooling/schema/render.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({

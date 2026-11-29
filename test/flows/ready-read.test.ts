@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from 'bun:test';
-import { TestD1, TestStatement } from '@root/test/support/d1';
+import { TestD1, TestStatement } from '@root/test/support/d1.ts';
 import { Effect, Result } from 'effect';
-import { sql } from '@/persistence/d1/database';
-import { readyRead } from '@/persistence/d1/ready-read';
+import { sql } from '@/persistence/d1/database.ts';
+import { readyRead } from '@/persistence/d1/ready-read.ts';
 
 const pending = { query: 'SELECT 1 WHERE ?=1', values: [0] };
 const selected = { query: 'SELECT ? AS id', values: ['selected-row'] };

@@ -1,10 +1,10 @@
 import { Effect, Result } from 'effect';
-import { hidAuthenticator } from '@/cli/fido2/ctap';
-import { linuxTransport } from '@/cli/fido2/linux';
-import { macosTransport } from '@/cli/fido2/macos';
-import type { Authenticator } from '@/cli/fido2/types';
-import { SecurityKeyError } from '@/cli/fido2/types';
-import { windowsAuthenticator } from '@/cli/fido2/windows';
+import { hidAuthenticator } from '@/cli/fido2/ctap.ts';
+import { linuxTransport } from '@/cli/fido2/linux.ts';
+import { macosTransport } from '@/cli/fido2/macos.ts';
+import type { Authenticator } from '@/cli/fido2/types.ts';
+import { SecurityKeyError } from '@/cli/fido2/types.ts';
+import { windowsAuthenticator } from '@/cli/fido2/windows.ts';
 import { sha256 } from '@/kernel/crypto/sha256.ts';
 import type { Parsed } from '@/kernel/schema/result.ts';
 import { array, record, text } from '@/kernel/schema/result.ts';

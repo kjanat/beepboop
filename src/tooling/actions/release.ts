@@ -9,7 +9,7 @@ import { git as runGit } from '@/host/git.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { looseSchema } from '@/kernel/schema/result.ts';
 import { mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { attempt, parse as decode, main, refuse, ToolFailure } from '@/tooling/runtime';
+import { attempt, parse as decode, main, refuse, ToolFailure } from '@/tooling/runtime.ts';
 
 const actionSchema = mutableStruct({
 	inputs: Schema.optional(

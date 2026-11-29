@@ -1,8 +1,8 @@
 import type { FlagBuilder, FlagConfig } from '@kjanat/dreamcli';
 import { flag } from '@kjanat/dreamcli';
-import { binaryCandidates, packageCandidates } from '@/cli/commands/adopt/complete';
-import type { SetupFlagPath } from '@/cli/commands/adopt/flags';
-import { setupFlagPaths } from '@/cli/commands/adopt/flags';
+import { binaryCandidates, packageCandidates } from '@/cli/commands/adopt/complete.ts';
+import type { SetupFlagPath } from '@/cli/commands/adopt/flags.ts';
+import { setupFlagPaths } from '@/cli/commands/adopt/flags.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import {

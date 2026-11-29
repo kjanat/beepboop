@@ -19,15 +19,15 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Fiber, Result, Schema } from 'effect';
 import { TestClock } from 'effect/testing';
-import type { PackageTagView } from '@/contract/views';
-import { packageTagPage as pageSchema } from '@/contract/views';
+import type { PackageTagView } from '@/contract/views.ts';
+import { packageTagPage as pageSchema } from '@/contract/views.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
-import { storedConfiguration } from '@/persistence/codecs/configuration';
+import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { PackageTagRow } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,

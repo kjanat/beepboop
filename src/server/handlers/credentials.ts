@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { AutomationService } from '@/automation/service';
-import { routes } from '@/contract/routes';
+import type { AutomationService } from '@/automation/service.ts';
+import { routes } from '@/contract/routes.ts';
 import type { CredentialEndpoints } from '@/credentials/http/credentials.ts';
 import {
 	grantCredential,
@@ -10,10 +10,10 @@ import {
 	revokeGrant,
 	syncCredential,
 } from '@/credentials/http/credentials.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { forbidden } from '@/kernel/errors/domain-error.ts';
-import { admin, elevated, readyRepository, workflow } from '@/server/handlers/kit';
+import { admin, elevated, readyRepository, workflow } from '@/server/handlers/kit.ts';
 
 const triageCredential = 'TYPESAFE_API_KEY';
 const triageEvents = new Set(['issues', 'pull_request_target', 'workflow_dispatch']);

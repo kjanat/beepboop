@@ -1,10 +1,10 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import type { Look } from '@/cli/render/look';
-import { registryOf, table } from '@/cli/render/look';
-import { failure } from '@/cli/render/output';
-import type { ResponseOf, routes } from '@/contract/routes';
-import { packageLabel } from '@/domain/package-label';
+import type { Look } from '@/cli/render/look.ts';
+import { registryOf, table } from '@/cli/render/look.ts';
+import { failure } from '@/cli/render/output.ts';
+import type { ResponseOf, routes } from '@/contract/routes.ts';
+import { packageLabel } from '@/domain/package-label.ts';
 import { approvalPolicies, versionBump } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {

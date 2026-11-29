@@ -25,7 +25,7 @@ import {
 } from '@/setup/editing/rules.ts';
 import type { SetupPlan, SetupWorkflow } from '@/setup/types.ts';
 import { triggerHandovers } from '@/setup/types.ts';
-import { node, Refused } from '@/ui/browser/dom';
+import { node, Refused } from '@/ui/browser/dom.ts';
 
 export const element = node;
 export function hint(parent: HTMLElement, message: string) {

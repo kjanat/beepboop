@@ -1,15 +1,15 @@
 import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { flag, group } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import type { Client } from '@/cli/client/api';
-import { base, connected } from '@/cli/command';
-import { checkoutRepository } from '@/cli/git-checkout';
-import type { Look } from '@/cli/render/look';
-import { lookOf, step, table } from '@/cli/render/look';
-import { emit, failure, prompted, unprompted } from '@/cli/render/output';
-import { packageTagState } from '@/cli/render/states';
-import { routes } from '@/contract/routes';
-import type { PackageTagView } from '@/contract/views';
+import type { Client } from '@/cli/client/api.ts';
+import { base, connected } from '@/cli/command.ts';
+import { checkoutRepository } from '@/cli/git-checkout.ts';
+import type { Look } from '@/cli/render/look.ts';
+import { lookOf, step, table } from '@/cli/render/look.ts';
+import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
+import { packageTagState } from '@/cli/render/states.ts';
+import { routes } from '@/contract/routes.ts';
+import type { PackageTagView } from '@/contract/views.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 
 export interface PackageTagOptions {

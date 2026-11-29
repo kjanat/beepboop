@@ -4,7 +4,7 @@ import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
-import type { GateView, StreamGates } from '@/contract/views';
+import type { GateView, StreamGates } from '@/contract/views.ts';
 import { coversBinding } from '@/credentials/grant.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import type { CheckJob } from '@/discovery/workflow-analysis/deployment-jobs.ts';

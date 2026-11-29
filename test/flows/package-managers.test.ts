@@ -33,7 +33,7 @@ import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { vscodeManager } from '@/publication/registries/vscode.ts';
-import { ToolFailure } from '@/tooling/runtime';
+import { ToolFailure } from '@/tooling/runtime.ts';
 
 const digest = (character: string) => character.repeat(64);
 const checksums = [

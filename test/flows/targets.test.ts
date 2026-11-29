@@ -23,7 +23,7 @@ import {
 import { npmManager } from '@/publication/registries/npm.ts';
 import { offeredTargets } from '@/setup/options.ts';
 import { assetName, binaryJobs } from '@/setup/workflows/binaries.ts';
-import { assertTargetsCurrent } from '@/tooling/schema/render';
+import { assertTargetsCurrent } from '@/tooling/schema/render.ts';
 
 const fixture = (name: string) => Bun.file(new URL(`../fixtures/targets/${name}.json`, import.meta.url));
 const snapshot = (files: Record<string, string>, tags: string[] = []): Snapshot => ({

@@ -8,7 +8,7 @@ import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { Element, HTMLElement, HTMLFormElement, HTMLInputElement, HTMLSelectElement } from 'happy-dom';
 import { Window } from 'happy-dom';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,

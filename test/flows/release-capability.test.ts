@@ -20,7 +20,7 @@ import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema, Struct } from 'effect';
 import { Window } from 'happy-dom';
-import { app } from '@/cli/main';
+import { app } from '@/cli/main.ts';
 import { streamRelease } from '@/discovery/contract.ts';
 import { startFromEffect } from '@/domain/setup-terms.ts';
 import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
@@ -38,7 +38,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { loaders } from '@/server/loaders';
+import { loaders } from '@/server/loaders.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({

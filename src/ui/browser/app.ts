@@ -1,14 +1,14 @@
 import { Cause, Effect, Schema } from 'effect';
-import { routes } from '@/contract/routes';
-import type { RecoveryAction } from '@/contract/views';
-import { parseRecoveryAction } from '@/contract/views';
+import { routes } from '@/contract/routes.ts';
+import type { RecoveryAction } from '@/contract/views.ts';
+import { parseRecoveryAction } from '@/contract/views.ts';
 import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
 import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
-import { api, elevatedApi } from '@/ui/browser/api';
-import { chooseChecks } from '@/ui/browser/checks';
+import { api, elevatedApi } from '@/ui/browser/api.ts';
+import { chooseChecks } from '@/ui/browser/checks.ts';
 import {
 	element,
 	FieldError,
@@ -26,11 +26,11 @@ import {
 	showError,
 	watchValidity,
 } from '@/ui/browser/dom.ts';
-import { rememberFolds } from '@/ui/browser/folds';
-import { gates } from '@/ui/browser/gates';
-import { pollChanges } from '@/ui/browser/polling';
-import { submitRelease } from '@/ui/browser/release';
-import { canApplySetup, setup } from '@/ui/browser/setup';
+import { rememberFolds } from '@/ui/browser/folds.ts';
+import { gates } from '@/ui/browser/gates.ts';
+import { pollChanges } from '@/ui/browser/polling.ts';
+import { submitRelease } from '@/ui/browser/release.ts';
+import { canApplySetup, setup } from '@/ui/browser/setup.ts';
 
 interface Choice {
 	stream: string;

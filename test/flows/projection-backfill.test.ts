@@ -1,9 +1,9 @@
 import { expect, spyOn, test } from 'bun:test';
-import { TestD1 } from '@root/test/support/d1';
+import { TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
-import { Store } from '@/automation/store';
-import { ProjectionStore } from '@/persistence/d1/projection';
+import { Store } from '@/automation/store.ts';
+import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
 

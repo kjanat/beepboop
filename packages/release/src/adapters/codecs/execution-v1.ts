@@ -11,8 +11,8 @@ import { autoMergeMethods, preparationResultFields, versionPrMerge } from '@/dom
 import { stringsSchema as strings } from '@/kernel/schema/result.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
-import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration';
-import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1';
+import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
+import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
 import { completion, inState } from '@/release/domain/execution/execution.ts';

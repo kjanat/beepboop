@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { Deferred, Effect, Exit, Fiber, Layer } from 'effect';
 import { precondition } from '@/kernel/errors/domain-error.ts';
-import type { Projection } from '@/persistence/d1/projection';
+import type { Projection } from '@/persistence/d1/projection.ts';
 import { Journal, ProjectionSink } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';

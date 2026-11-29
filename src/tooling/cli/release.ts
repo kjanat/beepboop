@@ -17,8 +17,8 @@ import {
 	npmBuild,
 	npmVersion,
 } from '@/publication/registries/release-check.ts';
-import { packageManifest } from '@/tooling/cli/manifest';
-import { registry } from '@/tooling/cli/registry';
+import { packageManifest } from '@/tooling/cli/manifest.ts';
+import { registry } from '@/tooling/cli/registry.ts';
 import {
 	attempt,
 	attemptPromise,
@@ -29,7 +29,7 @@ import {
 	run,
 	ToolFailure,
 	temporaryDirectory,
-} from '@/tooling/runtime';
+} from '@/tooling/runtime.ts';
 
 const root = resolve(import.meta.dir, '../../..');
 const directory = join(root, 'packages/cli');
