@@ -5,7 +5,7 @@ import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { decode, textSchema } from '@/domain/parsing/schema-result.ts';
-import { fromSync } from '@/domain/problems/classify.ts';
+import { fromJson } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { isSetupBranch, setupBranches } from '@/domain/setup-branches.ts';
@@ -241,7 +241,7 @@ export function proposalScope(
 ): Effect.Effect<'format' | 'workflows' | 'settings', DomainError> {
 	return Effect.gen(function*() {
 		if (edits.some(edit => edit.path !== configurationPath)) return 'workflows';
-		const rewritten = yield* fromSync((): unknown => JSON.parse(edits[0]?.after ?? 'null'));
+		const rewritten = yield* fromJson(edits[0]?.after ?? 'null');
 		return structurallyEqual(rewritten, format) ? 'format' : 'settings';
 	});
 }

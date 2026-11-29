@@ -203,7 +203,7 @@ export function maintainSetup(
 			// Do not overwrite a newer explicit setup operation or another reconciliation's journal.
 			replaceDocument(db, 'onboarding', 'repository_id', id, row.document, next);
 		yield* Effect.gen(function*() {
-			const raw = yield* fromSync((): unknown => JSON.parse(snapshot.files[configurationPath] ?? '{}'));
+			const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 			const resolved = yield* repositoryConfiguration(gateway, raw);
 			const original = previous.find(edit => edit.path === configurationPath)?.before ?? '';
 			const choices = requested?.choices
@@ -336,7 +336,7 @@ function migrateSetup(
 		const choices = savedSetup(saved).saved;
 		if (source === undefined) return;
 		if (!choices) return yield* formatSetup(store, gateway, snapshot, saved, document);
-		const raw = yield* fromSync((): unknown => JSON.parse(source));
+		const raw = yield* fromJson(source);
 		const inventory = yield* currentInventory(store, snapshot);
 		const missing = saved.migration !== 'proposed' && setupMissing(raw, choices);
 		const canonical = canonicalConfiguration(raw, inventory.packages);
@@ -397,7 +397,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 	const { name, id } = snapshot.repository;
 	const source = snapshot.files[configurationPath];
 	if (source === undefined) return;
-	const parsed = Result.try((): unknown => JSON.parse(source));
+	const parsed = yield* Effect.result(fromJson(source));
 	if (Result.isFailure(parsed)) return;
 	const raw = parsed.success;
 	const inventory = yield* currentInventory(store, snapshot);
@@ -459,7 +459,7 @@ export function currentOptions(
 ): Effect.Effect<ReturnType<typeof setupOptions>, DomainError> {
 	return Effect.gen(function*() {
 		const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id);
-		const raw = yield* fromSync((): unknown => JSON.parse(snapshot.files[configurationPath] ?? '{}'));
+		const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 		const resolved = yield* repositoryConfiguration(gateway, raw);
 		const plan = yield* previewSetup(
 			snapshot,

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Result } from 'effect';
+import { Result, Schema } from 'effect';
 import type { Alias, Document, Node } from 'yaml';
 import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
@@ -29,6 +29,7 @@ import { prepareOperation, releaseOperation, reservedOperations } from '@/domain
 import { hostedRunners } from '@/domain/runners.ts';
 import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
@@ -45,12 +46,17 @@ import {
 	releaseSteps,
 } from '@/setup/workflows/binaries.ts';
 import { deprecatedGeneratedReleaseJob, generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
+import { rootPackageManifestFields } from '@/setup/workflows/root-package-manifest.ts';
 
 const prepareMinutes = 120;
 export function publishMinutes(packages: number): number {
 	return Math.min(360, publishWaitMinutes + 60 * packages);
 }
 const executionInput = expression(`inputs.${executionIdInput}`);
+const credentialAliasesInput = Schema.fromJsonString(
+	Schema.Union([mutableArray(Schema.Unknown), Schema.Record(Schema.String, Schema.Unknown)]),
+);
+const distributionFilesInput = Schema.fromJsonString(mutableArray(Schema.String));
 const runName = expression('inputs.beepboop_title || github.workflow');
 
 function jobsOf(source: string | undefined): Record<string, unknown> {
@@ -122,14 +128,12 @@ export function workflowCredentials(
 				? object(step.with).credentials
 				: undefined;
 			if (input === undefined) continue;
-			const parsed = Result.try((): unknown => JSON.parse(String(input)));
-			if (Result.isFailure(parsed) || String(input).includes('${{')) {
+			const parsed = safeDecode(credentialAliasesInput, String(input));
+			if (!parsed.success || String(input).includes('${{')) {
 				unresolved.add(name);
 				continue;
 			}
-			const aliases: unknown[] = Array.isArray(parsed.success)
-				? parsed.success
-				: Object.values(object(parsed.success));
+			const aliases: readonly unknown[] = Array.isArray(parsed.data) ? parsed.data : Object.values(parsed.data);
 			for (const alias of aliases) {
 				if (typeof alias !== 'string' || !alias) continue;
 				const credential = typeof environment === 'string' ? { alias, environment } : { alias };
@@ -278,10 +282,7 @@ function acrossJobs(
 			if (
 				distributionFiles?.length && action === 'publish-refs'
 				&& !isDeepStrictEqual(
-					Result.getOrElse(
-						Result.try((): unknown => JSON.parse(String(object(step.with).files))),
-						(): unknown => undefined,
-					),
+					safeDecode(distributionFilesInput, String(object(step.with).files)).data,
 					distributionFiles,
 				)
 			) {
@@ -483,17 +484,13 @@ function migratedSettings(
 		...(env.length ? { env: Object.fromEntries(env) } : {}),
 	};
 }
+const publicationEntriesInput = Schema.fromJsonString(
+	mutableArray(looseStruct({ id: Schema.optional(Schema.Unknown) })),
+);
 function publicationEntries(value: unknown): { id?: unknown }[] | undefined {
 	if (value === undefined || value === '') return [];
 	if (typeof value !== 'string') return undefined;
-	try {
-		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed) && parsed.every(entry => typeof entry === 'object' && entry !== null)
-			? parsed
-			: undefined;
-	} catch {
-		return undefined;
-	}
+	return safeDecode(publicationEntriesInput, value).data;
 }
 function aliasTargets(document: Document): Map<Alias, Node> {
 	const bound = new Map<string, Node>(), targets = new Map<Alias, Node>();
@@ -790,12 +787,8 @@ function integrate(
 		['mise.toml', '.mise.toml', '.config/mise.toml', '.tool-versions'].some(path => snapshot.files[path] !== undefined)
 		&& !steps.some(step => typeof step.uses === 'string' && step.uses.startsWith('jdx/mise-action@'));
 	const commandSteps = (step: Record<string, unknown>): Record<string, unknown>[] => {
-		const manifest = Result.getOrElse(
-			Result.try(() => object(JSON.parse(snapshot.files['package.json'] ?? '{}'))),
-			(): Record<string, unknown> => ({}),
-		);
-		const bun = distributionFiles && typeof manifest.packageManager === 'string'
-			&& manifest.packageManager.startsWith('bun@')
+		const manifest = rootPackageManifestFields(snapshot);
+		const bun = distributionFiles && manifest.packageManager?.startsWith('bun@') === true
 			&& !steps.some(entry => typeof entry.uses === 'string' && entry.uses.startsWith('oven-sh/setup-bun@'));
 		const toolchain = mise ? [{ uses: pinned('mise') }] : bun ? [{ uses: pinned('setupBun') }] : [];
 		const script = typeof step.run === 'string' && step.run.includes('\n') && !step.run.endsWith('\n')

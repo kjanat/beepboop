@@ -23,7 +23,7 @@ import { formatJson, json } from '@/domain/parsing/json.ts';
 import { defaultPreset } from '@/domain/preset.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
-import { fromPromise, fromSync, toDomainError } from '@/domain/problems/classify.ts';
+import { fromJson, fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
@@ -766,7 +766,7 @@ function drafted(
 			blockers.push(validated.failure.message);
 		}
 		const before = snapshot.files[configurationPath] ?? '';
-		const stored = yield* fromSync((): unknown => JSON.parse(before || '{}'));
+		const stored = yield* fromJson(before || '{}');
 		const written = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
 		// Do not reformat an unchanged configuration simply to make a PR.
 		const after = structurallyEqual(stored, written)
