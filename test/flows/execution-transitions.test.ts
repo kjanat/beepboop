@@ -162,8 +162,8 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 		{ gate: { kind: 'signature' }, state: 'failed', fact: 'unverified' },
 		{ gate: { kind: 'status' }, state: 'waiting', fact: 'pending' },
 	];
-	const skip = { gate: { kind: 'signature' as const }, actor: 'octo', at: 1 };
-	const metadata = { gate: { kind: 'metadata' as const }, actor: 'octo', at: 1 };
+	const skip = { gate: { kind: 'signature' as const }, actor: { kind: 'admin' as const, subject: 'octo' }, at: 1 };
+	const metadata = { gate: { kind: 'metadata' as const }, actor: { kind: 'admin' as const, subject: 'octo' }, at: 1 };
 	expect(
 		commitGateFindings(
 			{ manifest: ['widget lacks a version'], truncated: true, runs: 5, outcomes },

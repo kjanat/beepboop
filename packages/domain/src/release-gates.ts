@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { storedActor } from '@/domain/stored-actor.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -10,7 +11,7 @@ export const releaseGate = Schema.Union([
 ]);
 export type ReleaseGate = Decoded<typeof releaseGate>;
 
-export const gateSkip = mutableStruct({ gate: releaseGate, actor: Schema.String, at: Schema.Finite });
+export const gateSkip = mutableStruct({ gate: releaseGate, actor: storedActor, at: Schema.Finite });
 export type GateSkip = Decoded<typeof gateSkip>;
 
 export function sameGate(left: ReleaseGate, right: ReleaseGate): boolean {

@@ -451,7 +451,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const gates: GateView[] = merged.map(outcome => {
 						const skip = skipOf(outcome.gate);
 						const { run: _run, ...shown } = outcome;
-						return { ...shown, ...(skip ? { skipped: { actor: skip.actor, at: skip.at } } : {}) };
+						return { ...shown, ...(skip ? { skipped: { actor: formatActor(skip.actor), at: skip.at } } : {}) };
 					});
 					for (const skip of skips) {
 						if (merged.some(outcome => sameGate(outcome.gate, skip.gate))) continue;
@@ -459,7 +459,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							gate: skip.gate,
 							state: 'absent',
 							fact: 'not on this commit',
-							skipped: { actor: skip.actor, at: skip.at },
+							skipped: { actor: formatActor(skip.actor), at: skip.at },
 						});
 					}
 					return {
@@ -471,7 +471,6 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				}),
 				resolveChecks: Effect.fnUntraced(function*(id: string, choice: CheckChoice, actor: Actor) {
 					const clock = yield* Clock.Clock;
-					const label = formatActor(actor);
 					const execution = yield* executions.get(id);
 					if (execution.operation !== releaseOperation || !['failed', 'awaiting-approval'].includes(execution.state)) {
 						return yield* precondition('Only a release that waits on its checks or stopped on them takes this choice');
@@ -526,7 +525,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							...next,
 							skippedGates: [
 								...(execution.skippedGates ?? []),
-								...stopping.map(outcome => ({ gate: outcome.gate, actor: label, at })),
+								...stopping.map(outcome => ({ gate: outcome.gate, actor, at })),
 							],
 						};
 						yield* store.audit(
@@ -538,7 +537,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						const failing = stopping.filter(outcome => outcome.state === 'failed');
 						if (!failing.length) return yield* precondition('No failed check to switch off');
 						for (const outcome of failing) {
-							yield* store.gateSkips.skip(execution.repositoryId, execution.stream, outcome.gate, label);
+							yield* store.gateSkips.skip(execution.repositoryId, execution.stream, outcome.gate, actor);
 							yield* store.audit(
 								actor,
 								'stream.gate.skip',

@@ -1,3 +1,4 @@
+import { formatActor } from '@/domain/audit.ts';
 import type { GateFinding, GateSkip, ReleaseGate } from '@/domain/release-gates.ts';
 import { gateFindingsReason, gateLabel, sameGate } from '@/domain/release-gates.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -35,7 +36,7 @@ export function mergedOutcomes(outcomes: readonly GateOutcome[]): GateOutcome[] 
 }
 
 function skippedNote(gate: ReleaseGate, fact: string, skip: GateSkip): string {
-	return `${gateLabel(gate)} ${fact}, skipped by ${skip.actor}`;
+	return `${gateLabel(gate)} ${fact}, skipped by ${formatActor(skip.actor)}`;
 }
 
 export function commitGateFindings(

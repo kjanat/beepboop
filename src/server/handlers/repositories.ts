@@ -45,7 +45,7 @@ function reference(input: string) {
 
 function changeGate(
 	input: { repositoryId: number; stream: string; gate: ReleaseGate },
-	{ service, actor, adminActor }: AdminContext,
+	{ service, adminActor }: AdminContext,
 	change: 'skip' | 'restore',
 ): Effect.Effect<StreamGates, DomainError> {
 	return Effect.gen(function*() {
@@ -53,7 +53,7 @@ function changeGate(
 		yield* configuredStream(repository.configuration, input.stream);
 		const skips = service.store.gateSkips;
 		yield* change === 'skip'
-			? skips.skip(repository.id, input.stream, input.gate, actor)
+			? skips.skip(repository.id, input.stream, input.gate, adminActor)
 			: skips.restore(repository.id, input.stream, input.gate);
 		yield* service.store.audit(
 			adminActor,
