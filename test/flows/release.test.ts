@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
+import type { ExecutionChanges } from '@root/test/support/executions.ts';
 import { ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
@@ -34,7 +35,7 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import { createExecution, runFailedNote } from '@/release/domain/execution/execution.ts';
+import { createExecution, inState, runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
 import {
@@ -247,13 +248,13 @@ test('a finished run whose registry publication appears late is verified without
 			section: 'overview',
 			completed: [],
 			repositories: { readable: [], unreadable: [] },
-			executions: { readable: [{ ...finished, state }], unreadable: [] },
+			executions: { readable: [inState(finished, state)], unreadable: [] },
 		});
 		return { attention, running };
 	};
 	expect(counts('verifying')).toEqual({ attention: 0, running: 1 });
 	expect(counts('awaiting-approval')).toEqual({ attention: 1, running: 0 });
-	expect(releaseSummaries([{ ...finished, state: 'awaiting-approval' }]).map(release => release.attention)).toEqual([
+	expect(releaseSummaries([inState(finished, 'awaiting-approval')]).map(release => release.attention)).toEqual([
 		true,
 	]);
 	expect((await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: raised.sha })).status).not.toBe(
@@ -269,7 +270,7 @@ test('a finished run whose registry publication appears late is verified without
 	await api('/api/repositories/discover', { repository: repository.name });
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
-	const unreported = { ...finished, state: 'awaiting-approval' as const, publications: [] };
+	const unreported = { ...inState(finished, 'awaiting-approval'), publications: [] };
 	expect(releaseSummaries([unreported]).map(release => [release.verified, release.publications])).toEqual([
 		[0, [{ id: 'pkg:npm/widget', outcome: 'waiting' }]],
 	]);
@@ -314,8 +315,8 @@ test('the overview counts only runs that still need the user and shows each vers
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
-	const run = (id: string, at: number, changes: Partial<Execution>): Execution => ({
-		...finished,
+	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
+		...inState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,
@@ -392,8 +393,13 @@ test('a run cancelled after a newer release started stays below the unfinished r
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
-	const run = (id: string, createdAt: number, updatedAt: number, changes: Partial<Execution>): Execution => ({
-		...finished,
+	const run = (
+		id: string,
+		createdAt: number,
+		updatedAt: number,
+		{ state = finished.state, ...changes }: ExecutionChanges,
+	): Execution => ({
+		...inState(finished, state),
 		id,
 		createdAt,
 		updatedAt,
@@ -463,8 +469,8 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 	'the runs page preserves release tag %s in its publication table and run card',
 	async tag => {
 		const { finished } = await finishedRelease('pending');
-		const run = (id: string, at: number, changes: Partial<Execution>): Execution => ({
-			...finished,
+		const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
+			...inState(finished, state),
 			id,
 			createdAt: at,
 			updatedAt: at,
@@ -548,7 +554,10 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			['octo/widget on GitHub release', `https://github.com/octo/widget/releases/tag/${tag}`, 'succeeded'],
 		]);
 		expect(
-			executionCard({ ...finished, state: 'succeeded', publications: [{ ...notes, outcome: 'succeeded' }] }, Date.now())
+			executionCard(
+				inState({ ...finished, publications: [{ ...notes, outcome: 'succeeded' }] }, 'succeeded'),
+				Date.now(),
+			)
 				.release,
 		).toEqual({
 			tag,
@@ -573,45 +582,45 @@ test('the runs page filters by repository and folds a settled release', async ()
 	const { runId: _runId, runAttempt: _runAttempt, workflowSha: _workflowSha, ...unstarted } = finished;
 	const actor = 'ab'.repeat(16);
 	const readable: Execution[] = [
-		{
+		inState({
 			...unstarted,
 			id: 'old-a',
 			version: '1.0.0',
-			state: 'cancelled',
+
 			reason: `Cancelled by ${actor}`,
 			createdAt: 1,
 			updatedAt: 1,
-		},
-		{
+		}, 'cancelled'),
+		inState({
 			...unstarted,
 			id: 'old-b',
 			version: '1.0.0',
-			state: 'cancelled',
+
 			reason: `Cancelled by ${actor}`,
 			createdAt: 2,
 			updatedAt: 2,
-		},
-		{ ...finished, id: 'done', state: 'succeeded', publications: published, createdAt: 3, updatedAt: 3 },
-		{
+		}, 'cancelled'),
+		inState({ ...finished, id: 'done', publications: published, createdAt: 3, updatedAt: 3 }, 'succeeded'),
+		inState({
 			...unstarted,
 			id: 'observed',
 			eventId: 'observed:77',
 			operation: 'crates',
-			state: 'succeeded',
+
 			publications: [],
 			runId: 77,
 			createdAt: 4,
 			updatedAt: 4,
-		},
-		{
+		}, 'succeeded'),
+		inState({
 			...finished,
 			id: 'other',
 			repository: 'octo/gadget',
 			repositoryId: 99,
-			state: 'running',
+
 			createdAt: 5,
 			updatedAt: 5,
-		},
+		}, 'running'),
 	];
 	const unreadable = [
 		{ id: 'broken-widget', repositoryId: finished.repositoryId, error: 'widget record' },
@@ -633,10 +642,9 @@ test('the runs page filters by repository and folds a settled release', async ()
 	const groups = readable.map(run => ({ ...run, releaseSet: set(run.version === '1.0.0' ? 'widget' : 'gadget') }));
 	expect([...needingUser(groups, completed)]).toEqual(['old-b']);
 	const prepared = {
-		...finished,
+		...inState(finished, 'failed'),
 		id: 'prepare-failed',
 		operation: 'prepare',
-		state: 'failed' as const,
 		publications: [],
 		createdAt: 1,
 		updatedAt: 1,
@@ -731,8 +739,8 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const readable: Execution[] = [
-		{ ...finished, id: 'unknown', state: 'uncertain', publications: [], createdAt: 1 },
-		{ ...finished, id: 'done', state: 'succeeded', publications: published, createdAt: 2 },
+		inState({ ...finished, id: 'unknown', publications: [], createdAt: 1 }, 'uncertain'),
+		inState({ ...finished, id: 'done', publications: published, createdAt: 2 }, 'succeeded'),
 	];
 	const [release] = releaseSummaries(readable);
 	if (!release) throw new Error('No release');
@@ -787,12 +795,12 @@ test('a failed release that ran offers retry and the current workflow, and one t
 		await page.happyDOM.close();
 		return forms;
 	};
-	const ran: Execution = { ...finished, state: 'failed', attempts: 1 };
+	const ran: Execution = inState({ ...finished, attempts: 1 }, 'failed');
 	expect(await recoveries(ran)).toEqual([
 		[routes.executionsRecover.path, 'retry'],
 		[routes.executionsRecover.path, 'redispatch'],
 	]);
-	const neverRan: Execution = { ...finished, state: 'failed', attempts: 0 };
+	const neverRan: Execution = inState({ ...finished, attempts: 0 }, 'failed');
 	delete neverRan.approvedAt;
 	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry']]);
 });
@@ -800,7 +808,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 test('a stage whose run failed after publishing is green and says the run failed', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
-	const readable = [{ ...finished, state: 'succeeded' as const, reason: runFailedNote, publications: published }];
+	const readable = [{ ...inState(finished, 'succeeded'), reason: runFailedNote, publications: published }];
 	const [release] = releaseSummaries(readable);
 	if (!release) throw new Error('No release');
 	const view = pipeline(release, Date.now());
@@ -821,7 +829,7 @@ test('a stage whose run failed after publishing is green and says the run failed
 test('a verified release badge shows a check and its version with the count in the tooltip', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
-	const releases = releaseSummaries([{ ...finished, state: 'succeeded', publications: published }]);
+	const releases = releaseSummaries([inState({ ...finished, publications: published }, 'succeeded')]);
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ReleaseSummary.astro'));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, { props: { releases } });
@@ -845,8 +853,8 @@ test('a verified release badge shows a check and its version with the count in t
 
 test('a stage with one execution per package stays unfinished until every package succeeds', async () => {
 	const { finished } = await finishedRelease('pending');
-	const run = (id: string, at: number, changes: Partial<Execution>): Execution => ({
-		...finished,
+	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
+		...inState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,
@@ -895,8 +903,8 @@ test('stages follow the configured order and leave out the ones a release skippe
 			},
 		},
 	};
-	const run = (id: string, at: number, changes: Partial<Execution>): Execution => ({
-		...finished,
+	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
+		...inState(finished, state),
 		configuration,
 		id,
 		createdAt: at,
@@ -953,13 +961,13 @@ test('a release stays publishing until the observed workflow that owns its packa
 		},
 	});
 	const configuration = configured(owned);
-	const succeededRelease: Execution = {
+	const succeededRelease: Execution = inState({
 		...finished,
 		configuration,
-		state: 'succeeded',
+
 		publications: [],
 		createdAt: 1,
-	};
+	}, 'succeeded');
 	const observed = (state: Execution['state'], outcome: 'succeeded' | 'failed' | 'cancelled'): Execution => ({
 		...succeededRelease,
 		id: 'observed',
@@ -1020,12 +1028,11 @@ test('two releases of one repository with different tags both stay in the public
 
 test('a later run replaces a failed run only for the same release target', async () => {
 	const { finished } = await finishedRelease('pending');
-	const run = (id: string, at: number, changes: Partial<Execution>): Execution => ({
-		...finished,
+	const run = (id: string, at: number, { state = 'failed', ...changes }: ExecutionChanges): Execution => ({
+		...inState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,
-		state: 'failed',
 		...changes,
 	});
 	const set = (group: string) => ({ preparationId: 'set', group, required: [] });
@@ -1057,7 +1064,7 @@ test('a later run replaces a failed run only for the same release target', async
 
 test('a run that publishes once its checks pass is not waiting for the user', async () => {
 	const { finished } = await finishedRelease('pending');
-	const waiting = { ...finished, id: 'waiting', state: 'awaiting-approval' as const };
+	const waiting = { ...inState(finished, 'awaiting-approval'), id: 'waiting' };
 	const started = { ...waiting, id: 'started', approvedBy: 'start' as const };
 	const streams = finished.configuration.streams;
 	const stream = streams[finished.stream];
@@ -1101,8 +1108,8 @@ test('a run that publishes once its checks pass is not waiting for the user', as
 test('a newer active run decides the release badge over earlier verified publications', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
-	const done = { ...finished, id: 'done', state: 'succeeded' as const, publications: published, createdAt: 1 };
-	const rerun = { ...finished, id: 'rerun', state: 'running' as const, publications: [], createdAt: 2 };
+	const done = { ...inState(finished, 'succeeded'), id: 'done', publications: published, createdAt: 1 };
+	const rerun = { ...inState(finished, 'running'), id: 'rerun', publications: [], createdAt: 2 };
 	const [release] = releaseSummaries([done, rerun]);
 	if (!release) throw new Error('No release');
 	expect([release.latest.id, release.verified, releaseStatus(release).label]).toEqual(['rerun', 1, 'In progress']);
@@ -1110,8 +1117,8 @@ test('a newer active run decides the release badge over earlier verified publica
 
 test('runs created in the same millisecond have one order whatever the input order', async () => {
 	const { finished } = await finishedRelease('pending');
-	const failed = { ...finished, id: 'a-failed', state: 'failed' as const, createdAt: 5 };
-	const retried = { ...finished, id: 'b-running', state: 'running' as const, createdAt: 5 };
+	const failed = { ...inState(finished, 'failed'), id: 'a-failed', createdAt: 5 };
+	const retried = { ...inState(finished, 'running'), id: 'b-running', createdAt: 5 };
 	for (const input of [[failed, retried], [retried, failed]]) {
 		const [release] = releaseSummaries(input);
 		expect([release?.latest.id, release?.runs.map(run => run.id), [...needingUser(input)]]).toEqual([
@@ -1148,7 +1155,7 @@ test('a finished run whose publication cannot be rechecked is blocked and needs 
 		workflowId: 'set',
 		operationCount: 2,
 	};
-	expect(releaseSetSummaries([{ ...finished, state: 'blocked', releaseSet }]).map(summary => summary.state)).toEqual([
+	expect(releaseSetSummaries([inState({ ...finished, releaseSet }, 'blocked')]).map(summary => summary.state)).toEqual([
 		'needs attention',
 	]);
 });
@@ -1459,13 +1466,12 @@ test('a later publication of the released version creates the package tags the r
 		const releaseExecution = await only(bearer(world, await world.cliSession()), 'release');
 		expect([releaseExecution.state, repository.refs.has('tags/widget-v1.1.0')]).toEqual(['succeeded', false]);
 		world.github.verifiesTags = true;
-		await world.coordinator(repository).enqueue({
+		await world.coordinator(repository).enqueue(inState({
 			...releaseExecution,
 			id: 'observed-publication',
 			operation: 'npm-backfill',
 			eventId: 'observed:1',
-			state: 'succeeded',
-		});
+		}, 'succeeded'));
 		await settled(() => repository.refs.has('tags/widget-v1.1.0'));
 		const ref = repository.refs.get('tags/widget-v1.1.0');
 		expect(ref === undefined ? undefined : repository.tagObjects.get(ref)?.commit).toBe(releaseExecution.sourceSha);
@@ -1810,10 +1816,9 @@ test('completion evidence survives execution pagination and later auxiliary work
 		streams: { ...finished.configuration.streams, main: { ...finished.configuration.streams.main!, required } },
 	};
 	const successful = (id: string, name: string): Execution => ({
-		...finished,
+		...inState(finished, 'succeeded'),
 		id,
 		configuration,
-		state: 'succeeded' as const,
 		publications: [{
 			id: `pkg:npm/${name}`,
 			manager: 'npm',
@@ -1823,16 +1828,15 @@ test('completion evidence survives execution pagination and later auxiliary work
 			required: true,
 		}],
 	});
-	const candidate = { ...finished, state: 'failed' as const, version: '0.0.0', updatedAt: 0 };
+	const candidate = { ...inState(finished, 'failed'), version: '0.0.0', updatedAt: 0 };
 	await coordinator.enqueue(successful('part-one', 'widget'));
 	expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([]);
 	await coordinator.enqueue(successful('part-two', 'other'));
 	const [completion] = await Effect.runPromise(store.completionEvidence([candidate]));
 	if (!completion) throw new Error('No completion record');
 	const failure = {
-		...finished,
+		...inState(finished, 'failed'),
 		id: 'attention',
-		state: 'failed' as const,
 		version: '1.0.0',
 		createdAt: completion.completedAt - 1,
 		updatedAt: completion.completedAt - 1,
@@ -1975,13 +1979,13 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 				version: '1.1.0',
 			}),
 		);
-		await coordinator.enqueue({
+		await coordinator.enqueue(inState({
 			...execution,
-			state: 'running',
+
 			runId: identity.runId,
 			runAttempt: identity.attempt,
 			workflowSha: identity.workflowSha,
-		});
+		}, 'running'));
 		return execution;
 	};
 	const same = await create(parent.sourceSha);

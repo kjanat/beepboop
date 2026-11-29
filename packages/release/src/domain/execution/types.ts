@@ -78,7 +78,7 @@ export interface ReleaseStarted {
 	actor: string;
 	force?: true;
 }
-export interface Execution {
+export interface ExecutionCommonFields {
 	prepared?: { edits: Edit[]; head?: string; result?: PreparationResult };
 	releaseSet?: {
 		preparationId: string;
@@ -121,7 +121,6 @@ export interface Execution {
 	workflowSha?: string;
 	helperShas?: string[];
 	version?: string;
-	state: ExecutionState;
 	dependencies: string[];
 	workflow?: WorkflowBinding & { ref: string };
 	runId?: number;
@@ -129,7 +128,6 @@ export interface Execution {
 	github?: GitHubRunState;
 	attempts: number;
 	initiatedBy?: string;
-	cancelledBy?: string;
 	package?: PackageTarget;
 	reservation?: PublishKind;
 	notBefore?: number;
@@ -144,13 +142,34 @@ export interface Execution {
 	reruns?: { id: number; attempt: number }[];
 	versionPrMerge?: VersionPrMerge;
 	approvedAt?: number;
-	approvalRequest?: { actor: string; sourceSha: string };
 	publications: Publication[];
 	artifacts: Artifact[];
 	createdAt: number;
 	updatedAt: number;
 	reason?: string;
 }
+
+export interface ApprovalRequest {
+	actor: string;
+	sourceSha: string;
+}
+export type UnsettledState = Exclude<ExecutionState, 'awaiting-approval' | 'cancelled'>;
+export type AwaitingApprovalExecution = ExecutionCommonFields & {
+	state: 'awaiting-approval';
+	approvalRequest?: ApprovalRequest;
+	cancelledBy?: never;
+};
+export type CancelledExecution = ExecutionCommonFields & {
+	state: 'cancelled';
+	cancelledBy?: string;
+	approvalRequest?: never;
+};
+export type UnsettledExecution = ExecutionCommonFields & {
+	state: UnsettledState;
+	approvalRequest?: never;
+	cancelledBy?: never;
+};
+export type Execution = AwaitingApprovalExecution | CancelledExecution | UnsettledExecution;
 
 export interface ActivityEntry {
 	id: string;

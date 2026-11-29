@@ -31,7 +31,7 @@ import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { createExecution, deriveExecution } from '@/release/domain/execution/execution.ts';
+import { createExecution, deriveExecution, inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
@@ -188,15 +188,15 @@ export class RunObservation extends Context.Service<RunObservation, {
 						if (version) {
 							const target = yield* tagTarget(branch);
 							if (!target) {
-								yield* settle({ ...execution, state: 'failed', reason: `Release tag ${branch} was not found` });
+								yield* settle(inState({ ...execution, reason: `Release tag ${branch} was not found` }, 'failed'));
 								continue;
 							}
 							if (target.type !== 'commit' || target.sha !== snapshot.sha) {
-								yield* settle({
+								yield* settle(inState({
 									...execution,
-									state: 'failed',
-									reason: `Release tag ${branch} does not point at the source commit`,
-								});
+									
+									reason: `Release tag ${branch} does not point at the source commit`
+}, 'failed'));
 								continue;
 							}
 						}
@@ -222,13 +222,13 @@ export class RunObservation extends Context.Service<RunObservation, {
 							)
 							: [];
 						if (mismatched.length) {
-							yield* settle({
+							yield* settle(inState({
 								...execution,
-								state: 'failed',
+								
 								reason: `Tag ${branch} names version ${version}, but ${
 									mismatched.map(p => `${p.name} carries ${p.version}`).join(', ')
-								}`,
-							});
+								}`
+}, 'failed'));
 							continue;
 						}
 						if (!record) {

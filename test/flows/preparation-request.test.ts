@@ -51,8 +51,8 @@ function execution(bump: 'commit' | 'pr', fields: Partial<Execution> = {}): Exec
 			createdAt: 1,
 			updatedAt: 1,
 			state: 'running',
+			...fields,
 		}),
-		...fields,
 	};
 }
 

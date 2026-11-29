@@ -15,13 +15,14 @@ import { storedBinding, storedConfiguration } from '@/persistence/codecs/configu
 import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
-import { completion } from '@/release/domain/execution/execution.ts';
+import { completion, inState } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
 import type {
 	Artifact,
 	AutomationEvent,
 	Execution,
+	ExecutionState,
 	PreparedRelease,
 	ReleasePlan,
 	ReleaseReference,
@@ -154,7 +155,7 @@ export const preparedReleaseSchema: Schema.Codec<PreparedRelease, unknown> = mut
 export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
 	mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String }),
 );
-export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
+const executionFields = {
 	prepared: Schema.optional(
 		mutableStruct({
 			edits: mutableArray(edit),
@@ -208,7 +209,6 @@ export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
 	workflowSha: Schema.optional(Schema.String),
 	helperShas: Schema.optional(strings),
 	version: Schema.optional(Schema.String),
-	state: Schema.Literals(executionStates),
 	dependencies: strings,
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),
 	runId: Schema.optional(Schema.Finite),
@@ -216,7 +216,6 @@ export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
 	github: Schema.optional(githubRunState),
 	attempts: Schema.Finite,
 	initiatedBy: Schema.optional(Schema.String),
-	cancelledBy: Schema.optional(Schema.String),
 	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerName })),
 	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
 	notBefore: Schema.optional(Schema.Finite),
@@ -231,13 +230,25 @@ export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
 	reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),
 	versionPrMerge: Schema.optional(versionPrMerge),
 	approvedAt: Schema.optional(Schema.Finite),
-	approvalRequest: Schema.optional(approvalRequest),
 	publications: mutableArray(packagePublication),
 	artifacts: mutableArray(artifact),
 	createdAt: Schema.Finite,
 	updatedAt: Schema.Finite,
 	reason: Schema.optional(Schema.String),
-});
+};
+const unsettledStates = executionStates.filter(
+	(state): state is Exclude<ExecutionState, 'awaiting-approval' | 'cancelled'> =>
+		state !== 'awaiting-approval' && state !== 'cancelled',
+);
+export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
+	mutableStruct({
+		...executionFields,
+		state: Schema.Literal('awaiting-approval'),
+		approvalRequest: Schema.optional(approvalRequest),
+	}),
+	mutableStruct({ ...executionFields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
+	mutableStruct({ ...executionFields, state: Schema.Literals(unsettledStates) }),
+]);
 export const automationEventSchema: Schema.Codec<AutomationEvent, unknown> = mutableStruct({
 	occurredAt: Schema.optional(Schema.Finite),
 	id: Schema.String,
@@ -269,10 +280,10 @@ export function currentState(execution: Execution): Execution {
 	}
 	if (execution.state !== 'blocked' || execution.github?.kind === 'action-required') return execution;
 	if (execution.operation === releaseOperation && execution.attempts === 0 && execution.approvedAt === undefined) {
-		return { ...execution, state: 'awaiting-approval' };
+		return inState(execution, 'awaiting-approval');
 	}
 	if (execution.runId !== undefined && completion(execution, true) === 'verifying') {
-		return { ...execution, state: 'verifying' };
+		return inState(execution, 'verifying');
 	}
 	return execution;
 }

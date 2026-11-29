@@ -16,6 +16,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 type Api = (path: string, body?: unknown) => Promise<Reply>;
@@ -397,7 +398,7 @@ test('a takeover leaves retries of other operations of its version alone', async
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
 	if (!second) throw new Error('Expected the takeover release');
-	await world.coordinator(repository).enqueue({ ...second, id: 'downstream', operation: 'extra', state: 'failed' });
+	await world.coordinator(repository).enqueue(inState({ ...second, id: 'downstream', operation: 'extra' }, 'failed'));
 	const retried = await api('/api/executions/recover', { id: 'downstream', action: 'retry' });
 	expect(field(retried.body, 'error') ?? '').not.toContain('takes over the version tag');
 }, 60_000);

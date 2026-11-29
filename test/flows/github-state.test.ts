@@ -2,15 +2,7 @@ import { expect, test } from 'bun:test';
 import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, classifyRun } from '@/github/run-state.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import {
-	publishedAfterFailure,
-	rechecked,
-	recheckedPublication,
-	recoverable,
-	runFailedNote,
-	settleRun,
-	unreported,
-} from '@/release/domain/execution/execution.ts';
+import { inState, publishedAfterFailure, rechecked, recheckedPublication, recoverable, runFailedNote, settleRun, unreported } from '@/release/domain/execution/execution.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
@@ -209,7 +201,7 @@ test('a registry recheck keeps a cancelled publication unless the registry gives
 	}
 	const pending = { ...published, outcome: 'pending' as const };
 	expect(recheckedPublication(pending, { ...published, outcome: 'uncertain' }).outcome).toBe('uncertain');
-	const source = { ...execution(), state: 'cancelled' as const };
+	const source = { ...inState(execution(), 'cancelled') };
 	expect(rechecked({ ...source, publications: [{ ...published, outcome: 'failed' }] }).state).toBe('failed');
 	expect(rechecked({ ...source, publications: [published] }).state).toBe('succeeded');
 	const waiting = { ...source, publications: [cancelled] };
@@ -219,14 +211,14 @@ test('a registry recheck keeps a cancelled publication unless the registry gives
 });
 
 test('only failed runs and GitHub cancellations recover; an operator cancellation stays stopped', () => {
-	const cancelled = { ...execution(), state: 'cancelled' as const, publications: [published] };
-	expect(recoverable({ ...execution(), state: 'failed' })).toBe(true);
+	const cancelled = { ...inState(execution(), 'cancelled'), publications: [published] };
+	expect(recoverable(inState(execution(), 'failed'))).toBe(true);
 	expect(recoverable(cancelled)).toBe(true);
 	expect(publishedAfterFailure(cancelled)?.state).toBe('succeeded');
 	const stopped = { ...cancelled, cancelledBy: '42', reason: 'Cancelled by 42' };
 	expect(recoverable(stopped)).toBe(false);
 	expect(publishedAfterFailure(stopped)).toBeUndefined();
-	expect(recoverable({ ...execution(), state: 'succeeded' })).toBe(false);
+	expect(recoverable(inState(execution(), 'succeeded'))).toBe(false);
 });
 
 test('a stored operator cancellation decodes with the actor who cancelled it', () => {

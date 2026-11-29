@@ -20,7 +20,7 @@ import { decodeError } from '@/kernel/errors/decoding.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import type { LedgerPackage } from '@/publication/contract.ts';
-import { reopened } from '@/release/domain/execution/execution.ts';
+import { inState, reopened } from '@/release/domain/execution/execution.ts';
 import { settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { manifestProblems } from '@/release/domain/version.ts';
@@ -256,14 +256,14 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						&& other.version === execution.version
 						&& ['awaiting-approval', 'blocked', 'pending', 'ready', 'failed'].includes(other.state)
 					) {
-						yield* executions.put({ ...other, state: 'cancelled', reason: `Superseded by ${execution.id}` });
+						yield* executions.put(inState({ ...other, reason: `Superseded by ${execution.id}` }, 'cancelled'));
 					}
 				}
 			});
 			const admit = Effect.fnUntraced(function*(execution: Execution, actor: string, target: string) {
 				const clock = yield* Clock.Clock;
 				yield* store.audit(actor, 'release.publish', target);
-				const next: Execution = { ...execution, state: 'ready', approvedAt: clock.currentTimeMillisUnsafe() };
+				const next: Execution = inState({ ...execution, approvedAt: clock.currentTimeMillisUnsafe() }, 'ready');
 				delete next.reason;
 				yield* supersedeVersion(next);
 				yield* executions.put(next);
@@ -298,7 +298,9 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const prior = execution.approvalRequest;
 					if (prior?.sourceSha === execution.sourceSha && execution.reason === reason) return execution;
 					const request = prior?.sourceSha === execution.sourceSha ? prior : { actor, sourceSha: execution.sourceSha };
-					const next = { ...execution, approvalRequest: request, reason };
+					const next: Execution = execution.state === 'awaiting-approval'
+						? { ...execution, approvalRequest: request, reason }
+						: { ...execution, reason };
 					yield* executions.put(next);
 					return next;
 				}
@@ -366,12 +368,12 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					&& !settledStates.includes(other.state)
 				);
 				if (newer) {
-					yield* executions.put({ ...execution, state: 'cancelled', reason: `Superseded by ${newer.id}` });
+					yield* executions.put(inState({ ...execution, reason: `Superseded by ${newer.id}` }, 'cancelled'));
 					return true;
 				}
 				const conflict = yield* refs.tagProblem(execution, true);
 				if (conflict) {
-					yield* executions.put({ ...execution, state: 'cancelled', reason: conflict });
+					yield* executions.put(inState({ ...execution, reason: conflict }, 'cancelled'));
 					return true;
 				}
 				const waiting = (yield* ungranted(execution)) ?? (yield* upstream(execution, all));
@@ -384,7 +386,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					? { pending: [], failed: [], skipped: [] }
 					: yield* commitChecks(execution);
 				if (execution.approvedBy === 'start' && failed.length) {
-					yield* executions.put({ ...execution, state: 'failed', reason: failed.join('; ') });
+					yield* executions.put(inState({ ...execution, reason: failed.join('; ') }, 'failed'));
 					return true;
 				}
 				const problems = [...failed, ...pending];
@@ -442,7 +444,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						yield* executions.put(current);
 					}
 					if (blocked && current.approvedBy === 'start') {
-						yield* executions.put({ ...current, state: 'failed', reason: blocked });
+						yield* executions.put(inState({ ...current, reason: blocked }, 'failed'));
 						return 'continue' as const;
 					}
 					if (blocked) return 'continue' as const;
@@ -532,7 +534,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							: []),
 					]).filter(outcome => outcome.state !== 'passed' && !skips.some(skip => sameGate(skip.gate, outcome.gate)));
 					const next: Execution = execution.state === 'failed'
-						? { ...execution, state: 'awaiting-approval', publications: reopened(execution.publications) }
+						? inState({ ...execution, publications: reopened(execution.publications) }, 'awaiting-approval')
 						: { ...execution };
 					delete next.reason;
 					if (!stopping.length) {

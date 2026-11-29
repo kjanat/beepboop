@@ -7,7 +7,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { Store } from '@/automation/store';
 import { requireReady } from '@/domain/repository';
-import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
+import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;
 eachWorld(created => {
@@ -45,8 +45,7 @@ async function fixture(state: 'running' | 'blocked' | 'verifying' | 'failed' | '
 	const run = repository.runs.find(run => run.id === 123);
 	if (!run) throw new Error('Workflow run missing');
 	await coordinator.enqueue({
-		...execution,
-		state,
+		...inState(execution, state),
 		attempts: 1,
 		runId: run.id,
 		runAttempt: 1,

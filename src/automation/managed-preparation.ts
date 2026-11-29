@@ -6,6 +6,7 @@ import { recover } from '@/kernel/errors/classify.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { landsByCommit, preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -25,7 +26,7 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 					if (!operation || execution.workflow) return yield* precondition('Invalid managed operation');
 					yield* Effect.gen(function*() {
 						if (operation.result) {
-							yield* executions.put({ ...execution, state: 'succeeded' });
+							yield* executions.put(inState(execution, 'succeeded'));
 							return;
 						}
 						if (operation.plan.requiresPreparation || operation.plan.sourceSha !== execution.sourceSha) {
@@ -54,11 +55,11 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 						yield* executions.put(execution);
 					}).pipe(
 						recover(error =>
-							executions.put({
+							executions.put(inState({
 								...execution,
-								state: landsByCommit(execution) && error.problem.code === 'precondition' ? 'failed' : 'uncertain',
-								reason: decodeError(error),
-							})
+								
+								reason: decodeError(error)
+}, landsByCommit(execution) && error.problem.code === 'precondition' ? 'failed' : 'uncertain'))
 						),
 					);
 				}),

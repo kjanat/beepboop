@@ -5,6 +5,7 @@ import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ExecutionCommitted } from '@/release/services/coordinator/executions.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
@@ -52,8 +53,8 @@ function execution(id: string, fields: Partial<Execution> = {}): Execution {
 			createdAt: 1,
 			updatedAt: 1,
 			state: 'ready',
+			...fields,
 		}),
-		...fields,
 	};
 }
 
@@ -93,7 +94,7 @@ test('putting an execution stamps it, asks for a reconcile within fifteen second
 			yield* executions.onCommitted(listener('first'));
 			yield* executions.onCommitted(listener('second'));
 			yield* executions.put(first);
-			yield* executions.put({ ...first, state: 'running' });
+			yield* executions.put(inState(first, 'running'));
 			return yield* executions.get('a');
 		}),
 	);
@@ -138,7 +139,7 @@ test('an execution that moves on drops the reason it carried, and isolating it r
 		Effect.gen(function*() {
 			const executions = yield* Executions;
 			yield* executions.put(execution('a', { state: 'dispatching', reason: 'Waiting for a runner' }));
-			yield* executions.put({ ...(yield* executions.get('a')), state: 'running' });
+			yield* executions.put(inState((yield* executions.get('a')), 'running'));
 			const moved = (yield* executions.get('a')).reason;
 			yield* executions.isolate('a', failure);
 			const isolated = yield* executions.get('a');
@@ -234,7 +235,7 @@ test('only a succeeded observed run with a waiting operation has continuations, 
 			const executions = yield* Executions;
 			return {
 				pending: yield* executions.pendingContinuations(observed),
-				running: yield* executions.pendingContinuations({ ...observed, state: 'running' }),
+				running: yield* executions.pendingContinuations(inState(observed, 'running')),
 				manual: yield* executions.pendingContinuations({ ...observed, eventId: 'manual-o' }),
 				refused: yield* Effect.flip(executions.continuations(observed)),
 			};

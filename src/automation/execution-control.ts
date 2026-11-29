@@ -23,7 +23,7 @@ import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { deriveExecution, recoverable, reopened } from '@/release/domain/execution/execution.ts';
+import { deriveExecution, inState, recoverable, reopened } from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { Execution, PreparedRelease, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -34,9 +34,9 @@ import { Executions, RepositoryRevisions } from '@/release/services/coordinator/
 import { binaryLegs } from '@/setup/workflows/binaries.ts';
 
 function freshRun(execution: Execution, workflow: Execution['workflow']): Execution {
-	return {
+	return inState({
 		...execution,
-		state: 'ready',
+		
 		supersededRuns: [...(execution.supersededRuns ?? []), ...(execution.runId ? [execution.runId] : [])],
 		runId: undefined,
 		runAttempt: undefined,
@@ -44,8 +44,8 @@ function freshRun(execution: Execution, workflow: Execution['workflow']): Execut
 		workflowSha: undefined,
 		artifacts: execution.artifacts.filter(artifact => artifact.runId !== execution.runId),
 		...(workflow ? { workflow } : {}),
-		publications: reopened(execution.publications),
-	};
+		publications: reopened(execution.publications)
+}, 'ready');
 }
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
 	const upgraded: Execution = { ...prior, started };
@@ -109,12 +109,12 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return (yield* executions.all).filter(old =>
 						old.stream === incoming.stream && operations.has(old.operation) && operations.get(old.operation) !== old.id
 						&& ['pending', 'ready'].includes(old.state)
-					).map((old): Execution => ({
+					).map((old): Execution => (inState({
 						...old,
-						state: 'cancelled',
+						
 						reason: 'Superseded before dispatch',
-						updatedAt: now,
-					}));
+						updatedAt: now
+}, 'cancelled')));
 				},
 			);
 			const supersedePending = Effect.fnUntraced(function*(incoming: Execution) {
@@ -234,11 +234,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* wake;
 					return rerun;
 				}
-				const waiting: Execution = {
+				const waiting: Execution = inState({
 					...started,
-					state: 'awaiting-approval',
-					publications: reopened(prior.publications),
-				};
+					
+					publications: reopened(prior.publications)
+}, 'awaiting-approval');
 				delete waiting.reason;
 				yield* executions.put(waiting);
 				yield* wake;
@@ -474,7 +474,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (
 							execution.operation === releaseOperation && execution.attempts === 0 && execution.approvedAt === undefined
 						) {
-							const next: Execution = { ...execution, state: 'awaiting-approval', publications };
+							const next: Execution = inState({ ...execution, publications }, 'awaiting-approval');
 							delete next.reason;
 							yield* executions.put(next);
 							yield* wake;
@@ -516,12 +516,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
 						}
 					}
-					const next: Execution = {
-						...execution,
-						state: 'cancelled',
-						cancelledBy: actor,
-						reason: `Cancelled by ${actor}`,
-					};
+					const next: Execution = { ...inState(execution, 'cancelled'), reason: `Cancelled by ${actor}` };
+					if (next.state === 'cancelled') next.cancelledBy = actor;
 					yield* executions.put(next);
 					yield* store.audit(actor, 'execution.cancel', id);
 					return next;

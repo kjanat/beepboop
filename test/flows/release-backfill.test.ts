@@ -10,7 +10,7 @@ import { Effect } from 'effect';
 import { Automation } from '@/automation/service';
 import { routes } from '@/contract/routes';
 import { requireReady } from '@/domain/repository';
-import { createExecution } from '@/release/domain/execution/execution.ts';
+import { createExecution, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;
 eachWorld(created => {
@@ -53,9 +53,9 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 			sourceSha: commit,
 			version: '1.0.0',
 		});
-		return yield* service.coordinators.enqueue(repository.id, {
+		return yield* service.coordinators.enqueue(repository.id, inState({
 			...execution,
-			state: 'failed',
+			
 			release: {
 				id: 'github:published',
 				repository: { id: repository.id, name: repository.name },
@@ -66,8 +66,8 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 				releaseId: 999,
 				artifacts: [],
 				publications: [],
-			},
-		});
+			}
+}, 'failed'));
 	}));
 	repository.releases.push({
 		id: 999,

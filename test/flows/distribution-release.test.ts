@@ -15,7 +15,7 @@ import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
+import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World, key: SigningKey | undefined;
 eachWorld(created => {
@@ -170,13 +170,12 @@ async function fixture(
 			inputs: { beepboop_execution_id: execution.id },
 		});
 		await coordinator.enqueue({
-			...execution,
+			...inState(execution, register ? 'dispatching' : options.cancelled ? 'cancelled' : 'running'),
 			...(options.companion ? { moduleTags: [{ id: 'pkg:golang/github.com/octo/widget/go', prefix: 'go/v' }] } : {}),
 			dependencies,
 			...(register
-				? { state: 'dispatching' as const, attempts: 1 }
+				? { attempts: 1 }
 				: {
-					state: options.cancelled ? 'cancelled' as const : 'running' as const,
 					runId: identity.runId,
 					runAttempt: identity.attempt,
 					workflowSha,

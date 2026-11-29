@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { Effect, Exit } from 'effect';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
 import { ReleaseHistory } from '@/release/domain/history.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
 
@@ -82,7 +83,7 @@ test('same-pass writes refresh cached negative and positive completion results a
 	}];
 	history.update(publication);
 	expect(history.completed(preparation, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual(['prepare', 'publish']);
-	history.update({ ...publication, state: 'failed' });
+	history.update(inState(publication, 'failed'));
 	expect(history.completed(preparation, ['pkg:npm/widget'])).toBeUndefined();
 	history.update({ ...publication, version: '2.0.0' });
 	expect(history.completed(preparation, ['pkg:npm/widget'])).toBeUndefined();

@@ -18,7 +18,17 @@ import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
-import type { Configuration, Execution, ReleaseReference, WorkflowBinding } from '@/release/domain/execution/types.ts';
+import type {
+	AwaitingApprovalExecution,
+	CancelledExecution,
+	Configuration,
+	Execution,
+	ExecutionState,
+	ReleaseReference,
+	UnsettledExecution,
+	UnsettledState,
+	WorkflowBinding,
+} from '@/release/domain/execution/types.ts';
 import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
@@ -162,6 +172,16 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		return execution;
 	});
 }
+export function inState(execution: Execution, state: 'awaiting-approval'): AwaitingApprovalExecution;
+export function inState(execution: Execution, state: 'cancelled'): CancelledExecution;
+export function inState(execution: Execution, state: UnsettledState): UnsettledExecution;
+export function inState(execution: Execution, state: ExecutionState): Execution;
+export function inState(execution: Execution, state: ExecutionState): Execution {
+	const { approvalRequest, cancelledBy, ...fields } = execution;
+	if (state === 'awaiting-approval') return { ...fields, state, ...(approvalRequest ? { approvalRequest } : {}) };
+	if (state === 'cancelled') return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
+	return { ...fields, state };
+}
 export function runTitle(execution: Execution): string {
 	const label = execution.operation === prepareOperation
 		? 'Prepare'
@@ -214,8 +234,8 @@ export const runFailedNote = 'The workflow run failed after every required publi
 export function settle(execution: Execution, runSucceeded: boolean): Execution {
 	const state = completion(execution, runSucceeded);
 	return !runSucceeded && state === 'succeeded'
-		? { ...execution, state, reason: runFailedNote }
-		: { ...execution, state };
+		? { ...inState(execution, state), reason: runFailedNote }
+		: inState(execution, state);
 }
 /** Settle the publication lifecycle without discarding the provider's outcome. */
 export function settleRun(execution: Execution, result: RunOutcome): Execution {
@@ -272,7 +292,7 @@ export function rechecked(execution: Execution): Execution {
 	if (published) return published;
 	return execution.state === 'cancelled' && recoverable(execution)
 			&& requiredPublications(execution).some((p) => p.outcome === 'failed')
-		? { ...execution, state: 'failed' }
+		? inState(execution, 'failed')
 		: execution;
 }
 export function recheckable(publication: Publication): boolean {

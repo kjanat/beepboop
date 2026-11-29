@@ -17,13 +17,7 @@ import { precondition } from '@/kernel/errors/domain-error.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Publication } from '@/publication/publication.ts';
-import {
-	dependenciesReady,
-	expectedRunTitle,
-	mergePublications,
-	settleRun,
-	validatePublicationIdentity,
-} from '@/release/domain/execution/execution.ts';
+import { dependenciesReady, expectedRunTitle, inState, mergePublications, settleRun, validatePublicationIdentity } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution, PreparationResult } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -109,17 +103,17 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
 					const resolvedInputs = yield* resolveInputs(execution, dependencies);
-					const next: Execution = {
+					const next: Execution = inState({
 						...settleRun(execution, classifyRun(run)),
 						resolvedInputs,
-						state: 'running',
+						
 						runId: identity.runId,
 						runAttempt: identity.attempt,
 						workflowSha: identity.workflowSha,
 						helperShas: [
 							...new Set([...(execution.helperShas ?? []), identity.helperSha ?? identity.workflowSha]),
-						],
-					};
+						]
+}, 'running');
 					yield* executions.put(next);
 					return next;
 				}),
