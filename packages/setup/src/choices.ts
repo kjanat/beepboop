@@ -3,7 +3,7 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalPolicyOf, releaseStarts, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
@@ -61,7 +61,10 @@ export function completeChoices(
 				...(stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? []),
 				...(stream.observe?.flatMap(entry => entry.publications) ?? []),
 			]);
-			const complete = (operation: Operation, workflow: SetupWorkflow | undefined): SetupWorkflow | undefined => {
+			const complete = (
+				operation: ReservedOperation,
+				workflow: SetupWorkflow | undefined,
+			): SetupWorkflow | undefined => {
 				if (!workflow) return undefined;
 				const scope = {
 					name: stream.name,

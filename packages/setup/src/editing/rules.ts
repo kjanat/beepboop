@@ -2,7 +2,7 @@ import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/work
 import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, VersionBump } from '@/domain/release-start.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
@@ -63,12 +63,12 @@ export function binaryTargetDefaults(
 		?? defaultBinaryTargets.filter(target => ticked.every(entry => entry.candidate?.targets.includes(target) ?? true));
 }
 
-export function generatedJob(role: Operation): string {
+export function generatedJob(role: ReservedOperation): string {
 	return role === prepareOperation ? 'prepare' : 'publish';
 }
 
 export function inferredJob(
-	role: Operation,
+	role: ReservedOperation,
 	stream: string,
 	file: string,
 	evidence: WorkflowEvidence | undefined,

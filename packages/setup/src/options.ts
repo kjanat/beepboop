@@ -7,7 +7,7 @@ import {
 	unconfigured,
 } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import { streamVersioning, versionPrMerges } from '@/domain/setup-terms.ts';
@@ -17,7 +17,7 @@ import { bumpable, startable } from '@/setup/contract.ts';
 import type { SetupPlan } from '@/setup/plan.ts';
 import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
-const operations: readonly Operation[] = reservedOperations;
+const operations: readonly ReservedOperation[] = reservedOperations;
 export function setupOptions(plan: SetupPlan): SetupOption[] {
 	const candidates = plan.packageIds.filter((_, index) => {
 		const pkg = plan.inventory.packages[index];
@@ -136,7 +136,7 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 			const packages = [...new Set([...stream.packages, ...offered])].filter(id =>
 				state({ kind: 'package', stream: stream.name, package: id })
 			);
-			const binding = (operation: Operation): SetupWorkflow | undefined => {
+			const binding = (operation: ReservedOperation): SetupWorkflow | undefined => {
 				const current = stream[operation];
 				const candidates = own.flatMap(option =>
 					option.kind === 'workflow' && option.operation === operation ? [option] : []
@@ -154,7 +154,7 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 					publicationSteps: {},
 				};
 			};
-			const handover = (operation: Operation, chosen: SetupWorkflow | undefined): SetupWorkflow | undefined => {
+			const handover = (operation: ReservedOperation, chosen: SetupWorkflow | undefined): SetupWorkflow | undefined => {
 				if (!chosen) return undefined;
 				const ticked = own.flatMap(option =>
 					option.kind === 'triggers' && option.operation === operation && state(option) ? [option.value] : []

@@ -4,7 +4,7 @@ import { failure } from '@/cli/render/output.ts';
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { packageLabel } from '@/domain/package-label.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
@@ -236,7 +236,7 @@ function binaries(
 function generated(
 	plan: SetupPlan,
 	stream: string,
-	role: Operation,
+	role: ReservedOperation,
 	packages: readonly string[],
 	given: Record<string, unknown>,
 ): Effect.Effect<Record<string, unknown>, CLIError> {

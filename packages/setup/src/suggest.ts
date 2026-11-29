@@ -14,7 +14,7 @@ import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
@@ -114,7 +114,7 @@ export function suggested(
 			const { file: _file, ...input } = before;
 			return input;
 		};
-		const choose = (operation: Operation): SetupWorkflow | undefined => {
+		const choose = (operation: ReservedOperation): SetupWorkflow | undefined => {
 			const binding = object(object(current[operation]).workflow);
 			const input = typeof binding.file === 'string' ? generator(binding, previous?.[operation]) : undefined;
 			if (typeof binding.file === 'string' && input) {

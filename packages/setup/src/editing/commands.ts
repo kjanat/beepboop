@@ -1,5 +1,5 @@
 import type { ManagerName } from '@/domain/catalog.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
@@ -34,7 +34,7 @@ function fileSlug(value: string) {
 	return slug(value).slice(0, 70) || 'packages';
 }
 export function suggestedWorkflowFile(
-	role: Operation,
+	role: ReservedOperation,
 	selection: Selection,
 	plan: SetupPlan,
 	reserved: string[] = [],
@@ -58,7 +58,7 @@ export function defaultTagPrefix(stream: string, streams: number): string {
 	return streams === 1 || stream === 'main' ? 'v' : `${stream}-v`;
 }
 type Context = Pick<SetupPlan, 'inventory' | 'preparation'>;
-export function suggestedCommands(role: Operation, selection: Selection, plan: Context): string {
+export function suggestedCommands(role: ReservedOperation, selection: Selection, plan: Context): string {
 	if (ungenerated(selection).length) return '';
 	if (role === releaseOperation) return selection.packages.length ? ledgerCommand : '';
 	const commands = managerCommands(selection, plan);
@@ -133,7 +133,7 @@ function managerCommands(selection: Selection, plan: Context): string {
 		.join('\n');
 }
 export function refreshedCommands(
-	role: Operation,
+	role: ReservedOperation,
 	commands: string,
 	selection: Selection,
 	candidates: Selection['packages'],

@@ -2,7 +2,7 @@ import type { Schema } from 'effect';
 import { Result } from 'effect';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
 import { generatedWorkflow, workflowTriggers } from '@/domain/workflow-setup.ts';
@@ -157,7 +157,7 @@ export interface WorkflowEditor {
 }
 export function workflow(
 	parent: HTMLElement,
-	role: Operation,
+	role: ReservedOperation,
 	plan: SetupPlan,
 	selection: () => Selection,
 	initial?: SetupWorkflow,

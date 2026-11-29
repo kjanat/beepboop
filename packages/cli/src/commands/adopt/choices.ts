@@ -8,7 +8,7 @@ import type { BinaryRelease } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut, supportedTargets } from '@/domain/binary-platforms.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
 import { packageLabel } from '@/domain/package-label.ts';
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import {
@@ -153,7 +153,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
 			);
 		}
-		const created: { choice: SetupWorkflow; stream: SetupChoices['streams'][number]; role: Operation }[] = [];
+		const created: { choice: SetupWorkflow; stream: SetupChoices['streams'][number]; role: ReservedOperation }[] = [];
 		const files = () =>
 			choices.streams.flatMap(stream =>
 				[stream.prepare?.file, stream.release?.file].filter((file): file is string => !!file)
@@ -183,7 +183,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			});
 		const chooseWorkflow = (
 			stream: SetupChoices['streams'][number],
-			role: Operation,
+			role: ReservedOperation,
 			previous?: SetupWorkflow,
 			previousPackages: readonly string[] = [],
 			rejected: ReadonlySet<string> = new Set(),
