@@ -15,16 +15,18 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
+import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import { startsReleases } from '@/discovery/domain/contract.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';
 import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';
-import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 
-export function releaseVersion(value: string): Effect.Effect<string | { bump: SemanticVersionIncrement }, CLIError> {
+export type ReleaseVersionInput = InputOf<typeof routes.releasesPlan>['version'];
+
+export function releaseVersion(value: string): Effect.Effect<ReleaseVersionInput, CLIError> {
 	const bump = semanticVersionIncrements.find(increment => increment === value);
 	return bump ? Effect.succeed({ bump }) : semverPattern.test(value)
 		? Effect.succeed(value)
