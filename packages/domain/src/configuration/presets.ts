@@ -11,6 +11,7 @@ import { parsePresetReference } from '@/domain/preset.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { operationInput } from '@/domain/workflow-inputs.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -30,8 +31,8 @@ export function mergeConfiguration(
 			// Generated phase inputs belong to the old shared workflow, including when inherited from a preset.
 			// Keep other inherited inputs and allow an explicitly supplied phase input to override this cleanup.
 			const inputs = record(base.inputs);
-			if (Result.isSuccess(inputs) && Object.hasOwn(inputs.success, 'beepboop_operation')) {
-				const { beepboop_operation: _operation, ...userInputs } = inputs.success;
+			if (Result.isSuccess(inputs) && Object.hasOwn(inputs.success, operationInput)) {
+				const { [operationInput]: _operation, ...userInputs } = inputs.success;
 				result.inputs = userInputs;
 			}
 		}

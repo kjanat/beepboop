@@ -21,6 +21,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
+import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/publication/contract.ts';
@@ -43,7 +44,7 @@ const prepareMinutes = 120;
 export function publishMinutes(packages: number): number {
 	return Math.min(360, publishWaitMinutes + 60 * packages);
 }
-const executionInput = expression('inputs.beepboop_execution_id');
+const executionInput = expression(`inputs.${executionIdInput}`);
 const runName = expression('inputs.beepboop_title || github.workflow');
 
 function jobsOf(source: string | undefined): Record<string, unknown> {
@@ -67,7 +68,7 @@ export interface WorkflowCredentials {
 	unresolved: string[];
 }
 function operationGate(operation: string): string {
-	return expression(`inputs.beepboop_operation == '${operation}'`);
+	return expression(`inputs.${operationInput} == '${operation}'`);
 }
 function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
@@ -193,15 +194,15 @@ function acrossJobs(
 		problems.push('a workflow that runs Beepboop in several jobs must run only on workflow_dispatch');
 	}
 	const inputs = object(object(object(root.on).workflow_dispatch).inputs);
-	const execution = object(inputs.beepboop_execution_id), title = object(inputs.beepboop_title);
+	const execution = object(inputs[executionIdInput]), title = object(inputs[titleInput]);
 	if (execution.type !== 'string' || execution.required !== true) {
-		problems.push('workflow_dispatch needs the required string input beepboop_execution_id');
+		problems.push(`workflow_dispatch needs the required string input ${executionIdInput}`);
 	}
 	if (title.type !== 'string' || title.required === true) {
 		problems.push('workflow_dispatch needs the optional string input beepboop_title');
 	}
 	for (const [name, value] of Object.entries(inputs)) {
-		const own = name === 'beepboop_execution_id' || name === 'beepboop_title';
+		const own = name === executionIdInput || name === titleInput;
 		if (!own && object(value).required === true && object(value).default === undefined) {
 			problems.push(`required dispatch input ${name} needs a configured default`);
 		}
@@ -223,7 +224,7 @@ function acrossJobs(
 			problems.push(`job ${name}: begin needs a static step ID`);
 		}
 		if (object(begins[0]?.with)['execution-id'] !== executionInput) {
-			problems.push(`job ${name}: begin must take inputs.beepboop_execution_id`);
+			problems.push(`job ${name}: begin must take inputs.${executionIdInput}`);
 		}
 		if (begins[0]?.if !== undefined || begins[0]?.['continue-on-error']) {
 			problems.push(`job ${name}: run begin without if or continue-on-error`);
@@ -380,7 +381,7 @@ export function integrateReleaseWorkflow(
 				|| !guards(jobs[prepareJob], prepareOperation) || !guards(jobs[publishJob], releaseOperation)
 				|| Object.keys(object(raw.on)).some(event => event !== 'workflow_dispatch'))
 		) {
-			return fail('shared workflows need separate preparation and publication jobs guarded by beepboop_operation');
+			return fail(`shared workflows need separate preparation and publication jobs guarded by ${operationInput}`);
 		}
 		for (const job of [prepareJob, publishJob]) {
 			if (!existing) document.setIn(['jobs', job], document.createNode({ 'runs-on': hostedRunners.linux, steps: [] }));
@@ -407,7 +408,7 @@ export function integrateReleaseWorkflow(
 			notes.push(...result.notes);
 		}
 		const combined = parseDocument(source);
-		combined.setIn(['on', 'workflow_dispatch', 'inputs', 'beepboop_operation'], {
+		combined.setIn(['on', 'workflow_dispatch', 'inputs', operationInput], {
 			description: 'Release step',
 			type: 'choice',
 			options: [...reservedOperations],
@@ -617,14 +618,14 @@ function integrate(
 	const trigger = choice.triggers === 'dispatchOnly' ? {} : object(root.on);
 	const dispatch = object(trigger.workflow_dispatch), inputs = object(dispatch.inputs);
 	for (const [name, value] of Object.entries(inputs)) {
-		if (name !== 'beepboop_execution_id' && object(value).required === true && object(value).default === undefined) {
+		if (name !== executionIdInput && object(value).required === true && object(value).default === undefined) {
 			fail(`required dispatch input ${name} needs a configured default`);
 		}
 	}
 	if (events.some(event => event !== 'workflow_dispatch') && choice.triggers === 'dispatchOnly') {
 		notes.push(`${choice.file}: replaces ${events.join(', ')} triggers with Beepboop dispatches.`);
 	}
-	const existingId = object(inputs.beepboop_execution_id), existingTitle = object(inputs.beepboop_title);
+	const existingId = object(inputs[executionIdInput]), existingTitle = object(inputs[titleInput]);
 	document.set('run-name', runName);
 	document.set('on', {
 		...trigger,
@@ -632,10 +633,10 @@ function integrate(
 			...dispatch,
 			inputs: {
 				...inputs,
-				beepboop_execution_id: existingId.type === 'string' && existingId.required === true
+				[executionIdInput]: existingId.type === 'string' && existingId.required === true
 					? existingId
 					: { description: 'Beepboop execution', required: true, type: 'string' },
-				beepboop_title: existingTitle.type === 'string' && existingTitle.required !== true
+				[titleInput]: existingTitle.type === 'string' && existingTitle.required !== true
 					? existingTitle
 					: { description: 'Beepboop run title', required: false, type: 'string' },
 			},
@@ -689,7 +690,7 @@ function integrate(
 			fail('existing begin action belongs to a different stream or operation');
 		}
 		if (object(existingBegin.with)['execution-id'] !== executionInput) {
-			fail('existing begin action must take inputs.beepboop_execution_id');
+			fail(`existing begin action must take inputs.${executionIdInput}`);
 		}
 	} else {
 		const checkouts = steps.filter(isCheckout);

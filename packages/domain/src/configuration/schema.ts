@@ -47,6 +47,7 @@ import {
 	versionScopeDescription,
 } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
+import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import {
 	actionsRevisionPattern,
 	tagPrefixSchema,
@@ -302,7 +303,7 @@ function bindingSchema() {
 			]);
 		}
 		for (const key of Object.keys(binding.inputs ?? {})) {
-			if (key === 'beepboop_execution_id' || (binding.each && key === 'package')) {
+			if (key === executionIdInput || (binding.each && key === 'package')) {
 				issue(ctx, 'reserved-operation', `Input ${key} is set by Beepboop`, ['inputs', key]);
 			}
 		}

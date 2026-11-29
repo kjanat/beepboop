@@ -36,6 +36,7 @@ import {
 } from '@/domain/setup-terms.ts';
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
+import { operationInput } from '@/domain/workflow-inputs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -605,8 +606,8 @@ function drafted(
 					operation === releaseOperation && object(binding.refs).prefix === 'v' && current.packageTags === undefined
 					&& packageTags.length
 				) updated.packageTags = packageTags;
-				if (shared) inputs.beepboop_operation = operation;
-				else delete inputs.beepboop_operation;
+				if (shared) inputs[operationInput] = operation;
+				else delete inputs[operationInput];
 				if (Object.keys(inputs).length) binding.inputs = inputs;
 				else delete binding.inputs;
 				if (binding.mode === observeMode || inherited.mode === observeMode) binding.mode = dispatchMode;

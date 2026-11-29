@@ -8,6 +8,7 @@ import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 
 function versioned(reference: string): boolean {
@@ -166,13 +167,13 @@ export function validateAgainst(
 			if (
 				workflow
 				&& (!workflow.events.includes('workflow_dispatch')
-					|| !workflow.dispatchInputs.includes('beepboop_execution_id'))
+					|| !workflow.dispatchInputs.includes(executionIdInput))
 			) {
 				report(
 					severity,
 					'binding-not-dispatchable',
 					at,
-					`Stream ${name} ${operation}: ${binding.file} needs a workflow_dispatch trigger with a beepboop_execution_id input`,
+					`Stream ${name} ${operation}: ${binding.file} needs a workflow_dispatch trigger with a ${executionIdInput} input`,
 				);
 			}
 			if (binding.ref?.includes('*')) {
