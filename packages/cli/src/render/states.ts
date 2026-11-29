@@ -1,10 +1,16 @@
 import type { State } from '@/cli/render/look.ts';
 import type { BinaryProgress, ExecutionState, PackageTagView, Tone } from '@/contract/views.ts';
 import { executionTone, publicationTone } from '@/contract/views.ts';
+import type { RegistryStateName } from '@/domain/destinations.ts';
 import type { GitHubJobKind } from '@/domain/github-run-state.ts';
 
 const stateTable = {
-	inventory: { published: 'published', missing: 'waiting' },
+	inventory: {
+		published: 'published',
+		missing: 'waiting',
+		failed: 'skipped',
+		unchecked: 'skipped',
+	} satisfies Record<RegistryStateName, State>,
 	packageTag: {
 		exists: 'skipped',
 		conflict: 'failed',
@@ -28,15 +34,8 @@ const stateTable = {
 	} satisfies Record<Exclude<GitHubJobKind, 'unknown'>, State>,
 } as const satisfies Record<string, Readonly<Record<string, State>>>;
 
-const fallback = { inventory: 'skipped' } as const satisfies Record<
-	string,
-	State
->;
-
-export function stateOf(subject: keyof typeof fallback, outcome: string | undefined): State {
-	const states: Readonly<Record<string, State>> = stateTable[subject];
-	const state = outcome !== undefined && Object.hasOwn(states, outcome) ? states[outcome] : undefined;
-	return state ?? fallback[subject];
+export function inventoryState(status: RegistryStateName | undefined): State {
+	return stateTable.inventory[status ?? 'unchecked'];
 }
 
 const toneState = {

@@ -6,7 +6,7 @@ import { failure } from '@/cli/render/output.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
-import { approvalPolicies, versionBump } from '@/domain/release-start.ts';
+import { approvalPolicies, releaseStart, versionBump } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
 	publishWhenNames,
@@ -22,6 +22,8 @@ import { looseStruct, mutableArray, mutableStruct, schemaIssues } from '@/kernel
 export const streamSchema = looseStruct({
 	versioning: Schema.Literals(streamVersioning),
 	packages: Schema.optional(mutableArray(Schema.String)),
+	packageTags: Schema.optional(mutableArray(Schema.String)),
+	start: Schema.optional(mutableArray(releaseStart)),
 	versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags') })),
 	versionFiles: Schema.optional(mutableArray(Schema.Unknown)),
 	prepare: looseStruct({

@@ -25,6 +25,7 @@ export const releaseStarts = refined(
 });
 export const versionBumps = ['commit', 'pr'] as const;
 export type VersionBump = typeof versionBumps[number];
+export const defaultVersionBump: VersionBump = 'pr';
 export const versionBump = Schema.Literals(versionBumps).annotate({
 	identifier: 'versionBump',
 	description:

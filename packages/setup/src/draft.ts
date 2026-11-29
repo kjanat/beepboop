@@ -26,7 +26,7 @@ import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { defaultApprovalPolicy, startWorkflowFile } from '@/domain/release-start.ts';
+import { defaultApprovalPolicy, defaultVersionBump, startWorkflowFile } from '@/domain/release-start.ts';
 import {
 	publishWhenNames,
 	publishWhenSentences,
@@ -276,7 +276,7 @@ function proposalMarkdown(
 		if (stream.release) {
 			const inherited = resolved?.streams[stream.name];
 			const policy = stream.approval ?? inherited?.release.approval ?? defaultApprovalPolicy;
-			const bump = stream.bump ?? inherited?.prepare.bump ?? 'pr';
+			const bump = stream.bump ?? inherited?.prepare.bump ?? defaultVersionBump;
 			const landing = bump === 'commit'
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';

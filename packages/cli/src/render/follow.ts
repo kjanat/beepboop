@@ -18,7 +18,7 @@ export const followLimit = Duration.minutes(60);
 export interface Followed {
 	repository: string;
 	repositoryId: number;
-	defaultBranch: string;
+	defaultBranch?: string;
 	stream: string;
 	version: string;
 	execution: { id: string };
@@ -223,7 +223,7 @@ export function followRelease(
 						return;
 					}
 					spinner.update(
-						`Version commit ${look.sha(prepared.head)} is on ${followed.defaultBranch}. Waiting for Beepboop to see it`,
+						`Version commit ${look.sha(prepared.head)} is on ${followed.defaultBranch ?? 'the default branch'}. Waiting for Beepboop to see it`,
 					);
 				}
 			}

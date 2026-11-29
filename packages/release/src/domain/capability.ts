@@ -3,6 +3,8 @@ import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
+import type { VersionBump } from '@/domain/release-start.ts';
+import { defaultVersionBump } from '@/domain/release-start.ts';
 import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import type { ReleasePlan, Stream, WorkflowBinding } from '@/release/domain/execution/types.ts';
@@ -19,7 +21,7 @@ export type ReleaseCapability =
 	| { kind: 'observes'; triggers: ReleaseTrigger[] }
 	| { kind: 'unpublishable' }
 	| { kind: 'releases'; workflow: string; automatic: boolean }
-	| { kind: 'prepares'; through: PreparationRoute; lands: 'pr' | 'commit' };
+	| { kind: 'prepares'; through: PreparationRoute; lands: VersionBump };
 function dispatched(binding: WorkflowBinding | undefined): binding is WorkflowBinding {
 	return binding !== undefined && binding.mode !== 'observe';
 }
@@ -39,7 +41,7 @@ export function releaseCapability(stream: Stream, inventory: Inventory): Release
 		);
 		return triggers.length ? { kind: 'observes', triggers } : { kind: 'unpublishable' };
 	}
-	const lands = stream.prepare.bump === 'commit' ? 'commit' : 'pr';
+	const lands = stream.prepare.bump ?? defaultVersionBump;
 	const workflow = stream.prepare.workflow;
 	if (workflow && stream.prepare.strategy === 'workflow') {
 		return { kind: 'prepares', through: { kind: 'workflow', file: workflow.file }, lands };

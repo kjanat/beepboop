@@ -313,7 +313,6 @@ export const executions = group('executions').description('Follow, publish, canc
 					return yield* followRelease(client, out, {
 						repository: recovered.repository,
 						repositoryId: recovered.repositoryId,
-						defaultBranch: '',
 						stream: recovered.stream,
 						version: recovered.version,
 						execution: recovered,

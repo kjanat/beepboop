@@ -1,8 +1,9 @@
 import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { flag, group } from '@kjanat/dreamcli';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import { base, connected } from '@/cli/command.ts';
+import { streamSchema } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { lookOf, step, table } from '@/cli/render/look.ts';
@@ -10,7 +11,7 @@ import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { packageTagState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
 import type { PackageTagView } from '@/contract/views.ts';
-import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
+import { safeDecode } from '@/kernel/schema/structs.ts';
 
 export interface PackageTagOptions {
 	repository?: string | undefined;
@@ -18,8 +19,6 @@ export interface PackageTagOptions {
 	yes: boolean;
 	dryRun: boolean;
 }
-
-const tagged = looseStruct({ packageTags: Schema.optional(mutableArray(Schema.String)) });
 
 const labels: Record<PackageTagView['outcome'], string> = {
 	exists: 'exists',
@@ -79,7 +78,7 @@ function backfillPackageTags(
 			found => `Read ${look.pkg(found.name)}`,
 		);
 		const streams = Object.entries(repository.configuration?.streams ?? {}).filter(([, raw]) => {
-			const stream = safeDecode(tagged, raw);
+			const stream = safeDecode(streamSchema, raw);
 			return stream.success && (stream.data.packageTags?.length ?? 0) > 0;
 		}).map(([name]) => name);
 		const stream = options.stream ?? (streams.length === 1 ? streams[0] : undefined);

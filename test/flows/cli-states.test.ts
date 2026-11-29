@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { buildState, executionLookState, packageTagState, publicationLookState, stateOf } from '@/cli/render/states.ts';
+import {
+	buildState,
+	executionLookState,
+	inventoryState,
+	packageTagState,
+	publicationLookState,
+} from '@/cli/render/states.ts';
 import type { BinaryProgress } from '@/contract/views.ts';
 import { executionStates, executionTone, publicationTone } from '@/contract/views.ts';
 
@@ -58,9 +64,11 @@ test('a build without a GitHub job kind takes its state from the leg', () => {
 	expect(buildState({ ...leg, state: 'skipped' })).toBe('skipped');
 });
 
-test('unlisted inventory outcomes fall back to skipped', () => {
-	expect(stateOf('inventory', undefined)).toBe('skipped');
-	expect(stateOf('inventory', 'constructor')).toBe('skipped');
-	expect(stateOf('inventory', 'missing')).toBe('waiting');
+test('inventory outcomes map to states, and an unchecked package is skipped', () => {
+	expect(inventoryState(undefined)).toBe('skipped');
+	expect(inventoryState('unchecked')).toBe('skipped');
+	expect(inventoryState('failed')).toBe('skipped');
+	expect(inventoryState('missing')).toBe('waiting');
+	expect(inventoryState('published')).toBe('published');
 	expect(packageTagState('conflict')).toBe('failed');
 });

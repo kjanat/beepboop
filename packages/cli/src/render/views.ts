@@ -1,13 +1,17 @@
 import type { Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
+import { streamSchema } from '@/cli/commands/release/review.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { lookOf, registryOf, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
-import { executionLookState, stateOf } from '@/cli/render/states.ts';
+import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { planReview } from '@/contract/views.ts';
 import type { RepositoryView } from '@/discovery/contract.ts';
-import { defaultApprovalPolicy } from '@/domain/release-start.ts';
+import { managerNames } from '@/domain/catalog.ts';
+import { registryStateNames } from '@/domain/destinations.ts';
+import { defaultVersionBump, startsFrom } from '@/domain/release-start.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 import type { NotificationsView } from '@/notifications/contract.ts';
 
@@ -46,28 +50,21 @@ export function repositoryTable(out: Out, repositories: readonly RepositoryView[
 
 const shownPackage = looseStruct({
 	name: Schema.String,
-	manager: Schema.String,
+	manager: Schema.Literals(managerNames),
 	version: Schema.optional(Schema.String),
 	manifest: Schema.String,
-	publicationStatus: Schema.optional(Schema.String),
+	publicationStatus: Schema.optional(Schema.Literals(registryStateNames)),
 	published: Schema.optional(Schema.String),
 });
 const shownRepository = looseStruct({
 	inventory: Schema.optional(looseStruct({ packages: mutableArray(shownPackage) })),
-	configuration: Schema.optional(looseStruct({
-		streams: mutableRecord(
-			Schema.String,
-			looseStruct({
-				packages: Schema.optional(mutableArray(Schema.String)),
-				release: Schema.optional(looseStruct({ approval: Schema.optional(Schema.String) })),
-				prepare: Schema.optional(looseStruct({ bump: Schema.optional(Schema.String) })),
-				start: Schema.optional(
-					mutableArray(looseStruct({ via: Schema.String, workflow: Schema.optional(Schema.String) })),
-				),
-			}),
-		),
-	})),
+	configuration: Schema.optional(looseStruct({ streams: mutableRecord(Schema.String, streamSchema) })),
 });
+
+function startWorkflow(stream: Decoded<typeof streamSchema>): string | undefined {
+	const start = startsFrom(stream.start, 'action');
+	return start?.via === 'action' ? start.workflow : undefined;
+}
 
 export function repositoryView(out: Out, repository: RepositoryView) {
 	if (out.jsonMode) return emit(out, repository);
@@ -81,9 +78,9 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 				out,
 				streams.map(([name, stream]) => ({
 					stream: name,
-					'start workflow': stream.start?.find(start => start.via === 'action')?.workflow ?? look.note('none'),
-					bump: stream.prepare?.bump ?? look.note('pr until chosen'),
-					approval: stream.release?.approval ?? defaultApprovalPolicy,
+					'start workflow': startWorkflow(stream) ?? look.note('none'),
+					bump: stream.prepare.bump ?? defaultVersionBump,
+					approval: stream.release.approval,
 				})),
 			);
 			for (const [name] of streams) {
@@ -96,7 +93,7 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 			table(
 				out,
 				packages.map(pkg => {
-					const state = stateOf('inventory', pkg.publicationStatus);
+					const state = inventoryState(pkg.publicationStatus);
 					return {
 						package: look.pkg(pkg.name),
 						registry: registryOf(pkg.manager),

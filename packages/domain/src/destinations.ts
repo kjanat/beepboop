@@ -40,6 +40,10 @@ export type RegistryState =
 	| { state: 'missing' }
 	| { state: 'failed'; reason: string }
 	| { state: 'unchecked' };
+export const registryStateNames = ['published', 'missing', 'failed', 'unchecked'] as const satisfies readonly RegistryState[
+	'state'
+][];
+export type RegistryStateName = (typeof registryStateNames)[number];
 export type ChannelOutcome = Channel & (RegistryState | { state: 'tracking' });
 export type RegistryOutcome = ({ destination: ManagerDestinationId } & RegistryState) | ChannelOutcome;
 export function isChannelOutcome(outcome: RegistryOutcome): outcome is ChannelOutcome {
