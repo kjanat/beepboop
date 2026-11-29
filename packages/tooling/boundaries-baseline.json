@@ -124,26 +124,6 @@
 		"specifier": "@/contract/changes.ts"
 	},
 	{
-		"file": "packages/publication/src/winget/service.ts",
-		"specifier": "@/automation/gateway.ts"
-	},
-	{
-		"file": "packages/publication/src/winget/service.ts",
-		"specifier": "@/automation/snapshot.ts"
-	},
-	{
-		"file": "packages/release/src/distribution/artifact.ts",
-		"specifier": "@/automation/gateway.ts"
-	},
-	{
-		"file": "packages/release/src/distribution/observation.ts",
-		"specifier": "@/automation/gateway.ts"
-	},
-	{
-		"file": "packages/release/src/distribution/validation.ts",
-		"specifier": "@/automation/gateway.ts"
-	},
-	{
 		"file": "packages/release/src/domain/capability.ts",
 		"specifier": "@/discovery/contract.ts"
 	},
@@ -237,19 +217,11 @@
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/snapshot.ts"
-	},
-	{
-		"file": "packages/release/src/http/releases.ts",
 		"specifier": "@/contract/routes.ts"
 	},
 	{
 		"file": "packages/release/src/http/releases.ts",
 		"specifier": "@/server/handlers/kit.ts"
-	},
-	{
-		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/automation/snapshot.ts"
 	},
 	{
 		"file": "packages/release/src/http/workflow.ts",

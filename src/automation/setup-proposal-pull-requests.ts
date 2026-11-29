@@ -1,5 +1,4 @@
 import { Effect, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { enableAutoMerge } from '@/automation/preparation-pull-requests.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
@@ -10,6 +9,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { comparisonSchema, gitRefSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';

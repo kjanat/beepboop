@@ -3,7 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';

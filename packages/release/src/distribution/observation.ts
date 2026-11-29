@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { gitCommitSchema, gitRefSchema, repositorySchema, workflowRunSchema } from '@/github/resources.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 

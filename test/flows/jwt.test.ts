@@ -6,8 +6,8 @@ import type { JWTPayload } from 'jose';
 import { decodeJwt, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
-import { RepositoryGateway } from '@/automation/gateway.ts';
 import { Automation } from '@/automation/service.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 
 let world: World;
 eachWorld(created => {

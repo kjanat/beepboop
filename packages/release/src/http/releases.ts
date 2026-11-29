@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import type { AutomationService } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { routes } from '@/contract/routes.ts';
 import { planHookUpdates } from '@/discovery/managers/precommit.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

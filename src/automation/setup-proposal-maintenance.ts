@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Result, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import {
 	autoMergeSetup,
@@ -11,10 +10,10 @@ import {
 	setupHead,
 	setupStatus,
 } from '@/automation/setup-proposal-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { Store } from '@/automation/store.ts';
 import { discover } from '@/discovery/discover.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configuration/canonical.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
@@ -30,6 +29,7 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';

@@ -19,7 +19,6 @@ import { GitHubRejection, GitHubTransport, gitHubRequest } from '@/github/transp
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
-import type { VerificationContext } from '@/publication/registries/context.ts';
 
 export class RepositoryGateway {
 	constructor(
@@ -115,7 +114,11 @@ export class RepositoryGateway {
 	tagRefs(name: string, id: number): Effect.Effect<RefState[], DomainError> {
 		return this.token(name, id, { contents: 'read' }).pipe(Effect.flatMap(token => tagRefs(this, name, token)));
 	}
-	verification(name: string, id: number, permissions?: Permissions): VerificationContext {
+	verification(
+		name: string,
+		id: number,
+		permissions?: Permissions,
+	): { repository: string; github(path: string): Effect.Effect<unknown, DomainError> } {
 		const installation = Effect.runSync(
 			Effect.cachedWithTTL(this.token(name, id, permissions), exit => Exit.isSuccess(exit) ? Infinity : 0),
 		);

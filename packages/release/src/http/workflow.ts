@@ -1,9 +1,9 @@
 import { Effect, Schema } from 'effect';
 import type { DispatchedExecution } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken } from '@/auth/workflow-token.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { formatActor } from '@/domain/audit.ts';
 import { isLockfile, reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';

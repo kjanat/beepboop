@@ -1,10 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { Effect, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { validDistributionArtifact } from '@/domain/distribution-validation.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
 import { readDistributionFile } from '@/release/distribution/validation.ts';
 import { filesFromZip, maxDirectoryEntries, maxDistributionFiles } from '@/release/distribution/zip.ts';

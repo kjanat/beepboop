@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { readiness } from '@/domain/repository.ts';

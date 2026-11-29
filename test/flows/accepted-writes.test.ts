@@ -11,10 +11,10 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import { RepositoryGateway } from '@/automation/gateway.ts';
 import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { pullSchema } from '@/github/resources.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {

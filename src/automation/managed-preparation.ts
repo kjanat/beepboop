@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

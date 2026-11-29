@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { RepositoryGateway } from '@/automation/gateway.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
 
 const repository = 'octo/widget';

@@ -2,9 +2,9 @@ import { Context, Effect, Layer, Schema } from 'effect';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { discover } from '@/discovery/discover.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { WorkflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
 import { gateState, resolvable, workflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
 import {

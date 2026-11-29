@@ -6,7 +6,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import { withAutomation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
 
 const trailer = `Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`;

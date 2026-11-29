@@ -9,10 +9,10 @@ import {
 	workflowAccess,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { routes } from '@/contract/routes.ts';
 import { discover } from '@/discovery/discover.ts';
 import { encodeRepository } from '@/discovery/repositories/codec-v1.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';

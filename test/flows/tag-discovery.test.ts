@@ -4,7 +4,7 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { RepositoryGateway } from '@/automation/gateway.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { gitHubRequest } from '@/github/transport.ts';
 
 let world: World;

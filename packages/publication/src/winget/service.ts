@@ -1,6 +1,5 @@
 import { Clock, Effect, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { countSchema, decode, looseSchema, record, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
@@ -11,6 +10,7 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { readiness } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
 	checkRunsSchema,
 	commitStatusSchema,

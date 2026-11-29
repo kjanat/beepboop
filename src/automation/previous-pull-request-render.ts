@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { marked } from '@/setup/blocks.ts';
 

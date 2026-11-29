@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import type { WorkflowRun } from '@/github/resources.ts';
 import { workflowJobsSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';

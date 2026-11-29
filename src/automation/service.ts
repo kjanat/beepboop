@@ -4,8 +4,6 @@ import type { SessionStore } from '@/auth/adapters/d1/sessions.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import { Authentication, authentication } from '@/auth/service.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
-import type { Credentials } from '@/automation/gateway.ts';
-import { RepositoryGateway } from '@/automation/gateway.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
 	currentOptions,
@@ -14,7 +12,6 @@ import {
 	setupEdits,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
-import { repositorySnapshot } from '@/automation/snapshot.ts';
 import { Store } from '@/automation/store.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { configuredGrant } from '@/credentials/access.ts';
@@ -29,6 +26,7 @@ import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/va
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import { discover } from '@/discovery/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { formatActor } from '@/domain/audit.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
@@ -52,6 +50,8 @@ import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { GitHubApp, isolateGitHubApp } from '@/github/app.ts';
+import type { Credentials } from '@/github/repository-gateway.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, SetupPullEdit, SetupPullMerge } from '@/github/webhooks.ts';

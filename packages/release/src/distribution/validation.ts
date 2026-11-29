@@ -1,5 +1,4 @@
 import { Clock, Effect, Schema } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
@@ -8,6 +7,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { DistributionEvidence } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { semVer } from '@/domain/version.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema, gitRefSchema, repositorySchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
