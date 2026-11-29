@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { validDistributionArtifact } from '@/domain/distribution-validation.ts';
+import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
@@ -18,7 +19,7 @@ const manifestPath = 'beepboop-distribution.json';
 export const distributionArtifactMaximumBytes = 8 * 1024 * 1024;
 const manifestSchema = Schema.Struct({
 	version: Schema.Literal(1),
-	files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Literals(['100644', '100755']) })),
+	files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Literals(gitFileModes) })),
 });
 
 export function readDistributionArtifact(

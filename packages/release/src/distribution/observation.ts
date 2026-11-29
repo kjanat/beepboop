@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { isGitFileMode } from '@/domain/git-file-modes.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
@@ -92,7 +93,7 @@ export function observedDistribution(
 		const current = new Map(after.tree.filter(entry => entry.type !== 'tree').map(entry => [entry.path, entry]));
 		for (const path of paths) {
 			const file = current.get(path);
-			if (file?.type !== 'blob' || !['100644', '100755'].includes(file.mode) || !file.size || file.size < 0) {
+			if (file?.type !== 'blob' || !isGitFileMode(file.mode) || !file.size || file.size < 0) {
 				return undefined;
 			}
 		}

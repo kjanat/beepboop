@@ -8,6 +8,7 @@ import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
@@ -20,11 +21,7 @@ import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
-import {
-	autoMergeSchema,
-	preparationResultSchema,
-	refPlanSchema,
-} from '@/release/adapters/codecs/workflow-replies-v1.ts';
+import { autoMergeSchema, preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import { approvalRequest } from '@/release/domain/execution/states.ts';

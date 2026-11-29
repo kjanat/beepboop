@@ -19,7 +19,9 @@ import {
 import { GrantSelection } from '@/credentials/grant.ts';
 import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { repositoryView } from '@/discovery/contract.ts';
+import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
@@ -45,7 +47,7 @@ import {
 	publishReportRequest,
 	reportStep,
 } from '@/publication/contract.ts';
-import { preparationResultSchema, refPlanSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
+import { preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
 
 export type Method = 'GET' | 'POST';
@@ -632,7 +634,7 @@ export const routes = {
 				before: Schema.String,
 				after: Schema.String,
 				encoding: Schema.optional(Schema.Literal('base64')),
-				mode: Schema.optional(Schema.Literals(['100644', '100755'])),
+				mode: Schema.optional(Schema.Literals(gitFileModes)),
 			}))),
 		}),
 		response: refPlanSchema,

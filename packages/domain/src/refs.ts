@@ -50,6 +50,30 @@ export interface RefPlan {
 	changes: RefChange[];
 	publicKey?: string;
 }
+export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
+	distribution: Schema.optional(mutableStruct({
+		sourceSha: Schema.String,
+		commit: Schema.String,
+		tree: Schema.String,
+		ancestryCommit: Schema.String,
+		branch: Schema.String,
+		expected: Schema.String,
+	})),
+	repository: Schema.String,
+	executionId: Schema.String,
+	version: Schema.String,
+	changes: mutableArray(mutableStruct({
+		name: Schema.String,
+		expected: Schema.NullOr(Schema.String),
+		commit: Schema.String,
+		annotated: Schema.Boolean,
+		signed: Schema.Boolean,
+		object: Schema.optional(Schema.String),
+		replaces: Schema.optional(Schema.Boolean),
+	})),
+	publicKey: Schema.optional(Schema.String),
+});
+export const refStateSchema = mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String });
 export interface SigningIdentity {
 	publicKey: string;
 	userId: string;
