@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
 import { ActionFailure, attempt, fail, required, retried } from '@/actions/protocol.ts';
-import { bearerHeaders } from '@/contract/http.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { errorMessage } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
+import { bearerHeaders } from '@/kernel/http/json-requests.ts';
 
 export function post(url: URL | string, init: RequestInit): Effect.Effect<Response, ActionFailure> {
 	return Effect.tryPromise({

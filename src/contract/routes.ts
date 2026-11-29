@@ -1,6 +1,5 @@
 import { Schema, SchemaGetter, SchemaTransformation } from 'effect';
 import { tokenPurposes } from '@/auth/contract.ts';
-import { changesResponse } from '@/contract/changes.ts';
 import {
 	acknowledged,
 	approvalReadiness,
@@ -30,6 +29,7 @@ import {
 	refined,
 } from '@/kernel/schema/structs.ts';
 import { destinationInput, notificationsView, subscriptionInput, watchInput } from '@/notifications/contract.ts';
+import { changesResponse } from '@/persistence/change-feed.ts';
 import {
 	claimStep,
 	nextStep,

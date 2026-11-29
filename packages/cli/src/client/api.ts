@@ -10,9 +10,9 @@ import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
 import { failure, signIn } from '@/cli/render/output.ts';
 import type { Transport } from '@/contract/client.ts';
 import { call, elevatedCall, send } from '@/contract/client.ts';
-import { bearerHeaders } from '@/contract/http.ts';
 import type { Route } from '@/contract/routes.ts';
 import { responseJson } from '@/kernel/http/body.ts';
+import { bearerHeaders } from '@/kernel/http/json-requests.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 
 function serverOrigin(value: string): Effect.Effect<string, CLIError> {

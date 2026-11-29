@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
-import type { ChangesResponse } from '@/contract/changes.ts';
-import { change } from '@/contract/changes.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mapped, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { ChangesResponse } from '@/persistence/change-feed.ts';
+import { change } from '@/persistence/change-feed.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';
 

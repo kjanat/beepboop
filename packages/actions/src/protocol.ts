@@ -2,13 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Data, Effect, Result } from 'effect';
-import { isJson } from '@/contract/http.ts';
 import { validDistributionArtifact, validDistributionPath } from '@/domain/distribution-validation.ts';
 import { array, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
+import { isJson } from '@/kernel/http/json-requests.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 
 export const modes = [

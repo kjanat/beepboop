@@ -1,13 +1,5 @@
 [
 	{
-		"file": "packages/actions/src/protocol.ts",
-		"specifier": "@/contract/http.ts"
-	},
-	{
-		"file": "packages/actions/src/session.ts",
-		"specifier": "@/contract/http.ts"
-	},
-	{
 		"file": "packages/auth/src/http/security.ts",
 		"specifier": "@/contract/routes.ts"
 	},
@@ -18,10 +10,6 @@
 	{
 		"file": "packages/cli/src/client/api.ts",
 		"specifier": "@/contract/client.ts"
-	},
-	{
-		"file": "packages/cli/src/client/api.ts",
-		"specifier": "@/contract/http.ts"
 	},
 	{
 		"file": "packages/cli/src/client/api.ts",
@@ -110,18 +98,6 @@
 	{
 		"file": "packages/cli/src/render/views.ts",
 		"specifier": "@/contract/views.ts"
-	},
-	{
-		"file": "packages/persistence/src/d1/changes.ts",
-		"specifier": "@/contract/changes.ts"
-	},
-	{
-		"file": "packages/persistence/src/d1/projection.ts",
-		"specifier": "@/contract/changes.ts"
-	},
-	{
-		"file": "packages/persistence/src/durable/journal.ts",
-		"specifier": "@/contract/changes.ts"
 	},
 	{
 		"file": "packages/release/src/domain/capability.ts",
