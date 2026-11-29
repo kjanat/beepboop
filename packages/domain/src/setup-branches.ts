@@ -1,7 +1,11 @@
-export const onboardingBranch = 'automation/onboarding';
+export const initialSetupBranch = 'automation/setup';
+export const earlierInitialSetupBranch = 'automation/onboarding';
 export const updateBranch = 'automation/setup-update';
-export const setupBranches = [onboardingBranch, updateBranch] as const;
+export const setupBranches = [initialSetupBranch, earlierInitialSetupBranch, updateBranch] as const;
 export type SetupBranch = (typeof setupBranches)[number];
 export function isSetupBranch(ref: string): ref is SetupBranch {
 	return setupBranches.some(branch => branch === ref);
+}
+export function isInitialSetupBranch(ref: string): boolean {
+	return ref === initialSetupBranch || ref === earlierInitialSetupBranch;
 }

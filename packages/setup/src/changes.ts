@@ -5,7 +5,12 @@ import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import type { SetupBranch } from '@/domain/setup-branches.ts';
-import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import {
+	earlierInitialSetupBranch,
+	initialSetupBranch,
+	isInitialSetupBranch,
+	updateBranch,
+} from '@/domain/setup-branches.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -21,8 +26,9 @@ import { listed } from '@/kernel/text/listing.ts';
 
 const longestTitle = 72;
 
-export function setupBranch(snapshot: Snapshot): SetupBranch {
-	return snapshot.files[configurationPath] === undefined ? onboardingBranch : updateBranch;
+export function setupBranch(snapshot: Snapshot, openSetupPullBranch?: string): SetupBranch {
+	if (snapshot.files[configurationPath] !== undefined) return updateBranch;
+	return openSetupPullBranch === earlierInitialSetupBranch ? earlierInitialSetupBranch : initialSetupBranch;
 }
 
 interface Change {
@@ -293,7 +299,7 @@ export function describeEdits(edits: Edit[]): FileChanges[] {
 	});
 }
 export function setupTitle(branch: string, edits: Edit[]): string {
-	if (branch === onboardingBranch) return 'chore: configure release automation';
+	if (isInitialSetupBranch(branch)) return 'chore: configure release automation';
 	const workflows = edits.filter(edit => isWorkflowPath(edit.path));
 	const before = new Set(workflows.flatMap(edit => [...buildJobs(edit.before)]));
 	const after = new Set(workflows.flatMap(edit => [...buildJobs(edit.after)]));

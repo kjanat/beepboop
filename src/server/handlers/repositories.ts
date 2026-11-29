@@ -218,13 +218,13 @@ function setupReview(input: { repository: string; choices?: SetupChoices | undef
 		const stored = yield* service.store.repositories.get(id);
 		const inventory = withRegistryStatus(discover(snapshot), stored?.inventory);
 		const saved = yield* service.setupDocument(id);
-		const branch = setupBranch(snapshot);
+		const open = saved?.url !== undefined ? yield* openSetupPull(service.gateway, name, id) : undefined;
+		const branch = setupBranch(snapshot, open?.branch);
 		const head = yield* setupHead(service.gateway, name, id, branch);
 		const branchFiles = head ? yield* generatedFiles(service.gateway, name, id, head) : undefined;
 		const branchConflict = !!head && saved?.head !== head && !branchFiles;
 		const previous = branchFiles ?? previouslyGeneratedSetupEdits(saved);
 		const priorConfiguration = previous.find(edit => edit.path === configurationPath)?.before ?? '';
-		const open = saved?.url !== undefined ? yield* openSetupPull(service.gateway, name, id) : undefined;
 		const proposed = open !== undefined && (snapshot.files[configurationPath] ?? '') === priorConfiguration
 			&& !followsProposal(saved, open.body);
 		const choices = input.choices ?? (proposed ? saved?.choices : undefined);

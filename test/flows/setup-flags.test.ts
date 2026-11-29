@@ -15,7 +15,7 @@ import { choicesFlagKinds, setupFlagPaths, streamFlagKinds, workflowFlagKinds } 
 import { app } from '@/cli/main.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
-import { onboardingBranch } from '@/domain/setup-branches.ts';
+import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import {
@@ -447,7 +447,7 @@ test('a fully flagged adopt in a terminal asks no question and opens the setup P
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}'),
 	);
 	expect(configuration.streams.main.startFrom).toEqual([{ via: 'action', workflow: 'start-release.yml' }]);
 	expect(configuration.streams.main.prepare.versionLands).toBe('via-direct-commit');
@@ -519,7 +519,7 @@ test('fields given by no flag stay unanswered in the setup PR', async () => {
 		'main: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
 	);
 	const configuration = JSON.parse(
-		world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}',
+		world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}',
 	);
 	const stream = decodeSync(
 		mutableStruct({ streams: mutableStruct({ main: looseStruct({ release: looseStruct({}) }) }) }),

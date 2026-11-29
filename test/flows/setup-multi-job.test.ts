@@ -13,7 +13,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
-import { onboardingBranch } from '@/domain/setup-branches.ts';
+import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -70,7 +70,7 @@ async function mergedGrants(repository: Repository) {
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login: 'octo' },
-			head: { ref: onboardingBranch, repo: { id: repository.id } },
+			head: { ref: initialSetupBranch, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
@@ -959,7 +959,7 @@ test('merging skips an alias that the merged workflow adds without the configura
 			),
 		},
 		'Request another token',
-		onboardingBranch,
+		initialSetupBranch,
 	);
 	for (const alias of ['crates-io', 'npm-token', 'extra-token']) await world.sealCredential(alias);
 	expect(await mergedGrants(repository)).toEqual([

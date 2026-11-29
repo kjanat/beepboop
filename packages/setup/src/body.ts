@@ -1,7 +1,7 @@
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
-import { onboardingBranch } from '@/domain/setup-branches.ts';
+import { isInitialSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { startable } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
@@ -195,7 +195,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 	const grouped = new Map<TriggerHandover | 'new', string[]>();
 	for (const [file, handover] of handovers) grouped.set(handover, [...(grouped.get(handover) ?? []), `\`${file}\``]);
 	const triggers = [...grouped].map(([handover, files]) => triggerSentence(handover, files));
-	const update = branch !== onboardingBranch;
+	const update = !isInitialSetupBranch(branch);
 	const changes = update ? behaviourChanges(plan.edits) : [];
 	const held = plan.notes.filter(note => note.endsWith(heldNote));
 	const notes = plan.notes.filter(note => !note.endsWith(heldNote));

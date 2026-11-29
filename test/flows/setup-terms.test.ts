@@ -1,10 +1,18 @@
 import { expect, test } from 'bun:test';
 import { Effect, Result, Schema, Struct } from 'effect';
 import { legacyConfiguration, readableConfiguration } from '@/domain/configuration/names.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import { parseRepositoryConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import type { Snapshot } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { isSetupBranch } from '@/domain/setup-branches.ts';
+import {
+	earlierInitialSetupBranch,
+	initialSetupBranch,
+	isInitialSetupBranch,
+	isSetupBranch,
+	updateBranch,
+} from '@/domain/setup-branches.ts';
 import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
@@ -38,6 +46,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { setupBranch } from '@/setup/changes.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 
 const root = new URL('../../', import.meta.url);
@@ -174,11 +183,30 @@ test.each<[unknown, ApprovalPolicy | undefined]>([
 });
 
 test.each([
+	['automation/setup', true],
 	['automation/onboarding', true],
 	['automation/setup-update', true],
 	['automation/onboarding-2', false],
 ])('%s is a setup branch: %p', (ref, expected) => {
 	expect(isSetupBranch(ref)).toBe(expected);
+});
+
+test('a new setup proposes on automation/setup and keeps an open proposal on the earlier branch', () => {
+	const snapshot = (files: Record<string, string>): Snapshot => ({
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	});
+	expect(setupBranch(snapshot({}))).toBe(initialSetupBranch);
+	expect(setupBranch(snapshot({}), earlierInitialSetupBranch)).toBe(earlierInitialSetupBranch);
+	expect(setupBranch(snapshot({}), updateBranch)).toBe(initialSetupBranch);
+	expect(setupBranch(snapshot({ [configurationPath]: '{}' }), earlierInitialSetupBranch)).toBe(updateBranch);
+	expect([initialSetupBranch, earlierInitialSetupBranch, updateBranch].map(isInitialSetupBranch)).toEqual([
+		true,
+		true,
+		false,
+	]);
 });
 
 test('a saved setup document keeps unknown fields and refuses a mistyped known one', () => {

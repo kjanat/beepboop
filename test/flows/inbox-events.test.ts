@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { onboardingBranch } from '@/domain/setup-branches.ts';
+import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { PullRequestMerged } from '@/github/webhooks.ts';
 import { inboxEvent } from '@/github/webhooks.ts';
 import { decodeSync, encodeSync } from '@/kernel/schema/structs.ts';
@@ -12,7 +12,7 @@ const merge: PullRequestMerged = {
 		merge_commit_sha: 'a'.repeat(40),
 		user: { id: 2 },
 		merged_by: { id: 3, login: 'octo' },
-		head: { ref: onboardingBranch, repo: { id: 4 } },
+		head: { ref: initialSetupBranch, repo: { id: 4 } },
 		base: { repo: { id: 4 } },
 	},
 };

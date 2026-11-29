@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A new setup PR for a repository without `.github/beepboop.json` uses the branch `automation/setup` instead of `automation/onboarding`. An open setup PR on `automation/onboarding` keeps getting its updates on that branch.
 - A release workflow that `beepboop adopt` generates is named `Release`, or `Release <stream>` outside the `main` stream, instead of `Publish packages` or `Publish <stream>`, and a setup that adds binary builds to another workflow says they belong to the release workflow.
 - `schemas/v1.json` marks the earlier configuration keys `versioning`, `start`, `required`, `bump`, `approval`, `triggers` and `promote` deprecated, so an editor flags them next to `versionScope`, `startFrom`, `mustPublish`, `versionLands`, `publishWhen`, `existingTriggers` and `release`.
 - **Breaking:** the `beepboop:github-action` preset binds its aliases operation to `action-aliases.yml`, the workflow that setup generates for an action release, instead of `aliases.yml`. A repository that extends the preset and keeps `aliases.yml` names that file in `streams.main.workflows.aliases.file`.

@@ -11,7 +11,7 @@ import { Window } from 'happy-dom';
 import { routes } from '@/contract/routes.ts';
 import type { GrantDelivery } from '@/domain/credential-grants.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import { initialSetupBranch, updateBranch } from '@/domain/setup-branches.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
@@ -355,12 +355,12 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
 	expect(repository.pulls).toHaveLength(1);
-	const head = world.github.resolve(repository, onboardingBranch);
+	const head = world.github.resolve(repository, initialSetupBranch);
 	const tree = repository.trees.get(head.tree);
 	expect([...tree?.keys() ?? []].filter(path => path.startsWith('.github/workflows/'))).toEqual([
 		'.github/workflows/release-my-crate.yml',
 	]);
-	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', onboardingBranch)
+	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', initialSetupBranch)
 		?? '';
 	expect(workflow).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(workflow).toContain("inputs.beepboop_operation == 'release'");
@@ -375,7 +375,7 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}'),
 	);
 	expect(configuration.streams.main.prepare.workflow.inputs.beepboop_operation).toBe('prepare');
 	expect(configuration.streams.main.release.workflow.inputs.beepboop_operation).toBe('release');
@@ -461,11 +461,11 @@ test('generated npm targets require explicit commands, including alongside ordin
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', onboardingBranch))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch))
 		.toContain('./scripts/generate-npm.sh\n');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', onboardingBranch))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch))
 		.toContain('./scripts/publish-npm.sh');
-	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', onboardingBranch))
+	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', initialSetupBranch))
 		.toContain('./scripts/prepare-npm.sh');
 });
 
