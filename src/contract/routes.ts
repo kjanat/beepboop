@@ -16,6 +16,8 @@ import {
 	streamGates,
 	workflowBeginView,
 } from '@/contract/views.ts';
+import { GrantSelection } from '@/credentials/grant.ts';
+import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { repositoryView } from '@/discovery/contract.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
@@ -491,20 +493,28 @@ export const routes = {
 		request: mutableStruct({ alias: text, proof }),
 		response: looseStruct({ value: Schema.String, version: Schema.Finite }),
 	}),
+	credentialsDeliverSecrets: route({
+		method: 'POST',
+		path: '/api/credentials/deliver-secrets',
+		auth: 'elevated',
+		idempotent: false,
+		request: mutableStruct({ alias: text, proof }),
+		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
+	}),
 	credentialsSync: route({
 		method: 'POST',
 		path: '/api/credentials/sync',
 		auth: 'elevated',
 		idempotent: false,
 		request: mutableStruct({ alias: text, proof }),
-		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.String })),
+		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
 	}),
 	credentialsGrant: route({
 		method: 'POST',
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ selection: looseStruct({ repositoryId: id }), proof }),
+		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	credentialsRevoke: route({

@@ -16,9 +16,10 @@ import { configuredGrant } from '@/credentials/access.ts';
 import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
+import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
 import type { Grant } from '@/credentials/grant.ts';
-import { isRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
-import { secretsLayer, Vault } from '@/credentials/vault.ts';
+import { GrantSelection, sameRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
+import { credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
@@ -35,7 +36,7 @@ import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import type { RefState } from '@/domain/refs.ts';
@@ -423,7 +424,7 @@ export class AutomationService {
 			...(execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? []),
 		];
 		return setUpJsrPackages(ids, execution.repository, `setup:${execution.id}`).pipe(
-			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), secretsLayer(this.vault()))),
+			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
 		);
 	}
 	private releaseFromManifest(stored: RepositoryRecord, saved: string): Effect.Effect<void, DomainError> {
@@ -936,20 +937,15 @@ export class AutomationService {
 						continue;
 					}
 					if ((yield* this.credentials.activeVersion(alias)) === undefined) continue;
-					const grant = yield* configuredGrant(ready, {
+					const selection = yield* decodeRequest(GrantSelection, {
 						stream: stream.name,
 						operation,
 						alias,
 						delivery: 'runtime',
 						...(environment === undefined ? {} : { environment }),
 					});
-					if (
-						[...existing, ...granted].some(other =>
-							other.alias === grant.alias && other.operation === grant.operation
-							&& other.workflow === grant.workflow && other.ref === grant.ref && isRuntimeGrant(other)
-							&& other.environment === grant.environment
-						)
-					) continue;
+					const grant = yield* configuredGrant(ready, selection);
+					if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
 					yield* this.vault().grant(grant, formatActor({ kind: 'merge', login: pull.merged_by.login }));
 					granted.push(grant);
 				}
@@ -1024,7 +1020,7 @@ export class AutomationService {
 export interface AutomationDependencies {
 	readonly authentication: AuthenticationDependencies;
 	readonly store: Store;
-	readonly vault: Pick<Vault, keyof Vault>;
+	readonly vault: Vault;
 	readonly gateway: RepositoryGateway;
 	readonly credentials: CredentialStore;
 	readonly grants: GrantStore;
@@ -1044,15 +1040,13 @@ export class ApplicationConfiguration extends Context.Service<ApplicationConfigu
 export class HttpTransport
 	extends Context.Service<HttpTransport, { readonly fetch: Fetcher }>()('beepboop/HttpTransport')
 {}
-export class ApplicationSecrets
-	extends Context.Service<ApplicationSecrets, Pick<Vault, keyof Vault>>()('beepboop/ApplicationSecrets')
-{}
+export class ApplicationVault extends Context.Service<ApplicationVault, Vault>()('beepboop/ApplicationVault') {}
 export class Automation extends Context.Service<Automation, AutomationService>()('beepboop/Automation') {}
 
 export const makeAutomation = Effect.gen(function*() {
 	const { env, defer } = yield* ApplicationConfiguration;
 	const db = yield* Database;
-	const vault = yield* ApplicationSecrets;
+	const vault = yield* ApplicationVault;
 	const auth = yield* Authentication;
 	const github = yield* GitHubTransport;
 	const app = yield* GitHubApp;
@@ -1100,13 +1094,13 @@ export function applicationLayer(
 		CoordinatorClient.layer(id => env.AUTOMATION.getByName(String(id))),
 	);
 	const secrets = Layer.effect(
-		ApplicationSecrets,
+		ApplicationVault,
 		Effect.gen(function*() {
 			const db = yield* Database;
 			return new Vault(
 				new AuditStore(db),
 				{ credentials: new CredentialStore(db), grants: new GrantStore(db), deliveries: new SecretDeliveryStore(db) },
-				env.vaultKeyring,
+				webCryptoCipher(env.vaultKeyring),
 			);
 		}),
 	);

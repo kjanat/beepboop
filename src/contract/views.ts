@@ -1,4 +1,6 @@
 import { Schema } from 'effect';
+import { Grant } from '@/credentials/grant.ts';
+import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
@@ -147,19 +149,23 @@ export const planReview = looseStruct({
 });
 export type PlanReview = Decoded<typeof planReview>;
 
-export const credentialRow = looseStruct({
+export const credentialVersionView = looseStruct({
 	alias: Schema.String,
 	version: Schema.Finite,
-	key_id: Schema.String,
-	active: Schema.Finite,
-	created_at: Schema.Finite,
+	keyId: Schema.String,
+	active: Schema.Boolean,
+	createdAt: Schema.Finite,
+});
+export const secretDeliveryView = looseStruct({
+	grantId: Schema.String,
+	version: Schema.Finite,
+	state: Schema.Literals(secretDeliveryStates),
+	updatedAt: Schema.Finite,
 });
 export const credentialsView = looseStruct({
-	credentials: mutableArray(credentialRow),
-	grants: mutableArray(
-		looseStruct({ id: Schema.String, alias: Schema.String, repositoryId: Schema.Finite, delivery: Schema.String }),
-	),
-	deliveries: mutableArray(Schema.Unknown),
+	credentials: mutableArray(credentialVersionView),
+	grants: mutableArray(Grant),
+	deliveries: mutableArray(secretDeliveryView),
 });
 export type CredentialsView = Decoded<typeof credentialsView>;
 

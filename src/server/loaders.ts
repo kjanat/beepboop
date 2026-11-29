@@ -5,7 +5,6 @@ import { withAutomation } from '@/automation/service.ts';
 import type { UnreadableExecution } from '@/automation/store.ts';
 import type { ActiveCredential } from '@/credentials/adapters/d1/credentials.ts';
 import type { SecretDelivery } from '@/credentials/adapters/d1/secret-deliveries.ts';
-import { grantRow } from '@/credentials/grant.ts';
 import type { UnreadableRepository } from '@/discovery/adapters/d1/repositories.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -73,7 +72,7 @@ function runsWithCompletions(service: AutomationService, repositoryId?: number) 
 	);
 }
 function grants(service: AutomationService) {
-	return service.grants.list().pipe(Effect.map(grants => grants.map(grantRow)));
+	return service.grants.list();
 }
 const concurrent = { concurrency: ioConcurrency } as const;
 

@@ -50,14 +50,6 @@ function credentialVersion(row: Decoded<typeof listedRow>): CredentialVersion {
 	};
 }
 
-export interface Sealed {
-	alias: string;
-	version: number;
-	keyId: string;
-	ciphertext: string;
-	iv: string;
-}
-
 export class CredentialStore {
 	private readonly sql: Sql;
 	constructor(db: SqlDatabase | Sql) {
@@ -96,13 +88,13 @@ export class CredentialStore {
 			Effect.map(row => (row.version ?? 0) + 1),
 		);
 	}
-	store(sealed: Sealed): Effect.Effect<void, DomainError> {
+	store(alias: string, sealed: SealedCredential): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sql.batch([
-				this.sql.statement('UPDATE credentials SET active=0 WHERE alias=?', sealed.alias),
+				this.sql.statement('UPDATE credentials SET active=0 WHERE alias=?', alias),
 				this.sql.statement(
 					'INSERT INTO credentials(alias,version,key_id,ciphertext,iv,active,created_at) VALUES(?,?,?,?,?,1,?)',
-					sealed.alias,
+					alias,
 					sealed.version,
 					sealed.keyId,
 					sealed.ciphertext,

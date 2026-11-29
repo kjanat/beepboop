@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { Grant } from '@/credentials/grant.ts';
-import { grantRow, parseGrant } from '@/credentials/grant.ts';
+import { encodeGrant, parseGrant } from '@/credentials/grant.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
@@ -35,7 +35,7 @@ export class GrantStore {
 		return this.sql.first('SELECT id FROM grants WHERE id=?', id).pipe(Effect.map(row => row !== null));
 	}
 	put(grant: Grant): Effect.Effect<void, DomainError> {
-		return fromSync(() => grantRow(grant)).pipe(
+		return fromSync(() => encodeGrant(grant)).pipe(
 			Effect.flatMap(row =>
 				upsertDocument(
 					this.sql,

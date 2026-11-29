@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
+import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { configuredGrant } from '@/credentials/access.ts';
 import type { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
-import type { WorkflowRun } from '@/credentials/grant.ts';
-import { grantRow } from '@/credentials/grant.ts';
+import type { GrantSelection } from '@/credentials/grant.ts';
 import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -15,7 +15,7 @@ export interface CredentialEndpoints {
 	readonly credentials: CredentialStore;
 	readonly grants: GrantStore;
 	readonly deliveries: SecretDeliveryStore;
-	readonly vault: Pick<Vault, keyof Vault>;
+	readonly vault: Vault;
 	readonly writer: SecretWriter;
 	readonly readyRepository: (id: number) => Effect.Effect<ReadyRepository, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
@@ -25,7 +25,7 @@ function stored(credentials: CredentialStore, alias: string): Effect.Effect<void
 	return credentials.activeVersion(alias).pipe(
 		Effect.filterOrFail(
 			version => version !== undefined,
-			() => notFound('credential', 'No stored value under this name', alias),
+			() => notFound('credential', 'No stored value under this credential alias', alias),
 		),
 		Effect.asVoid,
 	);
@@ -33,24 +33,9 @@ function stored(credentials: CredentialStore, alias: string): Effect.Effect<void
 
 export function listCredentials(endpoints: CredentialEndpoints) {
 	return Effect.all({
-		credentials: endpoints.credentials.list().pipe(Effect.map(versions =>
-			versions.map(version => ({
-				alias: version.alias,
-				version: version.version,
-				key_id: version.keyId,
-				active: Number(version.active),
-				created_at: version.createdAt,
-			}))
-		)),
-		grants: endpoints.grants.list().pipe(Effect.map(grants => grants.map(grantRow))),
-		deliveries: endpoints.deliveries.list().pipe(Effect.map(deliveries =>
-			deliveries.map(delivery => ({
-				grant_id: delivery.grantId,
-				version: delivery.version,
-				state: delivery.state,
-				updated_at: delivery.updatedAt,
-			}))
-		)),
+		credentials: endpoints.credentials.list(),
+		grants: endpoints.grants.list(),
+		deliveries: endpoints.deliveries.list(),
 	});
 }
 
@@ -75,21 +60,21 @@ export function revealCredential(endpoints: CredentialEndpoints, alias: string, 
 	return stored(endpoints.credentials, alias).pipe(Effect.as({ commit: endpoints.vault.reveal(alias, actor) }));
 }
 
-export function syncCredential(endpoints: CredentialEndpoints, alias: string, actor: string) {
+export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: string, actor: string) {
 	return stored(endpoints.credentials, alias).pipe(
-		Effect.as({ commit: endpoints.vault.synchronize(alias, endpoints.writer, actor) }),
+		Effect.as({ commit: endpoints.vault.deliverSecrets(alias, endpoints.writer, actor) }),
 	);
 }
 
 export const grantCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	selection: { readonly repositoryId: number },
+	selection: GrantSelection & { readonly repositoryId: number },
 	actor: string,
 ) {
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	const grant = yield* configuredGrant(ready, selection);
 	if ((yield* endpoints.credentials.activeVersion(grant.alias)) === undefined) {
-		return yield* precondition('Store a value under this name before granting access');
+		return yield* precondition('Store a value under this credential alias before granting access');
 	}
 	return {
 		commit: endpoints.vault.grant(grant, actor).pipe(
@@ -112,12 +97,12 @@ export const deliverCredentials = Effect.fnUntraced(function*(
 		readonly allowed: readonly string[];
 		readonly aliases: readonly string[];
 		readonly operation: string;
-		readonly run: WorkflowRun & { readonly repositoryId: number; readonly runId: number; readonly attempt: number };
+		readonly run: RunIdentity;
 	},
 ) {
 	const values: Record<string, string> = {};
 	for (const alias of request.aliases) {
-		if (!request.allowed.includes(alias)) return yield* forbidden('Alias not requested by the stream');
+		if (!request.allowed.includes(alias)) return yield* forbidden('Credential alias not requested by the stream');
 		values[alias] = yield* vault.runtime(alias, request.operation, request.run);
 	}
 	return values;

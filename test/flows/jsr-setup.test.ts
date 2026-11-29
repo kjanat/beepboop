@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect, Layer } from 'effect';
-import { Secrets } from '@/credentials/vault.ts';
+import { CredentialReader } from '@/credentials/vault.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { registryLayer } from '@/publication/registries/registry.ts';
@@ -14,7 +14,7 @@ function setUp(
 	return Effect.runPromise(
 		setUpJsrPackages(ids, 'octo/widget', 'setup:run').pipe(
 			Effect.provide(Layer.mergeAll(
-				Layer.succeed(Secrets, { reveal }),
+				Layer.succeed(CredentialReader, { reveal }),
 				registryLayer(async (input, init) => {
 					calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
 					return init?.method === undefined || init.method === 'GET'

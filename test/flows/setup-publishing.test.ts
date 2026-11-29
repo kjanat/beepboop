@@ -6,6 +6,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import { requestGrant } from '@/credentials/grant.ts';
 
 let world: World;
 eachWorld(created => {
@@ -61,18 +62,21 @@ jobs:
 			const service = yield* Automation;
 			yield* service.vault().replace(alias, 'fixture-owner-token', 'test');
 			if (alias !== 'crates-io') {
-				yield* service.vault().grant({
-					_tag: 'EnvironmentSecret',
-					id: 'fixture-cargo-grant',
-					alias,
-					repository: repository.name,
-					repositoryId: repository.id,
-					operation: 'publish',
-					workflow: 'publish.yml',
-					ref: 'refs/tags/v*',
-					environment: 'release',
-					secretName,
-				}, 'test');
+				yield* service.vault().grant(
+					yield* requestGrant({
+						delivery: 'environment',
+						id: 'fixture-cargo-grant',
+						alias,
+						repository: repository.name,
+						repositoryId: repository.id,
+						operation: 'publish',
+						workflow: 'publish.yml',
+						ref: 'refs/tags/v*',
+						environment: 'release',
+						secretName,
+					}),
+					'test',
+				);
 			}
 		}));
 		const permissions: unknown[] = [];

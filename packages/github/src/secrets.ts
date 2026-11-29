@@ -10,11 +10,11 @@ import { mutableStruct } from '@/kernel/schema/structs.ts';
 const secretPublicKey = mutableStruct({ key: textSchema, key_id: textSchema });
 
 export type SecretTarget =
-	| { readonly delivery: 'environment'; readonly repositoryId: number; readonly environment: string }
-	| { readonly delivery: 'repository'; readonly repository: string };
+	| { readonly scope: 'environment'; readonly repositoryId: number; readonly environment: string }
+	| { readonly scope: 'repository'; readonly repository: string };
 
 function secretsPath(target: SecretTarget): string {
-	return target.delivery === 'environment'
+	return target.scope === 'environment'
 		? `/repositories/${target.repositoryId}/environments/${encodeURIComponent(target.environment)}/secrets`
 		: `/repos/${target.repository}/actions/secrets`;
 }

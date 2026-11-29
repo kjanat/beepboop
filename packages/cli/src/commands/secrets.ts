@@ -72,7 +72,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 						`Reading the stored versions of ${look.pkg(args.alias)}`,
 						client.call(routes.credentialsList, {}),
 						() => `Read ${look.pkg(args.alias)}`,
-					)).credentials.find(row => row.alias === args.alias && row.active === 1)?.version;
+					)).credentials.find(row => row.alias === args.alias && row.active)?.version;
 					const value = flags.value === undefined
 						? yield* unprompted(
 							Effect.gen(function*() {

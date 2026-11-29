@@ -108,6 +108,7 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/executions/get',
 		'POST /api/executions/backfill',
 		'POST /api/executions/checks',
+		'POST /api/credentials/deliver-secrets',
 		'GET /api/v1/changes',
 		'POST /api/v1/admin/reindex',
 		'POST /api/workflow/publish/next',
@@ -214,7 +215,7 @@ test('elevated routes check the request before they spend the security-key proof
 	}, send));
 	expect([guidance.status, guidance.problem?.code]).toEqual([422, 'precondition']);
 	expect(guidance.message).toBe(
-		'Add this name to the selected stream’s credentials list in .github/beepboop.json first',
+		'Add this credential alias to the selected stream’s credentials list in .github/beepboop.json first',
 	);
 	expect(await world.db.prepare('SELECT id FROM sessions WHERE id=?').bind('proof').first()).toEqual({ id: 'proof' });
 

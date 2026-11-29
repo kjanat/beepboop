@@ -8,7 +8,7 @@ import { EphemeralDocumentStore } from '@/auth/adapters/d1/ephemeral-documents.t
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import {
 	ApplicationConfiguration,
-	ApplicationSecrets,
+	ApplicationVault,
 	Automation,
 	authenticationLayer,
 	automationLayer,
@@ -20,6 +20,7 @@ import { routes } from '@/contract/routes.ts';
 import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
+import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
 import { Vault } from '@/credentials/vault.ts';
 import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
 import { classify, fromSync, recover } from '@/domain/problems/classify.ts';
@@ -258,7 +259,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	const vault = new Vault(
 		new AuditStore(sql),
 		{ credentials: new CredentialStore(sql), grants: new GrantStore(sql), deliveries: new SecretDeliveryStore(sql) },
-		{ keys: new Map(), activeKeyId: 'test' },
+		webCryptoCipher({ keys: new Map(), activeKeyId: 'test' }),
 	);
 	const http = () => Promise.resolve(Response.json({ injected: 'http' }));
 	const calls: string[] = [];
@@ -273,7 +274,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 		}),
 		Layer.succeed(HttpTransport, { fetch: http }),
 		Layer.effect(GitHubApp, makeGitHubApp({ GITHUB_APP_ID: 'test', GITHUB_APP_PRIVATE_KEY: '' }, 1)),
-		Layer.succeed(ApplicationSecrets, vault),
+		Layer.succeed(ApplicationVault, vault),
 		CoordinatorClient.layer(() => {
 			throw new Error('Unused durable binding');
 		}),

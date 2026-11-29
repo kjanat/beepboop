@@ -99,6 +99,7 @@
       "name": "@beepboopbot/credentials",
       "version": "0.0.0",
       "dependencies": {
+        "@beepboopbot/auth": "workspace:*",
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
@@ -175,6 +176,7 @@
     },
     "packages/persistence": {
       "name": "@beepboopbot/persistence",
+      "version": "0.0.0",
       "dependencies": {
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",

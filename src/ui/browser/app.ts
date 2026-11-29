@@ -567,7 +567,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			show('Value shown for 30 seconds. It also clears when you leave this page.', form);
 		} else if (action === 'secret-sync') {
 			const results = yield* elevatedApi(
-				routes.credentialsSync,
+				routes.credentialsDeliverSecrets,
 				proof => ({ alias: data.alias ?? '', proof }),
 				elevated(form),
 			);

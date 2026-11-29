@@ -1,22 +1,20 @@
 import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
+import { githubSecretWriter } from '@/credentials/adapters/github/secret-writer.ts';
 import type { CredentialEndpoints } from '@/credentials/http/credentials.ts';
 import {
+	deliverCredentialSecrets,
 	grantCredential,
 	listCredentials,
 	replaceCredential,
 	revealCredential,
 	revokeGrant,
-	syncCredential,
 } from '@/credentials/http/credentials.ts';
+import { triageCredentialAlias, triageOperation, triageRefusal } from '@/credentials/triage.ts';
 import { forbidden } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
-import { workflowPath } from '@/domain/workflow-path.ts';
 import { admin, elevated, readyRepository, workflow } from '@/server/handlers/kit.ts';
-
-const triageCredential = 'TYPESAFE_API_KEY';
-const triageEvents = new Set(['issues', 'pull_request_target', 'workflow_dispatch']);
 
 function endpoints(service: AutomationService): CredentialEndpoints {
 	return {
@@ -24,7 +22,7 @@ function endpoints(service: AutomationService): CredentialEndpoints {
 		grants: service.grants,
 		deliveries: service.secretDeliveries,
 		vault: service.vault(),
-		writer: service.gateway,
+		writer: githubSecretWriter(service.gateway),
 		readyRepository: id => readyRepository(service, id, 'Repository is not enrolled'),
 		wake: repositoryId => service.coordinators.wake(repositoryId),
 	};
@@ -40,9 +38,13 @@ export const credentialEndpoints = {
 		routes.credentialsReveal,
 		(input, { service, actor }) => revealCredential(endpoints(service), input.alias, actor),
 	),
+	credentialsDeliverSecrets: elevated(
+		routes.credentialsDeliverSecrets,
+		(input, { service, actor }) => deliverCredentialSecrets(endpoints(service), input.alias, actor),
+	),
 	credentialsSync: elevated(
 		routes.credentialsSync,
-		(input, { service, actor }) => syncCredential(endpoints(service), input.alias, actor),
+		(input, { service, actor }) => deliverCredentialSecrets(endpoints(service), input.alias, actor),
 	),
 	credentialsGrant: elevated(
 		routes.credentialsGrant,
@@ -55,18 +57,14 @@ export const credentialEndpoints = {
 	workflowTriage: workflow(routes.workflowTriage, (_, { service, enrollment, identity }) =>
 		Effect.gen(function*() {
 			const repository = yield* requireReady(enrollment);
-			const ref = `refs/heads/${repository.defaultBranch}`;
-			if (identity.repository !== repository.name || identity.ref !== ref || !triageEvents.has(identity.event)) {
+			const refusal = triageRefusal(repository, identity);
+			if (refusal === 'ineligible-run') {
 				return yield* forbidden('Triage requires an issue, target pull request or manual run from the default branch');
 			}
-			const configured = Object.values(repository.configuration.streams).some(stream => {
-				const binding = stream.workflows.triage;
-				return binding && stream.credentials.includes(triageCredential)
-					&& (binding.ref === undefined || binding.ref === repository.defaultBranch || binding.ref === ref)
-					&& identity.workflowRef === `${repository.name}/${workflowPath(binding.file)}@${ref}`;
-			});
-			if (!configured) return yield* forbidden('Workflow is not configured for triage credentials');
-			const key = yield* service.vault().runtime(triageCredential, 'triage', identity);
+			if (refusal === 'unconfigured-workflow') {
+				return yield* forbidden('Workflow is not configured for triage credentials');
+			}
+			const key = yield* service.vault().runtime(triageCredentialAlias, triageOperation, identity);
 			return { key };
 		}), { allowPullRequestTarget: true }),
 } as const;

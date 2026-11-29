@@ -9,6 +9,8 @@ import { Effect, Schema, Struct } from 'effect';
 import type { Element, HTMLElement, HTMLFormElement, HTMLInputElement, HTMLSelectElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { routes } from '@/contract/routes.ts';
+import type { GrantDelivery } from '@/credentials/grant.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,
@@ -179,9 +181,10 @@ test('the dashboard asks for the security key only for a grant the server accept
 		prompts++;
 		return 'proof';
 	});
+	const delivery: GrantDelivery = 'runtime';
 	const grant = (repositoryId: number) => (proof: string | undefined) => ({
 		proof,
-		selection: { alias: 'npm-token', repositoryId, stream: 'main', operation: 'release', delivery: 'runtime' },
+		selection: { alias: 'npm-token', repositoryId, stream: 'main', operation: releaseOperation, delivery },
 	});
 	const unconfigured = widget(world.github, { configured: false });
 	const session = bearer(world, await world.cliSession());

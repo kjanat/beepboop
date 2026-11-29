@@ -156,7 +156,7 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 					state: row.active
 						? `${look.mark('published')} ${look.state('published', 'active')}`
 						: look.state('skipped', 'replaced'),
-					stored: new Date(row.created_at).toISOString(),
+					stored: new Date(row.createdAt).toISOString(),
 				})),
 			);
 		}
