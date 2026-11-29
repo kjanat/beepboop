@@ -21,37 +21,25 @@ import { sameRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
 import { credentialReader, credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
-import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
-import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
-import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
-import { publishable } from '@/domain/package-publication.ts';
+import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
-import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
+import { fromJson, fromSync } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
-import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
-import { logFailure } from '@/domain/problems/failure-log.ts';
-import { matchesRef } from '@/domain/ref-pattern.ts';
-import type { RefState } from '@/domain/refs.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import type { Access, ReadyRepository } from '@/domain/repository.ts';
-import { readiness, requireReady } from '@/domain/repository.ts';
-import { compareVersions } from '@/domain/semver.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
-import type { StreamName } from '@/domain/stream-name.ts';
-import { streamEntries } from '@/domain/stream-name.ts';
-import { semVer } from '@/domain/version.ts';
-import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
+import { versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubAppKey } from '@/github/app.ts';
 import { GitHubApp, isolateGitHubApp } from '@/github/app.ts';
@@ -64,11 +52,10 @@ import {
 	repositoryInboxEvent,
 	verifySignature,
 } from '@/github/webhooks.ts';
-import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import { d1NotificationStores } from '@/notifications/adapters/d1/notification-stores.ts';
 import { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
@@ -88,30 +75,10 @@ import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
-import {
-	createExecution,
-	delegatedPreparation,
-	deriveExecution,
-	reclaiming,
-} from '@/release/domain/execution/execution.ts';
-import type { AutomationEvent, Execution, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
-import { executionId } from '@/release/domain/identity-keys.ts';
-import { planVersionFiles } from '@/release/domain/planning/editors.ts';
+import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
+import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
-import {
-	preparedCommitHasARetiredReleaseExecution,
-	registriesHaveNotAnsweredDiagnostic,
-	releaseExecutionApprovedByThePush,
-	releaseExecutionApprovedForThePreparedTag,
-	releaseExecutionsThatMayHoldTheVersionCommit,
-} from '@/release/domain/planning/push-release-start-rules.ts';
-import { conflictMessage, streamModuleTagPrefixes, tagConflicts } from '@/release/domain/refs.ts';
-import {
-	manifestProblems,
-	releasedVersion,
-	releasePaths,
-	unreleasedManifestVersion,
-} from '@/release/domain/version.ts';
+import { PushReleaseStarts } from '@/release/services/push-release-starts.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
@@ -331,7 +298,11 @@ export class AutomationService {
 			wake: id => this.coordinators.wake(id),
 			refreshed: (name, repository, saved, snapshot) =>
 				Effect.gen({ self: this }, function*() {
-					const released = yield* this.startManifestReleasesAndRecordDiagnostics(name, repository, saved);
+					const released = yield* this.pushReleaseStarts.startManifestReleasesAndRecordDiagnostics(
+						name,
+						repository,
+						saved,
+					);
 					yield* reconcileSetupProposalAfterDiscovery(
 						this.store,
 						this.gateway,
@@ -345,123 +316,29 @@ export class AutomationService {
 				}),
 		});
 	}
-	private startedPreparation(
-		repository: RepositoryRecord,
-		stream: StreamName,
-		version: string,
-		target: string,
-	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const { started, result } of results) {
-				if (!started) continue;
-				const merge = result.kind === 'commit'
-					? (yield* this.gateway.contains(repository.name, repository.id, result.head, target))
-						? { sha: result.head, extended: false }
-						: undefined
-					: yield* preparationMerge(this.gateway, repository.name, repository.id, result, target);
-				if (merge && !merge.extended) return { sha: merge.sha, started };
-			}
-			return undefined;
-		}).pipe(
-			recover(error =>
-				logFailure('started-preparation.failed', error, { repository: repository.name, stream }).pipe(
-					Effect.as(undefined),
-				)
-			),
-		);
-	}
-	private mergedPreparation(
-		repository: RepositoryRecord,
-		stream: StreamName,
-		version: string,
-		target: string,
-	): Effect.Effect<string | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const { result } of results) {
-				if (result.kind === 'commit') continue;
-				const merge = yield* preparationMerge(this.gateway, repository.name, repository.id, result, target).pipe(
-					recover(error =>
-						logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
-							Effect.as(undefined),
-						)
-					),
-				);
-				if (merge) return merge.sha;
-			}
-			return undefined;
-		});
-	}
-	private landedCommit(
-		repository: RepositoryRecord,
-		stream: StreamName,
-		version: string,
-		target: string,
-	): Effect.Effect<string | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const { result } of results) {
-				if (result.kind !== 'commit') continue;
-				if (yield* this.gateway.contains(repository.name, repository.id, result.head, target)) return result.head;
-			}
-			return undefined;
-		}).pipe(
-			recover(error =>
-				logFailure('landed-commit.failed', error, { repository: repository.name, stream }).pipe(
-					Effect.as(undefined),
-				)
-			),
-		);
-	}
-	private releaseHeld(
-		repository: ReadyRepository,
-		stream: Stream,
-		packages: Package[],
-		commit: string,
-	): Effect.Effect<Snapshot | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const paths = releasePaths(repository.inventory.packages, stream);
-			if (!(yield* unchangedSince(this.gateway, repository.name, repository.id, commit, repository.sha, paths))) {
-				return undefined;
-			}
-			const snapshot = yield* repositorySnapshot(
-				this.gateway,
-				repository.name,
-				repository.id,
-				commit,
-				(stream.versionFiles ?? []).map(rule => rule.path),
-			);
-			if (commit === repository.sha) return snapshot;
-			const metadata = metadataProblems(discover(snapshot, repository.configuration.managers), packages);
-			return metadata.join('\n') === metadataProblems(repository.inventory, packages).join('\n')
-				? snapshot
-				: undefined;
-		});
-	}
-	private versionCommit(
-		repository: ReadyRepository,
-		streamName: StreamName,
-		stream: Stream,
-		releaseExecutions: Execution[],
-		packages: Package[],
-	): Effect.Effect<Snapshot | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			for (
-				const releaseExecution of releaseExecutionsThatMayHoldTheVersionCommit(releaseExecutions, streamName, stream)
-			) {
-				const held = yield* this.releaseHeld(repository, stream, packages, releaseExecution.sourceSha).pipe(
-					recover(error =>
-						logFailure('version-commit.failed', error, {
-							repository: repository.name,
-							stream: streamName,
-							releaseExecution: releaseExecution.id,
-						}).pipe(Effect.as(undefined))
-					),
-				);
-				if (held) return held;
-			}
-			return undefined;
+	get pushReleaseStarts(): PushReleaseStarts {
+		return new PushReleaseStarts({
+			gateway: this.gateway,
+			preparationMerge: (repository, repositoryId, result, target) =>
+				preparationMerge(this.gateway, repository, repositoryId, result, target),
+			unchangedSince: (repository, repositoryId, commit, target, paths) =>
+				unchangedSince(this.gateway, repository, repositoryId, commit, target, paths),
+			preparationResults: (repositoryId, stream, version) =>
+				this.coordinators.preparationResults(repositoryId, stream, version),
+			preparationVersions: (repositoryId, stream) => this.coordinators.preparationVersions(repositoryId, stream),
+			releaseExecutions: (repositoryId, stream, version) =>
+				this.coordinators.releaseExecutions(repositoryId, stream, version),
+			reclaimable: (repositoryId, stream, version, primary, conflicts) =>
+				this.coordinators.reclaimable(repositoryId, stream, version, primary, conflicts),
+			execution: (repositoryId, id) => this.coordinators.execution(repositoryId, id),
+			observeRun: (repositoryId, runId) => this.coordinators.observeRun(repositoryId, runId),
+			enqueue: (repository, execution) => this.enqueue(repository, execution),
+			audit: (actor, action, target) => this.store.audit(actor, action, target),
+			replaceDiscovery: (saved, record) => this.store.repositories.replaceDiscovery(saved, record),
+			setupMerge: repository =>
+				this.setupMerge(repository).pipe(
+					Effect.map(merge => merge && { sha: merge.sha, startsReleases: releaseAfterMerge(merge.body) }),
+				),
 		});
 	}
 	prepareJsr(execution: Execution): Effect.Effect<void, DomainError> {
@@ -472,240 +349,6 @@ export class AutomationService {
 		return setUpJsrPackages(ids, execution.repository, { kind: 'setup', execution: execution.id }).pipe(
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
 		);
-	}
-	private startManifestReleasesAndRecordDiagnostics(
-		name: string,
-		stored: RepositoryRecord,
-		saved: string,
-	): Effect.Effect<RepositoryRecord, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const state = readiness(stored);
-			if (state.kind !== 'ready') return stored;
-			const tagged: Diagnostic[] = [];
-			const exit = yield* Effect.exit(this.startManifestReleasesForEachStream(state.repository, tagged));
-			const record = tagged.length ? { ...stored, diagnostics: [...stored.diagnostics, ...tagged] } : stored;
-			const persisted: Effect.Effect<void, DomainError> = tagged.length
-				? this.store.repositories.replaceDiscovery(saved, record)
-				: Effect.void;
-			yield* persisted.pipe(
-				Effect.andThen(exit),
-				this.store.auditFailure(beepboopActor, 'execution.push.failed', name),
-			);
-			return record;
-		});
-	}
-	private startManifestReleasesForEachStream(
-		repository: ReadyRepository,
-		tagged: Diagnostic[],
-	): Effect.Effect<void, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			let tags: RefState[] | undefined;
-			let setupMerge: { sha: string; body: string } | null | undefined;
-			for (const [name, stream] of streamEntries(repository.configuration.streams)) {
-				if (!stream.release.workflow) continue;
-				const prefix = releaseTagPrefix(stream, repository.inventory);
-				if (prefix !== undefined) {
-					yield* this.releasePreparedTags(repository, name, stream, prefix);
-					continue;
-				}
-				const packages = publishablePackages(repository.inventory.packages, stream.packages);
-				const unread = packages.filter(pkg => pkg.publicationStatus === 'failed');
-				if (unread.length) {
-					tagged.push(registriesHaveNotAnsweredDiagnostic(name, unread.map(packageId)));
-					continue;
-				}
-				const version = unreleasedManifestVersion(packages);
-				if (!version || manifestProblems(repository.inventory, packages).length) continue;
-				const { started, merge, held, snapshot } = yield* this.releaseSource(
-					repository,
-					name,
-					stream,
-					version,
-					packages,
-				);
-				const plan = yield* planRelease(
-					snapshot,
-					repository.inventory,
-					version,
-					stream.packages,
-					undefined,
-					stream.versionFiles,
-				);
-				if (plan.edits.length || plan.requiresPreparation) continue;
-				let reclaims: RefState[] = [];
-				if (stream.release.workflow.refs) {
-					tags ??= yield* this.gateway.tagRefs(repository.name, repository.id);
-					const claim = yield* this.tagClaims(repository, name, stream, version, plan.sourceSha, tags);
-					reclaims = claim.reclaims;
-					const { conflict } = claim;
-					if (conflict) {
-						const missing = packages.filter(pkg => releasedVersion(pkg) !== version);
-						const backfill = yield* this.backfill(repository, name, conflict, version, missing);
-						const stranded = missing.filter(pkg => !backfill?.covered.includes(pkg)).map(packageId);
-						const message = [
-							...(backfill
-								? [
-									`${
-										backfill.covered.map(packageId).join(', ')
-									} ${version} publish from ${conflict.name} after ${backfill.file} run ${backfill.run}.`,
-								]
-								: []),
-							...(stranded.length
-								? [
-									`${conflictMessage(conflict)}, so ${
-										stranded.join(', ')
-									} cannot publish ${version}. Release a new version.`,
-								]
-								: []),
-						].join(' ');
-						tagged.push({
-							code: 'version-tagged',
-							severity: 'warning',
-							subject: { kind: 'stream', name },
-							message,
-						});
-						continue;
-					}
-				}
-				const created = yield* (
-					createExecution(repository, {
-						stream: name,
-						operation: releaseOperation,
-						trigger: { kind: 'release', version, sourceSha: plan.sourceSha },
-						sourceSha: plan.sourceSha,
-						version,
-					})
-				);
-				if (yield* this.coordinators.execution(repository.id, created.id)) continue;
-				setupMerge ??= (yield* this.setupMerge(repository)) ?? null;
-				if (setupMerge?.sha === plan.sourceSha && !releaseAfterMerge(setupMerge.body)) continue;
-				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
-				const releaseExecution = releaseExecutionApprovedByThePush(reclaimed, {
-					startedPreparation: started?.started,
-					mergedVersionPr: merge !== undefined,
-					preparedCommitStillHoldsTheRelease: held !== undefined,
-					publishWhen: stream.release.publishWhen,
-				});
-				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
-				yield* this.enqueue(repository, releaseExecution);
-			}
-		});
-	}
-	private releasePreparedTags(
-		repository: ReadyRepository,
-		name: StreamName,
-		stream: Stream,
-		prefix: string,
-	): Effect.Effect<void, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			if (releaseWorkflowTagPrefix(stream) !== prefix) return;
-			const versions = yield* this.coordinators.preparationVersions(repository.id, name);
-			if (!versions.length) return;
-			const tags = yield* this.gateway.tagRefs(repository.name, repository.id);
-			const latest = latestReleaseTag(tags.map(ref => ref.name), prefix);
-			const packages = publishablePackages(repository.inventory.packages, stream.packages);
-			for (const version of versions.sort(compareVersions)) {
-				if (latest && compareVersions(version, latest) <= 0) continue;
-				const started = yield* this.startedPreparation(repository, name, version, repository.sha);
-				const merged = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
-				const prepared = started?.sha ?? merged
-					?? (yield* this.landedCommit(repository, name, version, repository.sha));
-				if (!prepared) continue;
-				const snapshot = yield* this.releaseHeld(repository, stream, packages, prepared);
-				if (!snapshot) continue;
-				const plan = stream.packages?.length !== 0 && versionsInFiles(repository.inventory)
-					? yield* planRelease(snapshot, repository.inventory, version, stream.packages, undefined, stream.versionFiles)
-					: stream.versionFiles?.length
-					? yield* planVersionFiles(snapshot, version, stream.versionFiles)
-					: undefined;
-				if (plan?.edits.length || plan?.requiresPreparation) continue;
-				const created = yield* createExecution(repository, {
-					stream: name,
-					operation: releaseOperation,
-					trigger: { kind: 'release', version, sourceSha: snapshot.sha },
-					sourceSha: snapshot.sha,
-					version,
-				});
-				if (yield* this.coordinators.execution(repository.id, created.id)) continue;
-				const claim = yield* this.tagClaims(repository, name, stream, version, snapshot.sha, tags);
-				if (claim.conflict) continue;
-				const reclaimed = reclaiming(created, claim.reclaims);
-				const releaseExecution = releaseExecutionApprovedForThePreparedTag(reclaimed, {
-					startedPreparation: started?.started,
-					mergedVersionPr: merged !== undefined,
-					publishWhen: stream.release.publishWhen,
-				});
-				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
-				yield* this.enqueue(repository, releaseExecution);
-			}
-		});
-	}
-	releaseSource(
-		repository: ReadyRepository,
-		name: StreamName,
-		stream: Stream,
-		version: string,
-		packages: Package[],
-	): Effect.Effect<
-		{
-			snapshot: Snapshot;
-			started: { sha: string; started: ReleaseStarted } | undefined;
-			merge: string | undefined;
-			held: Snapshot | undefined;
-		},
-		DomainError
-	> {
-		return Effect.gen({ self: this }, function*() {
-			const started = yield* this.startedPreparation(repository, name, version, repository.sha);
-			const merge = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
-			const releaseExecutions = yield* this.coordinators.releaseExecutions(repository.id, name, version);
-			const prepared = started?.sha ?? merge;
-			const retired = preparedCommitHasARetiredReleaseExecution(releaseExecutions, prepared);
-			const held = prepared === undefined || retired
-				? undefined
-				: yield* this.releaseHeld(repository, stream, packages, prepared);
-			const snapshot = held ?? (yield* this.versionCommit(repository, name, stream, releaseExecutions, packages))
-				?? (yield* repositorySnapshot(
-					this.gateway,
-					repository.name,
-					repository.id,
-					repository.sha,
-					(stream.versionFiles ?? []).map(rule => rule.path),
-				));
-			return { snapshot, started, merge, held };
-		});
-	}
-	tagClaims(
-		repository: ReadyRepository,
-		name: StreamName,
-		stream: Stream,
-		version: string,
-		sourceSha: string,
-		known?: RefState[],
-	): Effect.Effect<{ reclaims: RefState[]; conflict?: RefState }, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const policy = stream.release.workflow?.refs;
-			const parsed = safeDecode(semVer, version);
-			if (!policy || !parsed.success) return { reclaims: [] };
-			const tags = known ?? (yield* this.gateway.tagRefs(repository.name, repository.id));
-			const conflicts = tagConflicts(
-				policy,
-				parsed.data,
-				sourceSha,
-				tags,
-				streamModuleTagPrefixes(repository.inventory.packages, stream),
-			);
-			const [conflict] = conflicts;
-			if (!conflict) return { reclaims: [] };
-			const owned = yield* this.coordinators.reclaimable(
-				repository.id,
-				name,
-				version,
-				`${policy.prefix}${version}`,
-				conflicts,
-			);
-			return owned.length === conflicts.length ? { reclaims: owned } : { reclaims: [], conflict };
-		});
 	}
 	private setupMerge(
 		repository: ReadyRepository,
@@ -733,63 +376,6 @@ export class AutomationService {
 			const saved = yield* this.setupDocument(repository.id);
 			if (saved?.url !== `https://github.com/${repository.name}/pull/${pull}`) return undefined;
 			return saved.choices && { saved, choices: saved.choices };
-		});
-	}
-	private backfill(
-		repository: ReadyRepository,
-		streamName: StreamName,
-		tag: RefState,
-		version: string,
-		missing: Package[],
-	): Effect.Effect<{ run: number; file: string; covered: Package[] } | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const workflows = repository.configuration.streams[streamName]?.workflows ?? {};
-			let tagged: Package[] | undefined;
-			for (const [operation, binding] of Object.entries(workflows)) {
-				if (
-					binding.mode !== 'observe'
-					|| !matchesRef(binding.ref ?? repository.defaultBranch, `refs/tags/${tag.name}`)
-				) continue;
-				const dependents = Object.values(workflows).filter(next =>
-					next.needs?.includes(operation)
-					&& next.publications?.some(reference => missing.some(pkg => matchesPackage(reference, pkg)))
-				);
-				if (!dependents.length) continue;
-				tagged ??= discover(
-					yield* repositorySnapshot(this.gateway, repository.name, repository.id, tag.commit),
-					repository.configuration.managers,
-				).packages;
-				const released = tagged.filter(pkg => publishable(pkg) && pkg.version === version);
-				if (
-					!dependents.every(next =>
-						next.publications?.every(reference => released.some(pkg => matchesPackage(reference, pkg)))
-					)
-				) continue;
-				const covered = missing.filter(pkg =>
-					dependents.some(next => next.publications?.some(reference => matchesPackage(reference, pkg)))
-				);
-				const token = yield* this.gateway.token(repository.name, repository.id);
-				const { workflow_runs: runs } = yield* listWorkflowRunsForCommit(
-					this.gateway,
-					repository.name,
-					tag.commit,
-					token,
-				);
-				const run = runs
-					.filter(run =>
-						run.path === workflowPath(binding.file) && run.head_branch === tag.name
-						&& run.status === 'completed'
-					)
-					.sort((left, right) => right.id - left.id)[0];
-				if (!run) continue;
-				const observed = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
-				if (!(yield* this.coordinators.execution(repository.id, observed))) {
-					yield* this.coordinators.observeRun(repository.id, run.id);
-					yield* this.store.audit(beepboopActor, 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
-				}
-				return { run: run.id, file: binding.file, covered };
-			}
-			return undefined;
 		});
 	}
 	webhook(delivered: GitHubWebhookDelivery): Effect.Effect<WebhookOutcome, DomainError> {

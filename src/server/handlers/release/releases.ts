@@ -148,7 +148,13 @@ function carriedPlan(
 ): Effect.Effect<ReleasePlan, DomainError> {
 	return Effect.gen(function*() {
 		const packages = publishablePackages(repository.inventory.packages, selected);
-		const { snapshot } = yield* service.releaseSource(repository, name, stream, head.version, packages);
+		const { snapshot } = yield* service.pushReleaseStarts.releaseSource(
+			repository,
+			name,
+			stream,
+			head.version,
+			packages,
+		);
 		if (snapshot.sha === head.sourceSha) return head;
 		return carriedReleasePlan(head, yield* planAt(snapshot));
 	});
@@ -238,7 +244,7 @@ export function beginRelease(
 			return queued;
 		}
 		if (beginning.kind === 'release-without-preparation') {
-			const claim = yield* service.tagClaims(repository, name, stream, plan.version, plan.sourceSha);
+			const claim = yield* service.pushReleaseStarts.tagClaims(repository, name, stream, plan.version, plan.sourceSha);
 			if (claim.conflict) return yield* precondition(`${conflictMessage(claim.conflict)}. Release a new version.`);
 			const releaseExecution = yield* createExecution(repository, {
 				stream: name,
