@@ -1,7 +1,12 @@
 import { Schema } from 'effect';
-import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct } from '@/kernel/schema/structs.ts';
+import { setupChoicesLegacyCodec } from '@/domain/setup-choices-and-requests.ts';
+import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
+import { encodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { savedSetupOptionsCodec } from '@/setup/types.ts';
 
+export const previouslyGeneratedSetupEditsSchema = mutableArray(
+	mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String }),
+);
 export const setupDocumentSchema = looseStruct({
 	url: Schema.optional(Schema.String),
 	head: Schema.optional(Schema.String),
@@ -15,9 +20,12 @@ export const setupDocumentSchema = looseStruct({
 	formatOnly: Schema.optional(Schema.Boolean),
 	inferred: Schema.optional(Schema.Boolean),
 	observationsKept: Schema.optional(Schema.Boolean),
-	choices: Schema.optional(Schema.Unknown),
-	edits: Schema.optional(Schema.Unknown),
-	options: Schema.optional(Schema.Unknown),
-	streams: Schema.optional(Schema.Unknown),
+	choices: Schema.optional(setupChoicesLegacyCodec),
+	edits: Schema.optional(previouslyGeneratedSetupEditsSchema),
+	options: Schema.optional(savedSetupOptionsCodec),
 });
 export type SetupDocument = Decoded<typeof setupDocumentSchema>;
+export type StoredSetupDocument = Encoded<typeof setupDocumentSchema>;
+export function encodeSetupDocumentForStorage(document: SetupDocument): StoredSetupDocument {
+	return encodeSync(setupDocumentSchema, document);
+}

@@ -313,7 +313,7 @@ export const setupChoicesReadableCodec = strictStruct({
 	actionsRevision: actionsRevisionField,
 });
 export type ReadableSetupChoices = typeof setupChoicesReadableCodec.Encoded;
-const setupChoicesLegacyCodec = strictStruct({
+export const setupChoicesLegacyCodec = strictStruct({
 	streams: mutableArray(setupStreamLegacyCodec),
 	actionsRevision: actionsRevisionField,
 });

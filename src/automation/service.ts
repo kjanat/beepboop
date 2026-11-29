@@ -47,7 +47,7 @@ import { readiness, requireReady } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { setupChoicesInputCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
+import { setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
@@ -731,8 +731,7 @@ export class AutomationService {
 		return Effect.gen({ self: this }, function*() {
 			const saved = yield* this.setupDocument(repository.id);
 			if (saved?.url !== `https://github.com/${repository.name}/pull/${pull}`) return undefined;
-			const input = yield* fromSync(() => decodeSync(Schema.optional(setupChoicesInputCodec), saved.choices));
-			return input && { saved, choices: input.choices };
+			return saved.choices && { saved, choices: saved.choices };
 		});
 	}
 	private backfill(

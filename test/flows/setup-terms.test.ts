@@ -47,7 +47,7 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { setupBranch } from '@/setup/changes.ts';
-import { setupDocumentSchema } from '@/setup/document.ts';
+import { encodeSetupDocumentForStorage, setupDocumentSchema } from '@/setup/document.ts';
 
 const root = new URL('../../', import.meta.url);
 
@@ -215,4 +215,53 @@ test('a saved setup document keeps unknown fields and refuses a mistyped known o
 		extra: 1,
 	});
 	expect(Result.isFailure(decode(setupDocumentSchema, { url: 1 }))).toBe(true);
+});
+
+test('a saved setup document in an earlier shape decodes to typed fields and is stored with current names', () => {
+	const earlier = {
+		url: 'https://github.com/o/r/pull/1',
+		choices: {
+			streams: [{
+				name: 'main',
+				packages: ['pkg:npm/widget'],
+				required: ['pkg:npm/widget'],
+				versioning: 'workspace',
+				approval: 'merge',
+				start: ['action'],
+				bump: 'pr',
+				release: { file: 'release.yml', job: 'release', triggers: 'review' },
+			}],
+		},
+		edits: [{ path: '.github/beepboop.json', before: '', after: '{}' }],
+		options: [
+			{ kind: 'package', stream: 'main', package: 'pkg:npm/widget' },
+			{ kind: 'required', stream: 'main', package: 'pkg:npm/widget' },
+			{ kind: 'start', stream: 'main', value: 'dashboard' },
+			{ kind: 'start', stream: 'main', value: 'action' },
+			{ kind: 'workflow', stream: 'main', operation: 'release', file: 'release.yml', job: 'release' },
+		],
+	};
+	const saved = Result.getOrThrow(decode(setupDocumentSchema, earlier));
+	expect(saved.choices?.streams[0]).toMatchObject({
+		mustPublish: ['pkg:npm/widget'],
+		versioning: 'workspace',
+		approval: 'merge',
+		start: ['action'],
+		bump: 'pr',
+		release: { triggers: 'review' },
+	});
+	expect(saved.edits).toEqual(earlier.edits);
+	const stored = encodeSetupDocumentForStorage(saved);
+	expect(stored.options).toEqual([
+		{ kind: 'package', stream: 'main', package: 'pkg:npm/widget' },
+		{ kind: 'start', stream: 'main', value: 'action' },
+		{ kind: 'workflow', stream: 'main', operation: 'release', file: 'release.yml', job: 'release' },
+	]);
+	const text = JSON.stringify(stored);
+	expect(text).not.toMatch(/"(?:versioning|approval|start|bump|required|triggers)":/);
+	expect(text).toContain('"versionScope":"one-for-stream"');
+	expect(Result.getOrThrow(decode(setupDocumentSchema, JSON.parse(text)))).toEqual(saved);
+	const unknownVersioning = { options: [{ kind: 'versioning', stream: 'main', value: 'x' }] };
+	expect(Result.isFailure(decode(setupDocumentSchema, unknownVersioning))).toBe(true);
+	expect(Result.isFailure(decode(setupDocumentSchema, { edits: [{ path: 'a' }] }))).toBe(true);
 });

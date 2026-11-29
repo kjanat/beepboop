@@ -32,26 +32,23 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
-import { decodeSync, encodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { parse, replaceDocument, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
 import type { SetupDocument } from '@/setup/document.ts';
-import { setupDocumentSchema } from '@/setup/document.ts';
+import { encodeSetupDocumentForStorage, setupDocumentSchema } from '@/setup/document.ts';
 import type { WorkflowAccess } from '@/setup/draft.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 
-const editsSchema = mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String }));
 export function sameEdits(left: Edit[], right: Edit[]): boolean {
 	const sorted = (edits: Edit[]) => [...edits].sort((a, b) => a.path.localeCompare(b.path));
 	return isDeepStrictEqual(sorted(left), sorted(right));
@@ -80,7 +77,7 @@ function currentInventory(store: Store, snapshot: Snapshot): Effect.Effect<Inven
 	);
 }
 export function previouslyGeneratedSetupEdits(saved: SetupDocument | undefined): Edit[] {
-	if (Array.isArray(saved?.edits)) return decodeSync(editsSchema, saved.edits);
+	if (saved?.edits !== undefined) return saved.edits;
 	return saved?.content === undefined ? [] : [{ path: configurationPath, before: '', after: saved.content }];
 }
 
@@ -97,8 +94,7 @@ export function rebuildingStatus(body: string): string {
 	return status ? `${status}\n\n${rebuilding}` : rebuilding;
 }
 export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupChoices } {
-	const parsed = safeDecode(setupChoicesInputCodec, saved?.choices);
-	return parsed.success ? { saved: parsed.data.choices } : {};
+	return saved?.choices === undefined ? {} : { saved: saved.choices };
 }
 const observationsKept = { observationsKept: true } as const;
 export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot, previousEdits: readonly Edit[]) {
@@ -112,21 +108,24 @@ export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot,
 	return {
 		sourceSha: snapshot.sha,
 		content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? snapshot.files[configurationPath],
-		choices: encodeSync(setupChoicesReadableCodec, plan.choices),
+		choices: plan.choices,
 		options: setupOptions(plan),
 		inferred: plan.releasePlanMarkdownLines !== undefined,
 		edits: [...generated.values()],
 		...observationsKept,
 	};
 }
-function storedObservation(choices: unknown, raw: unknown, inventory: Inventory): unknown {
-	const parsed = safeDecode(setupChoicesInputCodec, choices);
-	if (!parsed.success) return choices;
+function storedObservation(
+	choices: SetupChoices | undefined,
+	raw: unknown,
+	inventory: Inventory,
+): SetupChoices | undefined {
+	if (choices === undefined) return undefined;
 	const streams = object(object(raw).streams);
 	const boxed = new Set(inventory.packages.filter(publishable).map(packageId));
-	return encodeSync(setupChoicesReadableCodec, {
-		...parsed.data.choices,
-		streams: parsed.data.choices.streams.map(stream => {
+	return {
+		...choices,
+		streams: choices.streams.map(stream => {
 			const workflows = object(object(streams[stream.name]).workflows);
 			return stream.observe
 				? {
@@ -150,7 +149,7 @@ function storedObservation(choices: unknown, raw: unknown, inventory: Inventory)
 				}
 				: stream;
 		}),
-	});
+	};
 }
 export function followsProposal(saved: SetupDocument | undefined, body: string): boolean {
 	return saved?.inferred === true || (saved?.inferred === undefined && body.includes(`\n${releasePlanHeading}\n`));
@@ -201,7 +200,7 @@ export function maintainSetup(
 		});
 		const save = (next: SetupDocument) =>
 			// Do not overwrite a newer explicit setup operation or another reconciliation's journal.
-			replaceDocument(db, 'setup_documents', id, row.document, next);
+			replaceDocument(db, 'setup_documents', id, row.document, encodeSetupDocumentForStorage(next));
 		yield* Effect.gen(function*() {
 			const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 			const resolved = yield* repositoryConfiguration(gateway, raw);
@@ -224,7 +223,7 @@ export function maintainSetup(
 			);
 			if (!requested && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined) return;
 			const applied = {
-				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
+				choices: plan.choices,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,
@@ -365,20 +364,26 @@ function migrateSetup(
 			previouslyGeneratedSetupEdits: [],
 			coAuthored: true,
 		});
-		yield* replaceDocument(sql(store.db), 'setup_documents', id, document, {
-			...saved,
-			...result,
-			sourceSha: snapshot.sha,
-			content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
-			choices: encodeSync(setupChoicesReadableCodec, plan.choices),
-			options: setupOptions(plan),
-			inferred: plan.releasePlanMarkdownLines !== undefined,
-			edits: plan.edits,
-			...(missing ? { migration: 'proposed' } : {}),
-			...(format === undefined ? {} : { formatMigration: format }),
-			maintenanceFingerprint: undefined,
-			...observationsKept,
-		});
+		yield* replaceDocument(
+			sql(store.db),
+			'setup_documents',
+			id,
+			document,
+			encodeSetupDocumentForStorage({
+				...saved,
+				...result,
+				sourceSha: snapshot.sha,
+				content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
+				choices: plan.choices,
+				options: setupOptions(plan),
+				inferred: plan.releasePlanMarkdownLines !== undefined,
+				edits: plan.edits,
+				...(missing ? { migration: 'proposed' } : {}),
+				...(format === undefined ? {} : { formatMigration: format }),
+				maintenanceFingerprint: undefined,
+				...observationsKept,
+			}),
+		);
 		yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
 		yield* autoMergeSetup(gateway, name, id, result.url, plan.edits, canonical).pipe(
 			retryTransient<DomainError>({ attempts: 3, delay: 1000, while: error => error.problem.code === 'upstream' }),
@@ -423,7 +428,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 		existingPull: pull?.number,
 		coAuthored: true,
 	});
-	const next = {
+	const next = encodeSetupDocumentForStorage({
 		...saved,
 		...result,
 		sourceSha: snapshot.sha,
@@ -431,7 +436,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 		edits,
 		formatMigration: format,
 		formatOnly: true,
-	};
+	});
 	const db = sql(store.db);
 	yield* document === undefined
 		? db.run(

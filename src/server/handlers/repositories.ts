@@ -45,6 +45,7 @@ import type { AdminContext, Context } from '@/server/handlers/kit.ts';
 import { admin, adminWithRequestDecoder, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
+import { encodeSetupDocumentForStorage } from '@/setup/document.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 import { requireRe2VersionFilePatterns } from '@/setup/version-file-patterns.ts';
@@ -182,7 +183,10 @@ export const repositoryEndpoints = {
 						takeOver,
 						coAuthored: true,
 					});
-				yield* service.setupDocuments.save(id, { ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) });
+				yield* service.setupDocuments.save(
+					id,
+					encodeSetupDocumentForStorage({ ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) }),
+				);
 				yield* service.store.audit(adminActor, 'repository.setup', String(id));
 				return { url: result.url, ...(warnings.length ? { warnings } : {}) };
 			}),
