@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { PublishedRelease } from '@/release/domain/execution-facts.ts';
 import { backfillSource } from '@/release/domain/execution-facts.ts';
 
 const release: PublishedRelease = {
 	id: 'release-1',
 	repository: { id: 7, name: 'octo/widget' },
-	stream: 'main',
+	stream: defaultStreamName,
 	commit: 'a'.repeat(40),
 	version: '1.0.0',
 	tag: 'v1.0.0',

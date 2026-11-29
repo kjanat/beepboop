@@ -13,6 +13,7 @@ import { legacyConfiguration } from '@/domain/configuration/names.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { registry } from '@/domain/package-publication.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync, looseStruct, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -32,7 +33,7 @@ async function managed(): Promise<{ repository: Repository; canonical: string }>
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
@@ -567,4 +568,18 @@ test('canonical configuration rewrites manager:name references of discovered pac
 			},
 		},
 	});
+});
+
+test('a setup preview refuses a configured stream key that is no stream name', async () => {
+	const repository = world.github.create('octo/odd', {
+		'Cargo.toml': '[package]\nname = "odd"\nversion = "1.0.0"\nedition = "2024"\n',
+		'src/main.rs': 'fn main() {}\n',
+		[configurationPath]: '{ "streams": { "Odd Name": { "packages": ["pkg:cargo/odd"] } } }\n',
+	});
+	const api = bearer(world, await world.cliSession());
+	const preview = await api('/api/repositories/setup/preview', { repository: repository.name });
+	expect([preview.status, JSON.stringify(preview.body)]).toEqual([
+		422,
+		expect.stringContaining('streams.Odd Name: Invalid record key'),
+	]);
 });

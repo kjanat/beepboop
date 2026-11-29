@@ -5,6 +5,7 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { publishWhenNames, publishWhenSentences } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, PreparationPlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
@@ -21,7 +22,7 @@ export function preparationBody(execution: Pick<Execution, 'configuration' | 'st
 
 export function createReleasePreparation(
 	repository: ReadyRepository,
-	stream: string,
+	stream: StreamName,
 	plan: PreparationPlan,
 	started?: ReleaseStarted,
 ): Effect.Effect<Execution, DomainError> {
@@ -46,7 +47,7 @@ export function createReleasePreparation(
 
 function createManagedPreparation(
 	repository: ReadyRepository,
-	stream: string,
+	stream: StreamName,
 	plan: PreparationPlan,
 	started?: ReleaseStarted,
 ): Effect.Effect<Execution, DomainError> {

@@ -17,6 +17,7 @@ import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
@@ -106,7 +107,7 @@ function bound(context: EnrolledContext, id: string): Effect.Effect<Execution, D
 	});
 }
 
-function observed(context: EnrolledContext, stream: string, operation: string, version?: string) {
+function observed(context: EnrolledContext, stream: StreamName, operation: string, version?: string) {
 	const { identity, service } = context;
 	return Effect.gen(function*() {
 		const enrollment = yield* requireReady(context.enrollment);

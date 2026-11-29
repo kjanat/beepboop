@@ -8,6 +8,7 @@ import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { readiness } from '@/domain/repository.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
 import { versionSourceText } from '@/domain/version-tags.ts';
 import { formatTime } from '@/kernel/time.ts';
@@ -33,7 +34,7 @@ const available = data.repositories.flatMap(r => {
 });
 const repository = available.find(r => r.id === data.selectedRepositoryId)
 	?? available[0];
-const streams = Object.entries(repository?.configuration?.streams ?? {});
+const streams = streamEntries(repository?.configuration?.streams ?? {});
 const capabilities = new Map(
 	repository
 		? streams.map((

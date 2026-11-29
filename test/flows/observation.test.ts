@@ -4,12 +4,14 @@ import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { runWorkflow } from '@root/test/support/repositories.ts';
 import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { updateBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -791,7 +793,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 	await complete(repository, { id: 9001, event: 'push', branch: 'widget-v1.2.0', conclusion: 'success', attempt: 1 });
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -1028,13 +1030,13 @@ test('each adopted tag family gets its own release starter', async () => {
 		observe: stream.observe?.map(binding => ({ ref: binding.ref, needs: binding.needs })),
 	}))).toEqual([
 		{
-			name: 'alpha',
+			name: streamName('alpha'),
 			prepare: 'prepare-release.yml',
 			release: { file: 'release-alpha-2.yml', tagPrefix: 'alpha-v' },
 			observe: [{ ref: 'refs/tags/alpha-v*', needs: ['release'] }],
 		},
 		{
-			name: 'beta',
+			name: streamName('beta'),
 			prepare: 'prepare-release-2.yml',
 			release: { file: 'release-beta.yml', tagPrefix: 'beta-v' },
 			observe: [{ ref: 'refs/tags/beta-v*', needs: ['release'] }],
@@ -1065,7 +1067,7 @@ test('an observed run records only the publications its binding lists', async ()
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'pair',
+			name: streamName('pair'),
 			packages: ['pkg:npm/a', 'pkg:npm/b'],
 			mustPublish: ['pkg:npm/a', 'pkg:npm/b'],
 			versioning: 'independent',

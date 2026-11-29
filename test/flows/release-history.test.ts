@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
+import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Exit } from 'effect';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
@@ -108,7 +109,7 @@ test('completion identity isolates source, configuration, stream and release-set
 		{ ...member, repositoryId: 2 },
 		{ ...member, sourceSha: 'other' },
 		{ ...member, configurationSha: 'other' },
-		{ ...member, stream: 'other' },
+		{ ...member, stream: streamName('other') },
 		{ ...member, version: '2.0.0' },
 		{ ...member, releaseSet: { preparationId: 'other', group: 'other', required: [] } },
 	]) expect(history.completed(other, ['pkg:npm/widget'])).toBeUndefined();

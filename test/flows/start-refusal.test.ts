@@ -4,6 +4,7 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import type { StartRefusal } from '@/domain/start-refusal.ts';
 import { newVersionStartRefusal, startRefusalMessage, streamStartRefusal } from '@/domain/start-refusal.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 
 const inventory: Inventory = {
@@ -19,7 +20,7 @@ function stream(main: Record<string, unknown>): Stream {
 		managers: ['workflow'],
 		streams: { main: { release: { workflow: { file: 'release.yml' } }, ...main } },
 	});
-	const decoded = configuration.streams.main;
+	const decoded = configuration.streams[defaultStreamName];
 	if (!decoded) throw new Error('main stream missing');
 	return decoded;
 }

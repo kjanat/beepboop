@@ -4,6 +4,7 @@ import { Effect } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { delegatedPlan } from '@/release/domain/planning/release-request.ts';
 
@@ -23,7 +24,7 @@ function delegatedStream() {
 	const raw = JSON.parse(widgetConfiguration());
 	raw.streams.main.packages = ['pkg:cargo/a'];
 	raw.streams.main.prepare = { strategy: 'workflow', workflow: { file: 'prepare.yml' } };
-	const stream = decodeSync(configurationSchema, raw).streams.main;
+	const stream = decodeSync(configurationSchema, raw).streams[defaultStreamName];
 	if (!stream) throw new Error('Expected the main stream');
 	return stream;
 }

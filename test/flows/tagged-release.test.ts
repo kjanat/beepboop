@@ -26,6 +26,7 @@ import {
 	pythonMetadata,
 } from '@root/test/support/repositories.ts';
 import { applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -499,11 +500,11 @@ test('a Go module with its own released tags becomes its own stream', async () =
 	expect(plan.blockers).toEqual([]);
 	expect(plan.choices.streams.map(stream => [stream.name, stream.packages.filter(id => id.startsWith('pkg:golang/'))]))
 		.toEqual([
-			['lint', ['pkg:golang/github.com/octo/lint/go']],
-			['sdk', ['pkg:golang/github.com/octo/lint/sdk']],
+			[streamName('lint'), ['pkg:golang/github.com/octo/lint/go']],
+			[streamName('sdk'), ['pkg:golang/github.com/octo/lint/sdk']],
 		]);
 	expect(plan.choices.streams[1]).toEqual({
-		name: 'sdk',
+		name: streamName('sdk'),
 		packages: ['pkg:golang/github.com/octo/lint/sdk'],
 		versioning: 'workspace',
 		mustPublish: ['pkg:golang/github.com/octo/lint/sdk'],
@@ -524,6 +525,18 @@ test('a Go module with its own released tags becomes its own stream', async () =
 		setupOptions(plan).flatMap(option => option.kind === 'package' && option.stream === stream ? [option.package] : []);
 	expect(offered('sdk')).toEqual(['pkg:golang/github.com/octo/lint/sdk']);
 	expect(offered('lint')).not.toContain('pkg:golang/github.com/octo/lint/sdk');
+});
+
+test('a Go module stream whose tag names an existing stream takes the next free name', async () => {
+	const repository = lintRepository();
+	world.github.push(repository, { 'lint/go.mod': 'module github.com/octo/lint/lint\n\ngo 1.26\n' }, 'Add a module');
+	repository.refs.set('tags/lint/v0.3.0', world.github.head(repository));
+	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name);
+	expect(plan.choices.streams.map(stream => [stream.name, stream.packages.filter(id => id.startsWith('pkg:golang/'))]))
+		.toEqual([
+			[streamName('lint'), ['pkg:golang/github.com/octo/lint/go']],
+			[streamName('lint-2'), ['pkg:golang/github.com/octo/lint/lint']],
+		]);
 });
 
 test('a released Go module that tracks the stream tags is proposed as a companion and changed only on request', async () => {

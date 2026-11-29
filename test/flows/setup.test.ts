@@ -12,6 +12,7 @@ import {
 	widgetConfiguration,
 } from '@root/test/support/repositories.ts';
 import { applySetup, discoverSetup, editPull, previewSetup, withDefaultPreset } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
@@ -27,6 +28,7 @@ import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-ch
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { versioningOfVersionScope } from '@/domain/setup-terms.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -117,7 +119,7 @@ test('a discovered repository can preview, open and refresh its setup PR', async
 	expect(suggested.packageIds).toContain('pkg:npm/widget');
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -318,7 +320,7 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	const api = bearer(world, await world.cliSession());
 	const stream = (release: Partial<NonNullable<SetupChoices['streams'][number]['release']>>): SetupChoices => ({
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:golang/github.com/octo/tagged'],
 			mustPublish: ['pkg:golang/github.com/octo/tagged'],
 			versioning: 'workspace',
@@ -376,7 +378,7 @@ for (const versioning of ['workspace', 'independent', 'none'] as const) {
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
 			streams: [{
-				name: 'main',
+				name: defaultStreamName,
 				packages: ['pkg:golang/github.com/octo/tagged'],
 				mustPublish: [],
 				versioning,
@@ -529,7 +531,7 @@ function binaryRepository() {
 function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][number]['release']>> = {}): SetupChoices {
 	return {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'workspace',
@@ -913,7 +915,7 @@ test('setup writes the selected version files into the stream', async () => {
 function credentialChoices(file: string, commands: string): SetupChoices {
 	return {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -978,7 +980,7 @@ test('generated workflows keep every expression on one line', async () => {
 	const api = bearer(world, await world.cliSession());
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',
@@ -1217,7 +1219,7 @@ test('the release report leaves out observed publications and reports Go modules
 	if (!goModule) throw new Error('Go module expected');
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget', goModule],
 			mustPublish: ['pkg:npm/widget', goModule],
 			versioning: 'workspace',
@@ -1485,7 +1487,7 @@ test('binary builds belong to the release job alone', async () => {
 	if (!releaseWorkflow?.binaries) throw new Error('binary choices expected');
 	choices.streams[0] = {
 		...choices.streams[0],
-		name: 'main',
+		name: defaultStreamName,
 		packages: [],
 		mustPublish: [],
 		versioning: 'workspace',
@@ -1523,7 +1525,7 @@ test('setup names existingTriggers when a workflow Beepboop dispatches also runs
 	const api = bearer(world, await world.cliSession());
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -1697,7 +1699,7 @@ test('a merged binary workflow suggests its publication job for the release role
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
 	));
 	expect(suggested.workflows.find(workflow => workflow.file === 'release.yml')?.roles).toEqual([
-		{ job: 'publish', stream: 'main', operation: 'release' },
+		{ job: 'publish', stream: defaultStreamName, operation: 'release' },
 	]);
 	expect(suggested.choices.streams[0]?.release?.job).toBe('publish');
 });
@@ -1708,7 +1710,7 @@ test('adoption can add a standalone backfill without delegating release publicat
 	const packages = ['pkg:npm/widget'];
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',
@@ -1795,7 +1797,7 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 	const crates = ['pkg:cargo/lint-core', 'pkg:cargo/lint'];
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: crates,
 			mustPublish: crates,
 			versioning: 'workspace',
@@ -1834,7 +1836,7 @@ const lintCrates = ['pkg:cargo/lint-core', 'pkg:cargo/lint'];
 const plainLines = "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'";
 const lintChoices = (commands: string): SetupChoices => ({
 	streams: [{
-		name: 'main',
+		name: defaultStreamName,
 		packages: lintCrates,
 		mustPublish: lintCrates,
 		versioning: 'workspace',
@@ -2298,7 +2300,7 @@ describe('a saved plain crate publish script', () => {
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
 			streams: [{
-				name: 'main',
+				name: defaultStreamName,
 				packages: crates,
 				mustPublish: crates,
 				versioning: 'workspace',
@@ -2362,7 +2364,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 		.join('\n');
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',
@@ -2509,7 +2511,7 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 	const packages = ['pkg:cargo/sql', 'pkg:cargo/sql-parser'];
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',
@@ -2592,7 +2594,7 @@ test('a saved crate script becomes beepboop publish', async () => {
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const releaseChoices = (packages: string[]) => ({
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace' as const,
@@ -2625,7 +2627,7 @@ async function gadgetSetup() {
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -3067,7 +3069,7 @@ test('a package ticked again in an observed stream becomes required again', () =
 	const go = 'pkg:golang/github.com/kjanat/shellcheck-rs/bindings/wasm/go';
 	const npm = 'pkg:npm/%40kjanat/rshellcheck';
 	const stream: SetupChoices['streams'][number] = {
-		name: 'rshellcheck',
+		name: streamName('rshellcheck'),
 		packages: [npm],
 		mustPublish: [npm],
 		versioning: 'workspace',
@@ -3114,7 +3116,7 @@ jobs:
 	world.github.push(repository, { '.github/workflows/release.yml': existing }, 'Add shared workflow');
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: lintCrates,
 			mustPublish: lintCrates,
 			versioning: 'workspace',
@@ -3178,7 +3180,7 @@ jobs:
 	const api = bearer(world, await world.cliSession());
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',

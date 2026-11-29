@@ -12,6 +12,7 @@ import { recover } from '@/domain/problems/classify.ts';
 import type { Readable } from '@/domain/problems/decoding.ts';
 import { readableValues } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct, numberFromInput, safeDecode } from '@/kernel/schema/structs.ts';
@@ -32,7 +33,7 @@ const prepareQuery = mutableStruct({
 			Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 		),
 	),
-	stream: Schema.optional(textSchema),
+	stream: Schema.optional(streamNameSchema),
 });
 type RepositoryNameQuery = Decoded<typeof repositoryNameQuery>;
 type PrepareQuery = Decoded<typeof prepareQuery>;

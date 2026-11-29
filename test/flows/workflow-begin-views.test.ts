@@ -1,17 +1,18 @@
 import { expect, test } from 'bun:test';
 import { hookUpdateReply } from '@/contract/views.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import {
 	workflowBeginPreparationPlanView,
 	workflowBeginReleaseReferenceView,
 	workflowBeginResolvedInputView,
 } from '@/domain/workflow-begin-views.ts';
-import type { Encoded } from '@/kernel/schema/structs.ts';
+import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 
-const upstreamRelease: Encoded<typeof workflowBeginReleaseReferenceView> = {
+const upstreamRelease: Decoded<typeof workflowBeginReleaseReferenceView> = {
 	id: 'release-1',
 	repository: { id: 7, name: 'octo/widget' },
-	stream: 'main',
+	stream: defaultStreamName,
 	commit: 'a'.repeat(40),
 	version: '1.0.0',
 	tag: 'v1.0.0',
@@ -48,7 +49,7 @@ test('the begin views keep the fields that they do not name', () => {
 		artifact: { id: 1, runId: 2, name: 'binary', digest: 'sha256:d', expiresAt: '2026-12-01T00:00:00Z' },
 	};
 	expect(decodeSync(workflowBeginResolvedInputView, input)).toEqual(input);
-	const preview: Encoded<typeof hookUpdateReply> = {
+	const preview: Decoded<typeof hookUpdateReply> = {
 		kind: 'preview',
 		sourceSha: 'd'.repeat(40),
 		upstreamRelease,

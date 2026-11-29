@@ -10,6 +10,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { deliverPending } from '@/notifications/event-delivery.ts';
 import { pollPackages } from '@/notifications/package-watch.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
@@ -18,7 +19,7 @@ const changeRetention = 7 * 24 * 60 * 60 * 1000;
 
 const scheduleStreams = Effect.fnUntraced(
 	function*(automation: AutomationService, ready: ReadyRepository, now: number) {
-		for (const [streamName, stream] of Object.entries(ready.configuration.streams)) {
+		for (const [streamName, stream] of streamEntries(ready.configuration.streams)) {
 			for (const [operation, binding] of Object.entries(stream.workflows)) {
 				if (!binding.schedule) continue;
 				const expression = binding.schedule;

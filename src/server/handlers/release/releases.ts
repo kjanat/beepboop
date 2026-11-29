@@ -15,6 +15,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { releaseTagPrefix, startRefusalMessage } from '@/domain/start-refusal.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { capabilitySentence, releasable, releaseCapability, startRefusal } from '@/release/domain/capability.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
@@ -65,7 +66,7 @@ function reviewed<P extends object>({ plan, planId }: { plan: P; planId: string 
 function configured(
 	service: AutomationService,
 	repositoryId: number,
-	name: string,
+	name: StreamName,
 ): Effect.Effect<Selected, DomainError> {
 	return Effect.gen(function*() {
 		const repository = yield* ready(service, repositoryId);
@@ -97,7 +98,7 @@ function current(
 
 interface ReleaseInput {
 	repositoryId: number;
-	stream: string;
+	stream: StreamName;
 	version?: unknown;
 	packages?: string[] | undefined;
 	force?: boolean | undefined;
@@ -107,7 +108,7 @@ interface ReleaseInput {
 function taggedRestart(
 	service: AutomationService,
 	selection: Selected,
-	name: string,
+	name: StreamName,
 	version: string,
 	tag: RefState,
 	selected: string[] | undefined,
@@ -139,7 +140,7 @@ function taggedRestart(
 function carriedPlan(
 	service: AutomationService,
 	{ repository, stream }: Selected,
-	name: string,
+	name: StreamName,
 	head: ReleasePlan,
 	selected: string[] | undefined,
 	planAt: (at: Snapshot) => Effect.Effect<ReleasePlan, DomainError>,
@@ -192,7 +193,7 @@ export function releasePlan(
 	});
 }
 
-function setPlan(input: { repositoryId: number; stream: string; plan: unknown }, { service }: AdminContext) {
+function setPlan(input: { repositoryId: number; stream: StreamName; plan: unknown }, { service }: AdminContext) {
 	return Effect.gen(function*() {
 		const { repository, stream } = yield* configured(service, input.repositoryId, input.stream);
 		if (stream.versioning !== 'independent') return yield* precondition('Select an independent release stream');
@@ -212,7 +213,7 @@ function setPlan(input: { repositoryId: number; stream: string; plan: unknown },
 export function beginRelease(
 	service: AutomationService,
 	{ selection, selected, plan, planId, restart }: PlannedRelease,
-	name: string,
+	name: StreamName,
 	actor: Actor,
 	started?: ReleaseStarted,
 	versionPrMerge?: VersionPrMerge,

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { bearer } from '@root/test/support/http.ts';
 import { runWorkflow, workflowJob } from '@root/test/support/repositories.ts';
 import { applySetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -14,6 +15,7 @@ import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -129,7 +131,7 @@ function roleOf(proposal: StreamProposal, file: string): string | undefined {
 describe('release streams', () => {
 	test('kp2bw and pykeepass-stubs keep their own tag families', async () => {
 		const { graph, choices } = await load('kp2bw');
-		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual(['main', 'stubs']);
+		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([defaultStreamName, streamName('stubs')]);
 		const main = stream(graph, 'main'), stubs = stream(graph, 'stubs');
 		expect(main.trigger).toMatchObject({ kind: 'tags', prefix: 'v' });
 		expect(stubs.trigger).toMatchObject({ kind: 'tags', prefix: 'stubs-v' });
@@ -140,8 +142,8 @@ describe('release streams', () => {
 		expect(target(main, 'oci').names).toEqual(['ghcr.io/kjanat/kp2bw']);
 		expect(main.aliases).toContain('publish.yml#finalize');
 		expect(choices.map(choice => [choice.name, choice.packages, choice.versionSource])).toEqual([
-			['stubs', ['pkg:pypi/pykeepass-stubs'], undefined],
-			['main', ['pkg:pypi/kp2bw'], undefined],
+			[streamName('stubs'), ['pkg:pypi/pykeepass-stubs'], undefined],
+			[defaultStreamName, ['pkg:pypi/kp2bw'], undefined],
 		]);
 	});
 
@@ -225,7 +227,11 @@ describe('release streams', () => {
 
 	test('actionlint separates its SDK and keeps candidate, recovery and alias evidence', async () => {
 		const { graph } = await load('actionlint');
-		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual(['actionlint', 'changelog', 'sdk']);
+		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([
+			streamName('actionlint'),
+			streamName('changelog'),
+			streamName('sdk'),
+		]);
 		const main = stream(graph, 'actionlint');
 		expect(rules(main)).toContain('prepared candidate');
 		expect(roleOf(main, 'npm-release.yml')).toBe('recovery');
@@ -240,7 +246,11 @@ describe('release streams', () => {
 		]);
 		expect(target(stream(graph, 'sdk'), 'crates-io').names).toEqual(['actionlint-extension-api']);
 		const moved = await load('actionlint-go-identity-model');
-		expect(moved.graph.streams.map(proposal => proposal.id).sort()).toEqual(['actionlint', 'changelog', 'sdk']);
+		expect(moved.graph.streams.map(proposal => proposal.id).sort()).toEqual([
+			streamName('actionlint'),
+			streamName('changelog'),
+			streamName('sdk'),
+		]);
 		const sdk = stream(moved.graph, 'sdk');
 		expect(sdk.versionGroup.source).toEqual({ kind: 'file', path: 'plugins/sdk/rust/Cargo.toml' });
 		expect(target(sdk, 'crates-io').names).toEqual(['actionlint-extension-api']);
@@ -268,7 +278,7 @@ describe('release streams', () => {
 		expect(target(main, 'github-release').binaries).toEqual(['kprint']);
 		const compatibility = main.evidence.find(item => item.rule === 'compatibility name');
 		expect(compatibility?.detail).toContain('`kprint` also ships as `dprint`');
-		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual(['crates', 'main']);
+		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([streamName('crates'), defaultStreamName]);
 		expect(main.channels).toEqual(expect.arrayContaining(['nightly', 'prerelease']));
 		expect(target(main, 'oci').required).toBe(true);
 		expect(target(main, 'oci-artifact').required).toBe(false);
@@ -662,7 +672,7 @@ describe('release streams', () => {
 			'.github/workflows/b.yml': runWorkflow("{ push: { tags: ['v2.*'] } }", 'cd packages/b && npm publish'),
 		};
 		const { graph, choices } = plan(inMemory(files, 1, 'octo/mono'));
-		expect(graph.streams.map(proposal => proposal.id)).toEqual(['main']);
+		expect(graph.streams.map(proposal => proposal.id)).toEqual([defaultStreamName]);
 		expect(choices[0]?.observe?.map(binding => [binding.file, binding.publications])).toEqual([
 			['a.yml', ['pkg:npm/a']],
 			['b.yml', ['pkg:npm/b']],
@@ -3090,7 +3100,7 @@ describe('adoption PR', () => {
 		const plan = await Effect.runPromise(parseSetupPlan(preview.body));
 		expect(plan.blockers).toEqual([]);
 		expect(plan.choices.streams).toEqual([{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			versioning: 'workspace',
 			mustPublish: [],

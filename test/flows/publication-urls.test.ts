@@ -5,6 +5,7 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
@@ -21,7 +22,7 @@ const run: Target = {
 	version: '0.1.1',
 	configuration: decodeSync(configurationSchema, JSON.parse(widgetConfiguration())),
 	operation: 'release',
-	stream: 'main',
+	stream: defaultStreamName,
 	publications: [],
 };
 const workflow: NonNullable<Execution['workflow']> = { ref: 'master', file: 'release.yml', inputs: {}, required: true };
@@ -211,7 +212,7 @@ test('tag-triggered Cargo links use the crate version', () => {
 
 test('the release stage selects all stream packages even when only one is required', () => {
 	const configuration = structuredClone(run.configuration);
-	const stream = configuration.streams.main;
+	const stream = configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	stream.packages = [crate, 'pkg:npm/widget'];
 	stream.required = [crate];
@@ -225,7 +226,7 @@ test('the release stage selects all stream packages even when only one is requir
 
 test('implicit release stage selection survives storage and uses reported versions without duplicating packages', async () => {
 	const configuration = structuredClone(run.configuration);
-	const stream = configuration.streams.main;
+	const stream = configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	delete stream.packages;
 	stream.release.workflow = { ...workflow };
@@ -257,7 +258,7 @@ test('implicit release stage selection survives storage and uses reported versio
 		updatedAt: 0,
 	}));
 	const created = await Effect.runPromise(createExecution(repository, {
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: releaseOperation,
 		observed: true,
 		trigger: parseExecutionTrigger('test'),
@@ -290,7 +291,7 @@ test('implicit release stage selection survives storage and uses reported versio
 	expect(
 		plannedPublicationUrls({
 			...execution,
-			configuration: { ...configuration, streams: { main: { ...stream, packages: [] } } },
+			configuration: { ...configuration, streams: { [defaultStreamName]: { ...stream, packages: [] } } },
 		}),
 	)
 		.toEqual({ publicationUrls: {} });

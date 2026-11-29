@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
 import { companionProposals } from '@/discovery/domain/analysis/companions.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
@@ -12,6 +13,7 @@ import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -94,10 +96,10 @@ test('companionModules reads the same through the schema, the parser and the sto
 	);
 	document.streams.main.companionModules = [module];
 	const parsed = decodeSync(configurationSchema, document);
-	expect(parsed.streams.main?.companionModules).toEqual([module]);
+	expect(parsed.streams[defaultStreamName]?.companionModules).toEqual([module]);
 	const configuration = parseRepositoryConfiguration(document);
 	if (Result.isFailure(configuration)) throw configuration.failure;
-	expect(configuration.success.streams.main?.companionModules).toEqual([module]);
+	expect(configuration.success.streams[defaultStreamName]?.companionModules).toEqual([module]);
 	const encoded = JSON.stringify(parsed);
 	expect(JSON.stringify(decodeSync(storedConfiguration, JSON.parse(encoded)))).toBe(encoded);
 	document.streams.main.companionModules = 'pkg:golang/github.com/octo/shellcheck/go';
@@ -145,7 +147,7 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
 const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): SetupChoices => ({
 	streams: [
 		{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [cargo],
 			mustPublish: [cargo],
 			versioning: 'workspace',
@@ -159,7 +161,7 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 			...overrides,
 		},
 		{
-			name: 'go',
+			name: streamName('go'),
 			packages: [module],
 			mustPublish: [module],
 			versioning: 'workspace',
@@ -307,7 +309,7 @@ function releaseExecution(packages: Package[], phase: 'version' | 'aliases' = 'v
 	return requireReady(record).pipe(
 		Effect.flatMap(repository =>
 			createExecution(repository, {
-				stream: 'main',
+				stream: defaultStreamName,
 				operation: 'release',
 				trigger: parseExecutionTrigger(`release:1.1.0:${commit}`),
 				sourceSha: commit,

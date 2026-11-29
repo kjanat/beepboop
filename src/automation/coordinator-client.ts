@@ -16,6 +16,7 @@ import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/pu
 import { claimStep, nextStep, reportStep } from '@/domain/publication-ledger-protocol.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -57,7 +58,7 @@ export interface CoordinatorRpc {
 	approve(id: string, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
 	binaryProgress(id: string): Promise<unknown>;
 	approvalReadiness(id: string): Promise<unknown>;
-	gates(repositoryId: number, stream: string): Promise<unknown>;
+	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
 	resolveChecks(id: string, choice: CheckChoice, actor: Actor): Promise<unknown>;
 	recover(id: string, action: RecoveryAction, actor: Actor): Promise<unknown>;
 	cancel(id: string, actor: Actor): Promise<unknown>;
@@ -72,12 +73,12 @@ export interface CoordinatorRpc {
 		id: string,
 		issue: { title: string; body: string },
 	): Promise<unknown>;
-	preparationVersions(stream: string): Promise<unknown>;
-	preparationResults(stream: string, version: string): Promise<unknown>;
-	releaseExecutions(stream: string, version: string): Promise<unknown>;
+	preparationVersions(stream: StreamName): Promise<unknown>;
+	preparationResults(stream: StreamName, version: string): Promise<unknown>;
+	releaseExecutions(stream: StreamName, version: string): Promise<unknown>;
 	reclaimable(
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		primary: string,
 		conflicts: RefState[],
@@ -85,7 +86,7 @@ export interface CoordinatorRpc {
 	): Promise<unknown>;
 	packageTags(
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		apply: boolean,
 		after: string | undefined,
 		actor: Actor,
@@ -178,7 +179,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		id: string,
 	) => Effect.Effect<ApprovalReadiness, DomainError>;
-	readonly gates: (repositoryId: number, stream: string) => Effect.Effect<StreamGates, DomainError>;
+	readonly gates: (repositoryId: number, stream: StreamName) => Effect.Effect<StreamGates, DomainError>;
 	readonly resolveChecks: (
 		repositoryId: number,
 		id: string,
@@ -207,20 +208,20 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		id: string,
 		issue: { title: string; body: string },
 	) => Effect.Effect<void, DomainError>;
-	readonly preparationVersions: (repositoryId: number, stream: string) => Effect.Effect<string[], DomainError>;
+	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 	) => Effect.Effect<PreparationOutcome[], DomainError>;
 	readonly releaseExecutions: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		primary: string,
 		conflicts: RefState[],
@@ -228,7 +229,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<RefState[], DomainError>;
 	readonly packageTags: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		apply: boolean,
 		after: string | undefined,
 		actor: Actor,

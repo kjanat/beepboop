@@ -6,6 +6,7 @@ import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
 import { storedPresetRevisions } from '@/domain/preset-revision.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 
 const unreachable = (file: PublicRepositoryJsonFile) =>
@@ -17,7 +18,7 @@ test('a built-in preset resolves inside Beepboop and records a SHA-1 content dig
 		streams: { main: { packages: ['pkg:npm/widget'] } },
 	}, unreachable));
 	expect(resolved.configuration.managers).toEqual(['cargo', 'github-release', 'workflow']);
-	expect(resolved.configuration.streams.main?.channels).toEqual({ stable: 'latest', prerelease: 'next' });
+	expect(resolved.configuration.streams[defaultStreamName]?.channels).toEqual({ stable: 'latest', prerelease: 'next' });
 	expect(Object.keys(resolved.presetShas)).toEqual(['beepboop:npm', 'beepboop:rust-workspace']);
 	for (const revision of Object.values(resolved.presetShas)) {
 		expect(revision).toEqual({

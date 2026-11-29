@@ -10,6 +10,7 @@ import { Store } from '@/automation/store.ts';
 import type { Client } from '@/cli/client/api.ts';
 import type { executionFilter, InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -236,9 +237,11 @@ test('the prepare page parses its repository ID and stream from the query', asyn
 	const prepare = (query: Record<string, string>) =>
 		world.run(loaders.prepare({ env: world.env, actor: 'admin', query }));
 	const chosen = await prepare({ repository: '42', stream: 'main' });
-	expect([chosen.selectedRepositoryId, chosen.selectedStreamName]).toEqual([42, 'main']);
+	expect([chosen.selectedRepositoryId, chosen.selectedStreamName]).toEqual([42, defaultStreamName]);
 	const malformed = await prepare({ repository: 'octo/widget', stream: 'main' });
 	expect([malformed.selectedRepositoryId, malformed.selectedStreamName]).toEqual([undefined, undefined]);
+	const invalidStream = await prepare({ repository: '42', stream: 'Main Stream' });
+	expect([invalidStream.selectedRepositoryId, invalidStream.selectedStreamName]).toEqual([undefined, undefined]);
 	const repositories = await world.run(
 		loaders.repositories({ env: world.env, actor: 'admin', query: { repository: 'octo/widget' } }),
 	);

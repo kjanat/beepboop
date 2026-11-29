@@ -11,10 +11,12 @@ import { licenseText, npmManifest, passChecks, widget } from '@root/test/support
 import { applySetup, previewSetup } from '@root/test/support/setup.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -60,7 +62,7 @@ async function mergedSetup(release: boolean, approval: 'push' | 'required' = 'pu
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const plan = await previewSetup(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -471,11 +473,11 @@ async function earlierRelease(change: (execution: Execution) => Execution, regis
 	if (!failed) throw new Error('Expected the failed release');
 	await coordinator.enqueue(change({ ...failed, id: 'earlier' }));
 	const conflict = { name: 'v1.0.0', oid, commit: merged.sha };
-	const reclaim = () => coordinator.reclaimable(repository.id, 'main', '1.0.0', 'v1.0.0', [conflict]);
+	const reclaim = () => coordinator.reclaimable(repository.id, defaultStreamName, '1.0.0', 'v1.0.0', [conflict]);
 	return { repository, api, conflict, reclaim };
 }
 function withPackage(execution: Execution, reference: string): Execution {
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected the main stream');
 	return {
 		...execution,
@@ -483,7 +485,7 @@ function withPackage(execution: Execution, reference: string): Execution {
 			...execution.configuration,
 			streams: {
 				...execution.configuration.streams,
-				main: { ...stream, packages: [...stream.packages ?? [], reference] },
+				[defaultStreamName]: { ...stream, packages: [...stream.packages ?? [], reference] },
 			},
 		},
 	};
@@ -1170,7 +1172,7 @@ test('a release waits for the release of the same commit that publishes its depe
 	const byStream = async () =>
 		new Map((await releaseExecutions(api)).map(releaseExecution => [releaseExecution.stream, releaseExecution]));
 	const first = await byStream();
-	const main = first.get('main'), cli = first.get('cli');
+	const main = first.get(defaultStreamName), cli = first.get(streamName('cli'));
 	if (!main || !cli) throw new Error('Expected releases for both streams');
 	expect([cli.state, cli.reason]).toEqual([
 		'awaiting-approval',
@@ -1181,8 +1183,8 @@ test('a release waits for the release of the same commit that publishes its depe
 	await finish(repository, main, 'widget', '1.1.0');
 	await world.wait(16_000);
 	const second = await byStream();
-	expect(second.get('main')?.state).toBe('succeeded');
-	expect(second.get('cli')?.reason).toBeUndefined();
+	expect(second.get(defaultStreamName)?.state).toBe('succeeded');
+	expect(second.get(streamName('cli'))?.reason).toBeUndefined();
 	expect(world.github.dispatches.map(dispatch => dispatch.inputs.beepboop_execution_id)).toEqual([main.id, cli.id]);
 }, 60_000);
 
@@ -1226,8 +1228,11 @@ test('a release waits for the pending release of its dependency from an earlier 
 	const byStream = new Map(
 		(await releaseExecutions(api)).map(releaseExecution => [releaseExecution.stream, releaseExecution]),
 	);
-	expect([byStream.get('main')?.sourceSha, byStream.get('cli')?.sourceSha]).toEqual([raised.sha, gadget.sha]);
-	expect([byStream.get('cli')?.state, byStream.get('cli')?.reason]).toEqual([
+	expect([byStream.get(defaultStreamName)?.sourceSha, byStream.get(streamName('cli'))?.sourceSha]).toEqual([
+		raised.sha,
+		gadget.sha,
+	]);
+	expect([byStream.get(streamName('cli'))?.state, byStream.get(streamName('cli'))?.reason]).toEqual([
 		'awaiting-approval',
 		'waiting for main: pkg:npm/widget',
 	]);

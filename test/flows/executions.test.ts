@@ -3,6 +3,7 @@ import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { Effect, Exit, Layer } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
@@ -222,12 +223,12 @@ test('a failing listener fails the put after the commit and stops the listeners 
 test('only a succeeded observed run with a waiting operation has continuations, and they need the repository', async () => {
 	const memory = new MemoryStorage();
 	const base = execution('o', { state: 'succeeded', trigger: { kind: 'observed', runId: 1 }, operation: 'prepare' });
-	const main = base.configuration.streams.main;
+	const main = base.configuration.streams[defaultStreamName];
 	if (!main) throw new Error('No main stream');
 	const publish = { file: 'publish.yml', inputs: {}, required: true, needs: ['prepare'] };
 	const observed: Execution = {
 		...base,
-		configuration: { ...base.configuration, streams: { main: { ...main, workflows: { publish } } } },
+		configuration: { ...base.configuration, streams: { [defaultStreamName]: { ...main, workflows: { publish } } } },
 	};
 	const exit = await run(
 		memory,

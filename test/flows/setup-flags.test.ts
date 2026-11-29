@@ -5,6 +5,7 @@ import { generateCompletion } from '@kjanat/dreamcli/completion';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -676,7 +677,7 @@ test('setup flags name what they cannot resolve', async () => {
 		file,
 		JSON.stringify(
 			encodeSync(setupChoicesReadableCodec, {
-				streams: [main(proposal.choices), { ...main(proposal.choices), name: 'second' }],
+				streams: [main(proposal.choices), { ...main(proposal.choices), name: streamName('second') }],
 			}),
 		),
 	);
@@ -692,6 +693,7 @@ test('setup flags name what they cannot resolve', async () => {
 	);
 	await refused(['octo/tool', ...release, '--target', 'linux-amd64'], '--target needs --binary');
 	await refused(['octo/tool', '--actions-revision', 'latest'], '--actions-revision:');
+	await refused(['octo/tool', '--stream', 'Release_Two'], 'Release_Two is not a release stream name');
 	world.github.create('octo/twin', {
 		'Cargo.toml': '[package]\nname = "twin"\nversion = "1.0.0"\nedition = "2024"\n',
 		'js/package.json': '{"name":"twin","version":"1.0.0"}',

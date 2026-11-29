@@ -21,6 +21,8 @@ import { matchesRef } from '@/domain/ref-pattern.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
@@ -80,8 +82,8 @@ export class RunObservation extends Context.Service<RunObservation, {
 				let waiting = false;
 				let workflow: WorkflowJobs | null | undefined;
 				let jobs: RunJob[] | undefined;
-				const ready: { stream: string; operation: string; needed: string }[] = [];
-				for (const [streamName, stream] of Object.entries(repository.configuration.streams)) {
+				const ready: { stream: StreamName; operation: string; needed: string }[] = [];
+				for (const [streamName, stream] of streamEntries(repository.configuration.streams)) {
 					for (const [operation, binding] of Object.entries(stream.workflows)) {
 						for (const [needed, required] of Object.entries(binding.needsJobs ?? {})) {
 							const neededBinding = stream.workflows[needed];
@@ -145,7 +147,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 				const tagged = run.event === 'release'
 					|| (tagLike && (!branchLike || (yield* tagTarget(branch))?.sha === run.head_sha));
 				const ref = tagged ? `refs/tags/${branch}` : `refs/heads/${branch}`;
-				for (const [streamName, stream] of Object.entries(repository.configuration.streams)) {
+				for (const [streamName, stream] of streamEntries(repository.configuration.streams)) {
 					for (const [operation, binding] of Object.entries(stream.workflows)) {
 						const pattern = binding.ref ?? repository.defaultBranch;
 						if (

@@ -11,6 +11,7 @@ import { Schema } from 'effect';
 import { streamGates } from '@/contract/views.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gatedRelease } from '@/domain/release-gates.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 let world: World;
@@ -133,7 +134,7 @@ test(
 		const listed = await api('/api/repositories/gates', { repositoryId: repository.id, stream: 'main' });
 		expect(listed.status).toBe(200);
 		expect(decodeSync(streamGates, listed.body)).toEqual({
-			stream: 'main',
+			stream: defaultStreamName,
 			commit: raised.sha,
 			version: '1.1.0',
 			gates: [
@@ -222,7 +223,7 @@ test('a stream without a waiting release lists the gates of the inspected commit
 	]);
 	const listed = await api('/api/repositories/gates', { repositoryId: repository.id, stream: 'main' });
 	expect(decodeSync(streamGates, listed.body)).toEqual({
-		stream: 'main',
+		stream: defaultStreamName,
 		commit: world.github.head(repository),
 		gates: [
 			{ gate: { kind: 'signature' }, state: 'passed', fact: 'verified' },
@@ -238,6 +239,13 @@ test('a stream without a waiting release lists the gates of the inspected commit
 			skip: true,
 		});
 		expect(unknown.status).toBe(404);
+		const invalid = await api(path, {
+			repositoryId: repository.id,
+			stream: 'Not a stream',
+			gate: { kind: 'signature' },
+			skip: true,
+		});
+		expect(invalid.status).toBe(400);
 	}
 	expect(await audit('stream.gate.skip')).toEqual([]);
 }, 60_000);

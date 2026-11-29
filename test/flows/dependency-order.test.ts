@@ -6,6 +6,7 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -151,7 +152,7 @@ async function compile(
 		id: 'preparation',
 		repositoryId: 1,
 		repository: 'octo/widget',
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'prepare',
 		trigger: parseExecutionTrigger('release-set'),
 		configuration,

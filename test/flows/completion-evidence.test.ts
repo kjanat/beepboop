@@ -1,15 +1,23 @@
 import { expect, spyOn, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1.ts';
 import { defined } from '@root/test/support/defined.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Store } from '@/automation/store.ts';
 import { compareVersions, precedenceKey } from '@/domain/semver.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Projection } from '@/persistence/d1/projection.ts';
 import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
 
-const candidate = { repositoryId: 1, stream: 'main', state: 'failed' as const, version: '1.0.0', updatedAt: 1 };
+const candidate = {
+	repositoryId: 1,
+	stream: defaultStreamName,
+	state: 'failed' as const,
+	version: '1.0.0',
+	updatedAt: 1,
+};
 function projection(id: string, version: string, at: number, group?: string): Projection {
 	return {
 		entity: 'release',
@@ -25,7 +33,7 @@ function projection(id: string, version: string, at: number, group?: string): Pr
 			release: {
 				id,
 				repository: { id: 1, name: 'octo/widget' },
-				stream: 'main',
+				stream: defaultStreamName,
 				commit: 'source',
 				version,
 				group,
@@ -94,7 +102,7 @@ for (const legacy of [false, true]) {
 			if (legacy) await Effect.runPromise(new ProjectionBackfill(db).drain());
 			db.reset();
 			const proof = await Effect.runPromise(store.completionEvidence([candidate]));
-			expect(proof).toEqual([{ repositoryId: 1, stream: 'main', version: '2.999.0', completedAt: 1009 }]);
+			expect(proof).toEqual([{ repositoryId: 1, stream: defaultStreamName, version: '2.999.0', completedAt: 1009 }]);
 			expect(db.queries.length).toBeLessThan(30);
 			db.reset();
 			expect(await Effect.runPromise(store.completionEvidence(Array.from({ length: 200 }, () => candidate)))).toEqual(
@@ -122,7 +130,7 @@ test('a release of the same version is proof for a preparation and for no other 
 	try {
 		const store = new Store(db);
 		await Effect.runPromise(new ProjectionStore(db, projectionRules).apply([projection('same', '1.0.0', 50)]));
-		const proof = [{ repositoryId: 1, stream: 'main', version: '1.0.0', completedAt: 50 }];
+		const proof = [{ repositoryId: 1, stream: defaultStreamName, version: '1.0.0', completedAt: 50 }];
 		const preparation = { ...candidate, operation: 'prepare' };
 		expect(await Effect.runPromise(store.completionEvidence([preparation]))).toEqual(proof);
 		expect(await Effect.runPromise(store.completionEvidence([{ ...preparation, updatedAt: 50 }]))).toEqual([]);
@@ -157,9 +165,11 @@ test('completion proof respects version, group, time, repository and corrupt his
 			{ ...projection('bad', '50.0.0', 200), document: '{invalid' },
 		]));
 		expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([
-			{ repositoryId: 1, stream: 'main', version: '2.0.0-rc.1', completedAt: 60 },
+			{ repositoryId: 1, stream: defaultStreamName, version: '2.0.0-rc.1', completedAt: 60 },
 		]);
-		for (const changed of [{ version: '2.0.0' }, { updatedAt: 60 }, { repositoryId: 2 }, { stream: 'other' }]) {
+		for (
+			const changed of [{ version: '2.0.0' }, { updatedAt: 60 }, { repositoryId: 2 }, { stream: streamName('other') }]
+		) {
 			expect(await Effect.runPromise(store.completionEvidence([{ ...candidate, ...changed }]))).toEqual([]);
 		}
 		expect(await Effect.runPromise(store.completionEvidence([{ ...candidate, version: 'invalid' }]))).toHaveLength(1);
@@ -356,7 +366,7 @@ test('legacy metadata normalization retries replaced rows and quarantines malfor
 		await Effect.runPromise(new ProjectionBackfill(db).drain());
 		expect(await Effect.runPromise(new Store(db).completionEvidence([candidate]))).toEqual([{
 			repositoryId: 1,
-			stream: 'main',
+			stream: defaultStreamName,
 			version: '3.0.0',
 			completedAt: 30,
 		}]);

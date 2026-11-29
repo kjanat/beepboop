@@ -5,6 +5,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import type { RefState } from '@/domain/refs.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { Execution, ReleasePlan, Stream } from '@/release/domain/execution/types.ts';
@@ -49,7 +50,7 @@ function stream(changes: (raw: Record<string, unknown>) => void = () => {}): Str
 	raw.streams.main.mustPublish = [];
 	raw.streams.main.release.workflow.publications = [];
 	changes(raw.streams.main);
-	const decoded = decodeSync(configurationSchema, raw).streams.main;
+	const decoded = decodeSync(configurationSchema, raw).streams[defaultStreamName];
 	if (!decoded) throw new Error('Expected the main stream');
 	return decoded;
 }

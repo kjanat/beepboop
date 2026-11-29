@@ -20,6 +20,7 @@ import {
 	versionPrMergeSentences,
 	versionPrMerges,
 } from '@/domain/setup-terms.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -580,7 +581,7 @@ test('an observed workflow keeps its needs, its publications without a box and t
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool', 'pkg:cargo/extra'],
 			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
@@ -629,7 +630,7 @@ test('a package ticked for an observed stream with its own publishing workflow i
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
@@ -669,7 +670,7 @@ test('an observed stream with only a preparation workflow gets no publishing wor
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',

@@ -13,6 +13,7 @@ import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startChannel } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import {
 	workflowBeginPlannedEditView,
 	workflowBeginPreparationPlanView,
@@ -82,7 +83,7 @@ export const executionView = mutableStruct({
 	id: Schema.String,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
-	stream: Schema.String,
+	stream: streamNameSchema,
 	operation: operationName,
 	state: Schema.Literals(executionStates),
 	version: Schema.optional(Schema.String),
@@ -200,7 +201,7 @@ export const gateTone = {
 	absent: 'neutral',
 } as const satisfies Record<GateView['state'], Tone>;
 export const streamGates = mutableStruct({
-	stream: Schema.String,
+	stream: streamNameSchema,
 	commit: Schema.String,
 	version: Schema.optional(Schema.String),
 	gates: mutableArray(gateView),

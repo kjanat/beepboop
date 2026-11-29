@@ -12,6 +12,7 @@ import type { LedgerManager } from '@/domain/publication-ledger-protocol.ts';
 import { ledgerManagers } from '@/domain/publication-ledger-protocol.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { isPrerelease } from '@/domain/semver.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -23,7 +24,7 @@ const dependencyPoll = 30_000;
 export interface LedgerExecution {
 	readonly id: string;
 	readonly repositoryId: number;
-	readonly stream: string;
+	readonly stream: StreamName;
 	readonly sourceSha: string;
 	readonly state: string;
 	readonly runId?: number;

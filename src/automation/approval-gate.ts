@@ -29,6 +29,7 @@ import {
 	sameGate,
 } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit } from '@/github/commit-resources.ts';
 import { listWorkflowRunsForCommit, rerunFailedWorkflowRunJobs } from '@/github/workflow-run-resources.ts';
@@ -67,7 +68,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 		execution: Execution,
 		executions: Execution[],
 	) => Effect.Effect<ReconcileStep, DomainError>;
-	readonly gates: (repositoryId: number, stream: string) => Effect.Effect<StreamGates, DomainError>;
+	readonly gates: (repositoryId: number, stream: StreamName) => Effect.Effect<StreamGates, DomainError>;
 	readonly resolveChecks: (id: string, choice: CheckChoice, actor: Actor) => Effect.Effect<Execution, DomainError>;
 }>()('beepboop/automation/ApprovalGate') {
 	static readonly layer = Layer.effect(
@@ -428,7 +429,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						),
 					);
 				}),
-				gates: Effect.fnUntraced(function*(repositoryId: number, stream: string) {
+				gates: Effect.fnUntraced(function*(repositoryId: number, stream: StreamName) {
 					const record = yield* store.repositories.get(repositoryId);
 					const configuration = record?.configuration;
 					if (!record || !configuration || !Object.hasOwn(configuration.streams, stream)) {

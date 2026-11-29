@@ -22,6 +22,7 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
@@ -123,7 +124,7 @@ const releaseReference: Schema.Codec<ReleaseReference, unknown> = mutableStruct(
 	id: Schema.String,
 	group: Schema.optional(Schema.String),
 	repository: mutableStruct({ id: Schema.Finite, name: Schema.String }),
-	stream: Schema.String,
+	stream: streamNameSchema,
 	commit: Schema.String,
 	version: Schema.String,
 	tag: Schema.optional(Schema.String),
@@ -234,7 +235,7 @@ const executionFields = {
 	id: Schema.String,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
-	stream: Schema.String,
+	stream: streamNameSchema,
 	operation: Schema.String,
 	trigger: executionTriggerSchema,
 	configuration: storedConfiguration,

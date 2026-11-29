@@ -36,8 +36,9 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
-import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { decodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile, ungenerated } from '@/setup/editing/commands.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
@@ -631,7 +632,12 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 							|| 'Use a unique name with lowercase letters, numbers and hyphens.',
 					})
 				);
-				yield* configure({ name, packages: [], mustPublish: [], versioning: 'workspace' });
+				yield* configure({
+					name: decodeSync(streamNameSchema, name),
+					packages: [],
+					mustPublish: [],
+					versioning: 'workspace',
+				});
 			}
 			for (const stream of choices.streams) {
 				const entry = (value: SetupChoices['streams'][number]['versioning']) => ({

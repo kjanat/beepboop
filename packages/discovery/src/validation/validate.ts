@@ -7,6 +7,7 @@ import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages 
 import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
 import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -48,7 +49,7 @@ export function validateAgainst(
 		diagnostics.push({ code, severity, subject, message });
 	};
 	const paths = new Set(snapshot.paths);
-	for (const [name, stream] of Object.entries(configuration.streams)) {
+	for (const [name, stream] of streamEntries(configuration.streams)) {
 		const subject: DiagnosticSubject = { kind: 'stream', name };
 		if (stream.prepare.strategy === 'workflow' && !stream.prepare.workflow) {
 			report(

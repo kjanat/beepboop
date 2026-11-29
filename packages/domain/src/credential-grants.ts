@@ -4,6 +4,7 @@ import { credentialAlias, githubSecretNamePattern } from '@/domain/credential-na
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const grantDeliveries = ['runtime', 'repository', 'environment'] as const;
@@ -37,7 +38,7 @@ export type RuntimeGrant = Extract<Grant, { readonly delivery: 'runtime' }>;
 export type SecretGrant = Exclude<Grant, RuntimeGrant>;
 
 export const GrantSelection = mutableStruct({
-	stream: textSchema,
+	stream: streamNameSchema,
 	operation: operationName,
 	alias: credentialAlias,
 	delivery: Schema.Literals(grantDeliveries),

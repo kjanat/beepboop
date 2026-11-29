@@ -17,6 +17,7 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { readEach } from '@/domain/problems/decoding.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -310,7 +311,7 @@ test('unreadable stored data stays recoverable while decoder defects escape', as
 		},
 	};
 	spyOn(instance.storage, 'list').mockResolvedValue(new Map([['execution:broken', value]]));
-	const rejected: unknown = await instance.object.preparationResults('main', '1.0.0').catch(error => error);
+	const rejected: unknown = await instance.object.preparationResults(defaultStreamName, '1.0.0').catch(error => error);
 	expect(rejected).toBeInstanceOf(Error);
 	expect(rejected instanceof Error && Cause.isCause(rejected.cause) && Cause.hasDies(rejected.cause)).toBe(true);
 });

@@ -48,6 +48,7 @@ import {
 	versionScope,
 	versionScopeDescription,
 } from '@/domain/setup-terms.ts';
+import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagVersionSourceSchema } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
@@ -122,7 +123,7 @@ const streamValue = mutableStruct({
 });
 const subscriptionFields = {
 	id: Schema.String,
-	sourceStream: Schema.optional(Schema.String),
+	sourceStream: Schema.optional(streamNameSchema),
 	sourceGroup: Schema.optional(Schema.String),
 	publication: Schema.optional(Schema.String),
 	source: Schema.String,
@@ -136,7 +137,7 @@ const subscriptionValue = Schema.Union([
 	mutableStruct({
 		...subscriptionFields,
 		event: Schema.Literals(automationEventKinds),
-		stream: Schema.String,
+		stream: streamNameSchema,
 		operation: Schema.String,
 	}),
 	mutableStruct({ ...subscriptionFields, event: Schema.Literal(packageVersionChangedEvent), issue: subscriptionIssue }),
@@ -151,7 +152,7 @@ export const configurationValue = mutableStruct({
 	winget: Schema.optional(wingetValue),
 	extends: strings,
 	managers: mutableArray(managerNameSchema),
-	streams: mutableRecord(Schema.String, streamValue),
+	streams: mutableRecord(streamNameSchema, streamValue),
 	subscriptions: mutableArray(subscriptionValue),
 });
 
@@ -427,12 +428,12 @@ function streamSchema() {
 	}, value => value).annotate({ identifier: 'stream' });
 }
 
-const subscriptionCommon = { id: identifier, source: nonempty, stream: nonempty, operation: nonempty };
+const subscriptionCommon = { id: identifier, source: nonempty, stream: streamNameSchema, operation: nonempty };
 function subscriptionSchema() {
 	const release = strictStruct({
 		...subscriptionCommon,
 		event: Schema.Literal('release'),
-		sourceStream: Schema.optional(nonempty),
+		sourceStream: Schema.optional(streamNameSchema),
 		sourceGroup: Schema.optional(nonempty),
 		publication: Schema.optional(nonempty),
 	});
@@ -564,7 +565,7 @@ export const configurationSchema = mapped(
 			managers: mutableArray(managerNameSchema).pipe(
 				Schema.withDecodingDefault(Effect.succeed([...managerNames])),
 			),
-			streams: mutableRecord(identifier, streamSchema()).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+			streams: mutableRecord(streamNameSchema, streamSchema()).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 			subscriptions: mutableArray(subscriptionSchema()).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 			winget: Schema.optional(winget),
 			actionsRevision: Schema.optional(Schema.String.check(matchesPattern(actionsRevisionPattern))).annotate({
@@ -572,7 +573,7 @@ export const configurationSchema = mapped(
 			}),
 		}),
 		(configuration, ctx) => {
-			for (const [name, stream] of Object.entries(configuration.streams)) graph(stream, ['streams', name], ctx);
+			for (const [name, stream] of streamEntries(configuration.streams)) graph(stream, ['streams', name], ctx);
 			const ids = new Set<string>();
 			configuration.subscriptions.forEach((subscription, index) => {
 				if (ids.has(subscription.id)) {

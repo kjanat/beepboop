@@ -24,6 +24,7 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -136,9 +137,9 @@ test('the earlier setting names read the same as the current ones, and setup wri
 	expect(readableConfiguration(current)).toEqual(current);
 	expect(legacyConfiguration(current)).toEqual(legacy);
 	const both = { streams: { main: { ...current.streams.main, versioning: 'workspace' } } };
-	expect(parsed(both).streams.main?.versioning).toBe('independent');
+	expect(parsed(both).streams[defaultStreamName]?.versioning).toBe('independent');
 	expect(readableConfiguration(both)).toEqual(current);
-	expect(parsed(current).streams.main?.prepare.versionPrMerge).toBe('squash');
+	expect(parsed(current).streams[defaultStreamName]?.prepare.versionPrMerge).toBe('squash');
 	const unknown = { streams: { main: { ...current.streams.main, prepare: { versionPrMerge: 'fast' } } } };
 	expect(Result.isFailure(parseRepositoryConfiguration(unknown))).toBe(true);
 	expect(safeDecode(configurationSchema, unknown).success).toBe(false);
@@ -155,7 +156,10 @@ test('a repository setting overrides a preset whichever names each of them uses'
 	const resolved = await Effect.runPromise(
 		resolveConfiguration(repository, () => Effect.succeed({ value: preset, sha: 'a'.repeat(40) })),
 	);
-	expect([resolved.configuration.streams.main?.versioning, resolved.configuration.streams.main?.release.approval])
+	expect([
+		resolved.configuration.streams[defaultStreamName]?.versioning,
+		resolved.configuration.streams[defaultStreamName]?.release.approval,
+	])
 		.toEqual(['independent', 'push']);
 });
 

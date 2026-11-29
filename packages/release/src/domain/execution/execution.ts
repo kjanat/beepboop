@@ -20,6 +20,7 @@ import type { GateFinding } from '@/domain/release-gates.ts';
 import { currentGateFindings } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
@@ -41,7 +42,7 @@ import { freezePackageTags, packageTagGroups } from '@/release/domain/package-ta
 import { streamModuleTags } from '@/release/domain/refs.ts';
 
 export interface ExecutionRequest {
-	stream: string;
+	stream: StreamName;
 	operation: string;
 	trigger: ExecutionTrigger;
 	sourceSha: string;

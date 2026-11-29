@@ -7,6 +7,7 @@ import { publishable } from '@/domain/package-publication.ts';
 import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { configuredOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
@@ -224,10 +225,10 @@ function completeTaggedStream(
 	};
 	const independent = modules.filter(released).map(({ pkg, prefix }): Stream => {
 		const base = slug(prefix.replace(/\/?v$/, '')) || 'go';
-		const name = unusedName(
-			/^[a-z]/.test(base) ? base.slice(0, 64) : `go-${base}`.slice(0, 64),
-			index => `${base}-${index}`,
-			taken => names.has(taken),
+		const first = /^[a-z]/.test(base) ? base.slice(0, 64) : `go-${base}`.slice(0, 64);
+		const name = decodeSync(
+			streamNameSchema,
+			unusedName(first, index => `${first.slice(0, 63 - String(index).length)}-${index}`, taken => names.has(taken)),
 		);
 		names.add(name);
 		return {

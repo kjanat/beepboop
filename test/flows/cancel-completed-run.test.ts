@@ -7,6 +7,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { Store } from '@/automation/store.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
@@ -24,7 +25,7 @@ async function fixture(state: 'running' | 'blocked' | 'verifying' | 'failed' | '
 	const ready = await world.run(requireReady(record));
 	const source = world.github.head(repository);
 	const execution = await world.run(createExecution(ready, {
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'release',
 		trigger: parseExecutionTrigger('cancel'),
 		sourceSha: source,

@@ -11,6 +11,7 @@ import {
 	setupChoicesInputCodec,
 	setupChoicesReadableCodec,
 } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 
@@ -24,7 +25,7 @@ const operation = {
 };
 const internal: SetupChoices = {
 	streams: [{
-		name: 'main',
+		name: defaultStreamName,
 		packages: ['pkg:npm/widget'],
 		mustPublish: ['pkg:npm/widget'],
 		versioning: 'independent',

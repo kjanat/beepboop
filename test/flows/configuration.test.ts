@@ -31,6 +31,7 @@ import {
 import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -304,7 +305,7 @@ test('stored repositories keep their plan identity and decode under the configur
 	);
 	expect(releaseEventId({
 		repositoryId: repository.id,
-		stream: 'main',
+		stream: defaultStreamName,
 		configurationSha: repository.sha,
 		sourceSha: '89abcdef0123456789abcdef0123456789abcdef',
 		version: '1.1.0',
@@ -720,7 +721,7 @@ test('stored identities crash and outside package input stays a Result', () => {
 	expect(Result.isFailure(parseRepositoryConfiguration(edited))).toBe(true);
 
 	const configuration = decodeSync(configurationSchema, JSON.parse(widgetConfiguration()));
-	const main = configuration.streams.main;
+	const main = configuration.streams[defaultStreamName];
 	if (main === undefined) throw new Error('Missing main stream');
 	main.packages = ['pkg:npm/', 'pkg:npm/widget@1.2.3'];
 	const diagnostics = validateAgainst(
@@ -830,7 +831,7 @@ test('the parser and schema agree on job gates', () => {
 		expect(safeDecode(configurationSchema, value).success).toBe(valid);
 	}
 	const parsed = decodeSync(configurationSchema, document({ 'observe-release': ['plan'] }));
-	const encoded = decodeSync(storedConfiguration, parsed).streams.main;
+	const encoded = decodeSync(storedConfiguration, parsed).streams[defaultStreamName];
 	expect(encoded?.workflows.crates?.needsJobs).toEqual({ 'observe-release': ['plan'] });
 	expect(encoded?.needs).toEqual({ 'pkg:cargo/cli': ['pkg:cargo/core'] });
 	const legacy = parseRepositoryConfiguration(document({ 'observe-release': ['plan'] }));
@@ -967,7 +968,7 @@ test('deprecated keys name the file or preset that uses them', async () => {
 	const resolved = await Effect.runPromise(
 		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
 	);
-	expect(resolved.configuration.streams.main?.release.approval).toBe('merge');
+	expect(resolved.configuration.streams[defaultStreamName]?.release.approval).toBe('merge');
 	expect(deprecatedKeyDiagnostics(resolved.deprecatedKeys).map(entry => entry.message)).toEqual([
 		'.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.',
 		'.github/beepboop.json: streams.main.workflows.release is deprecated. Use streams.main.workflows.observe-release.',

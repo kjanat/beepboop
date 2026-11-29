@@ -35,6 +35,7 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
 import type { RefPlan, RefState, TagSignerBinding } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { TagSigner } from '@/github/signing.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
@@ -231,7 +232,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	}
 	packageTags(
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		apply: boolean,
 		after: string | undefined,
 		actor: Actor,
@@ -259,7 +260,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ repositoryId, deliveryId: id },
 		);
 	}
-	preparationVersions(stream: string): Promise<string[]> {
+	preparationVersions(stream: StreamName): Promise<string[]> {
 		return this.run(
 			ExecutionControl.use(control => control.preparationVersions(stream)),
 			'coordinator.preparationVersions',
@@ -268,14 +269,14 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	preparationResults(stream: string, version: string): Promise<PreparationOutcome[]> {
+	preparationResults(stream: StreamName, version: string): Promise<PreparationOutcome[]> {
 		return this.run(
 			ExecutionControl.use(control => control.preparationResults(stream, version)),
 			'coordinator.preparationResults',
 			{},
 		);
 	}
-	releaseExecutions(stream: string, version: string): Promise<Execution[]> {
+	releaseExecutions(stream: StreamName, version: string): Promise<Execution[]> {
 		return this.run(
 			ExecutionControl.use(control => control.releaseExecutions(stream, version)),
 			'coordinator.releaseExecutions',
@@ -467,7 +468,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			executionId: id,
 		});
 	}
-	gates(repositoryId: number, stream: string): Promise<StreamGates> {
+	gates(repositoryId: number, stream: StreamName): Promise<StreamGates> {
 		return this.run(ApprovalGate.use(gate => gate.gates(repositoryId, stream)), 'coordinator.gates', {
 			repositoryId,
 			stream,
@@ -480,7 +481,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	}
 	reclaimable(
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		primary: string,
 		conflicts: RefState[],

@@ -7,6 +7,7 @@ import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionSourceWrittenAsTextSchema } from '@/domain/version-tags.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
@@ -21,7 +22,7 @@ const evidence = mutableStruct({
 	jobs: strings,
 	steps: mutableArray(mutableStruct({ job: Schema.String, id: Schema.String, label: Schema.String })),
 	events: strings,
-	roles: mutableArray(mutableStruct({ job: Schema.String, stream: Schema.String, operation: Schema.String })),
+	roles: mutableArray(mutableStruct({ job: Schema.String, stream: streamNameSchema, operation: Schema.String })),
 	preparationJobs: strings,
 	reportingJobs: strings,
 	jobObstacles: Schema.optional(Schema.Record(Schema.String, strings)),

@@ -3,6 +3,7 @@ import { TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Store } from '@/automation/store.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
@@ -13,7 +14,7 @@ function execution(id: string, verifying = false) {
 		id,
 		repositoryId: 1,
 		repository: 'octo/widget',
-		stream: 'main',
+		stream: defaultStreamName,
 		version: '1.0.0',
 		configurationSha: 'config',
 		sourceSha: 'source',
@@ -60,7 +61,7 @@ function release(version = '2.0.0', at = 20) {
 		release: {
 			id: 'release',
 			repository: { id: 1, name: 'octo/widget' },
-			stream: 'main',
+			stream: defaultStreamName,
 			commit: 'source',
 			version,
 			publications: [],
@@ -68,7 +69,13 @@ function release(version = '2.0.0', at = 20) {
 		},
 	});
 }
-const candidate = { repositoryId: 1, stream: 'main', state: 'failed' as const, version: '1.0.0', updatedAt: 1 };
+const candidate = {
+	repositoryId: 1,
+	stream: defaultStreamName,
+	state: 'failed' as const,
+	version: '1.0.0',
+	updatedAt: 1,
+};
 async function legacyExecutions(db: TestD1, count: number) {
 	const insert = db.prepare(
 		'INSERT INTO executions(id,repository_id,state,document,updated_at,revision) VALUES(?,1,?,?,1,1)',
@@ -173,7 +180,7 @@ test('old writer inserts and higher-revision updates invalidate metadata and sta
 		).run();
 		expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([{
 			repositoryId: 1,
-			stream: 'main',
+			stream: defaultStreamName,
 			version: '3.0.0',
 			completedAt: 20,
 		}]);
@@ -239,7 +246,7 @@ test('old writers preserve earliest fallback completion time for ready and still
 		await db.prepare('UPDATE releases SET revision=2,updated_at=1000 WHERE id=?').bind('release').run();
 		expect(await Effect.runPromise(new Store(db).completionEvidence([candidate]))).toEqual([{
 			repositoryId: 1,
-			stream: 'main',
+			stream: defaultStreamName,
 			version: '2.0.0',
 			completedAt: 20,
 		}]);
@@ -252,7 +259,7 @@ test('old writers preserve earliest fallback completion time for ready and still
 		await Effect.runPromise(new ProjectionBackfill(db).drain());
 		expect(await Effect.runPromise(new Store(db).completionEvidence([candidate]))).toEqual([{
 			repositoryId: 1,
-			stream: 'main',
+			stream: defaultStreamName,
 			version: '2.0.0',
 			completedAt: 40,
 		}]);

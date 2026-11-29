@@ -12,6 +12,7 @@ import { loggedErrors } from '@root/test/support/process.ts';
 import { approveRelease, only, prepareRelease } from '@root/test/support/releases.ts';
 import { editableConfiguration, jsonFile, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
@@ -25,6 +26,7 @@ import { routes } from '@/contract/routes.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -1890,7 +1892,10 @@ test('completion evidence survives execution pagination and later auxiliary work
 	const required = ['pkg:npm/widget', 'pkg:npm/other'];
 	const configuration = {
 		...finished.configuration,
-		streams: { ...finished.configuration.streams, main: { ...defined(finished.configuration.streams.main), required } },
+		streams: {
+			...finished.configuration.streams,
+			main: { ...defined(finished.configuration.streams[defaultStreamName]), required },
+		},
 	};
 	const successful = (id: string, name: string): Execution => ({
 		...inState(finished, 'succeeded'),
@@ -1924,7 +1929,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	expect(await Effect.runPromise(store.completionEvidence([failure]))).toEqual([completion]);
 	for (const candidate of [
 		{ ...failure, repositoryId: failure.repositoryId + 1 },
-		{ ...failure, stream: 'other-stream' },
+		{ ...failure, stream: streamName('other-stream') },
 		{ ...failure, updatedAt: completion.completedAt + 1 },
 	]) {
 		expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([]);
@@ -2051,7 +2056,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 	const create = async (sourceSha: string) => {
 		const execution = await world.run(
 			createExecution(ready, {
-				stream: 'sdk',
+				stream: streamName('sdk'),
 				operation: 'release',
 				trigger: parseExecutionTrigger(`sdk:${sourceSha}`),
 				sourceSha,

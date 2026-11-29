@@ -17,6 +17,8 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName, isStreamName } from '@/domain/stream-name.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -63,15 +65,18 @@ export function suggested(
 	saved?: SetupChoices,
 	candidates: readonly BinaryCandidate[] = [],
 ): SetupChoices {
-	const configured = resolved?.streams ?? object(raw.streams);
+	const configured: Readonly<Record<StreamName, unknown>> = resolved?.streams ?? object(raw.streams);
 	const revision = resolved?.actionsRevision
 		?? (typeof raw.actionsRevision === 'string' ? raw.actionsRevision : undefined)
 		?? saved?.actionsRevision;
-	const names = new Set([...Object.keys(configured), ...workflows.flatMap(w => w.roles.map(role => role.stream))]);
+	const names = new Set([
+		...Object.keys(configured).filter(isStreamName),
+		...workflows.flatMap(w => w.roles.map(role => role.stream)),
+	]);
 	if (!names.size) {
 		const adopted = adoptionChoices(graph, inventory, snapshot.repository.name);
 		if (adopted.length) return { streams: completeTaggedStreams(adopted, snapshot, inventory, graph) };
-		names.add('main');
+		names.add(defaultStreamName);
 	}
 	const streams: SetupChoices['streams'] = [];
 	for (const name of names) {

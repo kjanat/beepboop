@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { managerNames } from '@/domain/catalog.ts';
 import { inputSchema, outputSchema } from '@/domain/outputs.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const workflowBeginPlannedEditView = mutableStruct({
@@ -60,7 +61,7 @@ export const workflowBeginReleaseReferenceView = looseStruct({
 	id: Schema.String,
 	group: Schema.optional(Schema.String),
 	repository: looseStruct({ id: Schema.Finite, name: Schema.String }),
-	stream: Schema.String,
+	stream: streamNameSchema,
 	commit: Schema.String,
 	version: Schema.String,
 	tag: Schema.optional(Schema.String),

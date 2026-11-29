@@ -15,6 +15,7 @@ import { app } from '@/cli/main.ts';
 import type { executionFilter, InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ExecutionView } from '@/contract/views.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -162,7 +163,7 @@ test('slimRun keeps only publication ids and outcomes', () => {
 		id: 'd',
 		repositoryId: 1,
 		repository: 'octo/tool',
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'release',
 		state: 'succeeded',
 		version: '1.0.0',
@@ -175,7 +176,7 @@ test('slimRun keeps only publication ids and outcomes', () => {
 	expect(slimRun(run)).toEqual({
 		id: 'd',
 		repository: 'octo/tool',
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'release',
 		state: 'succeeded',
 		version: '1.0.0',

@@ -49,6 +49,8 @@ import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesInputCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -336,7 +338,7 @@ export class AutomationService {
 	}
 	private startedPreparation(
 		repository: RepositoryRecord,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		target: string,
 	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
@@ -362,7 +364,7 @@ export class AutomationService {
 	}
 	private mergedPreparation(
 		repository: RepositoryRecord,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		target: string,
 	): Effect.Effect<string | undefined, DomainError> {
@@ -384,7 +386,7 @@ export class AutomationService {
 	}
 	private landedCommit(
 		repository: RepositoryRecord,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		target: string,
 	): Effect.Effect<string | undefined, DomainError> {
@@ -430,7 +432,7 @@ export class AutomationService {
 	}
 	private versionCommit(
 		repository: ReadyRepository,
-		streamName: string,
+		streamName: StreamName,
 		stream: Stream,
 		releaseExecutions: Execution[],
 		packages: Package[],
@@ -490,7 +492,7 @@ export class AutomationService {
 		return Effect.gen({ self: this }, function*() {
 			let tags: RefState[] | undefined;
 			let setupMerge: { sha: string; body: string } | null | undefined;
-			for (const [name, stream] of Object.entries(repository.configuration.streams)) {
+			for (const [name, stream] of streamEntries(repository.configuration.streams)) {
 				if (!stream.release.workflow) continue;
 				const prefix = releaseTagPrefix(stream, repository.inventory);
 				if (prefix !== undefined) {
@@ -588,7 +590,7 @@ export class AutomationService {
 	}
 	private releasePreparedTags(
 		repository: ReadyRepository,
-		name: string,
+		name: StreamName,
 		stream: Stream,
 		prefix: string,
 	): Effect.Effect<void, DomainError> {
@@ -637,7 +639,7 @@ export class AutomationService {
 	}
 	releaseSource(
 		repository: ReadyRepository,
-		name: string,
+		name: StreamName,
 		stream: Stream,
 		version: string,
 		packages: Package[],
@@ -674,7 +676,7 @@ export class AutomationService {
 	}
 	tagClaims(
 		repository: ReadyRepository,
-		name: string,
+		name: StreamName,
 		stream: Stream,
 		version: string,
 		sourceSha: string,
@@ -735,7 +737,7 @@ export class AutomationService {
 	}
 	private backfill(
 		repository: ReadyRepository,
-		streamName: string,
+		streamName: StreamName,
 		tag: RefState,
 		version: string,
 		missing: Package[],

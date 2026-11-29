@@ -15,6 +15,7 @@ import { Store } from '@/automation/store.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -136,7 +137,7 @@ async function fixture(
 	const create = async (operation: 'release' | 'aliases', dependencies: string[] = [], register = false) => {
 		const execution = await world.run(
 			createExecution(ready, {
-				stream: 'main',
+				stream: defaultStreamName,
 				operation,
 				trigger: parseExecutionTrigger('distribution'),
 				sourceSha: source,

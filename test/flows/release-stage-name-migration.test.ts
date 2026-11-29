@@ -8,6 +8,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { storedDocumentWithReleaseStageName } from '@/persistence/codecs/release-stage-name.ts';
 import {
@@ -268,7 +269,7 @@ test('a configuration file or pinned preset with the previous release stage name
 	const { configuration } = await Effect.runPromise(
 		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
 	);
-	const stream = configuration.streams.main;
+	const stream = configuration.streams[defaultStreamName];
 	expect([stream?.release.approval, stream?.release.workflow?.file]).toEqual(['merge', 'publish.yml']);
 	expect(Object.keys(stream?.workflows ?? {})).toEqual(['observe-release', 'mirror']);
 	expect([stream?.workflows['observe-release']?.needs, stream?.workflows.mirror?.needs]).toEqual([

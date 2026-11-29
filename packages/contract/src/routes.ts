@@ -45,6 +45,7 @@ import { repositoryView } from '@/domain/repository-release-view.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
@@ -210,7 +211,7 @@ export const routes = {
 		idempotent: false,
 		request: mutableStruct({
 			repositoryId: id,
-			stream: text,
+			stream: streamNameSchema,
 			apply: Schema.Boolean,
 			after: Schema.optional(text),
 		}),
@@ -221,7 +222,7 @@ export const routes = {
 		path: '/api/repositories/gates',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: text }),
+		request: mutableStruct({ repositoryId: id, stream: streamNameSchema }),
 		response: streamGates,
 	}),
 	repositoriesGateSkip: route({
@@ -231,7 +232,7 @@ export const routes = {
 		idempotent: true,
 		request: mutableStruct({
 			repositoryId: id,
-			stream: text,
+			stream: streamNameSchema,
 			gate: releaseGate,
 			skip: Schema.optional(Schema.Boolean),
 		}),
@@ -242,7 +243,7 @@ export const routes = {
 		path: '/api/repositories/gates/restore',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: text, gate: releaseGate }),
+		request: mutableStruct({ repositoryId: id, stream: streamNameSchema, gate: releaseGate }),
 		response: streamGates,
 	}),
 	repositoriesDiscover: route({
@@ -291,7 +292,7 @@ export const routes = {
 		path: '/api/releases/plan-set',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: text, plan: releaseSetRequest }),
+		request: mutableStruct({ repositoryId: id, stream: streamNameSchema, plan: releaseSetRequest }),
 		response: planReview,
 	}),
 	releasesPrepareSet: route({
@@ -301,7 +302,7 @@ export const routes = {
 		idempotent: true,
 		request: mutableStruct({
 			repositoryId: id,
-			stream: text,
+			stream: streamNameSchema,
 			plan: releaseSetRequest,
 			sourceSha: sha,
 			planId: text,
@@ -315,7 +316,7 @@ export const routes = {
 		idempotent: true,
 		request: mutableStruct({
 			repositoryId: id,
-			stream: text,
+			stream: streamNameSchema,
 			version: versionInput,
 			packages: Schema.optional(mutableArray(text)),
 			force: Schema.optional(Schema.Boolean),
@@ -329,7 +330,7 @@ export const routes = {
 		idempotent: true,
 		request: mutableStruct({
 			repositoryId: id,
-			stream: text,
+			stream: streamNameSchema,
 			version: versionInput,
 			packages: Schema.optional(mutableArray(text)),
 			sourceSha: sha,
@@ -591,7 +592,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			stream: Schema.String.check(Schema.isMinLength(1)),
+			stream: streamNameSchema,
 			version: Schema.String.check(Schema.isMinLength(1)),
 		}),
 		response: executionView,
@@ -603,7 +604,7 @@ export const routes = {
 		idempotent: true,
 		request: Schema.Union([
 			mutableStruct({ executionId: text }),
-			mutableStruct({ stream: text, operation: operationName, version: Schema.optional(text) }),
+			mutableStruct({ stream: streamNameSchema, operation: operationName, version: Schema.optional(text) }),
 		]),
 		response: workflowBeginView,
 	}),

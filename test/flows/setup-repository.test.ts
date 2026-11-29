@@ -11,6 +11,7 @@ import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { alwaysStarted, startFromEffect, startFromQuestion, versionPrMergeSentences } from '@/domain/setup-terms.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -42,7 +43,7 @@ function toolRepository(): Repository {
 function toolChoices(targets: Encoded<typeof binaries>['targets'] = ['linux-amd64', 'darwin-arm64']): SetupChoices {
 	return {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'workspace',
@@ -216,7 +217,7 @@ function engineRepository(): Repository {
 }
 const engineChoices: SetupChoices = {
 	streams: [{
-		name: 'main',
+		name: defaultStreamName,
 		packages: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
 		mustPublish: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
 		versioning: 'workspace',
@@ -394,7 +395,7 @@ function modeOf(repository: Repository, ref?: string) {
 function crateChoices(mode: Partial<SetupChoices['streams'][number]> = {}): SetupChoices {
 	return {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
 			versioning: 'workspace',
@@ -842,7 +843,7 @@ test('an edit that ticks a target without a build recipe leaves the reason in th
 	const packages = ['pkg:cargo/engine', 'pkg:golang/github.com/octo/mixed'];
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',

@@ -7,6 +7,8 @@ import { ownedBinaryJob } from '@/discovery/domain/workflow-analysis/owned-binar
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { parseStreamName } from '@/domain/stream-name.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 
 export interface WorkflowEvidence {
@@ -15,7 +17,7 @@ export interface WorkflowEvidence {
 	jobs: string[];
 	steps: { job: string; id: string; label: string }[];
 	events: string[];
-	roles: { job: string; stream: string; operation: string }[];
+	roles: { job: string; stream: StreamName; operation: string }[];
 	preparationJobs: string[];
 	reportingJobs: string[];
 	jobObstacles?: Record<string, string[]>;
@@ -68,11 +70,12 @@ function evidenceOf(file: string, document: Record<string, unknown>): WorkflowEv
 			if (typeof step.id === 'string' && step.run) {
 				result.steps.push({ job, id: step.id, label: String(step.name ?? step.id) });
 			}
+			const stream = typeof inputs.stream === 'string' ? parseStreamName(inputs.stream) : undefined;
 			if (
-				role === 'begin' && typeof inputs.stream === 'string' && identifierPattern.test(inputs.stream)
+				role === 'begin' && stream !== undefined
 				&& typeof inputs.operation === 'string' && identifierPattern.test(inputs.operation)
 			) {
-				result.roles.push({ job, stream: inputs.stream, operation: inputs.operation });
+				result.roles.push({ job, stream, operation: inputs.operation });
 			}
 			if (role === 'prepare') {
 				result.prepares = true;

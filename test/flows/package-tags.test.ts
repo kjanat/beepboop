@@ -26,6 +26,7 @@ import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts'
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
@@ -297,10 +298,10 @@ const paths = { paths: ['.github/workflows/publish.yml', '.github/workflows/ci.y
 test('packageTags survive parsing and storage', () => {
 	const document = JSON.parse(configuration(['pkg:npm/widget']));
 	const parsed = decodeSync(configurationSchema, document);
-	expect(parsed.streams.main?.packageTags).toEqual(['pkg:npm/widget']);
+	expect(parsed.streams[defaultStreamName]?.packageTags).toEqual(['pkg:npm/widget']);
 	const repository = parseRepositoryConfiguration(document);
 	if (Result.isFailure(repository)) throw repository.failure;
-	expect(repository.success.streams.main?.packageTags).toEqual(['pkg:npm/widget']);
+	expect(repository.success.streams[defaultStreamName]?.packageTags).toEqual(['pkg:npm/widget']);
 	const encoded = JSON.stringify(parsed);
 	expect(JSON.stringify(decodeSync(storedConfiguration, JSON.parse(encoded)))).toBe(encoded);
 	document.streams.main.packageTags = 'pkg:npm/widget';

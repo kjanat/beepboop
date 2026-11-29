@@ -20,6 +20,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -66,9 +67,12 @@ function startedPreparation(prior: Execution, started: ReleaseStarted): Executio
 
 export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly execution: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
-	readonly preparationVersions: (stream: string) => Effect.Effect<string[], DomainError>;
-	readonly preparationResults: (stream: string, version: string) => Effect.Effect<PreparationOutcome[], DomainError>;
-	readonly releaseExecutions: (stream: string, version: string) => Effect.Effect<Execution[], DomainError>;
+	readonly preparationVersions: (stream: StreamName) => Effect.Effect<string[], DomainError>;
+	readonly preparationResults: (
+		stream: StreamName,
+		version: string,
+	) => Effect.Effect<PreparationOutcome[], DomainError>;
+	readonly releaseExecutions: (stream: StreamName, version: string) => Effect.Effect<Execution[], DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly exportJournal: Effect.Effect<{ key: string; value: unknown }[], DomainError>;
 	readonly openSubscriptionIssue: (

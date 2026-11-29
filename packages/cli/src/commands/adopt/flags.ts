@@ -15,6 +15,7 @@ import {
 	triggersOfExistingTriggers,
 	versioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
+import { parseStreamName } from '@/domain/stream-name.ts';
 import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
@@ -303,12 +304,22 @@ export function applySetupFlags(
 		const streamFlagged = streamPaths.some(entry =>
 			entry.kind !== 'stream' && entry.names.some(name => values.has(name))
 		);
-		const requested = safeDecode(text, value('stream'));
+		const given = safeDecode(text, value('stream'));
+		const requested = given.success ? parseStreamName(given.data) : undefined;
+		if (given.success && requested === undefined) {
+			return yield* Effect.fail(
+				failure(
+					`${given.data} is not a release stream name`,
+					'INVALID_STREAM',
+					'Use lowercase letters, numbers and hyphens, starting with a letter.',
+				),
+			);
+		}
 		let target: Stream | undefined;
-		if (requested.success) {
-			target = streams.find(stream => stream.name === requested.data);
+		if (requested) {
+			target = streams.find(stream => stream.name === requested);
 			if (!target) {
-				target = { name: requested.data, packages: [], mustPublish: [], versioning: 'workspace' };
+				target = { name: requested, packages: [], mustPublish: [], versioning: 'workspace' };
 				streams.push(target);
 			}
 		} else if (streamFlagged) {

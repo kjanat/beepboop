@@ -7,12 +7,14 @@ import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import { applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { integrateWorkflow, workflowActions, workflowCredentials } from '@/setup/workflows/integrate.ts';
 
@@ -35,7 +37,7 @@ function refsRepository(publish = workflow) {
 function choices(job = 'crates-io'): SetupChoices {
 	return {
 		streams: [{
-			name: 'git-remote-refs',
+			name: streamName('git-remote-refs'),
 			packages,
 			mustPublish: packages,
 			versioning: 'workspace',
@@ -756,7 +758,7 @@ test('merging a setup PR grants a credential once when the choice and the workfl
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -786,7 +788,7 @@ test('merging a shared workflow grants a publication credential to the publicati
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -849,7 +851,7 @@ test('setup reads the credential aliases of the job it adds begin to', async () 
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',

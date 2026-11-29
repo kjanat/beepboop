@@ -25,9 +25,12 @@ import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo 
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
@@ -82,7 +85,7 @@ export interface StreamWorkflow {
 	conditions: Record<string, string>;
 }
 export interface StreamProposal {
-	id: string;
+	id: StreamName;
 	trigger:
 		| { kind: 'tags'; prefix: string; patterns: string[] }
 		| { kind: 'release' }
@@ -1277,10 +1280,13 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}
 		}
 		const base = streamName(key, heads, snapshot.repository.name);
-		const name = unusedName(base, index => {
-			const suffix = `-${index}`;
-			return `${base.slice(0, 63 - suffix.length).replace(/-+$/, '')}${suffix}`;
-		}, taken => used.has(taken));
+		const name = decodeSync(
+			streamNameSchema,
+			unusedName(base, index => {
+				const suffix = `-${index}`;
+				return `${base.slice(0, 63 - suffix.length).replace(/-+$/, '')}${suffix}`;
+			}, taken => used.has(taken)),
+		);
 		used.add(name);
 		const roles: StreamWorkflow[] = memberFiles.map(file => {
 			const workflow = graph.byFile.get(file);

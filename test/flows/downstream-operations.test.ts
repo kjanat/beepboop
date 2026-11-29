@@ -5,6 +5,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Automation } from '@/automation/service.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -36,7 +37,7 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
 	const ready = await world.run(requireReady(stored));
 	const execution = await world.run(
 		createExecution(ready, {
-			stream: 'main',
+			stream: defaultStreamName,
 			operation: 'release',
 			trigger: parseExecutionTrigger(`release:1.0.0:${stored.sha}`),
 			sourceSha: stored.sha,
@@ -144,7 +145,7 @@ test('a shared prerequisite is planned once and unrelated workflows stay out of 
 
 test('a held release uses workflow metadata from its frozen configuration commit', async () => {
 	const { execution, repository, coordinator } = await releaseExecution(false);
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	const npm = stream?.workflows.npm;
 	if (!npm) throw new Error('Expected npm workflow');
 	npm.file = 'new-publish.yml';
@@ -160,7 +161,7 @@ test('a held release uses workflow metadata from its frozen configuration commit
 
 test('a new release supersedes pending members but recovering an older plan preserves newer members', async () => {
 	const { execution, repository, coordinator, storage, app } = await releaseExecution(false);
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	stream.concurrency = 'supersede-pending';
 	await coordinator.enqueue(execution);
@@ -168,7 +169,7 @@ test('a new release supersedes pending members but recovering an older plan pres
 	const stored = await world.run(app.catalog.discover(repository.name, repository.id));
 	const ready = await world.run(requireReady(stored));
 	const next = await world.run(createExecution(ready, {
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'release',
 		sourceSha: execution.sourceSha,
 		version: '1.0.1',

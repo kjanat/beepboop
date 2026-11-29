@@ -10,6 +10,7 @@ import { Effect } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { createExecution, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
@@ -48,7 +49,7 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 		const service = yield* Automation;
 		const ready = yield* requireReady(yield* service.catalog.refresh(repository.name, repository.id));
 		const execution = yield* createExecution(ready, {
-			stream: 'main',
+			stream: defaultStreamName,
 			operation: 'release',
 			trigger: parseExecutionTrigger('release'),
 			sourceSha: commit,
@@ -62,7 +63,7 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 				release: {
 					id: 'github:published',
 					repository: { id: repository.id, name: repository.name },
-					stream: 'main',
+					stream: defaultStreamName,
 					commit,
 					version: '1.0.0',
 					tag: 'v1.0.0',

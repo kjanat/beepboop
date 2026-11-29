@@ -24,6 +24,7 @@ import {
 	versionScope,
 	versionScopeNames,
 } from '@/domain/setup-terms.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionFileRuleSchema } from '@/domain/version-file-rules.ts';
 import { generatedWorkflow, tagPrefixSchema, workflowRefSchema, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -103,7 +104,7 @@ export const actionRelease = Schema.Union([
 	}),
 ]);
 const sharedStreamFields = {
-	name: identifier,
+	name: streamNameSchema,
 	packages: mutableArray(Schema.String),
 	versionPrMerge: Schema.optional(versionPrMerge),
 	actionRelease: Schema.optional(actionRelease),

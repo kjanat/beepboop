@@ -12,6 +12,7 @@ import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
@@ -47,7 +48,7 @@ export interface ReleaseReference {
 	group?: string;
 	id: string;
 	repository: { id: number; name: string };
-	stream: string;
+	stream: StreamName;
 	commit: string;
 	version: string;
 	tag?: string;
@@ -119,7 +120,7 @@ export interface ExecutionCommonFields {
 	id: string;
 	repositoryId: number;
 	repository: string;
-	stream: string;
+	stream: StreamName;
 	operation: string;
 	trigger: ExecutionTrigger;
 	configuration: Configuration;

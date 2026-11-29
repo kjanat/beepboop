@@ -15,6 +15,7 @@ import type { HTMLFormElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { app } from '@/cli/main.ts';
 import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import {
 	choicesEditors,
@@ -191,7 +192,7 @@ test('the CLI and the dashboard keep a saved trigger handover of an automatic wo
 	await discoverSetup(api, repository.name);
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/shipped'],
 			mustPublish: ['pkg:npm/shipped'],
 			versioning: 'workspace',

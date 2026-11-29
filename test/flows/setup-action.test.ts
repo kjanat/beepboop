@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { materialize } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { npmManifest } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Result, Schema } from 'effect';
 import { parse, stringify } from 'yaml';
 import { requestBody } from '@/actions/protocol.ts';
@@ -13,6 +14,7 @@ import type { Snapshot } from '@/domain/inventory.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionAliasesWorkflowFile, actionReleaseWorkflowFile } from '@/domain/setup-choices-and-requests.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
@@ -69,7 +71,7 @@ test('a new distribution workflow builds the action and publishes selected npm p
 	});
 	const plan = await preview(source, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
 			versioning: 'workspace',
@@ -90,7 +92,7 @@ test('manual publication workflows inherit their configured ref prefix and recei
 	const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });
 	const first = await preview(source, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',
@@ -119,7 +121,7 @@ test('manual publication workflows inherit their configured ref prefix and recei
 	files['.github/workflows/release.yml'] = stringify(workflow);
 	const plan = await preview(snapshot(files), {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',
@@ -144,7 +146,7 @@ test('an identical build before the reviewed checkout does not satisfy distribut
 	});
 	const first = await preview(source, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',
@@ -205,7 +207,13 @@ test('composite and Docker actions can adopt immutable patch releases and depend
 	for (const runs of ['using: composite\n  steps: []', 'using: docker\n  image: Dockerfile']) {
 		const source = snapshot({ 'action.yml': `name: Tool\nruns:\n  ${runs}\n` });
 		const plan = await preview(source, {
-			streams: [{ name: 'main', packages: [], mustPublish: [], versioning: 'none', actionRelease: { kind: 'source' } }],
+			streams: [{
+				name: defaultStreamName,
+				packages: [],
+				mustPublish: [],
+				versioning: 'none',
+				actionRelease: { kind: 'source' },
+			}],
 		});
 		expect(plan.blockers).toEqual([]);
 		const config = JSON.parse(defined(plan.edits.find(edit => edit.path === '.github/beepboop.json')).after);
@@ -233,7 +241,7 @@ test('an action-only stream retains its selected prefix across patch, minor and 
 	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
 	const plan = await preview(source, {
 		streams: [{
-			name: 'tool',
+			name: streamName('tool'),
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',
@@ -252,7 +260,13 @@ test('an action-only stream retains its selected prefix across patch, minor and 
 test('adopting action aliases blocks an unrelated aliases operation without replacing it', async () => {
 	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
 	const choices: SetupChoices = {
-		streams: [{ name: 'main', packages: [], mustPublish: [], versioning: 'none', actionRelease: { kind: 'source' } }],
+		streams: [{
+			name: defaultStreamName,
+			packages: [],
+			mustPublish: [],
+			versioning: 'none',
+			actionRelease: { kind: 'source' },
+		}],
 	};
 	const adopted = await preview(source, choices);
 	const files = { ...source.files, ...Object.fromEntries(adopted.edits.map(edit => [edit.path, edit.after])) };
@@ -284,7 +298,7 @@ test('switching an existing managed source action to distribution inserts the ch
 		});
 		const first = await preview(source, {
 			streams: [{
-				name: 'main',
+				name: defaultStreamName,
 				packages: [],
 				mustPublish: [],
 				versioning: 'none',
@@ -347,7 +361,7 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 	const files = ['output/start.mjs', 'output/finish.mjs', 'output/LICENSES.txt'];
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',
@@ -437,7 +451,13 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 test('a new stream beside a configured one gets its own default prefix', async () => {
 	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
 	const first = await preview(source, {
-		streams: [{ name: 'main', packages: [], mustPublish: [], versioning: 'none', actionRelease: { kind: 'source' } }],
+		streams: [{
+			name: defaultStreamName,
+			packages: [],
+			mustPublish: [],
+			versioning: 'none',
+			actionRelease: { kind: 'source' },
+		}],
 	});
 	const adopted = snapshot({
 		...source.files,
@@ -445,7 +465,7 @@ test('a new stream beside a configured one gets its own default prefix', async (
 	});
 	const plan = await preview(adopted, {
 		streams: [{
-			name: 'tools',
+			name: streamName('tools'),
 			packages: [],
 			mustPublish: [],
 			versioning: 'none',

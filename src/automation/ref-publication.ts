@@ -16,6 +16,7 @@ import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer, tagFor } from '@/domain/version.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
 import { readExistingGitRef } from '@/github/git-ref-resources.ts';
@@ -72,7 +73,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		version: string,
 		primary: string,
 		conflicts: RefState[],
@@ -80,7 +81,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 	) => Effect.Effect<RefState[], DomainError>;
 	readonly packageTags: (
 		repositoryId: number,
-		stream: string,
+		stream: StreamName,
 		apply: boolean,
 		after: string | undefined,
 		actor: Actor,
@@ -581,7 +582,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				}),
 				reclaimable: Effect.fnUntraced(function*(
 					repositoryId: number,
-					stream: string,
+					stream: StreamName,
 					version: string,
 					primary: string,
 					conflicts: RefState[],
@@ -594,7 +595,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				}),
 				packageTags: Effect.fnUntraced(function*(
 					repositoryId: number,
-					stream: string,
+					stream: StreamName,
 					apply: boolean,
 					after: string | undefined,
 					actor: Actor,

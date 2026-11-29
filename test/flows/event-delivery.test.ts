@@ -6,6 +6,7 @@ import { Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent, deliverPending } from '@/notifications/event-delivery.ts';
@@ -27,7 +28,7 @@ const release: AutomationEvent = {
 	release: {
 		id: 'tool-release',
 		repository: { id: 99, name: 'octo/tool' },
-		stream: 'main',
+		stream: defaultStreamName,
 		commit: 'a'.repeat(40),
 		version: '2.0.0',
 		artifacts: [],

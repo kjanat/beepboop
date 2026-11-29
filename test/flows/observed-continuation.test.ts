@@ -2,10 +2,12 @@ import { expect, spyOn, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Automation } from '@/automation/service.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -38,7 +40,7 @@ async function observed(count = 1) {
 	const ready = await world.run(requireReady(stored));
 	const execution = await world.run(
 		createExecution(ready, {
-			stream: 'main',
+			stream: defaultStreamName,
 			operation: 'check',
 			trigger: parseExecutionTrigger('observed:9001'),
 			sourceSha: stored.sha,
@@ -184,10 +186,18 @@ test('suspension during reconciliation prevents subsequent executions from advan
 				...ready,
 				configuration: {
 					...ready.configuration,
-					streams: { ...ready.configuration.streams, second: defined(ready.configuration.streams.main) },
+					streams: {
+						...ready.configuration.streams,
+						[streamName('second')]: defined(ready.configuration.streams[defaultStreamName]),
+					},
 				},
 			},
-			{ stream: 'second', operation: 'follow0', trigger: parseExecutionTrigger('second'), sourceSha: stored.sha },
+			{
+				stream: streamName('second'),
+				operation: 'follow0',
+				trigger: parseExecutionTrigger('second'),
+				sourceSha: stored.sha,
+			},
 		),
 	);
 	next.state = 'ready';

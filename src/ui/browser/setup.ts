@@ -24,7 +24,8 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
-import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
+import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
@@ -350,7 +351,12 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	const addButton = element('button', 'Add another release stream');
 	addButton.type = 'button';
 	addButton.addEventListener('click', () => {
-		add({ name: `release-${readers.length + 1}`, versioning: 'workspace', packages: [], mustPublish: [] });
+		add({
+			name: decodeSync(streamNameSchema, `release-${readers.length + 1}`),
+			versioning: 'workspace',
+			packages: [],
+			mustPublish: [],
+		});
 		invalidate();
 	});
 	advanced.append(addButton);

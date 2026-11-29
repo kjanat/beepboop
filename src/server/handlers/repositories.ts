@@ -38,6 +38,7 @@ import {
 	setupPreviewRequestInput,
 } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
@@ -53,7 +54,7 @@ function reference(input: string) {
 }
 
 function changeGate(
-	input: { repositoryId: number; stream: string; gate: ReleaseGate },
+	input: { repositoryId: number; stream: StreamName; gate: ReleaseGate },
 	{ service, adminActor }: AdminContext,
 	change: 'skip' | 'restore',
 ): Effect.Effect<StreamGates, DomainError> {
