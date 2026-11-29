@@ -58,7 +58,7 @@ for (
 test('channel verification releases rejected response after consuming version metadata', async () => {
 	let calls = 0, cancelled = false;
 	const result = await Effect.runPromise(verifyRegistry(
-		{ ...publication('npm', 'widget'), channel: 'next' },
+		{ ...publication('npm', 'widget'), distTag: 'next' },
 		async () =>
 			++calls === 1
 				? Response.json({ name: 'widget', version: '1.0.0', digest: 'digest' })

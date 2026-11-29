@@ -88,7 +88,7 @@ test('JSR version bytes and npm channel reads cancel and unlock on interruption'
 	);
 	await interruptBody(response =>
 		verifyRegistry(
-			{ ...publication('npm', 'widget'), channel: 'latest' },
+			{ ...publication('npm', 'widget'), distTag: 'latest' },
 			input => Promise.resolve(String(input).endsWith('/tags') ? response : Response.json({})),
 			'https://registry.test/widget',
 			() => ({ name: 'widget', version: '1.0.0', digest: 'digest', withdrawn: false }),

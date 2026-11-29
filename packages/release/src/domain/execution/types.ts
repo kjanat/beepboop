@@ -138,7 +138,7 @@ export interface ExecutionCommonFields {
 	attempts: number;
 	initiatedBy?: string;
 	package?: PackageTarget;
-	reservation?: PublishKind;
+	publishKind?: PublishKind;
 	notBefore?: number;
 	supersededRuns?: number[];
 	currentWorkflow?: boolean;

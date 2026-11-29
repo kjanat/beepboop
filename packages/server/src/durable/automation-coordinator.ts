@@ -33,7 +33,9 @@ import type { InboxEvent } from '@/github/webhooks.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import type { SqlDatabase } from '@/persistence/d1/database.ts';
 import { ProjectionStore } from '@/persistence/d1/projection.ts';
+import { migrateStoredDistTags } from '@/persistence/durable/dist-tag.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
+import { migrateStoredPublishKinds } from '@/persistence/durable/publish-kind.ts';
 import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import { PublicationLedger, RegistryVerification } from '@/publication/ledger/service.ts';
@@ -151,7 +153,16 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		infrastructure?: Layer.Layer<Automation, DomainError>,
 	) {
 		super(ctx, env);
-		void ctx.blockConcurrencyWhile(() => migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix));
+		void ctx.blockConcurrencyWhile(async () => {
+			await migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix);
+			await migrateStoredPublishKinds(ctx.storage, { execution: Keys.execution.prefix, ledger: Keys.ledger.prefix });
+			await migrateStoredDistTags(ctx.storage, [
+				Keys.execution.prefix,
+				Keys.ledger.prefix,
+				Keys.releaseEventJournal.prefix,
+				Keys.releaseEventOutbox.prefix,
+			]);
+		});
 		this.#runtime = ManagedRuntime.make(
 			Layer.mergeAll(
 				jsonLogging,

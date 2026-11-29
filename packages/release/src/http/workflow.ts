@@ -48,14 +48,16 @@ const reportedFields = mutableStruct({
 	required: Schema.optional(Schema.Unknown),
 	digest: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 	url: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
+	distTag: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 	channel: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 	outcome: Schema.Literals(reportedOutcomes).annotate({ message: 'Invalid publication' }),
 	retryAfter: Schema.optional(Schema.Unknown),
 });
 function publication(raw: unknown): Effect.Effect<Publication, DomainError> {
 	return Effect.gen(function*() {
-		const { required, outcome, retryAfter, ...fields } = yield* decodeRequest(reportedFields, raw);
-		const common = { ...fields, required: required !== false };
+		const { required, outcome, retryAfter, channel, ...reported } = yield* decodeRequest(reportedFields, raw);
+		const distTag = reported.distTag ?? channel;
+		const common = { ...reported, ...(distTag === undefined ? {} : { distTag }), required: required !== false };
 		if (outcome !== 'rate-limited') return { ...common, outcome };
 		return {
 			...common,

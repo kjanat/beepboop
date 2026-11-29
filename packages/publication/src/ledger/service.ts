@@ -303,11 +303,11 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 								record.manager,
 								pkg => packageId(pkg) === record.id,
 								`${execution.id}:${record.id}`,
-								record.reservation,
+								record.publishKind,
 							);
-							if (!record.reservation || slot.allowedAt > (record.notBefore ?? 0)) {
-								const notBefore = record.reservation ? Math.max(record.notBefore ?? 0, slot.allowedAt) : slot.allowedAt;
-								record = { ...record, reservation: slot.kind, notBefore };
+							if (!record.publishKind || slot.allowedAt > (record.notBefore ?? 0)) {
+								const notBefore = record.publishKind ? Math.max(record.notBefore ?? 0, slot.allowedAt) : slot.allowedAt;
+								record = { ...record, publishKind: slot.kind, notBefore };
 								yield* settleRecord(ledger, record);
 							}
 							const until = record.notBefore ?? 0;

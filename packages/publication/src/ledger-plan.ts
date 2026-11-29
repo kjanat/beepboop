@@ -65,7 +65,7 @@ export function planLedger(execution: LedgerExecution, inventory: Inventory, ver
 			...(pkg.generated ? { generated: true } : {}),
 			...(pkg.manager === 'npm' && stream
 				? {
-					channel: isPrerelease(decodeSync(semVer, version)) ? stream.channels.prerelease : stream.channels.stable,
+					distTag: isPrerelease(decodeSync(semVer, version)) ? stream.channels.prerelease : stream.channels.stable,
 				}
 				: {}),
 			status: { state: 'planned' as const },

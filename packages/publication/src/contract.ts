@@ -26,6 +26,7 @@ export const ledgerPackage = mutableStruct({
 	manifest: text,
 	required: Schema.Boolean,
 	generated: Schema.optional(Schema.Boolean),
+	distTag: Schema.optional(text),
 	channel: Schema.optional(text),
 	force: Schema.optional(Schema.Boolean),
 });

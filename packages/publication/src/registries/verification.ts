@@ -101,7 +101,7 @@ export function verifyRegistry(
 			const tagged = yield* registryRequest(request, channel);
 			if (!tagged.ok) return result.pending();
 			const tags: unknown = yield* responseJson(tagged);
-			if (!tags || typeof tags !== 'object' || Reflect.get(tags, publication.channel ?? '') !== publication.version) {
+			if (!tags || typeof tags !== 'object' || Reflect.get(tags, publication.distTag ?? '') !== publication.version) {
 				return result.pending();
 			}
 		}

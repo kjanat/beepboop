@@ -185,7 +185,7 @@ await main(Effect.gen(function*() {
 					? 'cancelled'
 					: 'failed',
 				...(manager === 'npm'
-					? { channel, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
+					? { distTag: channel, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
 					: {}),
 			}));
 			return yield* output('publications', JSON.stringify(publications));

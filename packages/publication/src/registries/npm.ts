@@ -40,7 +40,7 @@ export const npmManager: Adapter<'npm'> = {
 				const entry = safeDecode(npmVersionEntry, body).data;
 				return entry && { name: entry.name, version: entry.version, digest: entry.dist.integrity, withdrawn: false };
 			},
-			publication.channel
+			publication.distTag
 				? `https://registry.npmjs.org/-/package/${encodeURIComponent(publication.name)}/dist-tags`
 				: undefined,
 		);

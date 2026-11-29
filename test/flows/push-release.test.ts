@@ -502,7 +502,7 @@ for (const published of [true, false]) {
 					manager: 'npm',
 					name: 'widget',
 					version: '1.0.0',
-					channel: 'next',
+					distTag: 'next',
 					outcome: 'pending',
 					required: true,
 				}],

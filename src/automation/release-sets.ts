@@ -201,12 +201,12 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						target.manager,
 						pkg => matchesPackage(target.id, pkg),
 						execution.id,
-						execution.reservation,
+						execution.publishKind,
 					);
-					if (!execution.reservation || allowedAt > (execution.notBefore ?? 0)) {
+					if (!execution.publishKind || allowedAt > (execution.notBefore ?? 0)) {
 						yield* executions.put({
 							...execution,
-							reservation: kind,
+							publishKind: kind,
 							notBefore: Math.max(execution.notBefore ?? 0, allowedAt),
 						});
 					}

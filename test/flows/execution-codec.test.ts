@@ -133,3 +133,9 @@ test('a stored execution with an event ID string loads with its typed trigger', 
 	expect(decodeExecutionV1({ ...document, eventId: 'manual' }).trigger).toEqual({ kind: 'legacy', key: 'manual' });
 	expect(() => decodeExecutionV1(document)).toThrow('Stored execution has no trigger');
 }, 30_000);
+
+test('a stored execution with a reservation loads with its publish kind', async () => {
+	const document = await storedDocument();
+	const decoded = decodeExecutionV1({ ...document, reservation: 'update' });
+	expect([decoded.publishKind, 'reservation' in decoded]).toEqual(['update', false]);
+}, 30_000);

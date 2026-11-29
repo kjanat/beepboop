@@ -532,7 +532,7 @@ test('registry checks return a verification outcome for each verdict', async () 
 	const imageUrl = 'https://ghcr.io/v2/octo/widget/manifests/1.0.0';
 	expect(
 		await check(verifyPublication(
-			{ ...publication('oci', 'ghcr.io/octo/widget'), digest, channel: 'latest' },
+			{ ...publication('oci', 'ghcr.io/octo/widget'), digest, distTag: 'latest' },
 			input =>
 				Promise.resolve(
 					String(input).endsWith('/1.0.0')

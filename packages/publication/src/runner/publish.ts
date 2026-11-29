@@ -245,7 +245,7 @@ function publishCommand(
 			...artifact.files,
 			'--access',
 			'public',
-			...(pkg.channel ? ['--tag', pkg.channel] : []),
+			...(pkg.distTag ? ['--tag', pkg.distTag] : []),
 			...(provenance ? ['--provenance'] : []),
 		],
 		cwd: dirname(pkg.manifest),

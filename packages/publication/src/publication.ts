@@ -11,7 +11,7 @@ interface PublicationFields {
 	version: string;
 	digest?: string;
 	url?: string;
-	channel?: string;
+	distTag?: string;
 	required: boolean;
 }
 export type Publication =

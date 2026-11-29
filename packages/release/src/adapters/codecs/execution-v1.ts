@@ -14,6 +14,7 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
+import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
@@ -87,7 +88,7 @@ const publicationFields = mutableStruct({
 	version: Schema.String,
 	digest: Schema.optional(Schema.String),
 	url: Schema.optional(Schema.String),
-	channel: Schema.optional(Schema.String),
+	distTag: Schema.optional(Schema.String),
 	required: Schema.Boolean,
 });
 const packagePublication: Schema.Codec<Publication, unknown> = Schema.Union([
@@ -277,7 +278,7 @@ const executionFields = {
 	attempts: Schema.Finite,
 	initiatedBy: Schema.optional(Schema.String),
 	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerName })),
-	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
+	publishKind: Schema.optional(Schema.Literals(['new', 'update'])),
 	notBefore: Schema.optional(Schema.Finite),
 	supersededRuns: Schema.optional(mutableArray(Schema.Finite)),
 	currentWorkflow: Schema.optional(Schema.Boolean),
@@ -319,6 +320,7 @@ const storedExecutionSchema = mutableStruct({
 	...legacyPreparationFields,
 	trigger: Schema.optional(executionTriggerSchema),
 	eventId: Schema.optional(Schema.String),
+	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
 	state: Schema.Literals(executionStates),
 	approvalRequest: Schema.optional(approvalRequest),
 	cancelledBy: Schema.optional(Schema.String),
@@ -407,11 +409,13 @@ function currentShape(stored: StoredExecution): Execution {
 		dispatchedAt,
 		trigger: storedTrigger,
 		eventId,
+		reservation,
 		...storedCommon
 	} = stored;
 	const trigger = storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
 	if (!trigger) throw invalid('Stored execution has no trigger', ['trigger']);
-	const common = { ...storedCommon, trigger };
+	const publishKind = storedCommon.publishKind ?? reservation;
+	const common = { ...storedCommon, trigger, ...(publishKind === undefined ? {} : { publishKind }) };
 	const preparation = common.preparation ?? storedPreparation(stored);
 	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
 	const fields = {
@@ -431,8 +435,8 @@ function currentShape(stored: StoredExecution): Execution {
 	}
 }
 export function decodeExecutionV1(value: unknown): Execution {
-	return currentState(identifyExecution(currentShape(decodeSync(storedExecutionSchema, value))));
+	return currentState(identifyExecution(currentShape(decodeSync(storedExecutionSchema, storedWithDistTags(value)))));
 }
 export function decodeEventV1(value: unknown): AutomationEvent {
-	return decodeSync(automationEventSchema, value);
+	return decodeSync(automationEventSchema, storedWithDistTags(value));
 }

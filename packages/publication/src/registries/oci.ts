@@ -56,9 +56,9 @@ function verifyImage(publication: Publication, request: Fetcher = platformFetch)
 		if (content.byteLength > 4 * 1024 * 1024) return result.rejected();
 		const hash = yield* fromPromise(() => sha256Hex(content.buffer));
 		if (digest !== `sha256:${hash}`) return result.rejected();
-		if (publication.channel) {
-			const channel = yield* verifyImage({ ...publication, version: publication.channel, channel: undefined }, request);
-			if (channel._tag !== 'Published') return { ...channel, url };
+		if (publication.distTag) {
+			const tagged = yield* verifyImage({ ...publication, version: publication.distTag, distTag: undefined }, request);
+			if (tagged._tag !== 'Published') return { ...tagged, url };
 		}
 		return result.published(digest);
 	}).pipe(Effect.orElseSucceed(() => result.failed(verificationFailure)));

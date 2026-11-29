@@ -5,7 +5,7 @@ import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import type { JournalLayout } from '@/persistence/durable/journal.ts';
 import { journalSequence, outboxEntry } from '@/persistence/durable/journal.ts';
 import { Keyspace, Singleton } from '@/persistence/durable/keyspace.ts';
-import { ledgerSchema } from '@/publication/ledger.ts';
+import { decodeStoredLedger } from '@/publication/ledger.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 
 export interface ReleaseSetRecord {
@@ -60,7 +60,7 @@ export const Keys = {
 	releaseEventJournal: Keyspace.make('release:', decodeEventV1),
 	outbox: Keyspace.make('outbox:', decoder(outboxEntry)),
 	sequence: Singleton.make('journal:seq', decoder(journalSequence)),
-	ledger: Keyspace.make('ledger:', decoder(ledgerSchema)),
+	ledger: Keyspace.make('ledger:', decodeStoredLedger),
 	releaseWake: Keyspace.make('release-wake:', decoder(releaseWake)),
 	releaseEventOutbox: Keyspace.make('release-event:', decodeEventV1),
 	releaseEmitted: Keyspace.make('release-emitted:', decoder(marker)),

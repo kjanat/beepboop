@@ -396,7 +396,7 @@ test('the ledger publishes crates in dependency order and hands the token only t
 		[cli, '1.1.0', 'succeeded', checksum('lint', '1.1.0')],
 	]);
 	const ledger = await ledgerOf(repository, execution.id);
-	expect(ledger.records.map(record => [record.purl, record.dependencies, record.reservation])).toEqual([
+	expect(ledger.records.map(record => [record.purl, record.dependencies, record.publishKind])).toEqual([
 		['pkg:cargo/lint-core@1.1.0', [], 'update'],
 		['pkg:cargo/lint@1.1.0', [core], 'update'],
 	]);
@@ -2300,7 +2300,7 @@ test('each crate claims a crates.io slot, and a 429 defers both crates.io budget
 	]);
 	expect(await arrivals()).toEqual([until + 4 * 600_000, until + 30 * 60_000]);
 	const ledger = await ledgerOf(repository, execution.id);
-	expect(ledger.records.map(record => [record.reservation, record.notBefore])).toEqual([
+	expect(ledger.records.map(record => [record.publishKind, record.notBefore])).toEqual([
 		['update', until],
 		['update', until],
 	]);
@@ -2345,7 +2345,7 @@ test('a paced crate operation in a release set reserves its crates.io slot once'
 	expect(budgetCalls(from)).toEqual([['PublishBudget:crates-io', 'reserve'], ['PublishBudget:crates-io', 'reserve']]);
 	expect(await arrivals()).toEqual([undefined, now + 41 * 60_000]);
 	const reserved = await executionOf(repository, execution.id);
-	expect([reserved.reservation, reserved.notBefore]).toEqual(['update', now + 11 * 60_000]);
+	expect([reserved.publishKind, reserved.notBefore]).toEqual(['update', now + 11 * 60_000]);
 }, 60_000);
 
 test('a Retry-After deferral from another repository holds a crate that already reserved its slot', async () => {
@@ -2384,7 +2384,7 @@ test('a crate whose reservation was not stored locally takes back its remote slo
 		const ledger = await ledgerOf(repository, execution.id);
 		const [record, ...rest] = ledger.records;
 		if (!record) throw new Error('Missing record');
-		const { reservation: _reservation, notBefore: _notBefore, ...unreserved } = record;
+		const { publishKind: _publishKind, notBefore: _notBefore, ...unreserved } = record;
 		await world.coordinators.instance(String(repository.id)).storage.put(`ledger:${execution.id}`, {
 			...ledger,
 			records: [unreserved, ...rest],

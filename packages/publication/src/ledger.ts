@@ -4,7 +4,7 @@ import type { Package } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
 import { ledgerManagers, releasedState } from '@/publication/contract.ts';
 import type { Publication } from '@/publication/publication.ts';
@@ -52,9 +52,9 @@ const record = mutableStruct({
 	required: Schema.Boolean,
 	dependencies: mutableArray(Schema.String),
 	generated: Schema.optional(Schema.Boolean),
-	channel: Schema.optional(Schema.String),
+	distTag: Schema.optional(Schema.String),
 	digest: Schema.optional(Schema.String),
-	reservation: Schema.optional(Schema.Literals(publishKinds)),
+	publishKind: Schema.optional(Schema.Literals(publishKinds)),
 	notBefore: Schema.optional(Schema.Finite),
 	status,
 	attempts: mutableArray(attempt),
@@ -67,6 +67,30 @@ export const ledgerSchema = mutableStruct({
 	records: mutableArray(record),
 });
 export type Ledger = Decoded<typeof ledgerSchema>;
+const storedLedgerSchema = mutableStruct({
+	...ledgerSchema.fields,
+	records: mutableArray(mutableStruct({
+		...record.fields,
+		reservation: Schema.optional(Schema.Literals(publishKinds)),
+		channel: Schema.optional(Schema.String),
+	})),
+});
+
+export function decodeStoredLedger(value: unknown): Ledger {
+	const stored = decodeSync(storedLedgerSchema, value);
+	return {
+		...stored,
+		records: stored.records.map(({ reservation, channel, ...current }) => {
+			const publishKind = current.publishKind ?? reservation;
+			const distTag = current.distTag ?? channel;
+			return {
+				...current,
+				...(publishKind === undefined ? {} : { publishKind }),
+				...(distTag === undefined ? {} : { distTag }),
+			};
+		}),
+	};
+}
 
 export type Availability =
 	| { kind: 'open' }
@@ -219,7 +243,7 @@ export function view(record: LedgerRecord): LedgerPackage {
 		manifest: record.manifest,
 		required: record.required,
 		...(record.generated ? { generated: true } : {}),
-		...(record.channel ? { channel: record.channel } : {}),
+		...(record.distTag ? { distTag: record.distTag, channel: record.distTag } : {}),
 	};
 }
 
