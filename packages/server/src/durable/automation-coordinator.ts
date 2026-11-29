@@ -18,7 +18,7 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.ts';
 import { RunCallbacks } from '@/automation/run-callbacks.ts';
 import { RunObservation } from '@/automation/run-observation.ts';
-import type { AutomationBindings } from '@/automation/service';
+import type { AutomationBindings } from '@/automation/service.ts';
 import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
