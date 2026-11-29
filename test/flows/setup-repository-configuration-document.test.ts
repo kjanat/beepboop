@@ -6,8 +6,6 @@ import { Effect, Exit } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
-import { encodeSync } from '@/kernel/schema/structs.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { readRepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 
@@ -73,7 +71,7 @@ test('setup writes the chosen settings under their readable names over a file wi
 	const plan = await Effect.runPromise(previewSetup(
 		snapshot,
 		discover(snapshot),
-		encodeSync(setupChoicesReadableCodec, {
+		{
 			streams: [{
 				name: streamName('main'),
 				packages: ['pkg:npm/widget'],
@@ -84,7 +82,7 @@ test('setup writes the chosen settings under their readable names over a file wi
 				start: ['action'],
 				release: { file: 'publish.yml', triggers: 'dispatchOnly', commands: '', publicationSteps: {} },
 			}],
-		}),
+		},
 		{ head: null },
 		await resolvedRepositoryConfiguration(snapshot),
 	));

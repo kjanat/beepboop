@@ -33,7 +33,6 @@ import {
 	actionAliasesOperation,
 	actionAliasesWorkflowFile,
 	bumpable,
-	setupChoicesInputCodec,
 	setupChoicesSchema,
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
@@ -98,7 +97,7 @@ export interface SetupBaseline {
 export function previewSetup(
 	snapshot: Snapshot,
 	inventory: Inventory,
-	input: unknown,
+	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
 	resolved: Configuration,
 ): Effect.Effect<SetupPlan, DomainError> {
@@ -170,7 +169,7 @@ export function inferredConfiguration(
 function draftSetup(
 	snapshot: Snapshot,
 	inventory: Inventory,
-	input: unknown,
+	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
 	resolved?: Configuration,
 ): Effect.Effect<Omit<SetupPlan, 'planId'>, DomainError> {
@@ -181,7 +180,7 @@ function draftSetup(
 			baseline,
 			resolved,
 		);
-		const chosen = input === undefined ? undefined : (yield* decodeRequest(setupChoicesInputCodec, input)).choices;
+		const chosen = input === undefined ? undefined : yield* decodeRequest(setupChoicesSchema, input);
 		const choices = chosen
 			? fillSetupChoiceDefaultsFromRepository(snapshot, inventory, chosen, written)
 			: inferredChoices;

@@ -4,8 +4,11 @@ import { Effect } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
+import { setupChoicesLegacyCodec } from '@/domain/setup-choices-and-requests.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { gitHubActionsSettings } from '@/github/actions-settings.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { setupBody } from '@/setup/body.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
@@ -27,7 +30,7 @@ test('observed release publishing is described without inventing tag triggers or
 	const plan = await Effect.runPromise(previewSetup(
 		snapshot,
 		discover(snapshot),
-		{
+		decodeSync(setupChoicesLegacyCodec, {
 			streams: [{
 				name: 'main',
 				packages: ['pkg:npm/example'],
@@ -35,7 +38,7 @@ test('observed release publishing is described without inventing tag triggers or
 				versioning: 'workspace',
 				observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/*', publications: ['pkg:npm/example'] }],
 			}],
-		},
+		}),
 		{ head: null },
 		await resolvedRepositoryConfiguration(snapshot),
 	));
@@ -188,14 +191,14 @@ test('metadata remains advisory when no publishing workflow is selected', async 
 		previewSetup(
 			snapshot,
 			discover(snapshot),
-			{
+			decodeSync(setupChoicesLegacyCodec, {
 				streams: [{
 					name: 'main',
 					packages: ['pkg:cargo/tool'],
 					required: ['pkg:cargo/tool'],
 					versioning: 'workspace',
 				}],
-			},
+			}),
 			{ head: null },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
@@ -589,7 +592,9 @@ test('reusable environment secrets require forwarding before taking precedence',
 test('customized setup exposes publishing prerequisites in notes and its PR body without inferred adoption text', async () => {
 	const snapshot = cargoSnapshot();
 	const inferred = await checkedCargo(missingCrates(), snapshot);
-	const choices = { streams: inferred.choices.streams.map(stream => ({ ...stream, name: 'custom' })) };
+	const choices = {
+		streams: inferred.choices.streams.map(stream => ({ ...stream, name: decodeSync(streamNameSchema, 'custom') })),
+	};
 	const plan = await Effect.runPromise(
 		previewSetup(
 			snapshot,

@@ -14,7 +14,7 @@ import {
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import { decodeSetupEditV1 } from '@/setup/edit.ts';
+import { decodeSetupEditV1, encodeSetupEditForStorage } from '@/setup/edit.ts';
 import type { SetupPreparationWorkflow } from '@/setup/types.ts';
 
 const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
@@ -155,4 +155,29 @@ test('a stored setup edit with a tagged, binary-building preparation workflow lo
 	});
 	expect(edit.choices.streams[0]?.prepare).toEqual(preparation);
 	expect(edit.choices.streams[0]?.versioning).toBe('workspace');
+});
+
+test('a pending setup edit is stored with the readable choice names and reads back unchanged', () => {
+	const edit = {
+		repositoryId: 1,
+		number: 2,
+		head: 'a'.repeat(40),
+		body: '',
+		due: 0,
+		choices: {
+			streams: [{
+				name: defaultStreamName,
+				packages: ['pkg:npm/widget'],
+				mustPublish: ['pkg:npm/widget'],
+				versioning: 'independent' as const,
+				approval: 'merge' as const,
+				start: ['action' as const],
+				bump: 'commit' as const,
+			}],
+		},
+	};
+	const stored = JSON.stringify(encodeSetupEditForStorage(edit));
+	expect(stored).not.toMatch(/"(?:versioning|approval|start|bump)":/);
+	expect(stored).toContain('"versionScope":"per-package"');
+	expect(decodeSetupEditV1(JSON.parse(stored))).toEqual(edit);
 });
