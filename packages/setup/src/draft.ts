@@ -530,6 +530,7 @@ function drafted(
 			const shared = selection.prepare && selection.release && selection.prepare.file === selection.release.file;
 			for (const operation of reservedOperations) {
 				const workflow = selection[operation];
+				const selectedReleaseWorkflow = operation === releaseOperation ? selection.release : undefined;
 				const reported = required.filter(id => releasedPackages.some(pkg => packageId(pkg) === id));
 				if (!workflow) {
 					if (selection.observe?.length) continue;
@@ -581,20 +582,25 @@ function drafted(
 					ref: previousBinding?.ref ?? inherited?.ref ?? snapshot.repository.defaultBranch,
 					...(operation === releaseOperation
 						? {
-							publications: workflow.binaries || publishesGitHubRelease
+							publications: selectedReleaseWorkflow?.binaries || publishesGitHubRelease
 								? [...reported, `github-release:${snapshot.repository.name}`]
 								: reported,
 						}
 						: {}),
-					...(operation === releaseOperation && (workflow.binaries || workflow.tagPrefix) && !previousBinding?.refs
-						? { refs: { phase: 'version', prefix: workflow.tagPrefix ?? selection.versionSource?.prefix ?? 'v' } }
+					...((selectedReleaseWorkflow?.binaries || selectedReleaseWorkflow?.tagPrefix) && !previousBinding?.refs
+						? {
+							refs: {
+								phase: 'version',
+								prefix: selectedReleaseWorkflow.tagPrefix ?? selection.versionSource?.prefix ?? 'v',
+							},
+						}
 						: {}),
 				};
 				const inputs = { ...inherited?.inputs, ...previousBinding?.inputs };
 				if (operation === releaseOperation && selection.actionRelease) {
 					binding.refs = {
 						phase: 'version',
-						prefix: workflow.tagPrefix ?? 'v',
+						prefix: selectedReleaseWorkflow?.tagPrefix ?? 'v',
 						signed: true,
 						immutable: true,
 						...(selection.actionRelease.kind === 'distribution'

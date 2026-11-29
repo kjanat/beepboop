@@ -58,8 +58,6 @@ export const describedSetupFlags = {
 	'prepare-commands': flag.string().describe('Bash commands of the preparation job'),
 	'prepare-publication-steps': flag.string().describe('Advanced: preparation publicationSteps as JSON'),
 	'prepare-credentials': flag.string().describe('Advanced: preparation credentials as JSON'),
-	'prepare-tag-prefix': flag.string().describe('Version tag prefix of the preparation workflow'),
-	'prepare-binaries': flag.string().describe('Advanced: preparation binaries as JSON'),
 	'release-file': flag.string().describe('Release workflow file'),
 	'release-job': flag.string().describe('Job in the release workflow'),
 	'release-existing-triggers': flag.enum(existingTriggersChoices).describe(
@@ -77,9 +75,16 @@ export const describedSetupFlags = {
 	'actions-revision': flag.string().describe('Advanced: Actions version tag or full commit'),
 };
 
+export const setupFlagsWithoutEffect = {
+	'prepare-tag-prefix': flag.string().deprecated(
+		'Only the release workflow takes a version tag prefix. Use --release-tag-prefix',
+	),
+	'prepare-binaries': flag.string().deprecated('Only the release workflow builds binaries. Use --binary and --target'),
+};
+
 export function setupFlagRecord(
 	paths: readonly SetupFlagPath[] = setupFlagPaths,
-	described: Readonly<Record<string, FlagBuilder<FlagConfig>>> = describedSetupFlags,
+	described: Readonly<Record<string, FlagBuilder<FlagConfig>>> = { ...describedSetupFlags, ...setupFlagsWithoutEffect },
 ): Record<string, FlagBuilder<FlagConfig>> {
 	const derived = paths.flatMap(({ path, kind, names }) =>
 		names.filter(name => !Object.hasOwn(described, name)).map((name): [string, FlagBuilder<FlagConfig>] => [

@@ -29,7 +29,14 @@ import {
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
 import { versionFileRuleSchema } from '@/domain/version-file-rules.ts';
-import { generatedWorkflow, tagPrefixSchema, workflowRefSchema, workflowTriggers } from '@/domain/workflow-setup.ts';
+import type { releaseOnlyWorkflowFields } from '@/domain/workflow-setup.ts';
+import {
+	generatedPreparationWorkflow,
+	generatedWorkflow,
+	tagPrefixSchema,
+	workflowRefSchema,
+	workflowTriggers,
+} from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -130,7 +137,7 @@ export const setupStream = strictStruct(
 		start: Schema.optional(mutableArray(Schema.Literals(configurableStarts))),
 		bump: Schema.optional(versionBump),
 		mustPublish: mutableArray(Schema.String),
-		prepare: Schema.optional(generatedWorkflow),
+		prepare: Schema.optional(generatedPreparationWorkflow),
 		release: Schema.optional(generatedWorkflow),
 		operations: Schema.optional(mutableArray(operation)),
 	}).fields,
@@ -169,10 +176,21 @@ function upgradedTriggers<T extends { existingTriggers?: ExistingTriggersChoice;
 	return internalTriggers({ ...rest, existingTriggers: handover ?? (triggers && existingTriggersNames[triggers]) });
 }
 const workflowFieldsWithoutTriggers = Struct.omit(generatedWorkflow.fields, ['triggers']);
+const preparationWorkflowFieldsWithoutTriggers = Struct.omit(generatedPreparationWorkflow.fields, ['triggers']);
+const releaseOnlyWorkflowFieldsOnEarlierPreparation = {
+	tagPrefix: Schema.optional(Schema.Unknown),
+	binaries: Schema.optional(Schema.Unknown),
+} satisfies Record<(typeof releaseOnlyWorkflowFields)[number], Schema.Top>;
 const operationFieldsWithoutTriggers = Struct.omit(operationFields, ['triggers']);
 export const setupWorkflowReadableCodec = mapped(
 	strictStruct({ ...workflowFieldsWithoutTriggers, ...readableTriggerFields }),
 	Schema.toType(generatedWorkflow),
+	internalTriggers,
+	readableTriggers,
+);
+export const setupPreparationWorkflowReadableCodec = mapped(
+	strictStruct({ ...preparationWorkflowFieldsWithoutTriggers, ...readableTriggerFields }),
+	Schema.toType(generatedPreparationWorkflow),
 	internalTriggers,
 	readableTriggers,
 );
@@ -190,6 +208,17 @@ const setupWorkflowLegacyCodec = mapped(
 	upgradedTriggers,
 	readableTriggers,
 );
+const setupPreparationWorkflowLegacyCodec = mapped(
+	strictStruct({
+		...preparationWorkflowFieldsWithoutTriggers,
+		...readableTriggerFields,
+		...legacyTriggerFields,
+		...releaseOnlyWorkflowFieldsOnEarlierPreparation,
+	}),
+	Schema.toType(generatedPreparationWorkflow),
+	({ tagPrefix: _tagPrefix, binaries: _binaries, ...preparation }) => upgradedTriggers(preparation),
+	readableTriggers,
+);
 const setupOperationLegacyCodec = mapped(
 	strictStruct({ ...operationFieldsWithoutTriggers, ...readableTriggerFields, ...legacyTriggerFields }).check(
 		Schema.makeFilter(operationDependencyProblem),
@@ -205,7 +234,7 @@ const readableStreamFields = {
 	startFrom: Schema.optional(mutableArray(startChannel)),
 	versionLands: Schema.optional(versionLandingSchema),
 	mustPublish: mutableArray(Schema.String),
-	prepare: Schema.optional(setupWorkflowReadableCodec),
+	prepare: Schema.optional(setupPreparationWorkflowReadableCodec),
 	release: Schema.optional(setupWorkflowReadableCodec),
 	operations: Schema.optional(mutableArray(setupOperationReadableCodec)),
 };
@@ -220,7 +249,7 @@ const legacyStream = strictStruct({
 	bump: Schema.optional(versionBump),
 	mustPublish: Schema.optional(mutableArray(Schema.String)),
 	required: Schema.optional(mutableArray(Schema.String)),
-	prepare: Schema.optional(setupWorkflowLegacyCodec),
+	prepare: Schema.optional(setupPreparationWorkflowLegacyCodec),
 	release: Schema.optional(setupWorkflowLegacyCodec),
 	operations: Schema.optional(mutableArray(setupOperationLegacyCodec)),
 });
@@ -301,6 +330,12 @@ function deprecatedWorkflowKeys(value: unknown, path: string): RenamedConfigurat
 		? [{ key: `${path}.triggers`, replacement: `${path}.existingTriggers` }]
 		: [];
 }
+function releaseOnlyKeysOnPreparation(value: unknown, path: string): RenamedConfigurationKey[] {
+	if (!isRecord(value)) return [];
+	return Object.keys(releaseOnlyWorkflowFieldsOnEarlierPreparation).flatMap(key =>
+		Object.hasOwn(value, key) ? [{ key: `${path}.prepare.${key}`, replacement: `${path}.release.${key}` }] : []
+	);
+}
 function deprecatedStreamKeysOf(stream: unknown, path: string): RenamedConfigurationKey[] {
 	if (!isRecord(stream)) return [];
 	const operations = Array.isArray(stream.operations) ? stream.operations : [];
@@ -311,6 +346,7 @@ function deprecatedStreamKeysOf(stream: unknown, path: string): RenamedConfigura
 				: []
 		),
 		...deprecatedWorkflowKeys(stream.prepare, `${path}.prepare`),
+		...releaseOnlyKeysOnPreparation(stream.prepare, path),
 		...deprecatedWorkflowKeys(stream.release, `${path}.release`),
 		...operations.flatMap((entry, index) => deprecatedWorkflowKeys(entry, `${path}.operations[${index}]`)),
 	];

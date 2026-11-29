@@ -1479,30 +1479,36 @@ test('binary builds upload their files before an existing ref publication', asyn
 	expect(at(step => step.id === 'beepboop_binaries')).toBeGreaterThan(at(step => step.run === 'npm publish'));
 });
 
-test('binary builds belong to the release job alone', async () => {
+test('binary builds belong to the release job alone, and a preparation workflow drops them', async () => {
 	const repository = binaryRepository();
 	const api = bearer(world, await world.cliSession());
 	const choices = binaryChoices({ job: 'build-signer' });
 	const releaseWorkflow = choices.streams[0]?.release;
 	if (!releaseWorkflow?.binaries) throw new Error('binary choices expected');
-	choices.streams[0] = {
+	const preparation = {
+		file: 'prepare.yml',
+		job: 'prepare',
+		triggers: 'review',
+		commands: 'go test ./...',
+		publicationSteps: {},
+		binaries: releaseWorkflow.binaries,
+	};
+	const stream = {
 		...choices.streams[0],
 		name: defaultStreamName,
 		packages: [],
 		mustPublish: [],
 		versioning: 'workspace',
-		prepare: {
-			file: 'prepare.yml',
-			job: 'prepare',
-			triggers: 'review',
-			commands: 'go test ./...',
-			publicationSteps: {},
-			binaries: releaseWorkflow.binaries,
-		},
+		prepare: preparation,
 	};
-	const preview = await api('/api/repositories/setup/preview', { repository: repository.name, choices });
+	const preview = await api('/api/repositories/setup/preview', {
+		repository: repository.name,
+		choices: { ...choices, streams: [stream] },
+	});
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
-	expect(plan.blockers).toContain('prepare.yml: binary builds belong to the release workflow');
+	expect(plan.choices.streams[0]?.prepare?.file).toBe('prepare.yml');
+	expect(Object.keys(plan.choices.streams[0]?.prepare ?? {})).not.toContain('binaries');
+	expect(plan.notes).toContain('choices: streams[0].prepare.binaries is deprecated. Use streams[0].release.binaries.');
 	expect(plan.blockers).toContain('release.yml: job build-signer conflicts with a binary build job');
 });
 

@@ -5,7 +5,8 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { ApprovalPolicy, TriggerHandover, VersionBump, Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 
-export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
+export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['release']>;
+export type SetupPreparationWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
 export type SetupOperation = NonNullable<SetupChoices['streams'][number]['operations']>[number];
 
 export type { TriggerHandover, Versioning };

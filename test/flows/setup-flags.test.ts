@@ -10,7 +10,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { Client } from '@/cli/client/api.ts';
-import { describedSetupFlags, setupFlagRecord } from '@/cli/commands/adopt/flag-builders.ts';
+import { describedSetupFlags, setupFlagRecord, setupFlagsWithoutEffect } from '@/cli/commands/adopt/flag-builders.ts';
 import { choicesFlagKinds, setupFlagPaths, streamFlagKinds, workflowFlagKinds } from '@/cli/commands/adopt/flags.ts';
 import { app } from '@/cli/main.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
@@ -39,7 +39,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
+import { choicesFields, preparationWorkflowFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 
 let world: World;
 let directory: string;
@@ -171,7 +171,7 @@ const cases: {
 	{ flags: ['needs'], args: ['--needs', '{}'], read: c => main(c).needs, value: {} },
 	{ flags: ['operations'], args: ['--operations', '[]'], read: c => main(c).operations, value: [] },
 	{
-		flags: ['prepare-file', 'prepare-job', 'prepare-existing-triggers', 'prepare-commands', 'prepare-tag-prefix'],
+		flags: ['prepare-file', 'prepare-job', 'prepare-existing-triggers', 'prepare-commands'],
 		args: [
 			'--prepare-file',
 			'prepare-tool.yml',
@@ -181,17 +181,15 @@ const cases: {
 			'replace-with-dispatch',
 			'--prepare-commands',
 			'cargo check',
-			'--prepare-tag-prefix',
-			'tool-v',
 		],
 		read: c => {
 			const prepare = main(c).prepare;
-			return [prepare?.file, prepare?.job, prepare?.triggers, prepare?.commands, prepare?.tagPrefix];
+			return [prepare?.file, prepare?.job, prepare?.triggers, prepare?.commands];
 		},
-		value: ['prepare-tool.yml', 'prep', 'dispatchOnly', 'cargo check', 'tool-v'],
+		value: ['prepare-tool.yml', 'prep', 'dispatchOnly', 'cargo check'],
 	},
 	{
-		flags: ['prepare-publication-steps', 'prepare-credentials', 'prepare-binaries'],
+		flags: ['prepare-publication-steps', 'prepare-credentials'],
 		args: [
 			'--prepare-file',
 			'prepare-tool.yml',
@@ -199,14 +197,12 @@ const cases: {
 			'{}',
 			'--prepare-credentials',
 			'{"CARGO_REGISTRY_TOKEN":"crates-io"}',
-			'--prepare-binaries',
-			JSON.stringify({ builds: [build], targets: ['linux-amd64'] }),
 		],
 		read: c => {
 			const prepare = main(c).prepare;
-			return [prepare?.publicationSteps, prepare?.credentials, prepare?.binaries];
+			return [prepare?.publicationSteps, prepare?.credentials];
 		},
-		value: [{}, { CARGO_REGISTRY_TOKEN: 'crates-io' }, { builds: [build], targets: ['linux-amd64'] }],
+		value: [{}, { CARGO_REGISTRY_TOKEN: 'crates-io' }],
 	},
 	{
 		flags: ['release-file', 'release-job', 'release-existing-triggers', 'release-commands', 'release-tag-prefix'],
@@ -312,6 +308,26 @@ test('each earlier flag name still sets its field and warns about its current na
 	}
 });
 
+test('the preparation tag prefix and binaries flags warn and leave the preparation workflow without them', async () => {
+	tool();
+	const args = [
+		'--prepare-file',
+		'prepare-tool.yml',
+		'--prepare-tag-prefix',
+		'tool-v',
+		'--prepare-binaries',
+		JSON.stringify({ builds: [build], targets: ['linux-amd64'] }),
+	];
+	const result = await app.execute(['adopt', 'octo/tool', '--json', ...release, ...args], { isTTY: false, env: {} });
+	expect(result.exitCode).toBe(0);
+	expect(result.stderr.join('')).toContain('Use --release-tag-prefix');
+	expect(result.stderr.join('')).toContain('Use --binary and --target');
+	const prepare = main(decodeSync(previewed, JSON.parse(result.stdout.join(''))).choices).prepare;
+	expect(prepare?.file).toBe('prepare-tool.yml');
+	expect(Object.keys(prepare ?? {})).not.toContain('tagPrefix');
+	expect(Object.keys(prepare ?? {})).not.toContain('binaries');
+});
+
 test('every setup schema field has a declared adopt flag', () => {
 	expect(Object.keys(choicesFlagKinds).sort()).toEqual([...choicesFields].sort());
 	expect(Object.keys(streamFlagKinds).sort()).toEqual([...streamFields].sort());
@@ -322,7 +338,8 @@ test('every setup schema field has a declared adopt flag', () => {
 		expect(paths).toContain(field);
 	}
 	for (const role of ['prepare', 'release']) {
-		for (const field of workflowFields) expect(paths).toContain(`${role}.${field}`);
+		const fields = role === 'release' ? workflowFields : preparationWorkflowFields;
+		for (const field of fields) expect(paths).toContain(`${role}.${field}`);
 	}
 	for (const name of ['adopt', 'repositories']) {
 		const command = app.schema.commands.find(entry => entry.name === name);
@@ -645,7 +662,7 @@ test('a setup field without a described flag gets a flag of its kind', () => {
 	]);
 	expect(record.hooks?.schema.description).toBe('Advanced: hooks as JSON');
 	expect(Object.keys(setupFlagRecord()).sort()).toEqual(
-		[...new Set(setupFlagPaths.flatMap(entry => entry.names))].sort(),
+		[...new Set([...setupFlagPaths.flatMap(entry => entry.names), ...Object.keys(setupFlagsWithoutEffect)])].sort(),
 	);
 });
 

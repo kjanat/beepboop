@@ -496,15 +496,15 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 							ask({
 								kind: 'input',
 								message: `${stream.name}: version tag prefix (empty uses the default)`,
-								default: current.tagPrefix ?? '',
+								default: stream.release?.tagPrefix ?? '',
 								empty: 'accept',
 							})
 						)
-						: current.tagPrefix ?? '';
+						: '';
 					const credentials = yield* jsonInput(ask, `${stream.name}: ${role} credentials`, current.credentials);
-					const { tagPrefix: _prefix, credentials: _credentials, ...rest } = current;
+					const { credentials: _credentials, ...rest } = current;
 					entered[role] = {
-						...rest,
+						...Object.fromEntries(Object.entries(rest).filter(([field]) => field !== 'tagPrefix')),
 						...(tagPrefix ? { tagPrefix } : {}),
 						...(credentials === undefined ? {} : { credentials }),
 					};
@@ -522,11 +522,14 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				const { prepare, release: releaseWorkflow, ...fields } = parsed.data;
 				for (const field of jsonFields(streamFields, streamEditors)) delete stream[field];
 				Object.assign(stream, fields);
-				for (const [current, next] of [[stream.prepare, prepare], [stream.release, releaseWorkflow]] as const) {
-					if (!current || !next) continue;
-					delete current.tagPrefix;
-					delete current.credentials;
-					Object.assign(current, next);
+				if (stream.prepare && prepare) {
+					delete stream.prepare.credentials;
+					Object.assign(stream.prepare, prepare);
+				}
+				if (stream.release && releaseWorkflow) {
+					delete stream.release.tagPrefix;
+					delete stream.release.credentials;
+					Object.assign(stream.release, releaseWorkflow);
 				}
 			});
 		const configure = (stream: SetupChoices['streams'][number]) =>

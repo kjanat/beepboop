@@ -1,6 +1,6 @@
 import type { Schema } from 'effect';
 import { setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
-import { generatedWorkflow } from '@/domain/workflow-setup.ts';
+import { generatedPreparationWorkflow, generatedWorkflow } from '@/domain/workflow-setup.ts';
 
 export type ChoicesField = keyof typeof setupChoicesSchema.fields;
 export type StreamField = keyof typeof setupStream.fields;
@@ -14,6 +14,7 @@ function keys<S extends Schema.Struct.Fields>(shape: S): (keyof S & string)[] {
 export const choicesFields = keys(setupChoicesSchema.fields);
 export const streamFields = keys(setupStream.fields);
 export const workflowFields = keys(generatedWorkflow.fields);
+export const preparationWorkflowFields = keys(generatedPreparationWorkflow.fields);
 
 export function jsonFields<K extends string>(fields: readonly K[], editors: Editors<K>): K[] {
 	return fields.filter(field => editors[field] === 'json');

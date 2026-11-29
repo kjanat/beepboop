@@ -14,6 +14,8 @@ import {
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { decodeSetupEditV1 } from '@/setup/edit.ts';
+import type { SetupPreparationWorkflow } from '@/setup/types.ts';
 
 const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
 const operation = {
@@ -126,4 +128,31 @@ test('setup choices keep only the start channels that setup configures', () => {
 	expect(decoded.streams[0]?.start).toEqual(['action']);
 	expect(decodeSync(setupChoicesReadableCodec, { streams: [{ ...stream, startFrom: ['cli'] }] }).streams[0]?.start)
 		.toEqual([]);
+});
+
+test('a stored setup edit with a tagged, binary-building preparation workflow loads without those fields', () => {
+	const preparation: SetupPreparationWorkflow = {
+		file: 'prepare.yml',
+		triggers: 'review',
+		commands: '',
+		publicationSteps: {},
+	};
+	const edit = decodeSetupEditV1({
+		repositoryId: 1,
+		number: 2,
+		head: 'a'.repeat(40),
+		body: '',
+		due: 0,
+		choices: {
+			streams: [{
+				name: defaultStreamName,
+				packages: [],
+				mustPublish: [],
+				versioning: 'workspace',
+				prepare: { ...preparation, tagPrefix: 'v', binaries: { builds: [], targets: [] } },
+			}],
+		},
+	});
+	expect(edit.choices.streams[0]?.prepare).toEqual(preparation);
+	expect(edit.choices.streams[0]?.versioning).toBe('workspace');
 });

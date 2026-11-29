@@ -12,7 +12,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
 import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
 import type { RepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
-import type { SetupWorkflow } from '@/setup/types.ts';
+import type { SetupPreparationWorkflow, SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 import { workflowActions } from '@/setup/workflows/integrate.ts';
@@ -29,6 +29,11 @@ export function workflowPublishesGitHubRelease(
 	const source = snapshot.files[workflowPath(workflow.file)];
 	return !!previousPublications?.includes(release)
 		|| !!workflow.tagPrefix && source === undefined || workflowActions(source).has('publish-release');
+}
+export function preparationWorkflowOf(workflow: SetupWorkflow | undefined): SetupPreparationWorkflow | undefined {
+	if (!workflow) return undefined;
+	const { tagPrefix: _tagPrefix, binaries: _binaries, ...preparation } = workflow;
+	return preparation;
 }
 export function completeChoices(
 	snapshot: Snapshot,
@@ -122,7 +127,7 @@ export function completeChoices(
 			const bump = stream.bump
 				?? (writtenVersionLands === undefined ? undefined : bumpOfVersionLands[writtenVersionLands]);
 			const merge = stream.versionPrMerge ?? stored?.prepare?.versionPrMerge;
-			const prepare = complete(prepareOperation, stream.prepare),
+			const prepare = preparationWorkflowOf(complete(prepareOperation, stream.prepare)),
 				releaseWorkflow = complete(
 					releaseOperation,
 					stream.release ?? (stream.actionRelease

@@ -75,3 +75,5 @@ export const workflowSetup = mapped(
 });
 export type WorkflowSetupInput = Encoded<typeof workflowSetup>;
 export const generatedWorkflow = workflow;
+export const releaseOnlyWorkflowFields = ['tagPrefix', 'binaries'] as const;
+export const generatedPreparationWorkflow = strictStruct(Struct.omit(workflow.fields, releaseOnlyWorkflowFields));

@@ -19,6 +19,7 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { adoptionChoices } from '@/setup/adoption.ts';
+import { preparationWorkflowOf } from '@/setup/choices.ts';
 import { completeTaggedStreams } from '@/setup/completion.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
@@ -173,7 +174,7 @@ export function suggested(
 			mustPublish: current
 				? current.mustPublish.map(key)
 				: selected.filter(id => requirablePackage(inventory.packages.find(pkg => packageId(pkg) === id))),
-			prepare: choose(prepareOperation),
+			prepare: preparationWorkflowOf(choose(prepareOperation)),
 			release: proposeBinaries(
 				choose(releaseOperation),
 				current?.release.workflow?.setup !== undefined

@@ -21,7 +21,7 @@ import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.
 import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
 import type { ChoicesField, StreamField, WorkflowField } from '@/setup/editing/fields.ts';
-import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
+import { choicesFields, preparationWorkflowFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 import { binaryTargetDefaults, generatedJob, inferredJob, offeredBinaries } from '@/setup/editing/rules.ts';
 
 type Stream = SetupChoices['streams'][number];
@@ -120,7 +120,7 @@ export const setupFlagPaths: readonly SetupFlagPath[] = [
 	...streamFields.flatMap(field => {
 		const kind = streamFlagKinds[field];
 		if (kind !== 'workflow') return [named(field, kind)];
-		return workflowFields.map(entry =>
+		return (field === releaseOperation ? workflowFields : preparationWorkflowFields).map(entry =>
 			named(
 				`${field}.${entry}`,
 				field === releaseOperation && entry === 'binaries' ? 'binaries' : workflowFlagKinds[entry],
