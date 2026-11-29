@@ -29,6 +29,7 @@
 	},
 	"devDependencies": {
 		"@beepboopbot/auth": "workspace:*",
+		"@beepboopbot/contract": "workspace:*",
 		"@beepboopbot/discovery": "workspace:*",
 		"@beepboopbot/domain": "workspace:*",
 		"@beepboopbot/host": "workspace:*",

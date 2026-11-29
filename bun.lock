@@ -85,6 +85,7 @@
       },
       "devDependencies": {
         "@beepboopbot/auth": "workspace:*",
+        "@beepboopbot/contract": "workspace:*",
         "@beepboopbot/discovery": "workspace:*",
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/host": "workspace:*",
@@ -92,6 +93,23 @@
         "@beepboopbot/notifications": "workspace:*",
         "@beepboopbot/setup": "workspace:*",
         "effect": "4.1.6",
+      },
+    },
+    "packages/contract": {
+      "name": "@beepboopbot/contract",
+      "version": "0.0.0",
+      "dependencies": {
+        "@beepboopbot/auth": "workspace:*",
+        "@beepboopbot/credentials": "workspace:*",
+        "@beepboopbot/discovery": "workspace:*",
+        "@beepboopbot/domain": "workspace:*",
+        "@beepboopbot/kernel": "workspace:*",
+        "@beepboopbot/notifications": "workspace:*",
+        "@beepboopbot/persistence": "workspace:*",
+        "@beepboopbot/publication": "workspace:*",
+        "@beepboopbot/release": "workspace:*",
+        "@beepboopbot/setup": "workspace:*",
+        "effect": "^4.1.2",
       },
     },
     "packages/credentials": {
@@ -319,6 +337,8 @@
     "@beepboopbot/actions": ["@beepboopbot/actions@workspace:packages/actions"],
 
     "@beepboopbot/auth": ["@beepboopbot/auth@workspace:packages/auth"],
+
+    "@beepboopbot/contract": ["@beepboopbot/contract@workspace:packages/contract"],
 
     "@beepboopbot/credentials": ["@beepboopbot/credentials@workspace:packages/credentials"],
 
