@@ -23,7 +23,7 @@ import {
 	gateLabel,
 	sameGate,
 } from '@/domain/release-gates.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { checkRunsSchema, commitSchema, commitStatusSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { LedgerPackage } from '@/publication/contract.ts';
@@ -266,7 +266,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const defaultBranch = record?.defaultBranch ?? execution.workflow?.ref ?? '';
 				const bindings = [
 					[releaseOperation, stream.release.workflow] as const,
-					['prepare', stream.prepare.workflow] as const,
+					[prepareOperation, stream.prepare.workflow] as const,
 					...Object.entries(stream.workflows).filter(([, binding]) => binding.mode !== 'observe'),
 				].flatMap(([operation, binding]) => {
 					if (!binding) return [];
