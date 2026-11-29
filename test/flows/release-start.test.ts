@@ -17,7 +17,7 @@ import {
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { ApprovalPolicy, ReleaseStart, VersionBump } from '@/domain/release-start.ts';
+import type { ApprovalPolicy, releaseStarts, VersionBump } from '@/domain/release-start.ts';
 import type { Versioning } from '@/domain/setup-terms.ts';
 import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -44,7 +44,7 @@ const plan = looseStruct({ sourceSha: Schema.String, planId: Schema.String, star
 const execution = looseStruct({ id: Schema.String, operation: Schema.String, state: Schema.String });
 
 async function configured(
-	start: ReleaseStart[],
+	start: Decoded<typeof releaseStarts>,
 	bump?: VersionBump,
 	approval: ApprovalPolicy = 'required',
 	versioning: Exclude<Versioning, 'none'> = 'workspace',

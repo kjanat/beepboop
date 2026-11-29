@@ -31,9 +31,10 @@ import {
 } from '@/domain/release-operation.ts';
 import {
 	approvalPolicies,
+	configurableStartsOnly,
 	defaultApprovalPolicy,
-	releaseStart,
 	releaseStarts,
+	storedReleaseStarts,
 	versionBump,
 } from '@/domain/release-start.ts';
 import {
@@ -121,7 +122,7 @@ const streamValue = mutableStruct({
 		approval: Schema.Literals(approvalPolicies),
 		workflow: Schema.optional(bindingValue),
 	}),
-	start: Schema.optional(mutableArray(releaseStart)),
+	start: Schema.optional(storedReleaseStarts),
 	workflows: mutableRecord(Schema.String, bindingValue),
 	required: strings,
 	needs: Schema.optional(mutableRecord(Schema.String, strings)),
@@ -425,7 +426,9 @@ function streamSchema() {
 					: release.approval ?? defaultApprovalPolicy,
 				...(release.workflow ? { workflow: release.workflow } : {}),
 			},
-			...(stream.startFrom ?? stream.start ? { start: stream.startFrom ?? stream.start } : {}),
+			...(stream.startFrom ?? stream.start
+				? { start: configurableStartsOnly(stream.startFrom ?? stream.start ?? []) }
+				: {}),
 			workflows: stream.workflows,
 			required: stream.mustPublish ?? stream.required ?? [],
 			...(stream.needs === undefined ? {} : { needs: stream.needs }),

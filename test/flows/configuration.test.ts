@@ -33,6 +33,8 @@ import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
+import type { ReleaseStart } from '@/domain/release-start.ts';
+import { storedReleaseStarts } from '@/domain/release-start.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -1025,4 +1027,11 @@ test('deprecated keys name the file or preset that uses them', async () => {
 		+ ': streams.main.workflows.mirror.setup.triggers is deprecated. Use streams.main.workflows.mirror.setup.existingTriggers.',
 	]);
 	expect(deprecatedKeys({ streams: { main: { release: { publishWhen: 'version-pr-merged' } } } })).toEqual([]);
+});
+
+test('a stream keeps only its action start, and stored dashboard and CLI starts decode away', () => {
+	const action: ReleaseStart = { via: 'action', workflow: 'start-release.yml' };
+	const decoded = decodeSync(configurationSchema, { streams: { main: { startFrom: [{ via: 'dashboard' }, action] } } });
+	expect(decoded.streams[defaultStreamName]?.start).toEqual([action]);
+	expect(decodeSync(storedReleaseStarts, [{ via: 'cli' }, action, { via: 'dashboard' }])).toEqual([action]);
 });
