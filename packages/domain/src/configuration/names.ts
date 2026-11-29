@@ -119,7 +119,9 @@ function renamedReferences(value: unknown, references: Readonly<Record<string, s
 
 function renamedReferenceKeys(value: unknown, references: Readonly<Record<string, string>>): unknown {
 	return isRecord(value)
-		? Object.fromEntries(Object.entries(value).map(([key, entry]) => [references[key] ?? key, entry]))
+		? Object.fromEntries(
+			Object.entries(value).map(([key, entry]) => [Object.hasOwn(references, key) ? references[key] : key, entry]),
+		)
 		: value;
 }
 
@@ -198,7 +200,7 @@ function streamWithReleaseStageName(value: unknown): unknown {
 
 function subscriptionWithReleaseStageName(value: unknown, streams: Record<string, unknown>): unknown {
 	if (!isRecord(value) || typeof value.stream !== 'string' || typeof value.operation !== 'string') return value;
-	const stream = streams[value.stream];
+	const stream = Object.hasOwn(streams, value.stream) ? streams[value.stream] : undefined;
 	const operations = isRecord(stream) ? operationRenamesOfStream(stream) : {};
 	return Object.hasOwn(operations, value.operation) ? { ...value, operation: operations[value.operation] } : value;
 }

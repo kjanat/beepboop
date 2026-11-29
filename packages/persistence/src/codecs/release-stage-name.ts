@@ -6,10 +6,10 @@ import {
 import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 
-const renamedPublicationIds: Readonly<Record<string, string>> = {
-	[`refs:${previousReleaseStageName}`]: `refs:${releaseOperation}`,
-	[`refs:${previousObservedReleaseWorkflowName}`]: `refs:${observedReleaseWorkflowName}`,
-};
+const renamedPublicationIds: ReadonlyMap<string, string> = new Map([
+	[`refs:${previousReleaseStageName}`, `refs:${releaseOperation}`],
+	[`refs:${previousObservedReleaseWorkflowName}`, `refs:${observedReleaseWorkflowName}`],
+]);
 const operationListKeys = ['operations', 'observe'];
 
 type Key = string | number | undefined;
@@ -21,7 +21,7 @@ function namesOperation(key: Key, parentKey: Key, grandparentKey: Key): boolean 
 }
 
 function renamedMemberKey(memberKey: string, member: unknown, objectKey: Key, objectParentKey: Key): string {
-	if (objectKey === 'needsJobs') return previousOperationNames[memberKey] ?? memberKey;
+	if (objectKey === 'needsJobs') return previousOperationNames.get(memberKey) ?? memberKey;
 	if (!isRecord(member)) return memberKey;
 	if (memberKey === previousReleaseStageName && objectParentKey === 'streams') return releaseOperation;
 	if (memberKey === previousObservedReleaseWorkflowName && objectKey === 'workflows') {
@@ -32,9 +32,9 @@ function renamedMemberKey(memberKey: string, member: unknown, objectKey: Key, ob
 
 function renamed(value: unknown, key: Key, parentKey: Key, grandparentKey: Key): unknown {
 	if (typeof value === 'string') {
-		const publication = renamedPublicationIds[value];
+		const publication = renamedPublicationIds.get(value);
 		if (publication !== undefined) return publication;
-		const operation = previousOperationNames[value];
+		const operation = previousOperationNames.get(value);
 		return operation !== undefined && namesOperation(key, parentKey, grandparentKey) ? operation : value;
 	}
 	if (Array.isArray(value)) return value.map((entry, index) => renamed(entry, index, key, parentKey));
@@ -62,7 +62,7 @@ function needsJobsKeysLeftBehindByReleaseStageRename(binding: Record<string, unk
 	const { needs, needsJobs } = binding;
 	if (!Array.isArray(needs) || !isRecord(needsJobs)) return false;
 	return Object.keys(needsJobs).some(needed => {
-		const renamedOperation = previousOperationNames[needed];
+		const renamedOperation = previousOperationNames.get(needed);
 		return renamedOperation !== undefined && !needs.includes(needed) && needs.includes(renamedOperation);
 	});
 }
@@ -81,7 +81,7 @@ export function storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(v
 		? {
 			...repaired,
 			needsJobs: Object.fromEntries(
-				Object.entries(needsJobs).map(([needed, jobs]) => [previousOperationNames[needed] ?? needed, jobs]),
+				Object.entries(needsJobs).map(([needed, jobs]) => [previousOperationNames.get(needed) ?? needed, jobs]),
 			),
 		}
 		: repaired;

@@ -242,6 +242,39 @@ test('the coordinator rewrites stored executions once before it reads them', asy
 	}
 });
 
+test('stored strings named like Object.prototype members migrate unchanged and the coordinator starts', async () => {
+	const prototypeNames = ['constructor', 'toString', '__proto__'];
+	const withPrototypeNames = (stage: 'before' | 'after') => {
+		const execution = storedExecution(stage);
+		return {
+			...execution,
+			reason: 'constructor',
+			workflow: {
+				...execution.workflow,
+				inputs: { ...execution.workflow.inputs, label: 'toString' },
+				needs: prototypeNames,
+				needsJobs: Object.fromEntries(prototypeNames.map(name => [name, [name]])),
+			},
+		};
+	};
+	expect(storedDocumentWithReleaseStageName(withPrototypeNames('before'))).toEqual(withPrototypeNames('after'));
+
+	const coordinated = world.storage('AutomationCoordinator:prototype-names');
+	await coordinated.put(Keys.execution.prefix + 'stage-execution', withPrototypeNames('before'));
+	const coordinator = new AutomationCoordinator(
+		durableObjectState('prototype-names', coordinated),
+		world.env,
+		world.application,
+	);
+	try {
+		while (await coordinated.get(releaseStageNameMigrationMarkerKey) !== true) await Bun.sleep(0);
+		expect(await coordinated.get(Keys.execution.prefix + 'stage-execution')).toEqual(withPrototypeNames('after'));
+		expect((await coordinator.execution(executionIdOf('stage-execution')))?.reason).toBe('constructor');
+	} finally {
+		await AutomationCoordinator.dispose(coordinator);
+	}
+});
+
 test('execution and plan identities of the release stage keep the hashes of stored executions', async () => {
 	const hashed = (operation: string): Promise<string> =>
 		Effect.runPromise(executionId(1, defaultStreamName, operation, parseExecutionTrigger('release:1')));

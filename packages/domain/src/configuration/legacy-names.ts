@@ -2,10 +2,10 @@ import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-
 
 export const previousReleaseStageName = 'promote';
 export const previousObservedReleaseWorkflowName = releaseOperation;
-export const previousOperationNames: Readonly<Record<string, string>> = {
-	[previousReleaseStageName]: releaseOperation,
-	[previousObservedReleaseWorkflowName]: observedReleaseWorkflowName,
-};
+export const previousOperationNames: ReadonlyMap<string, string> = new Map([
+	[previousReleaseStageName, releaseOperation],
+	[previousObservedReleaseWorkflowName, observedReleaseWorkflowName],
+]);
 export const legacyStreamKeyOfStreamKey = {
 	versionScope: 'versioning',
 	startFrom: 'start',
@@ -13,7 +13,7 @@ export const legacyStreamKeyOfStreamKey = {
 	publicationNeeds: 'needs',
 	distTags: 'channels',
 } as const;
-const legacyStreamKeys: Readonly<Record<string, string>> = legacyStreamKeyOfStreamKey;
+const legacyStreamKeys: ReadonlyMap<string, string> = new Map(Object.entries(legacyStreamKeyOfStreamKey));
 export function legacyStreamKey(field: string): string | undefined {
-	return legacyStreamKeys[field];
+	return legacyStreamKeys.get(field);
 }
