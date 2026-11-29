@@ -576,7 +576,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					}
 				}
 				if (stream.observe?.length) {
-					out.log(`Release group ${stream.name}:\n${streamSummary(stream, plan).map(line => `- ${line}`).join('\n')}`);
+					out.log(`Release stream ${stream.name}:\n${streamSummary(stream, plan).map(line => `- ${line}`).join('\n')}`);
 					const observe = yield* prompted(() =>
 						ask({
 							kind: 'confirm',
@@ -603,29 +603,29 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			if (
 				plan.choices.streams.length > 1
 				&& !(yield* prompted(() =>
-					ask({ kind: 'confirm', message: `Include release group ${proposed.name}?`, default: true })
+					ask({ kind: 'confirm', message: `Include release stream ${proposed.name}?`, default: true })
 				))
 			) continue;
 			yield* configure(structuredClone(proposed));
 		}
-		if (!choices.streams.length) return yield* Effect.fail(failure('Select at least one release group', 'NO_GROUPS'));
+		if (!choices.streams.length) return yield* Effect.fail(failure('Select at least one release stream', 'NO_GROUPS'));
 		if (
 			yield* prompted(() =>
 				ask({
 					kind: 'confirm',
 					message:
-						'Customize filenames, versionScope, publishWhen, release groups, advanced fields or Actions revision?',
+						'Customize filenames, versionScope, publishWhen, release streams, advanced fields or Actions revision?',
 					default: false,
 				})
 			)
 		) {
 			while (
-				yield* prompted(() => ask({ kind: 'confirm', message: 'Add another release group?', default: false }))
+				yield* prompted(() => ask({ kind: 'confirm', message: 'Add another release stream?', default: false }))
 			) {
 				const name = yield* prompted(() =>
 					ask({
 						kind: 'input',
-						message: 'Release group name',
+						message: 'Release stream name',
 						validate: value =>
 							identifierPattern.test(value) && !choices.streams.some(stream => stream.name === value)
 							|| 'Use a unique name with lowercase letters, numbers and hyphens.',

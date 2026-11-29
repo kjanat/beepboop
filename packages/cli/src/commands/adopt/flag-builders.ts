@@ -24,7 +24,7 @@ import {
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
 
 export const describedSetupFlags = {
-	stream: flag.string().describe('Release group the setup flags change; needed when the proposal has several'),
+	stream: flag.string().describe('Release stream the setup flags change; needed when the proposal has several'),
 	package: flag.array(flag.string()).complete(packageCandidates).describe(
 		'Package to release, by name or package URL; repeat it',
 	),

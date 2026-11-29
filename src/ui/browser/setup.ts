@@ -90,13 +90,13 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				'legend',
 				value.name === 'main' && plan.choices.streams.length === 1
 					? 'Packages to release'
-					: `Release group: ${value.name}`,
+					: `Release stream: ${value.name}`,
 			),
 		);
 		const enabled = element('input');
 		enabled.type = 'checkbox';
 		enabled.checked = true;
-		if (plan.choices.streams.length > 1 || readers.length > 0) label(box, 'Include this release group', enabled);
+		if (plan.choices.streams.length > 1 || readers.length > 0) label(box, 'Include this release stream', enabled);
 		const body = element('fieldset');
 		body.className = 'setup-group-body';
 		box.append(body);
@@ -150,12 +150,12 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			observing,
 		).hidden = !value.observe?.length;
 		const groupAdvanced = element('details');
-		groupAdvanced.append(element('summary', 'Versioning and group settings'));
-		const name = text(groupAdvanced, 'Release group name', value.name);
+		groupAdvanced.append(element('summary', 'Versioning and stream settings'));
+		const name = text(groupAdvanced, 'Release stream name', value.name);
 		name.dataset.field = 'name';
 		name.required = true;
 		name.pattern = '[a-z][a-z0-9\\-]{0,63}';
-		hint(groupAdvanced, 'A release group is a set of packages released together. Most repositories only need one.');
+		hint(groupAdvanced, 'A release stream is a set of packages released together. Most repositories only need one.');
 		const scope = (entry: Versioning): [string, string] => [
 			entry,
 			`${versionScopeNames[entry]}: ${versionScopeSentences[entry]}`,
@@ -347,7 +347,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		);
 	};
 	plan.choices.streams.forEach(add);
-	const addButton = element('button', 'Add another release group');
+	const addButton = element('button', 'Add another release stream');
 	addButton.type = 'button';
 	addButton.addEventListener('click', () => {
 		add({ name: `release-${readers.length + 1}`, versioning: 'workspace', packages: [], mustPublish: [] });

@@ -81,9 +81,9 @@ export const versioningOfVersionScope = {
 	none: 'none',
 } as const satisfies Record<VersionScope, Versioning>;
 export const versionScopeSentences: Record<Versioning, string> = {
-	workspace: 'Every package in the release group gets the same version.',
+	workspace: 'Every package in the release stream gets the same version.',
 	independent: 'Each package gets its own version.',
-	none: 'The release group carries no version.',
+	none: 'The release stream carries no version.',
 };
 export const versionScopeQuestion = 'Which packages share a version';
 

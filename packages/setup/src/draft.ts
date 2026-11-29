@@ -240,7 +240,7 @@ function draftSetup(
 		const ineligible = choices.streams.flatMap(stream =>
 			!startable(stream) && stream.start?.length
 				? [
-					`${stream.name}: only a release group with \`versionScope: ${versionScopeNames.workspace}\` and a release workflow can use \`startFrom\`.`,
+					`${stream.name}: only a release stream with \`versionScope: ${versionScopeNames.workspace}\` and a release workflow can use \`startFrom\`.`,
 				]
 				: []
 		);

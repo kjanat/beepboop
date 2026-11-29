@@ -38,7 +38,7 @@ test('observed release publishing is described without inventing tag triggers or
 		{ head: null },
 	));
 	const stream = plan.choices.streams[0];
-	if (!stream) throw new Error('Missing release group');
+	if (!stream) throw new Error('Missing release stream');
 	const summary = streamSummary(stream, plan).join('\n');
 	expect(summary).toContain('publishes example to npm');
 	expect(summary).not.toContain('Tags matching');

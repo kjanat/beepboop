@@ -46,7 +46,7 @@
 								"per-package",
 								"none"
 							],
-							"description": "Which packages share a version. one-for-stream: Every package in the release group gets the same version. per-package: Each package gets its own version. none: The release group carries no version."
+							"description": "Which packages share a version. one-for-stream: Every package in the release stream gets the same version. per-package: Each package gets its own version. none: The release stream carries no version."
 						},
 						"versioning": {
 							"type": "string",

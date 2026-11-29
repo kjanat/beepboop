@@ -326,7 +326,7 @@ jobs:
 	expect(commands.required).toBe(true);
 	change(mapping('package-b'), 'publish_a');
 	expect(commands.disabled).toBe(true);
-	const group = control(form, 'Release group name', window.HTMLInputElement);
+	const group = control(form, 'Release stream name', window.HTMLInputElement);
 	group.dispatchEvent(new window.Event('input', { bubbles: true }));
 	expect(mapping('package-a').value).toBe('publish_a');
 	expect(mapping('package-b').value).toBe('publish_a');
@@ -503,13 +503,13 @@ test('existing shared Go workflows do not require replacement preparation comman
 	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
 });
 
-test('an accidentally added release group can be disabled without losing existing choices', async () => {
+test('an accidentally added release stream can be disabled without losing existing choices', async () => {
 	widget(world.github, { configured: false });
 	const form = await open('octo/widget');
-	const add = [...form.querySelectorAll('button')].find(button => button.textContent === 'Add another release group');
+	const add = [...form.querySelectorAll('button')].find(button => button.textContent === 'Add another release stream');
 	if (!add) throw new Error('Missing add group button');
 	add.click();
-	const enabled = control(form, 'Include this release group', window.HTMLInputElement);
+	const enabled = control(form, 'Include this release stream', window.HTMLInputElement);
 	toggle(enabled, false);
 	// happy-dom does not propagate fieldset disabling to descendant validity checks.
 	expect(enabled.closest('fieldset')?.querySelector('.setup-group-body')?.hasAttribute('disabled')).toBe(true);
@@ -886,7 +886,7 @@ jobs:
 	});
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const form = await open(repository.name);
-	change(control(form, 'Release group name', window.HTMLInputElement), 'custom');
+	change(control(form, 'Release stream name', window.HTMLInputElement), 'custom');
 	await act(form, 'preview');
 	expect(form.textContent).toContain('crates.io returned 404 for cargo-tool');
 	expect(form.textContent).toContain('Publish its first version with a crates.io API token');

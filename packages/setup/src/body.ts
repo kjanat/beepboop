@@ -71,7 +71,7 @@ function fixedStream(stream: SetupChoices['streams'][number]): string | undefine
 		return `\`${stream.name}\` has no release workflow, so it has no \`startFrom\`, \`versionLands\` or \`publishWhen\`.`;
 	}
 	if (!startable(stream)) {
-		return `\`${stream.name}\` versions each package on its own. Starting a release raises one version for the whole release group, so it offers no \`startFrom\`.`;
+		return `\`${stream.name}\` versions each package on its own. Starting a release raises one version for the whole release stream, so it offers no \`startFrom\`.`;
 	}
 	if (stream.versionSource?.kind === 'tags') {
 		return `\`${stream.name}\` takes its version from \`${stream.versionSource.prefix}\` tags. A started release must publish a version tag with that prefix.`;

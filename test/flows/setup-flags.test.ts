@@ -682,7 +682,7 @@ test('setup flags name what they cannot resolve', async () => {
 	);
 	await refused(
 		['octo/tool', '--choices', file, '--version-lands', 'via-direct-commit'],
-		'Name the release group these flags change',
+		'Name the release stream these flags change',
 	);
 	const broken = join(directory, 'broken.json');
 	await Bun.write(broken, JSON.stringify({ streams: 'all' }));

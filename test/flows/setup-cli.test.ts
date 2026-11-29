@@ -127,7 +127,7 @@ test('interactive adoption offers action refs for a repository with no publishab
 	expect(repository.pulls).toHaveLength(0);
 });
 
-test('interactive adoption gives a release group added after the proposal its own default prefix', async () => {
+test('interactive adoption gives a release stream added after the proposal its own default prefix', async () => {
 	const repository = world.github.create('octo/composite', {
 		'action.yaml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n',
 	});
@@ -137,11 +137,11 @@ test('interactive adoption gives a release group added after the proposal its ow
 			'beta: adopt action release refs?': 'source',
 			'main: release workflow filename': 'release.yml',
 			'beta: release workflow filename': 'beta.yml',
-			'Release group name': 'beta',
+			'Release stream name': 'beta',
 		},
 		{
 			[proposalPrompt]: false,
-			'Customize filenames, versionScope, publishWhen, release groups, advanced fields or Actions revision?': true,
+			'Customize filenames, versionScope, publishWhen, release streams, advanced fields or Actions revision?': true,
 			'Open or refresh the setup PR with these exact changes?': true,
 		},
 	);
@@ -149,7 +149,7 @@ test('interactive adoption gives a release group added after the proposal its ow
 	const result = await app.execute(['adopt', repository.name], {
 		prompter: {
 			async promptOne(config) {
-				if (config.message !== 'Add another release group?') return session.prompter.promptOne(config);
+				if (config.message !== 'Add another release stream?') return session.prompter.promptOne(config);
 				const value = !added;
 				added = true;
 				return { answered: true, value };
@@ -583,7 +583,7 @@ test('setup PRs and their refreshes are assigned to the owner with a review requ
 });
 
 const lintSummary = [
-	'Release group lint:',
+	'Release stream lint:',
 	'- When a release publishes, release-lint.yml (new) pushes the tag lint-v<version>.',
 	'- Tags matching lint-v* start release.yml. It publishes @octo/lint to npm, and Beepboop records each run. Its triggers stay as they are.',
 	'- After release.yml succeeds, publish-crates.yml (new) publishes lint and lint-core to crates.io.',
@@ -1033,7 +1033,7 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 	);
 	expect(session.prompts.some(prompt => prompt.message.includes('publish packages'))).toBe(false);
 	expect(result.stdout.join('')).toContain(
-		'Release group main:\n- When a release publishes, release-main.yml (new) pushes the tag v<version>.\n- Tags matching v* start release.yml. It publishes the GitHub release, and Beepboop records each run. Its triggers stay as they are.\n',
+		'Release stream main:\n- When a release publishes, release-main.yml (new) pushes the tag v<version>.\n- Tags matching v* start release.yml. It publishes the GitHub release, and Beepboop records each run. Its triggers stay as they are.\n',
 	);
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.body).toContain('## Release plan');
@@ -1069,7 +1069,7 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 		'src/main.rs': 'fn main() {}\n',
 	});
 	const customize =
-		'Customize filenames, versionScope, publishWhen, release groups, advanced fields or Actions revision?';
+		'Customize filenames, versionScope, publishWhen, release streams, advanced fields or Actions revision?';
 	const startPrompt = `main: startFrom. ${startFromQuestion}`;
 	const session = defaults(
 		{
@@ -1082,7 +1082,7 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 		{
 			[proposalPrompt]: false,
 			[customize]: true,
-			'Add another release group?': false,
+			'Add another release stream?': false,
 			'Open or refresh the setup PR with these exact changes?': true,
 		},
 	);

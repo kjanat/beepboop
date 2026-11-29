@@ -316,9 +316,9 @@ export function applySetupFlags(
 			if (!only || more.length) {
 				return yield* Effect.fail(
 					failure(
-						'Name the release group these flags change with --stream',
+						'Name the release stream these flags change with --stream',
 						'STREAM_REQUIRED',
-						`Release groups: ${streams.map(stream => stream.name).join(', ') || 'none'}`,
+						`Release streams: ${streams.map(stream => stream.name).join(', ') || 'none'}`,
 					),
 				);
 			}

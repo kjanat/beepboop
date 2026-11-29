@@ -310,7 +310,7 @@ Command prompts take Bash commands, and Beepboop writes them into one workflow
 step. Cargo and plain npm packages get editable suggested commands, and a repository with
 `uv.lock` gets `uv lock` at the end of its preparation commands. Generated npm
 targets, VS Code extensions and other package types need your own commands.
-Optional steps let you change filenames and versioning, add release groups and
+Optional steps let you change filenames and versioning, add release streams and
 pick the Actions revision. The default is the current compatible Actions
 release.
 
@@ -334,7 +334,7 @@ beepboop adopt owner/repository --release-file release.yml \
 - `--operations` accepts JSON operation choices. A backfill has
   `"backfill": true` and `"needs": []`. It runs with
   `beepboop executions backfill RELEASE_ID OPERATION` for a published release.
-- `--stream` names the release group the other flags change. It is needed
+- `--stream` names the release stream the other flags change. It is needed
   when the proposal has several groups, and a new name adds a group.
 - `--package` and `--must-publish` take a package name or PURL and repeat.
   `--must-publish` defaults to the `--package` list.
