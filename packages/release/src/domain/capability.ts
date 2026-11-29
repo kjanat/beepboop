@@ -1,4 +1,4 @@
-import type { StreamRelease } from '@/discovery/contract.ts';
+import type { StreamRelease } from '@/discovery/domain/contract.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';

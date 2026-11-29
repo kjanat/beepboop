@@ -1,4 +1,4 @@
-import { githubHref } from '@/publication/links.ts';
+import { githubHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { requiredPublications } from '@/release/domain/execution-facts.ts';
 

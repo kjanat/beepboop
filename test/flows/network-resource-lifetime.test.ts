@@ -9,7 +9,7 @@ import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { gitHubRequest } from '@/github/transport.ts';
 import { responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { goManager } from '@/publication/registries/go.ts';
 import { jsrManager } from '@/publication/registries/jsr.ts';
 import { npmLatest } from '@/publication/registries/npm.ts';

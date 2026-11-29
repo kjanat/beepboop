@@ -7,7 +7,7 @@ import { emit } from '@/cli/render/output.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { planReview } from '@/contract/views.ts';
-import type { RepositoryView } from '@/discovery/contract.ts';
+import type { RepositoryView } from '@/discovery/domain/contract.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
 import { defaultVersionBump, startsFrom } from '@/domain/release-start.ts';

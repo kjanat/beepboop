@@ -2,7 +2,7 @@ import { Result } from 'effect';
 import { identifiedManagers, isManagerName, managerSpec } from '@/domain/catalog.ts';
 import { identityPackageName, matchesPublication, parseReleaseIdentity } from '@/domain/package-identity.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 
 type PublicationName = Pick<Publication, 'manager' | 'name'>;
 

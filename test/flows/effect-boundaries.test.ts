@@ -16,7 +16,7 @@ import { responseBytes } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { onRequest } from '@/middleware.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { goManager } from '@/publication/registries/go.ts';
 import { jsrManager } from '@/publication/registries/jsr.ts';
 import { ociManager } from '@/publication/registries/oci.ts';

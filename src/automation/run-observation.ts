@@ -26,7 +26,7 @@ import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { gitRefSchema, releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';

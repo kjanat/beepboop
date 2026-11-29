@@ -16,7 +16,7 @@ import type { InboxEvent } from '@/github/webhooks.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import { claimStep, nextStep, reportStep } from '@/publication/contract.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import {
 	automationEventSchema,
 	executionSchema,

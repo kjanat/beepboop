@@ -5,7 +5,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { compareVersions } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { listOrder } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import {

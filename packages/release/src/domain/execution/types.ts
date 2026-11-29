@@ -7,7 +7,7 @@ import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';

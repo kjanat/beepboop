@@ -14,9 +14,9 @@ import { semVer } from '@/domain/version.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { LedgerManager } from '@/publication/contract.ts';
 import { ledgerManagers } from '@/publication/contract.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import type { Ledger, LedgerRecord } from '@/publication/ledger.ts';
 import { availability, label, released, runHolder } from '@/publication/ledger.ts';
-import type { Publication } from '@/publication/publication.ts';
 
 const dependencyPoll = 30_000;
 

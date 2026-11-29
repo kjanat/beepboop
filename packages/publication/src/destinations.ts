@@ -1,14 +1,9 @@
 import type { ManagerDestinationId, ManifestDestinationId } from '@/domain/catalog.ts';
 import { managerSpec } from '@/domain/catalog.ts';
-import type {
-	Channel,
-	ChannelOutcome,
-	RegistryOutcome,
-	RegistryState,
-} from '@/domain/destinations.ts';
+import type { Channel, ChannelOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
 import { channelKey, channelManifestFile, isChannelOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
-import { githubHref, registryHref } from '@/publication/links.ts';
+import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { WinGetSubmission, WinGetSubmissionState } from '@/publication/winget/submission.ts';
 import { winGetSubmissionPullRequest } from '@/publication/winget/submission.ts';
 

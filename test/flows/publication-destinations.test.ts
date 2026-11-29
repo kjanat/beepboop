@@ -9,7 +9,7 @@ import {
 	repositoryChannelOutcomes,
 	wingetOutcome,
 } from '@/publication/destinations.ts';
-import { publicationRegistryHref } from '@/publication/links.ts';
+import { publicationRegistryHref } from '@/publication/domain/links.ts';
 
 const widget: Package = {
 	manager: 'npm',

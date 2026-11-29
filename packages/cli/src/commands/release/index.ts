@@ -16,7 +16,7 @@ import { followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { routes } from '@/contract/routes.ts';
-import { startsReleases } from '@/discovery/contract.ts';
+import { startsReleases } from '@/discovery/domain/contract.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';

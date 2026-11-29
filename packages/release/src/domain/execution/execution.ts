@@ -16,7 +16,7 @@ import { currentGateFindings } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';

@@ -11,7 +11,7 @@ import { startChannel } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { outcomes } from '@/publication/publication.ts';
+import { outcomes } from '@/publication/domain/publication.ts';
 import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
 import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
 import { plannedGroup, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';

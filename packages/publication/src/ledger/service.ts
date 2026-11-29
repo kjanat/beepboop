@@ -9,6 +9,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { publicationDependencyCycle } from '@/domain/publication-order.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import type { Ledger, LedgerRecord } from '@/publication/ledger.ts';
 import {
 	availability,
@@ -28,7 +29,6 @@ import {
 } from '@/publication/ledger.ts';
 import type { LedgerExecution } from '@/publication/ledger-plan.ts';
 import { dependencyBlocker, planLedger, publicationDeadlock } from '@/publication/ledger-plan.ts';
-import type { Publication } from '@/publication/publication.ts';
 import type { PacedManager, PublishKind } from '@/publication/publish-pace.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';

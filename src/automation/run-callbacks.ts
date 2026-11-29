@@ -17,7 +17,7 @@ import { classifyRun } from '@/github/run-state.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import {
 	dependenciesReady,
 	expectedRunTitle,

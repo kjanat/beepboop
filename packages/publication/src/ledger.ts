@@ -7,7 +7,7 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
 import { ledgerManagers, releasedState } from '@/publication/contract.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
 import { publishKinds } from '@/publication/publish-pace.ts';
 

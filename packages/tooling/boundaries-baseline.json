@@ -92,24 +92,8 @@
 		"specifier": "@/contract/views.ts"
 	},
 	{
-		"file": "packages/release/src/domain/capability.ts",
-		"specifier": "@/discovery/contract.ts"
-	},
-	{
-		"file": "packages/release/src/domain/execution/execution.ts",
-		"specifier": "@/publication/publication.ts"
-	},
-	{
-		"file": "packages/release/src/domain/execution/types.ts",
-		"specifier": "@/publication/publication.ts"
-	},
-	{
 		"file": "packages/release/src/domain/execution/types.ts",
 		"specifier": "@/publication/publish-pace.ts"
-	},
-	{
-		"file": "packages/release/src/domain/package-tags.ts",
-		"specifier": "@/publication/publication.ts"
 	},
 	{
 		"file": "packages/release/src/domain/package-tags.ts",
@@ -136,18 +120,6 @@
 		"specifier": "@/discovery/editing/version-files.ts"
 	},
 	{
-		"file": "packages/release/src/domain/publication-urls.ts",
-		"specifier": "@/publication/links.ts"
-	},
-	{
-		"file": "packages/release/src/domain/publication-urls.ts",
-		"specifier": "@/publication/target-href.ts"
-	},
-	{
-		"file": "packages/release/src/domain/reference-probe.ts",
-		"specifier": "@/publication/publication.ts"
-	},
-	{
 		"file": "packages/release/src/domain/refs-request.ts",
 		"specifier": "@/release/distribution/artifact.ts"
 	},
@@ -158,10 +130,6 @@
 	{
 		"file": "packages/release/src/domain/release-set.ts",
 		"specifier": "@/discovery/discover.ts"
-	},
-	{
-		"file": "packages/release/src/domain/summaries.ts",
-		"specifier": "@/publication/publication.ts"
 	},
 	{
 		"file": "packages/release/src/http/executions.ts",

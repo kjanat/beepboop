@@ -6,7 +6,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { parseTag } from '@/domain/version.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { canVerifyPublication } from '@/publication/registries/verify.ts';
 import type { PackageTagPage, PackageTagView } from '@/release/domain/package-tag-page.ts';
 

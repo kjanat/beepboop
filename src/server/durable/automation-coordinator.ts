@@ -41,8 +41,8 @@ import { migrateStoredPublishKinds } from '@/persistence/durable/publish-kind.ts
 import { migrateStoredPypiPurls } from '@/persistence/durable/pypi-purl.ts';
 import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { PublicationLedger, RegistryVerification } from '@/publication/ledger/service.ts';
-import type { Publication } from '@/publication/publication.ts';
 import { PublishPacing } from '@/publication/publish-pace.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';

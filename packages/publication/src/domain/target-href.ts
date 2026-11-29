@@ -1,9 +1,9 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { githubHref, publicationRegistryHref } from '@/publication/links.ts';
+import { githubHref, publicationRegistryHref } from '@/publication/domain/links.ts';
 
-import { publicationDestination } from '@/publication/publication-destination.ts';
+import { publicationDestination } from '@/publication/domain/publication-destination.ts';
 
 interface PublicationTarget {
 	manager: ManagerName;

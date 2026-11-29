@@ -4,7 +4,7 @@ import { mutableStruct } from '@/kernel/schema/structs.ts';
 import type { NotificationKind } from '@/notifications/domain/notification-kinds.ts';
 import type { WatchedPackageReference } from '@/notifications/domain/watched-registries.ts';
 import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
-import { packagePageHref } from '@/publication/links.ts';
+import { packagePageHref } from '@/publication/domain/links.ts';
 
 export const deliveryStates = ['pending', 'delivered', 'failed'] as const;
 export type DeliveryState = (typeof deliveryStates)[number];

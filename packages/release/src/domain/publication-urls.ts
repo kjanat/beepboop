@@ -1,7 +1,7 @@
 import { matchesPublication, selectorKey } from '@/domain/package-identity.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { githubHref } from '@/publication/links.ts';
-import { publicationTargetHref } from '@/publication/target-href.ts';
+import { githubHref } from '@/publication/domain/links.ts';
+import { publicationTargetHref } from '@/publication/domain/target-href.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionTags } from '@/release/domain/github-release.ts';
 import { resolvePublicationTarget } from '@/release/domain/reference-probe.ts';

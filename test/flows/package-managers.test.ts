@@ -25,7 +25,7 @@ import { generateCask } from '@/publication/distribution/homebrew.ts';
 import type { ScoopConfiguration } from '@/publication/distribution/scoop.ts';
 import { generateManifest, scoopConfiguration } from '@/publication/distribution/scoop.ts';
 import { generateManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { managerRegistry } from '@/publication/registries/builtins.ts';
 import { cargoManager, crateIndexUrl } from '@/publication/registries/cargo.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';

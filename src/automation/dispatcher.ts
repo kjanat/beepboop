@@ -19,9 +19,9 @@ import type { GitHubRunResult } from '@/github/run-state.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { GitHubRejection } from '@/github/transport.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
 import { released, runHolder } from '@/publication/ledger.ts';
-import type { Publication } from '@/publication/publication.ts';
 import {
 	dependenciesReady,
 	dispatchingSince,

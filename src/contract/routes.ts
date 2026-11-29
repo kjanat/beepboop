@@ -18,7 +18,7 @@ import {
 } from '@/contract/views.ts';
 import { GrantSelection } from '@/credentials/grant.ts';
 import { secretDeliveryStates } from '@/credentials/vault.ts';
-import { repositoryView } from '@/discovery/contract.ts';
+import { repositoryView } from '@/discovery/domain/contract.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
@@ -56,6 +56,7 @@ export type Auth = 'admin' | 'elevated' | 'workflow' | 'workflow-token';
 export interface Route<Q extends Contract = Contract, R extends Contract = Contract> {
 	method: Method;
 	path: `/api/${string}`;
+	deprecatedPath?: `/api/${string}`;
 	auth: Auth;
 	idempotent: boolean;
 	request: Q;
@@ -250,7 +251,8 @@ export const routes = {
 	}),
 	hooksUpdate: route({
 		method: 'POST',
-		path: '/api/releases/update-references',
+		path: '/api/hooks/update',
+		deprecatedPath: '/api/releases/update-references',
 		auth: 'admin',
 		idempotent: false,
 		request: mutableStruct({ repositoryId: id, releaseEventId: text, preview: Schema.optional(Schema.Boolean) }),

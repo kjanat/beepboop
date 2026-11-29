@@ -4,7 +4,7 @@ import { managerSpec } from '@/domain/catalog.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { managerRegistry } from '@/publication/registries/builtins.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';

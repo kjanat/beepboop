@@ -22,7 +22,7 @@ import {
 } from '@/github/resources.ts';
 import { TagSigner } from '@/github/signing.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import {
 	canVerifyPublication,
