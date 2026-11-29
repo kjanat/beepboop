@@ -2782,7 +2782,7 @@ test('a setup update describes each changed file', () => {
 		{ path: 'c.yml', changes: [{ text: 'job `a`, step `s`: changes `run`, `shell`' }] },
 		{ path: 'd.yml', changes: [{ text: 'job `a`: reorders its steps' }] },
 		{ path: 'e.yml', changes: [{ text: 'changes formatting' }] },
-		{ path: 'f.yml', changes: [{ text: 'changes the file' }] },
+		{ path: 'f.yml', changes: [{ text: 'the current file does not parse (Invalid YAML)' }] },
 		{
 			path: 'g.json',
 			changes: [
@@ -2791,6 +2791,33 @@ test('a setup update describes each changed file', () => {
 			],
 		},
 	]);
+});
+
+test('a setup update names each edited file that does not parse instead of guessing its changes', () => {
+	const release = {
+		path: '.github/workflows/release.yml',
+		before: 'jobs: [',
+		after: 'jobs:\n  build-cli:\n    steps: []\n',
+	};
+	const edits = [
+		release,
+		{ path: '.github/beepboop.json', before: '{"streams":', after: '{"streams":{}}' },
+		{ path: '.github/workflows/prepare.yml', before: 'jobs: {}\n', after: 'jobs: [' },
+	];
+	expect(describeEdits(edits)).toEqual([
+		{ path: '.github/workflows/release.yml', changes: [{ text: 'the current file does not parse (Invalid YAML)' }] },
+		{ path: '.github/beepboop.json', changes: [{ text: 'the current file does not parse (Invalid YAML)' }] },
+		{ path: '.github/workflows/prepare.yml', changes: [{ text: 'the proposed file does not parse (Invalid YAML)' }] },
+	]);
+	expect(behaviourChanges(edits)).toEqual([
+		'- Workflows',
+		'  - `release.yml`: the current file does not parse (Invalid YAML).',
+		'  - `prepare.yml`: the proposed file does not parse (Invalid YAML).',
+		'- Repository',
+		'  - `.github/beepboop.json`: the current file does not parse (Invalid YAML).',
+	]);
+	expect(setupTitle(updateBranch, [release])).toBe('chore: update release setup');
+	expect(setupTitle(updateBranch, [{ ...release, before: 'jobs: {}\n' }])).toBe('chore: build cli release binaries');
 });
 
 test('a setup update body leads with old and new values, then held packages, choices and the folded file list', () => {

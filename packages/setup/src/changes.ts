@@ -1,9 +1,11 @@
-import { parse } from 'yaml';
+import { Result } from 'effect';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { binaryBuildJobPrefix } from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { SetupBranch } from '@/domain/setup-branches.ts';
 import {
 	earlierInitialSetupBranch,
@@ -40,12 +42,20 @@ interface FileChanges {
 	changes: Change[];
 }
 
-function document(source: string): Record<string, unknown> | undefined {
-	try {
-		return object(parse(source));
-	} catch {
-		return undefined;
-	}
+type EditedVersion = 'before' | 'after';
+type EditedDocuments =
+	| { readonly kind: 'parsed'; readonly before: Record<string, unknown>; readonly after: Record<string, unknown> }
+	| { readonly kind: 'unparseable'; readonly version: EditedVersion; readonly error: DomainError };
+
+function editedDocuments(edit: Edit): EditedDocuments {
+	const before = yaml(edit.before);
+	if (Result.isFailure(before)) return { kind: 'unparseable', version: 'before', error: before.failure };
+	const after = yaml(edit.after);
+	if (Result.isFailure(after)) return { kind: 'unparseable', version: 'after', error: after.failure };
+	return { kind: 'parsed', before: before.success, after: after.success };
+}
+function unparseableText(version: EditedVersion, error: DomainError): string {
+	return `the ${version === 'before' ? 'current' : 'proposed'} file does not parse (${error.message})`;
 }
 function stepKey(step: Record<string, unknown>, index: number): string {
 	const run = typeof step.run === 'string' ? step.run.split('\n')[0] : undefined;
@@ -147,11 +157,11 @@ function leafChanges(before: Record<string, unknown>, after: Record<string, unkn
 const setupPath = /(?:^|\.)setup(?:\.|$)/;
 const renamedLine =
 	'Renames the settings to their current names: `publishWhen`, `versionLands`, `startFrom`, `mustPublish`, `versionScope` and `existingTriggers`.';
-function readable(source: string): Record<string, unknown> {
-	return object(readableConfiguration(document(source)));
+function readable(document: Record<string, unknown>): Record<string, unknown> {
+	return object(readableConfiguration(document));
 }
-function renamesSettings(source: string): boolean {
-	return !!source && !structurallyEqual(object(document(source)), readable(source));
+function renamesSettings(source: string, document: Record<string, unknown>): boolean {
+	return !!source && !structurallyEqual(document, readable(document));
 }
 const labelled: { pattern: RegExp; label: string }[] = [
 	{ pattern: /^streams\.[^.]+\.release\.publishWhen$/, label: 'publishWhen' },
@@ -230,14 +240,23 @@ const workflowEffects: Record<string, string> = {
 export function behaviourChanges(edits: Edit[]): string[] {
 	const groups = new Map<string, string[]>();
 	const add = (group: string, line: string) => groups.set(group, [...(groups.get(group) ?? []), line]);
+	let recordsSetup = false;
 	for (const edit of edits) {
+		const documents = editedDocuments(edit);
 		if (edit.path === configurationPath) {
-			for (const change of leafChanges(readable(edit.before), readable(edit.after))) {
-				if (setupPath.test(change.path)) continue;
+			if (documents.kind === 'unparseable') {
+				add('Repository', `\`${configurationPath}\`: ${unparseableText(documents.version, documents.error)}.`);
+				continue;
+			}
+			for (const change of leafChanges(readable(documents.before), readable(documents.after))) {
+				if (setupPath.test(change.path)) {
+					recordsSetup = true;
+					continue;
+				}
 				const stream = /^streams\.([^.]+)\./.exec(change.path)?.[1];
 				add(stream ? `\`${stream}\`` : 'Repository', behaviour(change));
 			}
-			if (renamesSettings(edit.before)) add('Repository', renamedLine);
+			if (renamesSettings(edit.before, documents.before)) add('Repository', renamedLine);
 			continue;
 		}
 		if (!edit.before) {
@@ -245,7 +264,11 @@ export function behaviourChanges(edits: Edit[]): string[] {
 			continue;
 		}
 		const file = edit.path.split('/').at(-1) ?? edit.path;
-		const before = buildJobs(edit.before), after = buildJobs(edit.after);
+		if (documents.kind === 'unparseable') {
+			add('Workflows', `\`${file}\`: ${unparseableText(documents.version, documents.error)}.`);
+			continue;
+		}
+		const before = buildJobs(documents.before), after = buildJobs(documents.after);
 		const built = [...after].filter(name => !before.has(name)), dropped = [...before].filter(name => !after.has(name));
 		if (built.length) {
 			add('Workflows', `\`${file}\` builds the ${listed(built.map(name => `\`${name}\``))} release binaries.`);
@@ -266,18 +289,12 @@ export function behaviourChanges(edits: Edit[]): string[] {
 		const line = workflowEffects[label];
 		if (line) add('Workflows', line);
 	}
-	const configuration = edits.find(edit => edit.path === configurationPath);
-	if (
-		configuration
-		&& leafChanges(readable(configuration.before), readable(configuration.after)).some(change =>
-			setupPath.test(change.path)
-		)
-	) add('Repository', '`.github/beepboop.json` records the setup input that generates its workflows.');
+	if (recordsSetup) add('Repository', `\`${configurationPath}\` records the setup input that generates its workflows.`);
 	return [...groups].flatMap(([group, lines]) => [`- ${group}`, ...lines.map(line => `  - ${line}`)]);
 }
-function buildJobs(source: string): Set<string> {
+function buildJobs(document: Record<string, unknown>): Set<string> {
 	return new Set(
-		Object.keys(object(object(document(source)).jobs)).flatMap(job =>
+		Object.keys(object(document.jobs)).flatMap(job =>
 			job.startsWith(binaryBuildJobPrefix) ? [job.slice(binaryBuildJobPrefix.length)] : []
 		),
 	);
@@ -285,12 +302,15 @@ function buildJobs(source: string): Set<string> {
 export function describeEdits(edits: Edit[]): FileChanges[] {
 	return edits.map(edit => {
 		if (!edit.before) return { path: edit.path, changes: [{ text: 'adds the file' }] };
-		const before = document(edit.before), after = document(edit.after);
-		if (!before || !after) return { path: edit.path, changes: [{ text: 'changes the file' }] };
+		const documents = editedDocuments(edit);
+		if (documents.kind === 'unparseable') {
+			return { path: edit.path, changes: [{ text: unparseableText(documents.version, documents.error) }] };
+		}
+		const { before, after } = documents;
 		const changes = edit.path === configurationPath
 			? [
-				...(renamesSettings(edit.before) ? [{ text: renamedLine, label: 'setting names' }] : []),
-				...configurationChanges(readable(edit.before), readable(edit.after)),
+				...(renamesSettings(edit.before, before) ? [{ text: renamedLine, label: 'setting names' }] : []),
+				...configurationChanges(readable(before), readable(after)),
 			]
 			: edit.path.endsWith('.json')
 			? configurationChanges(before, after)
@@ -300,9 +320,15 @@ export function describeEdits(edits: Edit[]): FileChanges[] {
 }
 export function setupTitle(branch: string, edits: Edit[]): string {
 	if (isInitialSetupBranch(branch)) return 'chore: configure release automation';
-	const workflows = edits.filter(edit => isWorkflowPath(edit.path));
-	const before = new Set(workflows.flatMap(edit => [...buildJobs(edit.before)]));
-	const after = new Set(workflows.flatMap(edit => [...buildJobs(edit.after)]));
+	const workflows: { before: Record<string, unknown>; after: Record<string, unknown> }[] = [];
+	for (const edit of edits) {
+		if (!isWorkflowPath(edit.path)) continue;
+		const documents = editedDocuments(edit);
+		if (documents.kind === 'unparseable') return 'chore: update release setup';
+		workflows.push(documents);
+	}
+	const before = new Set(workflows.flatMap(documents => [...buildJobs(documents.before)]));
+	const after = new Set(workflows.flatMap(documents => [...buildJobs(documents.after)]));
 	const added = [...after].filter(name => !before.has(name)), removed = [...before].filter(name => !after.has(name));
 	const labels = [
 		...new Set(
