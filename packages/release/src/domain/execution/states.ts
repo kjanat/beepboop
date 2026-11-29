@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 import type { ExecutionState } from '@/domain/execution-states.ts';
+import { storedActor } from '@/domain/stored-actor.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const settledStates: readonly ExecutionState[] = ['succeeded', 'failed', 'cancelled'];
@@ -19,4 +20,4 @@ export const statesNeedingAttention: readonly ExecutionState[] = ['blocked', 'fa
 export const statesShowingTheGitHubRunLabel: readonly ExecutionState[] = ['running', 'blocked', 'uncertain', 'failed'];
 export const statesClearingAnUnchangedReason: readonly ExecutionState[] = ['running', 'succeeded'];
 
-export const approvalRequest = mutableStruct({ actor: Schema.String, sourceSha: Schema.String });
+export const approvalRequest = mutableStruct({ actor: storedActor, sourceSha: Schema.String });

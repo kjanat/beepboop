@@ -143,7 +143,7 @@ test('a started release that stopped on its checks waits again after a choice', 
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	const [failed] = await releaseExecutions(api);
@@ -345,7 +345,7 @@ test('a choice on a started release whose checks pass by now restarts it', async
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');
@@ -364,7 +364,7 @@ test('a started release keeps waiting while GitHub still shows the attempt befor
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');

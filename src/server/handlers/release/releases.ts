@@ -5,7 +5,6 @@ import { routes } from '@/contract/routes.ts';
 import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/domain/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor } from '@/domain/audit.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -229,7 +228,7 @@ export function beginRelease(
 			const queued = yield* service.enqueue(repository, {
 				...beginning.restart,
 				approvedBy: 'start',
-				initiatedBy: formatActor(actor),
+				initiatedBy: actor,
 				started: beginning.started,
 			});
 			yield* service.store.audit(actor, 'execution.start', queued.id);
@@ -245,7 +244,7 @@ export function beginRelease(
 				sourceSha: plan.sourceSha,
 				version: plan.version,
 			});
-			releaseExecution.initiatedBy = formatActor(actor);
+			releaseExecution.initiatedBy = actor;
 			if (claim.reclaims.length) releaseExecution.reclaims = claim.reclaims;
 			if (started) {
 				releaseExecution.approvedBy = 'start';
@@ -266,7 +265,7 @@ export function beginRelease(
 				})
 				: createReleasePreparation(repository, name, plan, started)
 		);
-		execution.initiatedBy = formatActor(actor);
+		execution.initiatedBy = actor;
 		if (started) execution.started = started;
 		if (versionPrMerge) execution.versionPrMerge = versionPrMerge;
 		const queued = yield* service.enqueue(repository, execution);
@@ -291,7 +290,7 @@ export const releaseEndpoints = {
 		Effect.gen(function*() {
 			const planned = yield* releasePlan(input, context);
 			const { selection, selected, plan, planId } = planned;
-			const { service, actor, adminActor, channel } = context;
+			const { service, adminActor, channel } = context;
 			if (input.sourceSha !== plan.sourceSha || input.planId !== planId) {
 				return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			}
@@ -300,7 +299,7 @@ export const releaseEndpoints = {
 			if (refusal && asked) return yield* precondition(refusal);
 			const started: ReleaseStarted | undefined = refusal || (input.start === false && !input.force)
 				? undefined
-				: { via: channel, actor, ...(input.force ? { force: true } : {}) };
+				: { via: channel, actor: adminActor, ...(input.force ? { force: true } : {}) };
 			return executionViewOf(
 				yield* beginRelease(service, planned, input.stream, adminActor, started, input.versionPrMerge),
 			);
@@ -317,7 +316,7 @@ export const releaseEndpoints = {
 			}
 			if (input.planId !== planId) return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			const execution = yield* createReleasePreparation(repository, input.stream, plan);
-			execution.initiatedBy = context.actor;
+			execution.initiatedBy = context.adminActor;
 			yield* context.service.store.audit(context.adminActor, 'execution.prepare-set', execution.id);
 			return executionViewOf(yield* context.service.enqueue(repository, execution));
 		})),

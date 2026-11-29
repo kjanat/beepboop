@@ -1,3 +1,4 @@
+import type { Actor } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
@@ -95,7 +96,7 @@ export type DelegatedPreparation = PreparationProgress & {
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
 	via: StartChannel;
-	actor: string;
+	actor: Actor;
 	force?: true;
 }
 export interface ExecutionCommonFields {
@@ -137,7 +138,7 @@ export interface ExecutionCommonFields {
 	runAttempt?: number;
 	github?: GitHubRunState;
 	attempts: number;
-	initiatedBy?: string;
+	initiatedBy?: Actor;
 	package?: PackageTarget;
 	publishKind?: PublishKind;
 	notBefore?: number;
@@ -160,12 +161,12 @@ export interface ExecutionCommonFields {
 }
 
 export interface ApprovalRequest {
-	actor: string;
+	actor: Actor;
 	sourceSha: string;
 }
 interface StateBoundFields {
 	approvalRequest: ApprovalRequest;
-	cancelledBy: string;
+	cancelledBy: Actor;
 	dispatchedAt: number;
 }
 type NoStateFields = Record<never, never>;
@@ -179,7 +180,7 @@ interface StateSpecificFields {
 	verifying: NoStateFields;
 	succeeded: NoStateFields;
 	failed: NoStateFields;
-	cancelled: { cancelledBy?: string };
+	cancelled: { cancelledBy?: Actor };
 	uncertain: NoStateFields;
 }
 export type ExecutionIn<S extends ExecutionState> = S extends ExecutionState ?

@@ -222,7 +222,11 @@ test('a registry recheck keeps a cancelled publication unless the registry gives
 	expect(rechecked({ ...source, publications: [published] }).state).toBe('succeeded');
 	const waiting = { ...source, publications: [cancelled] };
 	expect(rechecked(waiting)).toBe(waiting);
-	const stopped = { ...source, cancelledBy: '42', publications: [{ ...published, outcome: 'failed' as const }] };
+	const stopped = {
+		...source,
+		cancelledBy: { kind: 'admin' as const, subject: '42' },
+		publications: [{ ...published, outcome: 'failed' as const }],
+	};
 	expect(rechecked(stopped)).toBe(stopped);
 });
 
@@ -231,7 +235,7 @@ test('only failed runs and GitHub cancellations recover; an operator cancellatio
 	expect(recoverable(inState(execution(), 'failed'))).toBe(true);
 	expect(recoverable(cancelled)).toBe(true);
 	expect(publishedAfterFailure(cancelled)?.state).toBe('succeeded');
-	const stopped = { ...cancelled, cancelledBy: '42', reason: 'Cancelled by 42' };
+	const stopped = { ...cancelled, cancelledBy: { kind: 'admin' as const, subject: '42' }, reason: 'Cancelled by 42' };
 	expect(recoverable(stopped)).toBe(false);
 	expect(publishedAfterFailure(stopped)).toBeUndefined();
 	expect(recoverable(inState(execution(), 'succeeded'))).toBe(false);
@@ -239,11 +243,13 @@ test('only failed runs and GitHub cancellations recover; an operator cancellatio
 
 test('a stored operator cancellation decodes with the actor who cancelled it', () => {
 	const legacy = { ...execution(), state: 'cancelled', reason: 'Cancelled by 42' };
-	expect(decodeExecutionV1(JSON.parse(JSON.stringify(legacy))).cancelledBy).toBe('42');
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(legacy))).cancelledBy).toEqual({ kind: 'admin', subject: '42' });
 	const github = { ...legacy, reason: 'GitHub workflow cancelled: Publish (cancelled)' };
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(github))).cancelledBy).toBeUndefined();
 	const recorded = { ...legacy, cancelledBy: '7' };
-	expect(decodeExecutionV1(JSON.parse(JSON.stringify(recorded))).cancelledBy).toBe('7');
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(recorded))).cancelledBy).toEqual({ kind: 'admin', subject: '7' });
+	const typed = { ...legacy, cancelledBy: { kind: 'run' as const, runId: 9, repositoryId: 3, attempt: 2 } };
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(typed))).cancelledBy).toEqual(typed.cancelledBy);
 });
 
 test('a cancelled required publication cancels a successful run', () => {

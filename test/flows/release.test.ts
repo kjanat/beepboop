@@ -1278,7 +1278,7 @@ test('an operator cancellation stays cancelled when the registry later shows the
 		kind: 'admin',
 		subject: String(ownerId),
 	});
-	expect(cancelled.cancelledBy).toBe(String(ownerId));
+	expect(cancelled.cancelledBy).toEqual({ kind: 'admin', subject: String(ownerId) });
 	world.npm.publish('widget', '1.1.0');
 	await world.coordinator(repository).packagePublished('npm', 'widget', '1.1.0');
 	const stopped = await only(api, 'release');

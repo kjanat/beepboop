@@ -244,7 +244,7 @@ test('merging a version PR releases a mixed manifest and already-tagged Go strea
 			sourceSha: merged.sha,
 			version: '1.1.0',
 			approvedBy: 'start',
-			started: { via: 'cli', actor: expect.any(String) },
+			started: { via: 'cli', actor: { kind: 'admin', subject: expect.any(String) } },
 		}),
 	]);
 	expect(repository.runs).toHaveLength(1);
@@ -848,7 +848,7 @@ test('a tag-based dashboard start releases the reviewed version after its versio
 			version: '2.3.5',
 			sourceSha: merged.sha,
 			approvedBy: 'start',
-			started: { via: 'dashboard', actor: expect.any(String) },
+			started: { via: 'dashboard', actor: { kind: 'admin', subject: expect.any(String) } },
 		}),
 	]);
 });

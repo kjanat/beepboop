@@ -1,3 +1,5 @@
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { inState, neverDispatched, reopened, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { Execution, ExecutionIn } from '@/release/domain/execution/types.ts';
 
@@ -69,8 +71,8 @@ export function supersededBy(execution: Execution, newer: string): ExecutionIn<'
 	return inState({ ...execution, reason: `Superseded by ${newer}` }, 'cancelled');
 }
 
-export function cancelledBy(execution: Execution, actor: string): ExecutionIn<'cancelled'> {
-	return { ...inState(execution, 'cancelled'), reason: `Cancelled by ${actor}`, cancelledBy: actor };
+export function cancelledBy(execution: Execution, actor: Actor): ExecutionIn<'cancelled'> {
+	return { ...inState(execution, 'cancelled'), reason: `Cancelled by ${formatActor(actor)}`, cancelledBy: actor };
 }
 
 export function deferredForRateLimit(execution: Execution, runId: number, until: number): ExecutionIn<'ready'> {

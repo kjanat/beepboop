@@ -109,7 +109,7 @@ test('a version PR resumes from its recorded commit and otherwise opens, co-auth
 		edits,
 		coAuthored: false,
 	});
-	const started = execution('pr', { initiatedBy: 'kjanat' });
+	const started = execution('pr', { initiatedBy: { kind: 'admin', subject: 'kjanat' } });
 	expect(preparationRequest(started, fresh, snapshot, draft)).toMatchObject({
 		_tag: 'OpenPullRequest',
 		coAuthored: true,

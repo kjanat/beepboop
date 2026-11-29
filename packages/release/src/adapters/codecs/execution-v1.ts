@@ -1,4 +1,5 @@
 import { Schema, SchemaGetter } from 'effect';
+import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import { executionStates } from '@/domain/execution-states.ts';
@@ -14,6 +15,7 @@ import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gat
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { storedActor } from '@/domain/stored-actor.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
@@ -149,7 +151,7 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 ]);
 const releaseStarted = mutableStruct({
 	via: startChannel,
-	actor: Schema.String,
+	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),
 });
 export const preparationOutcomeSchema: Schema.Codec<PreparationOutcome, unknown> = mutableStruct({
@@ -246,7 +248,7 @@ const executionFields = {
 	runAttempt: Schema.optional(Schema.Finite),
 	github: Schema.optional(githubRunState),
 	attempts: Schema.Finite,
-	initiatedBy: Schema.optional(Schema.String),
+	initiatedBy: Schema.optional(storedActor),
 	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerNameSchema })),
 	publishKind: Schema.optional(Schema.Literals(['new', 'update'])),
 	notBefore: Schema.optional(Schema.Finite),
@@ -280,7 +282,7 @@ export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
 	mutableStruct({
 		...executionFields,
 		state: Schema.Literal('cancelled'),
-		cancelledBy: Schema.optional(Schema.String),
+		cancelledBy: Schema.optional(storedActor),
 	}),
 	mutableStruct({ ...executionFields, state: Schema.Literal('dispatching'), dispatchedAt: Schema.Finite }),
 	mutableStruct({ ...executionFields, state: Schema.Literals(statesWithoutStateFields) }),
@@ -293,7 +295,7 @@ const storedExecutionSchema = mutableStruct({
 	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
 	state: Schema.Literals(executionStates),
 	approvalRequest: Schema.optional(approvalRequest),
-	cancelledBy: Schema.optional(Schema.String),
+	cancelledBy: Schema.optional(storedActor),
 	dispatchedAt: Schema.optional(Schema.Finite),
 });
 type StoredExecution = Decoded<typeof storedExecutionSchema>;
@@ -326,7 +328,7 @@ export function identifyExecution(execution: Execution): Execution {
 export function currentState(execution: Execution): Execution {
 	const actor = execution.reason?.match(/^Cancelled by (.+)$/)?.[1];
 	if (execution.state === 'cancelled' && execution.cancelledBy === undefined && actor !== undefined) {
-		return { ...execution, cancelledBy: actor };
+		return { ...execution, cancelledBy: parseActor(actor) };
 	}
 	if (execution.state !== 'blocked' || execution.github?.kind === 'action-required') return execution;
 	if (execution.operation === releaseOperation && neverDispatched(execution)) {

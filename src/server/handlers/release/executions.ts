@@ -99,7 +99,7 @@ export const executionEndpoints = {
 				Effect.map(executionViewOf),
 			),
 	),
-	executionsBackfill: admin(routes.executionsBackfill, (input, { service, actor }) =>
+	executionsBackfill: admin(routes.executionsBackfill, (input, { service, adminActor }) =>
 		Effect.gen(function*() {
 			const parent = yield* execution(service, input.id, input.repositoryId);
 			const release = backfillSource(parent);
@@ -127,7 +127,7 @@ export const executionEndpoints = {
 				version: release.version,
 				upstreamRelease: release,
 			});
-			backfill.initiatedBy = actor;
+			backfill.initiatedBy = adminActor;
 			return executionViewOf(yield* service.enqueue(repository, backfill));
 		})),
 	executionsRecover: admin(

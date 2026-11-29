@@ -10,7 +10,6 @@ import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress, RecoveryAction } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -498,7 +497,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
 						}
 					}
-					const next = cancelledBy(execution, formatActor(actor));
+					const next = cancelledBy(execution, actor);
 					yield* executions.put(next);
 					yield* store.audit(actor, 'execution.cancel', id);
 					return next;

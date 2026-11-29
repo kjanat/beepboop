@@ -209,15 +209,16 @@ test('a version PR opens for edits unless the stream bumps by commit or a workfl
 
 test('a release begins by restarting, releasing, or preparing through Beepboop or the workflow', () => {
 	const restart = stopped();
-	const started = { via: 'cli' as const, actor: 'admin', force: true as const };
+	const started = { via: 'cli' as const, actor: { kind: 'admin' as const, subject: 'admin' }, force: true as const };
 	expect(releaseBeginning(stream(), plan(), restart, started)).toEqual({
 		kind: 'restart-stopped-release',
 		restart,
 		started,
 	});
-	expect(releaseBeginning(stream(), plan(), restart, { via: 'cli', actor: 'admin' })).toEqual({
-		kind: 'release-without-preparation',
-	});
+	expect(releaseBeginning(stream(), plan(), restart, { via: 'cli', actor: { kind: 'admin', subject: 'admin' } }))
+		.toEqual({
+			kind: 'release-without-preparation',
+		});
 	const edited = plan({ edits: [{ path: 'Cargo.toml', before: '', after: '' }] });
 	expect(releaseBeginning(stream(), edited, undefined, undefined)).toEqual({ kind: 'managed-preparation' });
 	const delegated = stream(main => {

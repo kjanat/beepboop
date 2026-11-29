@@ -97,7 +97,7 @@ test('a GitHub-cancelled run can be cancelled to stop recovery, and an operator 
 	run.status = 'completed';
 	run.conclusion = 'cancelled';
 	const cancelled = await coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) });
-	expect([cancelled.state, cancelled.cancelledBy]).toEqual(['cancelled', String(ownerId)]);
+	expect([cancelled.state, cancelled.cancelledBy]).toEqual(['cancelled', { kind: 'admin', subject: String(ownerId) }]);
 	expect(cancellations).toEqual([]);
 	await expect(coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) })).rejects.toThrow(
 		'Execution has already finished',

@@ -10,7 +10,7 @@ import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.t
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor, parseActor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -247,7 +247,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					if (prior?.sourceSha === execution.sourceSha && execution.reason === reason) return execution;
 					const request = prior?.sourceSha === execution.sourceSha
 						? prior
-						: { actor: formatActor(actor), sourceSha: execution.sourceSha };
+						: { actor, sourceSha: execution.sourceSha };
 					const stopped = stoppedByGateFindings(execution, problems);
 					const next: Execution = stopped.state === 'awaiting-approval'
 						? { ...stopped, approvalRequest: request }
@@ -374,7 +374,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const request = execution.approvalRequest;
 					if (request) {
 						const attempt = request.sourceSha === execution.sourceSha
-							? approve(execution, parseActor(request.actor), 'queue')
+							? approve(execution, request.actor, 'queue')
 							: Effect.fail(precondition('The approved source commit changed'));
 						const result = yield* Effect.result(attempt);
 						if (Result.isFailure(result)) {

@@ -105,9 +105,12 @@ test('stored executions keep only the fields their state can have', async () => 
 		approvalRequest: { actor: 'octo', sourceSha: 's'.repeat(40) },
 		dispatchedAt: 4,
 	});
-	expect([waiting.approvalRequest?.actor, 'dispatchedAt' in waiting]).toEqual(['octo', false]);
+	expect([waiting.approvalRequest?.actor, 'dispatchedAt' in waiting]).toEqual([
+		{ kind: 'admin', subject: 'octo' },
+		false,
+	]);
 	const cancelled = decodeExecutionV1({ ...document, state: 'cancelled', cancelledBy: 'octo', dispatchedAt: 4 });
-	expect([cancelled.cancelledBy, 'dispatchedAt' in cancelled]).toEqual(['octo', false]);
+	expect([cancelled.cancelledBy, 'dispatchedAt' in cancelled]).toEqual([{ kind: 'admin', subject: 'octo' }, false]);
 }, 30_000);
 
 test('a transition drops the fields the next state cannot have', async () => {
@@ -122,9 +125,9 @@ test('a transition drops the fields the next state cannot have', async () => {
 	expect([dispatching.dispatchedAt, 'approvalRequest' in dispatching, dispatching.notBefore]).toEqual([7, false, 5]);
 	const running = inState(dispatching, 'running');
 	expect('dispatchedAt' in running).toBe(false);
-	const cancelled = { ...inState(running, 'cancelled'), cancelledBy: 'octo' };
+	const cancelled = { ...inState(running, 'cancelled'), cancelledBy: { kind: 'admin' as const, subject: 'octo' } };
 	expect('cancelledBy' in inState(cancelled, 'failed')).toBe(false);
-	expect(inState(waiting, 'awaiting-approval').approvalRequest?.actor).toBe('octo');
+	expect(inState(waiting, 'awaiting-approval').approvalRequest?.actor).toEqual({ kind: 'admin', subject: 'octo' });
 }, 30_000);
 
 test('a stored execution with an event ID string loads with its typed trigger', async () => {

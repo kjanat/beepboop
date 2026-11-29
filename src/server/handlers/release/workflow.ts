@@ -5,7 +5,7 @@ import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor, parseActor, runAttemptActor } from '@/domain/audit.ts';
+import { parseActor, runAttemptActor } from '@/domain/audit.ts';
 import { reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
@@ -187,7 +187,7 @@ export const workflowEndpoints = {
 			}, context);
 			const actor: Actor = { kind: 'action-start', repository: identity.repository, runId: identity.runId };
 			return executionViewOf(
-				yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor: formatActor(actor) }),
+				yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor }),
 			);
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>

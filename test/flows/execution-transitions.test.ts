@@ -110,10 +110,10 @@ test('supersede, cancel, rate limit, admit and reopen each build a new execution
 		'cancelled',
 		'Superseded by newer',
 	]);
-	const cancelled = cancelledBy(failed, 'octo');
+	const cancelled = cancelledBy(failed, { kind: 'admin', subject: 'octo' });
 	expect([cancelled.state, cancelled.cancelledBy, cancelled.reason]).toEqual([
 		'cancelled',
-		'octo',
+		{ kind: 'admin', subject: 'octo' },
 		'Cancelled by octo',
 	]);
 	const deferred = deferredForRateLimit(execution({ runId: 7 }), 8, 10_000);

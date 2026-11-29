@@ -339,7 +339,7 @@ async function forcedRelease() {
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner', force: true },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' }, force: true },
 	});
 	await world.wait(60_000);
 	const run = repository.runs.find(entry => entry.inputs.beepboop_execution_id === waiting.id);
