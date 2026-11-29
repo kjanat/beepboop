@@ -109,7 +109,7 @@ test('cold requests repair one bounded tail and refuse partial execution or comp
 		);
 		db.reset();
 		await expect(Effect.runPromise(new Store(db).completionEvidence([candidate]))).rejects.toThrow(
-			'maintenance is pending',
+			'Release completion backfill is pending',
 		);
 		expect(db.queries.length).toBeLessThanOrEqual(5);
 		expect(db.sqlite.query('SELECT COUNT(*) AS count FROM releases WHERE completion_format=1').get()).toEqual({
