@@ -10,12 +10,14 @@ import { emit, failure } from '@/cli/render/output.ts';
 import { executionTable, executionView, planView } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
 import { executionView as executionViewSchema, releaseSetRequest } from '@/contract/views.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
+type ReviewOperation = 'plan' | typeof prepareOperation | 'plan-set' | 'prepare-set';
 interface Review {
-	plan: string;
-	prepare: string;
+	plan: ReviewOperation;
+	prepare: ReviewOperation;
 	subject: string;
 }
 interface ReviewFlags {
@@ -27,7 +29,7 @@ interface ReviewFlags {
 type ReleaseRequest<I> = I & { repositoryId: number; stream: string };
 interface ReleaseReview<I> {
 	review: Review;
-	operation: string;
+	operation: ReviewOperation;
 	flags: ReviewFlags;
 	repository: string;
 	input: Effect.Effect<I, CLIError>;
@@ -44,7 +46,7 @@ function releaseSetPlanFile(path: string, raw: unknown) {
 		? Effect.succeed({ plan: plan.data })
 		: Effect.fail(failure(`${path} is not a release plan: ${plan.error.message}`, 'INVALID_FILE'));
 }
-const singleReview: Review = { plan: 'plan', prepare: 'prepare', subject: 'Prepare' };
+const singleReview: Review = { plan: 'plan', prepare: prepareOperation, subject: 'Prepare' };
 const setReview: Review = { plan: 'plan-set', prepare: 'prepare-set', subject: 'prepare-set' };
 const releaseStream = flag.string().prompt({ kind: 'input', message: 'Release stream' }).required();
 const reviewFlags = (review: Review) => ({
@@ -53,7 +55,7 @@ const reviewFlags = (review: Review) => ({
 	),
 	planId: flag.string().describe(`Required for ${review.prepare}: plan identity from ${review.plan}`),
 });
-function reviewPrompts(review: Review, operation: string): InteractiveResult {
+function reviewPrompts(review: Review, operation: ReviewOperation): InteractiveResult {
 	return operation === review.prepare
 		? {
 			sourceSha: { kind: 'input', message: 'Reviewed source SHA from plan' },
@@ -109,7 +111,7 @@ function reviewRelease<I extends object>(
 	}));
 }
 let releaseGroup = group('releases').description('Preview and prepare releases through repository policy');
-for (const operation of ['plan', 'prepare'] as const) {
+for (const operation of ['plan', prepareOperation] as const) {
 	const reviewed = reviewFlags(singleReview);
 	releaseGroup = releaseGroup.command(
 		repository(
@@ -172,8 +174,9 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 			),
 	);
 }
-export const releases = releaseGroup.command(
-	base('start', 'Start publication for a completed monorepo release set')
+const startSetCommandName = 'start-set';
+function startSetCommand(name: string) {
+	return base(name, 'Start publication for a completed monorepo release set')
 		.arg('preparationId', arg.string().prompt({ kind: 'input', message: 'Preparation ID' }).required()).flag(
 			'sourceSha',
 			flag.string({ pattern: shaPattern }).prompt({ kind: 'input', message: 'Reviewed source commit SHA' })
@@ -181,6 +184,9 @@ export const releases = releaseGroup.command(
 		)
 		.action(connected((client, { flags, args, out }) =>
 			Effect.gen(function*() {
+				if (name !== startSetCommandName) {
+					out.warn(`beepboop releases ${name} is deprecated. Use beepboop releases ${startSetCommandName}.`);
+				}
 				const look = lookOf(out);
 				yield* executionTable(
 					out,
@@ -195,5 +201,8 @@ export const releases = releaseGroup.command(
 					),
 				);
 			})
-		)),
+		));
+}
+export const releases = releaseGroup.command(startSetCommand(startSetCommandName)).command(
+	startSetCommand('start').hidden(),
 );

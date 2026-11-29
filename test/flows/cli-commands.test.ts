@@ -395,7 +395,7 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const id = (await Effect.runPromise(client.call(routes.executionsList, {})))
 		.find(row => row.operation === 'prepare')?.id ?? '';
 	expect(preparation).toBe(id.slice(0, 12));
-	const startArgs = ['releases', 'start', id, '--sourceSha', merged.sha];
+	const startArgs = ['releases', 'start-set', id, '--sourceSha', merged.sha];
 	const started = await runCli(startArgs);
 	expect([started.exitCode, started.stderr.join('')]).toEqual([0, '']);
 	expect(started.activity).toContainEqual({
@@ -411,6 +411,14 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const piped = await app.execute(startArgs, { isTTY: false, env: {} });
 	expect(piped.exitCode).toBe(0);
 	expect([...piped.stdout, ...piped.stderr].join('')).not.toContain('Starting the release set');
+	const deprecated = await runCli(['releases', 'start', id, '--sourceSha', merged.sha]);
+	expect(deprecated.stderr.join('')).toContain(
+		'beepboop releases start is deprecated. Use beepboop releases start-set.',
+	);
+	expect(deprecated.activity).toContainEqual({
+		type: 'spinner:start',
+		text: `Starting the release set ${id.slice(0, 12)} at ${merged.sha.slice(0, 12)}`,
+	});
 });
 
 test('releases plan-set refuses a plan file that is not a release plan before calling the server', async () => {

@@ -195,10 +195,10 @@ Independent monorepo releases take a JSON plan, described in
 beepboop releases plan-set OWNER/REPO --stream main --plan release-plan.json
 beepboop releases prepare-set OWNER/REPO --stream main --plan release-plan.json \
   --sourceSha REVIEWED_SOURCE_SHA --planId REVIEWED_PLAN_ID
-beepboop releases start PREPARATION_ID --sourceSha MERGED_COMMIT_SHA
+beepboop releases start-set PREPARATION_ID --sourceSha MERGED_COMMIT_SHA
 ```
 
-`releases start` accepts only preparations from `prepare-set`. Run it after
+`releases start-set` accepts only preparations from `prepare-set`. Run it after
 preparation finishes and the PR is reviewed and merged, with the merged commit.
 Shared-version preparations follow the stream's publication policy instead.
 
