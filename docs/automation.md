@@ -1873,7 +1873,7 @@ destination checkout. The dashboard's execution-history limit leaves release
 events and subscription deliveries in place.
 
 Enable the `pre-commit` manager to discover remote hook references. The
-`POST /api/releases/update-references` endpoint accepts `repositoryId`,
+`POST /api/hooks/update` endpoint accepts `repositoryId`,
 `releaseEventId` and `preview` (default true). With `preview` true, the
 endpoint returns the edits. With `preview` false, it opens a PR. Updates use a
 verified release event, keep SHA pins and YAML comments, and skip `local` and

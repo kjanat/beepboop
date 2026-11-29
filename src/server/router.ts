@@ -33,10 +33,12 @@ export const rawRoutes: ReadonlyMap<string, RawRoute> = new Map<string, RawRoute
 
 const table = new Map<string, Map<Method, RouteId>>();
 for (const id of routeIds) {
-	const { path, method } = routes[id];
-	const methods = table.get(path) ?? new Map<Method, RouteId>();
-	methods.set(method, id);
-	table.set(path, methods);
+	const { path, deprecatedPath, method } = routes[id];
+	for (const served of deprecatedPath ? [path, deprecatedPath] : [path]) {
+		const methods = table.get(served) ?? new Map<Method, RouteId>();
+		methods.set(method, id);
+		table.set(served, methods);
+	}
 }
 
 export function resolve(method: string, path: string): RouteId | undefined {
@@ -76,8 +78,16 @@ export function dispatch(
 		if (!methods) return yield* notFound('route', 'Not found');
 		const id = resolve(request.method, path);
 		if (!id) return yield* methodNotAllowed([...methods.keys()]);
-		const method = routes[id].method;
+		const route = routes[id];
+		const deprecated = path === route.deprecatedPath;
+		if (deprecated) {
+			yield* Effect.logWarning('route.deprecated').pipe(Effect.annotateLogs({ path, replacement: route.path }));
+		}
 		const endpoint: Pick<Endpoint<never>, 'run'> = endpoints[id];
-		return Response.json(yield* endpoint.run({ request, env, service }, input(request, method)));
+		const body = yield* endpoint.run({ request, env, service }, input(request, route.method));
+		return Response.json(
+			body,
+			deprecated ? { headers: { Deprecation: 'true', Link: `<${route.path}>; rel="successor-version"` } } : undefined,
+		);
 	}));
 }

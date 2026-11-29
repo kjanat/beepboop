@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import { env as runtimeEnv } from '@root/test/support/cloudflare-workers.ts';
 import { bearer, bearerRequest, reply } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
@@ -98,13 +99,17 @@ async function refused(work: Promise<unknown>): Promise<ApiFailure> {
 
 test('the route table answers every path the old router answered, and nothing else', async () => {
 	const served = new Set([
-		...routeIds.map(id => `${routes[id].method} ${routes[id].path}`),
+		...routeIds.flatMap(id => {
+			const { method, path, deprecatedPath } = routes[id];
+			return [path, ...deprecatedPath ? [deprecatedPath] : []].map(served => `${method} ${served}`);
+		}),
 		...[...rawRoutes].flatMap(([path, raw]) => raw.methods.map(method => `${method} ${path}`)),
 	]);
 	expect([...served].filter(entry => !legacy.some(old => old === entry))).toEqual([
 		'POST /api/repositories/resolve',
 		'POST /api/repositories/gates',
 		'POST /api/repositories/gates/skip',
+		'POST /api/hooks/update',
 		'POST /api/executions/get',
 		'POST /api/executions/backfill',
 		'POST /api/executions/checks',
@@ -141,6 +146,26 @@ test('the route table answers every path the old router answered, and nothing el
 	expect(anonymous.status).toBe(401);
 	expect(decodeSync(errorEnvelope, anonymous.body).problem).toEqual({ code: 'unauthenticated' });
 	expect(world.network.unrouted).toEqual([]);
+});
+
+test('the old hook update path answers like the new one and warns that it is deprecated', async () => {
+	const token = await world.cliSession();
+	const repository = await discoveredWidget(world, token);
+	const body = JSON.stringify({ repositoryId: repository.id, releaseEventId: 'missing' });
+	const post = (path: string) =>
+		world.handle(
+			new Request(`${origin}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body }),
+		);
+	const logs = loggedErrors();
+	const [current, old] = [await post(routes.hooksUpdate.path), await post('/api/releases/update-references')];
+	expect([old.status, await old.json()]).toEqual([current.status, await current.json()]);
+	expect(logs.events()).toContainEqual(
+		expect.objectContaining({
+			event: 'route.deprecated',
+			path: '/api/releases/update-references',
+			replacement: '/api/hooks/update',
+		}),
+	);
 });
 
 test('contract calls round-trip through the server for a discovered repository', async () => {
