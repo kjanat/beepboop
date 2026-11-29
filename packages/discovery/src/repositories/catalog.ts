@@ -1,5 +1,4 @@
 import { Clock, Effect, Schema } from 'effect';
-import type { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import { discover } from '@/discovery/discover.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
@@ -12,12 +11,20 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
-import type { Access, RepositoryDiscovery } from '@/domain/repository.ts';
+import type { Access, Enrollment, InstallationState, RepositoryDiscovery } from '@/domain/repository.ts';
+import { installationAccess } from '@/domain/repository.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
-import type { InstallationState } from '@/github/app.ts';
 
+export interface RepositoryRecords {
+	get(id: number): Effect.Effect<RepositoryRecord | undefined, DomainError>;
+	readonly enrollments: Effect.Effect<Enrollment[], DomainError>;
+	setAccess(id: number, access: Access): Effect.Effect<boolean, DomainError>;
+	saveDiscovery(
+		discovery: RepositoryDiscovery,
+	): Effect.Effect<{ repository: RepositoryRecord; document: string }, DomainError>;
+}
 export interface CatalogSources {
-	readonly store: RepositoryStore;
+	readonly store: RepositoryRecords;
 	installation(name: string): Effect.Effect<InstallationState, DomainError>;
 	identify(name: string): Effect.Effect<number, DomainError>;
 	snapshot(name: string, id: number): Effect.Effect<Snapshot, DomainError>;
@@ -45,7 +52,7 @@ export class RepositoryCatalog {
 				Effect.mapError(error => invalid(error.message, ['repository'])),
 			);
 			const name = wanted.name.toLowerCase(), owner = wanted.owner?.toLowerCase();
-			const matches = (yield* this.sources.store.enrollments()).filter(repository => {
+			const matches = (yield* this.sources.store.enrollments).filter(repository => {
 				const [candidateOwner = '', candidateName = ''] = repository.name.toLowerCase().split('/');
 				return candidateName === name && (owner === undefined || candidateOwner === owner);
 			});
@@ -72,9 +79,7 @@ export class RepositoryCatalog {
 	access(name: string): Effect.Effect<Access, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sources.installation(name).pipe(
-				Effect.map((installation): Access =>
-					installation === 'active' ? { kind: 'active' } : { kind: 'suspended', since: clock.currentTimeMillisUnsafe() }
-				),
+				Effect.map(installation => installationAccess(installation, clock.currentTimeMillisUnsafe())),
 			);
 		});
 	}
@@ -88,7 +93,7 @@ export class RepositoryCatalog {
 				yield* this.setAccess(repositoryId, { kind: 'active' });
 				return yield* this.refresh(name, repositoryId);
 			}
-			const enrolled = (yield* this.sources.store.enrollments())
+			const enrolled = (yield* this.sources.store.enrollments)
 				.find(entry => entry.id === id || entry.name === name);
 			const stored = enrolled && (yield* this.sources.store.get(enrolled.id));
 			if (!stored) {

@@ -11,7 +11,7 @@ import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Result, Schema, Struct } from 'effect';
-import { decodeRepositoryV1 } from '@/discovery/repositories/codec-v1.ts';
+import { decodeRepositoryV1 } from '@/discovery/adapters/d1/codec-v1.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { deprecatedKeys } from '@/domain/configuration/names.ts';

@@ -14,7 +14,8 @@ import { Effect, Schema, Struct } from 'effect';
 import { Automation, withAutomation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
 import { errorEnvelope } from '@/domain/problems/domain-error.ts';
-import { readiness } from '@/domain/repository.ts';
+import type { InstallationState } from '@/domain/repository.ts';
+import { installationAccess, readiness } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -273,4 +274,15 @@ test('repository access storage rejects contradictory access and suspension colu
 	) {
 		expect(() => world.db.execute(`UPDATE repositories SET ${assignment} WHERE id=?`, [repository.id])).toThrow();
 	}
+});
+
+test.each<InstallationState>(['suspended', 'uninstalled'])(
+	'a %s installation gives suspended access from now',
+	installation => {
+		expect(installationAccess(installation, 1234)).toEqual({ kind: 'suspended', since: 1234 });
+	},
+);
+
+test('an active installation gives active access', () => {
+	expect(installationAccess('active', 1234)).toEqual({ kind: 'active' });
 });

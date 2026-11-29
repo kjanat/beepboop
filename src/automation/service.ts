@@ -779,7 +779,7 @@ export class AutomationService {
 					installation.action === 'created' ? installation.repositories : installation.repositories_added,
 				);
 				const all = installation.action === 'created' && installation.repository_selection === 'all';
-				for (const repository of yield* this.store.repositories.enrollments()) {
+				for (const repository of yield* this.store.repositories.enrollments) {
 					const access: Access | undefined =
 						installation.action === 'deleted' || installation.action === 'suspend' || removed.has(repository.id)
 							? { kind: 'suspended', since: clock.currentTimeMillisUnsafe() }

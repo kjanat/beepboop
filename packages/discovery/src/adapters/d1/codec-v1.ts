@@ -110,6 +110,16 @@ const repositorySchema: Schema.Codec<StoredRepository, unknown> = mutableStruct(
 	findings: Schema.optional(mutableArray(storedDiagnostic)),
 	updatedAt: Schema.Finite,
 });
+const repositoryDocument = Schema.fromJsonString(repositorySchema);
+const legacySuspension = 'App access removed or suspended';
+
 export function decodeRepositoryV1(value: unknown): RepositoryRecord {
 	return identifyRepository(decodeSync(repositorySchema, value));
+}
+export function decodeRepositoryDocument(document: string): RepositoryRecord {
+	const repository = identifyRepository(decodeSync(repositoryDocument, document));
+	return { ...repository, diagnostics: repository.diagnostics.filter(entry => entry.message !== legacySuspension) };
+}
+export function encodeRepositoryDocument(repository: RepositoryRecord): string {
+	return JSON.stringify(encodeRepository(identifyRepository(encodeRepository(repository))));
 }

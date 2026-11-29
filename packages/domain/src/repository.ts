@@ -7,7 +7,23 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 
 export type Access = { kind: 'active' } | { kind: 'suspended'; since: number };
+export type InstallationState = 'active' | 'suspended' | 'uninstalled';
 export type RepositoryDiscovery = Omit<RepositoryRecord, 'access'>;
+export interface Enrollment {
+	id: number;
+	name: string;
+	access: Access;
+}
+
+export function installationAccess(installation: InstallationState, now: number): Access {
+	switch (installation) {
+		case 'active':
+			return { kind: 'active' };
+		case 'suspended':
+		case 'uninstalled':
+			return { kind: 'suspended', since: now };
+	}
+}
 
 declare const ready: unique symbol;
 export type ReadyRepository = RepositoryRecord & {

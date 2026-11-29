@@ -73,7 +73,7 @@ export function sweep(automation: AutomationService): Effect.Effect<void, Domain
 		yield* automation.changes.prune(clock.currentTimeMillisUnsafe() - changeRetention);
 		yield* Effect.suspend(() => deliverPending(automation.eventDelivery()));
 		yield* automation.winget().reconcile();
-		for (const repository of yield* automation.store.repositories.enrollments()) {
+		for (const repository of yield* automation.store.repositories.enrollments) {
 			// Next scheduled pass retries; preserve the last known configuration.
 			yield* scheduledRepository(automation, repository).pipe(
 				logRecovered('repository.scheduled.failed', { repositoryId: repository.id, repository: repository.name }),

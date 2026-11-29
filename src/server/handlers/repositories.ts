@@ -11,7 +11,7 @@ import {
 import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
 import { routes } from '@/contract/routes.ts';
 import { discover } from '@/discovery/discover.ts';
-import { encodeRepository } from '@/discovery/repositories/codec-v1.ts';
+import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';

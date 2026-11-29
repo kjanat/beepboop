@@ -5,6 +5,7 @@ import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { InstallationState } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import { botIdentityOf, botLogin } from '@/github/bot-identity.ts';
@@ -28,8 +29,6 @@ export function isPermissionLevel(value: unknown): value is PermissionLevel {
 }
 
 export type { BotIdentity } from '@/github/bot-identity.ts';
-
-export type InstallationState = 'active' | 'suspended' | 'uninstalled';
 
 export const missingInstallationPermissions = 'GitHub App installation lacks required permissions';
 
