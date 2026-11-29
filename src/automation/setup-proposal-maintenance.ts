@@ -156,7 +156,7 @@ export function followsProposal(saved: SetupDocument | undefined, body: string):
 }
 
 /** Reconcile an already-open proposal after discovery, without starting a release or changing human edits. */
-export function maintainSetup(
+export function reconcileSetupProposalAfterDiscovery(
 	store: Store,
 	gateway: RepositoryGateway,
 	snapshot: Snapshot,

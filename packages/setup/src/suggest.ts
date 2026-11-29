@@ -20,7 +20,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { adoptionChoices } from '@/setup/adoption.ts';
 import { preparationWorkflowOf } from '@/setup/choices.ts';
-import { completeTaggedStreams } from '@/setup/completion.ts';
+import { addGeneratedWorkflowsToObservedTagStreams } from '@/setup/observed-tag-stream-workflows.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
@@ -63,7 +63,9 @@ export function suggested(
 	]);
 	if (!names.size) {
 		const adopted = adoptionChoices(graph, inventory, snapshot.repository.name);
-		if (adopted.length) return { streams: completeTaggedStreams(adopted, snapshot, inventory, graph) };
+		if (adopted.length) {
+			return { streams: addGeneratedWorkflowsToObservedTagStreams(adopted, snapshot, inventory, graph) };
+		}
 		names.add(defaultStreamName);
 	}
 	const key = (reference: string) => selectorKey(reference, inventory.packages);

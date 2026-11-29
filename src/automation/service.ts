@@ -5,9 +5,9 @@ import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
 	currentOptions,
-	maintainSetup,
 	previouslyGeneratedSetupEdits,
 	rebuildingStatus,
+	reconcileSetupProposalAfterDiscovery,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import { Store } from '@/automation/store.ts';
@@ -328,7 +328,12 @@ export class AutomationService {
 			refreshed: (name, repository, saved, snapshot) =>
 				Effect.gen({ self: this }, function*() {
 					const released = yield* this.startManifestReleasesAndRecordDiagnostics(name, repository, saved);
-					yield* maintainSetup(this.store, this.gateway, snapshot, this.publishingAccess(snapshot.repository)).pipe(
+					yield* reconcileSetupProposalAfterDiscovery(
+						this.store,
+						this.gateway,
+						snapshot,
+						this.publishingAccess(snapshot.repository),
+					).pipe(
 						this.store.auditFailure(beepboopActor, 'repository.setup.failed', name),
 					);
 					yield* this.winget().watch(released);

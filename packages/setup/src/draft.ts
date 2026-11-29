@@ -62,7 +62,11 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
-import { completeChoices, withDependencies, workflowPublishesGitHubRelease } from '@/setup/choices.ts';
+import {
+	fillSetupChoiceDefaultsFromRepository,
+	withDependencies,
+	workflowPublishesGitHubRelease,
+} from '@/setup/choices.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
 import type {
@@ -121,7 +125,7 @@ function inferredSetupFromRepository(
 		const suggestion = suggested(snapshot, workflows, inventory, graph, resolved, baseline.saved, candidates);
 		const normalized = safeDecode(setupChoicesSchema, suggestion);
 		const requested = normalized.success ? normalized.data : suggestion;
-		const inferredChoices = completeChoices(
+		const inferredChoices = fillSetupChoiceDefaultsFromRepository(
 			snapshot,
 			inventory,
 			{ ...requested, streams: withDependencies(inventory, requested) },
@@ -152,7 +156,7 @@ export function inferredConfiguration(
 				return { ...stream, release };
 			}),
 		};
-		const adopted = completeChoices(
+		const adopted = fillSetupChoiceDefaultsFromRepository(
 			snapshot,
 			inventory,
 			{ ...unbuilt, streams: withDependencies(inventory, unbuilt) },
@@ -178,7 +182,9 @@ function draftSetup(
 			resolved,
 		);
 		const chosen = input === undefined ? undefined : (yield* decodeRequest(setupChoicesInputCodec, input)).choices;
-		const choices = chosen ? completeChoices(snapshot, inventory, chosen, written) : inferredChoices;
+		const choices = chosen
+			? fillSetupChoiceDefaultsFromRepository(snapshot, inventory, chosen, written)
+			: inferredChoices;
 		const inferred = input === undefined || structurallyEqual(choices, inferredChoices);
 		const { plan: drafts, proposedConfiguration } = yield* drafted(
 			snapshot,

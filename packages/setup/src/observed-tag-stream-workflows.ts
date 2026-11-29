@@ -39,7 +39,7 @@ function unusedFile(base: string, taken: string[]): string {
 	taken.push(file);
 	return file;
 }
-export function completeTaggedStreams(
+export function addGeneratedWorkflowsToObservedTagStreams(
 	streams: Stream[],
 	snapshot: Snapshot,
 	inventory: Inventory,
@@ -48,24 +48,24 @@ export function completeTaggedStreams(
 	const tagged = streams.filter(stream => stream.observe?.some(entry => entry.ref?.startsWith(tagRefPrefix)));
 	const taken = inventory.workflows.map(workflow => workflow.file);
 	const names = new Set(streams.map(entry => entry.name));
-	const completions = new Map(
+	const generatedByStream = new Map(
 		tagged.flatMap(stream => {
-			const completion = completeTaggedStream(
+			const generated = generatedWorkflowsForObservedTagStream(
 				stream,
 				tagged.length === 1,
 				{ streams, snapshot, inventory, graph },
 				taken,
 				names,
 			);
-			return completion ? [[stream, completion] as const] : [];
+			return generated ? [[stream, generated] as const] : [];
 		}),
 	);
 	return [
-		...streams.map(entry => completions.get(entry)?.completed ?? entry),
-		...[...completions.values()].flatMap(completion => completion.independent),
+		...streams.map(entry => generatedByStream.get(entry)?.completed ?? entry),
+		...[...generatedByStream.values()].flatMap(generated => generated.independent),
 	];
 }
-function completeTaggedStream(
+function generatedWorkflowsForObservedTagStream(
 	stream: Stream,
 	absorbs: boolean,
 	{ streams, snapshot, inventory, graph }: {

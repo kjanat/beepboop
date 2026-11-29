@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
-import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
+import { reconcileSetupProposalAfterDiscovery } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -23,10 +23,16 @@ export class SetupRebuild extends Context.Service<SetupRebuild, {
 						const repository = yield* store.repositories.get(edit.repositoryId);
 						if (repository && readiness(repository).kind !== 'suspended') {
 							const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id);
-							yield* maintainSetup(store, gateway, snapshot, automation.publishingAccess(snapshot.repository), {
-								number: edit.number,
-								choices: edit.choices,
-							});
+							yield* reconcileSetupProposalAfterDiscovery(
+								store,
+								gateway,
+								snapshot,
+								automation.publishingAccess(snapshot.repository),
+								{
+									number: edit.number,
+									choices: edit.choices,
+								},
+							);
 						}
 					}).pipe(store.auditFailure(beepboopActor, 'repository.setup.failed', `${edit.repositoryId} ${edit.head}`)),
 			});

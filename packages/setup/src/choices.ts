@@ -35,7 +35,7 @@ export function preparationWorkflowOf(workflow: SetupWorkflow | undefined): Setu
 	const { tagPrefix: _tagPrefix, binaries: _binaries, ...preparation } = workflow;
 	return preparation;
 }
-export function completeChoices(
+export function fillSetupChoiceDefaultsFromRepository(
 	snapshot: Snapshot,
 	inventory: Inventory,
 	choices: SetupChoices,
