@@ -20,6 +20,8 @@ import type { VerificationContext } from '@/publication/registries/context.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
 import { LookupOutcome, publicationStatus, VerificationOutcome } from '@/publication/registries/outcome.ts';
 
+const channelLookupBatchSize = 8;
+
 export interface Manager extends Discoverer {
 	verifyPublication?(
 		publication: Publication,
@@ -146,9 +148,9 @@ export class ManagerRegistry extends DiscoveryRegistry {
 			const { destinations: _destinations, ...rest } = inventory;
 			const repositoryChannels = inventory.channels ?? [];
 			const destinations: ChannelOutcome[] = [];
-			for (let offset = 0; offset < repositoryChannels.length; offset += 8) {
+			for (let offset = 0; offset < repositoryChannels.length; offset += channelLookupBatchSize) {
 				destinations.push(
-					...yield* channels(repositoryChannels.slice(offset, offset + 8), channel => channel.manifest),
+					...yield* channels(repositoryChannels.slice(offset, offset + channelLookupBatchSize), channel => channel.manifest),
 				);
 			}
 			return {

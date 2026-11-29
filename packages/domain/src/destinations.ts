@@ -22,6 +22,10 @@ export type Channel =
 	}
 	| { destination: 'scoop'; repository: string; directory: string; name: string; manifest: string }
 	| { destination: 'aur'; name: string; manifest: string };
+export type RepositoryChannel = Exclude<Channel, { destination: 'aur' }>;
+export function channelManifestFile(channel: RepositoryChannel): string {
+	return `${channel.name}.${channel.destination === 'scoop' ? 'json' : 'rb'}`;
+}
 export function channelKey(channel: Channel): string {
 	return channel.destination === 'aur'
 		? `aur:${channel.name}`

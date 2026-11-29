@@ -1,3 +1,5 @@
+import type { KnownPackageType } from '@/domain/purl/identity.generated.ts';
+
 export const managerNames = [
 	'pre-commit',
 	'cargo',
@@ -83,7 +85,7 @@ export interface ManagerDestinations {
 	secondary: readonly ManagerDestinationId[];
 }
 export interface ManagerSpec {
-	purlType: string | undefined;
+	purlType: KnownPackageType | undefined;
 	manifests: readonly RegExp[];
 	markers: readonly RegExp[];
 	lockfiles: readonly string[];

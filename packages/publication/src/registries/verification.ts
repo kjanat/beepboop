@@ -75,6 +75,7 @@ export function verifiedPublication(publication: Publication, outcome: CheckOutc
 	});
 }
 export const verificationFailure = 'verification request failed';
+export const invalidRegistryResponse = 'invalid registry response';
 /** Transport handling is shared; registry response semantics belong to each adapter. */
 export function verifyRegistry(
 	publication: Publication,
@@ -150,7 +151,7 @@ function lookup(
 		const version = yield* read(response).pipe(Effect.mapError(error => {
 			const cause = error instanceof ResponseReadError ? error.cause : error;
 			if (cause instanceof Error && cause.name === 'TimeoutError') return 'request timed out';
-			return cause instanceof SyntaxError ? 'invalid registry response' : 'registry response could not be read';
+			return cause instanceof SyntaxError ? invalidRegistryResponse : 'registry response could not be read';
 		}));
 		if (version === unpublished) return VerificationOutcome.Missing({ url });
 		if (version instanceof LookupFailure) {

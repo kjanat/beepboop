@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import type { Channel, ChannelOutcome } from '@/domain/destinations.ts';
-import { tracksBranch } from '@/domain/destinations.ts';
+import { channelManifestFile, tracksBranch } from '@/domain/destinations.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { LookupOutcome } from '@/publication/registries/outcome.ts';
@@ -48,11 +48,11 @@ function latest(channel: Channel, request: Fetcher): Effect.Effect<LookupOutcome
 	if (channel.destination === 'scoop') {
 		return latestVersion(
 			request,
-			raw(channel.repository, channel.directory, `${channel.name}.json`),
+			raw(channel.repository, channel.directory, channelManifestFile(channel)),
 			body => safeDecode(scoopManifest, body).data?.version,
 		);
 	}
-	return latestText(request, raw(channel.repository, channel.directory, `${channel.name}.rb`), formulaVersion);
+	return latestText(request, raw(channel.repository, channel.directory, channelManifestFile(channel)), formulaVersion);
 }
 export function checkChannel(
 	channel: Channel,

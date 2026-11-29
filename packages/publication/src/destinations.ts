@@ -7,7 +7,7 @@ import type {
 	RegistryOutcome,
 	RegistryState,
 } from '@/domain/destinations.ts';
-import { channelKey, isChannelOutcome } from '@/domain/destinations.ts';
+import { channelKey, channelManifestFile, isChannelOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { githubHref, registryHref } from '@/publication/links.ts';
 import type { WinGetSubmission } from '@/publication/winget/submission.ts';
@@ -28,8 +28,7 @@ export function wingetOutcome(submission: WinGetSubmission | undefined): Manifes
 
 export function channelHref(channel: Channel): string {
 	if (channel.destination === 'aur') return `https://aur.archlinux.org/packages/${encodeURIComponent(channel.name)}`;
-	const file = `${channel.name}.${channel.destination === 'scoop' ? 'json' : 'rb'}`;
-	return githubHref(channel.repository, 'blob', 'HEAD', channel.directory, file);
+	return githubHref(channel.repository, 'blob', 'HEAD', channel.directory, channelManifestFile(channel));
 }
 
 export function destinationOutcomes(pkg: Package): RegistryOutcome[] {

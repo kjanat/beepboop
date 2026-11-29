@@ -7,6 +7,7 @@ import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
 import {
 	checkOutcomes,
+	invalidRegistryResponse,
 	latestVersion,
 	registryRequest,
 	unconfirmed,
@@ -59,7 +60,7 @@ export const vscodeManager: Adapter<'vscode'> = {
 			});
 			if (!response.ok) return result.failed(`HTTP ${response.status}`);
 			const versions = marketplaceVersions(yield* responseJson(response));
-			if (!versions) return result.failed('invalid registry response');
+			if (!versions) return result.failed(invalidRegistryResponse);
 			return versions.includes(publication.version) ? result.published() : result.pending();
 		}).pipe(Effect.scoped, Effect.orElseSucceed(() => result.failed(verificationFailure)));
 	},
@@ -93,7 +94,7 @@ export const vscodeManager: Adapter<'vscode'> = {
 						const found = safeDecode(openVsxExtension, yield* responseJson(response));
 						return found.success && found.data.version === publication.version
 							? result.published()
-							: result.failed('invalid registry response');
+							: result.failed(invalidRegistryResponse);
 					}).pipe(Effect.scoped, Effect.orElseSucceed(() => result.failed(verificationFailure)));
 				},
 			});
