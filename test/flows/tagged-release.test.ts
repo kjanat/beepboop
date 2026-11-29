@@ -557,7 +557,7 @@ test('a released Go module that tracks the stream tags is proposed as a companio
 	);
 });
 
-async function mergedSetup(tamper: boolean, login = 'octo') {
+async function mergedSetup(tamper: boolean, login = 'octo', headRef = 'automation/onboarding') {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
 	const plan = await discoverSetup(api, repository.name);
@@ -600,7 +600,7 @@ async function mergedSetup(tamper: boolean, login = 'octo') {
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login },
-			head: { ref: 'automation/onboarding', repo: { id: repository.id } },
+			head: { ref: headRef, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
@@ -627,6 +627,10 @@ test('a setup PR merged by someone else grants nothing', async () => {
 
 test('a setup PR whose generated files changed before the merge grants nothing', async () => {
 	expect(await mergedSetup(true)).toEqual([]);
+});
+
+test('a merged pull request from a branch outside setup grants nothing', async () => {
+	expect(await mergedSetup(false, 'octo', 'feature/widget')).toEqual([]);
 });
 
 test('an uncustomized setup PR follows the current proposal when the default branch changes', async () => {

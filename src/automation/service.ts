@@ -44,6 +44,7 @@ import { prepareOperation, releaseOperation, reservedOperations } from '@/domain
 import type { Access, ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
+import { isSetupBranch } from '@/domain/setup-branches.ts';
 import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
@@ -53,7 +54,7 @@ import type { Credentials } from '@/github/repository-gateway.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
-import type { InboxEvent, SetupPullEdit, SetupPullMerge } from '@/github/webhooks.ts';
+import type { InboxEvent, PullRequestEdited, PullRequestMerged } from '@/github/webhooks.ts';
 import { inboxEvent, verifySignature } from '@/github/webhooks.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -118,6 +119,12 @@ const webhookRepository = mutableStruct({
 	full_name: Schema.String,
 	owner: mutableStruct({ id: countSchema }),
 });
+
+function inboxEventConcernsAutomation(event: InboxEvent): boolean {
+	if (event.kind === 'pull_request') return isSetupBranch(event.edit.pull_request.head.ref);
+	if (event.kind === 'pull_request_merged') return isSetupBranch(event.merge.pull_request.head.ref);
+	return true;
+}
 
 export interface AutomationBindings extends AuthBindings, Credentials, WinGetBindings {
 	AUTOMATION: DurableObjectNamespace<AutomationCoordinator>;
@@ -809,7 +816,7 @@ export class AutomationService {
 			const delivery = request.headers.get('x-github-delivery');
 			if (!delivery) return new Response('Missing delivery', { status: 400 });
 			const received = safeDecode(inboxEvent, yield* Effect.fromResult(this.inbound(event, payload)));
-			if (received.success) {
+			if (received.success && inboxEventConcernsAutomation(received.data)) {
 				const data = received.data;
 				yield* this.coordinators.receive(repository.id, delivery, data);
 			}
@@ -824,7 +831,7 @@ export class AutomationService {
 	private inbound(event: string | null, payload: Record<string, unknown>): Parsed<unknown> {
 		if (event === 'pull_request') {
 			return Result.succeed(
-				payload.action === 'closed' ? { kind: 'setup_merged', merge: payload } : { kind: event, edit: payload },
+				payload.action === 'closed' ? { kind: 'pull_request_merged', merge: payload } : { kind: event, edit: payload },
 			);
 		}
 		if (event === 'push') return Result.succeed({ kind: event, ref: payload.ref });
@@ -857,7 +864,7 @@ export class AutomationService {
 			const repository = yield* this.store.repositories.get(repositoryId);
 			if (!repository) return;
 			if (event.kind === 'pull_request') return yield* this.setupEdited(repository, event.edit);
-			if (event.kind === 'setup_merged') return yield* this.setupMerged(repository, event.merge);
+			if (event.kind === 'pull_request_merged') return yield* this.setupMerged(repository, event.merge);
 			if (event.kind === 'release') {
 				if (event.action !== 'published') return;
 				const tag = event.tag;
@@ -887,7 +894,7 @@ export class AutomationService {
 			}
 		});
 	}
-	private setupMerged(repository: RepositoryRecord, merge: SetupPullMerge): Effect.Effect<void, DomainError> {
+	private setupMerged(repository: RepositoryRecord, merge: PullRequestMerged): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const { pull_request: pull } = merge;
 			if (pull.head.repo.id !== repository.id || pull.base.repo.id !== repository.id) return;
@@ -963,7 +970,7 @@ export class AutomationService {
 			yield* this.coordinators.wake(repository.id);
 		});
 	}
-	private setupEdited(repository: RepositoryRecord, edit: SetupPullEdit): Effect.Effect<void, DomainError> {
+	private setupEdited(repository: RepositoryRecord, edit: PullRequestEdited): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const { pull_request: pull, sender } = edit;
 			if (pull.head.repo.id !== repository.id || pull.base.repo.id !== repository.id) return;

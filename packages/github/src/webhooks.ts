@@ -1,7 +1,6 @@
-import { Effect, Schema } from 'effect';
+import { Effect, Schema, SchemaGetter } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -23,41 +22,55 @@ export function verifySignature(
 	).pipe(Effect.flatMap(key => fromPromise(() => crypto.subtle.verify('HMAC', key, bytes, new Uint8Array(body)))));
 }
 
-export const setupPullEdit = mutableStruct({
+const positiveInteger = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0));
+const repositoryReference = mutableStruct({ id: Schema.Finite });
+
+export const pullRequestEdited = mutableStruct({
 	action: Schema.Literal('edited'),
 	changes: mutableStruct({ body: mutableStruct({ from: Schema.NullOr(Schema.String) }) }),
 	sender: mutableStruct({ id: Schema.Finite }),
 	pull_request: mutableStruct({
-		number: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
+		number: positiveInteger,
 		state: Schema.Literal('open'),
 		body: Schema.NullOr(Schema.String),
 		user: mutableStruct({ id: Schema.Finite }),
 		head: mutableStruct({
-			ref: Schema.Literals([onboardingBranch, updateBranch]),
+			ref: Schema.String,
 			sha: Schema.String.check(matchesPattern(shaPattern)),
-			repo: mutableStruct({ id: Schema.Finite }),
+			repo: repositoryReference,
 		}),
-		base: mutableStruct({ repo: mutableStruct({ id: Schema.Finite }) }),
+		base: mutableStruct({ repo: repositoryReference }),
 	}),
 });
-export type SetupPullEdit = Decoded<typeof setupPullEdit>;
+export type PullRequestEdited = Decoded<typeof pullRequestEdited>;
 
-export const setupPullMerge = mutableStruct({
+export const pullRequestMerged = mutableStruct({
 	action: Schema.Literal('closed'),
 	pull_request: mutableStruct({
-		number: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
+		number: positiveInteger,
 		merged: Schema.Literal(true),
 		merge_commit_sha: Schema.String.check(matchesPattern(shaPattern)),
 		user: mutableStruct({ id: Schema.Finite }),
 		merged_by: mutableStruct({ id: Schema.Finite, login: Schema.String }),
-		head: mutableStruct({
-			ref: Schema.Literals([onboardingBranch, updateBranch]),
-			repo: mutableStruct({ id: Schema.Finite }),
-		}),
-		base: mutableStruct({ repo: mutableStruct({ id: Schema.Finite }) }),
+		head: mutableStruct({ ref: Schema.String, repo: repositoryReference }),
+		base: mutableStruct({ repo: repositoryReference }),
 	}),
 });
-export type SetupPullMerge = Decoded<typeof setupPullMerge>;
+export type PullRequestMerged = Decoded<typeof pullRequestMerged>;
+
+const mergedPullRequestEvent = mutableStruct({ kind: Schema.Literal('pull_request_merged'), merge: pullRequestMerged });
+type MergedPullRequestEvent = Decoded<typeof mergedPullRequestEvent>;
+const queuedSetupMergeEvent = mutableStruct({ kind: Schema.Literal('setup_merged'), merge: pullRequestMerged });
+type QueuedSetupMergeEvent = Decoded<typeof queuedSetupMergeEvent>;
+const legacySetupMergeEvent = queuedSetupMergeEvent.pipe(
+	Schema.decodeTo(mergedPullRequestEvent, {
+		decode: SchemaGetter.transform((event): MergedPullRequestEvent => ({
+			kind: 'pull_request_merged',
+			merge: event.merge,
+		})),
+		encode: SchemaGetter.transform((event): QueuedSetupMergeEvent => ({ kind: 'setup_merged', merge: event.merge })),
+	}),
+);
 
 export const inboxEvent = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('push'), ref: Schema.String }),
@@ -66,14 +79,15 @@ export const inboxEvent = Schema.Union([
 		kind: Schema.Literal('workflow_run'),
 		action: Schema.String,
 		run: mutableStruct({
-			id: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
+			id: positiveInteger,
 			conclusion: Schema.NullOr(Schema.String),
 			event: Schema.String,
 			path: Schema.String,
 			headRepositoryId: Schema.NullOr(Schema.Finite.check(Schema.isInt())),
 		}),
 	}),
-	mutableStruct({ kind: Schema.Literal('pull_request'), edit: setupPullEdit }),
-	mutableStruct({ kind: Schema.Literal('setup_merged'), merge: setupPullMerge }),
+	mutableStruct({ kind: Schema.Literal('pull_request'), edit: pullRequestEdited }),
+	mergedPullRequestEvent,
+	legacySetupMergeEvent,
 ]);
 export type InboxEvent = Decoded<typeof inboxEvent>;
