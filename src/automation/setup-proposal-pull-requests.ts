@@ -18,6 +18,7 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
+import { editOnlyMigratesBeginOperationFromPromoteToRelease } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
 export interface SetupProposalRewrite {
 	readonly previouslyGeneratedSetupEdits: Edit[];
@@ -240,8 +241,11 @@ export function proposalScope(
 	format: unknown,
 ): Effect.Effect<'format' | 'workflows' | 'settings', DomainError> {
 	return Effect.gen(function*() {
-		if (edits.some(edit => edit.path !== configurationPath)) return 'workflows';
-		const rewritten = yield* fromJson(edits[0]?.after ?? 'null');
+		const workflowEdits = edits.filter(edit => edit.path !== configurationPath);
+		if (!workflowEdits.every(editOnlyMigratesBeginOperationFromPromoteToRelease)) return 'workflows';
+		const configurationEdit = edits.find(edit => edit.path === configurationPath);
+		if (configurationEdit === undefined && workflowEdits.length) return 'format';
+		const rewritten = yield* fromJson(configurationEdit?.after ?? 'null');
 		return structurallyEqual(rewritten, format) ? 'format' : 'settings';
 	});
 }
