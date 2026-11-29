@@ -1,9 +1,11 @@
-import { Effect, Schema, SchemaGetter } from 'effect';
+import { Effect, Result, Schema, SchemaGetter } from 'effect';
+import type { Parsed } from '@/domain/parsing/schema-result.ts';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
+import { matchesPattern, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 export function verifySignature(
 	body: Uint8Array,
@@ -72,6 +74,42 @@ const legacySetupMergeEvent = queuedSetupMergeEvent.pipe(
 	}),
 );
 
+export const githubPushEvent = 'push';
+export const githubReleaseEvent = 'release';
+export const githubWorkflowRunEvent = 'workflow_run';
+export const githubPullRequestEvent = 'pull_request';
+export const repositoryWebhookEvents = [
+	githubPushEvent,
+	githubReleaseEvent,
+	githubWorkflowRunEvent,
+	githubPullRequestEvent,
+] as const;
+export type RepositoryWebhookEvent = (typeof repositoryWebhookEvents)[number];
+export const installationWebhookEvents = ['installation', 'installation_repositories'] as const;
+export type InstallationWebhookEvent = (typeof installationWebhookEvents)[number];
+export type HandledWebhookEvent = RepositoryWebhookEvent | InstallationWebhookEvent;
+export function handledWebhookEvent(event: string | null): HandledWebhookEvent | undefined {
+	return [...repositoryWebhookEvents, ...installationWebhookEvents].find(handled => handled === event);
+}
+export function isInstallationWebhookEvent(event: HandledWebhookEvent): event is InstallationWebhookEvent {
+	return installationWebhookEvents.some(installation => installation === event);
+}
+
+const pushPayload = mutableStruct({ ref: Schema.String });
+const releasePayload = mutableStruct({ action: Schema.String, release: mutableStruct({ tag_name: Schema.String }) });
+const workflowRunPayload = mutableStruct({
+	action: Schema.String,
+	workflow_run: mutableStruct({
+		id: positiveInteger,
+		conclusion: Schema.optional(Schema.NullOr(Schema.String)),
+		event: Schema.String,
+		path: Schema.String,
+		head_repository: Schema.optional(Schema.NullOr(mutableStruct({ id: Schema.Finite.check(Schema.isInt()) }))),
+	}),
+});
+const closedPullRequestPayload = mutableStruct({ action: Schema.Literal('closed') });
+const editedPullRequestPayload = mutableStruct({ action: Schema.Literal('edited') });
+
 export const inboxEvent = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('push'), ref: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('release'), action: Schema.String, tag: Schema.optional(Schema.String) }),
@@ -91,3 +129,37 @@ export const inboxEvent = Schema.Union([
 	legacySetupMergeEvent,
 ]);
 export type InboxEvent = Decoded<typeof inboxEvent>;
+
+export function repositoryInboxEvent(event: RepositoryWebhookEvent, payload: unknown): Parsed<InboxEvent | undefined> {
+	switch (event) {
+		case githubPushEvent:
+			return Result.map(decode(pushPayload, payload), push => ({ kind: event, ref: push.ref }));
+		case githubReleaseEvent:
+			return Result.map(decode(releasePayload, payload), release => ({
+				kind: event,
+				action: release.action,
+				tag: release.release.tag_name,
+			}));
+		case githubWorkflowRunEvent:
+			return Result.map(decode(workflowRunPayload, payload), ({ action, workflow_run: run }) => ({
+				kind: event,
+				action,
+				run: {
+					id: run.id,
+					conclusion: run.conclusion ?? null,
+					event: run.event,
+					path: run.path,
+					headRepositoryId: run.head_repository?.id ?? null,
+				},
+			}));
+		case githubPullRequestEvent: {
+			if (safeDecode(closedPullRequestPayload, payload).success) {
+				const merge = safeDecode(pullRequestMerged, payload);
+				return Result.succeed(merge.success ? { kind: 'pull_request_merged', merge: merge.data } : undefined);
+			}
+			if (!safeDecode(editedPullRequestPayload, payload).success) return Result.succeed(undefined);
+			const edit = safeDecode(pullRequestEdited, payload);
+			return Result.succeed(edit.success ? { kind: event, edit: edit.data } : undefined);
+		}
+	}
+}

@@ -13,7 +13,8 @@ import { domainError, notFound } from '@/domain/problems/domain-error.ts';
 import { authPages } from '@/server/auth-pages.ts';
 import { endpoints } from '@/server/handlers/index.ts';
 import type { Endpoint } from '@/server/handlers/kit.ts';
-import { readBody } from '@/webhook.ts';
+import { githubWebhook } from '@/server/handlers/webhook.ts';
+import { requestBody } from '@/server/request-body.ts';
 
 interface RawRoute {
 	methods: readonly Method[];
@@ -27,7 +28,7 @@ export const rawRoutes: ReadonlyMap<string, RawRoute> = new Map<string, RawRoute
 	}],
 	['/schema/targets.v1.json', { methods: ['GET'], serve: () => Effect.sync(() => Response.json(targetsSchema)) }],
 	['/schema/v1.json', { methods: ['GET'], serve: () => Effect.sync(() => Response.json(schema)) }],
-	['/webhooks/github', { methods: ['POST'], serve: (request, service) => service.webhook(request) }],
+	['/webhooks/github', { methods: ['POST'], serve: githubWebhook }],
 ]);
 
 const table = new Map<string, Map<Method, RouteId>>();
@@ -48,7 +49,7 @@ function methodNotAllowed(allowed: readonly Method[]) {
 
 function input(request: Request, method: Method): Effect.Effect<unknown, DomainError> {
 	if (method === 'GET') return Effect.sync(() => Object.fromEntries(new URL(request.url).searchParams));
-	return readBody(request).pipe(
+	return requestBody(request).pipe(
 		Effect.flatMap(bytes => fromSync((): unknown => JSON.parse(new TextDecoder().decode(bytes)))),
 	);
 }

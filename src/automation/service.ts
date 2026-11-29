@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Result, Schema } from 'effect';
+import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import { Authentication, authentication } from '@/auth/service.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
@@ -30,7 +30,6 @@ import { formatActor } from '@/domain/audit.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { Parsed } from '@/domain/parsing/schema-result.ts';
 import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -55,11 +54,16 @@ import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, PullRequestEdited, PullRequestMerged } from '@/github/webhooks.ts';
-import { inboxEvent, verifySignature } from '@/github/webhooks.ts';
+import {
+	handledWebhookEvent,
+	isInstallationWebhookEvent,
+	repositoryInboxEvent,
+	verifySignature,
+} from '@/github/webhooks.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import { decodeSync, looseStruct, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import { d1NotificationStores } from '@/notifications/adapters/d1/notification-stores.ts';
 import { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
@@ -103,7 +107,6 @@ import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { workflowCredentials } from '@/setup/workflows/integrate.ts';
-import { readBody } from '@/webhook.ts';
 
 const webhookRepositoryIds = Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ id: countSchema }))));
 const webhookInstallationEvent = mutableStruct({
@@ -125,6 +128,14 @@ function inboxEventConcernsAutomation(event: InboxEvent): boolean {
 	if (event.kind === 'pull_request_merged') return isSetupBranch(event.merge.pull_request.head.ref);
 	return true;
 }
+
+export interface GitHubWebhookDelivery {
+	readonly body: Uint8Array;
+	readonly signature: string | null;
+	readonly event: string | null;
+	readonly delivery: string | null;
+}
+export type WebhookOutcome = 'invalid-signature' | 'missing-delivery' | 'ignored' | 'accepted';
 
 export interface AutomationBindings extends AuthBindings, GitHubAppKey, WinGetBindings {
 	AUTOMATION: DurableObjectNamespace<AutomationCoordinator>;
@@ -759,30 +770,18 @@ export class AutomationService {
 			return undefined;
 		});
 	}
-	webhook(request: Request): Effect.Effect<Response, DomainError> {
+	webhook(delivered: GitHubWebhookDelivery): Effect.Effect<WebhookOutcome, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const clock = yield* Clock.Clock;
 
-			const bytes = yield* readBody(request);
-			const verified = yield* verifySignature(
-				bytes,
-				request.headers.get('x-hub-signature-256'),
-				this.env.GITHUB_WEBHOOK_SECRET,
-			);
-			if (!verified) return new Response('Invalid signature', { status: 401 });
-			const event = request.headers.get('x-github-event');
-			if (
-				!['push', 'release', 'workflow_run', 'pull_request', 'installation', 'installation_repositories']
-					.includes(event ?? '')
-			) {
-				return new Response(null, { status: 204 });
-			}
-			const payload = yield* Effect.fromResult(record(yield* fromJson(new TextDecoder().decode(bytes))));
-			if (event === 'installation' || event === 'installation_repositories') {
+			const verified = yield* verifySignature(delivered.body, delivered.signature, this.env.GITHUB_WEBHOOK_SECRET);
+			if (!verified) return 'invalid-signature';
+			const event = handledWebhookEvent(delivered.event);
+			if (!event) return 'ignored';
+			const payload = yield* Effect.fromResult(record(yield* fromJson(new TextDecoder().decode(delivered.body))));
+			if (isInstallationWebhookEvent(event)) {
 				const installation = yield* Effect.fromResult(decode(webhookInstallationEvent, payload));
-				if (installation.installation.account.id !== this.env.ownerId) {
-					return new Response(null, { status: 204 });
-				}
+				if (installation.installation.account.id !== this.env.ownerId) return 'ignored';
 				// Enrollment is explicit. Lifecycle events reconcile only repositories already enrolled.
 				const ids = (rows: readonly { readonly id: number }[] | null | undefined) =>
 					new Set((rows ?? []).map(row => row.id));
@@ -803,61 +802,22 @@ export class AutomationService {
 					if (access) yield* this.catalog.setAccess(repository.id, access);
 					else yield* this.coordinators.wake(repository.id);
 				}
-				return new Response(null, { status: 202 });
+				return 'accepted';
 			}
 			const source = yield* Effect.fromResult(decode(webhookRepository, payload.repository));
-			if (source.owner.id !== this.env.ownerId) {
-				return new Response(null, { status: 204 });
-			}
+			if (source.owner.id !== this.env.ownerId) return 'ignored';
 			const repository = yield* this.store.repositories.get(source.id);
-			if (!repository || repository.name !== source.full_name) {
-				return new Response(null, { status: 204 });
+			if (!repository || repository.name !== source.full_name) return 'ignored';
+			if (!delivered.delivery) return 'missing-delivery';
+			const received = yield* Effect.fromResult(repositoryInboxEvent(event, payload));
+			if (received && inboxEventConcernsAutomation(received)) {
+				yield* this.coordinators.receive(repository.id, delivered.delivery, received);
 			}
-			const delivery = request.headers.get('x-github-delivery');
-			if (!delivery) return new Response('Missing delivery', { status: 400 });
-			const received = safeDecode(inboxEvent, yield* Effect.fromResult(this.inbound(event, payload)));
-			if (received.success && inboxEventConcernsAutomation(received.data)) {
-				const data = received.data;
-				yield* this.coordinators.receive(repository.id, delivery, data);
-			}
-			return new Response(null, { status: 202 });
+			return 'accepted';
 		}).pipe(
-			Effect.withSpan('webhook.receive', {
-				attributes: { deliveryId: request.headers.get('x-github-delivery') ?? '' },
-			}),
-			Effect.annotateLogs({ deliveryId: request.headers.get('x-github-delivery') ?? '' }),
+			Effect.withSpan('webhook.receive', { attributes: { deliveryId: delivered.delivery ?? '' } }),
+			Effect.annotateLogs({ deliveryId: delivered.delivery ?? '' }),
 		);
-	}
-	private inbound(event: string | null, payload: Record<string, unknown>): Parsed<unknown> {
-		if (event === 'pull_request') {
-			return Result.succeed(
-				payload.action === 'closed' ? { kind: 'pull_request_merged', merge: payload } : { kind: event, edit: payload },
-			);
-		}
-		if (event === 'push') return Result.succeed({ kind: event, ref: payload.ref });
-		if (event === 'release') {
-			const release = safeDecode(looseStruct({ tag_name: Schema.String }), payload.release);
-			return Result.succeed({
-				kind: event,
-				action: payload.action,
-				...(release.success ? { tag: release.data.tag_name } : {}),
-			});
-		}
-		return Result.gen(function*() {
-			const run = yield* record(payload.workflow_run);
-			const headRepository = yield* record(run.head_repository ?? {});
-			return {
-				kind: event,
-				action: payload.action,
-				run: {
-					id: run.id,
-					conclusion: run.conclusion ?? null,
-					event: run.event,
-					path: run.path,
-					headRepositoryId: headRepository.id ?? null,
-				},
-			};
-		});
 	}
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {

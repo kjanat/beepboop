@@ -34,8 +34,8 @@ import { Database } from '@/persistence/d1/database.ts';
 import { https } from '@/publication/distribution/assets.ts';
 import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import { latestVersion, registryRequest } from '@/publication/registries/verification.ts';
+import { requestBody } from '@/server/request-body.ts';
 import { capture } from '@/tooling/runtime.ts';
-import { readBody } from '@/webhook.ts';
 
 test('recovery handles typed failures and preserves defects and interruption', async () => {
 	const recovered = recover(() => Effect.succeed('recovered'));
@@ -366,7 +366,7 @@ test('request interruption cancels and releases a body reader', async () => {
 	});
 	const request = new Request('https://test/webhooks/github', { method: 'POST', body });
 	await Effect.runPromise(Effect.gen(function*() {
-		const fiber = yield* Effect.forkChild(readBody(request));
+		const fiber = yield* Effect.forkChild(requestBody(request));
 		yield* Effect.yieldNow;
 		yield* Fiber.interrupt(fiber);
 	}));
