@@ -284,6 +284,8 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		`        uses: kjanat/beepboop/actions/publish@v1\n        with:\n          execution-id: \${{ steps.beepboop.outputs.execution-id }}\n          credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'\n`,
 	);
 	expect(source('publish-crates.yml')).not.toContain('actions/report');
+	expect(source('release-lint.yml')).toContain("fromJSON(steps.beepboop_token.outputs.git-identity || '{}')");
+	expect(source('release-lint.yml')).not.toContain('outputs.gitId');
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
 	const setup = world.github.merge(repository, 1);
