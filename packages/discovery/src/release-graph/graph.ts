@@ -32,6 +32,16 @@ import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
 export type EvidenceStatus = 'declared' | 'inferred' | 'conflicting' | 'unresolved';
+export type StreamChannel = 'stable' | 'prerelease' | 'nightly' | 'snapshot';
+export type StreamFacet =
+	| 'wasm-plugin'
+	| 'process-plugin'
+	| 'debian-package'
+	| 'container-image'
+	| 'oci-binary-artifact'
+	| 'native-platform-packages'
+	| 'no-native-go-binary'
+	| 'grammar';
 export interface Evidence {
 	status: EvidenceStatus;
 	rule: string;
@@ -80,8 +90,8 @@ export interface StreamProposal {
 		| { kind: 'schedule'; workflow: string }
 		| { kind: 'branch'; workflow: string };
 	workflows: StreamWorkflow[];
-	channels: string[];
-	facets: string[];
+	channels: StreamChannel[];
+	facets: StreamFacet[];
 	versionGroup: VersionGroup;
 	targets: Target[];
 	aliases: string[];
@@ -1017,11 +1027,11 @@ function streamName(key: string, members: Workflow[], repository: string): strin
 	return identifier(repository.split('/').pop() ?? 'main');
 }
 
-function facetsOf(graph: Graph, files: string[], targets: Target[]): string[] {
+function facetsOf(graph: Graph, files: string[], targets: Target[]): StreamFacet[] {
 	const text = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => job.runs).join('\n')
 		+ Object.entries(graph.snapshot.files).filter(([path]) => /goreleaser|nfpm/.test(path)).map(([, source]) => source)
 			.join('\n');
-	const facets = new Set<string>();
+	const facets = new Set<StreamFacet>();
 	if (/\bplugin\.wasm\b|wasm32-(?:unknown|wasip)/.test(text)) facets.add('wasm-plugin');
 	if (/\bplugin\.json\b/.test(text) && /checksum/i.test(text)) facets.add('process-plugin');
 	if (/\bnfpm|\.deb\b|debuild/.test(text)) facets.add('debian-package');
@@ -1307,7 +1317,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}
 		}
 		const untagged = trigger.kind === 'schedule' || trigger.kind === 'branch';
-		const channels = new Set<string>(untagged ? [] : ['stable']);
+		const channels = new Set<StreamChannel>(untagged ? [] : ['stable']);
 		const allText = memberFiles.flatMap(file => graph.jobs(file)).flatMap((
 			{ job },
 		) => [...job.runs, job.condition ?? ''])
