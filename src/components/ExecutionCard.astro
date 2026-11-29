@@ -6,7 +6,11 @@ import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
-import { executionTone, publicationTone } from '@/contract/views.ts';
+import {
+	executionTone,
+	publicationTone,
+	recoveryActionLabels,
+} from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -185,7 +189,7 @@ const card = executionCard(execution, now);
 			recovery="retry"
 			label={`Retry ${card.name}`}
 		>
-			Retry
+			{recoveryActionLabels.retry}
 		</RecoverForm>
 	)}
 	{card.redispatchable && (
@@ -198,20 +202,20 @@ const card = executionCard(execution, now);
 				Run the current workflow of the default branch for the tagged release
 				commit.
 			</p>
-			Release with the current workflow
+			{recoveryActionLabels.redispatch}
 		</RecoverForm>
 	)}
 	{card.reconcilable && (
 		<RecoverForm
 			id={execution.id}
 			recovery="reconcile"
-			label={`Check workflow outcome of ${card.name}`}
+			label={`Reconcile ${card.name} with GitHub`}
 		>
 			<p slot="detail">
 				Check whether GitHub accepted the earlier request before attempting
 				another dispatch.
 			</p>
-			Check workflow outcome
+			{recoveryActionLabels.reconcile}
 		</RecoverForm>
 	)}
 	{card.cancellable && (

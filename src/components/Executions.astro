@@ -5,7 +5,11 @@ import Commit from '@/components/Commit.astro';
 import ExecutionCard from '@/components/ExecutionCard.astro';
 import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
-import { executionTone, publicationTone } from '@/contract/views.ts';
+import {
+	executionTone,
+	publicationTone,
+	recoveryActionLabels,
+} from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import {
 	executionStateLabel,
@@ -123,9 +127,9 @@ const pipelines = releaseSummaries(
 			<RecoverForm
 				id={release.recoveryId}
 				recovery="reconcile"
-				label={`Check coordination of ${release.repository} release set`}
+				label={`Reconcile the ${release.repository} release set with GitHub`}
 			>
-				Check coordination
+				{recoveryActionLabels.reconcile}
 			</RecoverForm>
 		)}
 		<details>

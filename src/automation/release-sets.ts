@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
 import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';
@@ -23,7 +24,7 @@ import { reconcileInterval } from '@/release/services/coordinator/alarm-planner.
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { ReleaseSetStore } from '@/release/services/coordinator/release-set-store.ts';
 
-const interruption = 'Release coordination interrupted. Check coordination to resume.';
+const interruption = `Release coordination interrupted. ${recoveryActionLabels.reconcile} to resume.`;
 
 export class ReleaseSets extends Context.Service<ReleaseSets, {
 	readonly start: (preparationId: ExecutionId, target: string) => Effect.Effect<Execution[], DomainError>;

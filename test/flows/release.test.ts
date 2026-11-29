@@ -24,6 +24,7 @@ import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
 import { routes } from '@/contract/routes.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -809,18 +810,22 @@ test('a failed release that ran offers retry and the current workflow, and one t
 		const forms = [...page.document.querySelectorAll('form[data-action="recover"]')].map(form => [
 			form.getAttribute('action'),
 			form.querySelector('input[name="action"]')?.getAttribute('value'),
+			form.querySelector('button')?.textContent?.trim(),
 		]);
 		await page.happyDOM.close();
 		return forms;
 	};
 	const ran: Execution = inState({ ...finished, attempts: 1 }, 'failed');
 	expect(await recoveries(ran)).toEqual([
-		[routes.executionsRecover.path, 'retry'],
-		[routes.executionsRecover.path, 'redispatch'],
+		[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry],
+		[routes.executionsRecover.path, 'redispatch', recoveryActionLabels.redispatch],
 	]);
 	const neverRan: Execution = inState({ ...finished, attempts: 0 }, 'failed');
 	delete neverRan.approvedAt;
-	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry']]);
+	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry]]);
+	expect(await recoveries(inState(finished, 'uncertain'))).toEqual([
+		[routes.executionsRecover.path, 'reconcile', 'Reconcile with GitHub'],
+	]);
 });
 
 test('a stage whose workflow run failed after publishing is green and says the workflow run failed', async () => {

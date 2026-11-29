@@ -27,6 +27,11 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
+export const recoveryActionLabels: Record<RecoveryAction, string> = {
+	retry: 'Retry',
+	reconcile: 'Reconcile with GitHub',
+	redispatch: 'Release with the current workflow',
+};
 export function parseRecoveryAction(value: string | undefined): RecoveryAction | undefined {
 	return recoveryActions.find(action => action === value);
 }
