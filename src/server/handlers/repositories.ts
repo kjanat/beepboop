@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import {
 	followsProposal,
-	observationsKept,
+	proposedSetupDocumentFields,
 	sameEdits,
 	savedSetup,
 	setupEdits,
@@ -35,7 +35,6 @@ import type { SetupChoices, SetupChoicesInput } from '@/domain/setup-choices-and
 import {
 	deprecatedSetupChoiceWarnings,
 	setupApplyRequestInput,
-	setupChoicesReadableCodec,
 	setupPreviewRequestInput,
 } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
@@ -46,7 +45,6 @@ import { admin, adminWithRequestDecoder, storedRepository } from '@/server/handl
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
-import { setupOptions } from '@/setup/options.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 import { requireRe2VersionFilePatterns } from '@/setup/version-file-patterns.ts';
 
@@ -183,25 +181,7 @@ export const repositoryEndpoints = {
 						takeOver,
 						coAuthored: true,
 					});
-				const content = plan.edits.find(edit => edit.path === configurationPath)?.after
-					?? snapshot.files[configurationPath];
-				const generated = new Map(
-					previous.flatMap(edit => {
-						const after = snapshot.files[edit.path];
-						return after === undefined ? [] : [[edit.path, { ...edit, after }] as const];
-					}),
-				);
-				for (const edit of plan.edits) generated.set(edit.path, edit);
-				yield* service.onboarding.save(id, {
-					...result,
-					content,
-					sourceSha: snapshot.sha,
-					choices: encodeSync(setupChoicesReadableCodec, plan.choices),
-					options: setupOptions(plan),
-					inferred: plan.adoption !== undefined,
-					edits: [...generated.values()],
-					...observationsKept,
-				});
+				yield* service.onboarding.save(id, { ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) });
 				yield* service.store.audit(adminActor, 'repository.setup', String(id));
 				return { url: result.url, ...(warnings.length ? { warnings } : {}) };
 			}),

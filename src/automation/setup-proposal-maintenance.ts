@@ -33,6 +33,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -99,7 +100,25 @@ export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupCho
 	const parsed = safeDecode(setupChoicesInputCodec, saved?.choices);
 	return parsed.success ? { saved: parsed.data.choices } : {};
 }
-export const observationsKept = { observationsKept: true } as const;
+const observationsKept = { observationsKept: true } as const;
+export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot, previousEdits: readonly Edit[]) {
+	const generated = new Map(
+		previousEdits.flatMap(edit => {
+			const after = snapshot.files[edit.path];
+			return after === undefined ? [] : [[edit.path, { ...edit, after }] as const];
+		}),
+	);
+	for (const edit of plan.edits) generated.set(edit.path, edit);
+	return {
+		sourceSha: snapshot.sha,
+		content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? snapshot.files[configurationPath],
+		choices: encodeSync(setupChoicesReadableCodec, plan.choices),
+		options: setupOptions(plan),
+		inferred: plan.adoption !== undefined,
+		edits: [...generated.values()],
+		...observationsKept,
+	};
+}
 function storedObservation(choices: unknown, raw: unknown, inventory: Inventory): unknown {
 	const parsed = safeDecode(setupChoicesInputCodec, choices);
 	if (!parsed.success) return choices;
@@ -261,27 +280,13 @@ export function maintainSetup(
 				existingPull: pull.number,
 				coAuthored: true,
 			});
-			const generated = new Map(
-				previous.flatMap(edit => {
-					const after = snapshot.files[edit.path];
-					return after === undefined ? [] : [[edit.path, { ...edit, after }] as const];
-				}),
-			);
-			for (const edit of plan.edits) generated.set(edit.path, edit);
 			yield* save({
 				...saved,
 				...result,
-				sourceSha: snapshot.sha,
+				...proposedSetupDocumentFields(plan, snapshot, previous),
 				checkedSha: snapshot.sha,
-				content: plan.edits.find(edit => edit.path === configurationPath)?.after
-					?? snapshot.files[configurationPath],
-				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
-				options: setupOptions(plan),
-				inferred: plan.adoption !== undefined,
-				edits: [...generated.values()],
 				...(format === undefined ? {} : { formatMigration: format }),
 				maintenanceFingerprint: undefined,
-				...observationsKept,
 			});
 			yield* store.audit(
 				beepboopActor,
