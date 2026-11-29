@@ -13,7 +13,7 @@ import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
-import type { plannedOperation } from '@/release/domain/planning/release-set-request.ts';
+import type { PlannedGroup, plannedOperation } from '@/release/domain/planning/release-set-request.ts';
 import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
@@ -22,7 +22,7 @@ export interface ReleaseSetPlan {
 	_tag: 'ReleaseSet';
 	lockfiles: string[];
 	sourceSha: string;
-	groups: { id: string; packages: string[]; version: string }[];
+	groups: PlannedGroup[];
 	operations: PlannedOperation[];
 	publicationOrder: string[];
 	edits: Edit[];
@@ -64,7 +64,7 @@ export function planReleaseSet(
 ): Effect.Effect<ReleaseSetPlan, DomainError> {
 	return Effect.gen(function*() {
 		const request = yield* decodeRequest(releaseSetRequest, input);
-		const groups = new Map<string, { id: string; packages: string[]; version: string }>();
+		const groups = new Map<string, PlannedGroup>();
 		const selected = new Set<string>();
 		const groupPackages = new Map<string, Package[]>();
 		for (const group of request.groups) {

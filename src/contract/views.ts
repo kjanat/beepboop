@@ -14,7 +14,7 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 import { outcomes } from '@/publication/publication.ts';
 import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
 import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
-import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
+import { plannedGroup, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
@@ -142,9 +142,7 @@ export const planReview = looseStruct({
 	planId: Schema.String,
 	version: Schema.optional(Schema.String),
 	edits: mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String })),
-	groups: Schema.optional(
-		mutableArray(looseStruct({ id: Schema.String, version: Schema.String, packages: mutableArray(Schema.String) })),
-	),
+	groups: Schema.optional(mutableArray(plannedGroup)),
 	diagnostics: Schema.optional(mutableArray(Schema.String)),
 	requiresPreparation: Schema.Boolean,
 	starts: Schema.Boolean,
