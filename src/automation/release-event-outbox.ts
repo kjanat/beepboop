@@ -25,7 +25,8 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 
 			const releaseGroup = Effect.fnUntraced(function*(execution: Execution) {
 				if (!execution.version) return;
-				const required = execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required
+				const required = execution.releaseSet?.required
+					?? execution.configuration.streams[execution.stream]?.mustPublish
 					?? [];
 				if (!required.length) return;
 				const id = releaseEventId({ ...execution, version: execution.version });

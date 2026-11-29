@@ -23,7 +23,7 @@ export function releaseTag(execution: TaggedExecution): string | undefined {
 export function requiredPublications(
 	execution: Pick<Execution, 'releaseSet' | 'configuration' | 'stream'>,
 ): readonly string[] {
-	return execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? [];
+	return execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.mustPublish ?? [];
 }
 
 export function missingPublications(execution: Execution): readonly string[] {

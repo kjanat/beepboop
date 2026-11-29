@@ -2,7 +2,7 @@ import type { Schema } from 'effect';
 import { Effect, Result } from 'effect';
 import { builtinPreset } from '@/domain/configuration/builtin-presets.ts';
 import type { DeprecatedKey } from '@/domain/configuration/names.ts';
-import { deprecatedKeys, legacyConfiguration } from '@/domain/configuration/names.ts';
+import { deprecatedKeyMessage, deprecatedKeys, readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
@@ -65,9 +65,7 @@ export interface LoadedPreset {
 }
 export type PresetLoader = (file: PublicRepositoryJsonFile) => Effect.Effect<LoadedPreset | undefined, DomainError>;
 export type ConfigurationOrigin = { kind: 'repository' } | { kind: 'preset'; reference: string };
-export interface DeprecatedKeyUse extends DeprecatedKey {
-	readonly origin: ConfigurationOrigin;
-}
+export type DeprecatedKeyUse = DeprecatedKey & { readonly origin: ConfigurationOrigin };
 export interface ResolvedConfiguration {
 	configuration: Configuration;
 	presetShas: PresetRevisions;
@@ -81,7 +79,7 @@ export function deprecatedKeyDiagnostics(uses: readonly DeprecatedKeyUse[]): Dia
 			code: 'deprecated-key',
 			severity: 'warning',
 			subject: { kind: 'file', path },
-			message: `${place}: ${use.key} is deprecated. Use ${use.replacement}.`,
+			message: deprecatedKeyMessage(place, use),
 		};
 	});
 }
@@ -108,7 +106,7 @@ export function resolveConfiguration(
 				? { kind: 'repository' }
 				: { kind: 'preset', reference };
 			deprecated.push(...deprecatedKeys(raw).map(key => ({ ...key, origin })));
-			const data = yield* Effect.fromResult(record(legacyConfiguration(raw)));
+			const data = yield* Effect.fromResult(record(readableConfiguration(raw)));
 			let resolved: Record<string, unknown> = {};
 			for (const reference of yield* Effect.fromResult(strings(data.extends ?? []))) {
 				const parsed = parsePresetReference(reference);

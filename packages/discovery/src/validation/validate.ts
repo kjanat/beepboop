@@ -63,7 +63,7 @@ export function validateAgainst(
 		const dispatched = releaseDispatches(stream);
 		const references: [string, string][] = [
 			...(stream.packages ?? []).map((reference): [string, string] => ['packages', reference]),
-			...stream.required.map((reference): [string, string] => ['required', reference]),
+			...stream.mustPublish.map((reference): [string, string] => ['mustPublish', reference]),
 			...operations.flatMap(([operation, binding]) =>
 				(binding.publications ?? []).map((reference): [string, string] => [`${operation} publications`, reference])
 			),
@@ -222,8 +222,8 @@ export function validateAgainst(
 		const same = (left: string, right: string): boolean =>
 			left === right
 			|| inventory.packages.some(pkg => matchesPackage(left, pkg) && matchesPackage(right, pkg));
-		for (const reference of stream.required) {
-			const grouped = stream.versioning === 'independent' && selected.some(pkg => matchesPackage(reference, pkg));
+		for (const reference of stream.mustPublish) {
+			const grouped = stream.versionScope === 'per-package' && selected.some(pkg => matchesPackage(reference, pkg));
 			if (!implicit && !grouped && !declared.some(entry => same(entry, reference))) {
 				report(
 					'warning',

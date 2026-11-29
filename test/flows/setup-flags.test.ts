@@ -19,7 +19,7 @@ import { onboardingBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import {
-	existingTriggerChoices,
+	existingTriggersChoices,
 	publishWhens,
 	versionLandings,
 	versionPrMerges,
@@ -534,8 +534,8 @@ test('completion scripts list every setup flag and the values of each single-val
 				['version-lands', versionLandings],
 				['publish-when', publishWhens],
 				['version-pr-merge', versionPrMerges],
-				['prepare-existing-triggers', existingTriggerChoices],
-				['release-existing-triggers', existingTriggerChoices],
+				['prepare-existing-triggers', existingTriggersChoices],
+				['release-existing-triggers', existingTriggersChoices],
 			] as const
 		) {
 			expect([shell, flag, offered(shell, flag)]).toEqual([shell, flag, [...values]]);

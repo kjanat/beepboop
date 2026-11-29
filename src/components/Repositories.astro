@@ -388,9 +388,9 @@ function wingetDestination(repository: RepositoryRecord) {
 							[name, stream],
 						) => (
 							<Field label={name}>
-								{stream.required.length ? (
+								{stream.mustPublish.length ? (
 									<ul class="inline-list">
-										{stream.required.map(id => <li>{packageLabel(id)}</li>)}
+										{stream.mustPublish.map(id => <li>{packageLabel(id)}</li>)}
 									</ul>
 								) : 'No publications configured'}
 							</Field>

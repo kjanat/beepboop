@@ -16,7 +16,9 @@ export function releaseWorkflowTagPrefix(stream: Stream): string | undefined {
 /** Managed version files can carry a release to its merge when the release publishes the corresponding tag. */
 export function releaseTagPrefix(stream: Stream, inventory: Inventory): string | undefined {
 	if (stream.versionSource) return stream.versionSource.prefix;
-	if (stream.versioning !== 'workspace' || stream.prepare.strategy === 'workflow' || !stream.versionFiles?.length) {
+	if (
+		stream.versionScope !== 'one-for-stream' || stream.prepare.strategy === 'workflow' || !stream.versionFiles?.length
+	) {
 		return undefined;
 	}
 	const packages = publishablePackages(inventory.packages, stream.packages);
@@ -46,7 +48,7 @@ export function startRefusalMessage(stream: StreamName, refusal: StartRefusal): 
 }
 
 export function streamStartRefusal(stream: Stream): StartRefusal | undefined {
-	if (stream.versioning === 'independent') return { kind: 'needs-one-shared-version' };
+	if (stream.versionScope === 'per-package') return { kind: 'needs-one-shared-version' };
 	if (stream.versionSource?.kind === 'tags' && releaseWorkflowTagPrefix(stream) !== stream.versionSource.prefix) {
 		return { kind: 'release-workflow-misses-tag-prefix', prefix: stream.versionSource.prefix };
 	}

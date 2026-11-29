@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { managerNames } from '@/domain/catalog.ts';
-import type { DeprecatedKey } from '@/domain/configuration/names.ts';
+import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -83,7 +83,7 @@ export type PublishingCheck = NonNullable<SetupPlan['publishingChecks']>[number]
 const setupPlanInput = mutableStruct({ ...setupPlan.fields, choices: setupChoicesInputCodec });
 export interface SetupPlanInput {
 	readonly plan: SetupPlan;
-	readonly deprecatedKeys: readonly DeprecatedKey[];
+	readonly deprecatedKeys: readonly RenamedConfigurationKey[];
 }
 
 export function parseSetupPlan(value: unknown): Effect.Effect<SetupPlan, DomainError> {

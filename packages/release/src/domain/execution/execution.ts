@@ -218,7 +218,7 @@ export function expectedRunTitle(execution: Execution): string {
 function requiredIds(execution: Execution): readonly string[] {
 	return execution.workflow?.publications
 		?? (execution.operation === releaseOperation
-			? (execution.configuration.streams[execution.stream]?.required ?? [])
+			? (execution.configuration.streams[execution.stream]?.mustPublish ?? [])
 			: []);
 }
 export function unreported(execution: Execution): string[] {

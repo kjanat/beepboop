@@ -215,7 +215,7 @@ test('the release stage selects all stream packages even when only one is requir
 	const stream = configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	stream.packages = [crate, 'pkg:npm/widget'];
-	stream.required = [crate];
+	stream.mustPublish = [crate];
 	const releaseStage = { ...run, operation: releaseOperation, configuration };
 	expect(plannedPublicationUrls(releaseStage)).toEqual({
 		publicationUrls: { [crate]: crateUrl, 'pkg:npm/widget': 'https://npm.im/package/widget/v/0.1.1' },

@@ -7,7 +7,7 @@ import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import {
 	companionModulesSentence,
-	existingTriggerChoices,
+	existingTriggersChoices,
 	existingTriggersQuestion,
 	mustPublishSentence,
 	publishWhenQuestion,
@@ -49,7 +49,7 @@ export const describedSetupFlags = {
 	operations: flag.string().describe('Advanced: extra operations as JSON'),
 	'prepare-file': flag.string().describe('Preparation workflow file'),
 	'prepare-job': flag.string().describe('Job in the preparation workflow'),
-	'prepare-existing-triggers': flag.enum(existingTriggerChoices).describe(
+	'prepare-existing-triggers': flag.enum(existingTriggersChoices).describe(
 		`Preparation workflow: ${existingTriggersQuestion}`,
 	),
 	'prepare-triggers': flag.enum(workflowTriggers).deprecated('Use --prepare-existing-triggers'),
@@ -60,7 +60,7 @@ export const describedSetupFlags = {
 	'prepare-binaries': flag.string().describe('Advanced: preparation binaries as JSON'),
 	'release-file': flag.string().describe('Release workflow file'),
 	'release-job': flag.string().describe('Job in the release workflow'),
-	'release-existing-triggers': flag.enum(existingTriggerChoices).describe(
+	'release-existing-triggers': flag.enum(existingTriggersChoices).describe(
 		`Release workflow: ${existingTriggersQuestion}`,
 	),
 	'release-commands': flag.string().describe('Bash commands of the release job'),

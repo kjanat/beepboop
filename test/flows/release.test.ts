@@ -1095,7 +1095,7 @@ test('a run that publishes once its checks pass is not waiting for the user', as
 			...finished.configuration,
 			streams: {
 				...streams,
-				[finished.stream]: { ...stream, release: { ...stream.release, approval: 'push' as const } },
+				[finished.stream]: { ...stream, release: { ...stream.release, publishWhen: 'version-commit-pushed' as const } },
 			},
 		},
 	};
@@ -1894,7 +1894,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 		...finished.configuration,
 		streams: {
 			...finished.configuration.streams,
-			main: { ...defined(finished.configuration.streams[defaultStreamName]), required },
+			main: { ...defined(finished.configuration.streams[defaultStreamName]), mustPublish: required },
 		},
 	};
 	const successful = (id: string, name: string): Execution => ({

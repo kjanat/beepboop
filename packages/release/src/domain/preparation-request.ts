@@ -38,7 +38,7 @@ export type PreparationRequest =
 	};
 
 export function landsByCommit(execution: Execution): boolean {
-	return execution.configuration.streams[execution.stream]?.prepare.bump === 'commit';
+	return execution.configuration.streams[execution.stream]?.prepare.versionLands === 'via-direct-commit';
 }
 
 export function versionMessage(execution: Execution): string {

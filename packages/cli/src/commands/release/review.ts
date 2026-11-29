@@ -6,14 +6,16 @@ import { failure } from '@/cli/render/output.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
-import { approvalPolicies, storedReleaseStarts, versionBump } from '@/domain/release-start.ts';
+import { storedReleaseStarts } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
-	publishWhenNames,
+	approvalOfPublishWhen,
+	publishWhenSchema,
 	publishWhenSentences,
-	streamVersioning,
-	versionPrMerge,
+	versionLandingSchema,
+	versionPrMergeSchema,
 	versionPrMergeSentences,
+	versionScopeSchema,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
@@ -21,7 +23,7 @@ import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableStruct, schemaIssues } from '@/kernel/schema/structs.ts';
 
 export const streamSchema = looseStruct({
-	versioning: Schema.Literals(streamVersioning),
+	versionScope: versionScopeSchema,
 	packages: Schema.optional(mutableArray(Schema.String)),
 	packageTags: Schema.optional(mutableArray(Schema.String)),
 	start: Schema.optional(storedReleaseStarts),
@@ -30,11 +32,11 @@ export const streamSchema = looseStruct({
 	prepare: looseStruct({
 		strategy: Schema.optional(Schema.String),
 		workflow: Schema.optional(mutableStruct({ file: Schema.String })),
-		bump: Schema.optional(versionBump),
-		versionPrMerge: Schema.optional(versionPrMerge),
+		versionLands: Schema.optional(versionLandingSchema),
+		versionPrMerge: Schema.optional(versionPrMergeSchema),
 	}),
 	release: looseStruct({
-		approval: Schema.Literals(approvalPolicies),
+		publishWhen: publishWhenSchema,
 		workflow: Schema.optional(mutableStruct({ file: Schema.String })),
 	}),
 });
@@ -100,11 +102,11 @@ interface ReleasePreview {
 export function printPreview(out: Out, look: Look, preview: ReleasePreview): void {
 	const { repository, stream: selected, config: stream, summary, plan, release } = preview;
 	const { started, pending, direct, committing, merging } = preview;
-	const policy = stream.release.approval;
+	const { publishWhen } = stream.release;
 	const after = committing
 		? `After Beepboop commits it to ${repository.defaultBranch}`
 		: 'After the version PR merges';
-	const publishing = `\`publishWhen: ${publishWhenNames[policy]}\`: ${publishWhenSentences[policy]}`;
+	const publishing = `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[approvalOfPublishWhen[publishWhen]]}`;
 	out.log(
 		look.heading(
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,

@@ -10,6 +10,7 @@ export type TriggerHandover = (typeof workflowTriggers)[number];
 
 export const publishWhens = ['approved-in-beepboop', 'version-pr-merged', 'version-commit-pushed'] as const;
 export type PublishWhen = typeof publishWhens[number];
+export const defaultPublishWhen: PublishWhen = 'approved-in-beepboop';
 export const publishWhenNames = {
 	required: 'approved-in-beepboop',
 	merge: 'version-pr-merged',
@@ -29,25 +30,26 @@ export const publishWhenSentences: Record<ApprovalPolicy, string> = {
 export const publishWhenQuestion = 'When a version on the default branch publishes';
 
 export const versionLandings = ['via-version-pr', 'via-direct-commit'] as const;
-export type VersionLands = typeof versionLandings[number];
+export type VersionLanding = typeof versionLandings[number];
+export const defaultVersionLanding: VersionLanding = 'via-version-pr';
 export const versionLandsNames = {
 	pr: 'via-version-pr',
 	commit: 'via-direct-commit',
-} as const satisfies Record<VersionBump, VersionLands>;
+} as const satisfies Record<VersionBump, VersionLanding>;
 export const bumpOfVersionLands = {
 	'via-version-pr': 'pr',
 	'via-direct-commit': 'commit',
-} as const satisfies Record<VersionLands, VersionBump>;
+} as const satisfies Record<VersionLanding, VersionBump>;
 export const versionLandsSentences: Record<VersionBump, string> = {
 	pr: 'Beepboop opens a version PR, and merging it puts the new version on the default branch.',
 	commit: 'Beepboop pushes a signed commit with the new version straight to the default branch.',
 };
 export const versionLandsQuestion = 'How a new version reaches the default branch';
 
-export const versionPrMerges = ['manual', 'squash', 'merge', 'rebase'] as const;
+export const autoMergeMethods = ['squash', 'merge', 'rebase'] as const;
+export type AutoMergeMethod = typeof autoMergeMethods[number];
+export const versionPrMerges = ['manual', ...autoMergeMethods] as const;
 export type VersionPrMerge = typeof versionPrMerges[number];
-export type AutoMergeMethod = Exclude<VersionPrMerge, 'manual'>;
-export const autoMergeMethods = ['squash', 'merge', 'rebase'] as const satisfies readonly AutoMergeMethod[];
 const versionPrMergeWarning =
 	'With `publishWhen: version-pr-merged`, the release then publishes with nobody touching it.';
 export const versionPrMergeSentences: Record<VersionPrMerge, string> = {
@@ -70,6 +72,7 @@ export const startFromQuestion = 'Whether a GitHub Actions workflow may start re
 
 export const versionScopes = ['one-for-stream', 'per-package', 'none'] as const;
 export type VersionScope = typeof versionScopes[number];
+export const defaultVersionScope: VersionScope = 'one-for-stream';
 export const versionScopeNames = {
 	workspace: 'one-for-stream',
 	independent: 'per-package',
@@ -87,18 +90,22 @@ export const versionScopeSentences: Record<Versioning, string> = {
 };
 export const versionScopeQuestion = 'Which packages share a version';
 
-export const existingTriggerChoices = ['keep-and-report', 'replace-with-dispatch', 'keep-and-block-conflicts'] as const;
-export type ExistingTriggers = typeof existingTriggerChoices[number];
+export const existingTriggersChoices = [
+	'keep-and-report',
+	'replace-with-dispatch',
+	'keep-and-block-conflicts',
+] as const;
+export type ExistingTriggersChoice = typeof existingTriggersChoices[number];
 export const existingTriggersNames = {
 	review: 'keep-and-report',
 	dispatchOnly: 'replace-with-dispatch',
 	preserve: 'keep-and-block-conflicts',
-} as const satisfies Record<TriggerHandover, ExistingTriggers>;
+} as const satisfies Record<TriggerHandover, ExistingTriggersChoice>;
 export const triggersOfExistingTriggers = {
 	'keep-and-report': 'review',
 	'replace-with-dispatch': 'dispatchOnly',
 	'keep-and-block-conflicts': 'preserve',
-} as const satisfies Record<ExistingTriggers, TriggerHandover>;
+} as const satisfies Record<ExistingTriggersChoice, TriggerHandover>;
 export const existingTriggersSentences: Record<TriggerHandover, string> = {
 	review: 'The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch.',
 	dispatchOnly: "Beepboop replaces the workflow's existing triggers with its own dispatch.",
@@ -108,16 +115,18 @@ export const existingTriggersSentences: Record<TriggerHandover, string> = {
 export const existingTriggersQuestion = 'What happens to the existing triggers of a workflow Beepboop runs';
 
 export const mustPublishSentence = 'Packages that must publish for the release to count as successful.';
+export const publicationNeedsSentence =
+	'Publications that must finish before each listed publication, keyed by package reference';
 export const packageTagsSentence =
 	'Packages that get their own tag, such as svg-data-v1.2.3 beside v1.2.3, on the release commit once the package is published at that version. An npm scope joins the name with a hyphen, as in kjanat-svg-toolkit-v1.2.3.';
 export const companionModulesSentence =
 	'Go modules whose version tag is pushed on the release commit together with the stream tag, such as go/v1.2.3 beside cli-v1.2.3. Each module keeps its own stream.';
 
-export const publishWhen = Schema.Literals(publishWhens);
-export const versionLands = Schema.Literals(versionLandings);
-export const versionScope = Schema.Literals(versionScopes);
-export const versionPrMerge = Schema.Literals(versionPrMerges);
-export const existingTriggers = Schema.Literals(existingTriggerChoices);
+export const publishWhenSchema = Schema.Literals(publishWhens);
+export const versionLandingSchema = Schema.Literals(versionLandings);
+export const versionScopeSchema = Schema.Literals(versionScopes);
+export const versionPrMergeSchema = Schema.Literals(versionPrMerges);
+export const existingTriggersSchema = Schema.Literals(existingTriggersChoices);
 
 function described<K extends string>(
 	question: string,

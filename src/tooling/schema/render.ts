@@ -1,6 +1,6 @@
 import { Effect, Schema, SchemaRepresentation } from 'effect';
 import { targetsSchema } from '@/discovery/domain/managers/targets.ts';
-import { renamedConfigurationKeys } from '@/domain/configuration/names.ts';
+import { removedConfigurationKeys, renamedConfigurationKeys } from '@/domain/configuration/names.ts';
 import { configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -52,7 +52,8 @@ function withDeprecatedKeys(node: unknown): unknown {
 			const renamed = renamedConfigurationKeys.find(entry =>
 				entry.key === name && Object.hasOwn(properties, entry.replacement)
 			);
-			return [name, renamed && isRecord(property) ? { ...property, deprecated: true } : property];
+			const deprecated = renamed !== undefined || removedConfigurationKeys.includes(name);
+			return [name, deprecated && isRecord(property) ? { ...property, deprecated: true } : property];
 		}),
 	);
 	return { ...visited, properties: marked };

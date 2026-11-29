@@ -44,7 +44,7 @@ import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryView } from '@/domain/repository-release-view.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
-import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
@@ -335,7 +335,7 @@ export const routes = {
 			packages: Schema.optional(mutableArray(text)),
 			sourceSha: sha,
 			planId: text,
-			versionPrMerge: Schema.optional(versionPrMerge),
+			versionPrMerge: Schema.optional(versionPrMergeSchema),
 			start: Schema.optional(Schema.Boolean),
 			force: Schema.optional(Schema.Boolean),
 		}),

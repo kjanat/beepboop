@@ -20,7 +20,8 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 
 export function publishesAutomatically(run: Execution): boolean {
 	return run.state === 'awaiting-approval'
-		&& (run.configuration.streams[run.stream]?.release.approval === 'push' || run.approvedBy !== undefined);
+		&& (run.configuration.streams[run.stream]?.release.publishWhen === 'version-commit-pushed'
+			|| run.approvedBy !== undefined);
 }
 
 export const checksPolicy = 'Releases once the commit is verified and its checks pass';
@@ -159,7 +160,7 @@ export function releaseSummaries(
 	return [...groups.values()].map(group => {
 		const runs = group.sort(byAge);
 		const latest = runs[runs.length - 1] ?? runs[0];
-		const required = latest.releaseSet?.required ?? latest.configuration.streams[latest.stream]?.required ?? [];
+		const required = latest.releaseSet?.required ?? latest.configuration.streams[latest.stream]?.mustPublish ?? [];
 		const publications = required.map(id => {
 			const reports = runs.flatMap(run => run.publications.filter(publication => matchesPublication(id, publication)));
 			const succeeded = reports.find(report => report.outcome === 'succeeded');

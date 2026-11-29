@@ -32,28 +32,29 @@ import {
 import {
 	approvalPolicies,
 	configurableStartsOnly,
-	defaultApprovalPolicy,
 	releaseStarts,
 	storedReleaseStarts,
 	versionBump,
 } from '@/domain/release-start.ts';
 import {
-	approvalOfPublishWhen,
-	bumpOfVersionLands,
 	companionModulesSentence,
+	defaultPublishWhen,
+	defaultVersionScope,
 	mustPublishSentence,
 	packageTagsSentence,
-	publishWhen,
+	publicationNeedsSentence,
 	publishWhenDescription,
+	publishWhenNames,
+	publishWhenSchema,
 	streamVersioning,
-	versioningOfVersionScope,
-	versionLands,
+	versionLandingSchema,
 	versionLandsDescription,
-	versionPrMerge,
+	versionLandsNames,
 	versionPrMergeDescription,
-	versionPrMerges,
-	versionScope,
+	versionPrMergeSchema,
 	versionScopeDescription,
+	versionScopeNames,
+	versionScopeSchema,
 } from '@/domain/setup-terms.ts';
 import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
@@ -103,32 +104,34 @@ const binding = {
 	setup: Schema.optional(workflowSetupValue),
 };
 export const bindingValue = mutableStruct(binding);
+export const streamPrepareFields = {
+	strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
+	workflow: Schema.optional(bindingValue),
+	versionLands: Schema.optional(versionLandingSchema),
+	versionPrMerge: Schema.optional(versionPrMergeSchema),
+};
+export const streamReleaseFields = {
+	publishWhen: publishWhenSchema,
+	workflow: Schema.optional(bindingValue),
+};
 const streamValue = mutableStruct({
 	versionFiles: Schema.optional(mutableArray(versionFileSchema)),
 	versionSource: Schema.optional(tagVersionSourceSchema),
 	packages: Schema.optional(strings),
 	companionModules: Schema.optional(strings),
 	packageTags: Schema.optional(strings),
-	versioning: Schema.Literals(streamVersioning),
+	versionScope: versionScopeSchema,
 	concurrency: Schema.Literals(['queue', 'supersede-pending']),
-	prepare: mutableStruct({
-		strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
-		version: Schema.Literal('manual'),
-		workflow: Schema.optional(bindingValue),
-		bump: Schema.optional(versionBump),
-		versionPrMerge: Schema.optional(Schema.Literals(versionPrMerges)),
-	}),
-	release: mutableStruct({
-		approval: Schema.Literals(approvalPolicies),
-		workflow: Schema.optional(bindingValue),
-	}),
+	prepare: mutableStruct(streamPrepareFields),
+	release: mutableStruct(streamReleaseFields),
 	start: Schema.optional(storedReleaseStarts),
 	workflows: mutableRecord(Schema.String, bindingValue),
-	required: strings,
-	needs: Schema.optional(mutableRecord(Schema.String, strings)),
+	mustPublish: strings,
+	publicationNeeds: Schema.optional(mutableRecord(Schema.String, strings)),
 	credentials: strings,
-	channels: mutableStruct({ stable: Schema.String, prerelease: Schema.String }),
+	distTags: mutableStruct({ stable: Schema.String, prerelease: Schema.String }),
 });
+export const streamValueFields = streamValue.fields;
 const subscriptionFields = {
 	id: Schema.String,
 	sourceStream: Schema.optional(streamNameSchema),
@@ -342,16 +345,23 @@ function bindingSchema() {
 	}), value => value).annotate({ identifier: 'workflow' });
 }
 
+export const defaultDistTags = { stable: 'latest', prerelease: 'next' };
+const distTags = strictStruct({
+	stable: nonempty.pipe(Schema.withDecodingDefault(Effect.succeed(defaultDistTags.stable))),
+	prerelease: nonempty.pipe(Schema.withDecodingDefault(Effect.succeed(defaultDistTags.prerelease))),
+});
+const publicationNeeds = mutableRecord(nonempty, mutableArray(nonempty));
+
 function streamSchema() {
 	const binding = bindingSchema();
 	const workflows = mutableRecord(identifier, binding);
 	const releaseInput = strictStruct({
-		publishWhen: Schema.optional(publishWhen).annotate({ description: publishWhenDescription }),
+		publishWhen: Schema.optional(publishWhenSchema).annotate({ description: publishWhenDescription }),
 		approval: Schema.optional(Schema.Literals(approvalPolicies)).annotate({ deprecated: true }),
 		workflow: Schema.optional(binding),
 	}).annotate({ identifier: 'releaseStage' });
 	const shape = strictStruct({
-		versionScope: Schema.optional(versionScope).annotate({ description: versionScopeDescription }),
+		versionScope: Schema.optional(versionScopeSchema).annotate({ description: versionScopeDescription }),
 		versioning: Schema.optional(Schema.Literals(streamVersioning)).annotate({ deprecated: true }),
 		versionFiles: Schema.optional(mutableArray(versionFileSchema)),
 		versionSource: Schema.optional(strictStruct({
@@ -362,12 +372,12 @@ function streamSchema() {
 		companionModules: Schema.optional(packageReferences).annotate({ description: companionModulesSentence }),
 		packageTags: Schema.optional(packageReferences).annotate({ description: packageTagsSentence }),
 		prepare: strictStruct({
-			version: Schema.optional(Schema.Literal('manual')),
+			version: Schema.optional(Schema.Literal('manual')).annotate({ deprecated: true }),
 			workflow: Schema.optional(binding),
 			strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
-			versionLands: Schema.optional(versionLands).annotate({ description: versionLandsDescription }),
+			versionLands: Schema.optional(versionLandingSchema).annotate({ description: versionLandsDescription }),
 			bump: Schema.optional(versionBump).annotate({ deprecated: true }),
-			versionPrMerge: Schema.optional(versionPrMerge).annotate({ description: versionPrMergeDescription }),
+			versionPrMerge: Schema.optional(versionPrMergeSchema).annotate({ description: versionPrMergeDescription }),
 		}).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 		release: Schema.optional(releaseInput),
 		promote: Schema.optional(releaseInput).annotate({ deprecated: true }),
@@ -382,58 +392,50 @@ function streamSchema() {
 		}).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 		mustPublish: Schema.optional(packageReferences).annotate({ description: mustPublishSentence }),
 		required: Schema.optional(packageReferences).annotate({ deprecated: true }),
-		needs: Schema.optional(mutableRecord(nonempty, mutableArray(nonempty))).annotate({
-			description: 'Publications that must finish before each listed publication, keyed by package reference',
-		}),
+		publicationNeeds: Schema.optional(publicationNeeds).annotate({ description: publicationNeedsSentence }),
+		needs: Schema.optional(publicationNeeds).annotate({ deprecated: true }),
 		credentials: mutableArray(nonempty).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-		channels: strictStruct({
-			stable: nonempty.pipe(Schema.withDecodingDefault(Effect.succeed('latest'))),
-			prerelease: nonempty.pipe(Schema.withDecodingDefault(Effect.succeed('next'))),
-		}).pipe(Schema.withDecodingDefault(Effect.succeed({
-			stable: 'latest',
-			prerelease: 'next',
-		}))),
+		distTags: Schema.optional(distTags),
+		channels: Schema.optional(distTags).annotate({ deprecated: true }),
 		concurrency: Schema.Literals(['queue', 'supersede-pending']).pipe(
 			Schema.withDecodingDefault(Effect.succeed('queue')),
 		),
 	});
 	return mapped(shape, Schema.toType(streamValue), stream => {
 		const release = stream.release ?? stream.promote ?? {};
+		const publicationNeeds = stream.publicationNeeds ?? stream.needs;
 		return {
 			...(stream.versionFiles === undefined ? {} : { versionFiles: stream.versionFiles }),
 			...(stream.versionSource ? { versionSource: stream.versionSource } : {}),
 			...(stream.packages === undefined ? {} : { packages: stream.packages }),
 			...(stream.companionModules === undefined ? {} : { companionModules: stream.companionModules }),
 			...(stream.packageTags === undefined ? {} : { packageTags: stream.packageTags }),
-			versioning: stream.versionScope
-				? versioningOfVersionScope[stream.versionScope]
-				: stream.versioning ?? 'workspace',
+			versionScope: stream.versionScope
+				?? (stream.versioning ? versionScopeNames[stream.versioning] : defaultVersionScope),
 			concurrency: stream.concurrency,
 			prepare: {
 				...(stream.prepare.strategy === undefined ? {} : { strategy: stream.prepare.strategy }),
-				version: 'manual' as const,
 				...(stream.prepare.workflow ? { workflow: stream.prepare.workflow } : {}),
 				...(stream.prepare.versionLands
-					? { bump: bumpOfVersionLands[stream.prepare.versionLands] }
+					? { versionLands: stream.prepare.versionLands }
 					: stream.prepare.bump
-					? { bump: stream.prepare.bump }
+					? { versionLands: versionLandsNames[stream.prepare.bump] }
 					: {}),
 				...(stream.prepare.versionPrMerge ? { versionPrMerge: stream.prepare.versionPrMerge } : {}),
 			},
 			release: {
-				approval: release.publishWhen
-					? approvalOfPublishWhen[release.publishWhen]
-					: release.approval ?? defaultApprovalPolicy,
+				publishWhen: release.publishWhen
+					?? (release.approval ? publishWhenNames[release.approval] : defaultPublishWhen),
 				...(release.workflow ? { workflow: release.workflow } : {}),
 			},
 			...(stream.startFrom ?? stream.start
 				? { start: configurableStartsOnly(stream.startFrom ?? stream.start ?? []) }
 				: {}),
 			workflows: stream.workflows,
-			required: stream.mustPublish ?? stream.required ?? [],
-			...(stream.needs === undefined ? {} : { needs: stream.needs }),
+			mustPublish: stream.mustPublish ?? stream.required ?? [],
+			...(publicationNeeds === undefined ? {} : { publicationNeeds }),
 			credentials: stream.credentials,
-			channels: { stable: stream.channels.stable, prerelease: stream.channels.prerelease },
+			distTags: stream.distTags ?? stream.channels ?? defaultDistTags,
 		};
 	}, value => value).annotate({ identifier: 'stream' });
 }

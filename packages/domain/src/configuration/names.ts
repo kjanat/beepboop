@@ -32,6 +32,8 @@ const toLegacy: Names = {
 		{ from: 'versionScope', to: 'versioning', values: versioningOfVersionScope },
 		{ from: 'startFrom', to: 'start', values: unchanged },
 		{ from: 'mustPublish', to: 'required', values: unchanged },
+		{ from: 'publicationNeeds', to: 'needs', values: unchanged },
+		{ from: 'distTags', to: 'channels', values: unchanged },
 	],
 	prepare: [{ from: 'versionLands', to: 'bump', values: bumpOfVersionLands }],
 	release: [{ from: 'publishWhen', to: 'approval', values: approvalOfPublishWhen }],
@@ -43,6 +45,8 @@ const toReadable: Names = {
 		{ from: 'versioning', to: 'versionScope', values: versionScopeNames },
 		{ from: 'start', to: 'startFrom', values: unchanged },
 		{ from: 'required', to: 'mustPublish', values: unchanged },
+		{ from: 'needs', to: 'publicationNeeds', values: unchanged },
+		{ from: 'channels', to: 'distTags', values: unchanged },
 	],
 	prepare: [{ from: 'bump', to: 'versionLands', values: versionLandsNames }],
 	release: [{ from: 'approval', to: 'publishWhen', values: publishWhenNames }],
@@ -69,9 +73,13 @@ function binding(value: unknown, names: Names): unknown {
 		: value;
 }
 
-function role(value: unknown, renames: readonly Rename[], names: Names): unknown {
+const removedPrepareKeys = ['version'];
+
+function role(value: unknown, renames: readonly Rename[], names: Names, removed: readonly string[] = []): unknown {
 	if (!isRecord(value)) return value;
-	const row = renamed(value, renames, names.winner);
+	const row = Object.fromEntries(
+		Object.entries(renamed(value, renames, names.winner)).filter(([key]) => !removed.includes(key)),
+	);
 	return 'workflow' in row ? { ...row, workflow: binding(row.workflow, names) } : row;
 }
 
@@ -81,7 +89,9 @@ function stream(value: unknown, names: Names): unknown {
 	const workflows = row.workflows;
 	return {
 		...row,
-		...('prepare' in row ? { prepare: role(row.prepare, names.prepare, names) } : {}),
+		...('prepare' in row
+			? { prepare: role(row.prepare, names.prepare, names, names.winner === 'to' ? removedPrepareKeys : []) }
+			: {}),
 		...('release' in row ? { release: role(row.release, names.release, names) } : {}),
 		...(isRecord(workflows)
 			? {
@@ -209,6 +219,7 @@ export interface RenamedConfigurationKey {
 	readonly key: string;
 	readonly replacement: string;
 }
+export const removedConfigurationKeys: readonly string[] = removedPrepareKeys;
 export const renamedConfigurationKeys: readonly RenamedConfigurationKey[] = [
 	...toReadable.stream,
 	...toReadable.prepare,
@@ -225,9 +236,14 @@ export function readableConfiguration(value: unknown): unknown {
 	return convert(value, toReadable);
 }
 
-export interface DeprecatedKey {
-	readonly key: string;
-	readonly replacement: string;
+export type DeprecatedKey =
+	| { readonly kind: 'renamed'; readonly key: string; readonly replacement: string }
+	| { readonly kind: 'removed'; readonly key: string };
+
+export function deprecatedKeyMessage(place: string, deprecated: DeprecatedKey): string {
+	return deprecated.kind === 'renamed'
+		? `${place}: ${deprecated.key} is deprecated. Use ${deprecated.replacement}.`
+		: `${place}: ${deprecated.key} is deprecated and has no effect. Remove it.`;
 }
 
 function renamedKeysAt(
@@ -237,8 +253,15 @@ function renamedKeysAt(
 ): DeprecatedKey[] {
 	if (!isRecord(value)) return [];
 	return renames.flatMap(rename =>
-		Object.hasOwn(value, rename.from) ? [{ key: `${path}.${rename.from}`, replacement: `${path}.${rename.to}` }] : []
+		Object.hasOwn(value, rename.from)
+			? [{ kind: 'renamed' as const, key: `${path}.${rename.from}`, replacement: `${path}.${rename.to}` }]
+			: []
 	);
+}
+
+function removedKeysAt(value: unknown, removed: readonly string[], path: string): DeprecatedKey[] {
+	if (!isRecord(value)) return [];
+	return removed.flatMap(key => Object.hasOwn(value, key) ? [{ kind: 'removed' as const, key: `${path}.${key}` }] : []);
 }
 
 function bindingDeprecations(value: unknown, path: string): DeprecatedKey[] {
@@ -258,16 +281,22 @@ function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
 	const stage = Object.hasOwn(value, releaseOperation) ? releaseOperation : previousReleaseStageName;
 	return [
 		...(Object.hasOwn(value, previousReleaseStageName)
-			? [{ key: `${path}.${previousReleaseStageName}`, replacement: `${path}.${releaseOperation}` }]
+			? [{
+				kind: 'renamed' as const,
+				key: `${path}.${previousReleaseStageName}`,
+				replacement: `${path}.${releaseOperation}`,
+			}]
 			: []),
 		...(Object.hasOwn(workflows, previousAdoptedReleaseWorkflowName)
 			? [{
+				kind: 'renamed' as const,
 				key: `${path}.workflows.${previousAdoptedReleaseWorkflowName}`,
 				replacement: `${path}.workflows.${adoptedReleaseWorkflowName}`,
 			}]
 			: []),
 		...renamedKeysAt(value, toReadable.stream, path),
 		...roleDeprecations(value.prepare, toReadable.prepare, `${path}.prepare`),
+		...removedKeysAt(value.prepare, removedPrepareKeys, `${path}.prepare`),
 		...roleDeprecations(value[stage], toReadable.release, `${path}.${stage}`),
 		...Object.entries(workflows).flatMap(([name, binding]) =>
 			bindingDeprecations(binding, `${path}.workflows.${name}`)

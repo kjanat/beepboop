@@ -407,7 +407,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					}
 					if (blocked.length) return 'continue' as const;
 					if (
-						current.configuration.streams[current.stream]?.release.approval !== 'push'
+						current.configuration.streams[current.stream]?.release.publishWhen !== 'version-commit-pushed'
 						&& current.approvedBy === undefined
 					) return 'continue' as const;
 					const approved = current;

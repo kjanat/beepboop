@@ -391,7 +391,8 @@
 									"type": "string",
 									"enum": [
 										"manual"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -3213,7 +3214,7 @@
 							},
 							"deprecated": true
 						},
-						"needs": {
+						"publicationNeeds": {
 							"type": "object",
 							"description": "Publications that must finish before each listed publication, keyed by package reference",
 							"propertyNames": {
@@ -3221,11 +3222,44 @@
 								"minLength": 1
 							}
 						},
+						"needs": {
+							"type": "object",
+							"propertyNames": {
+								"type": "string",
+								"minLength": 1
+							},
+							"deprecated": true
+						},
 						"credentials": {
 							"type": "array",
 							"items": {
 								"type": "string",
 								"minLength": 1
+							}
+						},
+						"distTags": {
+							"type": "object",
+							"properties": {
+								"stable": {
+									"type": "string",
+									"minLength": 1
+								},
+								"prerelease": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"enum": [
+									"stable",
+									"prerelease"
+								]
 							}
 						},
 						"channels": {
@@ -3251,7 +3285,8 @@
 									"stable",
 									"prerelease"
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"concurrency": {
 							"type": "string",
@@ -3284,8 +3319,10 @@
 							"workflows",
 							"mustPublish",
 							"required",
+							"publicationNeeds",
 							"needs",
 							"credentials",
+							"distTags",
 							"channels",
 							"concurrency"
 						]

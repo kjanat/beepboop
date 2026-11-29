@@ -1,28 +1,28 @@
 import { Effect, Schema, Struct } from 'effect';
 import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
 import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
-import type { DeprecatedKey } from '@/domain/configuration/names.ts';
+import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartChannel } from '@/domain/release-start.ts';
 import { approvalPolicies, configurableStarts, startChannel, versionBump } from '@/domain/release-start.ts';
-import type { ExistingTriggers, TriggerHandover } from '@/domain/setup-terms.ts';
+import type { ExistingTriggersChoice, TriggerHandover } from '@/domain/setup-terms.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
-	existingTriggers,
 	existingTriggersNames,
-	publishWhen,
+	existingTriggersSchema,
 	publishWhenNames,
+	publishWhenSchema,
 	streamVersioning,
 	triggersOfExistingTriggers,
 	versioningOfVersionScope,
-	versionLands,
+	versionLandingSchema,
 	versionLandsNames,
-	versionPrMerge,
-	versionScope,
+	versionPrMergeSchema,
 	versionScopeNames,
+	versionScopeSchema,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
@@ -107,7 +107,7 @@ export const actionRelease = Schema.Union([
 const sharedStreamFields = {
 	name: streamNameSchema,
 	packages: mutableArray(Schema.String),
-	versionPrMerge: Schema.optional(versionPrMerge),
+	versionPrMerge: Schema.optional(versionPrMergeSchema),
 	actionRelease: Schema.optional(actionRelease),
 	versionSource: Schema.optional(strictStruct(
 		mutableStruct({
@@ -150,10 +150,10 @@ export const setupChoicesSchema = strictStruct(
 );
 export type SetupChoices = Decoded<typeof setupChoicesSchema>;
 
-const readableTriggerFields = { existingTriggers: Schema.optional(existingTriggers) };
+const readableTriggerFields = { existingTriggers: Schema.optional(existingTriggersSchema) };
 const legacyTriggerFields = { triggers: Schema.optional(Schema.Literals(workflowTriggers)) };
 const unstatedTriggers: TriggerHandover = 'review';
-function internalTriggers<T extends { existingTriggers?: ExistingTriggers }>(
+function internalTriggers<T extends { existingTriggers?: ExistingTriggersChoice }>(
 	{ existingTriggers: handover, ...rest }: T,
 ) {
 	return { ...rest, triggers: handover ? triggersOfExistingTriggers[handover] : unstatedTriggers };
@@ -161,7 +161,7 @@ function internalTriggers<T extends { existingTriggers?: ExistingTriggers }>(
 function readableTriggers<T extends { triggers: TriggerHandover }>({ triggers, ...rest }: T) {
 	return { ...rest, existingTriggers: existingTriggersNames[triggers] };
 }
-function upgradedTriggers<T extends { existingTriggers?: ExistingTriggers; triggers?: TriggerHandover }>(
+function upgradedTriggers<T extends { existingTriggers?: ExistingTriggersChoice; triggers?: TriggerHandover }>(
 	{ existingTriggers: handover, triggers, ...rest }: T,
 ) {
 	return internalTriggers({ ...rest, existingTriggers: handover ?? (triggers && existingTriggersNames[triggers]) });
@@ -198,10 +198,10 @@ const setupOperationLegacyCodec = mapped(
 );
 const readableStreamFields = {
 	...sharedStreamFields,
-	versionScope,
-	publishWhen: Schema.optional(publishWhen),
+	versionScope: versionScopeSchema,
+	publishWhen: Schema.optional(publishWhenSchema),
 	startFrom: Schema.optional(mutableArray(startChannel)),
-	versionLands: Schema.optional(versionLands),
+	versionLands: Schema.optional(versionLandingSchema),
 	mustPublish: mutableArray(Schema.String),
 	prepare: Schema.optional(setupWorkflowReadableCodec),
 	release: Schema.optional(setupWorkflowReadableCodec),
@@ -211,7 +211,7 @@ const readableStream = strictStruct(readableStreamFields);
 type ReadableStream = Decoded<typeof readableStream>;
 const legacyStream = strictStruct({
 	...readableStreamFields,
-	versionScope: Schema.optional(versionScope),
+	versionScope: Schema.optional(versionScopeSchema),
 	versioning: Schema.optional(Schema.Literals(streamVersioning)),
 	approval: Schema.optional(Schema.Literals(approvalPolicies)),
 	start: Schema.optional(mutableArray(startChannel)),
@@ -294,12 +294,12 @@ const deprecatedStreamKeys = [
 	{ key: 'bump', replacement: 'versionLands' },
 	{ key: 'required', replacement: 'mustPublish' },
 ] as const;
-function deprecatedWorkflowKeys(value: unknown, path: string): DeprecatedKey[] {
+function deprecatedWorkflowKeys(value: unknown, path: string): RenamedConfigurationKey[] {
 	return isRecord(value) && Object.hasOwn(value, 'triggers')
 		? [{ key: `${path}.triggers`, replacement: `${path}.existingTriggers` }]
 		: [];
 }
-function deprecatedStreamKeysOf(stream: unknown, path: string): DeprecatedKey[] {
+function deprecatedStreamKeysOf(stream: unknown, path: string): RenamedConfigurationKey[] {
 	if (!isRecord(stream)) return [];
 	const operations = Array.isArray(stream.operations) ? stream.operations : [];
 	return [
@@ -313,7 +313,7 @@ function deprecatedStreamKeysOf(stream: unknown, path: string): DeprecatedKey[] 
 		...operations.flatMap((entry, index) => deprecatedWorkflowKeys(entry, `${path}.operations[${index}]`)),
 	];
 }
-function deprecatedSetupChoiceKeys(choices: unknown): DeprecatedKey[] {
+function deprecatedSetupChoiceKeys(choices: unknown): RenamedConfigurationKey[] {
 	if (!isRecord(choices) || !Array.isArray(choices.streams)) return [];
 	return choices.streams.flatMap((stream, index) => deprecatedStreamKeysOf(stream, `streams[${index}]`));
 }
@@ -325,7 +325,7 @@ export const setupChoicesInputCodec = mapped(
 	({ choices }) => choices,
 );
 export type SetupChoicesInput = Decoded<typeof setupChoicesInputCodec>;
-export function deprecatedSetupChoiceWarnings(origin: string, keys: readonly DeprecatedKey[]): string[] {
+export function deprecatedSetupChoiceWarnings(origin: string, keys: readonly RenamedConfigurationKey[]): string[] {
 	return keys.map(entry => `${origin}: ${entry.key} is deprecated. Use ${entry.replacement}.`);
 }
 

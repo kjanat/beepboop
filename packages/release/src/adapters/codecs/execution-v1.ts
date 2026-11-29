@@ -20,7 +20,7 @@ import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
-import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -264,7 +264,7 @@ const executionFields = {
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
 	gateFindings: Schema.optional(gateFindings),
 	reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),
-	versionPrMerge: Schema.optional(versionPrMerge),
+	versionPrMerge: Schema.optional(versionPrMergeSchema),
 	approvedAt: Schema.optional(Schema.Finite),
 	publications: mutableArray(packagePublication),
 	artifacts: mutableArray(artifact),

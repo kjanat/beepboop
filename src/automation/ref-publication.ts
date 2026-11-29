@@ -279,7 +279,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const frozen = execution.configuration.streams[execution.stream];
 					const references = [
 						...(frozen?.packages ?? []),
-						...(frozen?.required ?? []),
+						...(frozen?.mustPublish ?? []),
 						...(execution.workflow?.publications ?? []),
 					];
 					for (const reference of references) {

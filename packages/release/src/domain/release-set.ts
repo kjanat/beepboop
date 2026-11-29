@@ -197,7 +197,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 					selectorKey(reference, inventory.packages)
 				),
 			);
-			const required = stream.required.filter(id => publications.has(selectorKey(id, inventory.packages)));
+			const required = stream.mustPublish.filter(id => publications.has(selectorKey(id, inventory.packages)));
 			for (const id of required) {
 				if (assigned.has(id)) return yield* precondition(`Publication assigned to multiple groups: ${id}`);
 				assigned.add(id);
@@ -228,7 +228,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 				}
 			}
 		}
-		if (stream.required.some(id => !assigned.has(id))) {
+		if (stream.mustPublish.some(id => !assigned.has(id))) {
 			return yield* precondition('Required publication is not assigned to a release group');
 		}
 		return operations;

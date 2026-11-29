@@ -41,7 +41,7 @@ export type Blocker =
 export function planLedger(execution: LedgerExecution, inventory: Inventory, version: string): Ledger {
 	const stream = execution.configuration.streams[execution.stream];
 	const selected = execution.workflow?.publications ?? stream?.packages ?? [];
-	const required = execution.workflow?.publications ?? stream?.required ?? [];
+	const required = execution.workflow?.publications ?? stream?.mustPublish ?? [];
 	const packages = inventory.packages;
 	const order = inventory.publicationOrder;
 	const rank = (id: string) => order.includes(id) ? order.indexOf(id) : order.length;
@@ -67,7 +67,7 @@ export function planLedger(execution: LedgerExecution, inventory: Inventory, ver
 			...(pkg.generated ? { generated: true } : {}),
 			...(pkg.manager === 'npm' && stream
 				? {
-					distTag: isPrerelease(decodeSync(semVer, version)) ? stream.channels.prerelease : stream.channels.stable,
+					distTag: isPrerelease(decodeSync(semVer, version)) ? stream.distTags.prerelease : stream.distTags.stable,
 				}
 				: {}),
 			status: { state: 'planned' as const },

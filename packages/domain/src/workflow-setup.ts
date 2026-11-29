@@ -2,7 +2,11 @@ import { Effect, Schema, Struct } from 'effect';
 import { binaries } from '@/domain/binary-platforms.ts';
 import { refPattern, tagPrefixPattern, validRef, validTagPrefix, workflowFilePattern } from '@/domain/catalog.ts';
 import { credentialAliasPattern, githubSecretNamePattern } from '@/domain/credential-names.ts';
-import { existingTriggers, existingTriggersDescription, triggersOfExistingTriggers } from '@/domain/setup-terms.ts';
+import {
+	existingTriggersDescription,
+	existingTriggersSchema,
+	triggersOfExistingTriggers,
+} from '@/domain/setup-terms.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import {
 	mapped,
@@ -55,7 +59,7 @@ export const workflowSetup = mapped(
 	strictStruct({
 		...Struct.omit(workflow.fields, ['file', 'triggers']),
 		...{
-			existingTriggers: Schema.optional(existingTriggers).annotate({ description: existingTriggersDescription }),
+			existingTriggers: Schema.optional(existingTriggersSchema).annotate({ description: existingTriggersDescription }),
 			triggers: Schema.optional(Schema.Literals(workflowTriggers)).annotate({ deprecated: true }),
 		},
 	}),

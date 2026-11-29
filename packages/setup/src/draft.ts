@@ -40,6 +40,8 @@ import {
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
+	approvalOfPublishWhen,
+	bumpOfVersionLands,
 	publishWhenNames,
 	publishWhenSentences,
 	versionLandsNames,
@@ -282,8 +284,10 @@ function releasePlanMarkdown(
 		const graphStream = graph.streams.find(entry => entry.id === stream.name);
 		if (stream.release) {
 			const inherited = resolved?.streams[stream.name];
-			const policy = stream.approval ?? inherited?.release.approval ?? defaultApprovalPolicy;
-			const bump = stream.bump ?? inherited?.prepare.bump ?? defaultVersionBump;
+			const policy = stream.approval
+				?? (inherited ? approvalOfPublishWhen[inherited.release.publishWhen] : defaultApprovalPolicy);
+			const inheritedLanding = inherited?.prepare.versionLands;
+			const bump = stream.bump ?? (inheritedLanding ? bumpOfVersionLands[inheritedLanding] : defaultVersionBump);
 			const landing = bump === 'commit'
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';

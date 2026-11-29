@@ -17,7 +17,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName, isStreamName } from '@/domain/stream-name.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
@@ -65,7 +64,9 @@ export function suggested(
 	saved?: SetupChoices,
 	candidates: readonly BinaryCandidate[] = [],
 ): SetupChoices {
-	const configured: Readonly<Record<StreamName, unknown>> = resolved?.streams ?? object(raw.streams);
+	const configured: Readonly<Record<string, unknown>> = object(
+		resolved ? object(legacyConfiguration({ streams: resolved.streams })).streams : raw.streams,
+	);
 	const revision = resolved?.actionsRevision
 		?? (typeof raw.actionsRevision === 'string' ? raw.actionsRevision : undefined)
 		?? saved?.actionsRevision;

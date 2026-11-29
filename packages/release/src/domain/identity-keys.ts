@@ -7,6 +7,7 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { approvalOfPublishWhen, bumpOfVersionLands, versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -63,15 +64,43 @@ function identifiedBinding(binding: unknown): unknown {
 	);
 }
 
+function identifiedRole(key: string, value: unknown): unknown {
+	if (!isRecord(value)) return value;
+	const { workflow, ...role } = value;
+	const bound = 'workflow' in value ? { workflow: identifiedBinding(workflow) } : {};
+	if (key === releaseOperation) {
+		const { publishWhen, ...rest } = role;
+		const approval = Object.entries(approvalOfPublishWhen).find(([name]) => name === publishWhen)?.[1];
+		return { ...(approval ? { approval } : {}), ...bound, ...rest };
+	}
+	const { strategy, versionLands, ...rest } = role;
+	const bump = Object.entries(bumpOfVersionLands).find(([name]) => name === versionLands)?.[1];
+	return {
+		...(strategy === undefined ? {} : { strategy }),
+		version: 'manual',
+		...bound,
+		...(bump ? { bump } : {}),
+		...rest,
+	};
+}
+
+const legacyStreamKeys: Readonly<Record<string, string>> = {
+	versionScope: 'versioning',
+	mustPublish: 'required',
+	publicationNeeds: 'needs',
+	distTags: 'channels',
+};
+
 function identifiedStream(stream: unknown): unknown {
 	if (!isRecord(stream)) return stream;
 	return Object.fromEntries(
-		Object.entries(stream).map(([key, value]) => {
+		Object.entries(stream).map(([field, value]) => {
+			const key = legacyStreamKeys[field] ?? field;
 			if (key === prepareOperation || key === releaseOperation) {
-				const role = isRecord(value) && 'workflow' in value
-					? { ...value, workflow: identifiedBinding(value.workflow) }
-					: value;
-				return [identifiedOperationName(key), role];
+				return [identifiedOperationName(key), identifiedRole(key, value)];
+			}
+			if (key === 'versioning') {
+				return [key, Object.entries(versioningOfVersionScope).find(([name]) => name === value)?.[1] ?? value];
 			}
 			if (key === 'workflows' && isRecord(value)) {
 				return [

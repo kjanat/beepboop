@@ -196,7 +196,7 @@ export function releasePlan(
 function setPlan(input: { repositoryId: number; stream: StreamName; plan: unknown }, { service }: AdminContext) {
 	return Effect.gen(function*() {
 		const { repository, stream } = yield* configured(service, input.repositoryId, input.stream);
-		if (stream.versioning !== 'independent') return yield* precondition('Select an independent release stream');
+		if (stream.versionScope !== 'per-package') return yield* precondition('Select an independent release stream');
 		const snapshot = yield* current(service, { repository, stream }, 'Refresh discovery before planning this revision');
 		const plan = yield* planReleaseSet(
 			snapshot,

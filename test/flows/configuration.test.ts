@@ -319,6 +319,21 @@ test('stored repositories keep their plan identity and decode under the configur
 		'release:42:main:0123456789abcdef0123456789abcdef01234567:89abcdef0123456789abcdef0123456789abcdef:1.1.0:p1:g1',
 	);
 
+	const renamed = structuredClone(storedRepository);
+	const main = renamed.configuration.streams.main;
+	const legacyMain = {
+		...main,
+		versioning: 'independent',
+		prepare: { ...main.prepare, bump: 'commit', versionPrMerge: 'squash' },
+		release: { ...main.release, approval: 'push' },
+		needs: { 'pkg:npm/widget': ['pkg:npm/core'] },
+		channels: { stable: 'stable', prerelease: 'beta' },
+	};
+	const legacyStreams = { ...renamed, configuration: { ...renamed.configuration, streams: { main: legacyMain } } };
+	expect(await Effect.runPromise(planIdentity(plan, decodeRepositoryV1(legacyStreams)))).toBe(
+		'4c60229d6f7df5e1f3511c3f22c0febde17a26b5dab80e89d617ef645f1e1b17',
+	);
+
 	const { configuration } = storedRepository;
 	const legacy = {
 		...storedRepository,
@@ -620,7 +635,7 @@ test('setup preview names each schema problem in an invalid configuration', asyn
 			subject: { kind: 'file', path: '.github/beepboop.json' },
 		}),
 	]);
-	expect(field(preview.body, 'error')).toContain('streams.main.release.approval');
+	expect(field(preview.body, 'error')).toContain('streams.main.release.publishWhen');
 });
 
 const retiredKeys = looseStruct({
@@ -872,7 +887,7 @@ test('the parser and schema agree on job gates', () => {
 	const parsed = decodeSync(configurationSchema, document({ 'observe-release': ['plan'] }));
 	const encoded = decodeSync(storedConfiguration, parsed).streams[defaultStreamName];
 	expect(encoded?.workflows.crates?.needsJobs).toEqual({ 'observe-release': ['plan'] });
-	expect(encoded?.needs).toEqual({ 'pkg:cargo/cli': ['pkg:cargo/core'] });
+	expect(encoded?.publicationNeeds).toEqual({ 'pkg:cargo/cli': ['pkg:cargo/core'] });
 	const legacy = parseRepositoryConfiguration(document({ 'observe-release': ['plan'] }));
 	if (Result.isFailure(legacy)) throw new Error('The parser rejected a valid job gate');
 });
@@ -978,7 +993,7 @@ test('a deprecated key loads under its new name and warns in the refresh, the se
 	]);
 	expect(diagnostics(discovered)).toEqual([]);
 	const configuration = field(field(field(discovered.body, 'configuration'), 'streams'), 'main');
-	expect(field(field(configuration, 'release'), 'approval')).toBe('merge');
+	expect(field(field(configuration, 'release'), 'publishWhen')).toBe('version-pr-merged');
 	const plan = await api('/api/releases/plan', { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
 	expect(plan.status).toBe(200);
 
@@ -1014,7 +1029,7 @@ test('deprecated keys name the file or preset that uses them', async () => {
 	const resolved = await Effect.runPromise(
 		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
 	);
-	expect(resolved.configuration.streams[defaultStreamName]?.release.approval).toBe('merge');
+	expect(resolved.configuration.streams[defaultStreamName]?.release.publishWhen).toBe('version-pr-merged');
 	expect(deprecatedKeyDiagnostics(resolved.deprecatedKeys).map(entry => entry.message)).toEqual([
 		'.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.',
 		'.github/beepboop.json: streams.main.workflows.release is deprecated. Use streams.main.workflows.observe-release.',

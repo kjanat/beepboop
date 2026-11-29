@@ -258,7 +258,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 			streams: mutableRecord(
 				Schema.String,
 				looseStruct({
-					needs: mutableRecord(Schema.String, mutableArray(Schema.String)),
+					publicationNeeds: mutableRecord(Schema.String, mutableArray(Schema.String)),
 					release: looseStruct({ workflow: looseStruct({ publications: mutableArray(Schema.String) }) }),
 					workflows: mutableRecord(Schema.String, looseStruct({ needs: Schema.optional(mutableArray(Schema.String)) })),
 				}),
@@ -266,7 +266,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		}),
 		JSON.parse(plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? '{}'),
 	);
-	expect(configured.streams[stream.name]?.needs).toEqual(stream.needs);
+	expect(configured.streams[stream.name]?.publicationNeeds).toEqual(stream.needs);
 	expect(configured.streams[stream.name]?.release.workflow.publications).toEqual([module]);
 	expect(configured.streams[stream.name]?.workflows['observe-release']?.needs).toEqual(['release']);
 	expect(configured.streams[stream.name]?.workflows.crates?.needs).toEqual(['observe-release']);

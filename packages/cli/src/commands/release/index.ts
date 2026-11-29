@@ -67,7 +67,7 @@ function releaseRepository(
 			([name, raw]) => decodeRelease(streamSchema, raw).pipe(Effect.map(stream => ({ name, stream }))),
 		);
 		const starts = (name: StreamName) => startsReleases(repository.releases[name]);
-		const eligible = streams.filter(({ name, stream }) => starts(name) && stream.versioning !== 'independent');
+		const eligible = streams.filter(({ name, stream }) => starts(name) && stream.versionScope !== 'per-package');
 		let selected = options.stream;
 		if (!selected && eligible.length === 1) selected = eligible[0]?.name;
 		if (!selected) {
@@ -76,7 +76,7 @@ function releaseRepository(
 					failure(
 						'No publishing stream supports a shared version release',
 						'NO_ELIGIBLE_STREAMS',
-						streams.some(({ stream }) => stream.versioning === 'independent')
+						streams.some(({ stream }) => stream.versionScope === 'per-package')
 							? 'Use beepboop releases plan-set and prepare-set for independent packages'
 							: streams.map(({ name }) => repository.releases[name]?.summary ?? '').join(' ').trim()
 								|| `Run beepboop repositories adopt ${repository.name}`,
@@ -112,7 +112,7 @@ function releaseRepository(
 			);
 		}
 		const { stream } = found;
-		if (stream.versioning === 'independent') {
+		if (stream.versionScope === 'per-package') {
 			return yield* Effect.fail(failure(
 				`Stream ${selected} versions packages independently`,
 				'INDEPENDENT_STREAM',
@@ -195,7 +195,7 @@ function releaseRepository(
 			...(merging ? { versionPrMerge: merging } : {}),
 		};
 		if (out.jsonMode && (options.dryRun || (!options.yes && !options.force))) return yield* emit(out, preview);
-		const policy = stream.release.approval;
+		const { publishWhen } = stream.release;
 		if (!out.jsonMode) {
 			printPreview(out, look, {
 				repository,
@@ -221,7 +221,7 @@ function releaseRepository(
 						message: started
 							? `Start this release? ${startFromEffect}`
 							: publishes
-							? stream.release.approval === 'push'
+							? stream.release.publishWhen === 'version-commit-pushed'
 								? `Publish ${summary.version} once its commit is verified and its checks pass?`
 								: `Create the release execution of ${summary.version}?`
 							: committing
@@ -252,7 +252,7 @@ function releaseRepository(
 		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(execution.id)}: ${execution.state}`);
 		if (publishes && !started) {
 			return out.log(
-				policy === 'push'
+				publishWhen === 'version-commit-pushed'
 					? 'Beepboop publishes once the commit is verified and its checks pass.'
 					: `Publish it with beepboop executions publish ${execution.id} --sourceSha ${summary.sourceSha}.`,
 			);
@@ -302,7 +302,7 @@ function releaseRepository(
 			'After merge, Beepboop creates a release execution when package manifests and configured version files match an unreleased version. Follow it with beepboop executions list.',
 		);
 		if (stream.versionFiles?.length) out.log('Version files alone do not start publication.');
-		if (policy === 'required') {
+		if (publishWhen === 'approved-in-beepboop') {
 			out.log('Publish the run with beepboop executions publish EXECUTION_ID --sourceSha MERGED_COMMIT_SHA.');
 		}
 	});

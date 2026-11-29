@@ -45,7 +45,7 @@ function field(key: string, value: unknown, rewrite: Rewrite): unknown {
 		case 'packageTags':
 		case 'mustPublish':
 			return references(value, rewrite);
-		case 'needs':
+		case 'publicationNeeds':
 			return Predicate.isObject(value)
 				? Object.fromEntries(Object.entries(value).map(([id, needs]) => [rewrite(id), references(needs, rewrite)]))
 				: value;

@@ -18,7 +18,7 @@ test('a built-in preset resolves inside Beepboop and records a SHA-1 content dig
 		streams: { main: { packages: ['pkg:npm/widget'] } },
 	}, unreachable));
 	expect(resolved.configuration.managers).toEqual(['cargo', 'github-release', 'workflow']);
-	expect(resolved.configuration.streams[defaultStreamName]?.channels).toEqual({ stable: 'latest', prerelease: 'next' });
+	expect(resolved.configuration.streams[defaultStreamName]?.distTags).toEqual({ stable: 'latest', prerelease: 'next' });
 	expect(Object.keys(resolved.presetShas)).toEqual(['beepboop:npm', 'beepboop:rust-workspace']);
 	for (const revision of Object.values(resolved.presetShas)) {
 		expect(revision).toEqual({
@@ -35,9 +35,9 @@ test('a written configuration leaves out the values beepboop:default carries unl
 		streams: {
 			main: {
 				versionScope: 'one-for-stream',
-				prepare: { version: 'manual', strategy: 'workflow' },
+				prepare: { strategy: 'workflow' },
 				concurrency: 'queue',
-				channels: { stable: 'latest', prerelease: 'beta' },
+				distTags: { stable: 'latest', prerelease: 'beta' },
 				startFrom: [],
 				packages: ['pkg:npm/widget'],
 			},
@@ -50,7 +50,7 @@ test('a written configuration leaves out the values beepboop:default carries unl
 			main: {
 				prepare: { strategy: 'workflow' },
 				concurrency: 'queue',
-				channels: { prerelease: 'beta' },
+				distTags: { prerelease: 'beta' },
 				startFrom: [],
 				packages: ['pkg:npm/widget'],
 			},

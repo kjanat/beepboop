@@ -270,7 +270,7 @@ test('a configuration file or pinned preset with the previous release stage name
 		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
 	);
 	const stream = configuration.streams[defaultStreamName];
-	expect([stream?.release.approval, stream?.release.workflow?.file]).toEqual(['merge', 'publish.yml']);
+	expect([stream?.release.publishWhen, stream?.release.workflow?.file]).toEqual(['version-pr-merged', 'publish.yml']);
 	expect(Object.keys(stream?.workflows ?? {})).toEqual(['observe-release', 'mirror']);
 	expect([stream?.workflows['observe-release']?.needs, stream?.workflows.mirror?.needs]).toEqual([
 		['release'],

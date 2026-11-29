@@ -137,7 +137,7 @@ test('the earlier setting names read the same as the current ones, and setup wri
 	expect(readableConfiguration(current)).toEqual(current);
 	expect(legacyConfiguration(current)).toEqual(legacy);
 	const both = { streams: { main: { ...current.streams.main, versioning: 'workspace' } } };
-	expect(parsed(both).streams[defaultStreamName]?.versioning).toBe('independent');
+	expect(parsed(both).streams[defaultStreamName]?.versionScope).toBe('per-package');
 	expect(readableConfiguration(both)).toEqual(current);
 	expect(parsed(current).streams[defaultStreamName]?.prepare.versionPrMerge).toBe('squash');
 	const unknown = { streams: { main: { ...current.streams.main, prepare: { versionPrMerge: 'fast' } } } };
@@ -157,10 +157,10 @@ test('a repository setting overrides a preset whichever names each of them uses'
 		resolveConfiguration(repository, () => Effect.succeed({ value: preset, sha: 'a'.repeat(40) })),
 	);
 	expect([
-		resolved.configuration.streams[defaultStreamName]?.versioning,
-		resolved.configuration.streams[defaultStreamName]?.release.approval,
+		resolved.configuration.streams[defaultStreamName]?.versionScope,
+		resolved.configuration.streams[defaultStreamName]?.release.publishWhen,
 	])
-		.toEqual(['independent', 'push']);
+		.toEqual(['per-package', 'version-commit-pushed']);
 });
 
 test.each<[unknown, ApprovalPolicy | undefined]>([

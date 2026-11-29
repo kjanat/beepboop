@@ -81,7 +81,7 @@ const fileShape = looseStruct({
 	streams: looseStruct({ main: looseStruct({ versionScope: Schema.optional(Schema.String) }) }),
 });
 const resolvedShape = looseStruct({
-	configuration: looseStruct({ streams: looseStruct({ main: looseStruct({ versioning: Schema.String }) }) }),
+	configuration: looseStruct({ streams: looseStruct({ main: looseStruct({ versionScope: Schema.String }) }) }),
 });
 
 test('a fresh setup extends beepboop:default and leaves out the values the preset carries', async () => {
@@ -90,7 +90,7 @@ test('a fresh setup extends beepboop:default and leaves out the values the prese
 	expect([written.extends, written.streams.main.versionScope]).toEqual([['beepboop:default'], undefined]);
 	const api = bearer(world, await world.cliSession());
 	const discovered = await api('/api/repositories/discover', { repository: repository.name });
-	expect(decodeSync(resolvedShape, discovered.body).configuration.streams.main.versioning).toBe('workspace');
+	expect(decodeSync(resolvedShape, discovered.body).configuration.streams.main.versionScope).toBe('one-for-stream');
 });
 
 test('a configuration without extends that states every value gets no format PR and no extends', async () => {
@@ -137,12 +137,12 @@ test('a repository without the configuration file releases when its workflows ru
 		streams: mutableStruct({
 			main: mutableStruct({
 				packages: Schema.Unknown,
-				required: Schema.Unknown,
+				mustPublish: Schema.Unknown,
 				credentials: Schema.Unknown,
 				packageTags: Schema.Unknown,
-				versioning: Schema.String,
+				versionScope: Schema.String,
 				release: mutableStruct({
-					approval: Schema.String,
+					publishWhen: Schema.String,
 					workflow: mutableStruct({ file: Schema.String, publications: Schema.Unknown, refs: Schema.Unknown }),
 				}),
 			}),
@@ -562,7 +562,7 @@ test('canonical configuration rewrites manager:name references of discovered pac
 				mustPublish: ['pkg:cargo/tool'],
 				packageTags: ['pkg:cargo/tool'],
 				companionModules: ['pkg:cargo/lib'],
-				needs: { 'pkg:cargo/tool': ['pkg:cargo/lib'] },
+				publicationNeeds: { 'pkg:cargo/tool': ['pkg:cargo/lib'] },
 				release: { workflow: binding(['pkg:cargo/tool', 'github-release:octo/tool']) },
 				workflows: { docs: binding(['pkg:cargo/lib']) },
 			},

@@ -458,7 +458,7 @@ export class AutomationService {
 	prepareJsr(execution: Execution): Effect.Effect<void, DomainError> {
 		const ids = [
 			...(execution.workflow?.publications ?? []),
-			...(execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? []),
+			...(execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.mustPublish ?? []),
 		];
 		return setUpJsrPackages(ids, execution.repository, { kind: 'setup', execution: execution.id }).pipe(
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
@@ -580,7 +580,7 @@ export class AutomationService {
 				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
 				const releaseExecution = started && held
 					? approvedByStart(reclaimed, started.started)
-					: merge && held && stream.release.approval === 'merge'
+					: merge && held && stream.release.publishWhen === 'version-pr-merged'
 					? approvedByMerge(reclaimed)
 					: reclaimed;
 				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
@@ -629,7 +629,7 @@ export class AutomationService {
 				const reclaimed = reclaiming(created, claim.reclaims);
 				const releaseExecution = started
 					? { ...approvedByStart(reclaimed, started.started), initiatedBy: started.started.actor }
-					: merged && stream.release.approval === 'merge'
+					: merged && stream.release.publishWhen === 'version-pr-merged'
 					? approvedByMerge(reclaimed)
 					: reclaimed;
 				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);

@@ -216,7 +216,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 								&& (binding.publications === undefined
 									|| binding.publications.some(reference => matchesPackage(reference, p))),
 						);
-						const mismatched = version !== undefined && stream.versioning === 'workspace'
+						const mismatched = version !== undefined && stream.versionScope === 'one-for-stream'
 							? observed.filter(p =>
 								tagPrefix(p.versionSource) === undefined && p.version !== undefined && !placeholderVersion(p.version)
 								&& p.version !== version

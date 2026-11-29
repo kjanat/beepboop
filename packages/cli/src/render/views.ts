@@ -9,8 +9,9 @@ import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from 
 import { managerNames } from '@/domain/catalog.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
 import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
-import { defaultVersionBump, startsFrom } from '@/domain/release-start.ts';
+import { startsFrom } from '@/domain/release-start.ts';
 import type { RepositoryView } from '@/domain/repository-release-view.ts';
+import { defaultVersionLanding } from '@/domain/setup-terms.ts';
 import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
@@ -79,8 +80,8 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 				streams.map(([name, stream]) => ({
 					stream: name,
 					'start workflow': startWorkflow(stream) ?? look.note('none'),
-					bump: stream.prepare.bump ?? defaultVersionBump,
-					approval: stream.release.approval,
+					'version lands': stream.prepare.versionLands ?? defaultVersionLanding,
+					'publish when': stream.release.publishWhen,
 				})),
 			);
 			for (const [name] of streams) {

@@ -8,7 +8,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { approvalPolicyOf, releaseStarts, versionBump } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
@@ -124,7 +124,7 @@ export function completeChoices(
 				?? (starts.success ? starts.data.flatMap(entry => entry.via === 'action' ? [entry.via] : []) : undefined);
 			const bumped = safeDecode(versionBump, object(stored.prepare).bump);
 			const bump = stream.bump ?? (bumped.success ? bumped.data : undefined);
-			const merged = safeDecode(versionPrMerge, object(stored.prepare).versionPrMerge);
+			const merged = safeDecode(versionPrMergeSchema, object(stored.prepare).versionPrMerge);
 			const merge = stream.versionPrMerge ?? (merged.success ? merged.data : undefined);
 			const prepare = complete(prepareOperation, stream.prepare),
 				releaseWorkflow = complete(

@@ -20,7 +20,7 @@ export function selectedPackagesForReleaseStream(
 	requestedPackages: string[] | undefined,
 ): Effect.Effect<string[] | undefined, DomainError> {
 	return Effect.gen(function*() {
-		if (stream.versioning === 'independent' && !stream.packages && requestedPackages === undefined) {
+		if (stream.versionScope === 'per-package' && !stream.packages && requestedPackages === undefined) {
 			return yield* precondition('Select packages for an independent release');
 		}
 		const selected = requestedPackages ?? stream.packages;
@@ -160,7 +160,7 @@ export function carriedReleasePlan(head: ReleasePlan, earlier: ReleasePlan): Rel
 
 export function releaseOpensVersionPullRequest(stream: Stream, plan: ReleasePlan): boolean {
 	return releasePlanNeedsEdits(plan)
-		&& stream.prepare.bump !== 'commit'
+		&& stream.prepare.versionLands !== 'via-direct-commit'
 		&& !(stream.prepare.workflow && stream.prepare.strategy === 'workflow');
 }
 
