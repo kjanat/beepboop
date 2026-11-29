@@ -222,7 +222,20 @@ export const routes = {
 		path: '/api/repositories/gates/skip',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: text, gate: releaseGate, skip: Schema.Boolean }),
+		request: mutableStruct({
+			repositoryId: id,
+			stream: text,
+			gate: releaseGate,
+			skip: Schema.optional(Schema.Boolean),
+		}),
+		response: streamGates,
+	}),
+	repositoriesGateRestore: route({
+		method: 'POST',
+		path: '/api/repositories/gates/restore',
+		auth: 'admin',
+		idempotent: true,
+		request: mutableStruct({ repositoryId: id, stream: text, gate: releaseGate }),
 		response: streamGates,
 	}),
 	repositoriesDiscover: route({

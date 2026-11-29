@@ -10,6 +10,7 @@ import {
 } from '@/automation/setup-proposal-maintenance.ts';
 import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
 import { routes } from '@/contract/routes.ts';
+import type { StreamGates } from '@/contract/views.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
 import { discover } from '@/discovery/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -21,10 +22,11 @@ import { fromJson } from '@/domain/problems/classify.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, domainError, invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
+import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
-import type { Context } from '@/server/handlers/kit.ts';
+import type { AdminContext, Context } from '@/server/handlers/kit.ts';
 import { admin, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
@@ -35,6 +37,30 @@ import { withRegistryStatus } from '@/setup/suggest.ts';
 
 function reference(input: string) {
 	return repositoryReference(input).pipe(Effect.mapError(error => invalid(error.message, ['repository'])));
+}
+
+function changeGate(
+	input: { repositoryId: number; stream: string; gate: ReleaseGate },
+	{ service, actor }: AdminContext,
+	change: 'skip' | 'restore',
+): Effect.Effect<StreamGates, DomainError> {
+	return Effect.gen(function*() {
+		const repository = yield* storedRepository(service, input.repositoryId, 'Repository is not enrolled');
+		if (!repository.configuration || !Object.hasOwn(repository.configuration.streams, input.stream)) {
+			return yield* notFound('stream', `Unknown stream ${input.stream}`, input.stream);
+		}
+		const skips = service.store.gateSkips;
+		yield* change === 'skip'
+			? skips.skip(repository.id, input.stream, input.gate, actor)
+			: skips.restore(repository.id, input.stream, input.gate);
+		yield* service.store.audit(
+			actor,
+			change === 'skip' ? 'stream.gate.skip' : 'stream.gate.restore',
+			`${repository.name}:${input.stream}:${gateLabel(input.gate)}`,
+		);
+		yield* service.coordinators.wake(repository.id);
+		return yield* service.coordinators.gates(repository.id, input.stream);
+	});
 }
 
 function ownerName(context: Context, input: string): Effect.Effect<string, DomainError> {
@@ -58,24 +84,24 @@ export const repositoryEndpoints = {
 		routes.repositoriesGates,
 		(input, { service }) => service.coordinators.gates(input.repositoryId, input.stream),
 	),
-	repositoriesGateSkip: admin(routes.repositoriesGateSkip, (input, { service, actor }) =>
-		Effect.gen(function*() {
-			const repository = yield* storedRepository(service, input.repositoryId, 'Repository is not enrolled');
-			if (!repository.configuration || !Object.hasOwn(repository.configuration.streams, input.stream)) {
-				return yield* notFound('stream', `Unknown stream ${input.stream}`, input.stream);
-			}
-			const skips = service.store.gateSkips;
-			yield* input.skip
-				? skips.skip(repository.id, input.stream, input.gate, actor)
-				: skips.restore(repository.id, input.stream, input.gate);
-			yield* service.store.audit(
-				actor,
-				input.skip ? 'stream.gate.skip' : 'stream.gate.restore',
-				`${repository.name}:${input.stream}:${gateLabel(input.gate)}`,
-			);
-			yield* service.coordinators.wake(repository.id);
-			return yield* service.coordinators.gates(repository.id, input.stream);
-		})),
+	repositoriesGateSkip: admin(
+		routes.repositoriesGateSkip,
+		(input, context) =>
+			input.skip === false
+				? Effect.logWarning('route.deprecated').pipe(
+					Effect.annotateLogs({
+						path: routes.repositoriesGateSkip.path,
+						field: 'skip',
+						replacement: routes.repositoriesGateRestore.path,
+					}),
+					Effect.andThen(changeGate(input, context, 'restore')),
+				)
+				: changeGate(input, context, 'skip'),
+	),
+	repositoriesGateRestore: admin(
+		routes.repositoriesGateRestore,
+		(input, context) => changeGate(input, context, 'restore'),
+	),
 	repositoriesList: admin(
 		routes.repositoriesList,
 		(_, { service }) => service.store.repositories.all().pipe(Effect.map(rows => rows.map(shown))),

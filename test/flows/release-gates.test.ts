@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { Repository } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { releaseExecutions } from '@root/test/support/releases.ts';
 import { npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -174,11 +175,10 @@ test(
 			`${waiting.id}:${raised.sha} skipping: check lint cancelled, skipped by ${skip?.actor}; commit status failure, skipped by ${skip?.actor}`,
 		]);
 
-		const restored = await api('/api/repositories/gates/skip', {
+		const restored = await api('/api/repositories/gates/restore', {
 			repositoryId: repository.id,
 			stream: 'main',
 			gate: { kind: 'check', name: 'lint' },
-			skip: false,
 		});
 		expect(
 			decodeSync(streamGates, restored.body).gates.find(entry =>
@@ -191,6 +191,24 @@ test(
 			'octo/widget:main:check lint',
 			'octo/widget:main:commit status',
 			'octo/widget:main:check deploy',
+		]);
+		const logs = loggedErrors();
+		const deprecated = await api('/api/repositories/gates/skip', {
+			repositoryId: repository.id,
+			stream: 'main',
+			gate: { kind: 'status' },
+			skip: false,
+		});
+		expect(deprecated.status).toBe(200);
+		expect(logs.events()).toContainEqual(expect.objectContaining({
+			event: 'route.deprecated',
+			path: '/api/repositories/gates/skip',
+			field: 'skip',
+			replacement: '/api/repositories/gates/restore',
+		}));
+		expect((await audit('stream.gate.restore')).map(row => row.target)).toEqual([
+			'octo/widget:main:check lint',
+			'octo/widget:main:commit status',
 		]);
 	},
 	60_000,
@@ -212,7 +230,7 @@ test('a stream without a waiting release lists the gates of the inspected commit
 			{ gate: { kind: 'metadata' }, state: 'passed', fact: 'complete' },
 		],
 	});
-	for (const path of ['/api/repositories/gates', '/api/repositories/gates/skip']) {
+	for (const path of ['/api/repositories/gates', '/api/repositories/gates/skip', '/api/repositories/gates/restore']) {
 		const unknown = await api(path, {
 			repositoryId: repository.id,
 			stream: 'nightly',

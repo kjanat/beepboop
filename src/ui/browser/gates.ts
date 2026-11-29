@@ -44,12 +44,11 @@ export function gates(details: HTMLDetailsElement): Effect.Effect<void, unknown>
 					Effect.sync(() => {
 						toggle.disabled = true;
 					}).pipe(
-						Effect.andThen(api(routes.repositoriesGateSkip, {
-							repositoryId,
-							stream,
-							gate: entry.gate,
-							skip: entry.skipped === undefined,
-						})),
+						Effect.andThen(
+							entry.skipped === undefined
+								? api(routes.repositoriesGateSkip, { repositoryId, stream, gate: entry.gate })
+								: api(routes.repositoriesGateRestore, { repositoryId, stream, gate: entry.gate }),
+						),
 						Effect.map(render),
 						Effect.ensuring(Effect.sync(() => {
 							toggle.disabled = false;
