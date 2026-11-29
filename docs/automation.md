@@ -86,7 +86,7 @@ without a version file also need a preparation workflow.
 
 For a new release workflow, preparation can run as a second job in the **same
 file**. The dispatcher selects preparation or publication, and job conditions
-keep the other job from running. Preparation runs before the release PR merges.
+keep the other job from running. Preparation runs before the version PR merges.
 Publication runs when `release.publishWhen` says so. You can still choose a separate preparation
 workflow. Selecting managed PR preparation hides the unused job fields.
 
@@ -779,7 +779,7 @@ one of two ways:
   checks out `context.sourceSha` and calls `actions/prepare` with `mode: apply`
   and the `context` output. The workflow then runs lockfile generators and
   checks, and calls the action again with `mode: submit`. Beepboop creates the
-  release PR. It accepts changes to the planned manifests and to existing
+  version PR. It accepts changes to the planned manifests and to existing
   lockfiles.
 - **Workflow.** Set `prepare.strategy: "workflow"`. Your preparation script
   reads the version and source SHA from the context and creates its own PR or
@@ -880,8 +880,8 @@ any tool that the runner lacks.
    lockfile and every other changed tracked file to Beepboop. Beepboop refuses
    the submission when a lockfile from the source commit is missing, when a
    planned manifest differs from the plan, or when any other file changed. It
-   then opens the release PR.
-6. Review and merge the release PR.
+   then opens the version PR.
+6. Review and merge the version PR.
 7. After the merge, Beepboop creates a release when the manifests carry an
    unreleased version. A started release continues by itself. Otherwise the
    release follows `release.publishWhen`, which setup writes only when you

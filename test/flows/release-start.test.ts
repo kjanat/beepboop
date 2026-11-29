@@ -788,7 +788,7 @@ test.each([false, true])(
 		const merged = world.github.merge(repository, pull.number);
 		expect(world.github.file(repository, 'Cargo.toml')).toContain('version = "0.1.1"');
 		passChecks(repository, merged.sha);
-		const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the release PR');
+		const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the version PR');
 		passChecks(repository, later.sha);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(16_000);

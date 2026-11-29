@@ -167,11 +167,11 @@ export function workflow(
 	const box = element('fieldset');
 	box.dataset.workflowRole = role;
 	box.dataset.field = role;
-	box.append(element('legend', preparing ? 'Prepare the release PR' : 'Publish packages'));
+	box.append(element('legend', preparing ? 'Prepare the version PR' : 'Publish packages'));
 	hint(
 		box,
 		preparing
-			? 'Preparation updates version files before publication. The release PR is reviewed and merged before anything is published.'
+			? 'Preparation updates version files before publication. The version PR is reviewed and merged before anything is published.'
 			: 'Choose where publishing runs. Beepboop will propose the workflow and configuration in a PR for you to review.',
 	);
 	const known = initial && plan.workflows.find(w => w.file === initial.file);

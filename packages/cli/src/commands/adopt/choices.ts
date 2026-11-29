@@ -201,7 +201,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					out.log(look.note(
 						reasons.length
 							? reasons.join(' ')
-							: 'Beepboop can edit version files and open the release PR without a preparation job.',
+							: 'Beepboop can edit version files and open the version PR without a preparation job.',
 					));
 				}
 				const entries: SelectChoice[] = [
