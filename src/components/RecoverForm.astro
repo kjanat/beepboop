@@ -15,7 +15,7 @@ const { id, recovery, label } = Astro.props;
 	action={routes.executionsRecover.path}
 >
 	<input type="hidden" name="id" value={id}>
-	<input type="hidden" name="action" value={recovery}>
+	<input type="hidden" name="recovery" value={recovery}>
 	<slot name="detail" />
 	<button aria-label={label}><slot /></button>
 </form>

@@ -40,7 +40,7 @@ test('form strings that the route request refuses fail with a schema error', asy
 		),
 	).toBeInstanceOf(Schema.SchemaError);
 	expect(
-		await refusal(decodeRouteRequestFromFormStrings(routes.executionsRecover, { id: 'e1', action: 'sideways' })),
+		await refusal(decodeRouteRequestFromFormStrings(routes.executionsRecover, { id: 'e1', recovery: 'sideways' })),
 	).toBeInstanceOf(Schema.SchemaError);
 	expect(
 		await refusal(

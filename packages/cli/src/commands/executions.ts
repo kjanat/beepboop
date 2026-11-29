@@ -310,7 +310,7 @@ export const executions = group('executions').description('Follow, publish, canc
 					const recovered = yield* step(
 						out,
 						`${recoveryVerb[flags.action]} ${look.id(args.id)}`,
-						client.call(routes.executionsRecover, { id: args.id, action: flags.action }),
+						client.call(routes.executionsRecover, { id: args.id, recovery: flags.action }),
 						execution => `${look.id(execution.id)} is ${execution.state}`,
 					);
 					if (flags.action !== 'redispatch' || out.jsonMode || recovered.version === undefined) {

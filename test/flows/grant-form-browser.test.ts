@@ -41,7 +41,7 @@ const repositories = JSON.stringify([{
 }]);
 window.document.body.innerHTML = `<form data-action="grant-save">
 	<select name="repositoryId"><option value="7" selected>owner/widget</option></select>
-	<select name="choice"><option value="0" selected>main / release</option></select>
+	<select name="workflow"><option value="0" selected>main / release</option></select>
 	<input name="alias" value="">
 	<select name="delivery"><option value="runtime">Runtime</option><option value="repository" selected>Repository</option></select>
 	<input name="secretName" value="NPM_TOKEN">

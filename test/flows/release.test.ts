@@ -809,7 +809,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 		page.document.body.innerHTML = html;
 		const forms = [...page.document.querySelectorAll('form[data-action="recover"]')].map(form => [
 			form.getAttribute('action'),
-			form.querySelector('input[name="action"]')?.getAttribute('value'),
+			form.querySelector('input[name="recovery"]')?.getAttribute('value'),
 			form.querySelector('button')?.textContent?.trim(),
 		]);
 		await page.happyDOM.close();

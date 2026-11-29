@@ -206,6 +206,23 @@ test('every deprecated path logs route.deprecated with its replacement', async (
 	}
 });
 
+test('a recover request names the recovery, and the deprecated action field still works and warns', async () => {
+	const api = bearer(world, await world.cliSession());
+	const deprecation = expect.objectContaining({
+		event: 'route.deprecated',
+		path: '/api/executions/recover',
+		field: 'action',
+		replacement: 'recovery',
+	});
+	for (const [body, warned] of [[{ recovery: 'retry' }, false], [{ action: 'retry' }, true]] as const) {
+		const logs = loggedErrors();
+		const reply = await api('/api/executions/recover', { id: 'abcdef012345', ...body });
+		expect([reply.status, decodeSync(errorEnvelope, reply.body).problem?.code]).toEqual([404, 'not-found']);
+		if (warned) expect(logs.events()).toContainEqual(deprecation);
+		else expect(logs.events()).not.toContainEqual(deprecation);
+	}
+});
+
 test('contract calls round-trip through the server for a discovered repository', async () => {
 	const repository = widget(world.github);
 	world.npm.publish('widget', '1.0.0');

@@ -208,16 +208,16 @@ function inspecting(form: HTMLFormElement, name: string): () => void {
 }
 function selectedWorkflow(form: HTMLFormElement) {
 	return Effect.gen(function*() {
-		const repositoryId = yield* field(form, 'repositoryId'), choiceField = yield* field(form, 'choice');
+		const repositoryId = yield* field(form, 'repositoryId'), workflowField = yield* field(form, 'workflow');
 		const repository = (yield* repositoryChoices(form)).find(r => String(r.id) === repositoryId.value);
-		const choice = repository?.workflows.find((_, index) => String(index) === choiceField.value);
-		if (!choice) {
+		const workflow = repository?.workflows.find((_, index) => String(index) === workflowField.value);
+		if (!workflow) {
 			return yield* new FieldError({
 				message: 'Choose a repository and workflow.',
-				fields: [repositoryId, choiceField],
+				fields: [repositoryId, workflowField],
 			});
 		}
-		return choice;
+		return workflow;
 	});
 }
 function each<E>(selector: string, setup: (form: HTMLFormElement) => Effect.Effect<void, E>): void {
@@ -268,15 +268,15 @@ each('form[data-action="winget-submit"]', form =>
 each('form[data-action="grant-save"]', form =>
 	Effect.gen(function*() {
 		const repositories = yield* repositoryChoices(form);
-		const repository = yield* field(form, 'repositoryId'), choice = yield* selectField(form, 'choice');
+		const repository = yield* field(form, 'repositoryId'), workflow = yield* selectField(form, 'workflow');
 		const delivery = yield* selectField(form, 'delivery'), alias = yield* field(form, 'alias');
 		const secretName = yield* field(form, 'secretName'), environment = yield* field(form, 'environment');
 		const updateScope = () => {
 			const scope = find(form, '.workflow-scope', HTMLElement);
-			const selected = choice.value === ''
+			const selected = workflow.value === ''
 				? undefined
 				: repositories.find(r => String(r.id) === repository.value)?.workflows.find((_, index) =>
-					String(index) === choice.value
+					String(index) === workflow.value
 				);
 			if (scope) {
 				scope.replaceChildren();
@@ -308,14 +308,14 @@ each('form[data-action="grant-save"]', form =>
 		};
 		repository.addEventListener('change', () => {
 			const selected = repositories.find(r => String(r.id) === repository.value);
-			choice.replaceChildren(new Option('Choose a workflow', ''));
+			workflow.replaceChildren(new Option('Choose a workflow', ''));
 			selected?.workflows.forEach((w, index) => {
-				choice.add(new Option(`${w.stream} / ${w.operation} (${w.file})`, String(index)));
+				workflow.add(new Option(`${w.stream} / ${w.operation} (${w.file})`, String(index)));
 			});
-			choice.disabled = !selected;
+			workflow.disabled = !selected;
 			updateScope();
 		});
-		choice.addEventListener('change', updateScope);
+		workflow.addEventListener('change', updateScope);
 		delivery.addEventListener('change', () => {
 			const label = find(form, '[data-secret-name]', HTMLElement);
 			if (label) label.hidden = delivery.value === 'runtime';
