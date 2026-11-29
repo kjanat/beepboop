@@ -57,12 +57,12 @@ function decoder<S extends Schema.ConstraintDecoder<unknown>>(schema: S): (value
 export const Keys = {
 	execution: Keyspace.make('execution:', decodeExecutionV1),
 	releaseSet: Keyspace.make('release-set:', decoder(releaseSetRecord)),
-	release: Keyspace.make('release:', decodeEventV1),
+	releaseEventJournal: Keyspace.make('release:', decodeEventV1),
 	outbox: Keyspace.make('outbox:', decoder(outboxEntry)),
 	sequence: Singleton.make('journal:seq', decoder(journalSequence)),
 	ledger: Keyspace.make('ledger:', decoder(ledgerSchema)),
 	releaseWake: Keyspace.make('release-wake:', decoder(releaseWake)),
-	releaseEvent: Keyspace.make('release-event:', decodeEventV1),
+	releaseEventOutbox: Keyspace.make('release-event:', decodeEventV1),
 	releaseEmitted: Keyspace.make('release-emitted:', decoder(marker)),
 	subscriptionIssue: Keyspace.make('subscription-issue:', decoder(marker)),
 	observe: Keyspace.make('observe:', decoder(observation)),
@@ -77,7 +77,7 @@ export const Keys = {
 };
 
 export const journalLayout: JournalLayout = {
-	entities: { execution: Keys.execution, 'release-set': Keys.releaseSet, release: Keys.release },
+	entities: { execution: Keys.execution, 'release-set': Keys.releaseSet, release: Keys.releaseEventJournal },
 	outbox: Keys.outbox,
 	sequence: Keys.sequence,
 };

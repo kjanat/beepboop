@@ -55,7 +55,7 @@ export interface SigningIdentity {
 	userId: string;
 }
 /** The `Signer` RPC entrypoint of gpg-signing-service. */
-export interface TagSigner {
+export interface TagSignerBinding {
 	identity(): Promise<SigningIdentity>;
 	sign(data: string, caller: string): Promise<string>;
 }

@@ -95,7 +95,7 @@ export interface CoordinatorRpc {
 	acknowledgeReleaseEvent(id: string): Promise<unknown>;
 	startReleaseSet(preparationId: string, target: string): Promise<unknown>;
 	releaseOperations(preparationId: string, workflowId: string): Promise<unknown>;
-	reservePublication(preparationId: string, workflowId: string, id: string): Promise<unknown>;
+	reservePublishSlot(preparationId: string, workflowId: string, id: string): Promise<unknown>;
 	operationDelay(preparationId: string, workflowId: string, id: string): Promise<unknown>;
 	advanceReleaseOperation(preparationId: string, workflowId: string, id: string): Promise<unknown>;
 	releaseWorkflowInterrupted(preparationId: string, workflowId: string): Promise<unknown>;
@@ -247,7 +247,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		preparationId: string,
 		workflowId: string,
 	) => Effect.Effect<ReleaseOperation[], DomainError>;
-	readonly reservePublication: (
+	readonly reservePublishSlot: (
 		repositoryId: number,
 		preparationId: string,
 		workflowId: string,
@@ -350,8 +350,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(executions, repositoryId, rpc => rpc.startReleaseSet(preparationId, target)),
 			releaseOperations: (repositoryId, preparationId, workflowId) =>
 				call(releaseOperationsSchema, repositoryId, rpc => rpc.releaseOperations(preparationId, workflowId)),
-			reservePublication: (repositoryId, preparationId, workflowId, id) =>
-				call(Schema.Finite, repositoryId, rpc => rpc.reservePublication(preparationId, workflowId, id)),
+			reservePublishSlot: (repositoryId, preparationId, workflowId, id) =>
+				call(Schema.Finite, repositoryId, rpc => rpc.reservePublishSlot(preparationId, workflowId, id)),
 			operationDelay: (repositoryId, preparationId, workflowId, id) =>
 				call(Schema.Finite, repositoryId, rpc => rpc.operationDelay(preparationId, workflowId, id)),
 			advanceReleaseOperation: (repositoryId, preparationId, workflowId, id) =>

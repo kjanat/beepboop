@@ -2329,7 +2329,7 @@ test('a paced crate operation in a release set reserves its crates.io slot once'
 	expect((await coordinator.releaseOperations('preparation', 'workflow')).map(operation => operation.paced)).toEqual([
 		false,
 	]);
-	await expect(coordinator.reservePublication('preparation', 'workflow', execution.id)).rejects.toThrow(
+	await expect(coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).rejects.toThrow(
 		'Operation is not a paced publication in this release',
 	);
 	await storage.put(`execution:${execution.id}`, { ...stored, package: { id: core, manager: 'cargo' } });
@@ -2339,9 +2339,9 @@ test('a paced crate operation in a release set reserves its crates.io slot once'
 	const now = Date.now();
 	await world.budgets.instance('crates-io').storage.put('arrival:update', now + 40 * 60_000);
 	const from = world.budgets.calls.length;
-	expect(await coordinator.reservePublication('preparation', 'workflow', execution.id)).toBe(11 * 60_000);
+	expect(await coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).toBe(11 * 60_000);
 	world.advance(60_000);
-	expect(await coordinator.reservePublication('preparation', 'workflow', execution.id)).toBe(10 * 60_000);
+	expect(await coordinator.reservePublishSlot('preparation', 'workflow', execution.id)).toBe(10 * 60_000);
 	expect(budgetCalls(from)).toEqual([['PublishBudget:crates-io', 'reserve'], ['PublishBudget:crates-io', 'reserve']]);
 	expect(await arrivals()).toEqual([undefined, now + 41 * 60_000]);
 	const reserved = await executionOf(repository, execution.id);

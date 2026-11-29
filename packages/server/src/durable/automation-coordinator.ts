@@ -24,7 +24,7 @@ import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views';
 import type { Edit } from '@/domain/inventory.ts';
-import type { RefPlan, RefState, TagSigner as SignerBinding } from '@/domain/refs.ts';
+import type { RefPlan, RefState, TagSignerBinding } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import { TagSigner } from '@/github/signing.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
@@ -62,10 +62,10 @@ export interface CoordinatorBindings extends AutomationBindings {
 	OWNER_ID: string;
 	RELEASE_WORKFLOW: Workflow<ReleaseWorkflowParams>;
 	PUBLISH_BUDGET: DurableObjectNamespace<PublishBudget>;
-	SIGNER?: SignerBinding;
+	SIGNER?: TagSignerBinding;
 }
 type CoordinatorContext =
-	| Infrastructure
+	| Automation
 	| Alarm
 	| ApprovalGate
 	| Inbox
@@ -91,8 +91,6 @@ type CoordinatorContext =
 	| TagSigner
 	| TagSigning;
 type CoordinatorEffect<A, E = never> = Effect.Effect<A, E, CoordinatorContext>;
-
-export type Infrastructure = Automation;
 
 const repositoryRevisions = Layer.effect(
 	RepositoryRevisions,
@@ -144,7 +142,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	constructor(
 		ctx: DurableObjectState,
 		env: CoordinatorBindings,
-		infrastructure?: Layer.Layer<Infrastructure, DomainError>,
+		infrastructure?: Layer.Layer<Automation, DomainError>,
 	) {
 		super(ctx, env);
 		void ctx.blockConcurrencyWhile(() => migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix));
@@ -280,10 +278,10 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	reservePublication(preparationId: string, workflowId: string, id: string): Promise<number> {
+	reservePublishSlot(preparationId: string, workflowId: string, id: string): Promise<number> {
 		return this.serial(
 			ReleaseSets.use(sets => sets.reserve(preparationId, workflowId, id)),
-			'coordinator.reservePublication',
+			'coordinator.reservePublishSlot',
 			{ preparationId, workflowId, executionId: id },
 		);
 	}

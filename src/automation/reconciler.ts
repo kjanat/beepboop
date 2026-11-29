@@ -86,7 +86,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 						if (all[0] && (yield* automation.suspended(all[0].repositoryId))) {
 							return;
 						}
-						if (!onlyExecution) yield* planner.releaseReconcile;
+						if (!onlyExecution) yield* planner.clearReconcileHold;
 						const active = all.filter(e => !settledStates.includes(e.state));
 						const busy = new Set(active.filter(e => runningStates.includes(e.state)).map(e => e.stream));
 						if (active.some(e => !e.releaseSet?.workflowId) || all.some(unresolved)) {

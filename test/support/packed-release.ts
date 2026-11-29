@@ -21,7 +21,7 @@ import { jsonFile, passChecks, widget, widgetConfiguration } from '@root/test/su
 import type { SigningKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { TagSigner } from '@/domain/refs.ts';
+import type { TagSignerBinding } from '@/domain/refs.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -65,7 +65,7 @@ export type PackedRefPlan = Decoded<typeof refPlan>;
 
 export interface PackedSigning {
 	key: SigningKey;
-	signer?: TagSigner;
+	signer?: TagSignerBinding;
 }
 
 export interface PackedRelease {

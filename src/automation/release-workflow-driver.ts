@@ -77,7 +77,7 @@ export const driveRelease = Effect.fnUntraced(function*(steps: ReleaseSteps, rel
 						round =>
 							steps.run(
 								roundName(`${operation.operation}: reserve`, round),
-								client.reservePublication(repositoryId, preparationId, workflowId, id),
+								client.reservePublishSlot(repositoryId, preparationId, workflowId, id),
 							),
 						(round, wait) => steps.sleep(roundName(`${operation.operation}: paced`, round), wait),
 					);

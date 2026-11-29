@@ -70,7 +70,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 				};
 				yield* executions.commit(
 					[{ entity: 'release', id, repositoryId: execution.repositoryId, value: event }],
-					[Keyspace.write(Keys.releaseEvent, id, event), Keyspace.write(Keys.releaseEmitted, id, true)],
+					[Keyspace.write(Keys.releaseEventOutbox, id, event), Keyspace.write(Keys.releaseEmitted, id, true)],
 				);
 			});
 			yield* executions.onCommitted(({ execution }) =>
@@ -79,8 +79,8 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			return ReleaseEventOutbox.of({
 				owed: execution => releaseGroup(execution).pipe(Effect.map(group => group !== undefined)),
 				capture,
-				events: storage.list(Keys.releaseEvent, 100).pipe(Effect.map(entries => entries.map(entry => entry.value))),
-				acknowledge: id => storage.remove(Keys.releaseEvent, id),
+				events: storage.list(Keys.releaseEventOutbox, 100).pipe(Effect.map(entries => entries.map(entry => entry.value))),
+				acknowledge: id => storage.remove(Keys.releaseEventOutbox, id),
 			});
 		}),
 	);
