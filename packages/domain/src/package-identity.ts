@@ -6,6 +6,9 @@ import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts'
 import { invalidPackageUrl, packageIdentity, parsePackageIdentity, purl } from '@/domain/purl/index.ts';
 
 export type PackageRecord = Pick<Package, 'manager' | 'name' | 'version' | 'identity'>;
+function identityVersion(type: string, manager: Package['manager'], version: string): string {
+	return type === 'github' && manager === 'goreleaser' ? `v${version.replace(/^v/, '')}` : version;
+}
 /** Legacy records acquire a typed identity at the boundary; adapters stay independent of purl types. */
 export function parseIdentity(
 	pkg: PackageRecord,
@@ -31,9 +34,7 @@ export function parseIdentity(
 		: (repository || pkg.name.includes('/')) && ['goreleaser', 'github-release'].includes(pkg.manager)
 		? 'github'
 		: 'generic';
-	const version = type === 'github' && pkg.manager === 'goreleaser' && pkg.version
-		? `v${pkg.version.replace(/^v/, '')}`
-		: pkg.version;
+	const version = pkg.version && identityVersion(type, pkg.manager, pkg.version);
 	const qualified = type === 'github' ? repository ?? pkg.name : pkg.name;
 	const slash = qualified.lastIndexOf('/');
 	return parsePackageIdentity({
@@ -63,9 +64,7 @@ export function publicationIdentity(pkg: PackageRecord, version: string): Packag
 	const identity = identityOf(pkg);
 	return packageIdentity({
 		...identity,
-		version: identity.type === 'github' && pkg.manager === 'goreleaser'
-			? `v${version.replace(/^v/, '')}`
-			: version,
+		version: identityVersion(identity.type, pkg.manager, version),
 	});
 }
 const canonical = new Map<string, string>();
