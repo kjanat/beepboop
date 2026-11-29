@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { encodeRepositoryDocument } from '@/discovery/adapters/d1/codec-v1.ts';
 import type { RepositoryRow } from '@/discovery/adapters/d1/repository-rows.ts';
 import {
 	decodeEnrollment,
@@ -9,7 +10,6 @@ import {
 	repositoryColumns,
 	repositoryRow,
 } from '@/discovery/adapters/d1/repository-rows.ts';
-import { encodeRepositoryDocument } from '@/discovery/adapters/d1/codec-v1.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { Readable } from '@/domain/problems/decoding.ts';

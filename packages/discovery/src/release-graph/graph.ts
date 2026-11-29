@@ -13,14 +13,14 @@ import {
 	workspaceSelectors,
 } from '@/discovery/release-graph/cli-flags.ts';
 import { packDirectories } from '@/discovery/release-graph/shell.ts';
-import type { ObservedDestination, Job, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
-import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';
+import type { Job, ObservedDestination, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
 import {
 	declaredWorkspaces,
 	inWorkspaces,
 	literalPrefix,
 	workflowModels,
 } from '@/discovery/release-graph/workflows.ts';
+import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
