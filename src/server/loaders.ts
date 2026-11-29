@@ -12,7 +12,7 @@ import type { Readable } from '@/domain/problems/decoding.ts';
 import { readableValues } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
-import { packageWatches } from '@/notifications/package-watch.ts';
+import { watchedPackages } from '@/notifications/package-watch.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { Section } from '@/server/sections.ts';
 
@@ -111,7 +111,7 @@ export const loaders = {
 			], concurrent);
 			return {
 				section: 'packages' as const,
-				packages: yield* packageWatches(service.store.db, repositoryRows.readable),
+				packages: yield* watchedPackages(service.watchedPackages(), repositoryRows.readable),
 				destinations,
 				subscriptions,
 			};

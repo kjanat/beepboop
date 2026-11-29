@@ -4,12 +4,12 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type {
 	DeliveryFields,
-	DeliveryOutcome,
 	DeliveryProblem,
+	DeliveryRecord,
 	NotificationDelivery,
 	VersionChangedPayload,
 } from '@/notifications/notification.ts';
-import { deliveryProblem, versionChangedPayload } from '@/notifications/notification.ts';
+import { deliveryProblem, deliveryStates, versionChangedPayload } from '@/notifications/notification.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { optionalColumn, parse } from '@/persistence/d1/database.ts';
 
@@ -22,10 +22,11 @@ const fields = {
 	attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	updated_at: Schema.Finite,
 };
+const [pending, delivered, failed] = deliveryStates;
 const delivery = Schema.Union([
-	mutableStruct({ ...fields, state: Schema.Literal('pending'), problem: Schema.NullOr(storedProblem) }),
-	mutableStruct({ ...fields, state: Schema.Literal('delivered'), problem: Schema.Null }),
-	mutableStruct({ ...fields, state: Schema.Literal('failed'), problem: storedProblem }),
+	mutableStruct({ ...fields, state: Schema.Literal(pending), problem: Schema.NullOr(storedProblem) }),
+	mutableStruct({ ...fields, state: Schema.Literal(delivered), problem: Schema.Null }),
+	mutableStruct({ ...fields, state: Schema.Literal(failed), problem: storedProblem }),
 ]);
 type DeliveryRow = Decoded<typeof delivery>;
 const insertedDelivery = mutableStruct({ id: Schema.String });
@@ -52,7 +53,7 @@ function encodedProblem(problem: DeliveryProblem): string {
 	return Schema.encodeSync(storedProblem)(problem);
 }
 
-export class NotificationDeliveries {
+export class NotificationDeliveryStore {
 	constructor(private readonly sql: Sql) {}
 
 	recent(): Effect.Effect<NotificationDelivery[], DomainError> {
@@ -85,23 +86,24 @@ export class NotificationDeliveries {
 		);
 	}
 
-	record(id: string, outcome: DeliveryOutcome): Effect.Effect<void, DomainError> {
+	record(id: string, record: DeliveryRecord): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock =>
 			this.sql.run(
 				"UPDATE notification_deliveries SET state=?, problem=?, attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'",
-				outcome.state === 'retryable' ? 'pending' : outcome.state,
-				outcome.state === 'delivered' ? null : encodedProblem(outcome.problem),
+				record.state,
+				record.state === 'delivered' ? null : encodedProblem(record.problem),
 				clock.currentTimeMillisUnsafe(),
 				id,
 			).pipe(Effect.asVoid)
 		);
 	}
 
-	fail(id: string, problem: DeliveryProblem): Effect.Effect<void, DomainError> {
+	settle(id: string, record: Extract<DeliveryRecord, { state: 'failed' }>): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock =>
 			this.sql.run(
-				"UPDATE notification_deliveries SET state='failed', problem=?, updated_at=? WHERE id=? AND state='pending'",
-				encodedProblem(problem),
+				"UPDATE notification_deliveries SET state=?, problem=?, updated_at=? WHERE id=? AND state='pending'",
+				record.state,
+				encodedProblem(record.problem),
 				clock.currentTimeMillisUnsafe(),
 				id,
 			).pipe(Effect.asVoid)

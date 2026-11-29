@@ -102,8 +102,12 @@ export class CredentialReader extends Context.Service<CredentialReader, {
 	readonly reveal: (alias: string, actor: string) => Effect.Effect<string, DomainError>;
 }>()('beepboopbot/credentials/CredentialReader') {}
 
-export function credentialReaderLayer(vault: Pick<Vault, 'reveal'>): Layer.Layer<CredentialReader> {
-	return Layer.succeed(CredentialReader, {
+export function credentialReader(vault: Pick<Vault, 'reveal'>): CredentialReader['Service'] {
+	return {
 		reveal: (alias, actor) => vault.reveal(alias, actor).pipe(Effect.map(credential => credential.value)),
-	});
+	};
+}
+
+export function credentialReaderLayer(vault: Pick<Vault, 'reveal'>): Layer.Layer<CredentialReader> {
+	return Layer.succeed(CredentialReader, credentialReader(vault));
 }

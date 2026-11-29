@@ -1,3 +1,4 @@
+import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import {
 	listNotifications,
@@ -5,8 +6,18 @@ import {
 	saveDestination,
 	setSubscription,
 } from '@/notifications/http/notifications.ts';
-import { unwatchPackage, watchPackage } from '@/notifications/http/packages.ts';
+import type { WatchEndpoints } from '@/notifications/http/packages.ts';
+import { clearManualPackageWatch, watchPackage } from '@/notifications/http/packages.ts';
+import { AuditStore } from '@/persistence/d1/audit.ts';
 import { admin } from '@/server/handlers/kit.ts';
+
+function watchEndpoints(service: AutomationService): WatchEndpoints {
+	return {
+		watches: service.watchedPackages(),
+		audit: new AuditStore(service.store.db),
+		notifications: service.notifications(),
+	};
+}
 
 export const notificationEndpoints = {
 	notificationsList: admin(routes.notificationsList, (_, { service }) => listNotifications(service.notifications())),
@@ -18,16 +29,16 @@ export const notificationEndpoints = {
 		routes.notificationsRemove,
 		(input, { service, actor }) => removeDestination(service.notifications(), input.id, actor),
 	),
-	packagesAdd: admin(
-		routes.packagesAdd,
-		(input, { service, actor }) => watchPackage(service.store.db, service.notifications(), input, actor),
+	watchAdd: admin(
+		routes.watchAdd,
+		(input, { service, actor }) => watchPackage(watchEndpoints(service), input, actor),
 	),
-	packagesRemove: admin(
-		routes.packagesRemove,
-		(input, { service, actor }) => unwatchPackage(service.store.db, input, actor),
+	watchRemove: admin(
+		routes.watchRemove,
+		(input, { service, actor }) => clearManualPackageWatch(watchEndpoints(service), input, actor),
 	),
-	packagesSubscription: admin(
-		routes.packagesSubscription,
+	notificationSubscription: admin(
+		routes.notificationSubscription,
 		(input, { service, actor }) => setSubscription(service.notifications(), input, actor),
 	),
 } as const;

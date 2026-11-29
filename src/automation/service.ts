@@ -19,7 +19,7 @@ import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries
 import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
 import type { Grant } from '@/credentials/grant.ts';
 import { GrantSelection, sameRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
-import { credentialReaderLayer, Vault } from '@/credentials/vault.ts';
+import { credentialReader, credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
@@ -60,10 +60,13 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
-import type { NotificationQueue } from '@/notifications/delivery.ts';
-import { Notifications } from '@/notifications/delivery.ts';
+import { d1NotificationStores } from '@/notifications/adapters/d1/notification-stores.ts';
+import { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
+import { fetchNotificationPoster } from '@/notifications/adapters/http/notification-poster.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent } from '@/notifications/event-delivery.ts';
+import type { NotificationQueue } from '@/notifications/notifications.ts';
+import { Notifications } from '@/notifications/notifications.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import { ChangeLog } from '@/persistence/d1/changes.ts';
 import { Database, databaseLayer, sql } from '@/persistence/d1/database.ts';
@@ -238,12 +241,17 @@ export class AutomationService {
 		return new WinGetService(this.store.db, this.gateway, this.env);
 	}
 	notifications() {
-		return new Notifications(
-			this.store.db,
-			() => this.vault(),
-			this.env.NOTIFICATION_QUEUE,
-			this.dependencies.transport,
-		);
+		return new Notifications({
+			...d1NotificationStores(this.store.db),
+			credentials: credentialReader(this.vault()),
+			credentialStored: alias =>
+				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+			poster: fetchNotificationPoster(this.dependencies.transport),
+			queue: this.env.NOTIFICATION_QUEUE,
+		});
+	}
+	watchedPackages() {
+		return new WatchedPackageStore(sql(this.store.db));
 	}
 	vault() {
 		return this.dependencies.vault;
@@ -999,8 +1007,8 @@ export class AutomationService {
 			events: this.releaseEvents(),
 			repositories: this.store.repositories.readable(),
 			repository: id => this.store.repositories.get(id),
-			packagePublished: (repositoryId, registry, name, version) =>
-				this.coordinators.packagePublished(repositoryId, registry, name, version),
+			packagePublished: (repositoryId, reference, version) =>
+				this.coordinators.packagePublished(repositoryId, reference.registry, reference.name, version),
 			openIssue: (ready, deliveryId, issue) =>
 				this.coordinators.openSubscriptionIssue(ready.id, ready.name, deliveryId, issue),
 			enqueue: (ready, execution) => this.enqueue(ready, execution),

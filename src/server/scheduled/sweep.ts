@@ -81,7 +81,7 @@ export function sweep(automation: AutomationService): Effect.Effect<void, Domain
 		}
 		const readable = yield* automation.store.repositories.readable();
 		yield* pollPackages(
-			automation.store.db,
+			automation.watchedPackages(),
 			readable,
 			automation.dependencies.transport,
 			event => automation.event(event),

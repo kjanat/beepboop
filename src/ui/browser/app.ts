@@ -627,10 +627,10 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* reload;
 		} else if (action === 'package-add' || action === 'package-remove') {
 			const watch = { registry: yield* registry(data.registry), name: data.name ?? '' };
-			yield* api(action === 'package-add' ? routes.packagesAdd : routes.packagesRemove, watch);
+			yield* api(action === 'package-add' ? routes.watchAdd : routes.watchRemove, watch);
 			yield* reload;
 		} else if (action === 'package-subscription') {
-			yield* api(routes.packagesSubscription, {
+			yield* api(routes.notificationSubscription, {
 				destinationId: data.destinationId ?? '',
 				registry: yield* registry(data.registry),
 				name: data.name ?? '',

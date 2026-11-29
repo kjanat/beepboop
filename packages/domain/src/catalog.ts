@@ -78,6 +78,7 @@ export const hookConfig = /(?:^|\/)\.pre-commit-config\.ya?ml$/;
 const packageJson = /(?:^|\/)package\.json$/;
 export const jsrManifest = /(?:^|\/)(?:jsr|deno)\.jsonc?$/;
 export const jsrPackageNamePattern = /^@[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
+export const npmPackageNamePattern = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 export const npmTargets = /(?:^|\/)(?:targets?|platforms|build-matrix)\.json$/;
 
 export interface ManagerDestinations {
@@ -248,12 +249,18 @@ export interface WatchedPackageReference {
 	registry: WatchedRegistry;
 	name: string;
 }
+export function watchedRegistry(value: string): WatchedRegistry | undefined {
+	return watchedRegistries.find(candidate => candidate === value);
+}
 export function parseWatchedPackage(source: string): WatchedPackageReference | undefined {
 	const separator = source.indexOf(':');
 	if (separator < 1) return undefined;
-	const registry = watchedRegistries.find(candidate => candidate === source.slice(0, separator));
+	const registry = watchedRegistry(source.slice(0, separator));
 	const name = source.slice(separator + 1);
 	return registry && name ? { registry, name } : undefined;
+}
+export function formatWatchedPackage(reference: WatchedPackageReference): string {
+	return `${reference.registry}:${reference.name}`;
 }
 export const notificationKinds = ['slack', 'http'] as const;
 export type NotificationKind = (typeof notificationKinds)[number];

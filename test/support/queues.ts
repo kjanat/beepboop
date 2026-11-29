@@ -1,5 +1,5 @@
-import type { NotificationQueue, NotificationQueueMessage } from '@/notifications/delivery.ts';
 import type { NotificationDeliveryMessage } from '@/notifications/notification.ts';
+import type { NotificationQueue, NotificationQueueMessage } from '@/notifications/notifications.ts';
 
 export class FakeNotificationQueue implements NotificationQueue {
 	readonly sent: NotificationDeliveryMessage[] = [];

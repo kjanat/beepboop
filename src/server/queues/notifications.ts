@@ -4,8 +4,8 @@ import { Automation, applicationLayer } from '@/automation/service.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
-import type { NotificationQueueMessage } from '@/notifications/delivery.ts';
-import { notificationRetryDelaySeconds } from '@/notifications/delivery.ts';
+import { notificationRetryDelaySeconds } from '@/notifications/notification.ts';
+import type { NotificationQueueMessage } from '@/notifications/notifications.ts';
 import { parseBindings } from '@/server/bindings.ts';
 
 export const notificationDeadLetterQueue = 'beepboop-notifications-dead-letters';

@@ -2,7 +2,7 @@ import type { Effect } from 'effect';
 import { Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
-import { credentialAliasPattern, githubSecretNamePattern } from '@/domain/credential-names.ts';
+import { credentialAlias, githubSecretNamePattern } from '@/domain/credential-names.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -16,7 +16,6 @@ import { decodeSync, encodeSync, matchesPattern, mutableStruct } from '@/kernel/
 export const grantDeliveries = ['runtime', 'repository', 'environment'] as const;
 export type GrantDelivery = (typeof grantDeliveries)[number];
 
-const credentialAlias = Schema.String.check(matchesPattern(credentialAliasPattern));
 const grantFields = {
 	id: textSchema,
 	alias: credentialAlias,

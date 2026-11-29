@@ -1,4 +1,7 @@
 import { Effect } from 'effect';
+import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
+import type { WatchedPackageReference } from '@/domain/catalog.ts';
+import { parseWatchedPackage } from '@/domain/catalog.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -16,8 +19,7 @@ export interface EventDelivery {
 	readonly repository: (id: number) => Effect.Effect<RepositoryRecord | undefined, DomainError>;
 	readonly packagePublished: (
 		repositoryId: number,
-		registry: string,
-		name: string,
+		reference: WatchedPackageReference,
 		version: string,
 	) => Effect.Effect<void, DomainError>;
 	readonly openIssue: (
@@ -32,7 +34,7 @@ export const deliverPending = Effect.fnUntraced(function*(delivery: EventDeliver
 	for (const pending of yield* delivery.events.pending()) {
 		const delivered = yield* Effect.gen(function*() {
 			const repository = yield* delivery.repository(pending.repositoryId);
-			if (!repository) return yield* precondition('Destination unavailable');
+			if (!repository) return yield* precondition('Repository unavailable');
 			const ready = yield* requireReady(repository);
 			if ('issue' in pending) {
 				yield* delivery.openIssue(ready, pending.id, pending.issue);
@@ -51,23 +53,19 @@ export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery,
 		return yield* precondition('Release event requires its upstream identity');
 	}
 	const deliveries: SubscriptionDelivery[] = [];
-	const separator = event.source.indexOf(':');
-	const published = event.event === 'package.version.changed' && event.version && separator > 0
-		? {
-			registry: event.source.slice(0, separator),
-			name: event.source.slice(separator + 1),
-			version: event.version,
-		}
-		: undefined;
+	const reference = event.event === packageVersionChangedEvent ? parseWatchedPackage(event.source) : undefined;
+	const published = reference && event.version ? { reference, version: event.version } : undefined;
 	for (const stored of yield* delivery.repositories) {
 		const state = readiness(stored);
 		if (state.kind !== 'ready') continue;
 		const repository = state.repository;
 		if (
 			published
-			&& repository.inventory.packages.some(pkg => pkg.manager === published.registry && pkg.name === published.name)
+			&& repository.inventory.packages.some(pkg =>
+				pkg.manager === published.reference.registry && pkg.name === published.reference.name
+			)
 		) {
-			yield* delivery.packagePublished(repository.id, published.registry, published.name, published.version);
+			yield* delivery.packagePublished(repository.id, published.reference, published.version);
 		}
 		for (const subscription of repository.configuration.subscriptions) {
 			if (!matchesSubscription(subscription, event)) continue;

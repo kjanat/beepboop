@@ -432,7 +432,7 @@ export const routes = {
 		request: mutableStruct({ id: text, proof }),
 		response: looseStruct({ removed: Schema.Boolean }),
 	}),
-	packagesAdd: route({
+	watchAdd: route({
 		method: 'POST',
 		path: '/api/packages/add',
 		auth: 'admin',
@@ -440,7 +440,7 @@ export const routes = {
 		request: watchInput,
 		response: acknowledged,
 	}),
-	packagesRemove: route({
+	watchRemove: route({
 		method: 'POST',
 		path: '/api/packages/remove',
 		auth: 'admin',
@@ -448,7 +448,7 @@ export const routes = {
 		request: watchInput,
 		response: acknowledged,
 	}),
-	packagesSubscription: route({
+	notificationSubscription: route({
 		method: 'POST',
 		path: '/api/packages/subscription',
 		auth: 'admin',

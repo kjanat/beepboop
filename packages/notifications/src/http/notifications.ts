@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { DestinationInput } from '@/notifications/contract.ts';
-import type { Notifications } from '@/notifications/delivery.ts';
 import type { NotificationSubscription } from '@/notifications/notification.ts';
+import type { Notifications } from '@/notifications/notifications.ts';
 
 export function listNotifications(notifications: Notifications) {
 	return Effect.all({

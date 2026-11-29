@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { call, cliTransport } from '@root/test/support/client.ts';
 import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
+import { testNotifications } from '@root/test/support/notifications.ts';
 import { FakeQueueMessage } from '@root/test/support/queues.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
@@ -13,8 +14,8 @@ import { routes } from '@/contract/routes.ts';
 import { parseActor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { Notifications, notificationQueueMaxRetries } from '@/notifications/delivery.ts';
-import { versionChanged } from '@/notifications/notification.ts';
+import { notificationQueueMaxRetries, versionChanged } from '@/notifications/notification.ts';
+import type { Notifications } from '@/notifications/notifications.ts';
 import { loaders } from '@/server/loaders.ts';
 import {
 	consumeNotificationQueue,
@@ -31,10 +32,9 @@ const delivered = async () => new Response(null, { status: 204 });
 
 async function staged(
 	request: Fetcher,
-	reveal: (alias: string, actor: string) => Effect.Effect<{ value: string; version: number }> = () =>
-		Effect.succeed({ value: 'https://example.test/hook', version: 1 }),
+	reveal: (alias: string, actor: string) => Effect.Effect<string> = () => Effect.succeed('https://example.test/hook'),
 ) {
-	const notifications = new Notifications(world.db, () => ({ reveal }), world.notificationQueue, request);
+	const notifications = testNotifications(world, { request, reveal });
 	await world.sealCredential('notification-url');
 	const destination = await world.run(
 		notifications.saveDestination({
@@ -48,7 +48,7 @@ async function staged(
 	await world.run(
 		notifications.setSubscription({ destinationId: destination, registry: 'npm', name: 'widget' }, true, 'admin'),
 	);
-	await world.run(notifications.stage(versionChanged('event', 'npm', 'widget', '1.0.0', '1.1.0')));
+	await world.run(notifications.stage(versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0')));
 	const [message] = world.notificationQueue.take();
 	if (!message) throw new Error('Expected a queued delivery');
 	return { notifications, destination, id: message.deliveryId, body: message };
@@ -61,7 +61,7 @@ async function latest(notifications: Notifications, id: string) {
 test('staging queues one message per destination row it inserts and nothing for a repeated event', async () => {
 	const { notifications, id } = await staged(delivered);
 	expect(id).toEndWith(':' + (await latest(notifications, id))?.destinationId);
-	await world.run(notifications.stage(versionChanged('event', 'npm', 'widget', '1.0.0', '1.1.0')));
+	await world.run(notifications.stage(versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0')));
 	expect(world.notificationQueue.take()).toEqual([]);
 });
 
@@ -78,11 +78,11 @@ test('a queued delivery posts once, records it delivered and acknowledges the me
 	expect(await latest(notifications, id)).not.toHaveProperty('problem');
 });
 
-test('a delivery reads its destination secret as that notification destination', async () => {
+test('a delivery reads its destination credential as that notification destination', async () => {
 	const readers: string[] = [];
 	const { notifications, destination, body } = await staged(delivered, (_, actor) => {
 		readers.push(actor);
-		return Effect.succeed({ value: 'https://example.test/hook', version: 1 });
+		return Effect.succeed('https://example.test/hook');
 	});
 	await world.run(notifications.deliver(new FakeQueueMessage(body)));
 	expect(readers.map(parseActor)).toEqual([{ kind: 'notification', destination }]);
@@ -140,7 +140,7 @@ test('a message for a row already delivered or removed is acknowledged without s
 	expect([sends, repeated.decision]).toEqual([1, { kind: 'acked' }]);
 	expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 1 });
 
-	await world.run(notifications.stage(versionChanged('second', 'npm', 'widget', '1.1.0', '1.2.0')));
+	await world.run(notifications.stage(versionChanged('second', { registry: 'npm', name: 'widget' }, '1.1.0', '1.2.0')));
 	const [second] = world.notificationQueue.take();
 	await world.run(notifications.removeDestination(destination, 'admin'));
 	const removed = new FakeQueueMessage(second);
@@ -183,7 +183,7 @@ test('the dead-letter consumer fails a pending row and leaves a delivered one al
 	await consume('beepboop-notifications', invalid);
 	expect(invalid.decision).toEqual({ kind: 'acked' });
 
-	await world.run(notifications.stage(versionChanged('second', 'npm', 'widget', '1.1.0', '1.2.0')));
+	await world.run(notifications.stage(versionChanged('second', { registry: 'npm', name: 'widget' }, '1.1.0', '1.2.0')));
 	const [second] = world.notificationQueue.take();
 	await world.run(notifications.deliver(new FakeQueueMessage(second)));
 	await consume(notificationDeadLetterQueue, new FakeQueueMessage(second));
@@ -191,7 +191,7 @@ test('the dead-letter consumer fails a pending row and leaves a delivered one al
 });
 
 for (const change of ['disable', 'retarget'] as const) {
-	test(`destination ${change} during secret retrieval sends nothing and retries`, async () => {
+	test(`destination ${change} during credential retrieval sends nothing and retries`, async () => {
 		const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
 		const urls: string[] = [];
 		const { notifications, destination, id, body } = await staged(async input => {
@@ -200,7 +200,7 @@ for (const change of ['disable', 'retarget'] as const) {
 		}, alias => Effect.promise(async () => {
 			entered.resolve();
 			await resume.promise;
-			return { value: `https://example.test/${alias}`, version: 1 };
+			return `https://example.test/${alias}`;
 		}));
 		await world.sealCredential('replacement-url');
 		const message = new FakeQueueMessage(body);
@@ -232,7 +232,9 @@ test.each(['bad json', '{}'])(
 	async document => {
 		const { notifications, id, destination, body } = await staged(delivered);
 		await world.db.prepare('UPDATE notification_deliveries SET document=? WHERE id=?').bind(document, id).run();
-		await world.run(notifications.stage(versionChanged('healthy', 'npm', 'widget', '1.1.0', '1.2.0')));
+		await world.run(
+			notifications.stage(versionChanged('healthy', { registry: 'npm', name: 'widget' }, '1.1.0', '1.2.0')),
+		);
 		await world.run(notifications.deliver(new FakeQueueMessage(body)));
 		const expected = {
 			id,
@@ -306,6 +308,31 @@ test('the queue migration types old failures, fails rows staged before it and re
 			expect(() => db.execute(`UPDATE notification_deliveries SET ${assignment} WHERE id='other'`, [])).toThrow();
 		}
 		expect(() => db.execute("UPDATE notification_deliveries SET problem='{}' WHERE id='delivered'", [])).toThrow();
+	} finally {
+		db.sqlite.close();
+	}
+});
+
+test('stored secret problems become credential problems after the migration', async () => {
+	const migration = '0029_notification_credential_problems.sql';
+	const db = new TestD1(migrationFiles().filter(file => file < migration));
+	try {
+		for (const kind of ['secret-unavailable', 'secret-not-https-url', 'secret-not-slack-webhook', 'request-failed']) {
+			db.execute(
+				"INSERT INTO notification_deliveries(id,event_id,destination_id,document,state,attempts,problem,updated_at) VALUES(?,?,?,'{}','failed',1,?,1)",
+				[kind, kind, 'destination', JSON.stringify({ kind })],
+			);
+		}
+		db.sqlite.run(readFileSync(join(migrationsDirectory, migration), 'utf8'));
+		const migrated = await db.prepare('SELECT id,problem FROM notification_deliveries ORDER BY id').all();
+		expect(
+			decodeSync(mutableArray(mutableStruct({ id: Schema.String, problem: Schema.String })), migrated.results),
+		).toEqual([
+			{ id: 'request-failed', problem: '{"kind":"request-failed"}' },
+			{ id: 'secret-not-https-url', problem: '{"kind":"credential-not-https-url"}' },
+			{ id: 'secret-not-slack-webhook', problem: '{"kind":"credential-not-slack-webhook"}' },
+			{ id: 'secret-unavailable', problem: '{"kind":"credential-unavailable"}' },
+		]);
 	} finally {
 		db.sqlite.close();
 	}
