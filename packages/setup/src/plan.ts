@@ -1,47 +1,14 @@
 import { Effect, Schema } from 'effect';
 import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
-import { binaries, binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
+import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
-import { versionPrMerge } from '@/domain/setup-terms.ts';
-import { versionFileSchema } from '@/domain/version-files.ts';
-import {
-	mapped,
-	mutableArray,
-	mutableStruct,
-	safeDecode,
-	schemaIssues,
-	strictStruct,
-} from '@/kernel/schema/structs.ts';
-import { actionRelease } from '@/setup/contract.ts';
-import type { SetupOperation, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
+import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { setupChoicesSchema } from '@/setup/contract.ts';
 
-const workflowShape = mutableStruct({
-	file: Schema.String,
-	job: Schema.optional(Schema.String),
-	triggers: Schema.Literals(['review', 'dispatchOnly', 'preserve']).annotate({ message: 'Invalid workflow triggers' }),
-	commands: Schema.String,
-	publicationSteps: Schema.Record(Schema.String, Schema.String),
-	credentials: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-	tagPrefix: Schema.optional(Schema.String),
-	binaries: Schema.optional(binaries),
-});
-const workflow: Schema.Codec<SetupWorkflow, unknown> = strictStruct(workflowShape.fields);
-const operation: Schema.Codec<SetupOperation, unknown> = strictStruct(
-	mutableStruct({
-		...workflowShape.fields,
-		...{
-			name: Schema.String,
-			backfill: Schema.optional(Schema.Literal(true)),
-			needs: strings,
-			needsJobs: Schema.optional(Schema.Record(Schema.String, strings)),
-			publications: strings,
-		},
-	}).fields,
-);
 const publication = publicationSchema({
 	publication: 'Invalid package publication',
 	reason: 'Invalid exclusion reason',
@@ -60,7 +27,7 @@ const evidence: Schema.Codec<WorkflowEvidence, unknown> = mutableStruct({
 	reports: Schema.Boolean,
 	publishes: Schema.Boolean,
 });
-export const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
+export const setupPlan = mutableStruct({
 	actionRelease: Schema.optional(
 		mutableStruct({ manifests: strings, files: strings, missing: strings, commands: Schema.String }),
 	),
@@ -74,40 +41,7 @@ export const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
 	sourceSha: Schema.String,
 	planId: Schema.String,
 	setupHead: Schema.NullOr(Schema.String),
-	choices: strictStruct(
-		mutableStruct({
-			streams: mutableArray(strictStruct(
-				mutableStruct({
-					name: Schema.String,
-					packages: strings,
-					versioning: Schema.Literals(['workspace', 'independent', 'none']).annotate({ message: 'Invalid versioning' }),
-					approval: Schema.optional(Schema.Literals(approvalPolicies)),
-					start: Schema.optional(mutableArray(startChannel)),
-					bump: Schema.optional(versionBump),
-					versionPrMerge: Schema.optional(versionPrMerge),
-					actionRelease: Schema.optional(actionRelease),
-					required: strings,
-					versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags'), prefix: Schema.String })),
-					versionFiles: Schema.optional(mutableArray(versionFileSchema)),
-					companionModules: Schema.optional(strings),
-					observe: Schema.optional(mutableArray(strictStruct(
-						mutableStruct({
-							name: Schema.String,
-							file: Schema.String,
-							ref: Schema.optional(Schema.String),
-							publications: strings,
-							needs: Schema.optional(strings),
-						}).fields,
-					))),
-					needs: Schema.optional(Schema.Record(Schema.String, mutableArray(Schema.String))),
-					prepare: Schema.optional(workflow),
-					release: Schema.optional(workflow),
-					operations: Schema.optional(mutableArray(operation)),
-				}).fields,
-			)),
-			actionsRevision: Schema.optional(Schema.String),
-		}).fields,
-	),
+	choices: setupChoicesSchema,
 	inventory: mutableStruct({
 		packages: mutableArray(mutableStruct({
 			name: Schema.String,
@@ -140,6 +74,8 @@ export const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
 	branchConflict: mapped(Schema.Unknown, Schema.Boolean, value => value === true, value => value),
 	prior: Schema.optional(mutableStruct({ url: Schema.String, superseded: Schema.Boolean })),
 });
+export type SetupPlan = Decoded<typeof setupPlan>;
+export type PublishingCheck = NonNullable<SetupPlan['publishingChecks']>[number];
 
 export function parseSetupPlan(value: unknown): Effect.Effect<SetupPlan, DomainError> {
 	const parsed = safeDecode(setupPlan, value);

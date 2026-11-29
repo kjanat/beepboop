@@ -11,7 +11,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
 import { discover } from '@/discovery/discover.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { integrateWorkflow, workflowActions, workflowCredentials } from '@/setup/workflows/integrate.ts';
 
 let world: World;

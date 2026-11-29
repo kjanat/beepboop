@@ -23,7 +23,8 @@ import { workflowSetup } from '@/domain/workflow-setup.ts';
 import { mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { adoptionChoices } from '@/setup/adoption.ts';
 import { completeTaggedStreams } from '@/setup/completion.ts';
-import type { SetupChoices, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 export function requirablePackage(pkg: Package | undefined): boolean {

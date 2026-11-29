@@ -23,7 +23,8 @@ import {
 	publicationStepDefault,
 	triggerChoices,
 } from '@/setup/editing/rules.ts';
-import type { SetupPlan, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 import { node, Refused } from '@/ui/browser/dom.ts';
 
 export const element = node;

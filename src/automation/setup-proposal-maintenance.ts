@@ -39,6 +39,7 @@ import { documentRow } from '@/persistence/d1/document-row.ts';
 import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
@@ -47,7 +48,6 @@ import { previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 const editsSchema = mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String }));
 export function sameEdits(left: Edit[], right: Edit[]): boolean {

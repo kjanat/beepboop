@@ -26,8 +26,8 @@ import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 let world: World;
 eachWorld(created => {

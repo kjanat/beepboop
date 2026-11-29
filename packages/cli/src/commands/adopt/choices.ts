@@ -34,6 +34,7 @@ import {
 import { actionsRevisionPattern } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { bumpable, setupStream, startable } from '@/setup/contract.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile, ungenerated } from '@/setup/editing/commands.ts';
@@ -56,8 +57,9 @@ import {
 	triggerChoices,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import type { SetupChoices, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 
 function validJson(value: string): boolean {
 	try {

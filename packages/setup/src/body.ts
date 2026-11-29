@@ -24,9 +24,11 @@ import {
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { startable } from '@/setup/contract.ts';
 import { optionId, selected, setupOptions } from '@/setup/options.ts';
-import type { SetupChoices, SetupOption, SetupPlan, SetupWorkflow, TriggerHandover } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
+import type { SetupOption, SetupWorkflow, TriggerHandover } from '@/setup/types.ts';
 
 function binaryOrigin(build: BinaryBuild): string {
 	return build.toolchain === 'cargo'

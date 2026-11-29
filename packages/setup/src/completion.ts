@@ -11,8 +11,8 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 type Stream = SetupChoices['streams'][number];
 

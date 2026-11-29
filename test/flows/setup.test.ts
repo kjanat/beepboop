@@ -37,14 +37,15 @@ import {
 import { cratePublishCommands } from '@/publication/crate-script.ts';
 import { releaseAfterMerge, setupBody } from '@/setup/body.ts';
 import { behaviourChanges, changeDetails, describeEdits, setupTitle } from '@/setup/changes.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import { branchConflictBlocker } from '@/setup/draft.ts';
 import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
 import { pinned } from '@/setup/workflows/actions.ts';
 import { integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';
 

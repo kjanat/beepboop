@@ -2,7 +2,8 @@ import { registryLabel } from '@/domain/catalog.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 
 type Stream = SetupChoices['streams'][number];
 

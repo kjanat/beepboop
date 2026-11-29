@@ -47,12 +47,14 @@ import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
 import { completeChoices, releases, withDependencies } from '@/setup/choices.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { bumpable, setupChoicesSchema, startable } from '@/setup/contract.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
 import { evidence, requirablePackage, storedConfiguration, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import type { SetupChoices, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import {
 	integrateReleaseWorkflow,

@@ -10,7 +10,8 @@ import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
-import type { SetupPlan, SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
+import type { SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
 
 export function packageCandidates(plan: SetupPlan): Selection['packages'] {
 	return plan.inventory.packages.flatMap((pkg, index) => {

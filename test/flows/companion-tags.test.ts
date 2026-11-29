@@ -28,7 +28,7 @@ import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { planRefs, refsLanded, streamModuleTagPrefixes } from '@/release/domain/refs.ts';
-import type { SetupChoices } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 
 const commit = 'a'.repeat(40);
 const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };

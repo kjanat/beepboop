@@ -20,9 +20,9 @@ import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import type { SetupPlan } from '@/setup/types.ts';
 
 function parsePlan(value: unknown): Effect.Effect<SetupPlan, CLIError> {
 	return parseSetupPlan(value).pipe(Effect.mapError(error => failure(error.message, 'INVALID_PLAN')));

@@ -12,8 +12,10 @@ import { prepareOperation, releaseOperation, reservedOperations } from '@/domain
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import { streamVersioning, versionPrMerges } from '@/domain/setup-terms.ts';
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { bumpable, startable } from '@/setup/contract.ts';
-import type { SetupChoices, SetupOption, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
+import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
 const operations: readonly Operation[] = reservedOperations;
 export function setupOptions(plan: SetupPlan): SetupOption[] {

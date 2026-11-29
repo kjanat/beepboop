@@ -21,6 +21,7 @@ import {
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupStream } from '@/setup/contract.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
@@ -31,7 +32,8 @@ import {
 	packageCandidates,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
-import type { SetupChoices, SetupPlan, Versioning } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
+import type { Versioning } from '@/setup/types.ts';
 import { api } from '@/ui/browser/api.ts';
 import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';
 import { element, hint, issueText, jsonEditor, label, select, text, workflow } from '@/ui/browser/setup-fields.ts';

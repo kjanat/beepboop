@@ -12,13 +12,14 @@ import {
 	versioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
 import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema, setupStream } from '@/setup/contract.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
 import type { ChoicesField, StreamField, WorkflowField } from '@/setup/editing/fields.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 import { binaryTargetDefaults, generatedJob, inferredJob, offeredBinaries } from '@/setup/editing/rules.ts';
-import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 
 type Stream = SetupChoices['streams'][number];
 type FlagKind = 'stream' | 'text' | 'list' | 'packages' | 'json' | 'workflow' | 'binaries';

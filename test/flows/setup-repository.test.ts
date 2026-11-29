@@ -24,8 +24,8 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { optionId } from '@/setup/options.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 let world: World;
 eachWorld(created => {

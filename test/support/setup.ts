@@ -7,8 +7,9 @@ import { Effect, Predicate, Result } from 'effect';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import { mergeConfiguration } from '@/domain/configuration/presets.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
-import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
 
 export function withDefaultPreset(file: string): unknown {
 	const value: unknown = JSON.parse(file);

@@ -1,17 +1,11 @@
-import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
-import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary-platforms.ts';
-import type { PackagePublication } from '@/domain/package-publication.ts';
+import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
-import type { VersionPrMerge } from '@/domain/setup-terms.ts';
+import type { TriggerHandover, Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-
-export type { SetupChoices } from '@/setup/contract.ts';
 
 export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
 export type SetupOperation = NonNullable<SetupChoices['streams'][number]['operations']>[number];
-
-import type { TriggerHandover, Versioning } from '@/domain/setup-terms.ts';
 
 export type { TriggerHandover, Versioning };
 export type SetupOption =
@@ -32,40 +26,4 @@ export interface SetupEdit {
 	body: string;
 	choices: SetupChoices;
 	due: number;
-}
-export interface SetupPlan {
-	actionRelease?: { manifests: string[]; files: string[]; missing: string[]; commands: string };
-	publishingChecks?: PublishingCheck[];
-	repository: string;
-	sourceSha: string;
-	planId: string;
-	setupHead: string | null;
-	choices: SetupChoices;
-	inventory: {
-		packages: {
-			name: string;
-			manifest: string;
-			publication: PackagePublication;
-			versionSource?: string;
-			manager?: string;
-		}[];
-		publicationOrder?: string[];
-	};
-	preparation?: { lockfiles: string[]; versionFileStreams: string[]; workflowStreams: string[] };
-	packageIds: string[];
-	workflows: WorkflowEvidence[];
-	edits: { path: string; before: string; after: string }[];
-	blockers: string[];
-	notes: string[];
-	adoption?: string[];
-	binaryCandidates?: BinaryCandidate[];
-	branchConflict: boolean;
-	prior?: { url: string; superseded: boolean };
-}
-
-export interface PublishingCheck {
-	file: string;
-	subject: string;
-	status: 'passed' | 'action-required' | 'failed';
-	message: string;
 }

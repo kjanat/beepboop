@@ -2,7 +2,7 @@ import { Result } from 'effect';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
-import type { SetupPlan } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 
 /** Entry points are a starting list; owners add chunks, licenses and runtime assets. */
 export function actionReleaseOffer(snapshot: Snapshot): SetupPlan['actionRelease'] {

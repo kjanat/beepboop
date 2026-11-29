@@ -12,7 +12,7 @@ import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
-import type { SetupChoices } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 
 const labels: Record<ObservedDestination, string> = {
 	npm: 'npm',

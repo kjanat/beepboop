@@ -10,9 +10,10 @@ import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
-import type { SetupChoices, SetupWorkflow } from '@/setup/types.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import { workflowActions } from '@/setup/workflows/integrate.ts';
 

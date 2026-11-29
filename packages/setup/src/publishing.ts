@@ -12,7 +12,8 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
-import type { PublishingCheck, SetupChoices } from '@/setup/types.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
+import type { PublishingCheck } from '@/setup/plan.ts';
 
 export interface PublishingAccess {
 	request: Fetcher;

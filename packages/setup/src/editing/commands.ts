@@ -5,7 +5,7 @@ import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { crateScript, plainCrateNames } from '@/publication/crate-script.ts';
-import type { SetupPlan } from '@/setup/types.ts';
+import type { SetupPlan } from '@/setup/plan.ts';
 
 export interface Selection {
 	name: string;
