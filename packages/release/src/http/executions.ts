@@ -65,7 +65,9 @@ export const executionEndpoints = {
 		routes.executionsCancel,
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
-				Effect.flatMap(found => service.coordinators.cancel(found.repositoryId, found.id, actor)),
+				Effect.flatMap(found =>
+					service.coordinators.cancel(found.repositoryId, found.id, { kind: 'admin', subject: actor })
+				),
 				Effect.map(executionViewOf),
 			),
 	),
@@ -78,7 +80,7 @@ export const executionEndpoints = {
 						found.repositoryId,
 						found.id,
 						input.sourceSha,
-						actor,
+						{ kind: 'admin', subject: actor },
 						approvalModeOfPublishRequest(input),
 					)
 				),
@@ -89,7 +91,10 @@ export const executionEndpoints = {
 		routes.executionsChecks,
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
-				Effect.flatMap(found => service.coordinators.resolveChecks(found.repositoryId, found.id, input.choice, actor)),
+				Effect.flatMap(found => service.coordinators.resolveChecks(found.repositoryId, found.id, input.choice, {
+					kind: 'admin',
+					subject: actor,
+				})),
 				Effect.map(executionViewOf),
 			),
 	),
@@ -131,7 +136,10 @@ export const executionEndpoints = {
 		routes.executionsRecover,
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
-				Effect.flatMap(found => service.coordinators.recover(found.repositoryId, found.id, input.action, actor)),
+				Effect.flatMap(found => service.coordinators.recover(found.repositoryId, found.id, input.action, {
+					kind: 'admin',
+					subject: actor,
+				})),
 				Effect.map(executionViewOf),
 			),
 	),

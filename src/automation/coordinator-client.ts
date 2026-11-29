@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
 import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
@@ -175,7 +177,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		id: string,
 		commitSha: string,
-		actor: string,
+		actor: Actor,
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly binaryProgress: (repositoryId: number, id: string) => Effect.Effect<BinaryProgress, DomainError>;
@@ -188,15 +190,15 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		id: string,
 		choice: CheckChoice,
-		actor: string,
+		actor: Actor,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly recover: (
 		repositoryId: number,
 		id: string,
 		action: RecoveryAction,
-		actor: string,
+		actor: Actor,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly cancel: (repositoryId: number, id: string, actor: string) => Effect.Effect<Execution, DomainError>;
+	readonly cancel: (repositoryId: number, id: string, actor: Actor) => Effect.Effect<Execution, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
 	readonly receive: (repositoryId: number, delivery: string, event: InboxEvent) => Effect.Effect<void, DomainError>;
 	readonly observeRun: (repositoryId: number, runId: number) => Effect.Effect<void, DomainError>;
@@ -236,7 +238,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		stream: string,
 		apply: boolean,
 		after: string | undefined,
-		actor: string,
+		actor: Actor,
 	) => Effect.Effect<PackageTagPage, DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly releaseEvents: (repositoryId: number) => Effect.Effect<AutomationEvent[], DomainError>;
@@ -315,16 +317,17 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			publishReport: (repositoryId, id, identity, report) =>
 				call(reportStep, repositoryId, rpc => rpc.publishReport(id, identity, report)),
 			approve: (repositoryId, id, commitSha, actor, mode) =>
-				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
+				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, formatActor(actor), mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
 			approvalReadiness: (repositoryId, id) =>
 				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
 			resolveChecks: (repositoryId, id, choice, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),
+				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, formatActor(actor))),
 			recover: (repositoryId, id, action, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor)),
-			cancel: (repositoryId, id, actor) => call(executionSchema, repositoryId, rpc => rpc.cancel(id, actor)),
+				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, formatActor(actor))),
+			cancel: (repositoryId, id, actor) =>
+				call(executionSchema, repositoryId, rpc => rpc.cancel(id, formatActor(actor))),
 			wake: repositoryId => send(repositoryId, rpc => rpc.wake()),
 			receive: (repositoryId, delivery, event) => send(repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),
 			observeRun: (repositoryId, runId) => send(repositoryId, rpc => rpc.observeRun(repositoryId, runId)),
@@ -346,7 +349,11 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 					rpc => rpc.reclaimable(repositoryId, stream, version, primary, conflicts, restartId),
 				),
 			packageTags: (repositoryId, stream, apply, after, actor) =>
-				call(packageTagPage, repositoryId, rpc => rpc.packageTags(repositoryId, stream, apply, after, actor)),
+				call(
+					packageTagPage,
+					repositoryId,
+					rpc => rpc.packageTags(repositoryId, stream, apply, after, formatActor(actor)),
+				),
 			reindex: repositoryId => call(Schema.Finite, repositoryId, rpc => rpc.reindex(repositoryId)),
 			releaseEvents: repositoryId =>
 				call(mutableArray(automationEventSchema), repositoryId, rpc => rpc.releaseEvents()),

@@ -49,7 +49,10 @@ export const repositoryEndpoints = {
 	repositoriesPackageTags: admin(
 		routes.repositoriesPackageTags,
 		(input, { service, actor }) =>
-			service.coordinators.packageTags(input.repositoryId, input.stream, input.apply, input.after, actor),
+			service.coordinators.packageTags(input.repositoryId, input.stream, input.apply, input.after, {
+				kind: 'admin',
+				subject: actor,
+			}),
 	),
 	repositoriesGates: admin(
 		routes.repositoriesGates,
