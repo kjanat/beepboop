@@ -3121,3 +3121,52 @@ for (const observed of [false, true]) {
 		}
 	});
 }
+
+test('a saved setup preview stores the readable choice names, and an earlier saved preview still loads', async () => {
+	const { repository, api, pull } = await gadgetSetup();
+	const stored = async () =>
+		JSON.parse(
+			decodeSync(
+				mutableStruct({ document: Schema.String }),
+				await world.db.prepare('SELECT document FROM onboarding WHERE repository_id=?').bind(repository.id).first(),
+			).document,
+		);
+	const savedChoices = async () =>
+		decodeSync(looseStruct({ choices: looseStruct({ streams: mutableArray(Schema.Unknown) }) }), await stored())
+			.choices;
+	const readable = await savedChoices();
+	expect(readable.streams[0]).toMatchObject({
+		versionScope: 'one-for-stream',
+		mustPublish: ['pkg:npm/widget'],
+		release: { existingTriggers: 'keep-and-report' },
+	});
+	expect(JSON.stringify(readable)).not.toMatch(/"(?:versioning|required|triggers)"/);
+	const preview = await api('/api/repositories/setup/preview', { repository: repository.name });
+	expect(JSON.stringify(preview.body)).toContain('"versionScope":"one-for-stream"');
+	await world.db.prepare('UPDATE onboarding SET document=? WHERE repository_id=?').bind(
+		JSON.stringify({
+			...await stored(),
+			choices: {
+				streams: [{
+					name: 'main',
+					packages: ['pkg:npm/widget'],
+					required: ['pkg:npm/widget'],
+					versioning: 'workspace',
+					release: {
+						file: 'release.yml',
+						job: 'release',
+						triggers: 'review',
+						commands: 'npm publish',
+						publicationSteps: {},
+					},
+				}],
+			},
+		}),
+		repository.id,
+	).run();
+	world.github.push(repository, { 'README.md': '# widget\n' }, 'Add a readme');
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	expect(await savedChoices()).toEqual(readable);
+	expect(configured(repository, 'automation/onboarding')).toEqual(['pkg:npm/widget']);
+	expect(pull.body).toMatch(/- \[x\] <!-- beepboop:choice:package:main:pkg%3Anpm%2Fwidget -->/);
+});

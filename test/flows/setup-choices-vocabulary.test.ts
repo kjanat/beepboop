@@ -1,0 +1,98 @@
+import { expect, test } from 'bun:test';
+import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import type { ReadableSetupChoices, SetupChoices } from '@/setup/contract.ts';
+import {
+	deprecatedSetupChoiceKeys,
+	deprecatedSetupChoiceWarnings,
+	setupChoicesReadableCodec,
+} from '@/setup/contract.ts';
+
+const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
+const operation = { ...workflow, file: 'docs.yml', name: 'docs', needs: ['release'], publications: [] };
+const internal: SetupChoices = {
+	streams: [{
+		name: 'main',
+		packages: ['pkg:npm/widget'],
+		required: ['pkg:npm/widget'],
+		versioning: 'independent',
+		approval: 'merge',
+		bump: 'commit',
+		start: ['action'],
+		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', triggers: 'dispatchOnly' },
+		release: { ...workflow, triggers: 'preserve' },
+		operations: [{ ...operation, triggers: 'review' }],
+	}],
+};
+const readable: ReadableSetupChoices = {
+	streams: [{
+		name: 'main',
+		packages: ['pkg:npm/widget'],
+		versionScope: 'per-package',
+		mustPublish: ['pkg:npm/widget'],
+		publishWhen: 'version-pr-merged',
+		startFrom: ['action'],
+		versionLands: 'via-direct-commit',
+		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', existingTriggers: 'replace-with-dispatch' },
+		release: { ...workflow, existingTriggers: 'keep-and-block-conflicts' },
+		operations: [{ ...operation, existingTriggers: 'keep-and-report' }],
+	}],
+};
+const legacy: ReadableSetupChoices = {
+	streams: [{
+		name: 'main',
+		packages: ['pkg:npm/widget'],
+		required: ['pkg:npm/widget'],
+		versioning: 'independent',
+		approval: 'merge',
+		bump: 'commit',
+		start: ['action'],
+		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', triggers: 'dispatchOnly' },
+		release: { ...workflow, triggers: 'preserve' },
+		operations: [{ ...operation, triggers: 'review' }],
+	}],
+};
+
+test('setup choices decode from the readable names and encode back to them', () => {
+	expect(decodeSync(setupChoicesReadableCodec, readable)).toEqual(internal);
+	expect(encodeSync(setupChoicesReadableCodec, internal)).toEqual(readable);
+	expect(deprecatedSetupChoiceKeys(readable)).toEqual([]);
+});
+
+test('setup choices with the earlier names decode as deprecated aliases and warn about each name', () => {
+	expect(decodeSync(setupChoicesReadableCodec, legacy)).toEqual(internal);
+	expect(encodeSync(setupChoicesReadableCodec, decodeSync(setupChoicesReadableCodec, legacy))).toEqual(readable);
+	expect(deprecatedSetupChoiceWarnings('--choices choices.json', legacy)).toEqual([
+		'--choices choices.json: streams[0].versioning is deprecated. Use streams[0].versionScope.',
+		'--choices choices.json: streams[0].approval is deprecated. Use streams[0].publishWhen.',
+		'--choices choices.json: streams[0].start is deprecated. Use streams[0].startFrom.',
+		'--choices choices.json: streams[0].bump is deprecated. Use streams[0].versionLands.',
+		'--choices choices.json: streams[0].required is deprecated. Use streams[0].mustPublish.',
+		'--choices choices.json: streams[0].prepare.triggers is deprecated. Use streams[0].prepare.existingTriggers.',
+		'--choices choices.json: streams[0].release.triggers is deprecated. Use streams[0].release.existingTriggers.',
+		'--choices choices.json: streams[0].operations[0].triggers is deprecated. Use streams[0].operations[0].existingTriggers.',
+	]);
+});
+
+test('a readable setup choice wins over its earlier name, and a missing scope is refused', () => {
+	const [stream] = readable.streams;
+	if (!stream) throw new Error('stream expected');
+	const both = { streams: [{ ...stream, versioning: 'workspace', required: [], approval: 'push' }] };
+	expect(decodeSync(setupChoicesReadableCodec, both)).toEqual(internal);
+	const { versionScope: _scope, ...unscoped } = stream;
+	const parsed = safeDecode(setupChoicesReadableCodec, { streams: [unscoped] });
+	expect(parsed.success).toBe(false);
+	expect(parsed.error ? schemaIssues(parsed.error).map(issue => issue.message) : []).toContain(
+		'Missing key: versionScope',
+	);
+});
+
+test('setup choices keep only the start channels that setup configures', () => {
+	const [stream] = readable.streams;
+	if (!stream) throw new Error('stream expected');
+	const decoded = decodeSync(setupChoicesReadableCodec, {
+		streams: [{ ...stream, startFrom: ['dashboard', 'action', 'cli'] }],
+	});
+	expect(decoded.streams[0]?.start).toEqual(['action']);
+	expect(decodeSync(setupChoicesReadableCodec, { streams: [{ ...stream, startFrom: ['cli'] }] }).streams[0]?.start)
+		.toEqual([]);
+});

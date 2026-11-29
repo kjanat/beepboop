@@ -26,14 +26,17 @@ import { conflict, domainError, invalid, precondition } from '@/domain/problems/
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
+import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
 import { admin, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
+import { setupPlan } from '@/setup/plan.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 
 function reference(input: string) {
@@ -117,7 +120,7 @@ export const repositoryEndpoints = {
 		})),
 	setupPreview: admin(
 		routes.setupPreview,
-		(input, context) => setupReview(input, context).pipe(Effect.map(review => review.plan)),
+		(input, context) => setupReview(input, context).pipe(Effect.map(review => encodeSync(setupPlan, review.plan))),
 	),
 	setupApply: admin(routes.setupApply, (input, context) =>
 		Effect.gen(function*() {
@@ -167,7 +170,7 @@ export const repositoryEndpoints = {
 				...result,
 				content,
 				sourceSha: snapshot.sha,
-				choices: plan.choices,
+				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 				options: setupOptions(plan),
 				inferred: plan.adoption !== undefined,
 				edits: [...generated.values()],

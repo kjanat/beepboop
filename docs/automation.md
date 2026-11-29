@@ -172,7 +172,7 @@ the setup branch changed after it.
 
 Setup edits only the job that a workflow choice selects. It adds no publishing
 job to an existing workflow. An existing workflow with `push` or tag triggers
-blocks unless the choice sets `"triggers": "dispatchOnly"`. A dispatch-only
+blocks unless the choice sets `"existingTriggers": "replace-with-dispatch"`. A dispatch-only
 choice on a workflow with more than one job also blocks. Its blocker asks you to
 split the selected job into a dedicated dispatch workflow first.
 

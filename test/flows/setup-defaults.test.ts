@@ -14,6 +14,8 @@ import { Effect, Predicate } from 'effect';
 import type { HTMLFormElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { app } from '@/cli/main.ts';
+import { safeDecode } from '@/kernel/schema/structs.ts';
+import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import {
 	choicesEditors,
 	choicesFields,
@@ -113,8 +115,10 @@ async function cliDefaults(repository: string): Promise<unknown> {
 	return sent.filter(entry => entry.source === 'cli').at(-1)?.choices;
 }
 
-function fields(choices: unknown): [string, unknown][] {
-	if (!Predicate.isObject(choices)) return [];
+function fields(sentChoices: unknown): [string, unknown][] {
+	const decoded = safeDecode(setupChoicesReadableCodec, sentChoices);
+	if (!decoded.success) return [];
+	const choices: Record<string, unknown> = { ...decoded.data };
 	const streams = Array.isArray(choices.streams) ? choices.streams.filter(Predicate.isObject) : [];
 	return [
 		...choicesFields.filter(field => field !== 'streams').map((field): [string, unknown] => [field, choices[field]]),

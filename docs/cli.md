@@ -379,13 +379,15 @@ preview. The dashboard goes through the same API and validation.
 
 A choices file holds `streams` and an optional `actionsRevision`, which is a
 release tag or a full commit of the published Actions. The choices file is the
-setup API and keeps its field names and values: `versioning` is `versionScope`,
-`required` is `mustPublish`, `start` is `startFrom`, `bump` (`pr`, `commit`) is
-`versionLands`, `approval` (`required`, `merge`, `push`) is `publishWhen` and a
-workflow's `triggers` is `existingTriggers`. Each stream has these fields:
+setup API and uses the names and values of `.github/beepboop.json`. The earlier
+names `versioning`, `required`, `start`, `bump`, `approval` and a workflow's
+`triggers` still load with their earlier values, and `beepboop adopt` warns for
+each one in a `--choices` or `--plan` file. Each stream has these fields:
 
-- `name`, `packages` (PURLs), `versioning` (`workspace`, `independent` or
-  `none`) and `required`.
+- `name`, `packages` (PURLs), `versionScope` (`one-for-stream`, `per-package`
+  or `none`) and `mustPublish` (PURLs).
+- `publishWhen`, `versionLands` and `startFrom` (`action` only), with the
+  values of `.github/beepboop.json`.
 - `versionPrMerge`: `manual`, `squash`, `merge` or `rebase`, written to
   `prepare.versionPrMerge`.
 - `versionSource`, such as `{ "kind": "tags", "prefix": "v" }`, to read the

@@ -53,16 +53,16 @@ is Beepboop's. A human commit on the setup branch stops that maintenance.
     {
       "name": "main",
       "packages": ["pkg:cargo/example-core", "pkg:cargo/example"],
-      "versioning": "workspace",
-      "required": ["pkg:cargo/example-core", "pkg:cargo/example"],
+      "versionScope": "one-for-stream",
+      "mustPublish": ["pkg:cargo/example-core", "pkg:cargo/example"],
       "prepare": {
         "file": "prepare-release.yml",
-        "triggers": "dispatchOnly",
+        "existingTriggers": "replace-with-dispatch",
         "commands": "cargo update --workspace\ncargo test --workspace --locked"
       },
       "release": {
         "file": "publish-crates.yml",
-        "triggers": "dispatchOnly",
+        "existingTriggers": "replace-with-dispatch",
         "commands": "cargo publish --package example-core\ncargo publish --package example",
         "credentials": { "CARGO_REGISTRY_TOKEN": "crates-io" },
         "tagPrefix": "v"
@@ -78,9 +78,10 @@ is Beepboop's. A human commit on the setup branch stops that maintenance.
 Stream fields:
 
 - `name` matches `^[a-z][a-z0-9-]{0,63}$`.
-- `packages` and `required` are versionless PURLs from `repositories show`.
+- `packages` and `mustPublish` are versionless PURLs from `repositories show`.
   Scoped npm names are percent-encoded, as in `pkg:npm/%40scope/name`.
-- `versioning` is `workspace` (one shared version), `independent` or `none`.
+- `versionScope` is `one-for-stream` (one shared version), `per-package` or
+  `none`.
 - `versionSource: { "kind": "tags", "prefix": "v" }` reads the version from Git
   tags. Without a version file, a tag-only stream needs a preparation workflow.
 - `versionFiles` lists extra version carriers. Each entry has `path`, an
@@ -104,8 +105,9 @@ Workflow choice fields:
 
 - `file` is a filename in `.github/workflows`. `job` picks a job when the
   workflow has several.
-- `triggers` is `review`, `dispatchOnly` or `preserve`. A workflow with push or
-  tag triggers needs `dispatchOnly`. When that workflow has several jobs, move
+- `existingTriggers` is `keep-and-report`, `replace-with-dispatch` or
+  `keep-and-block-conflicts`. A workflow with push or tag triggers needs
+  `replace-with-dispatch`. When that workflow has several jobs, move
   the publishing job into its own workflow first, or observe the workflow.
 - `commands` is Bash for one generated step. Setup suggests commands for Cargo
   and plain npm packages and adds `uv lock` for preparation when `uv.lock`

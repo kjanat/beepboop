@@ -1270,3 +1270,63 @@ test('a choices file that the setup schema rejects names the file and the field'
 	expect(result.exitCode).not.toBe(0);
 	expect([...result.stdout, ...result.stderr].join('')).toContain(`--choices ${file}: streams.0.versioning`);
 });
+
+test('a choices file with the earlier names previews like the readable names and warns about each name', async () => {
+	const repository = widget(world.github, { configured: false });
+	const release = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
+	const readable = join(directory, 'readable.json'), legacy = join(directory, 'legacy.json');
+	await Bun.write(
+		readable,
+		JSON.stringify({
+			streams: [{
+				name: 'main',
+				packages: ['pkg:npm/widget'],
+				mustPublish: ['pkg:npm/widget'],
+				versionScope: 'one-for-stream',
+				publishWhen: 'version-pr-merged',
+				versionLands: 'via-version-pr',
+				release: { ...release, existingTriggers: 'keep-and-report' },
+			}],
+		}),
+	);
+	await Bun.write(
+		legacy,
+		JSON.stringify({
+			streams: [{
+				name: 'main',
+				packages: ['pkg:npm/widget'],
+				required: ['pkg:npm/widget'],
+				versioning: 'workspace',
+				approval: 'merge',
+				bump: 'pr',
+				release: { ...release, triggers: 'review' },
+			}],
+		}),
+	);
+	const preview = async (file: string) => {
+		const result = await run(['adopt', repository.name, '--choices', file, '--json']);
+		expect(result.exitCode).toBe(0);
+		return result;
+	};
+	const choicesOf = (output: readonly string[]) =>
+		decodeSync(looseStruct({ choices: Schema.Unknown }), JSON.parse(output.join(''))).choices;
+	const fromReadable = await preview(readable), fromLegacy = await preview(legacy);
+	expect(choicesOf(fromLegacy.stdout)).toEqual(choicesOf(fromReadable.stdout));
+	expect(choicesOf(fromReadable.stdout)).toMatchObject({
+		streams: [{
+			versionScope: 'one-for-stream',
+			mustPublish: ['pkg:npm/widget'],
+			publishWhen: 'version-pr-merged',
+			versionLands: 'via-version-pr',
+			release: { existingTriggers: 'keep-and-report' },
+		}],
+	});
+	expect(JSON.stringify(choicesOf(fromReadable.stdout))).not.toMatch(/"(?:versioning|required|approval|bump|triggers)"/);
+	expect(fromReadable.stderr.join('')).not.toContain('deprecated');
+	expect(fromLegacy.stderr.join('')).toContain(
+		`--choices ${legacy}: streams[0].versioning is deprecated. Use streams[0].versionScope.`,
+	);
+	expect(fromLegacy.stderr.join('')).toContain(
+		`--choices ${legacy}: streams[0].release.triggers is deprecated. Use streams[0].release.existingTriggers.`,
+	);
+});

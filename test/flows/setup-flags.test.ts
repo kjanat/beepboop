@@ -24,6 +24,7 @@ import {
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
+	encodeSync,
 	looseStruct,
 	mapped,
 	mutableArray,
@@ -34,7 +35,8 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 
 let world: World;
@@ -76,7 +78,7 @@ const silent: PromptEngine = {
 };
 
 const previewed = looseStruct({
-	choices: setupChoicesSchema,
+	choices: setupChoicesReadableCodec,
 	blockers: mutableArray(Schema.String),
 	notes: mutableArray(Schema.String),
 });
@@ -355,9 +357,17 @@ test('setup flags reject values outside their enums and invalid JSON', async () 
 test('flags given with --choices override only their fields', async () => {
 	tool();
 	const proposal = await preview([]);
-	const stream = { ...main(proposal.choices), approval: 'required', bump: 'pr', start: [] };
+	const stream: SetupChoices['streams'][number] = {
+		...main(proposal.choices),
+		approval: 'required',
+		bump: 'pr',
+		start: [],
+	};
 	const file = join(directory, 'choices.json');
-	await Bun.write(file, JSON.stringify({ ...proposal.choices, streams: [stream] }));
+	await Bun.write(
+		file,
+		JSON.stringify(encodeSync(setupChoicesReadableCodec, { ...proposal.choices, streams: [stream] })),
+	);
 	const plan = await preview(['--choices', file, '--version-lands', 'via-direct-commit', '--start-from', 'action']);
 	expect(main(plan.choices)).toEqual(main(decodeSync(setupChoicesSchema, {
 		streams: [{ ...stream, bump: 'commit', start: ['action'] }],
@@ -663,7 +673,11 @@ test('setup flags name what they cannot resolve', async () => {
 	const file = join(directory, 'two.json');
 	await Bun.write(
 		file,
-		JSON.stringify({ streams: [main(proposal.choices), { ...main(proposal.choices), name: 'second' }] }),
+		JSON.stringify(
+			encodeSync(setupChoicesReadableCodec, {
+				streams: [main(proposal.choices), { ...main(proposal.choices), name: 'second' }],
+			}),
+		),
 	);
 	await refused(
 		['octo/tool', '--choices', file, '--version-lands', 'via-direct-commit'],

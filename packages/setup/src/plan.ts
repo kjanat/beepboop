@@ -7,7 +7,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const publication = publicationSchema({
 	publication: 'Invalid package publication',
@@ -41,7 +41,7 @@ export const setupPlan = mutableStruct({
 	sourceSha: Schema.String,
 	planId: Schema.String,
 	setupHead: Schema.NullOr(Schema.String),
-	choices: setupChoicesSchema,
+	choices: setupChoicesReadableCodec,
 	inventory: mutableStruct({
 		packages: mutableArray(mutableStruct({
 			name: Schema.String,

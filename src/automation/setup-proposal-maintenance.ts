@@ -34,14 +34,14 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
-import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeSync, encodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { parse, replaceDocument, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 import type { WorkflowAccess } from '@/setup/draft.ts';
@@ -96,12 +96,12 @@ export function rebuildingStatus(body: string): string {
 	return status ? `${status}\n\n${rebuilding}` : rebuilding;
 }
 export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupChoices } {
-	const parsed = safeDecode(setupChoicesSchema, saved?.choices);
+	const parsed = safeDecode(setupChoicesReadableCodec, saved?.choices);
 	return parsed.success ? { saved: parsed.data } : {};
 }
 export const observationsKept = { observationsKept: true } as const;
 function storedObservation(choices: unknown, raw: unknown, inventory: Inventory): unknown {
-	const parsed = safeDecode(setupChoicesSchema, choices);
+	const parsed = safeDecode(setupChoicesReadableCodec, choices);
 	if (!parsed.success) return choices;
 	const streams = object(object(raw).streams);
 	const boxed = new Set(inventory.packages.filter(publishable).map(packageId));
@@ -205,7 +205,7 @@ export function maintainSetup(
 			);
 			if (!requested && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined) return;
 			const applied = {
-				choices: plan.choices,
+				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 				options: setupOptions(plan),
 				inferred: plan.adoption !== undefined,
 				...observationsKept,
@@ -275,7 +275,7 @@ export function maintainSetup(
 				checkedSha: snapshot.sha,
 				content: plan.edits.find(edit => edit.path === configurationPath)?.after
 					?? snapshot.files[configurationPath],
-				choices: plan.choices,
+				choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 				options: setupOptions(plan),
 				inferred: plan.adoption !== undefined,
 				edits: [...generated.values()],
@@ -365,7 +365,7 @@ function migrateSetup(
 			...result,
 			sourceSha: snapshot.sha,
 			content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
-			choices: plan.choices,
+			choices: encodeSync(setupChoicesReadableCodec, plan.choices),
 			options: setupOptions(plan),
 			inferred: plan.adoption !== undefined,
 			edits: plan.edits,

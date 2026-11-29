@@ -16,14 +16,21 @@ import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { routes } from '@/contract/routes.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
-import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
+import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
+import { deprecatedSetupChoiceWarnings, setupChoicesReadableCodec } from '@/setup/contract.ts';
 import type { SetupPlan } from '@/setup/plan.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
+import { parseSetupPlan, setupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
 
+function readableChoices(choices: SetupChoices) {
+	return encodeSync(setupChoicesReadableCodec, choices);
+}
+function readablePlan(plan: SetupPlan) {
+	return encodeSync(setupPlan, plan);
+}
 function parsePlan(value: unknown): Effect.Effect<SetupPlan, CLIError> {
 	return parseSetupPlan(value).pipe(Effect.mapError(error => failure(error.message, 'INVALID_PLAN')));
 }
@@ -43,7 +50,10 @@ function setupRepository(
 					failure('Use --plan with --apply, without --choices or setup flags', 'INVALID_FLAGS'),
 				);
 			}
-			const reviewed = yield* parsePlan(yield* readJson(flags.plan));
+			const saved = yield* readJson(flags.plan);
+			const reviewed = yield* parsePlan(saved);
+			const savedChoices = isRecord(saved) ? saved.choices : undefined;
+			for (const warning of deprecatedSetupChoiceWarnings(`--plan ${flags.plan}`, savedChoices)) out.warn(warning);
 			const requested = yield* repositoryReference(repository).pipe(
 				Effect.mapError(error => failure(error.message, 'INVALID_REPOSITORY')),
 			);
@@ -61,7 +71,7 @@ function setupRepository(
 					`Opening the setup PR for ${look.pkg(reviewed.repository)}`,
 					client.call(routes.setupApply, {
 						repository,
-						choices: reviewed.choices,
+						choices: readableChoices(reviewed.choices),
 						planId: reviewed.planId,
 						sourceSha: reviewed.sourceSha,
 						setupHead: reviewed.setupHead,
@@ -111,7 +121,7 @@ function setupRepository(
 				'Opening the setup PR',
 				client.call(routes.setupApply, {
 					repository,
-					choices: plan.choices,
+					choices: readableChoices(plan.choices),
 					planId: plan.planId,
 					sourceSha: plan.sourceSha,
 					setupHead: plan.setupHead,
@@ -125,17 +135,17 @@ function setupRepository(
 			const plan = yield* step(
 				out,
 				'Building the setup plan from your flags',
-				client.call(routes.setupPreview, { repository, choices: flagged }),
+				client.call(routes.setupPreview, { repository, choices: readableChoices(flagged) }),
 				() => 'Setup plan is ready',
 			);
 			const output = flags.output;
 			if (output) {
 				yield* Effect.tryPromise({
-					try: () => Bun.write(output, `${JSON.stringify(plan, null, 2)}\n`),
+					try: () => Bun.write(output, `${JSON.stringify(readablePlan(plan), null, 2)}\n`),
 					catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
 				});
 			}
-			if (out.jsonMode) return yield* emit(out, plan);
+			if (out.jsonMode) return yield* emit(out, readablePlan(plan));
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);
 			if (output) return out.log(`Open the setup PR with: beepboop adopt ${repository} --plan ${output} --apply`);
@@ -160,7 +170,7 @@ function setupRepository(
 			}
 		}
 		const choices: SetupChoices | undefined = flags.choices
-			? given ? yield* chosenWithFlags(flags.choices, given, initial) : yield* readChoices(flags.choices)
+			? given ? yield* chosenWithFlags(flags.choices, given, initial, out) : yield* readChoices(flags.choices, out)
 			: out.jsonMode || flags.output
 			? initial.choices
 			: yield* unprompted(chooseSetup(initial, ask, out), () => Effect.undefined);
@@ -168,17 +178,17 @@ function setupRepository(
 		const plan = yield* step(
 			out,
 			'Building the setup plan from your choices',
-			client.call(routes.setupPreview, { repository, choices }),
+			client.call(routes.setupPreview, { repository, choices: readableChoices(choices) }),
 			() => 'Setup plan is ready',
 		);
 		const output = flags.output;
 		if (output) {
 			yield* Effect.tryPromise({
-				try: () => Bun.write(output, `${JSON.stringify(plan, null, 2)}\n`),
+				try: () => Bun.write(output, `${JSON.stringify(readablePlan(plan), null, 2)}\n`),
 				catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
 			});
 		}
-		if (out.jsonMode) return yield* emit(out, plan);
+		if (out.jsonMode) return yield* emit(out, readablePlan(plan));
 		if (output) {
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);
@@ -203,7 +213,7 @@ function setupRepository(
 				'Opening the setup PR',
 				client.call(routes.setupApply, {
 					repository,
-					choices,
+					choices: readableChoices(choices),
 					planId: plan.planId,
 					sourceSha: plan.sourceSha,
 					setupHead: plan.setupHead,
@@ -241,10 +251,14 @@ export const adopt = adoptCommand(
 	checkoutArg,
 );
 
-function readChoices(file: string): Effect.Effect<SetupChoices, CLIError> {
+function readChoices(file: string, out: Out): Effect.Effect<SetupChoices, CLIError> {
 	return Effect.gen(function*() {
-		const parsed = safeDecode(setupChoicesSchema, yield* readJson(file));
-		if (parsed.success) return parsed.data;
+		const raw = yield* readJson(file);
+		const parsed = safeDecode(setupChoicesReadableCodec, raw);
+		if (parsed.success) {
+			for (const warning of deprecatedSetupChoiceWarnings(`--choices ${file}`, raw)) out.warn(warning);
+			return parsed.data;
+		}
 		const [issue] = schemaIssues(parsed.error);
 		return yield* Effect.fail(
 			failure(
@@ -255,8 +269,8 @@ function readChoices(file: string): Effect.Effect<SetupChoices, CLIError> {
 	});
 }
 
-function chosenWithFlags(file: string, given: SetupFlagValues, plan: SetupPlan) {
-	return readChoices(file).pipe(Effect.flatMap(choices => applySetupFlags(choices, given, plan)));
+function chosenWithFlags(file: string, given: SetupFlagValues, plan: SetupPlan, out: Out) {
+	return readChoices(file, out).pipe(Effect.flatMap(choices => applySetupFlags(choices, given, plan)));
 }
 
 function packageRows(plan: SetupPlan, ids: readonly string[], required: readonly string[], look: Look) {

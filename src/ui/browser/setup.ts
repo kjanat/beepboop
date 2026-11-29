@@ -20,9 +20,9 @@ import {
 	versionScopeQuestion,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
-import { safeDecode } from '@/kernel/schema/structs.ts';
+import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
-import { setupStream } from '@/setup/contract.ts';
+import { setupChoicesReadableCodec, setupStream } from '@/setup/contract.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
@@ -459,7 +459,8 @@ export function setup(form: HTMLFormElement, action: string) {
 			if (apply) apply.disabled = true;
 			return;
 		}
-		const choices = yield* Effect.fromResult(session.choices()), identity = JSON.stringify(choices);
+		const choices = encodeSync(setupChoicesReadableCodec, yield* Effect.fromResult(session.choices()));
+		const identity = JSON.stringify(choices);
 		if (action !== 'apply' && action !== 'takeover') {
 			delete session.reviewed;
 			const plan = yield* api(routes.setupPreview, { repository, choices });
