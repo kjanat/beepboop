@@ -42,7 +42,7 @@ function entries(config: Record<string, unknown>, key: string): Record<string, u
 	return Array.isArray(value) ? value.map(object) : [];
 }
 function downstreamManifestsOf(path: string, config: Record<string, unknown>, project: string) {
-	const channels: DownstreamManifest[] = [];
+	const downstreamManifests: DownstreamManifest[] = [];
 	const diagnostics: Diagnostic[] = [];
 	const skip = (key: string, index: number) =>
 		diagnostics.push(
@@ -67,7 +67,7 @@ function downstreamManifestsOf(path: string, config: Record<string, unknown>, pr
 				continue;
 			}
 			const target = { repository: `${owner}/${name}`, directory: folder, name: file, manifest: path };
-			channels.push(
+			downstreamManifests.push(
 				key === 'scoops'
 					? { destination: 'scoop', ...target }
 					: { destination: 'homebrew', kind: key === 'brews' ? 'formula' : 'cask', ...target },
@@ -77,11 +77,11 @@ function downstreamManifestsOf(path: string, config: Record<string, unknown>, pr
 	for (const [key, suffix] of [['aurs', '-bin'], ['aur_sources', '']] as const) {
 		for (const [index, entry] of entries(config, key).entries()) {
 			const name = literal(entry.name ?? `${project}${suffix}`);
-			if (name) channels.push({ destination: 'aur', name, manifest: path });
+			if (name) downstreamManifests.push({ destination: 'aur', name, manifest: path });
 			else skip(key, index);
 		}
 	}
-	return { channels, diagnostics };
+	return { downstreamManifests, diagnostics };
 }
 
 export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
@@ -109,7 +109,7 @@ export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
 				);
 			}
 			const version = latestTag(snapshot.tags ?? [], 'v');
-			const { channels, diagnostics } = downstreamManifestsOf(path, config, name);
+			const { downstreamManifests, diagnostics } = downstreamManifestsOf(path, config, name);
 			result.diagnostics.push(...diagnostics);
 			result.packages.push({
 				manager: 'goreleaser',
@@ -119,7 +119,7 @@ export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
 				versionSource: tagSource('v'),
 				publication: disable === true || disable === 'true' ? excluded('publish-disabled') : registry,
 				dependencies: [],
-				...(channels.length ? { channels } : {}),
+				...(downstreamManifests.length ? { downstreamManifests } : {}),
 			});
 		}
 		return result;

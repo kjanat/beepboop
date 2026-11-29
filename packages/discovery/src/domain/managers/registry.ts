@@ -89,9 +89,11 @@ export class DiscoveryRegistry {
 			}
 		}
 		const pkgbuilds = pkgbuildDownstreamManifests(snapshot);
-		const claimed = new Set(result.packages.flatMap(pkg => pkg.channels ?? []).map(downstreamManifestKey));
-		const channels = pkgbuilds.channels.filter(downstream => !claimed.has(downstreamManifestKey(downstream)));
-		if (channels.length) result.channels = channels;
+		const claimed = new Set(result.packages.flatMap(pkg => pkg.downstreamManifests ?? []).map(downstreamManifestKey));
+		const unclaimed = pkgbuilds.downstreamManifests.filter(downstream =>
+			!claimed.has(downstreamManifestKey(downstream))
+		);
+		if (unclaimed.length) result.downstreamManifests = unclaimed;
 		result.diagnostics.push(...pkgbuilds.diagnostics);
 		const identities = new Set<string>();
 		for (const pkg of result.packages) {

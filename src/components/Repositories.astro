@@ -36,7 +36,7 @@ const repositories = [...data.repositories.readable].sort((left, right) =>
 function listsPackages(repository: RepositoryRecord) {
 	return repository.inventory.packages.some(publishable)
 		|| Boolean(repository.configuration?.winget)
-		|| Boolean(repository.inventory.channels?.length);
+		|| Boolean(repository.inventory.downstreamManifests?.length);
 }
 function releases(repository: RepositoryRecord) {
 	return readiness(repository).kind === 'ready'

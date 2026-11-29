@@ -54,7 +54,7 @@ export function primaryState(pkg: Package): RegistryState {
 
 export function repositoryDownstreamManifestOutcomes(inventory: Inventory): DownstreamManifestOutcome[] {
 	const checked = new Map((inventory.destinations ?? []).map(outcome => [downstreamManifestKey(outcome), outcome]));
-	return (inventory.channels ?? []).map(downstream =>
+	return (inventory.downstreamManifests ?? []).map(downstream =>
 		checked.get(downstreamManifestKey(downstream)) ?? { ...downstream, state: 'unchecked' }
 	);
 }

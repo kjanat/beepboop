@@ -80,7 +80,7 @@ export class ManagerRegistry extends DiscoveryRegistry {
 					publicationStatus: 'unchecked',
 					destinations: [
 						...destinationsOf(pkg.manager).map(destination => unchecked({ destination })),
-						...(pkg.channels ?? []).map(unchecked),
+						...(pkg.downstreamManifests ?? []).map(unchecked),
 					],
 				}
 				: { ...rest, publicationStatus: 'unchecked' };
@@ -118,7 +118,9 @@ export class ManagerRegistry extends DiscoveryRegistry {
 				}),
 			];
 		};
-		const pending = packages.filter(pkg => lookups(pkg).length || (publishable(pkg) && pkg.channels?.length));
+		const pending = packages.filter(pkg =>
+			lookups(pkg).length || (publishable(pkg) && pkg.downstreamManifests?.length)
+		);
 		const resolve = (pkg: Package) =>
 			Effect.all([
 				Effect.forEach(
@@ -127,7 +129,7 @@ export class ManagerRegistry extends DiscoveryRegistry {
 						latest(pkg, request, context).pipe(Effect.map(result => ({ destination, result }))),
 					{ concurrency: ioConcurrency },
 				),
-				downstreamOutcomesOf(pkg.channels ?? [], () => `${pkg.manager}:${pkg.name}`),
+				downstreamOutcomesOf(pkg.downstreamManifests ?? [], () => `${pkg.manager}:${pkg.name}`),
 			], { concurrency: ioConcurrency }).pipe(Effect.flatMap(([results, checked]) =>
 				Effect.sync(() => {
 					const primary = managerSpec(pkg.manager).destinations?.primary;
@@ -157,7 +159,7 @@ export class ManagerRegistry extends DiscoveryRegistry {
 		return Effect.gen(function*() {
 			yield* Effect.forEach(pending, resolve, { concurrency: ioConcurrency, discard: true });
 			const { destinations: _destinations, ...rest } = inventory;
-			const repositoryDownstreamManifests = inventory.channels ?? [];
+			const repositoryDownstreamManifests = inventory.downstreamManifests ?? [];
 			const destinations: DownstreamManifestOutcome[] = [];
 			for (let offset = 0; offset < repositoryDownstreamManifests.length; offset += channelLookupBatchSize) {
 				destinations.push(

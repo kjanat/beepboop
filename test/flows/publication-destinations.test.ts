@@ -58,7 +58,7 @@ test('the primary state comes from the primary registry and never from a channel
 	expect(primaryState({ ...widget, published: '1.2.0' })).toMatchObject({ state: 'published', version: '1.2.0' });
 });
 
-test('repository channels keep their checked outcome and default to unchecked', () => {
+test('repository downstream manifests keep their checked outcome and default to unchecked', () => {
 	const scoop: DownstreamManifest = {
 		destination: 'scoop',
 		repository: 'octo/bucket',
@@ -72,7 +72,7 @@ test('repository channels keep their checked outcome and default to unchecked', 
 		managers: [],
 		diagnostics: [],
 		publicationOrder: [],
-		channels: [tap, scoop],
+		downstreamManifests: [tap, scoop],
 		destinations: [{ ...scoop, state: 'published', version: '1.0.0' }],
 	})).toEqual([{ ...tap, state: 'unchecked' }, { ...scoop, state: 'published', version: '1.0.0' }]);
 });

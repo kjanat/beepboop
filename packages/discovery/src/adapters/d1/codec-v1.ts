@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
+import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { DiscoveredWorkflow, Inventory, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import { identityOf, selectorKey } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
@@ -21,6 +22,7 @@ export type StoredInventory = Omit<Inventory, 'packages' | 'diagnostics'> & {
 	packages: StoredPackage[];
 	diagnostics: string[];
 	findings?: Diagnostic[];
+	channels?: DownstreamManifest[];
 };
 export type StoredRepository = Omit<RepositoryRecord, 'inventory' | 'diagnostics' | 'access'> & {
 	suspended?: boolean;
@@ -42,9 +44,11 @@ function identifyInventory(inventory: StoredInventory, repository?: string): Inv
 		const pkg = normalizePublication(stored);
 		return { ...pkg, identity: identityOf(pkg, repository) };
 	});
-	const { findings: _findings, ...rest } = inventory;
+	const { findings: _findings, channels, ...rest } = inventory;
+	const downstreamManifests = inventory.downstreamManifests ?? channels;
 	return {
 		...rest,
+		...(downstreamManifests === undefined ? {} : { downstreamManifests }),
 		packages,
 		diagnostics: inventory.findings ?? inventory.diagnostics.map(legacyInventoryFinding),
 		publicationOrder: inventory.publicationOrder.map(reference => selectorKey(reference, packages)),
@@ -88,6 +92,7 @@ const inventory: Schema.Codec<StoredInventory, unknown> = mutableStruct({
 	references: Schema.optional(
 		mutableArray(mutableStruct({ repository: Schema.String, path: Schema.String, ref: Schema.String })),
 	),
+	downstreamManifests: Schema.optional(mutableArray(downstreamManifest)),
 	channels: Schema.optional(mutableArray(downstreamManifest)),
 	destinations: Schema.optional(mutableArray(downstreamManifestOutcome)),
 	packages: mutableArray(storedPackage),

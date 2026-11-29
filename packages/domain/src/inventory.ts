@@ -33,7 +33,7 @@ export interface Package {
 	previousModule?: { name: string; version: string };
 	publicationStatus?: RegistryState['state'];
 	destinations?: RegistryOutcome[];
-	channels?: DownstreamManifest[];
+	downstreamManifests?: DownstreamManifest[];
 	generated?: boolean;
 	optional?: boolean;
 	manager: ManagerName;
@@ -60,7 +60,7 @@ export interface DiscoveredWorkflow {
 }
 export interface Inventory {
 	references?: HookReference[];
-	channels?: DownstreamManifest[];
+	downstreamManifests?: DownstreamManifest[];
 	destinations?: DownstreamManifestOutcome[];
 	packages: Package[];
 	workflows: DiscoveredWorkflow[];

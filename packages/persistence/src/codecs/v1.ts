@@ -70,6 +70,7 @@ export const storedPackage = mutableStruct({
 	previousModule: Schema.optional(mutableStruct({ name: Schema.String, version: Schema.String })),
 	publicationStatus: Schema.optional(Schema.Literals(['published', 'missing', 'failed', 'unchecked'])),
 	destinations: Schema.optional(mutableArray(registryOutcome)),
+	downstreamManifests: Schema.optional(mutableArray(downstreamManifest)),
 	channels: Schema.optional(mutableArray(downstreamManifest)),
 	generated: Schema.optional(Schema.Boolean),
 	optional: Schema.optional(Schema.Boolean),
@@ -85,7 +86,7 @@ export const storedPackage = mutableStruct({
 });
 export const pkg: Schema.Codec<Package, unknown> = mapped(
 	storedPackage,
-	Schema.toType(mutableStruct({ ...Struct.omit(storedPackage.fields, ['publish']), publication })),
+	Schema.toType(mutableStruct({ ...Struct.omit(storedPackage.fields, ['publish', 'channels']), publication })),
 	normalizePublication,
 	value => value,
 );

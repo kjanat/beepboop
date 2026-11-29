@@ -8,8 +8,8 @@ export const pkgbuildFile = /(?:^|\/)PKGBUILD$/;
 
 export function pkgbuildDownstreamManifests(
 	snapshot: Snapshot,
-): { channels: DownstreamManifest[]; diagnostics: Diagnostic[] } {
-	const channels: DownstreamManifest[] = [];
+): { downstreamManifests: DownstreamManifest[]; diagnostics: Diagnostic[] } {
+	const downstreamManifests: DownstreamManifest[] = [];
 	const diagnostics: Diagnostic[] = [];
 	for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 		if (!pkgbuildFile.test(path)) continue;
@@ -28,7 +28,7 @@ export function pkgbuildDownstreamManifests(
 			diagnostics.push(fileProblem(path, 'invalid-manifest', `pkgname must be a literal package name`));
 			continue;
 		}
-		channels.push({ destination: 'aur', name, manifest: path });
+		downstreamManifests.push({ destination: 'aur', name, manifest: path });
 	}
-	return { channels, diagnostics };
+	return { downstreamManifests, diagnostics };
 }

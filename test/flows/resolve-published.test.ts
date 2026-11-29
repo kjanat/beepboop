@@ -78,7 +78,7 @@ test('published lookups set the status, the version, every destination and the p
 	}]);
 });
 
-test('repository channels report a published AUR package, a missing Scoop manifest and a failed tap lookup', async () => {
+test('repository downstream manifests report a published AUR package, a missing Scoop manifest and a failed tap lookup', async () => {
 	const aur: DownstreamManifest = { destination: 'aur', name: 'widget-bin', manifest: 'PKGBUILD' };
 	const scoop: DownstreamManifest = {
 		destination: 'scoop',
@@ -101,7 +101,7 @@ test('repository channels report a published AUR package, a missing Scoop manife
 		managers: [],
 		diagnostics: [],
 		publicationOrder: [],
-		channels: [aur, scoop, tap],
+		downstreamManifests: [aur, scoop, tap],
 	}, registries));
 	expect(inventory.destinations).toEqual([
 		{ ...aur, state: 'published', version: '1.4.0' },
