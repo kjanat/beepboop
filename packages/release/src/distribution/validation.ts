@@ -12,7 +12,6 @@ import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 
-export type { DistributionEvidence } from '@/domain/refs.ts';
 
 export interface DistributionFile extends Edit {
 	encoding?: 'base64';

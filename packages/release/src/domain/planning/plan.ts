@@ -4,6 +4,7 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Edit, Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { inputSchema, nameSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { matchesPackage, selectorKey } from '@/domain/package-identity.ts';
+import { publicationOrder } from '@/domain/publication-order.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
@@ -13,7 +14,7 @@ import { invalid } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
-import { planReleaseFiles, publicationOrder, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
+import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 const operation = strictStruct({

@@ -19,9 +19,6 @@ function moduleTags(packages: readonly Package[], references: string[]): ModuleT
 			: [];
 	});
 }
-export function moduleTagPrefixes(packages: readonly Package[], references: string[]): string[] {
-	return moduleTags(packages, references).map(tag => tag.prefix);
-}
 export function streamModuleTags(
 	packages: readonly Package[],
 	stream: { packages?: string[]; companionModules?: string[] } | undefined,

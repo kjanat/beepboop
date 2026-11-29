@@ -15,7 +15,6 @@ import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
-export { publicationOrder } from '@/domain/publication-order.ts';
 
 export function selectedReleasePackages(
 	inventory: Inventory,

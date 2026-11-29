@@ -10,7 +10,7 @@ import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { semVer } from '@/domain/version.ts';
-import { moduleTagPrefixes, planRefs, versionTagged } from '@/release/domain/refs.ts';
+import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/domain/refs.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
 const commit = 'a'.repeat(40), other = 'b'.repeat(40), oid = 'c'.repeat(40);
@@ -41,9 +41,10 @@ const crate: Package = {
 
 test('module tag prefixes come from the Go modules a stream names', () => {
 	const packages = [goModule, rootModule, crate];
-	expect(moduleTagPrefixes(packages, [packageId(goModule), packageId(crate)])).toEqual(['go/v']);
-	expect(moduleTagPrefixes(packages, [packageId(crate)])).toEqual([]);
-	expect(moduleTagPrefixes(packages, [])).toEqual([]);
+	expect(streamModuleTagPrefixes(packages, { packages: [packageId(goModule)], companionModules: [packageId(crate)] }))
+		.toEqual(['go/v']);
+	expect(streamModuleTagPrefixes(packages, { packages: [packageId(crate)] })).toEqual([]);
+	expect(streamModuleTagPrefixes(packages, undefined)).toEqual([]);
 });
 
 test('a version ref plan tags each named Go module next to the version tag', async () => {

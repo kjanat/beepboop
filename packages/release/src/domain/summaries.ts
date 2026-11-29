@@ -5,11 +5,11 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { compare, semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/publication.ts';
+import { listOrder, unfinishedStates } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import { settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { listOrder, unfinishedStates } from '@/release/domain/execution-order.ts';
 
 export const activeStates: readonly ExecutionState[] = ['running', 'ready', 'dispatching', 'verifying'];
 

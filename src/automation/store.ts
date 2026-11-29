@@ -20,8 +20,8 @@ import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { CompletionCandidate } from '@/release/adapters/d1/completions.ts';
 import { CompletionStore } from '@/release/adapters/d1/completions.ts';
 import { executionOrderSql, validJson } from '@/release/adapters/d1/execution-order.ts';
+import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { ActivityEntry, Execution } from '@/release/domain/execution/types.ts';
-import { newestActiveFirst } from '@/release/domain/execution-order.ts';
 
 export interface UnreadableExecution {
 	kind: 'unreadable';

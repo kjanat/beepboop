@@ -1,5 +1,5 @@
 import { readiness } from '@/domain/repository';
-import { newestActiveFirst } from '@/release/domain/execution-order.ts';
+import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import { activeStates, needingUser, releaseSummaries } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 
