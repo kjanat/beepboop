@@ -5,6 +5,7 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import type { VersionBump } from '@/domain/release-start.ts';
 import { defaultVersionBump } from '@/domain/release-start.ts';
 import type { StreamRelease } from '@/domain/repository-release-view.ts';
+import type { StartRefusal } from '@/domain/start-refusal.ts';
 import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import type { ReleasePlan, Stream, WorkflowBinding } from '@/release/domain/execution/types.ts';
@@ -56,20 +57,19 @@ export function releaseCapability(stream: Stream, inventory: Inventory): Release
 	return {
 		kind: 'releases',
 		workflow: publisher.file,
-		automatic: stream.release.approval === 'push' || streamStartRefusal('', stream) === undefined,
+		automatic: stream.release.approval === 'push' || streamStartRefusal(stream) === undefined,
 	};
 }
 
 export function startRefusal(
-	name: string,
 	stream: Stream,
 	plan: ReleasePlan,
 	inventory: Inventory,
 	selected: string[] | undefined,
-): string | undefined {
+): StartRefusal | undefined {
 	return plan.edits.length || plan.requiresPreparation
-		? newVersionStartRefusal(name, stream, inventory, selected)
-		: streamStartRefusal(name, stream);
+		? newVersionStartRefusal(stream, inventory, selected)
+		: streamStartRefusal(stream);
 }
 
 export function releasable(

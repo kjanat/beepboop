@@ -296,7 +296,7 @@ function proposalMarkdown(
 			const policyName = `\`publishWhen: ${publishWhenNames[policy]}\``;
 			const configured = adopted?.streams[stream.name];
 			const publishesOnStart = configured !== undefined
-				&& newVersionStartRefusal(stream.name, configured, inventory) === undefined;
+				&& newVersionStartRefusal(configured, inventory) === undefined;
 			lines.push(
 				...(publishesOnStart
 					? [

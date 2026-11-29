@@ -14,7 +14,7 @@ import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
-import { releaseTagPrefix } from '@/domain/start-refusal.ts';
+import { releaseTagPrefix, startRefusalMessage } from '@/domain/start-refusal.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { capabilitySentence, releasable, releaseCapability, startRefusal } from '@/release/domain/capability.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
@@ -219,8 +219,8 @@ export function beginRelease(
 ): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
 		const { repository, stream } = selection;
-		const refusal = started && startRefusal(name, stream, plan, repository.inventory, selected);
-		if (refusal) return yield* precondition(refusal);
+		const refusal = started && startRefusal(stream, plan, repository.inventory, selected);
+		if (refusal) return yield* precondition(startRefusalMessage(name, refusal));
 		if (versionPrMerge && !releaseOpensVersionPullRequest(stream, plan)) {
 			return yield* precondition(`${plan.version} of ${name} opens no version PR to merge`);
 		}
@@ -282,7 +282,7 @@ export const releaseEndpoints = {
 			releasePlan(input, context).pipe(
 				Effect.map(({ selection, selected, plan, planId }) => ({
 					...reviewed({ plan, planId }),
-					starts: startRefusal(input.stream, selection.stream, plan, selection.repository.inventory, selected)
+					starts: startRefusal(selection.stream, plan, selection.repository.inventory, selected)
 						=== undefined,
 				})),
 			),
@@ -295,9 +295,9 @@ export const releaseEndpoints = {
 			if (input.sourceSha !== plan.sourceSha || input.planId !== planId) {
 				return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			}
-			const refusal = startRefusal(input.stream, selection.stream, plan, selection.repository.inventory, selected);
+			const refusal = startRefusal(selection.stream, plan, selection.repository.inventory, selected);
 			const asked = input.force === true || input.start === true;
-			if (refusal && asked) return yield* precondition(refusal);
+			if (refusal && asked) return yield* precondition(startRefusalMessage(input.stream, refusal));
 			const started: ReleaseStarted | undefined = refusal || (input.start === false && !input.force)
 				? undefined
 				: { via: channel, actor: adminActor, ...(input.force ? { force: true } : {}) };
