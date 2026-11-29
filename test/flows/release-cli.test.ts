@@ -29,7 +29,8 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
-import { publishWhenNames, startFromEffect } from '@/domain/setup-terms.ts';
+import type { PublishWhen } from '@/domain/setup-terms.ts';
+import { startFromEffect } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -413,10 +414,10 @@ test('delegated manifest preparation can release when its prepared versions reac
 	]);
 });
 
-async function tagged(approval: 'required' | 'push' = 'required') {
+async function tagged(publishWhen: PublishWhen = 'approved-in-beepboop') {
 	const { repository, configuration } = await delegated();
 	configuration.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
-	configuration.streams.main.release.publishWhen = publishWhenNames[approval];
+	configuration.streams.main.release.publishWhen = publishWhen;
 	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Tag each release');
 	const before = world.github.head(repository);
 	const merged = world.github.push(repository, {
@@ -894,7 +895,7 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 });
 
 test('push approval cancels a release once its version tag targets another commit', async () => {
-	const { repository, before, merged } = await tagged('push');
+	const { repository, before, merged } = await tagged('version-commit-pushed');
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(1_000);
 	const [releaseExecution] = await releaseExecutions();

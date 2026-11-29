@@ -428,7 +428,11 @@ export function integrateReleaseWorkflow(
 				{ ...snapshot, files: { ...snapshot.files, [path]: source } },
 				stream,
 				operation,
-				{ ...choice, job: operation === prepareOperation ? prepareJob : publishJob, triggers: 'review' },
+				{
+					...choice,
+					job: operation === prepareOperation ? prepareJob : publishJob,
+					existingTriggers: 'keep-and-report',
+				},
 				operation === prepareOperation ? packages : published,
 				actionsRevision,
 				required,
@@ -632,25 +636,25 @@ function integrate(
 		return { content: original ?? '', blockers, notes };
 	}
 	const events = workflowEvents(root);
-	if (events.some(event => event !== 'workflow_dispatch') && choice.triggers !== 'dispatchOnly') {
+	if (events.some(event => event !== 'workflow_dispatch') && choice.existingTriggers !== 'replace-with-dispatch') {
 		fail(
 			'set existingTriggers to replace-with-dispatch to hand publication control to Beepboop; preserving automatic publication requires a separate workflow',
 		);
 	}
 	if (
-		choice.triggers === 'dispatchOnly' && Object.keys(jobs).length > 1
+		choice.existingTriggers === 'replace-with-dispatch' && Object.keys(jobs).length > 1
 		&& events.some(event => event !== 'workflow_dispatch')
 	) {
 		fail('changing triggers would affect other jobs; split the selected job into a dedicated dispatch workflow first');
 	}
-	const trigger = choice.triggers === 'dispatchOnly' ? {} : object(root.on);
+	const trigger = choice.existingTriggers === 'replace-with-dispatch' ? {} : object(root.on);
 	const dispatch = object(trigger.workflow_dispatch), inputs = object(dispatch.inputs);
 	for (const [name, value] of Object.entries(inputs)) {
 		if (name !== executionIdInput && object(value).required === true && object(value).default === undefined) {
 			fail(`required dispatch input ${name} needs a configured default`);
 		}
 	}
-	if (events.some(event => event !== 'workflow_dispatch') && choice.triggers === 'dispatchOnly') {
+	if (events.some(event => event !== 'workflow_dispatch') && choice.existingTriggers === 'replace-with-dispatch') {
 		notes.push(`${choice.file}: replaces ${events.join(', ')} triggers with Beepboop dispatches.`);
 	}
 	const existingId = object(inputs[executionIdInput]), existingTitle = object(inputs[titleInput]);

@@ -182,7 +182,7 @@ for (const [name, create] of repositories) {
 	});
 }
 
-test('the CLI and the dashboard keep a saved trigger handover of an automatic workflow', async () => {
+test('the CLI and the dashboard keep the saved existingTriggers of an automatic workflow', async () => {
 	const repository = world.github.create('octo/shipped', {
 		'package.json': '{"name":"shipped","version":"1.0.0"}',
 		'.github/workflows/ship.yml':
@@ -195,18 +195,18 @@ test('the CLI and the dashboard keep a saved trigger handover of an automatic wo
 			name: defaultStreamName,
 			packages: ['pkg:npm/shipped'],
 			mustPublish: ['pkg:npm/shipped'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'ship.yml',
 				job: 'ship',
-				triggers: 'dispatchOnly',
+				existingTriggers: 'replace-with-dispatch',
 				commands: '',
 				publicationSteps: { 'pkg:npm/shipped': 'publish_existing' },
 			},
 		}],
 	});
 	await expectSameDefaults(repository.name);
-	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.release.triggers', 'dispatchOnly']);
+	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.release.existingTriggers', 'replace-with-dispatch']);
 });
 
 test('the setup editors declare an editor for every setup choice field', () => {

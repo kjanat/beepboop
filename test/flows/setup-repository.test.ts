@@ -53,12 +53,12 @@ function toolChoices(targets: Encoded<typeof binaries>['targets'] = ['linux-amd6
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				binaries: decodeSync(binaries, {
@@ -245,11 +245,11 @@ const engineChoices: SetupChoices = {
 		name: defaultStreamName,
 		packages: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
 		mustPublish: ['pkg:cargo/engine', 'pkg:cargo/engine-cli'],
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 		release: {
 			file: 'release.yml',
 			job: 'publish',
-			triggers: 'review',
+			existingTriggers: 'keep-and-report',
 			commands: 'beepboop publish',
 			publicationSteps: {},
 		},
@@ -332,7 +332,7 @@ function sharedChoices(withBinaries: boolean): SetupChoices {
 			prepare: {
 				file: 'release.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo test',
 				publicationSteps: {},
 			},
@@ -423,11 +423,11 @@ function crateChoices(mode: Partial<SetupChoices['streams'][number]> = {}): Setu
 			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --package 'tool' --locked",
 				publicationSteps: {},
 			},
@@ -437,15 +437,16 @@ function crateChoices(mode: Partial<SetupChoices['streams'][number]> = {}): Setu
 }
 const tick = (body: string, id: string) =>
 	body.replace(`- [ ] <!-- beepboop:choice:${id} -->`, `- [x] <!-- beepboop:choice:${id} -->`);
+const choiceId = (...parts: string[]) => parts.map(part => encodeURIComponent(part).replaceAll('-', '%2D')).join(':');
 
 test('a fresh setup ticks no approval, start or bump and writes none of them', async () => {
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
 	const plan = await applyChoices(api, repository.name, crateChoices());
 	expect(plan.blockers).toEqual([]);
-	expect(plan.choices.streams[0]).not.toHaveProperty('approval');
-	expect(plan.choices.streams[0]).not.toHaveProperty('start');
-	expect(plan.choices.streams[0]).not.toHaveProperty('versionLandingRoute');
+	expect(plan.choices.streams[0]).not.toHaveProperty('publishWhen');
+	expect(plan.choices.streams[0]).not.toHaveProperty('startFrom');
+	expect(plan.choices.streams[0]).not.toHaveProperty('versionLands');
 	expect(modeOf(repository, initialSetupBranch)).toEqual({
 		publishWhen: undefined,
 		versionLands: undefined,
@@ -454,11 +455,17 @@ test('a fresh setup ticks no approval, start or bump and writes none of them', a
 	expect(world.github.file(repository, '.github/workflows/start-release.yml', initialSetupBranch)).toBeUndefined();
 	const body = repository.pulls[0]?.body ?? '';
 	expect(body).toContain(`  - \`startFrom\`: ${startFromQuestion}. ${startFromEffect} ${alwaysStarted}\n`);
-	for (const id of ['start:main:action', 'bump:main:commit', 'bump:main:pr']) {
+	for (
+		const id of [
+			choiceId('startFrom', 'main', 'action'),
+			choiceId('versionLands', 'main', 'via-direct-commit'),
+			choiceId('versionLands', 'main', 'via-version-pr'),
+		]
+	) {
 		expect(body).toContain(`- [ ] <!-- beepboop:choice:${id} -->`);
 	}
-	for (const value of ['required', 'merge', 'push']) {
-		expect(body).toContain(`- [ ] <!-- beepboop:choice:approval:main:${value} -->`);
+	for (const value of ['approved-in-beepboop', 'version-pr-merged', 'version-commit-pushed']) {
+		expect(body).toContain(`- [ ] <!-- beepboop:choice:${choiceId('publishWhen', 'main', value)} -->`);
 	}
 	expect(body).toContain(
 		'- main: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
@@ -482,7 +489,11 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 		world,
 		repository,
 		pull,
-		['approval:main:push', 'start:main:action', 'bump:main:commit'].reduce(tick, pull.body),
+		[
+			choiceId('publishWhen', 'main', 'version-commit-pushed'),
+			choiceId('startFrom', 'main', 'action'),
+			choiceId('versionLands', 'main', 'via-direct-commit'),
+		].reduce(tick, pull.body),
 	);
 	await world.wait(16_000);
 	expect(modeOf(repository, initialSetupBranch)).toEqual({
@@ -490,8 +501,12 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 		versionLands: 'via-direct-commit',
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
 	});
-	expect(pull.body).toContain('- [x] <!-- beepboop:choice:approval:main:push -->');
-	expect(pull.body).toContain('- [ ] <!-- beepboop:choice:approval:main:required -->');
+	expect(pull.body).toContain(
+		`- [x] <!-- beepboop:choice:${choiceId('publishWhen', 'main', 'version-commit-pushed')} -->`,
+	);
+	expect(pull.body).toContain(
+		`- [ ] <!-- beepboop:choice:${choiceId('publishWhen', 'main', 'approved-in-beepboop')} -->`,
+	);
 	expect(pull.body).not.toContain('Until you do');
 	const dispatch = decodeSync(
 		mutableStruct({
@@ -524,7 +539,11 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 	world.github.merge(repository, pull.number);
 	const plan = await previewSetup(api, repository.name);
 	expect(plan.edits).toEqual([]);
-	expect(plan.choices.streams[0]).toMatchObject({ approval: 'push', versionLandingRoute: 'commit', start: ['action'] });
+	expect(plan.choices.streams[0]).toMatchObject({
+		publishWhen: 'version-commit-pushed',
+		versionLands: 'via-direct-commit',
+		startFrom: ['action'],
+	});
 });
 
 test('the setup PR ticks versionPrMerge manual by default and writes the method ticked in its body', async () => {
@@ -558,13 +577,48 @@ test('the setup PR ticks versionPrMerge manual by default and writes the method 
 	expect(plan.choices.streams[0]).toMatchObject({ versionPrMerge: 'squash' });
 });
 
+test('an open setup PR body with the earlier choice markers still reads its ticks', async () => {
+	const repository = toolRepository();
+	const api = bearer(world, await world.cliSession());
+	await applyChoices(api, repository.name, crateChoices());
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	const [pull] = repository.pulls;
+	if (!pull) throw new Error('Missing setup PR');
+	const earlierMarkers: [string, string][] = [
+		[choiceId('publishWhen', 'main', 'approved-in-beepboop'), 'approval:main:required'],
+		[choiceId('publishWhen', 'main', 'version-pr-merged'), 'approval:main:merge'],
+		[choiceId('publishWhen', 'main', 'version-commit-pushed'), 'approval:main:push'],
+		[choiceId('startFrom', 'main', 'action'), 'start:main:action'],
+		[choiceId('versionLands', 'main', 'via-version-pr'), 'bump:main:pr'],
+		[choiceId('versionLands', 'main', 'via-direct-commit'), 'bump:main:commit'],
+	];
+	const earlier = earlierMarkers.reduce((body, [current, legacy]) => body.replace(current, legacy), pull.body);
+	expect(earlier).not.toContain('choice:publishWhen:');
+	await editPull(
+		world,
+		repository,
+		pull,
+		['approval:main:push', 'start:main:action', 'bump:main:commit'].reduce(tick, earlier),
+	);
+	await world.wait(16_000);
+	expect(modeOf(repository, initialSetupBranch)).toEqual({
+		publishWhen: 'version-commit-pushed',
+		versionLands: 'via-direct-commit',
+		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
+	});
+	expect(pull.body).toContain(
+		`- [x] <!-- beepboop:choice:${choiceId('publishWhen', 'main', 'version-commit-pushed')} -->`,
+	);
+	expect(pull.body).not.toContain('choice:approval:');
+});
+
 test('unticking the start workflow writes an empty startFrom, and setup reads it back without asking again', async () => {
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(
 		api,
 		repository.name,
-		crateChoices({ approval: 'required', versionLandingRoute: 'pr', start: [] }),
+		crateChoices({ publishWhen: 'approved-in-beepboop', versionLands: 'via-version-pr', startFrom: [] }),
 	);
 	expect(modeOf(repository, initialSetupBranch)).toEqual({
 		publishWhen: 'approved-in-beepboop',
@@ -575,7 +629,11 @@ test('unticking the start workflow writes an empty startFrom, and setup reads it
 	const plan = await previewSetup(api, repository.name);
 	expect(plan.edits).toEqual([]);
 	expect(plan.notes.filter(note => note.includes('Until you do'))).toEqual([]);
-	expect(plan.choices.streams[0]).toMatchObject({ approval: 'required', versionLandingRoute: 'pr', start: [] });
+	expect(plan.choices.streams[0]).toMatchObject({
+		publishWhen: 'approved-in-beepboop',
+		versionLands: 'via-version-pr',
+		startFrom: [],
+	});
 });
 
 test('a maintenance rebuild keeps the approval, starts and bump the default branch configures', async () => {
@@ -584,7 +642,7 @@ test('a maintenance rebuild keeps the approval, starts and bump the default bran
 	await applyChoices(
 		api,
 		repository.name,
-		crateChoices({ approval: 'push', versionLandingRoute: 'pr', start: ['action'] }),
+		crateChoices({ publishWhen: 'version-commit-pushed', versionLands: 'via-version-pr', startFrom: ['action'] }),
 	);
 	world.github.merge(repository, 1);
 	const source = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
@@ -604,7 +662,7 @@ test('a maintenance rebuild keeps the approval, starts and bump the default bran
 	await world.wait(16_000);
 	expect(modeOf(repository, updateBranch)).toEqual(kept);
 	expect(repository.pulls.find(pull => pull.state === 'open')?.body).toContain(
-		'- [x] <!-- beepboop:choice:approval:main:required -->',
+		`- [x] <!-- beepboop:choice:${choiceId('publishWhen', 'main', 'approved-in-beepboop')} -->`,
 	);
 });
 
@@ -638,7 +696,7 @@ test('a rebuild keeps the needs and the GitHub release publication of an observe
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const [pull] = repository.pulls;
 	if (!pull) throw new Error('Missing setup PR');
-	await editPull(world, repository, pull, tick(pull.body, 'approval:main:required'));
+	await editPull(world, repository, pull, tick(pull.body, choiceId('publishWhen', 'main', 'approved-in-beepboop')));
 	await world.wait(16_000);
 	expect(modeOf(repository, initialSetupBranch).publishWhen).toBe('approved-in-beepboop');
 	expect(binding(initialSetupBranch)).toMatchObject({
@@ -714,7 +772,7 @@ test('a setup update whose saved choices lost observed needs and publications ge
 	await world.wait(16_000);
 	kept();
 	await lose();
-	await editPull(world, repository, pull, tick(pull.body, 'approval:main:required'));
+	await editPull(world, repository, pull, tick(pull.body, choiceId('publishWhen', 'main', 'approved-in-beepboop')));
 	await world.wait(16_000);
 	expect(modeOf(repository, pull.head.ref).publishWhen).toBe('approved-in-beepboop');
 	kept();
@@ -872,11 +930,11 @@ test('an edit that ticks a target without a build recipe leaves the reason in th
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'beepboop publish',
 				publicationSteps: {},
 				binaries: {

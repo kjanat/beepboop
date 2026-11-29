@@ -13,7 +13,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import { defaultStreamName, isStreamName } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -122,7 +121,7 @@ export function suggested(
 			return {
 				file: evidence.file,
 				job: evidence.roles.find(role => role.stream === name && role.operation === operation)?.job,
-				triggers: 'review' as const,
+				existingTriggers: 'keep-and-report' as const,
 				commands: '',
 				publicationSteps: {},
 			};
@@ -172,7 +171,7 @@ export function suggested(
 				: {}),
 			...(operations.length ? { operations } : {}),
 			packages: selected,
-			versioning: current ? versioningOfVersionScope[current.versionScope] : 'workspace',
+			versionScope: current?.versionScope ?? 'one-for-stream',
 			mustPublish: current
 				? current.mustPublish.map(key)
 				: selected.filter(id => requirablePackage(inventory.packages.find(pkg => packageId(pkg) === id))),

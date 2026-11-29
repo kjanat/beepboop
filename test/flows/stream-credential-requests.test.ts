@@ -33,7 +33,7 @@ test('stream credential requests read declared aliases and the selected job, and
 	const stream = decodeSync(setupStream, {
 		name: 'main',
 		packages: [],
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 		mustPublish: [],
 		release: { file: 'release.yml', job: 'ship', credentials: { NPM_TOKEN: 'npm-token', JSR_TOKEN: 'jsr-token' } },
 		operations: [{ name: 'aliases', file: 'aliases.yml', needs: ['release'] }],

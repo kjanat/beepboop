@@ -5,23 +5,20 @@ import { isInitialSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { startable } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { ExistingTriggersChoice } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
-	existingTriggersNames,
 	existingTriggersQuestion,
 	existingTriggersSentences,
-	publishWhenNames,
 	publishWhenQuestion,
 	publishWhenSentences,
 	startFromEffect,
 	startFromQuestion,
 	startFromSentences,
-	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,
 	versionPrMergeQuestion,
 	versionPrMergeSentences,
-	versionScopeNames,
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -29,20 +26,18 @@ import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
 import { optionId, selected, setupOptions } from '@/setup/options.ts';
-import type { SetupOption, SetupWorkflow, TriggerHandover } from '@/setup/types.ts';
+import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
 function binaryOrigin(build: BinaryBuild): string {
 	return build.toolchain === 'cargo'
 		? `Cargo, \`${build.manifest}\``
 		: `Go, \`${build.package === '.' ? build.module : `${build.module}/${build.package.slice(2)}`}\``;
 }
-function triggerSentence(handover: TriggerHandover | 'new', files: string[]): string {
+function triggerSentence(existingTriggers: ExistingTriggersChoice | 'new', files: string[]): string {
 	const them = files.length === 1 ? 'it' : 'them';
-	return handover === 'new'
+	return existingTriggers === 'new'
 		? `${listed(files)}: this PR creates ${them}, and only Beepboop dispatches ${them}.`
-		: `${listed(files)}, \`existingTriggers: ${existingTriggersNames[handover]}\`: ${
-			existingTriggersSentences[handover]
-		}`;
+		: `${listed(files)}, \`existingTriggers: ${existingTriggers}\`: ${existingTriggersSentences[existingTriggers]}`;
 }
 export const heldNote = 'Beepboop holds its release until the package has them.';
 export const setupEditDelaySeconds = 5;
@@ -89,26 +84,28 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 	const options = setupOptions(plan);
 	const box = (indent: string, option: SetupOption, label: string) =>
 		`${indent}- [${selected(option, plan.choices) ? 'x' : ' '}] <!-- beepboop:choice:${optionId(option)} --> ${label}`;
-	const handovers = new Map<string, TriggerHandover | 'new'>();
+	const existingTriggersOfFile = new Map<string, ExistingTriggersChoice | 'new'>();
 	const workflow = (binding: SetupWorkflow | undefined) => {
 		if (!binding) return 'none';
 		const existing = plan.workflows.some(evidence => evidence.file === binding.file);
-		handovers.set(binding.file, existing ? binding.triggers : 'new');
+		existingTriggersOfFile.set(binding.file, existing ? binding.existingTriggers : 'new');
 		return `\`${binding.file}\`${binding.job ? ` (job \`${binding.job}\`)` : ''}${existing ? '' : ', new in this PR'}`;
 	};
 	function choiceLines(stream: StreamName): string[] {
 		const own = options.filter(option => option.stream === stream);
 		const approvals = own.flatMap(option =>
-			option.kind === 'approval'
-				? [box('    ', option, `\`${publishWhenNames[option.value]}\`: ${publishWhenSentences[option.value]}`)]
+			option.kind === 'publishWhen'
+				? [box('    ', option, `\`${option.value}\`: ${publishWhenSentences[option.value]}`)]
 				: []
 		);
 		const starts = own.flatMap(option =>
-			option.kind === 'start' ? [box('    ', option, `\`${option.value}\`: ${startFromSentences[option.value]}`)] : []
+			option.kind === 'startFrom'
+				? [box('    ', option, `\`${option.value}\`: ${startFromSentences[option.value]}`)]
+				: []
 		);
 		const bumps = own.flatMap(option =>
-			option.kind === 'bump'
-				? [box('    ', option, `\`${versionLandsNames[option.value]}\`: ${versionLandsSentences[option.value]}`)]
+			option.kind === 'versionLands'
+				? [box('    ', option, `\`${option.value}\`: ${versionLandsSentences[option.value]}`)]
 				: []
 		);
 		const merges = own.flatMap(option =>
@@ -159,7 +156,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 			...(packages.length ? ['  - Packages', ...packages] : []),
 			...(fixed ? [`  - ${fixed}`] : []),
 			...choiceLines(stream.name),
-			`  - \`versionScope: ${versionScopeNames[stream.versioning]}\`: ${versionScopeSentences[stream.versioning]}`,
+			`  - \`versionScope: ${stream.versionScope}\`: ${versionScopeSentences[stream.versionScope]}`,
 			`  - Preparation: ${workflow(stream.prepare)}`,
 			`  - Publication: ${
 				stream.release ? workflow(stream.release) : stream.observe?.some(entry => entry.publications.length)
@@ -192,9 +189,11 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 				: []),
 		].join('\n');
 	}).join('\n');
-	const grouped = new Map<TriggerHandover | 'new', string[]>();
-	for (const [file, handover] of handovers) grouped.set(handover, [...(grouped.get(handover) ?? []), `\`${file}\``]);
-	const triggers = [...grouped].map(([handover, files]) => triggerSentence(handover, files));
+	const grouped = new Map<ExistingTriggersChoice | 'new', string[]>();
+	for (const [file, existingTriggers] of existingTriggersOfFile) {
+		grouped.set(existingTriggers, [...(grouped.get(existingTriggers) ?? []), `\`${file}\``]);
+	}
+	const triggers = [...grouped].map(([existingTriggers, files]) => triggerSentence(existingTriggers, files));
 	const update = !isInitialSetupBranch(branch);
 	const changes = update ? behaviourChanges(plan.edits) : [];
 	const held = plan.notes.filter(note => note.endsWith(heldNote));

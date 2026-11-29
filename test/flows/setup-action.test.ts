@@ -77,7 +77,7 @@ test('a new distribution workflow builds the action and publishes selected npm p
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			actionRelease: { kind: 'distribution', files: ['dist/main.mjs'] },
 		}],
 	});
@@ -98,13 +98,13 @@ test('manual publication workflows inherit their configured ref prefix and recei
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'source' },
 			release: {
 				file: 'release.yml',
 				job: 'release',
 				commands: '',
-				triggers: 'dispatchOnly',
+				existingTriggers: 'replace-with-dispatch',
 				publicationSteps: {},
 				tagPrefix: 'tool-v',
 			},
@@ -127,9 +127,15 @@ test('manual publication workflows inherit their configured ref prefix and recei
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'source' },
-			release: { file: 'release.yml', job: 'release', commands: '', triggers: 'dispatchOnly', publicationSteps: {} },
+			release: {
+				file: 'release.yml',
+				job: 'release',
+				commands: '',
+				existingTriggers: 'replace-with-dispatch',
+				publicationSteps: {},
+			},
 		}],
 	});
 	expect(plan.blockers).toEqual([]);
@@ -152,7 +158,7 @@ test('an identical build before the reviewed checkout does not satisfy distribut
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'distribution', files: ['main.mjs'] },
 		}],
 	});
@@ -214,7 +220,7 @@ test('composite and Docker actions can adopt immutable patch releases and depend
 				name: defaultStreamName,
 				packages: [],
 				mustPublish: [],
-				versioning: 'none',
+				versionScope: 'none',
 				actionRelease: { kind: 'source' },
 			}],
 		});
@@ -247,7 +253,7 @@ test('an action-only stream retains its selected prefix across patch, minor and 
 			name: streamName('tool'),
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			versionSource: { kind: 'tags', prefix: 'tool-v' },
 			actionRelease: { kind: 'source' },
 		}],
@@ -267,7 +273,7 @@ test('adopting action aliases blocks an unrelated aliases operation without repl
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'source' },
 		}],
 	};
@@ -304,21 +310,21 @@ test('switching an existing managed source action to distribution inserts the ch
 				name: defaultStreamName,
 				packages: [],
 				mustPublish: [],
-				versioning: 'none',
+				versionScope: 'none',
 				actionRelease: { kind: 'source' },
 				...(shared
 					? {
 						prepare: {
 							file: 'release.yml',
 							job: 'prepare',
-							triggers: 'dispatchOnly' as const,
+							existingTriggers: 'replace-with-dispatch' as const,
 							commands: 'true',
 							publicationSteps: {},
 						},
 						release: {
 							file: 'release.yml',
 							job: 'publish',
-							triggers: 'dispatchOnly' as const,
+							existingTriggers: 'replace-with-dispatch' as const,
 							commands: '',
 							publicationSteps: {},
 							tagPrefix: 'v',
@@ -367,7 +373,7 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'distribution', files },
 		}],
 	};
@@ -458,7 +464,7 @@ test('a new stream beside a configured one gets its own default prefix', async (
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'source' },
 		}],
 	});
@@ -471,9 +477,15 @@ test('a new stream beside a configured one gets its own default prefix', async (
 			name: streamName('tools'),
 			packages: [],
 			mustPublish: [],
-			versioning: 'none',
+			versionScope: 'none',
 			actionRelease: { kind: 'source' },
-			release: { file: 'tools.yml', job: 'release', commands: '', triggers: 'dispatchOnly', publicationSteps: {} },
+			release: {
+				file: 'tools.yml',
+				job: 'release',
+				commands: '',
+				existingTriggers: 'replace-with-dispatch',
+				publicationSteps: {},
+			},
 		}],
 	});
 	const streams = JSON.parse(defined(plan.edits.find(edit => edit.path === '.github/beepboop.json')).after).streams;

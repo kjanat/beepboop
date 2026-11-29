@@ -10,10 +10,10 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { emptySetupStream, setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
-	approvalOfPublishWhen,
-	landingRouteOfVersionLands,
-	triggersOfExistingTriggers,
-	versioningOfVersionScope,
+	existingTriggersOfLegacyTriggers,
+	publishWhenOfLegacyApproval,
+	versionLandingOfLegacyBump,
+	versionScopeOfLegacyVersioning,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
@@ -35,10 +35,10 @@ export const streamFlagKinds = {
 	name: 'stream',
 	packages: 'packages',
 	mustPublish: 'packages',
-	versioning: 'text',
-	approval: 'text',
-	start: 'list',
-	versionLandingRoute: 'text',
+	versionScope: 'text',
+	publishWhen: 'text',
+	startFrom: 'list',
+	versionLands: 'text',
 	versionPrMerge: 'text',
 	actionRelease: 'json',
 	versionSource: 'json',
@@ -53,7 +53,7 @@ export const streamFlagKinds = {
 export const workflowFlagKinds = {
 	file: 'text',
 	job: 'text',
-	triggers: 'text',
+	existingTriggers: 'text',
 	commands: 'text',
 	publicationSteps: 'json',
 	credentials: 'json',
@@ -68,12 +68,12 @@ const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>
 	packages: ['package'],
 	companionModules: ['companion-module'],
 	mustPublish: ['must-publish', 'required'],
-	versioning: ['version-scope', 'versioning'],
-	start: ['start-from', 'start'],
-	versionLandingRoute: ['version-lands', 'bump'],
-	approval: ['publish-when', 'approval'],
-	'prepare.triggers': ['prepare-existing-triggers', 'prepare-triggers'],
-	'release.triggers': ['release-existing-triggers', 'release-triggers'],
+	versionScope: ['version-scope', 'versioning'],
+	startFrom: ['start-from', 'start'],
+	versionLands: ['version-lands', 'bump'],
+	publishWhen: ['publish-when', 'approval'],
+	'prepare.existingTriggers': ['prepare-existing-triggers', 'prepare-triggers'],
+	'release.existingTriggers': ['release-existing-triggers', 'release-triggers'],
 	'release.binaries': ['binary', 'target'],
 };
 const deprecatedNames = new Set([
@@ -85,19 +85,17 @@ const deprecatedNames = new Set([
 	'prepare-triggers',
 	'release-triggers',
 ]);
-const currentValues = {
-	versioning: versioningOfVersionScope,
-	versionLandingRoute: landingRouteOfVersionLands,
-	approval: approvalOfPublishWhen,
-	triggers: triggersOfExistingTriggers,
-} as const satisfies Partial<Record<StreamField | WorkflowField, Readonly<Record<string, string>>>>;
-function hasCurrentValues(field: string): field is keyof typeof currentValues {
-	return Object.hasOwn(currentValues, field);
-}
-function internal(field: string, value: unknown): unknown {
-	if (typeof value !== 'string' || !hasCurrentValues(field)) return value;
-	const values: Readonly<Record<string, string>> = currentValues[field];
-	return Object.hasOwn(values, value) ? values[value] : value;
+const currentValuesOfLegacyFlag = new Map<string, Readonly<Record<string, string>>>([
+	['versioning', versionScopeOfLegacyVersioning],
+	['bump', versionLandingOfLegacyBump],
+	['approval', publishWhenOfLegacyApproval],
+	['prepare-triggers', existingTriggersOfLegacyTriggers],
+	['release-triggers', existingTriggersOfLegacyTriggers],
+]);
+function currentValue(name: string, value: unknown): unknown {
+	const values = currentValuesOfLegacyFlag.get(name);
+	if (typeof value !== 'string' || !values || !Object.hasOwn(values, value)) return value;
+	return values[value];
 }
 const roles = reservedOperations;
 
@@ -352,7 +350,7 @@ export function applySetupFlags(
 				const role = roles.find(candidate => candidate === field);
 				const given = entry.kind === 'packages'
 					? yield* packageIds(plan, name, strings(name) ?? [])
-					: internal(nested ?? field ?? '', value(name));
+					: currentValue(name, value(name));
 				if (role && nested) {
 					roleEntries[role] = { ...roleEntries[role], [nested]: given };
 					continue;

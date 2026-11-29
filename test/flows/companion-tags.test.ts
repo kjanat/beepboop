@@ -150,10 +150,10 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 			name: defaultStreamName,
 			packages: [cargo],
 			mustPublish: [cargo],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release-rshellcheck.yml',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				tagPrefix: 'rshellcheck-v',
@@ -164,7 +164,7 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 			name: streamName('go'),
 			packages: [module],
 			mustPublish: [module],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			versionSource: { kind: 'tags', prefix: 'go/v' },
 		},
 	],
@@ -243,7 +243,7 @@ test('a stream that only observes tags gets a note without the companionModules 
 test('the proposal names the prefix the release pushes, whatever prefix the stream observes', () => {
 	const releaseWorkflow = {
 		file: 'release-rshellcheck.yml',
-		triggers: 'review' as const,
+		existingTriggers: 'keep-and-report' as const,
 		commands: '',
 		publicationSteps: {},
 	};

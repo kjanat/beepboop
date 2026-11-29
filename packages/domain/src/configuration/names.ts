@@ -1,13 +1,13 @@
 import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import {
-	approvalOfPublishWhen,
-	existingTriggersNames,
-	landingRouteOfVersionLands,
-	publishWhenNames,
-	triggersOfExistingTriggers,
-	versioningOfVersionScope,
-	versionLandsNames,
-	versionScopeNames,
+	existingTriggersOfLegacyTriggers,
+	legacyApprovalOfPublishWhen,
+	legacyBumpOfVersionLanding,
+	legacyTriggersOfExistingTriggers,
+	legacyVersioningOfVersionScope,
+	publishWhenOfLegacyApproval,
+	versionLandingOfLegacyBump,
+	versionScopeOfLegacyVersioning,
 } from '@/domain/setup-terms.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 
@@ -29,28 +29,28 @@ const unchanged: Readonly<Record<string, string>> = {};
 const toLegacy: Names = {
 	winner: 'from',
 	stream: [
-		{ from: 'versionScope', to: 'versioning', values: versioningOfVersionScope },
+		{ from: 'versionScope', to: 'versioning', values: legacyVersioningOfVersionScope },
 		{ from: 'startFrom', to: 'start', values: unchanged },
 		{ from: 'mustPublish', to: 'required', values: unchanged },
 		{ from: 'publicationNeeds', to: 'needs', values: unchanged },
 		{ from: 'distTags', to: 'channels', values: unchanged },
 	],
-	prepare: [{ from: 'versionLands', to: 'bump', values: landingRouteOfVersionLands }],
-	release: [{ from: 'publishWhen', to: 'approval', values: approvalOfPublishWhen }],
-	setup: [{ from: 'existingTriggers', to: 'triggers', values: triggersOfExistingTriggers }],
+	prepare: [{ from: 'versionLands', to: 'bump', values: legacyBumpOfVersionLanding }],
+	release: [{ from: 'publishWhen', to: 'approval', values: legacyApprovalOfPublishWhen }],
+	setup: [{ from: 'existingTriggers', to: 'triggers', values: legacyTriggersOfExistingTriggers }],
 };
 const toReadable: Names = {
 	winner: 'to',
 	stream: [
-		{ from: 'versioning', to: 'versionScope', values: versionScopeNames },
+		{ from: 'versioning', to: 'versionScope', values: versionScopeOfLegacyVersioning },
 		{ from: 'start', to: 'startFrom', values: unchanged },
 		{ from: 'required', to: 'mustPublish', values: unchanged },
 		{ from: 'needs', to: 'publicationNeeds', values: unchanged },
 		{ from: 'channels', to: 'distTags', values: unchanged },
 	],
-	prepare: [{ from: 'bump', to: 'versionLands', values: versionLandsNames }],
-	release: [{ from: 'approval', to: 'publishWhen', values: publishWhenNames }],
-	setup: [{ from: 'triggers', to: 'existingTriggers', values: existingTriggersNames }],
+	prepare: [{ from: 'bump', to: 'versionLands', values: versionLandingOfLegacyBump }],
+	release: [{ from: 'approval', to: 'publishWhen', values: publishWhenOfLegacyApproval }],
+	setup: [{ from: 'triggers', to: 'existingTriggers', values: existingTriggersOfLegacyTriggers }],
 };
 
 function renamed(value: Record<string, unknown>, renames: readonly Rename[], winner: Winner): Record<string, unknown> {

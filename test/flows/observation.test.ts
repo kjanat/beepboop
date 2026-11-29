@@ -797,7 +797,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/widget-v*', publications: ['pkg:npm/widget'] }],
 		}],
 	};
@@ -979,14 +979,14 @@ test('editing an adopted stream clears publications and leaves observation', asy
 			prepare: {
 				file: 'prepare.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm install',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'publish.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -1071,7 +1071,7 @@ test('an observed run records only the publications its binding lists', async ()
 			name: streamName('pair'),
 			packages: ['pkg:npm/a', 'pkg:npm/b'],
 			mustPublish: ['pkg:npm/a', 'pkg:npm/b'],
-			versioning: 'independent',
+			versionScope: 'per-package',
 			observe: [{ name: 'observe-release', file: 'release.yml', publications: ['pkg:npm/a'] }],
 		}],
 	};

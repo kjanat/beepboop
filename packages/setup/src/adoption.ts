@@ -74,10 +74,10 @@ export function adoptionChoices(
 			return !!pkg && !pkg.optional && !optional.has(pkg.name) && !optional.has(id);
 		});
 		const fileVersions = packages.some(fileVersioned);
-		const versioning: SetupChoices['streams'][number]['versioning'] = stream.versionGroup.lockstep === 'conflicting'
-			? 'independent'
+		const versionScope: SetupChoices['streams'][number]['versionScope'] = stream.versionGroup.lockstep === 'conflicting'
+			? 'per-package'
 			: packages.length || stream.trigger.kind === 'tags'
-			? 'workspace'
+			? 'one-for-stream'
 			: 'none';
 		const taken = new Set<string>();
 		const tagPrefix = stream.trigger.kind === 'tags'
@@ -237,7 +237,7 @@ export function adoptionChoices(
 		return {
 			name: stream.id,
 			packages,
-			versioning,
+			versionScope,
 			mustPublish: required,
 			...(versionSource ? { versionSource } : {}),
 			...(observe.length ? { observe } : {}),

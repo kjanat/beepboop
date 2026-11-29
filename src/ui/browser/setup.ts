@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from 'effect';
+import { Effect, Result } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
@@ -11,26 +11,24 @@ import {
 	unusedAddedSetupStreamName,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { VersionScope } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
-	approvalPolicies,
 	companionModulesSentence,
-	publishWhenNames,
 	publishWhenQuestion,
 	publishWhenSentences,
+	publishWhens,
 	startFromEffect,
 	startFromSentences,
-	streamVersioning,
-	versionLandingRoutes,
-	versionLandsNames,
+	versionLandings,
 	versionLandsQuestion,
 	versionLandsSentences,
 	versionPrMergeQuestion,
 	versionPrMergeSentences,
 	versionPrMerges,
-	versionScopeNames,
 	versionScopeQuestion,
 	versionScopeSentences,
+	versionScopes,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -38,13 +36,12 @@ import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
-	chosenApproval,
 	chosenMerge,
-	chosenVersionLandingRoute,
+	chosenPublishWhen,
+	chosenVersionLanding,
 	packageCandidates,
-	versioningChoices,
+	versionScopeChoicesFor,
 } from '@/setup/editing/rules.ts';
-import type { Versioning } from '@/setup/types.ts';
 import { api } from '@/ui/browser/api.ts';
 import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';
 import { element, hint, issueText, jsonEditor, label, select, text, workflow } from '@/ui/browser/setup-fields.ts';
@@ -53,10 +50,10 @@ const streamHelp: Record<StreamField, string> = {
 	name: '',
 	packages: '',
 	mustPublish: '',
-	versioning: '',
-	approval: '',
-	start: '',
-	versionLandingRoute: '',
+	versionScope: '',
+	publishWhen: '',
+	startFrom: '',
+	versionLands: '',
 	versionPrMerge: '',
 	actionRelease: '',
 	observe: '',
@@ -168,17 +165,14 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		name.required = true;
 		name.pattern = '[a-z][a-z0-9\\-]{0,63}';
 		hint(groupAdvanced, 'A release stream is a set of packages released together. Most repositories only need one.');
-		const scope = (entry: Versioning): [string, string] => [
-			entry,
-			`${versionScopeNames[entry]}: ${versionScopeSentences[entry]}`,
-		];
-		const versioning = select(
+		const scope = (entry: VersionScope): [string, string] => [entry, `${entry}: ${versionScopeSentences[entry]}`];
+		const versionScope = select(
 			groupAdvanced,
 			`versionScope: ${versionScopeQuestion}`,
-			versioningChoices(value.versioning).map(scope),
-			value.versioning,
+			versionScopeChoicesFor(value.versionScope).map(scope),
+			value.versionScope,
 		);
-		versioning.dataset.field = 'versioning';
+		versionScope.dataset.field = 'versionScope';
 		hint(groupAdvanced, 'Choose the actual version when preparing a release. Setup does not change package versions.');
 		const releasing = element('fieldset');
 		releasing.append(element('legend', 'How a release starts and publishes'));
@@ -186,20 +180,17 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			const input = element('input');
 			input.type = 'checkbox';
 			input.value = channel;
-			input.dataset.field = 'start';
-			input.checked = value.start?.includes(channel) ?? false;
+			input.dataset.field = 'startFrom';
+			input.checked = value.startFrom?.includes(channel) ?? false;
 			label(releasing, `startFrom ${channel}: ${startFromSentences[channel].replaceAll('`', '')}`, input);
 			return { channel, input };
 		});
 		hint(releasing, `${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
-		const bump = select(releasing, `versionLands: ${versionLandsQuestion}`, [
+		const versionLands = select(releasing, `versionLands: ${versionLandsQuestion}`, [
 			['', 'Choose'],
-			...versionLandingRoutes.map((entry): [string, string] => [
-				entry,
-				`${versionLandsNames[entry]}: ${versionLandsSentences[entry]}`,
-			]),
-		], value.versionLandingRoute ?? '');
-		bump.dataset.field = 'versionLandingRoute';
+			...versionLandings.map((entry): [string, string] => [entry, `${entry}: ${versionLandsSentences[entry]}`]),
+		], value.versionLands ?? '');
+		versionLands.dataset.field = 'versionLands';
 		const merging = select(
 			releasing,
 			`versionPrMerge: ${versionPrMergeQuestion}`,
@@ -209,14 +200,14 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			value.versionPrMerge ?? 'manual',
 		);
 		merging.dataset.field = 'versionPrMerge';
-		const approval = select(releasing, `publishWhen: ${publishWhenQuestion}`, [
+		const publishWhen = select(releasing, `publishWhen: ${publishWhenQuestion}`, [
 			['', 'Choose'],
-			...approvalPolicies.map((entry): [string, string] => [
+			...publishWhens.map((entry): [string, string] => [
 				entry,
-				`${publishWhenNames[entry]}: ${publishWhenSentences[entry].replaceAll('`', '')}`,
+				`${entry}: ${publishWhenSentences[entry].replaceAll('`', '')}`,
 			]),
-		], value.approval ?? '');
-		approval.dataset.field = 'approval';
+		], value.publishWhen ?? '');
+		publishWhen.dataset.field = 'publishWhen';
 		body.append(releasing);
 		const advancedFields = jsonFields(streamFields, streamEditors).map(field =>
 			[field, jsonEditor(groupAdvanced, field, value[field], streamHelp[field])] as const
@@ -280,9 +271,9 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					...value.packages.filter(id => ticked.includes(id)),
 					...ticked.filter(id => !value.packages.includes(id)),
 				];
-				const policy: Versioning = safeDecode(Schema.Literals(streamVersioning), versioning.value).data ?? 'workspace';
-				const publishWhen = chosenApproval(approval.value);
-				const landing = chosenVersionLandingRoute(bump.value);
+				const scoped = versionScopes.find(entry => entry === versionScope.value) ?? 'one-for-stream';
+				const publishWhenChosen = chosenPublishWhen(publishWhen.value);
+				const landing = chosenVersionLanding(versionLands.value);
 				const merge = chosenMerge(merging.value, value.versionPrMerge);
 				const started = starts.filter(entry => entry.input.checked).map(entry => entry.channel);
 				const extra: Record<string, unknown> = {
@@ -296,10 +287,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 							},
 						}
 						: {}),
-					...(publishWhen ? { approval: publishWhen } : {}),
-					...(landing ? { versionLandingRoute: landing } : {}),
+					...(publishWhenChosen ? { publishWhen: publishWhenChosen } : {}),
+					...(landing ? { versionLands: landing } : {}),
 					...(merge ? { versionPrMerge: merge } : {}),
-					...(started.length || value.start ? { start: started } : {}),
+					...(started.length || value.startFrom ? { startFrom: started } : {}),
 				};
 				for (const [field, editor] of advancedFields) {
 					const entered = yield* editor.read();
@@ -350,7 +341,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 							...packages.filter(id => !value.packages.includes(id) && !value.mustPublish.includes(id)),
 						]
 						: packages,
-					versioning: policy,
+					versionScope: scoped,
 					...(prepare ? { prepare } : {}),
 					...(releaseWorkflow ? { release: releaseWorkflow } : {}),
 					...(observed ? { observe: watched(observed) } : {}),

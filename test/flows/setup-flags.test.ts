@@ -127,26 +127,26 @@ const cases: {
 	{
 		flags: ['version-scope'],
 		args: ['--version-scope', 'per-package'],
-		read: c => main(c).versioning,
-		value: 'independent',
+		read: c => main(c).versionScope,
+		value: 'per-package',
 	},
 	{
 		flags: ['start-from'],
 		args: ['--start-from', 'action'],
-		read: c => main(c).start,
+		read: c => main(c).startFrom,
 		value: ['action'],
 	},
 	{
 		flags: ['version-lands'],
 		args: ['--version-lands', 'via-direct-commit'],
-		read: c => main(c).versionLandingRoute,
-		value: 'commit',
+		read: c => main(c).versionLands,
+		value: 'via-direct-commit',
 	},
 	{
 		flags: ['publish-when'],
 		args: ['--publish-when', 'version-pr-merged'],
-		read: c => main(c).approval,
-		value: 'merge',
+		read: c => main(c).publishWhen,
+		value: 'version-pr-merged',
 	},
 	{
 		flags: ['version-pr-merge'],
@@ -184,9 +184,9 @@ const cases: {
 		],
 		read: c => {
 			const prepare = main(c).prepare;
-			return [prepare?.file, prepare?.job, prepare?.triggers, prepare?.commands];
+			return [prepare?.file, prepare?.job, prepare?.existingTriggers, prepare?.commands];
 		},
-		value: ['prepare-tool.yml', 'prep', 'dispatchOnly', 'cargo check'],
+		value: ['prepare-tool.yml', 'prep', 'replace-with-dispatch', 'cargo check'],
 	},
 	{
 		flags: ['prepare-publication-steps', 'prepare-credentials'],
@@ -223,12 +223,12 @@ const cases: {
 			return [
 				releaseWorkflow?.file,
 				releaseWorkflow?.job,
-				releaseWorkflow?.triggers,
+				releaseWorkflow?.existingTriggers,
 				releaseWorkflow?.commands,
 				releaseWorkflow?.tagPrefix,
 			];
 		},
-		value: ['publish-tool.yml', 'ship', 'dispatchOnly', 'cargo publish', 'tool-v'],
+		value: ['publish-tool.yml', 'ship', 'replace-with-dispatch', 'cargo publish', 'tool-v'],
 	},
 	{
 		flags: ['release-publication-steps', 'release-credentials'],
@@ -264,21 +264,26 @@ test('every setup flag sets its field in the previewed plan', async () => {
 
 const legacyCases: typeof cases = [
 	{ flags: ['required'], args: ['--required', id], read: c => main(c).mustPublish, value: [id] },
-	{ flags: ['versioning'], args: ['--versioning', 'independent'], read: c => main(c).versioning, value: 'independent' },
-	{ flags: ['start'], args: ['--start', 'action'], read: c => main(c).start, value: ['action'] },
-	{ flags: ['bump'], args: ['--bump', 'commit'], read: c => main(c).versionLandingRoute, value: 'commit' },
-	{ flags: ['approval'], args: ['--approval', 'merge'], read: c => main(c).approval, value: 'merge' },
+	{
+		flags: ['versioning'],
+		args: ['--versioning', 'independent'],
+		read: c => main(c).versionScope,
+		value: 'per-package',
+	},
+	{ flags: ['start'], args: ['--start', 'action'], read: c => main(c).startFrom, value: ['action'] },
+	{ flags: ['bump'], args: ['--bump', 'commit'], read: c => main(c).versionLands, value: 'via-direct-commit' },
+	{ flags: ['approval'], args: ['--approval', 'merge'], read: c => main(c).publishWhen, value: 'version-pr-merged' },
 	{
 		flags: ['prepare-triggers'],
 		args: ['--prepare-file', 'prepare-tool.yml', '--prepare-job', 'prep', '--prepare-triggers', 'dispatchOnly'],
-		read: c => main(c).prepare?.triggers,
-		value: 'dispatchOnly',
+		read: c => main(c).prepare?.existingTriggers,
+		value: 'replace-with-dispatch',
 	},
 	{
 		flags: ['release-triggers'],
 		args: ['--release-triggers', 'dispatchOnly'],
-		read: c => main(c).release?.triggers,
-		value: 'dispatchOnly',
+		read: c => main(c).release?.existingTriggers,
+		value: 'replace-with-dispatch',
 	},
 ];
 
@@ -385,9 +390,9 @@ test('flags given with --choices override only their fields', async () => {
 	const proposal = await preview([]);
 	const stream: SetupChoices['streams'][number] = {
 		...main(proposal.choices),
-		approval: 'required',
-		versionLandingRoute: 'pr',
-		start: [],
+		publishWhen: 'approved-in-beepboop',
+		versionLands: 'via-version-pr',
+		startFrom: [],
 	};
 	const file = join(directory, 'choices.json');
 	await Bun.write(
@@ -396,7 +401,7 @@ test('flags given with --choices override only their fields', async () => {
 	);
 	const plan = await preview(['--choices', file, '--version-lands', 'via-direct-commit', '--start-from', 'action']);
 	expect(main(plan.choices)).toEqual(main(decodeSync(setupChoicesSchema, {
-		streams: [{ ...stream, versionLandingRoute: 'commit', start: ['action'] }],
+		streams: [{ ...stream, versionLands: 'via-direct-commit', startFrom: ['action'] }],
 	})));
 	const refused = await app.execute([
 		'adopt',
@@ -493,7 +498,7 @@ test('flagged adopt saves a reviewable plan and stops on blockers', async () => 
 	});
 	expect([saved.exitCode, saved.stderr.join('')]).toEqual([0, '']);
 	expect(saved.stdout.join('')).toContain(`Open the setup PR with: beepboop adopt octo/tool --plan ${output} --apply`);
-	expect(main(decodeSync(previewed, await Bun.file(output).json()).choices).versionLandingRoute).toBe('commit');
+	expect(main(decodeSync(previewed, await Bun.file(output).json()).choices).versionLands).toBe('via-direct-commit');
 	expect(repository.pulls).toHaveLength(0);
 	const blocked = await app.execute(['adopt', 'octo/tool', '--version-lands', 'via-direct-commit'], {
 		prompter: silent,

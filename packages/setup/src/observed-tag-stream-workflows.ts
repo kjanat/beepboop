@@ -166,7 +166,7 @@ function generatedWorkflowsForObservedTagStream(
 	}
 	if (!starter) { for (const id of moduleIds) depend(id, crates.map(packageId)); }
 	const publish = {
-		triggers: 'review' as const,
+		existingTriggers: 'keep-and-report' as const,
 		commands: ledgerCommand,
 		publicationSteps: {},
 		credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
@@ -190,7 +190,7 @@ function generatedWorkflowsForObservedTagStream(
 				prepare: {
 					file: unusedFile('prepare-release', taken),
 					job: generatedJobNames.prepare,
-					triggers: 'review',
+					existingTriggers: 'keep-and-report',
 					commands: preparation.join('\n'),
 					publicationSteps: {},
 				},
@@ -201,7 +201,7 @@ function generatedWorkflowsForObservedTagStream(
 				release: {
 					file: unusedFile(`release-${stream.name}`, taken),
 					job: generatedJobNames.release,
-					triggers: 'review',
+					existingTriggers: 'keep-and-report',
 					commands: '',
 					publicationSteps: {},
 					tagPrefix,
@@ -232,18 +232,18 @@ function generatedWorkflowsForObservedTagStream(
 		return {
 			name,
 			packages: [packageId(pkg)],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			mustPublish: [packageId(pkg)],
 			versionSource: { kind: 'tags', prefix },
 			prepare: {
 				file: unusedFile(`prepare-${name}`, taken),
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: within(pkg.manifest, 'go mod tidy -diff'),
 				publicationSteps: {},
 			},
 			release: {
 				file: unusedFile(`release-${name}`, taken),
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				tagPrefix: prefix,

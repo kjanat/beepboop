@@ -14,10 +14,10 @@ import {
 	updateBranch,
 } from '@/domain/setup-branches.ts';
 import {
-	approvalOfPublishWhen,
-	landingRouteOfVersionLands,
 	publishWhenSentences,
+	publishWhens,
 	startFromEffect,
+	versionLandings,
 	versionLandsSentences,
 	versionPrMergeSentences,
 	versionPrMerges,
@@ -208,12 +208,12 @@ function valueChange(before: unknown, after: unknown): string {
 }
 function effect(path: string, after: unknown): string | undefined {
 	if (path.endsWith('.release.publishWhen')) {
-		const policy = Object.entries(approvalOfPublishWhen).find(([name]) => name === after)?.[1];
-		return policy && publishWhenSentences[policy];
+		const publishWhen = publishWhens.find(value => value === after);
+		return publishWhen && publishWhenSentences[publishWhen];
 	}
 	if (path.endsWith('.prepare.versionLands')) {
-		const bump = Object.entries(landingRouteOfVersionLands).find(([name]) => name === after)?.[1];
-		return bump && versionLandsSentences[bump];
+		const versionLands = versionLandings.find(value => value === after);
+		return versionLands && versionLandsSentences[versionLands];
 	}
 	if (path.endsWith('.prepare.versionPrMerge')) {
 		const merge = versionPrMerges.find(value => value === after);

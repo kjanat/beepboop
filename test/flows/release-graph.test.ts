@@ -274,7 +274,7 @@ describe('release streams', () => {
 		const { graph, choices } = await load('kprint');
 		const main = stream(graph, 'main'), crates = stream(graph, 'crates');
 		expect(crates.versionGroup.lockstep).toBe('conflicting');
-		expect(choices.find(choice => choice.name === 'crates')?.versioning).toBe('independent');
+		expect(choices.find(choice => choice.name === 'crates')?.versionScope).toBe('per-package');
 		expect(target(main, 'github-release').binaries).toEqual(['kprint']);
 		const compatibility = main.evidence.find(item => item.rule === 'compatibility name');
 		expect(compatibility?.detail).toContain('`kprint` also ships as `dprint`');
@@ -2944,7 +2944,7 @@ describe('release streams', () => {
 		};
 		const { choices, graph } = plan(inMemory(files, 1, 'octo/crates'));
 		expect(stream(graph, 'main').versionGroup.lockstep).toBe('conflicting');
-		expect(choices[0]?.versioning).toBe('independent');
+		expect(choices[0]?.versionScope).toBe('per-package');
 	});
 
 	test('a local action runs only its own manifest', async () => {
@@ -3102,7 +3102,7 @@ describe('adoption PR', () => {
 		expect(plan.choices.streams).toEqual([{
 			name: defaultStreamName,
 			packages: [],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			mustPublish: [],
 			versionSource: { kind: 'tags', prefix: 'v' },
 			observe: [{
@@ -3115,7 +3115,7 @@ describe('adoption PR', () => {
 			release: {
 				file: 'release-main.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				tagPrefix: 'v',

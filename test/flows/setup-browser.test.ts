@@ -585,11 +585,11 @@ test('an observed workflow keeps its needs, its publications without a box and t
 			name: defaultStreamName,
 			packages: ['pkg:cargo/tool', 'pkg:cargo/extra'],
 			mustPublish: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --package 'tool' --locked\ncargo publish --package 'extra' --locked",
 				publicationSteps: {},
 			},
@@ -634,11 +634,11 @@ test('a package ticked for an observed stream with its own publishing workflow i
 			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --package 'tool' --locked",
 				publicationSteps: {},
 			},
@@ -674,11 +674,11 @@ test('an observed stream with only a preparation workflow gets no publishing wor
 			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'prepare.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo update --workspace',
 				publicationSteps: {},
 			},
@@ -812,26 +812,26 @@ test('the dashboard proposes the crate binary for Unix targets and writes edited
 	expect(result).toContain('build-tool:');
 });
 
-test('the dashboard asks for the start workflow, bump and approval without picking any, and writes the ticked ones', async () => {
+test('the dashboard asks for startFrom, versionLands and publishWhen without picking any, and writes the chosen ones', async () => {
 	const form = await open(toolRepository().name);
-	const bump = dom.find(form, '[data-field="versionLandingRoute"]', window.HTMLSelectElement);
-	const approval = dom.find(form, '[data-field="approval"]', window.HTMLSelectElement);
-	const starts = [...form.querySelectorAll('input[data-field="start"]')].filter(input =>
+	const versionLands = dom.find(form, '[data-field="versionLands"]', window.HTMLSelectElement);
+	const publishWhen = dom.find(form, '[data-field="publishWhen"]', window.HTMLSelectElement);
+	const starts = [...form.querySelectorAll('input[data-field="startFrom"]')].filter(input =>
 		input instanceof window.HTMLInputElement
 	);
-	if (!bump || !approval) throw new Error('Missing release mode controls');
-	expect([bump.value, approval.value]).toEqual(['', '']);
+	if (!versionLands || !publishWhen) throw new Error('Missing release mode controls');
+	expect([versionLands.value, publishWhen.value]).toEqual(['', '']);
 	expect(starts.map(input => [input.getAttribute('value'), input.checked])).toEqual([
 		['action', false],
 	]);
 	expect(form.textContent).toContain(`${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
 	await act(form, 'preview');
 	const asked = form.querySelector('.setup-result')?.textContent ?? '';
-	expect(asked).not.toContain('"approval"');
-	expect(asked).not.toContain('"bump"');
+	expect(asked).not.toContain('"publishWhen"');
+	expect(asked).not.toContain('"versionLands"');
 	for (const input of starts) input.checked = true;
-	bump.value = 'commit';
-	approval.value = 'push';
+	versionLands.value = 'via-direct-commit';
+	publishWhen.value = 'version-commit-pushed';
 	await act(form, 'preview');
 	const result = (form.querySelector('.setup-result')?.textContent ?? '').replace(/\s+/g, '');
 	expect(result).toContain('"publishWhen":"version-commit-pushed"');

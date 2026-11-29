@@ -3,9 +3,11 @@ import { binaries } from '@/domain/binary-platforms.ts';
 import { refPattern, tagPrefixPattern, validRef, validTagPrefix, workflowFilePattern } from '@/domain/catalog.ts';
 import { credentialAliasPattern, githubSecretNamePattern } from '@/domain/credential-names.ts';
 import {
+	defaultExistingTriggers,
 	existingTriggersDescription,
+	existingTriggersOfLegacyTriggers,
 	existingTriggersSchema,
-	triggersOfExistingTriggers,
+	legacyWorkflowTriggers,
 } from '@/domain/setup-terms.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import {
@@ -28,12 +30,11 @@ export const workflowRefSchema = refined(
 	'Invalid workflow ref',
 );
 
-export const workflowTriggers = ['review', 'dispatchOnly', 'preserve'] as const;
 const workflow = strictStruct(
 	mutableStruct({
 		file: Schema.String.check(matchesPattern(workflowFilePattern)),
 		job: Schema.optional(Schema.String),
-		triggers: Schema.Literals(workflowTriggers).pipe(Schema.withDecodingDefault(Effect.succeed('review'))),
+		existingTriggers: existingTriggersSchema.pipe(Schema.withDecodingDefault(Effect.succeed(defaultExistingTriggers))),
 		commands: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
 		/** Map publication identities to existing step IDs, for accurate outcome reporting. */
 		publicationSteps: mutableRecord(Schema.String, Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
@@ -51,22 +52,24 @@ const workflow = strictStruct(
 		binaries: Schema.optional(binaries),
 	}).fields,
 );
+const workflowSetupFields = Struct.omit(workflow.fields, ['file', 'existingTriggers']);
 export const workflowSetupValue = Schema.toType(strictStruct({
-	...Struct.omit(workflow.fields, ['file', 'triggers']),
-	triggers: Schema.Literals(workflowTriggers),
+	...workflowSetupFields,
+	existingTriggers: existingTriggersSchema,
 }));
 export const workflowSetup = mapped(
 	strictStruct({
-		...Struct.omit(workflow.fields, ['file', 'triggers']),
+		...workflowSetupFields,
 		...{
 			existingTriggers: Schema.optional(existingTriggersSchema).annotate({ description: existingTriggersDescription }),
-			triggers: Schema.optional(Schema.Literals(workflowTriggers)).annotate({ deprecated: true }),
+			triggers: Schema.optional(Schema.Literals(legacyWorkflowTriggers)).annotate({ deprecated: true }),
 		},
 	}),
 	workflowSetupValue,
-	({ existingTriggers: handover, triggers, ...rest }) => ({
+	({ existingTriggers, triggers, ...rest }) => ({
 		...rest,
-		triggers: handover ? triggersOfExistingTriggers[handover] : triggers ?? 'review',
+		existingTriggers: existingTriggers
+			?? (triggers ? existingTriggersOfLegacyTriggers[triggers] : defaultExistingTriggers),
 	}),
 	value => value,
 ).annotate({

@@ -4,12 +4,18 @@ import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import type { ApprovalPolicy, VersionLandingRoute, VersionPrMerge } from '@/domain/setup-terms.ts';
-import { approvalPolicies, versionLandingRoutes, versionPrMerges } from '@/domain/setup-terms.ts';
+import type {
+	ExistingTriggersChoice,
+	PublishWhen,
+	VersionLanding,
+	VersionPrMerge,
+	VersionScope,
+} from '@/domain/setup-terms.ts';
+import { defaultExistingTriggers, publishWhens, versionLandings, versionPrMerges } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
-import type { SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
+import type { SetupWorkflow } from '@/setup/types.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 
 export function packageCandidates(plan: SetupPlan): Selection['packages'] {
@@ -83,16 +89,20 @@ export function inferredJob(
 	return evidence && single !== undefined && usable.length === 1 ? single : undefined;
 }
 
-export function defaultTriggers(file: string, previous: SetupWorkflow | undefined): TriggerHandover {
-	return previous?.file === file ? previous.triggers : 'review';
+export function defaultExistingTriggersFor(file: string, previous: SetupWorkflow | undefined): ExistingTriggersChoice {
+	return previous?.file === file ? previous.existingTriggers : defaultExistingTriggers;
 }
 
-export function triggerChoices(current: TriggerHandover): TriggerHandover[] {
-	return ['review', 'dispatchOnly', ...(current === 'preserve' ? ['preserve' as const] : [])];
+export function existingTriggersChoicesFor(current: ExistingTriggersChoice): ExistingTriggersChoice[] {
+	return [
+		'keep-and-report',
+		'replace-with-dispatch',
+		...(current === 'keep-and-block-conflicts' ? ['keep-and-block-conflicts' as const] : []),
+	];
 }
 
-export function versioningChoices(current: Versioning): Versioning[] {
-	return ['workspace', 'independent', ...(current === 'none' ? ['none' as const] : [])];
+export function versionScopeChoicesFor(current: VersionScope): VersionScope[] {
+	return ['one-for-stream', 'per-package', ...(current === 'none' ? ['none' as const] : [])];
 }
 
 export function publicationStepDefault(
@@ -119,12 +129,12 @@ export function distributionCommands(previous: SetupWorkflow | undefined, build:
 	return [build, previous?.commands || suggested].filter(Boolean).join('\n');
 }
 
-export function chosenVersionLandingRoute(value: string): VersionLandingRoute | undefined {
-	return versionLandingRoutes.find(entry => entry === value);
+export function chosenVersionLanding(value: string): VersionLanding | undefined {
+	return versionLandings.find(entry => entry === value);
 }
 
-export function chosenApproval(value: string): ApprovalPolicy | undefined {
-	return approvalPolicies.find(entry => entry === value);
+export function chosenPublishWhen(value: string): PublishWhen | undefined {
+	return publishWhens.find(entry => entry === value);
 }
 
 export function chosenMerge(value: string, previous: VersionPrMerge | undefined): VersionPrMerge | undefined {

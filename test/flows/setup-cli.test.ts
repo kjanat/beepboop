@@ -260,7 +260,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	const original = world.github.head(repository);
 	const declined = await run(
 		['adopt', repository.name],
-		[false, 'new', '', 'managed', 'none', 'pr', 'required', false, false],
+		[false, 'new', '', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, false],
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
@@ -270,7 +270,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	const accepted = await run(
 		['adopt', `https://github.com/${repository.name}`],
-		[false, 'new', '', 'managed', 'none', 'pr', 'required', false, true],
+		[false, 'new', '', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, true],
 	);
 	expect(accepted.exitCode).toBe(0);
 	expect(repository.pulls).toHaveLength(1);
@@ -302,15 +302,15 @@ test('Cargo adoption generates one workflow and advanced renaming keeps the shar
 			'same',
 			'',
 			'none',
-			'pr',
-			'required',
+			'via-version-pr',
+			'approved-in-beepboop',
 			true,
 			false,
-			'workspace',
+			'one-for-stream',
 			'none',
-			'pr',
+			'via-version-pr',
 			'manual',
-			'push',
+			'version-commit-pushed',
 			'',
 			'',
 			'',
@@ -367,7 +367,20 @@ jobs:
 	});
 	const result = await run(
 		['adopt', repository.name],
-		[true, 'ship.yml', 'ship', 'publish_a', '', '', 'managed', 'none', 'pr', 'required', false, true],
+		[
+			true,
+			'ship.yml',
+			'ship',
+			'publish_a',
+			'',
+			'',
+			'managed',
+			'none',
+			'via-version-pr',
+			'approved-in-beepboop',
+			false,
+			true,
+		],
 	);
 	expect(result.exitCode).toBe(0);
 	const workflow = decodeSync(
@@ -413,7 +426,7 @@ for (const mixed of ['pypi', 'npm'] as const) {
 		});
 		const result = await run(
 			['adopt', repository.name],
-			[true, 'new', 'managed', 'none', 'pr', 'required', false, true],
+			[true, 'new', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, true],
 		);
 		expect(result.stdout.join('')).not.toContain('Bash commands');
 		expect(result.exitCode).toBe(0);
@@ -469,7 +482,18 @@ test('generated npm targets require explicit commands instead of an npm publish 
 	});
 	const result = await run(
 		['adopt', repository.name],
-		[true, 'new', './scripts/generate-and-publish.sh', '', 'managed', 'none', 'pr', 'required', false, true],
+		[
+			true,
+			'new',
+			'./scripts/generate-and-publish.sh',
+			'',
+			'managed',
+			'none',
+			'via-version-pr',
+			'approved-in-beepboop',
+			false,
+			true,
+		],
 	);
 	expect(result.exitCode).toBe(0);
 	const workflow = world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch)
@@ -917,7 +941,10 @@ for (const scripted of [true, false]) {
 		world.github.push(repository, { 'README.md': '# Updated default branch\n' }, 'Change source after opening setup');
 		const result = scripted
 			? await run(['adopt', repository.name, '--choices', file, '--json'])
-			: await run(['adopt', repository.name], [false, 'new', '', 'managed', 'none', 'pr', 'required', false, false]);
+			: await run(
+				['adopt', repository.name],
+				[false, 'new', '', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, false],
+			);
 		expect(result.exitCode).toBe(0);
 		expect(world.github.resolve(repository, initialSetupBranch).sha).toBe(head);
 		expect(repository.pulls).toEqual(before);
@@ -941,13 +968,25 @@ test('saved Cargo commands are kept for the same packages and regenerated after 
 	});
 	const unchanged = await run(
 		['adopt', repository.name],
-		[false, true, 'new', '', 'managed', 'none', 'pr', 'required', false, false],
+		[false, true, 'new', '', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, false],
 	);
 	expect(unchanged.exitCode).toBe(0);
 	expect(unchanged.stdout.join('')).toContain("cargo publish --package 'crate-a' --locked");
 	const changed = await run(
 		['adopt', repository.name],
-		[false, false, ['pkg:cargo/crate-b'], 'new', '', 'managed', 'none', 'pr', 'required', false, true],
+		[
+			false,
+			false,
+			['pkg:cargo/crate-b'],
+			'new',
+			'',
+			'managed',
+			'none',
+			'via-version-pr',
+			'approved-in-beepboop',
+			false,
+			true,
+		],
 	);
 	expect(changed.exitCode).toBe(0);
 	const source = world.github.file(repository, '.github/workflows/release.yml', initialSetupBranch) ?? '';
@@ -992,7 +1031,20 @@ test('changing publishing-step mappings regenerates commands for the newly unmap
 	});
 	const changed = await run(
 		['adopt', repository.name],
-		[false, true, 'ship.yml', '', 'publish_existing', '', 'managed', 'none', 'pr', 'required', false, true],
+		[
+			false,
+			true,
+			'ship.yml',
+			'',
+			'publish_existing',
+			'',
+			'managed',
+			'none',
+			'via-version-pr',
+			'approved-in-beepboop',
+			false,
+			true,
+		],
 	);
 	expect(changed.exitCode).toBe(0);
 	const source = world.github.file(repository, '.github/workflows/ship.yml', initialSetupBranch) ?? '';
@@ -1018,12 +1070,24 @@ test('automatic triggers default to review and retain an explicit saved handover
 	});
 	expect(blocked.exitCode).toBe(1);
 	const trigger = initial.prompts.find(prompt => prompt.message.includes('existingTriggers'));
-	expect(trigger?.kind === 'select' && trigger.choices[0].value).toBe('review');
+	expect(trigger?.kind === 'select' && trigger.choices[0].value).toBe('keep-and-report');
 	expect(repository.pulls).toHaveLength(0);
 	expect(
 		(await run(
 			['adopt', repository.name],
-			[false, false, 'ship.yml', 'dispatchOnly', 'publish_existing', 'managed', 'none', 'pr', 'required', false, true],
+			[
+				false,
+				false,
+				'ship.yml',
+				'replace-with-dispatch',
+				'publish_existing',
+				'managed',
+				'none',
+				'via-version-pr',
+				'approved-in-beepboop',
+				false,
+				true,
+			],
 		))
 			.exitCode,
 	).toBe(0);
@@ -1036,7 +1100,7 @@ test('automatic triggers default to review and retain an explicit saved handover
 	});
 	expect(reviewed.exitCode).toBe(0);
 	const handover = saved.prompts.find(prompt => prompt.message.includes('existingTriggers'));
-	expect(handover?.kind === 'select' && handover.choices[0].value).toBe('dispatchOnly');
+	expect(handover?.kind === 'select' && handover.choices[0].value).toBe('replace-with-dispatch');
 });
 
 test('shared preparation does not ask for a second trigger handover', async () => {
@@ -1045,7 +1109,10 @@ test('shared preparation does not ask for a second trigger handover', async () =
 		'Cargo.lock': '# Lockfile\n',
 	});
 	expect(
-		(await run(['adopt', repository.name], ['new', '', 'same', '', 'none', 'pr', 'required', false, true])).exitCode,
+		(await run(
+			['adopt', repository.name],
+			['new', '', 'same', '', 'none', 'via-version-pr', 'approved-in-beepboop', false, true],
+		)).exitCode,
 	)
 		.toBe(0);
 	world.github.merge(repository, 1);
@@ -1132,7 +1199,7 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 		{
 			'main: release workflow filename': 'release-tool.yml',
 			'main: version tag prefix (empty uses the default)': 'tool-v',
-			[`main: versionLands. ${versionLandsQuestion}`]: 'pr',
+			[`main: versionLands. ${versionLandsQuestion}`]: 'via-version-pr',
 			[`main: versionPrMerge. ${versionPrMergeQuestion}`]: 'merge',
 			[startPrompt]: 'action',
 		},

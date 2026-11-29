@@ -215,14 +215,14 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 	expect(stream.prepare).toEqual({
 		file: 'prepare-release.yml',
 		job: 'prepare',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: 'cargo update --workspace\ncargo test --workspace --locked',
 		publicationSteps: {},
 	});
 	expect(stream.release).toEqual({
 		file: 'release-lint.yml',
 		job: 'release',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: '',
 		publicationSteps: {},
 		tagPrefix: 'lint-v',
@@ -237,7 +237,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 	expect(stream.operations).toEqual([{
 		name: configuredOperationNamed('crates'),
 		file: 'publish-crates.yml',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: ledgerCommand,
 		publicationSteps: {},
 		credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
@@ -506,16 +506,22 @@ test('a Go module with its own released tags becomes its own stream', async () =
 	expect(plan.choices.streams[1]).toEqual({
 		name: streamName('sdk'),
 		packages: ['pkg:golang/github.com/octo/lint/sdk'],
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 		mustPublish: ['pkg:golang/github.com/octo/lint/sdk'],
 		versionSource: { kind: 'tags', prefix: 'sdk/v' },
 		prepare: {
 			file: 'prepare-sdk.yml',
-			triggers: 'review',
+			existingTriggers: 'keep-and-report',
 			commands: "(cd 'sdk' && go mod tidy -diff)",
 			publicationSteps: {},
 		},
-		release: { file: 'release-sdk.yml', triggers: 'review', commands: '', publicationSteps: {}, tagPrefix: 'sdk/v' },
+		release: {
+			file: 'release-sdk.yml',
+			existingTriggers: 'keep-and-report',
+			commands: '',
+			publicationSteps: {},
+			tagPrefix: 'sdk/v',
+		},
 	});
 	expect(plan.edits.map(edit => edit.path)).toEqual(expect.arrayContaining([
 		'.github/workflows/prepare-sdk.yml',

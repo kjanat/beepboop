@@ -2,61 +2,55 @@ import { Schema } from 'effect';
 import type { ConfigurableStart } from '@/domain/release-start.ts';
 import { startWorkflowFile } from '@/domain/release-start.ts';
 
-import type { workflowTriggers } from '@/domain/workflow-setup.ts';
-
-export const versionLandingRoutes = ['commit', 'pr'] as const;
-export type VersionLandingRoute = typeof versionLandingRoutes[number];
-export const defaultVersionLandingRoute: VersionLandingRoute = 'pr';
-export const versionLandingRouteSchema = Schema.Literals(versionLandingRoutes).annotate({
+export const legacyVersionLandings = ['commit', 'pr'] as const;
+export type LegacyVersionLanding = typeof legacyVersionLandings[number];
+export const legacyVersionLandingSchema = Schema.Literals(legacyVersionLandings).annotate({
 	identifier: 'versionBump',
 	description:
 		'Earlier name of versionLands: commit pushes a signed bot commit to the default branch, pr opens a version PR.',
 });
-export const approvalPolicies = ['required', 'merge', 'push'] as const;
-export type ApprovalPolicy = typeof approvalPolicies[number];
-export const defaultApprovalPolicy: ApprovalPolicy = 'required';
-export function approvalPolicyOf(value: unknown): ApprovalPolicy | undefined {
-	return approvalPolicies.find(policy => policy === value);
-}
-export const streamVersioning = ['workspace', 'independent', 'none'] as const;
-export type Versioning = (typeof streamVersioning)[number];
-export type TriggerHandover = (typeof workflowTriggers)[number];
+export const legacyApprovalPolicies = ['required', 'merge', 'push'] as const;
+export type LegacyApprovalPolicy = typeof legacyApprovalPolicies[number];
+export const legacyVersionings = ['workspace', 'independent', 'none'] as const;
+export type LegacyVersioning = (typeof legacyVersionings)[number];
+export const legacyWorkflowTriggers = ['review', 'dispatchOnly', 'preserve'] as const;
+export type LegacyWorkflowTriggers = (typeof legacyWorkflowTriggers)[number];
 
 export const publishWhens = ['approved-in-beepboop', 'version-pr-merged', 'version-commit-pushed'] as const;
 export type PublishWhen = typeof publishWhens[number];
 export const defaultPublishWhen: PublishWhen = 'approved-in-beepboop';
-export const publishWhenNames = {
+export const publishWhenOfLegacyApproval = {
 	required: 'approved-in-beepboop',
 	merge: 'version-pr-merged',
 	push: 'version-commit-pushed',
-} as const satisfies Record<ApprovalPolicy, PublishWhen>;
-export const approvalOfPublishWhen = {
+} as const satisfies Record<LegacyApprovalPolicy, PublishWhen>;
+export const legacyApprovalOfPublishWhen = {
 	'approved-in-beepboop': 'required',
 	'version-pr-merged': 'merge',
 	'version-commit-pushed': 'push',
-} as const satisfies Record<PublishWhen, ApprovalPolicy>;
-export const publishWhenSentences: Record<ApprovalPolicy, string> = {
-	required:
+} as const satisfies Record<PublishWhen, LegacyApprovalPolicy>;
+export const publishWhenSentences: Record<PublishWhen, string> = {
+	'approved-in-beepboop':
 		'You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
-	merge: 'Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop.',
-	push: 'A signed commit that raises the version publishes it once the checks pass, with no review.',
+	'version-pr-merged': 'Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop.',
+	'version-commit-pushed': 'A signed commit that raises the version publishes it once the checks pass, with no review.',
 };
 export const publishWhenQuestion = 'When a version on the default branch publishes';
 
 export const versionLandings = ['via-version-pr', 'via-direct-commit'] as const;
 export type VersionLanding = typeof versionLandings[number];
 export const defaultVersionLanding: VersionLanding = 'via-version-pr';
-export const versionLandsNames = {
+export const versionLandingOfLegacyBump = {
 	pr: 'via-version-pr',
 	commit: 'via-direct-commit',
-} as const satisfies Record<VersionLandingRoute, VersionLanding>;
-export const landingRouteOfVersionLands = {
+} as const satisfies Record<LegacyVersionLanding, VersionLanding>;
+export const legacyBumpOfVersionLanding = {
 	'via-version-pr': 'pr',
 	'via-direct-commit': 'commit',
-} as const satisfies Record<VersionLanding, VersionLandingRoute>;
-export const versionLandsSentences: Record<VersionLandingRoute, string> = {
-	pr: 'Beepboop opens a version PR, and merging it puts the new version on the default branch.',
-	commit: 'Beepboop pushes a signed commit with the new version straight to the default branch.',
+} as const satisfies Record<VersionLanding, LegacyVersionLanding>;
+export const versionLandsSentences: Record<VersionLanding, string> = {
+	'via-version-pr': 'Beepboop opens a version PR, and merging it puts the new version on the default branch.',
+	'via-direct-commit': 'Beepboop pushes a signed commit with the new version straight to the default branch.',
 };
 export const versionLandsQuestion = 'How a new version reaches the default branch';
 
@@ -87,19 +81,19 @@ export const startFromQuestion = 'Whether a GitHub Actions workflow may start re
 export const versionScopes = ['one-for-stream', 'per-package', 'none'] as const;
 export type VersionScope = typeof versionScopes[number];
 export const defaultVersionScope: VersionScope = 'one-for-stream';
-export const versionScopeNames = {
+export const versionScopeOfLegacyVersioning = {
 	workspace: 'one-for-stream',
 	independent: 'per-package',
 	none: 'none',
-} as const satisfies Record<Versioning, VersionScope>;
-export const versioningOfVersionScope = {
+} as const satisfies Record<LegacyVersioning, VersionScope>;
+export const legacyVersioningOfVersionScope = {
 	'one-for-stream': 'workspace',
 	'per-package': 'independent',
 	none: 'none',
-} as const satisfies Record<VersionScope, Versioning>;
-export const versionScopeSentences: Record<Versioning, string> = {
-	workspace: 'Every package in the release stream gets the same version.',
-	independent: 'Each package gets its own version.',
+} as const satisfies Record<VersionScope, LegacyVersioning>;
+export const versionScopeSentences: Record<VersionScope, string> = {
+	'one-for-stream': 'Every package in the release stream gets the same version.',
+	'per-package': 'Each package gets its own version.',
 	none: 'The release stream carries no version.',
 };
 export const versionScopeQuestion = 'Which packages share a version';
@@ -110,20 +104,22 @@ export const existingTriggersChoices = [
 	'keep-and-block-conflicts',
 ] as const;
 export type ExistingTriggersChoice = typeof existingTriggersChoices[number];
-export const existingTriggersNames = {
+export const defaultExistingTriggers: ExistingTriggersChoice = 'keep-and-report';
+export const existingTriggersOfLegacyTriggers = {
 	review: 'keep-and-report',
 	dispatchOnly: 'replace-with-dispatch',
 	preserve: 'keep-and-block-conflicts',
-} as const satisfies Record<TriggerHandover, ExistingTriggersChoice>;
-export const triggersOfExistingTriggers = {
+} as const satisfies Record<LegacyWorkflowTriggers, ExistingTriggersChoice>;
+export const legacyTriggersOfExistingTriggers = {
 	'keep-and-report': 'review',
 	'replace-with-dispatch': 'dispatchOnly',
 	'keep-and-block-conflicts': 'preserve',
-} as const satisfies Record<ExistingTriggersChoice, TriggerHandover>;
-export const existingTriggersSentences: Record<TriggerHandover, string> = {
-	review: 'The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch.',
-	dispatchOnly: "Beepboop replaces the workflow's existing triggers with its own dispatch.",
-	preserve:
+} as const satisfies Record<ExistingTriggersChoice, LegacyWorkflowTriggers>;
+export const existingTriggersSentences: Record<ExistingTriggersChoice, string> = {
+	'keep-and-report':
+		'The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch.',
+	'replace-with-dispatch': "Beepboop replaces the workflow's existing triggers with its own dispatch.",
+	'keep-and-block-conflicts':
 		'The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch.',
 };
 export const existingTriggersQuestion = 'What happens to the existing triggers of a workflow Beepboop runs';
@@ -144,23 +140,18 @@ export const existingTriggersSchema = Schema.Literals(existingTriggersChoices);
 
 function described<K extends string>(
 	question: string,
-	names: Readonly<Record<K, string>>,
+	values: readonly K[],
 	sentences: Readonly<Record<K, string>>,
 ): string {
-	const keys = Object.keys(names).filter((key): key is K => Object.hasOwn(sentences, key));
-	return [`${question}.`, ...keys.map(key => `${names[key]}: ${sentences[key]}`)].join(' ');
+	return [`${question}.`, ...values.map(value => `${value}: ${sentences[value]}`)].join(' ');
 }
-export const publishWhenDescription = described(publishWhenQuestion, publishWhenNames, publishWhenSentences);
-export const versionLandsDescription = described(versionLandsQuestion, versionLandsNames, versionLandsSentences);
-export const versionScopeDescription = described(versionScopeQuestion, versionScopeNames, versionScopeSentences);
-export const versionPrMergeDescription = described(
-	versionPrMergeQuestion,
-	{ manual: 'manual', squash: 'squash', merge: 'merge', rebase: 'rebase' },
-	versionPrMergeSentences,
-);
+export const publishWhenDescription = described(publishWhenQuestion, publishWhens, publishWhenSentences);
+export const versionLandsDescription = described(versionLandsQuestion, versionLandings, versionLandsSentences);
+export const versionScopeDescription = described(versionScopeQuestion, versionScopes, versionScopeSentences);
+export const versionPrMergeDescription = described(versionPrMergeQuestion, versionPrMerges, versionPrMergeSentences);
 export const existingTriggersDescription = described(
 	existingTriggersQuestion,
-	existingTriggersNames,
+	existingTriggersChoices,
 	existingTriggersSentences,
 );
 

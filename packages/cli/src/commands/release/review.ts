@@ -9,7 +9,6 @@ import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
-	approvalOfPublishWhen,
 	publishWhenSchema,
 	publishWhenSentences,
 	versionLandingSchema,
@@ -106,7 +105,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	const after = committing
 		? `After Beepboop commits it to ${repository.defaultBranch}`
 		: 'After the version PR merges';
-	const publishing = `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[approvalOfPublishWhen[publishWhen]]}`;
+	const publishing = `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[publishWhen]}`;
 	out.log(
 		look.heading(
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,

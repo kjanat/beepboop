@@ -16,7 +16,7 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	actionReleaseKind,
 	actionReleaseWorkflowFile,
-	choosesVersionLandingRoute,
+	choosesVersionLanding,
 	emptySetupStream,
 	setupStream,
 	startable,
@@ -24,29 +24,26 @@ import {
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
-	approvalPolicies,
-	existingTriggersNames,
+	defaultExistingTriggers,
+	existingTriggersChoices,
 	existingTriggersQuestion,
 	existingTriggersSentences,
-	publishWhenNames,
 	publishWhenQuestion,
 	publishWhenSentences,
+	publishWhens,
 	startFromQuestion,
 	startFromSentences,
-	streamVersioning,
-	versionLandingRoutes,
-	versionLandsNames,
+	versionLandings,
 	versionLandsQuestion,
 	versionLandsSentences,
 	versionPrMergeQuestion,
 	versionPrMergeSentences,
 	versionPrMerges,
-	versionScopeNames,
 	versionScopeQuestion,
 	versionScopeSentences,
+	versionScopes,
 } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
-import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { decodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
@@ -56,19 +53,19 @@ import {
 	binaryLabel,
 	binaryTargetDefaults,
 	binaryTicked,
-	chosenApproval,
 	chosenMerge,
-	chosenVersionLandingRoute,
-	defaultTriggers,
+	chosenPublishWhen,
+	chosenVersionLanding,
+	defaultExistingTriggersFor,
 	distributionCommands,
+	existingTriggersChoicesFor,
 	generatedJob,
 	inferredJob,
 	keptDistributionCommands,
 	offeredBinaries,
 	packageCandidates,
 	publicationStepDefault,
-	triggerChoices,
-	versioningChoices,
+	versionScopeChoicesFor,
 } from '@/setup/editing/rules.ts';
 import type { WorkflowSource } from '@/setup/editing/workflow-source.ts';
 import {
@@ -333,20 +330,20 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					)
 					: generatedJob(role));
 				out.log(`${stream.name}: ${look.heading(file)}, ${job} job${generatesWorkflowFile ? ' (generated)' : ''}.`);
-				let triggers: SetupWorkflow['triggers'] = 'review';
+				let existingTriggers: SetupWorkflow['existingTriggers'] = defaultExistingTriggers;
 				if (!sharesReleaseWorkflow && evidence?.events.some(event => event !== 'workflow_dispatch')) {
-					const prior = defaultTriggers(file, previous);
-					const entry = (value: SetupWorkflow['triggers']) => ({
+					const prior = defaultExistingTriggersFor(file, previous);
+					const entry = (value: SetupWorkflow['existingTriggers']) => ({
 						value,
-						label: `${existingTriggersNames[value]}: ${existingTriggersSentences[value]}`,
+						label: `${value}: ${existingTriggersSentences[value]}`,
 					});
-					const entries = triggerChoices(prior).map(entry);
-					const trigger = yield* select(
+					const entries = existingTriggersChoicesFor(prior).map(entry);
+					const chosen = yield* select(
 						ask,
 						`${file}: existingTriggers. ${existingTriggersQuestion}`,
 						preferring(entries, prior),
 					);
-					triggers = workflowTriggers.find(value => value === trigger) ?? 'review';
+					existingTriggers = existingTriggersChoices.find(value => value === chosen) ?? defaultExistingTriggers;
 				}
 				const integrated = preparing ? evidence?.preparationJobs.includes(job) : evidence?.reportingJobs.includes(job);
 				const publicationSteps: Record<string, string> = {};
@@ -413,7 +410,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					...(binaries ? { binaries } : {}),
 					file,
 					job,
-					triggers,
+					existingTriggers,
 					commands: integrated && kept?.job === job && stream.actionRelease?.kind !== 'distribution'
 						? kept.commands
 						: commands,
@@ -465,7 +462,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			});
 		const releaseMode = (stream: SetupChoices['streams'][number], all: boolean) =>
 			Effect.gen(function*() {
-				if (startable(stream) && (all || !stream.start)) {
+				if (startable(stream) && (all || !stream.startFrom)) {
 					const start = yield* select(
 						ask,
 						`${stream.name}: startFrom. ${startFromQuestion}`,
@@ -475,35 +472,35 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 								{ value: 'action', label: `action: ${startFromSentences.action.replaceAll('`', '')}` },
 								{ value: noStartFromChoiceValue, label: `none: ${alwaysStarted.replaceAll('`', '')}` },
 							],
-							stream.start === undefined
+							stream.startFrom === undefined
 								? unanswered.value
-								: stream.start.includes('action')
+								: stream.startFrom.includes('action')
 								? 'action'
 								: noStartFromChoiceValue,
 						),
 					);
 					const via = safeDecode(Schema.Literals(configurableStarts), start);
-					if (via.success) stream.start = [via.data];
-					else if (start === noStartFromChoiceValue) stream.start = [];
-					else delete stream.start;
+					if (via.success) stream.startFrom = [via.data];
+					else if (start === noStartFromChoiceValue) stream.startFrom = [];
+					else delete stream.startFrom;
 				}
-				if (choosesVersionLandingRoute(stream) && (all || !stream.versionLandingRoute)) {
-					const bump = yield* select(
+				if (choosesVersionLanding(stream) && (all || !stream.versionLands)) {
+					const landing = yield* select(
 						ask,
 						`${stream.name}: versionLands. ${versionLandsQuestion}`,
 						preferring([
 							unanswered,
-							...versionLandingRoutes.map(value => ({
+							...versionLandings.map(value => ({
 								value,
-								label: `${versionLandsNames[value]}: ${versionLandsSentences[value].replaceAll('`', '')}`,
+								label: `${value}: ${versionLandsSentences[value].replaceAll('`', '')}`,
 							})),
-						], stream.versionLandingRoute ?? ''),
+						], stream.versionLands ?? ''),
 					);
-					const chosen = chosenVersionLandingRoute(bump);
-					if (chosen) stream.versionLandingRoute = chosen;
-					else delete stream.versionLandingRoute;
+					const chosen = chosenVersionLanding(landing);
+					if (chosen) stream.versionLands = chosen;
+					else delete stream.versionLands;
 				}
-				if (choosesVersionLandingRoute(stream) && all && stream.versionLandingRoute !== 'commit') {
+				if (choosesVersionLanding(stream) && all && stream.versionLands !== 'via-direct-commit') {
 					const merge = yield* select(
 						ask,
 						`${stream.name}: versionPrMerge. ${versionPrMergeQuestion}`,
@@ -518,21 +515,21 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					const chosen = chosenMerge(merge, stream.versionPrMerge);
 					if (chosen) stream.versionPrMerge = chosen;
 				}
-				if (stream.release && (all || !stream.approval)) {
-					const approval = yield* select(
+				if (stream.release && (all || !stream.publishWhen)) {
+					const publishWhen = yield* select(
 						ask,
 						`${stream.name}: publishWhen. ${publishWhenQuestion}`,
 						preferring([
 							unanswered,
-							...approvalPolicies.map(value => ({
+							...publishWhens.map(value => ({
 								value,
-								label: `${publishWhenNames[value]}: ${publishWhenSentences[value].replaceAll('`', '')}`,
+								label: `${value}: ${publishWhenSentences[value].replaceAll('`', '')}`,
 							})),
-						], stream.approval ?? ''),
+						], stream.publishWhen ?? ''),
 					);
-					const chosen = chosenApproval(approval);
-					if (chosen) stream.approval = chosen;
-					else delete stream.approval;
+					const chosen = chosenPublishWhen(publishWhen);
+					if (chosen) stream.publishWhen = chosen;
+					else delete stream.publishWhen;
 				}
 			});
 		const advanced = (stream: SetupChoices['streams'][number]) =>
@@ -632,7 +629,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					if (stream.actionRelease && !stream.release) {
 						stream.release = {
 							file: actionReleaseWorkflowFile,
-							triggers: 'dispatchOnly',
+							existingTriggers: 'replace-with-dispatch',
 							commands: stream.actionRelease.kind === 'distribution' ? plan.actionReleaseOffer.commands : '',
 							publicationSteps: {},
 						};
@@ -697,17 +694,17 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				yield* configure(emptySetupStream(decodeSync(streamNameSchema, name)));
 			}
 			for (const stream of choices.streams) {
-				const entry = (value: SetupChoices['streams'][number]['versioning']) => ({
+				const entry = (value: SetupChoices['streams'][number]['versionScope']) => ({
 					value,
-					label: `${versionScopeNames[value]}: ${versionScopeSentences[value]}`,
+					label: `${value}: ${versionScopeSentences[value]}`,
 				});
-				const entries = versioningChoices(stream.versioning).map(entry);
-				const versioning = yield* select(
+				const entries = versionScopeChoicesFor(stream.versionScope).map(entry);
+				const versionScope = yield* select(
 					ask,
 					`${stream.name}: versionScope. ${versionScopeQuestion}`,
-					preferring(entries, stream.versioning),
+					preferring(entries, stream.versionScope),
 				);
-				stream.versioning = safeDecode(Schema.Literals(streamVersioning), versioning).data ?? 'workspace';
+				stream.versionScope = versionScopes.find(value => value === versionScope) ?? 'one-for-stream';
 				yield* advanced(stream);
 			}
 			for (const { choice, stream, role } of created) {

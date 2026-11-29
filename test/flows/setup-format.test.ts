@@ -42,11 +42,11 @@ async function managed(): Promise<{ repository: Repository; canonical: string }>
 			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
 			mustPublish: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'beepboop publish',
 				publicationSteps: {},
 			},

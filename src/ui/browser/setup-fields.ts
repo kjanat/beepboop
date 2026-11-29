@@ -5,9 +5,14 @@ import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
+import {
+	defaultExistingTriggers,
+	existingTriggersChoices,
+	existingTriggersQuestion,
+	existingTriggersSentences,
+} from '@/domain/setup-terms.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
-import { generatedWorkflow, workflowTriggers } from '@/domain/workflow-setup.ts';
+import { generatedWorkflow } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile } from '@/setup/editing/commands.ts';
@@ -16,14 +21,14 @@ import {
 	binaryLabel,
 	binaryTargetDefaults,
 	binaryTicked,
-	defaultTriggers,
+	defaultExistingTriggersFor,
 	distributionCommands,
+	existingTriggersChoicesFor,
 	generatedJob,
 	inferredJob,
 	keptDistributionCommands,
 	offeredBinaries,
 	publicationStepDefault,
-	triggerChoices,
 } from '@/setup/editing/rules.ts';
 import {
 	existingWorkflowFile,
@@ -237,16 +242,16 @@ export function workflow(
 	const jobOverride = element('details');
 	jobOverride.append(element('summary', 'Choose a different job (optional)'));
 	controls.append(jobOverride);
-	const triggers = select(
+	const existingTriggers = select(
 		controls,
 		`existingTriggers: ${existingTriggersQuestion}`,
-		triggerChoices(initial?.triggers ?? 'review').map((
+		existingTriggersChoicesFor(initial?.existingTriggers ?? defaultExistingTriggers).map((
 			value,
-		): [string, string] => [value, `${existingTriggersNames[value]}: ${existingTriggersSentences[value]}`]),
-		'review',
+		): [string, string] => [value, `${value}: ${existingTriggersSentences[value]}`]),
+		defaultExistingTriggers,
 	);
-	let triggersEdited = false;
-	triggers.dataset.field = 'triggers';
+	let existingTriggersEdited = false;
+	existingTriggers.dataset.field = 'existingTriggers';
 	const triggerHelp = hint(
 		controls,
 		'Replacing triggers stops this workflow from running automatically on pushes or tags. Preview shows the exact changes.',
@@ -331,7 +336,9 @@ export function workflow(
 				const parsed = safeDecode(generatedWorkflow, {
 					file: editor.file(),
 					job: chosen,
-					triggers: triggers.disabled ? 'review' : workflowTriggers.find(value => value === triggers.value) ?? 'review',
+					existingTriggers: existingTriggers.disabled
+						? defaultExistingTriggers
+						: existingTriggersChoices.find(value => value === existingTriggers.value) ?? defaultExistingTriggers,
 					commands: commands.disabled ? kept?.job === chosen ? kept.commands : '' : commands.value,
 					publicationSteps: Object.fromEntries(
 						[...mappingControls].filter(([, control]) => control.value).map(([id, control]) => [id, control.value]),
@@ -477,9 +484,13 @@ export function workflow(
 			? `Using the ${job.value} job from ${chosenFile}.`
 			: 'A job is a named group of steps in this workflow. Choose the job that performs this part of the release.';
 		const automatic = evidence?.events.some(event => event !== 'workflow_dispatch') ?? false;
-		if (!triggersEdited) triggers.value = chosenFile === undefined ? 'review' : defaultTriggers(chosenFile, initial);
-		visible(triggers, !managed && !creating && !shared && automatic);
-		triggerHelp.hidden = triggers.disabled;
+		if (!existingTriggersEdited) {
+			existingTriggers.value = chosenFile === undefined
+				? defaultExistingTriggers
+				: defaultExistingTriggersFor(chosenFile, initial);
+		}
+		visible(existingTriggers, !managed && !creating && !shared && automatic);
+		triggerHelp.hidden = existingTriggers.disabled;
 		binaries?.refresh();
 		if (!managed) refreshMappings();
 		else {
@@ -504,8 +515,8 @@ export function workflow(
 	commands.addEventListener('input', () => {
 		commandsEdited = true;
 	});
-	triggers.addEventListener('change', () => {
-		triggersEdited = true;
+	existingTriggers.addEventListener('change', () => {
+		existingTriggersEdited = true;
 	});
 	job.addEventListener('change', () => {
 		jobHelp.textContent = job.value

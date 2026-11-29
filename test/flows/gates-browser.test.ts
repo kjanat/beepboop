@@ -75,7 +75,7 @@ async function settled(check: () => boolean) {
 }
 
 test('the repository page lists the release gates of a stream and switches one off and on again', async () => {
-	const repository = widget(world.github, { approval: 'push' });
+	const repository = widget(world.github, { publishWhen: 'version-commit-pushed' });
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);

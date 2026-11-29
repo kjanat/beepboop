@@ -41,6 +41,7 @@ import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
+	encodeSync,
 	looseStruct,
 	mapped,
 	mutableArray,
@@ -155,7 +156,7 @@ async function shippedConfigurations(): Promise<unknown[]> {
 	const presets = await Promise.all(
 		['default', 'github-action', 'maintenance', 'npm', 'rust-workspace'].map(name => read(`presets/${name}.json`)),
 	);
-	return [await read('.github/beepboop.json'), ...presets, JSON.parse(widgetConfiguration('merge')), {}];
+	return [await read('.github/beepboop.json'), ...presets, JSON.parse(widgetConfiguration('version-pr-merged')), {}];
 }
 async function documentedFragments(): Promise<unknown[]> {
 	return jsonBlocks(await Bun.file(new URL('docs/automation.md', root)).text());
@@ -346,6 +347,37 @@ test('stored repositories keep their plan identity and decode under the configur
 			'7b248084915426834a555e547156b1b7ffd7b3692ae6252876c220a2a5a47b6d',
 		);
 	}
+	const withSetup = (setup: Record<string, unknown>) => {
+		const stored = structuredClone(storedRepository);
+		const release = stored.configuration.streams.main.release;
+		return {
+			...stored,
+			configuration: {
+				...stored.configuration,
+				streams: {
+					main: {
+						...stored.configuration.streams.main,
+						release: { ...release, workflow: { ...release.workflow, setup } },
+					},
+				},
+			},
+		};
+	};
+	const setupFields = { commands: 'npm publish', publicationSteps: {} };
+	for (
+		const setup of [
+			{ ...setupFields, triggers: 'dispatchOnly' },
+			{ ...setupFields, existingTriggers: 'replace-with-dispatch' },
+		]
+	) {
+		const decoded = decodeRepositoryV1(withSetup(setup));
+		expect(decoded.configuration?.streams[defaultStreamName]?.release.workflow?.setup?.existingTriggers).toBe(
+			'replace-with-dispatch',
+		);
+		expect(await Effect.runPromise(planIdentity(plan, decoded))).toBe(
+			'28bb53c32f44146c48d6450858bcf7db5431c43a4ec8c9c9577cda66f18d3251',
+		);
+	}
 
 	const { configuration } = storedRepository;
 	const legacy = {
@@ -416,13 +448,22 @@ test('workflow setup rejects unknown keys before normalization in runtime and pu
 	expect(decodeSync(workflowSetup, { commands: 'npm publish', triggers: 'dispatchOnly' })).toEqual({
 		commands: 'npm publish',
 		publicationSteps: {},
-		triggers: 'dispatchOnly',
+		existingTriggers: 'replace-with-dispatch',
 	});
-	expect(decodeSync(workflowSetup, {})).toEqual({ commands: '', publicationSteps: {}, triggers: 'review' });
+	expect(decodeSync(workflowSetup, {})).toEqual({
+		commands: '',
+		publicationSteps: {},
+		existingTriggers: 'keep-and-report',
+	});
 	expect(decodeSync(workflowSetup, { existingTriggers: 'replace-with-dispatch', triggers: 'preserve' })).toEqual({
 		commands: '',
 		publicationSteps: {},
-		triggers: 'dispatchOnly',
+		existingTriggers: 'replace-with-dispatch',
+	});
+	expect(encodeSync(workflowSetup, decodeSync(workflowSetup, { triggers: 'preserve' }))).toEqual({
+		commands: '',
+		publicationSteps: {},
+		existingTriggers: 'keep-and-block-conflicts',
 	});
 });
 
@@ -985,7 +1026,7 @@ test('a deprecated key loads under its new name and warns in the refresh, the se
 	const repository = widget(world.github);
 	const document = decodeSync(
 		looseStruct({ streams: looseStruct({ main: looseStruct({ release: Schema.Unknown }) }) }),
-		JSON.parse(widgetConfiguration('merge')),
+		JSON.parse(widgetConfiguration('version-pr-merged')),
 	);
 	const { release, ...main } = document.streams.main;
 	const legacy = { ...document, streams: { main: { ...main, promote: release } } };

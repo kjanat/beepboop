@@ -6,7 +6,6 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import { approvalOfPublishWhen, landingRouteOfVersionLands } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
@@ -118,14 +117,10 @@ export function fillSetupChoiceDefaultsFromRepository(
 						: {}),
 				};
 			});
-			const writtenPublishWhen = stored?.release?.publishWhen;
-			const approval = stream.approval
-				?? (writtenPublishWhen === undefined ? undefined : approvalOfPublishWhen[writtenPublishWhen]);
-			const start = stream.start
+			const publishWhen = stream.publishWhen ?? stored?.release?.publishWhen;
+			const startFrom = stream.startFrom
 				?? stored?.startFrom?.flatMap(entry => entry.via === 'action' ? [entry.via] : []);
-			const writtenVersionLands = stored?.prepare?.versionLands;
-			const bump = stream.versionLandingRoute
-				?? (writtenVersionLands === undefined ? undefined : landingRouteOfVersionLands[writtenVersionLands]);
+			const versionLands = stream.versionLands ?? stored?.prepare?.versionLands;
 			const merge = stream.versionPrMerge ?? stored?.prepare?.versionPrMerge;
 			const prepare = preparationWorkflowOf(complete(prepareOperation, stream.prepare)),
 				releaseWorkflow = complete(
@@ -134,7 +129,7 @@ export function fillSetupChoiceDefaultsFromRepository(
 						? {
 							file: actionReleaseWorkflowFile,
 							job: generatedJobNames.release,
-							triggers: 'dispatchOnly',
+							existingTriggers: 'replace-with-dispatch',
 							commands: stream.actionRelease.kind === 'distribution'
 								? actionReleaseOffer(snapshot)?.commands ?? ''
 								: '',
@@ -148,9 +143,9 @@ export function fillSetupChoiceDefaultsFromRepository(
 				...(stream.actionRelease && !stream.packages.length && !stream.versionFiles?.length && !stream.versionSource
 					? { versionSource: { kind: 'tags' as const, prefix: releaseWorkflow?.tagPrefix ?? 'v' } }
 					: {}),
-				...(releaseWorkflow && approval ? { approval } : {}),
-				...(start ? { start } : {}),
-				...(bump ? { versionLandingRoute: bump } : {}),
+				...(releaseWorkflow && publishWhen ? { publishWhen } : {}),
+				...(startFrom ? { startFrom } : {}),
+				...(versionLands ? { versionLands } : {}),
 				...(merge ? { versionPrMerge: merge } : {}),
 				...(prepare ? { prepare } : {}),
 				...(releaseWorkflow ? { release: releaseWorkflow } : {}),

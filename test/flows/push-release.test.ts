@@ -58,7 +58,10 @@ async function finish(repository: Repository, releaseExecution: Execution, name:
 	await world.wait(2_000);
 }
 
-async function mergedSetup(release: boolean, approval: 'push' | 'required' = 'push') {
+async function mergedSetup(
+	release: boolean,
+	publishWhen: 'version-commit-pushed' | 'approved-in-beepboop' = 'version-commit-pushed',
+) {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -67,12 +70,12 @@ async function mergedSetup(release: boolean, approval: 'push' | 'required' = 'pu
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
-			approval,
+			versionScope: 'one-for-stream',
+			publishWhen,
 			release: {
 				file: 'release.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -168,15 +171,15 @@ async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, 
 }
 
 async function taggedFailure(
-	approval: 'push' | 'required' = 'push',
+	publishWhen: 'version-commit-pushed' | 'approved-in-beepboop' = 'version-commit-pushed',
 	existing?: string,
 	beforeFailure?: (identity: FakeWorkflowRunIdentity, id: string) => Promise<void>,
 ) {
 	key = signingKey('Release Bot (CI) <release@example.com>');
 	world.env.SIGNER = fakeSigner(key);
-	const { repository, api, merged } = await mergedSetup(true, approval);
+	const { repository, api, merged } = await mergedSetup(true, publishWhen);
 	if (existing) world.github.recordTag(repository, 'v1.0.0', existing, merged.sha, true);
-	if (approval === 'required') {
+	if (publishWhen === 'approved-in-beepboop') {
 		const [waiting] = await releaseExecutions(api);
 		expect((await api('/api/executions/publish', { id: waiting?.id, sourceSha: merged.sha })).status).toBe(200);
 		await world.wait(16_000);
@@ -273,7 +276,7 @@ test('a version already on its registry keeps its tag, and the new commit gets n
 }, 60_000);
 
 test('a tag that a failed release found and only checked never moves', async () => {
-	const { repository, api, merged } = await taggedFailure('push', 'a'.repeat(40));
+	const { repository, api, merged } = await taggedFailure('version-commit-pushed', 'a'.repeat(40));
 	await pushFix(repository);
 	expect((await releaseExecutions(api)).map(releaseExecution => releaseExecution.sourceSha)).toEqual([merged.sha]);
 	expect(repository.refs.get('tags/v1.0.0')).toBe('a'.repeat(40));
@@ -287,7 +290,7 @@ test('a run of the failed release that still runs keeps its tag', async () => {
 }, 60_000);
 
 test('a version on its registry under another dist-tag stops the takeover at its ref step', async () => {
-	const { repository, api, oid } = await taggedFailure('push', undefined, async (identity, id) => {
+	const { repository, api, oid } = await taggedFailure('version-commit-pushed', undefined, async (identity, id) => {
 		const logs = loggedErrors();
 		await runAction(world, 'report', identity, {
 			EXECUTION_ID: id,
@@ -609,7 +612,7 @@ test('a push-approved takeover checks the registries before it starts', async ()
 }, 60_000);
 
 test('a takeover waits while nothing of the version is public, and stops once something is', async () => {
-	const { repository, api, merged } = await taggedFailure('required');
+	const { repository, api, merged } = await taggedFailure('approved-in-beepboop');
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
 	if (!second) throw new Error('Expected a release of the fixed commit');
@@ -1068,7 +1071,7 @@ async function grantNpmToken(api: Api, repository: Repository) {
 }
 
 test('a push release waits for its credential grant and dispatches once the grant exists', async () => {
-	const repository = widget(world.github, { approval: 'push' });
+	const repository = widget(world.github, { publishWhen: 'version-commit-pushed' });
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -1095,7 +1098,7 @@ test('a push release waits for its credential grant and dispatches once the gran
 test(
 	'a release of a package without a license waits with the reason, refuses approval and releases once the license lands',
 	async () => {
-		const repository = widget(world.github, { approval: 'push' });
+		const repository = widget(world.github, { publishWhen: 'version-commit-pushed' });
 		world.npm.publish('widget', '1.0.0');
 		const api = bearer(world, await world.cliSession());
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);

@@ -6,16 +6,17 @@ import { setupFlagPaths } from '@/cli/commands/adopt/flags.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import {
-	approvalPolicies,
 	companionModulesSentence,
 	existingTriggersChoices,
 	existingTriggersQuestion,
+	legacyApprovalPolicies,
+	legacyVersionings,
+	legacyVersionLandings,
+	legacyWorkflowTriggers,
 	mustPublishSentence,
 	publishWhenQuestion,
 	publishWhens,
 	startFromQuestion,
-	streamVersioning,
-	versionLandingRoutes,
 	versionLandings,
 	versionLandsQuestion,
 	versionPrMergeQuestion,
@@ -23,7 +24,6 @@ import {
 	versionScopeQuestion,
 	versionScopes,
 } from '@/domain/setup-terms.ts';
-import { workflowTriggers } from '@/domain/workflow-setup.ts';
 
 export const describedSetupFlags = {
 	stream: flag.string().describe('Release stream the setup flags change; needed when the proposal has several'),
@@ -39,10 +39,10 @@ export const describedSetupFlags = {
 	'publish-when': flag.enum(publishWhens).describe(publishWhenQuestion),
 	'version-pr-merge': flag.enum(versionPrMerges).describe(versionPrMergeQuestion),
 	required: flag.array(flag.string()).deprecated('Use --must-publish'),
-	versioning: flag.enum(streamVersioning).deprecated('Use --version-scope'),
+	versioning: flag.enum(legacyVersionings).deprecated('Use --version-scope'),
 	start: flag.array(flag.enum(configurableStarts)).deprecated('Use --start-from'),
-	bump: flag.enum(versionLandingRoutes).deprecated('Use --version-lands'),
-	approval: flag.enum(approvalPolicies).deprecated('Use --publish-when'),
+	bump: flag.enum(legacyVersionLandings).deprecated('Use --version-lands'),
+	approval: flag.enum(legacyApprovalPolicies).deprecated('Use --publish-when'),
 	'version-source': flag.string().describe('Advanced: versionSource as JSON'),
 	'version-files': flag.string().describe('Advanced: versionFiles as JSON'),
 	'companion-module': flag.array(flag.string()).describe(`${companionModulesSentence.slice(0, -1)}; repeat it`),
@@ -54,7 +54,7 @@ export const describedSetupFlags = {
 	'prepare-existing-triggers': flag.enum(existingTriggersChoices).describe(
 		`Preparation workflow: ${existingTriggersQuestion}`,
 	),
-	'prepare-triggers': flag.enum(workflowTriggers).deprecated('Use --prepare-existing-triggers'),
+	'prepare-triggers': flag.enum(legacyWorkflowTriggers).deprecated('Use --prepare-existing-triggers'),
 	'prepare-commands': flag.string().describe('Bash commands of the preparation job'),
 	'prepare-publication-steps': flag.string().describe('Advanced: preparation publicationSteps as JSON'),
 	'prepare-credentials': flag.string().describe('Advanced: preparation credentials as JSON'),
@@ -63,7 +63,7 @@ export const describedSetupFlags = {
 	'release-existing-triggers': flag.enum(existingTriggersChoices).describe(
 		`Release workflow: ${existingTriggersQuestion}`,
 	),
-	'release-triggers': flag.enum(workflowTriggers).deprecated('Use --release-existing-triggers'),
+	'release-triggers': flag.enum(legacyWorkflowTriggers).deprecated('Use --release-existing-triggers'),
 	'release-commands': flag.string().describe('Bash commands of the release job'),
 	'release-publication-steps': flag.string().describe('Advanced: publicationSteps as JSON'),
 	'release-credentials': flag.string().describe('Advanced: release credentials as JSON'),

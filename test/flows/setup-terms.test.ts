@@ -14,10 +14,8 @@ import {
 	updateBranch,
 } from '@/domain/setup-branches.ts';
 import { emptySetupStream, unusedAddedSetupStreamName } from '@/domain/setup-choices-and-requests.ts';
-import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
-	approvalPolicyOf,
 	existingTriggersQuestion,
 	existingTriggersSentences,
 	mustPublishSentence,
@@ -181,16 +179,6 @@ test('a repository setting overrides a preset whichever names each of them uses'
 		.toEqual(['per-package', 'version-commit-pushed']);
 });
 
-test.each<[unknown, ApprovalPolicy | undefined]>([
-	['required', 'required'],
-	['merge', 'merge'],
-	['push', 'push'],
-	['manual', undefined],
-	[undefined, undefined],
-])('approval policy %p parses to %p', (value, policy) => {
-	expect(approvalPolicyOf(value)).toBe(policy);
-});
-
 test.each([
 	['automation/setup', true],
 	['automation/onboarding', true],
@@ -248,23 +236,31 @@ test('a saved setup document in an earlier shape decodes to typed fields and is 
 			{ kind: 'start', stream: 'main', value: 'dashboard' },
 			{ kind: 'start', stream: 'main', value: 'action' },
 			{ kind: 'workflow', stream: 'main', operation: 'release', file: 'release.yml', job: 'release' },
+			{ kind: 'versioning', stream: 'main', value: 'independent' },
+			{ kind: 'approval', stream: 'main', value: 'push' },
+			{ kind: 'bump', stream: 'main', value: 'commit' },
+			{ kind: 'triggers', stream: 'main', operation: 'release', value: 'preserve' },
 		],
 	};
 	const saved = Result.getOrThrow(decode(setupDocumentSchema, earlier));
 	expect(saved.choices?.streams[0]).toMatchObject({
 		mustPublish: ['pkg:npm/widget'],
-		versioning: 'workspace',
-		approval: 'merge',
-		start: ['action'],
-		versionLandingRoute: 'pr',
-		release: { triggers: 'review' },
+		versionScope: 'one-for-stream',
+		publishWhen: 'version-pr-merged',
+		startFrom: ['action'],
+		versionLands: 'via-version-pr',
+		release: { existingTriggers: 'keep-and-report' },
 	});
 	expect(saved.edits).toEqual(earlier.edits);
 	const stored = encodeSetupDocumentForStorage(saved);
 	expect(stored.options).toEqual([
 		{ kind: 'package', stream: 'main', package: 'pkg:npm/widget' },
-		{ kind: 'start', stream: 'main', value: 'action' },
+		{ kind: 'startFrom', stream: 'main', value: 'action' },
 		{ kind: 'workflow', stream: 'main', operation: 'release', file: 'release.yml', job: 'release' },
+		{ kind: 'versionScope', stream: 'main', value: 'per-package' },
+		{ kind: 'publishWhen', stream: 'main', value: 'version-commit-pushed' },
+		{ kind: 'versionLands', stream: 'main', value: 'via-direct-commit' },
+		{ kind: 'existingTriggers', stream: 'main', operation: 'release', value: 'keep-and-block-conflicts' },
 	]);
 	const text = JSON.stringify(stored);
 	expect(text).not.toMatch(/"(?:versioning|approval|start|bump|required|triggers)":/);
@@ -284,7 +280,7 @@ test('an added setup stream starts empty under the first unused release-N name',
 		name: name('beta'),
 		packages: [],
 		mustPublish: [],
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 	});
 });
 

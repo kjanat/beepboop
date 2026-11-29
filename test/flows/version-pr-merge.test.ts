@@ -14,8 +14,8 @@ import { executions, only, prepareRelease } from '@root/test/support/releases.ts
 import { editableConfiguration, passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import type { Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
-import { versionPrMergeSentences, versionScopeNames } from '@/domain/setup-terms.ts';
+import type { VersionPrMerge, VersionScope } from '@/domain/setup-terms.ts';
+import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
@@ -49,7 +49,7 @@ async function requested(
 	prepare: Record<string, unknown>,
 	override?: VersionPrMerge,
 	manifest = '1.0.0',
-	versioning: Exclude<Versioning, 'none'> = 'workspace',
+	versionScope: Exclude<VersionScope, 'none'> = 'one-for-stream',
 ) {
 	const repository = widget(world.github, { version: manifest });
 	repository.allowAutoMerge = allowAutoMerge;
@@ -58,7 +58,7 @@ async function requested(
 	configuration.streams.main = {
 		...configuration.streams.main,
 		credentials: [],
-		versionScope: versionScopeNames[versioning],
+		versionScope,
 		prepare: { ...prepare, versionPrMerge: merge },
 	};
 	const head = world.github.push(repository, {
@@ -337,7 +337,7 @@ for (const start of [false, true]) {
 				{ strategy: 'managed', versionLands: 'via-version-pr' },
 				initial,
 				'1.0.0',
-				start ? 'workspace' : 'independent',
+				start ? 'one-for-stream' : 'per-package',
 			);
 			expect(prepared.status).toBe(200);
 			const request = { repositoryId: repository.id, stream: 'main', version: '1.0.1' };

@@ -32,22 +32,17 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	actionAliasesOperation,
 	actionAliasesWorkflowFile,
-	choosesVersionLandingRoute,
+	choosesVersionLanding,
 	setupChoicesSchema,
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
-	approvalOfPublishWhen,
-	defaultApprovalPolicy,
-	defaultVersionLandingRoute,
-	existingTriggersNames,
-	landingRouteOfVersionLands,
-	publishWhenNames,
+	defaultExistingTriggers,
+	defaultPublishWhen,
+	defaultVersionLanding,
 	publishWhenSentences,
-	versionLandsNames,
 	versionLandsSentences,
-	versionScopeNames,
 } from '@/domain/setup-terms.ts';
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -238,21 +233,25 @@ function draftSetup(
 			}
 		}
 		const unanswered = choices.streams.flatMap(stream => [
-			...(stream.release && !stream.approval
+			...(stream.release && !stream.publishWhen
 				? [
-					`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${publishWhenNames.required}\`: ${publishWhenSentences.required}`,
+					`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${defaultPublishWhen}\`: ${
+						publishWhenSentences[defaultPublishWhen]
+					}`,
 				]
 				: []),
-			...(choosesVersionLandingRoute(stream) && !stream.versionLandingRoute
+			...(choosesVersionLanding(stream) && !stream.versionLands
 				? [
-					`${stream.name}: tick \`versionLands\`. Until you do, it is \`${versionLandsNames.pr}\`: ${versionLandsSentences.pr}`,
+					`${stream.name}: tick \`versionLands\`. Until you do, it is \`${defaultVersionLanding}\`: ${
+						versionLandsSentences[defaultVersionLanding]
+					}`,
 				]
 				: []),
 		]);
 		const ineligible = choices.streams.flatMap(stream =>
-			!startable(stream) && stream.start?.length
+			!startable(stream) && stream.startFrom?.length
 				? [
-					`${stream.name}: only a release stream with \`versionScope: ${versionScopeNames.workspace}\` and a release workflow can use \`startFrom\`.`,
+					`${stream.name}: only a release stream with \`versionScope: one-for-stream\` and a release workflow can use \`startFrom\`.`,
 				]
 				: []
 		);
@@ -307,17 +306,14 @@ function releasePlanMarkdown(
 		const graphStream = graph.streams.find(entry => entry.id === stream.name);
 		if (stream.release) {
 			const inherited = resolved?.streams[stream.name];
-			const policy = stream.approval
-				?? (inherited ? approvalOfPublishWhen[inherited.release.publishWhen] : defaultApprovalPolicy);
-			const inheritedLanding = inherited?.prepare.versionLands;
-			const bump = stream.versionLandingRoute
-				?? (inheritedLanding ? landingRouteOfVersionLands[inheritedLanding] : defaultVersionLandingRoute);
-			const landing = bump === 'commit'
+			const publishWhen = stream.publishWhen ?? inherited?.release.publishWhen ?? defaultPublishWhen;
+			const versionLands = stream.versionLands ?? inherited?.prepare.versionLands ?? defaultVersionLanding;
+			const landing = versionLands === 'via-direct-commit'
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';
-			const after = bump === 'commit' ? 'Then' : 'After you merge it,';
-			const until = stream.approval ? '' : ' until you tick another';
-			const policyName = `\`publishWhen: ${publishWhenNames[policy]}\``;
+			const after = versionLands === 'via-direct-commit' ? 'Then' : 'After you merge it,';
+			const until = stream.publishWhen ? '' : ' until you tick another';
+			const policyName = `\`publishWhen: ${publishWhen}\``;
 			const configured = adopted?.streams[stream.name];
 			const publishesOnStart = configured !== undefined
 				&& newVersionStartRefusal(configured, inventory) === undefined;
@@ -325,15 +321,15 @@ function releasePlanMarkdown(
 				...(publishesOnStart
 					? [
 						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${
-							bump === 'commit' ? 'The release then publishes' : 'Merging it publishes the release'
+							versionLands === 'via-direct-commit' ? 'The release then publishes' : 'Merging it publishes the release'
 						} once the commit is verified and its checks pass, and nothing asks again.`,
 						`- A version raised on the default branch without a start follows ${policyName}${until}: ${
-							publishWhenSentences[policy]
+							publishWhenSentences[publishWhen]
 						}`,
 					]
 					: [
 						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${after} ${policyName} applies${until}: ${
-							publishWhenSentences[policy]
+							publishWhenSentences[publishWhen]
 						}`,
 					]),
 			);
@@ -448,7 +444,7 @@ function drafted(
 			const updated: ReleaseStreamAsWrittenInRepository = {
 				...current,
 				packages: selection.packages,
-				versionScope: versionScopeNames[selection.versioning],
+				versionScope: selection.versionScope,
 				mustPublish: required,
 				...(selection.versionSource ? { versionSource: selection.versionSource } : {}),
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
@@ -632,7 +628,7 @@ function drafted(
 				} else {
 					updated.release = {
 						...current.release,
-						...(selection.approval ? { publishWhen: publishWhenNames[selection.approval] } : {}),
+						...(selection.publishWhen ? { publishWhen: selection.publishWhen } : {}),
 						workflow: binding,
 					};
 				}
@@ -655,8 +651,8 @@ function drafted(
 				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
-			if (selection.versionLandingRoute) {
-				updated.prepare = { ...updated.prepare, versionLands: versionLandsNames[selection.versionLandingRoute] };
+			if (selection.versionLands) {
+				updated.prepare = { ...updated.prepare, versionLands: selection.versionLands };
 			}
 			if (selection.actionRelease && selection.release) {
 				const file = actionAliasesWorkflowFile(selection.name);
@@ -676,7 +672,7 @@ function drafted(
 					selectedFiles.add(file);
 					const alias: SetupWorkflow = {
 						file,
-						triggers: 'dispatchOnly',
+						existingTriggers: 'replace-with-dispatch',
 						commands: '',
 						publicationSteps: {},
 						tagPrefix: selection.release.tagPrefix ?? 'v',
@@ -701,8 +697,8 @@ function drafted(
 			if (selection.versionPrMerge) {
 				updated.prepare = { ...updated.prepare, versionPrMerge: selection.versionPrMerge };
 			}
-			if (selection.start) {
-				updated.startFrom = selection.start.flatMap(via =>
+			if (selection.startFrom) {
+				updated.startFrom = selection.startFrom.flatMap(via =>
 					via === 'action' ? [{ via, workflow: startWorkflowFile }] : []
 				);
 			}
@@ -753,7 +749,7 @@ function drafted(
 			}
 		}
 		const [firstDispatched, ...laterDispatched] = choices.streams.flatMap(stream =>
-			stream.start?.includes('action') ? [stream.name] : []
+			stream.startFrom?.includes('action') ? [stream.name] : []
 		);
 		if (firstDispatched !== undefined) {
 			if (selectedFiles.has(startWorkflowFile)) {
@@ -847,10 +843,10 @@ function drafted(
 }
 /** The repository configuration keeps each generated workflow's setup input next to its binding. */
 export function workflowInput(workflow: SetupWorkflow): WorkflowSetupInput {
-	const { file: _file, triggers, commands, publicationSteps, job, credentials, tagPrefix, binaries } = workflow;
+	const { file: _file, existingTriggers, commands, publicationSteps, job, credentials, tagPrefix, binaries } = workflow;
 	return {
 		...(job === undefined ? {} : { job }),
-		...(triggers === 'review' ? {} : { existingTriggers: existingTriggersNames[triggers] }),
+		...(existingTriggers === defaultExistingTriggers ? {} : { existingTriggers }),
 		...(commands ? { commands } : {}),
 		...(Object.keys(publicationSteps).length ? { publicationSteps } : {}),
 		...(credentials === undefined ? {} : { credentials }),

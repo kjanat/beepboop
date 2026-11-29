@@ -4,7 +4,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { startOriginLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import { approvalOfPublishWhen, defaultPublishWhen, publishWhenSentences } from '@/domain/setup-terms.ts';
+import { defaultPublishWhen, publishWhenSentences } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -19,7 +19,7 @@ export function preparationBody(execution: Pick<Execution, 'configuration' | 'st
 		}. Merging this PR publishes the release, and nothing asks again.`;
 	}
 	const publishWhen = execution.configuration.streams[execution.stream]?.release.publishWhen ?? defaultPublishWhen;
-	return `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[approvalOfPublishWhen[publishWhen]]}`;
+	return `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[publishWhen]}`;
 }
 
 export function createReleasePreparation(

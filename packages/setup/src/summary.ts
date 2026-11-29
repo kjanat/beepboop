@@ -144,7 +144,7 @@ export function streamSummary(
 		);
 	} else if (stream.release && stream.packages.length) {
 		lines.push(
-			stream.versionLandingRoute === 'commit'
+			stream.versionLands === 'via-direct-commit'
 				? 'Beepboop pushes the version commit itself.'
 				: 'Beepboop opens the version PR itself.',
 		);
@@ -152,7 +152,9 @@ export function streamSummary(
 	const versionFiles = stream.versionFiles?.map(file => file.path) ?? [];
 	if (versionFiles.length) {
 		lines.push(
-			`The version ${stream.versionLandingRoute === 'commit' ? 'commit' : 'PR'} also updates ${listed(versionFiles)}.`,
+			`The version ${stream.versionLands === 'via-direct-commit' ? 'commit' : 'PR'} also updates ${
+				listed(versionFiles)
+			}.`,
 		);
 	}
 	const needs = stream.needs ?? {};

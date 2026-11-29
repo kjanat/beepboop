@@ -35,7 +35,7 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
-import { versioningOfVersionScope } from '@/domain/setup-terms.ts';
+import { legacyVersioningOfVersionScope } from '@/domain/setup-terms.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -79,7 +79,7 @@ test('setup requests with the earlier choice names warn in the response and log 
 		...readable,
 		streams: readable.streams.map(({ versionScope, mustPublish, ...stream }) => ({
 			...stream,
-			versioning: versioningOfVersionScope[versionScope],
+			versioning: legacyVersioningOfVersionScope[versionScope],
 			required: mustPublish,
 		})),
 	};
@@ -130,18 +130,18 @@ test('a discovered repository can preview, open and refresh its setup PR', async
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'prepare.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm install',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -331,12 +331,12 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 			name: defaultStreamName,
 			packages: ['pkg:golang/github.com/octo/tagged'],
 			mustPublish: ['pkg:golang/github.com/octo/tagged'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
 				file: 'publish.yml',
 				job: 'publish',
-				triggers: 'dispatchOnly',
+				existingTriggers: 'replace-with-dispatch',
 				commands: 'beepboop publish',
 				publicationSteps: {},
 				...release,
@@ -380,8 +380,8 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	expect((await planned(mixed)).blockers).toEqual(['main: select a preparation workflow to regenerate lockfiles.']);
 });
 
-for (const versioning of ['workspace', 'independent', 'none'] as const) {
-	test(`tag-only packages need a preparation workflow (versioning=${versioning})`, async () => {
+for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
+	test(`tag-only packages need a preparation workflow (versionScope=${versionScope})`, async () => {
 		const repository = world.github.create('octo/tagged', { 'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n' });
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
@@ -389,11 +389,11 @@ for (const versioning of ['workspace', 'independent', 'none'] as const) {
 				name: defaultStreamName,
 				packages: ['pkg:golang/github.com/octo/tagged'],
 				mustPublish: [],
-				versioning,
+				versionScope,
 				release: {
 					file: 'publish.yml',
 					job: 'publish',
-					triggers: 'review',
+					existingTriggers: 'keep-and-report',
 					commands: 'goreleaser release',
 					publicationSteps: {},
 				},
@@ -542,12 +542,12 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 			name: defaultStreamName,
 			packages: [],
 			mustPublish: [],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			versionSource: { kind: 'tags', prefix: 'v' },
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				binaries: {
@@ -926,11 +926,11 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file,
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands,
 				publicationSteps: {},
 				credentials: { NODE_AUTH_TOKEN: 'npm-token' },
@@ -991,18 +991,18 @@ test('generated workflows keep every expression on one line', async () => {
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'prepare-release.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo update --workspace\ncargo test --workspace --locked',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release-crates.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
 				publicationSteps: {},
 				credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
@@ -1053,7 +1053,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 		paths: ['Cargo.toml'],
 	};
 	const packages = discover(snapshot).packages;
-	const workflow = { file: 'release.yml', triggers: 'review' as const, publicationSteps: {} };
+	const workflow = { file: 'release.yml', existingTriggers: 'keep-and-report' as const, publicationSteps: {} };
 	const prepare = { ...workflow, commands: 'cargo update --workspace' };
 	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
 	const integrate = (source: string, job: string | undefined) => {
@@ -1094,7 +1094,7 @@ test('a crate script report keeps a failed publish step failed when the job is c
 	};
 	const integrated = integrateWorkflow(snapshot, defaultStreamName, 'release', {
 		file: 'publish.yml',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: cratePublishCommands(['lint']),
 		publicationSteps: {},
 	}, discover(snapshot).packages);
@@ -1230,12 +1230,12 @@ test('the release report leaves out observed publications and reports Go modules
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget', goModule],
 			mustPublish: ['pkg:npm/widget', goModule],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			observe: [{ name: 'npm', file: 'publish.yml', ref: 'master', publications: ['pkg:npm/widget'] }],
 			release: {
 				file: 'release-widget.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				tagPrefix: 'v',
@@ -1542,8 +1542,14 @@ test('setup names existingTriggers when a workflow Beepboop dispatches also runs
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
-			release: { file: 'publish.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
+			versionScope: 'one-for-stream',
+			release: {
+				file: 'publish.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: '',
+				publicationSteps: {},
+			},
 		}],
 	};
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name, choices });
@@ -1727,11 +1733,11 @@ test('adoption can add a standalone backfill without delegating release publicat
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -1739,7 +1745,7 @@ test('adoption can add a standalone backfill without delegating release publicat
 				name: configuredOperationNamed('npm-backfill'),
 				file: 'npm-backfill.yml',
 				job: 'publish',
-				triggers: 'dispatchOnly',
+				existingTriggers: 'replace-with-dispatch',
 				commands: 'npm publish',
 				publicationSteps: {},
 				backfill: true,
@@ -1814,20 +1820,26 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 			name: defaultStreamName,
 			packages: crates,
 			mustPublish: crates,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'prepare-lint.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
 				publicationSteps: {},
 			},
-			release: { file: 'release-lint.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
+			release: {
+				file: 'release-lint.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: '',
+				publicationSteps: {},
+			},
 			operations: [{
 				name: configuredOperationNamed('crates'),
 				file: 'publish-crates.yml',
 				job: 'crates',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
 				publicationSteps: {},
 				needs: ['release'],
@@ -1853,20 +1865,26 @@ const lintChoices = (commands: string): SetupChoices => ({
 		name: defaultStreamName,
 		packages: lintCrates,
 		mustPublish: lintCrates,
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 		prepare: {
 			file: 'prepare-lint.yml',
 			job: 'prepare',
-			triggers: 'review',
+			existingTriggers: 'keep-and-report',
 			commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
 			publicationSteps: {},
 		},
-		release: { file: 'release-lint.yml', job: 'publish', triggers: 'review', commands: '', publicationSteps: {} },
+		release: {
+			file: 'release-lint.yml',
+			job: 'publish',
+			existingTriggers: 'keep-and-report',
+			commands: '',
+			publicationSteps: {},
+		},
 		operations: [{
 			name: configuredOperationNamed('crates'),
 			file: 'publish-crates.yml',
 			job: 'crates',
-			triggers: 'review',
+			existingTriggers: 'keep-and-report',
 			commands,
 			publicationSteps: {},
 			needs: ['release'],
@@ -2317,15 +2335,21 @@ describe('a saved plain crate publish script', () => {
 				name: defaultStreamName,
 				packages: crates,
 				mustPublish: crates,
-				versioning: 'workspace',
+				versionScope: 'one-for-stream',
 				prepare: {
 					file: 'release-lint.yml',
 					job: 'prepare',
-					triggers: 'review',
+					existingTriggers: 'keep-and-report',
 					commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
 					publicationSteps: {},
 				},
-				release: { file: 'release-lint.yml', job: 'publish', triggers: 'review', commands, publicationSteps: {} },
+				release: {
+					file: 'release-lint.yml',
+					job: 'publish',
+					existingTriggers: 'keep-and-report',
+					commands,
+					publicationSteps: {},
+				},
 			}],
 		};
 		const plan = await Effect.runPromise(
@@ -2381,23 +2405,29 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace',
-			approval: 'required',
+			versionScope: 'one-for-stream',
+			publishWhen: 'approved-in-beepboop',
 			prepare: {
 				file: 'release-sql.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
 				publicationSteps: {},
 			},
-			release: { file: 'release-sql.yml', job: 'publish', triggers: 'review', commands: stale, publicationSteps: {} },
+			release: {
+				file: 'release-sql.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: stale,
+				publicationSteps: {},
+			},
 		}],
 	};
 	const plan = await Effect.runPromise(
 		parseSetupPlan((await api('/api/repositories/setup/preview', { repository: repository.name, choices })).body),
 	);
 	expect(plan.blockers).toEqual([]);
-	expect(plan.choices.streams[0]?.approval).toBe('required');
+	expect(plan.choices.streams[0]?.publishWhen).toBe('approved-in-beepboop');
 	expect(plan.choices.streams[0]?.release?.credentials).toEqual({ CARGO_REGISTRY_TOKEN: 'crates-io' });
 	const configuration = decodeSync(
 		mutableStruct({
@@ -2528,18 +2558,18 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'release-sql.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo test --workspace',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release-sql.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: cratePublishCommands(['sql-parser', 'sql']),
 				publicationSteps: {},
 			},
@@ -2611,10 +2641,10 @@ test('a saved crate script becomes beepboop publish', async () => {
 			name: defaultStreamName,
 			packages,
 			mustPublish: packages,
-			versioning: 'workspace' as const,
+			versionScope: 'one-for-stream' as const,
 			release: {
 				file: 'release-mixed.yml',
-				triggers: 'review' as const,
+				existingTriggers: 'keep-and-report' as const,
 				commands: cratePublishCommands(['mixed-cli']),
 				publicationSteps: {},
 			},
@@ -2644,11 +2674,11 @@ async function gadgetSetup() {
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -2923,17 +2953,17 @@ test('a setup update body leads with old and new values, then held packages, cho
 					name: 'rshellcheck',
 					packages: ['pkg:npm/%40kjanat/rshellcheck'],
 					mustPublish: ['pkg:npm/%40kjanat/rshellcheck'],
-					versioning: 'workspace',
-					approval: 'merge',
-					versionLandingRoute: 'pr',
-					start: ['action'],
+					versionScope: 'one-for-stream',
+					publishWhen: 'version-pr-merged',
+					versionLands: 'via-version-pr',
+					startFrom: ['action'],
 					release: { file: 'release-rshellcheck.yml', job: 'release' },
 				},
 				{
 					name: 'go',
 					packages: ['pkg:golang/example.com/go'],
 					mustPublish: ['pkg:golang/example.com/go'],
-					versioning: 'workspace',
+					versionScope: 'one-for-stream',
 					versionSource: { kind: 'tags', prefix: 'go/v' },
 					release: { file: 'release-go.yml', job: 'release' },
 				},
@@ -3010,9 +3040,9 @@ test('a setup update body leads with old and new values, then held packages, cho
 	expect(body.endsWith(`${changeDetails(edits)}\n`)).toBe(true);
 	expect(body.indexOf('Release after merge')).toBeLessThan(body.indexOf('- Discovery'));
 	expect(bodyChoices(body, setupOptions(plan), plan.choices).streams[0]).toMatchObject({
-		approval: 'merge',
-		versionLandingRoute: 'pr',
-		start: ['action'],
+		publishWhen: 'version-pr-merged',
+		versionLands: 'via-version-pr',
+		startFrom: ['action'],
 	});
 	expect(releaseAfterMerge(body)).toBe(false);
 	expect(releaseAfterMerge(setupBody(plan, { branch: updateBranch, defaultBranch: 'master', release: true }))).toBe(
@@ -3109,7 +3139,7 @@ test('a package ticked again in an observed stream becomes required again', () =
 		name: streamName('rshellcheck'),
 		packages: [npm],
 		mustPublish: [npm],
-		versioning: 'workspace',
+		versionScope: 'one-for-stream',
 		observe: [{ name: 'observe-release', file: 'release.yml', publications: [npm] }],
 	};
 	const options: Parameters<typeof bodyChoices>[1] = [npm, go].map(id => ({
@@ -3156,18 +3186,18 @@ jobs:
 			name: defaultStreamName,
 			packages: lintCrates,
 			mustPublish: lintCrates,
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'release.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo check --workspace',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: ledgerCommand,
 				publicationSteps: {},
 			},
@@ -3220,11 +3250,11 @@ jobs:
 			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
 			mustPublish: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'ship.yml',
 				job: 'ship',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: { 'pkg:npm/widget': 'publish_existing' },
 			},

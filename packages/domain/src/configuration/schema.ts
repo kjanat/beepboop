@@ -35,25 +35,25 @@ import {
 } from '@/domain/release-operation.ts';
 import { configurableStartsOnly, releaseStarts, storedReleaseStarts } from '@/domain/release-start.ts';
 import {
-	approvalPolicies,
 	companionModulesSentence,
 	defaultPublishWhen,
 	defaultVersionScope,
+	legacyApprovalPolicies,
+	legacyVersionings,
+	legacyVersionLandingSchema,
 	mustPublishSentence,
 	packageTagsSentence,
 	publicationNeedsSentence,
 	publishWhenDescription,
-	publishWhenNames,
+	publishWhenOfLegacyApproval,
 	publishWhenSchema,
-	streamVersioning,
-	versionLandingRouteSchema,
+	versionLandingOfLegacyBump,
 	versionLandingSchema,
 	versionLandsDescription,
-	versionLandsNames,
 	versionPrMergeDescription,
 	versionPrMergeSchema,
 	versionScopeDescription,
-	versionScopeNames,
+	versionScopeOfLegacyVersioning,
 	versionScopeSchema,
 } from '@/domain/setup-terms.ts';
 import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
@@ -357,12 +357,12 @@ function streamSchema() {
 	const workflows = mutableRecord(identifier, binding);
 	const releaseInput = strictStruct({
 		publishWhen: Schema.optional(publishWhenSchema).annotate({ description: publishWhenDescription }),
-		approval: Schema.optional(Schema.Literals(approvalPolicies)).annotate({ deprecated: true }),
+		approval: Schema.optional(Schema.Literals(legacyApprovalPolicies)).annotate({ deprecated: true }),
 		workflow: Schema.optional(binding),
 	}).annotate({ identifier: 'releaseStage' });
 	const shape = strictStruct({
 		versionScope: Schema.optional(versionScopeSchema).annotate({ description: versionScopeDescription }),
-		versioning: Schema.optional(Schema.Literals(streamVersioning)).annotate({ deprecated: true }),
+		versioning: Schema.optional(Schema.Literals(legacyVersionings)).annotate({ deprecated: true }),
 		versionFiles: Schema.optional(mutableArray(versionFileSchema)),
 		versionSource: Schema.optional(strictStruct({
 			kind: Schema.Literal('tags'),
@@ -376,7 +376,7 @@ function streamSchema() {
 			workflow: Schema.optional(binding),
 			strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
 			versionLands: Schema.optional(versionLandingSchema).annotate({ description: versionLandsDescription }),
-			bump: Schema.optional(versionLandingRouteSchema).annotate({ deprecated: true }),
+			bump: Schema.optional(legacyVersionLandingSchema).annotate({ deprecated: true }),
 			versionPrMerge: Schema.optional(versionPrMergeSchema).annotate({ description: versionPrMergeDescription }),
 		}).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 		release: Schema.optional(releaseInput),
@@ -411,7 +411,7 @@ function streamSchema() {
 			...(stream.companionModules === undefined ? {} : { companionModules: stream.companionModules }),
 			...(stream.packageTags === undefined ? {} : { packageTags: stream.packageTags }),
 			versionScope: stream.versionScope
-				?? (stream.versioning ? versionScopeNames[stream.versioning] : defaultVersionScope),
+				?? (stream.versioning ? versionScopeOfLegacyVersioning[stream.versioning] : defaultVersionScope),
 			concurrency: stream.concurrency,
 			prepare: {
 				...(stream.prepare.strategy === undefined ? {} : { strategy: stream.prepare.strategy }),
@@ -419,13 +419,13 @@ function streamSchema() {
 				...(stream.prepare.versionLands
 					? { versionLands: stream.prepare.versionLands }
 					: stream.prepare.bump
-					? { versionLands: versionLandsNames[stream.prepare.bump] }
+					? { versionLands: versionLandingOfLegacyBump[stream.prepare.bump] }
 					: {}),
 				...(stream.prepare.versionPrMerge ? { versionPrMerge: stream.prepare.versionPrMerge } : {}),
 			},
 			release: {
 				publishWhen: release.publishWhen
-					?? (release.approval ? publishWhenNames[release.approval] : defaultPublishWhen),
+					?? (release.approval ? publishWhenOfLegacyApproval[release.approval] : defaultPublishWhen),
 				...(release.workflow ? { workflow: release.workflow } : {}),
 			},
 			...(stream.startFrom ?? stream.start

@@ -30,13 +30,13 @@ const internal: SetupChoices = {
 		name: defaultStreamName,
 		packages: ['pkg:npm/widget'],
 		mustPublish: ['pkg:npm/widget'],
-		versioning: 'independent',
-		approval: 'merge',
-		versionLandingRoute: 'commit',
-		start: ['action'],
-		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', triggers: 'dispatchOnly' },
-		release: { ...workflow, triggers: 'preserve' },
-		operations: [{ ...operation, triggers: 'review' }],
+		versionScope: 'per-package',
+		publishWhen: 'version-pr-merged',
+		versionLands: 'via-direct-commit',
+		startFrom: ['action'],
+		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', existingTriggers: 'replace-with-dispatch' },
+		release: { ...workflow, existingTriggers: 'keep-and-block-conflicts' },
+		operations: [{ ...operation, existingTriggers: 'keep-and-report' }],
 	}],
 };
 const readable: ReadableSetupChoices = {
@@ -75,10 +75,10 @@ test('setup choices decode from the readable names and encode back to them', () 
 	expect(encodeSync(setupChoicesInputCodec, { choices: internal, deprecatedKeys: [] })).toEqual(readable);
 });
 
-test('the encoded setup choices declare only the readable names', () => {
-	expectTypeOf<SetupChoices>().not.toExtend<ReadableSetupChoices>();
-	expectTypeOf<SetupChoices>().not.toExtend<NonNullable<Encoded<typeof setupPreviewRequest>['choices']>>();
-	expectTypeOf<SetupChoices>().not.toExtend<NonNullable<Encoded<typeof setupApplyRequest>['choices']>>();
+test('the internal and the encoded setup choices declare only the readable names', () => {
+	expectTypeOf<SetupChoices>().toExtend<ReadableSetupChoices>();
+	expectTypeOf<SetupChoices>().toExtend<NonNullable<Encoded<typeof setupPreviewRequest>['choices']>>();
+	expectTypeOf<SetupChoices>().toExtend<NonNullable<Encoded<typeof setupApplyRequest>['choices']>>();
 	const parsed = safeDecode(setupChoicesReadableCodec, legacy);
 	expect(parsed.success).toBe(false);
 	expect(parsed.error ? schemaIssues(parsed.error).map(issue => [issue.path.join('.'), issue.message]) : []).toEqual([
@@ -125,15 +125,16 @@ test('setup choices keep only the start origins that setup configures', () => {
 	const decoded = decodeSync(setupChoicesReadableCodec, {
 		streams: [{ ...stream, startFrom: ['dashboard', 'action', 'cli'] }],
 	});
-	expect(decoded.streams[0]?.start).toEqual(['action']);
-	expect(decodeSync(setupChoicesReadableCodec, { streams: [{ ...stream, startFrom: ['cli'] }] }).streams[0]?.start)
-		.toEqual([]);
+	expect(decoded.streams[0]?.startFrom).toEqual(['action']);
+	expect(
+		decodeSync(setupChoicesReadableCodec, { streams: [{ ...stream, startFrom: ['cli'] }] }).streams[0]?.startFrom,
+	).toEqual([]);
 });
 
 test('a stored setup edit with a tagged, binary-building preparation workflow loads without those fields', () => {
 	const preparation: SetupPreparationWorkflow = {
 		file: 'prepare.yml',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: '',
 		publicationSteps: {},
 	};
@@ -149,12 +150,19 @@ test('a stored setup edit with a tagged, binary-building preparation workflow lo
 				packages: [],
 				mustPublish: [],
 				versioning: 'workspace',
-				prepare: { ...preparation, tagPrefix: 'v', binaries: { builds: [], targets: [] } },
+				prepare: {
+					file: 'prepare.yml',
+					triggers: 'review',
+					commands: '',
+					publicationSteps: {},
+					tagPrefix: 'v',
+					binaries: { builds: [], targets: [] },
+				},
 			}],
 		},
 	});
 	expect(edit.choices.streams[0]?.prepare).toEqual(preparation);
-	expect(edit.choices.streams[0]?.versioning).toBe('workspace');
+	expect(edit.choices.streams[0]?.versionScope).toBe('one-for-stream');
 });
 
 test('a pending setup edit is stored with the readable choice names and reads back unchanged', () => {
@@ -169,15 +177,15 @@ test('a pending setup edit is stored with the readable choice names and reads ba
 				name: defaultStreamName,
 				packages: ['pkg:npm/widget'],
 				mustPublish: ['pkg:npm/widget'],
-				versioning: 'independent' as const,
-				approval: 'merge' as const,
-				start: ['action' as const],
-				versionLandingRoute: 'commit' as const,
+				versionScope: 'per-package' as const,
+				publishWhen: 'version-pr-merged' as const,
+				startFrom: ['action' as const],
+				versionLands: 'via-direct-commit' as const,
 			}],
 		},
 	};
 	const stored = JSON.stringify(encodeSetupEditForStorage(edit));
-	expect(stored).not.toMatch(/"(?:versioning|approval|start|bump)":/);
+	expect(stored).not.toMatch(/"(?:versioning|approval|start|bump|triggers)":/);
 	expect(stored).toContain('"versionScope":"per-package"');
 	expect(decodeSetupEditV1(JSON.parse(stored))).toEqual(edit);
 });

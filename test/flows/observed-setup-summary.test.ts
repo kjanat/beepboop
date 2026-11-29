@@ -123,11 +123,11 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 		['tool-error', 'tool-core', 'tool-output', 'tool-complete', 'tool'].map(name => `pkg:cargo/${name}`).sort(),
 	);
 	expect(stream.mustPublish).toEqual(stream.packages);
-	expect(stream.versioning).toBe('workspace');
+	expect(stream.versionScope).toBe('one-for-stream');
 	expect(stream.release).toEqual({
 		file: 'release-main.yml',
 		job: 'release',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: '',
 		publicationSteps: {},
 		tagPrefix: 'v',

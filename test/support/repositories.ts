@@ -1,7 +1,6 @@
 import type { FakeGitHub, Repository } from '@root/test/support/github.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
-import { publishWhenNames } from '@/domain/setup-terms.ts';
+import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -74,7 +73,7 @@ jobs:
 `;
 
 export interface WidgetOptions {
-	approval?: ApprovalPolicy;
+	publishWhen?: PublishWhen;
 	configured?: boolean;
 	version?: string;
 }
@@ -98,7 +97,7 @@ export function npmManifest(name: string, version: string, fields: Record<string
 	return jsonFile({ name, version, ...npmMetadata, ...fields });
 }
 
-export function widgetConfiguration(approval: ApprovalPolicy = 'required'): string {
+export function widgetConfiguration(publishWhen: PublishWhen = 'approved-in-beepboop'): string {
 	return jsonFile({
 		$schema: 'https://beepboop.kjanat.dev/schema/v1.json',
 		managers: ['npm', 'workflow'],
@@ -109,7 +108,7 @@ export function widgetConfiguration(approval: ApprovalPolicy = 'required'): stri
 				credentials: ['npm-token'],
 				prepare: { strategy: 'managed' },
 				release: {
-					publishWhen: publishWhenNames[approval],
+					publishWhen,
 					workflow: { file: 'publish.yml', publications: ['pkg:npm/widget'] },
 				},
 			},
@@ -133,7 +132,7 @@ export function widget(github: FakeGitHub, options: WidgetOptions = {}): Reposit
 		'.github/workflows/publish.yml': publishWorkflow,
 		'.github/workflows/ci.yml': ciWorkflow,
 	};
-	if (options.configured !== false) files['.github/beepboop.json'] = widgetConfiguration(options.approval);
+	if (options.configured !== false) files['.github/beepboop.json'] = widgetConfiguration(options.publishWhen);
 	const repository = github.create('octo/widget', files);
 	passChecks(repository, github.head(repository));
 	return repository;

@@ -8,7 +8,12 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { observedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { approvalOfPublishWhen, landingRouteOfVersionLands, versioningOfVersionScope } from '@/domain/setup-terms.ts';
+import {
+	legacyApprovalOfPublishWhen,
+	legacyBumpOfVersionLanding,
+	legacyTriggersOfExistingTriggers,
+	legacyVersioningOfVersionScope,
+} from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -44,11 +49,23 @@ function mappedStrings(value: unknown, map: (entry: string) => string): unknown 
 	return Array.isArray(value) ? value.map(entry => typeof entry === 'string' ? map(entry) : entry) : value;
 }
 
+function identifiedWorkflowSetup(setup: unknown): unknown {
+	if (!isRecord(setup)) return setup;
+	return Object.fromEntries(
+		Object.entries(setup).map(([key, value]) =>
+			key === 'existingTriggers'
+				? ['triggers', Object.entries(legacyTriggersOfExistingTriggers).find(([name]) => name === value)?.[1] ?? value]
+				: [key, value]
+		),
+	);
+}
+
 function identifiedBinding(binding: unknown): unknown {
 	if (!isRecord(binding)) return binding;
 	return Object.fromEntries(
 		Object.entries(binding).map(([key, value]) => {
 			if (key === 'needs') return [key, mappedStrings(value, identifiedOperationName)];
+			if (key === 'setup') return [key, identifiedWorkflowSetup(value)];
 			if (key === 'publications') return [key, mappedStrings(value, identifiedPublicationId)];
 			if (key === 'artifactInputs' && Array.isArray(value)) {
 				return [
@@ -71,11 +88,11 @@ function identifiedRole(key: string, value: unknown): unknown {
 	const bound = 'workflow' in value ? { workflow: identifiedBinding(workflow) } : {};
 	if (key === releaseOperation) {
 		const { publishWhen, ...rest } = role;
-		const approval = Object.entries(approvalOfPublishWhen).find(([name]) => name === publishWhen)?.[1];
+		const approval = Object.entries(legacyApprovalOfPublishWhen).find(([name]) => name === publishWhen)?.[1];
 		return { ...(approval ? { approval } : {}), ...bound, ...rest };
 	}
 	const { strategy, versionLands, ...rest } = role;
-	const bump = Object.entries(landingRouteOfVersionLands).find(([name]) => name === versionLands)?.[1];
+	const bump = Object.entries(legacyBumpOfVersionLanding).find(([name]) => name === versionLands)?.[1];
 	return {
 		...(strategy === undefined ? {} : { strategy }),
 		version: 'manual',
@@ -102,7 +119,7 @@ function identifiedStream(stream: unknown): unknown {
 				return [identifiedOperationName(key), identifiedRole(key, value)];
 			}
 			if (key === 'versioning') {
-				return [key, Object.entries(versioningOfVersionScope).find(([name]) => name === value)?.[1] ?? value];
+				return [key, Object.entries(legacyVersioningOfVersionScope).find(([name]) => name === value)?.[1] ?? value];
 			}
 			if (key === 'workflows' && isRecord(value)) {
 				return [
