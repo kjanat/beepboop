@@ -6,6 +6,7 @@ import { adminChannel, administrator } from '@/auth/admin.ts';
 import { securityKeyRequired } from '@/auth/elevation.ts';
 import type { AutomationService, ParsedAutomationBindings } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
+import type { AdminActor } from '@/domain/audit.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -22,6 +23,7 @@ export interface Context {
 }
 export interface AdminContext extends Context {
 	actor: string;
+	adminActor: AdminActor;
 	channel: AdminChannel;
 }
 export interface WorkflowContext extends Context {
@@ -82,7 +84,10 @@ export function admin<Q extends Contract, S extends Contract>(
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const input = yield* parsed(route, read);
 				const channel = adminChannel(context.request);
-				return yield* respond(route.response, handle(input, { ...context, actor, channel }));
+				return yield* respond(
+					route.response,
+					handle(input, { ...context, actor, adminActor: { kind: 'admin', subject: actor }, channel }),
+				);
 			}),
 	};
 }
@@ -100,7 +105,12 @@ export function elevated<Q extends ProvenContract, S extends Contract>(
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const input = yield* parsed(route, read);
 				const channel = adminChannel(context.request);
-				const { commit } = yield* precheck(input, { ...context, actor, channel });
+				const { commit } = yield* precheck(input, {
+					...context,
+					actor,
+					adminActor: { kind: 'admin', subject: actor },
+					channel,
+				});
 				if (input.proof === undefined) return yield* forbidden(securityKeyRequired);
 				yield* context.service.authentication.authenticators.consume(actor, input.proof);
 				return yield* respond(route.response, commit);

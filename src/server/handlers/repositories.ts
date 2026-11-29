@@ -42,7 +42,7 @@ function reference(input: string) {
 
 function changeGate(
 	input: { repositoryId: number; stream: string; gate: ReleaseGate },
-	{ service, actor }: AdminContext,
+	{ service, actor, adminActor }: AdminContext,
 	change: 'skip' | 'restore',
 ): Effect.Effect<StreamGates, DomainError> {
 	return Effect.gen(function*() {
@@ -53,7 +53,7 @@ function changeGate(
 			? skips.skip(repository.id, input.stream, input.gate, actor)
 			: skips.restore(repository.id, input.stream, input.gate);
 		yield* service.store.audit(
-			actor,
+			adminActor,
 			change === 'skip' ? 'stream.gate.skip' : 'stream.gate.restore',
 			`${repository.name}:${input.stream}:${gateLabel(input.gate)}`,
 		);
@@ -121,7 +121,7 @@ export const repositoryEndpoints = {
 	),
 	setupApply: admin(routes.setupApply, (input, context) =>
 		Effect.gen(function*() {
-			const { service, actor } = context;
+			const { service, adminActor } = context;
 			const { plan, head, snapshot, saved, previous, branchConflict, id, branch } = yield* setupReview(input, context);
 			const title = setupTitle(branch, plan.edits);
 			const body = setupBody(plan, { branch, defaultBranch: snapshot.repository.defaultBranch });
@@ -173,7 +173,7 @@ export const repositoryEndpoints = {
 				edits: [...generated.values()],
 				...observationsKept,
 			});
-			yield* service.store.audit(actor, 'repository.setup', String(id));
+			yield* service.store.audit(adminActor, 'repository.setup', String(id));
 			return result;
 		})),
 } as const;

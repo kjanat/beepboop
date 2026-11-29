@@ -26,7 +26,7 @@ import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import { discover } from '@/discovery/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import { formatActor } from '@/domain/audit.ts';
+import { beepboopActor, formatActor } from '@/domain/audit.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -332,7 +332,7 @@ export class AutomationService {
 				Effect.gen({ self: this }, function*() {
 					const released = yield* this.releaseFromManifest(name, repository, saved);
 					yield* maintainSetup(this.store, this.gateway, snapshot, this.publishingAccess(snapshot.repository)).pipe(
-						this.store.auditFailure('beepboop', 'repository.setup.failed', name),
+						this.store.auditFailure(beepboopActor, 'repository.setup.failed', name),
 					);
 					yield* this.winget().watch(released);
 					return released;
@@ -483,7 +483,7 @@ export class AutomationService {
 				: Effect.void;
 			yield* persisted.pipe(
 				Effect.andThen(exit),
-				this.store.auditFailure('beepboop', 'execution.push.failed', name),
+				this.store.auditFailure(beepboopActor, 'execution.push.failed', name),
 			);
 			return record;
 		});
@@ -583,7 +583,7 @@ export class AutomationService {
 					: merge && held && stream.release.approval === 'merge'
 					? approvedByMerge(reclaimed)
 					: reclaimed;
-				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
+				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
 		});
@@ -632,7 +632,7 @@ export class AutomationService {
 					: merged && stream.release.approval === 'merge'
 					? approvedByMerge(reclaimed)
 					: reclaimed;
-				yield* this.store.audit('beepboop', 'execution.push', releaseExecution.id);
+				yield* this.store.audit(beepboopActor, 'execution.push', releaseExecution.id);
 				yield* this.enqueue(repository, releaseExecution);
 			}
 		});
@@ -785,7 +785,7 @@ export class AutomationService {
 				const observed = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
 				if (!(yield* this.coordinators.execution(repository.id, observed))) {
 					yield* this.coordinators.observeRun(repository.id, run.id);
-					yield* this.store.audit('beepboop', 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
+					yield* this.store.audit(beepboopActor, 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
 				}
 				return { run: run.id, file: binding.file, covered };
 			}

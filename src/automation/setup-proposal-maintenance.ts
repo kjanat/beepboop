@@ -14,6 +14,7 @@ import type { Store } from '@/automation/store.ts';
 import { discover } from '@/discovery/discover.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { beepboopActor } from '@/domain/audit.ts';
 import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configuration/canonical.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
@@ -283,7 +284,7 @@ export function maintainSetup(
 				...observationsKept,
 			});
 			yield* store.audit(
-				'beepboop',
+				beepboopActor,
 				requested ? 'repository.setup.edited' : 'repository.setup.refreshed',
 				`${name} ${snapshot.sha} ${result.url}`,
 			);
@@ -373,7 +374,7 @@ function migrateSetup(
 			maintenanceFingerprint: undefined,
 			...observationsKept,
 		});
-		yield* store.audit('beepboop', 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
+		yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
 		yield* autoMergeSetup(gateway, name, id, result.url, plan.edits, canonical).pipe(
 			retryTransient<DomainError>({ attempts: 3, delay: 1000, while: error => error.problem.code === 'upstream' }),
 			logRecovered('setup.auto-merge-failed', { repository: name, url: result.url }),
@@ -435,10 +436,10 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 		)
 		: replaceDocument(db, 'onboarding', 'repository_id', id, document, next);
 	if (pull) {
-		yield* store.audit('beepboop', 'repository.setup.refreshed', `${name} ${snapshot.sha} ${result.url}`);
+		yield* store.audit(beepboopActor, 'repository.setup.refreshed', `${name} ${snapshot.sha} ${result.url}`);
 		return;
 	}
-	yield* store.audit('beepboop', 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
+	yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
 	yield* autoMergeSetup(gateway, name, id, result.url, edits, canonical).pipe(
 		retryTransient<DomainError>({ attempts: 3, delay: 1000, while: error => error.problem.code === 'upstream' }),
 		logRecovered('setup.auto-merge-failed', { repository: name, url: result.url }),

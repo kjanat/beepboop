@@ -1,7 +1,8 @@
 import { Effect, Schema } from 'effect';
 import type { ExecutionFilter } from '@/contract/routes.ts';
 import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
-import type { AuditAction } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
@@ -294,10 +295,10 @@ export class Store {
 	activity(): Effect.Effect<ActivityEntry[], DomainError> {
 		return this.auditLog.recent();
 	}
-	audit(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError> {
-		return this.auditLog.record(actor, action, target);
+	audit(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError> {
+		return this.auditLog.record(formatActor(actor), action, target);
 	}
-	auditFailure(actor: string, action: AuditAction, name: string) {
+	auditFailure(actor: Actor, action: AuditAction, name: string) {
 		return recover(error => this.audit(actor, action, `${name}: ${decodeError(error)}`));
 	}
 }

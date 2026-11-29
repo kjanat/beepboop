@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { maintainSetup } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { beepboopActor } from '@/domain/audit.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { readiness } from '@/domain/repository.ts';
@@ -31,7 +32,7 @@ export class SetupRebuild extends Context.Service<SetupRebuild, {
 								choices: edit.choices,
 							});
 						}
-					}).pipe(store.auditFailure('beepboop', 'repository.setup.failed', `${edit.repositoryId} ${edit.head}`)),
+					}).pipe(store.auditFailure(beepboopActor, 'repository.setup.failed', `${edit.repositoryId} ${edit.head}`)),
 			});
 		}),
 	);

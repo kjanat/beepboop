@@ -4,6 +4,8 @@ import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -211,7 +213,7 @@ export function beginRelease(
 	service: AutomationService,
 	{ selection, selected, plan, planId, restart }: PlannedRelease,
 	name: string,
-	actor: string,
+	actor: Actor,
 	started?: ReleaseStarted,
 	versionPrMerge?: VersionPrMerge,
 ): Effect.Effect<Execution, DomainError> {
@@ -227,7 +229,7 @@ export function beginRelease(
 			const queued = yield* service.enqueue(repository, {
 				...beginning.restart,
 				approvedBy: 'start',
-				initiatedBy: actor,
+				initiatedBy: formatActor(actor),
 				started: beginning.started,
 			});
 			yield* service.store.audit(actor, 'execution.start', queued.id);
@@ -243,7 +245,7 @@ export function beginRelease(
 				sourceSha: plan.sourceSha,
 				version: plan.version,
 			});
-			releaseExecution.initiatedBy = actor;
+			releaseExecution.initiatedBy = formatActor(actor);
 			if (claim.reclaims.length) releaseExecution.reclaims = claim.reclaims;
 			if (started) {
 				releaseExecution.approvedBy = 'start';
@@ -264,7 +266,7 @@ export function beginRelease(
 				})
 				: createReleasePreparation(repository, name, plan, started)
 		);
-		execution.initiatedBy = actor;
+		execution.initiatedBy = formatActor(actor);
 		if (started) execution.started = started;
 		if (versionPrMerge) execution.versionPrMerge = versionPrMerge;
 		const queued = yield* service.enqueue(repository, execution);
@@ -289,7 +291,7 @@ export const releaseEndpoints = {
 		Effect.gen(function*() {
 			const planned = yield* releasePlan(input, context);
 			const { selection, selected, plan, planId } = planned;
-			const { service, actor, channel } = context;
+			const { service, actor, adminActor, channel } = context;
 			if (input.sourceSha !== plan.sourceSha || input.planId !== planId) {
 				return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			}
@@ -300,7 +302,7 @@ export const releaseEndpoints = {
 				? undefined
 				: { via: channel, actor, ...(input.force ? { force: true } : {}) };
 			return executionViewOf(
-				yield* beginRelease(service, planned, input.stream, actor, started, input.versionPrMerge),
+				yield* beginRelease(service, planned, input.stream, adminActor, started, input.versionPrMerge),
 			);
 		})),
 	releasesPlanSet: admin(
@@ -316,10 +318,10 @@ export const releaseEndpoints = {
 			if (input.planId !== planId) return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			const execution = yield* createReleasePreparation(repository, input.stream, plan);
 			execution.initiatedBy = context.actor;
-			yield* context.service.store.audit(context.actor, 'execution.prepare-set', execution.id);
+			yield* context.service.store.audit(context.adminActor, 'execution.prepare-set', execution.id);
 			return executionViewOf(yield* context.service.enqueue(repository, execution));
 		})),
-	releasesStartSet: admin(routes.releasesStartSet, (input, { service, actor }) =>
+	releasesStartSet: admin(routes.releasesStartSet, (input, { service, adminActor }) =>
 		Effect.gen(function*() {
 			const preparation = yield* service.store.execution(input.preparationId);
 			if (!preparation) return yield* notFound('execution', 'Unknown preparation', input.preparationId);
@@ -328,10 +330,10 @@ export const releaseEndpoints = {
 				preparation.id,
 				input.sourceSha,
 			);
-			yield* service.store.audit(actor, 'execution.start-set', preparation.id);
+			yield* service.store.audit(adminActor, 'execution.start-set', preparation.id);
 			return executionViewsOf(executions);
 		})),
-	hooksUpdate: admin(routes.hooksUpdate, (input, { service, actor }) =>
+	hooksUpdate: admin(routes.hooksUpdate, (input, { service, adminActor }) =>
 		Effect.gen(function*() {
 			const repository = yield* ready(service, input.repositoryId);
 			if (!repository.configuration.managers.includes(hookUpdateManager)) {
@@ -355,7 +357,7 @@ export const releaseEndpoints = {
 				edits,
 				coAuthored: true,
 			});
-			yield* service.store.audit(actor, 'hooks.update', result.url);
+			yield* service.store.audit(adminActor, 'hooks.update', result.url);
 			return { kind: 'pull-request' as const, ...result };
 		})),
 } as const;

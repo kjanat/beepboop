@@ -4,7 +4,8 @@ import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import { formatActor, runActor } from '@/domain/audit.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor, parseActor, runAttemptActor } from '@/domain/audit.ts';
 import { reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
@@ -148,7 +149,7 @@ export const workflowEndpoints = {
 				env.ownerId,
 				service.gateway,
 				{
-					audit: (actor, action, target) => service.store.audit(actor, action, target),
+					audit: (actor, action, target) => service.store.audit(parseActor(actor), action, target),
 					execution: id =>
 						service.coordinators.execution(identity.repositoryId, id).pipe(
 							Effect.map(execution => execution && dispatchedExecution(execution)),
@@ -184,8 +185,10 @@ export const workflowEndpoints = {
 				stream: input.stream,
 				version: bump ? { bump } : input.version,
 			}, context);
-			const actor = formatActor({ kind: 'action-start', repository: identity.repository, runId: identity.runId });
-			return executionViewOf(yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor }));
+			const actor: Actor = { kind: 'action-start', repository: identity.repository, runId: identity.runId };
+			return executionViewOf(
+				yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor: formatActor(actor) }),
+			);
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>
 		Effect.gen(function*() {
@@ -279,7 +282,7 @@ export const workflowEndpoints = {
 				context.identity,
 				edits,
 			);
-			const audit = store.audit(runActor(context.identity), 'execution.prepared', result.url)
+			const audit = store.audit(runAttemptActor(context.identity), 'execution.prepared', result.url)
 				.pipe(logRecovered('execution.prepared-audit-failed', { executionId: execution.id }));
 			if (context.service.defer) context.service.defer(Effect.runPromiseWith(yield* Effect.context())(audit));
 			else yield* audit;

@@ -27,11 +27,11 @@ export const wingetEndpoints = {
 				Effect.flatMap(repository => service.winget().plan(repository, input.releaseId)),
 			),
 	),
-	wingetSubmit: admin(routes.wingetSubmit, (input, { service, actor }) =>
+	wingetSubmit: admin(routes.wingetSubmit, (input, { service, adminActor }) =>
 		Effect.gen(function*() {
 			const repository = yield* enrolled(service, input.repositoryId);
 			const result = yield* service.winget().submit(repository, input.releaseId, input.digest);
-			yield* service.store.audit(actor, 'winget.submit', result.plan.id);
+			yield* service.store.audit(adminActor, 'winget.submit', result.plan.id);
 			return result;
 		})),
 } as const;

@@ -5,7 +5,6 @@ import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor } from '@/domain/audit.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -624,7 +623,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					if (apply) {
 						const created = page.results.filter(result => result.outcome === 'created').map(result => result.tag);
 						yield* automation.store.audit(
-							formatActor(actor),
+							actor,
 							'repository.package-tags',
 							`${record.name}: ${created.length ? created.join(', ') : 'none created'}`,
 						);

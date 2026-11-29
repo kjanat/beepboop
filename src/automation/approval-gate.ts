@@ -211,7 +211,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 			const admit = Effect.fnUntraced(function*(execution: Execution, actor: Actor, target: string) {
 				const clock = yield* Clock.Clock;
-				yield* store.audit(formatActor(actor), 'execution.publish', target);
+				yield* store.audit(actor, 'execution.publish', target);
 				const next = admittedToPublish(execution, clock.currentTimeMillisUnsafe());
 				yield* supersedeVersion(next);
 				yield* executions.put(next);
@@ -519,7 +519,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 								reruns: [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }],
 							};
 							yield* executions.put(next);
-							yield* store.audit(label, 'execution.checks.rerun', `${id}: ${run}`);
+							yield* store.audit(actor, 'execution.checks.rerun', `${id}: ${run}`);
 						}
 					} else if (choice === 'skip') {
 						next = {
@@ -530,7 +530,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							],
 						};
 						yield* store.audit(
-							label,
+							actor,
 							'execution.checks.skip',
 							`${id}: ${stopping.map(outcome => gateLabel(outcome.gate)).join(', ')}`,
 						);
@@ -540,7 +540,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						for (const outcome of failing) {
 							yield* store.gateSkips.skip(execution.repositoryId, execution.stream, outcome.gate, label);
 							yield* store.audit(
-								label,
+								actor,
 								'stream.gate.skip',
 								`${execution.repository}:${execution.stream}:${gateLabel(outcome.gate)}`,
 							);

@@ -140,8 +140,16 @@ export function formatActor(actor: Actor): string {
 	}
 }
 
+export type AdminActor = Extract<Actor, { kind: 'admin' }>;
+export const beepboopActor: Actor = { kind: 'system', component: 'beepboop' };
+export const wingetActor: Actor = { kind: 'system', component: 'winget' };
+
+export function runAttemptActor(run: RunAttempt): Actor {
+	return { kind: 'run', runId: run.runId, repositoryId: run.repositoryId, attempt: run.attempt };
+}
+
 export function runActor(run: RunAttempt): string {
-	return formatActor({ kind: 'run', runId: run.runId, repositoryId: run.repositoryId, attempt: run.attempt });
+	return formatActor(runAttemptActor(run));
 }
 
 export function actorLabel(actor: Actor): string {

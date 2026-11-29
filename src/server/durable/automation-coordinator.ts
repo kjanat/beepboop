@@ -25,6 +25,7 @@ import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { beepboopActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -121,7 +122,7 @@ const auditTrail = Layer.effect(
 		const automation = yield* Automation;
 		return AuditTrail.of({
 			record: (action, target, failure) =>
-				automation.store.audit('beepboop', action, target).pipe(logRecovered(failure, { target })),
+				automation.store.audit(beepboopActor, action, target).pipe(logRecovered(failure, { target })),
 		});
 	}),
 );

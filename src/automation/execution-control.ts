@@ -469,7 +469,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						yield* wake;
 					}
 					yield* sets.resume(execution);
-					yield* store.audit(formatActor(actor), `execution.${action}`, id);
+					yield* store.audit(actor, `execution.${action}`, id);
 					return yield* executions.get(id);
 				}),
 				cancel: Effect.fnUntraced(function*(id: string, actor: Actor) {
@@ -500,7 +500,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					const next = cancelledBy(execution, formatActor(actor));
 					yield* executions.put(next);
-					yield* store.audit(formatActor(actor), 'execution.cancel', id);
+					yield* store.audit(actor, 'execution.cancel', id);
 					return next;
 				}),
 				wake,

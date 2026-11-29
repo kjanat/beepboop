@@ -4,6 +4,7 @@ import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import { deliverReleaseEvents, ReleaseEventSink } from '@/automation/release-event-outbox.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { Automation } from '@/automation/service.ts';
+import { wingetActor } from '@/domain/audit.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -54,7 +55,7 @@ const scheduledRepository = Effect.fnUntraced(function*(
 	const clock = yield* Clock.Clock;
 	const refreshed = yield* automation.catalog.refresh(repository.name, repository.id);
 	yield* automation.winget().automatic(refreshed).pipe(
-		automation.store.auditFailure('winget', 'winget.failed', repository.name),
+		automation.store.auditFailure(wingetActor, 'winget.failed', repository.name),
 	);
 	yield* automation.coordinators.wake(repository.id);
 	yield* deliverReleaseEvents(repository.id).pipe(
