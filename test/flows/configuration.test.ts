@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Validator } from '@cfworker/json-schema';
@@ -49,7 +49,7 @@ import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionId, planIdentity, releaseEventId } from '@/release/domain/identity-keys.ts';
 import { loaders } from '@/server/loaders.ts';
-import { assertCurrent, schemaPath } from '@/tooling/schema/render.ts';
+import { assertCurrent, renderedConfigurationSchema, schemaPath } from '@/tooling/schema/render.ts';
 
 type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 const componentModule = mutableStruct({
@@ -393,22 +393,26 @@ test('workflow setup rejects unknown keys before normalization in runtime and pu
 });
 
 test('schema:check refuses a hand-edited schema file', async () => {
-	await Effect.runPromise(assertCurrent(schemaPath));
-	const edited = join(tmpdir(), `beepboop-schema-${crypto.randomUUID()}.json`);
-	const published = decodeSync(
-		looseStruct({
-			properties: looseStruct({
-				managers: looseStruct({ items: looseStruct({ enum: mutableArray(Schema.String) }) }),
-			}),
-		}),
-		await Bun.file(schemaPath).json(),
-	);
-	published.properties.managers.items.enum.push('homebrew');
-	await Bun.write(edited, jsonFile(published, '\t'));
+	const directory = await mkdtemp(join(tmpdir(), 'beepboop-schema-'));
+	const current = join(directory, 'current.json');
+	const edited = join(directory, 'edited.json');
 	try {
+		const rendered = await Effect.runPromise(renderedConfigurationSchema);
+		await Bun.write(current, rendered);
+		await Effect.runPromise(assertCurrent(current));
+		const published = decodeSync(
+			looseStruct({
+				properties: looseStruct({
+					managers: looseStruct({ items: looseStruct({ enum: mutableArray(Schema.String) }) }),
+				}),
+			}),
+			JSON.parse(rendered),
+		);
+		published.properties.managers.items.enum.push('homebrew');
+		await Bun.write(edited, jsonFile(published, '\t'));
 		await expect(Effect.runPromise(assertCurrent(edited))).rejects.toThrow('The configuration schema is stale');
 	} finally {
-		await rm(edited);
+		await rm(directory, { recursive: true, force: true });
 	}
 }, 30_000);
 
