@@ -116,10 +116,10 @@ export const setupChoicesSchema = strictStruct(
 	}).fields,
 );
 export type SetupChoices = Decoded<typeof setupChoicesSchema>;
-export const setupPreviewRequest = mutableStruct({ repository: text, choices: Schema.optional(Schema.Unknown) });
+export const setupPreviewRequest = mutableStruct({ repository: text, choices: Schema.optional(setupChoicesSchema) });
 export const setupApplyRequest = mutableStruct({
 	repository: text,
-	choices: Schema.optional(Schema.Unknown),
+	choices: Schema.optional(setupChoicesSchema),
 	planId: Schema.String,
 	sourceSha: Schema.String,
 	setupHead: Schema.NullOr(Schema.String),

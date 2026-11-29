@@ -1251,3 +1251,22 @@ test('job obstacles are recorded as own properties, including for inherited name
 	expect(Object.getOwnPropertyDescriptor(obstacles, '__proto__')?.value).toEqual(['matrix']);
 	expect(Object.getOwnPropertyDescriptor(obstacles, 'toString')?.value).toEqual(['needs constructor']);
 });
+
+test('a choices file that the setup schema rejects names the file and the field', async () => {
+	const repository = widget(world.github, { configured: false });
+	const file = join(directory, 'choices.json');
+	await Bun.write(
+		file,
+		JSON.stringify({
+			streams: [{
+				name: 'main',
+				packages: ['pkg:npm/widget'],
+				required: ['pkg:npm/widget'],
+				versioning: 'lockstep',
+			}],
+		}),
+	);
+	const result = await run(['adopt', repository.name, '--choices', file, '--json']);
+	expect(result.exitCode).not.toBe(0);
+	expect([...result.stdout, ...result.stderr].join('')).toContain(`--choices ${file}: streams.0.versioning`);
+});

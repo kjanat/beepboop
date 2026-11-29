@@ -18,6 +18,7 @@ import { failsOn } from '@/domain/binary-platforms.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { setupChoicesSchema } from '@/setup/contract.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
@@ -159,8 +160,8 @@ function setupRepository(
 				if (accepted) return yield* open(initial);
 			}
 		}
-		const choices: unknown = flags.choices
-			? given ? yield* chosenWithFlags(flags.choices, given, initial) : yield* readJson(flags.choices)
+		const choices: SetupChoices | undefined = flags.choices
+			? given ? yield* chosenWithFlags(flags.choices, given, initial) : yield* readChoices(flags.choices)
 			: out.jsonMode || flags.output
 			? initial.choices
 			: yield* unprompted(chooseSetup(initial, ask, out), () => Effect.undefined);
@@ -242,20 +243,22 @@ export const adopt = adoptCommand(
 	checkoutArg,
 );
 
-function chosenWithFlags(file: string, given: SetupFlagValues, plan: SetupPlan) {
+function readChoices(file: string): Effect.Effect<SetupChoices, CLIError> {
 	return Effect.gen(function*() {
 		const parsed = safeDecode(setupChoicesSchema, yield* readJson(file));
-		if (!parsed.success) {
-			const [issue] = schemaIssues(parsed.error);
-			return yield* Effect.fail(
-				failure(
-					`--choices ${file}: ${issue ? `${issue.path.join('.')}: ${issue.message}` : parsed.error.message}`,
-					'INVALID_CHOICES',
-				),
-			);
-		}
-		return yield* applySetupFlags(parsed.data, given, plan);
+		if (parsed.success) return parsed.data;
+		const [issue] = schemaIssues(parsed.error);
+		return yield* Effect.fail(
+			failure(
+				`--choices ${file}: ${issue ? `${issue.path.join('.')}: ${issue.message}` : parsed.error.message}`,
+				'INVALID_CHOICES',
+			),
+		);
 	});
+}
+
+function chosenWithFlags(file: string, given: SetupFlagValues, plan: SetupPlan) {
+	return readChoices(file).pipe(Effect.flatMap(choices => applySetupFlags(choices, given, plan)));
 }
 
 function packageRows(plan: SetupPlan, ids: readonly string[], required: readonly string[], look: Look) {

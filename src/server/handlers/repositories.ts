@@ -28,6 +28,7 @@ import type { Context } from '@/server/handlers/kit.ts';
 import { admin, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
+import type { SetupChoices } from '@/setup/contract.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
@@ -149,7 +150,7 @@ export const repositoryEndpoints = {
 		})),
 } as const;
 
-function setupReview(input: { repository: string; choices?: unknown }, context: Context) {
+function setupReview(input: { repository: string; choices?: SetupChoices | undefined }, context: Context) {
 	const { service } = context;
 	return Effect.gen(function*() {
 		yield* reference(input.repository);
