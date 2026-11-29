@@ -19,7 +19,7 @@ import { onRequest } from '@/middleware';
 import type { Publication } from '@/publication/publication.ts';
 import { goManager } from '@/publication/registries/go.ts';
 import { jsrManager } from '@/publication/registries/jsr.ts';
-import { verifyImage } from '@/publication/registries/oci.ts';
+import { ociManager } from '@/publication/registries/oci.ts';
 import { pypiManager } from '@/publication/registries/pypi.ts';
 import type { Manager } from '@/publication/registries/registry.ts';
 import { registryLayer } from '@/publication/registries/registry.ts';
@@ -109,14 +109,14 @@ test('JSR setup reads cancel on both success and error responses', async () => {
 
 test('OCI authentication, manifest bytes, and GitHub release downloads cancel and unlock', async () => {
 	const image = { ...publication('npm', 'ghcr.io/octo/widget'), digest: `sha256:${'a'.repeat(64)}` };
-	await interruptBody(response => verifyImage(image, input =>
+	await interruptBody(response => ociManager.verifyPublication(image, input =>
 		Promise.resolve(
 			String(input).includes('/token') ? response : new Response(null, { status: 401 }),
 		))
 	);
 	await interruptBody(response => {
 		response.headers.set('docker-content-digest', image.digest);
-		return verifyImage(image, () => Promise.resolve(response));
+		return ociManager.verifyPublication(image, () => Promise.resolve(response));
 	});
 	await interruptBody(response =>
 		new RepositoryGateway(world.env, Number(world.env.OWNER_ID), () => Promise.resolve(response))

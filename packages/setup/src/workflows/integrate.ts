@@ -19,7 +19,7 @@ import { precondition } from '@/kernel/errors/domain-error.ts';
 import { yaml, yamlData } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/publication/contract.ts';
-import { crateOutcome, plainCrateNames } from '@/publication/crate-script.ts';
+import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
@@ -916,7 +916,7 @@ function integrate(
 				name: pkg.name,
 				version: expression(`fromJSON(steps.${id}.outputs.context).version`),
 				required: required.includes(packageId(pkg)),
-				outcome: step === 'beepboop_publish' && crateOutcome(choice.commands, pkg.name)
+				outcome: step === 'beepboop_publish' && isCratePublishScript(choice.commands, pkg.name)
 					? expression(
 						`case(steps.${step}.outputs['${pkg.name}'] == 'succeeded', 'succeeded', steps.${step}.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed')`,
 					)

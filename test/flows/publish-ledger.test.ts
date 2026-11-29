@@ -51,7 +51,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { publishWaitMinutes } from '@/publication/contract.ts';
 import { ledgerSchema } from '@/publication/ledger.ts';
-import { distributionLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
+import { pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 import type { Command, Runner } from '@/publication/runner/publish.ts';
 import { command, publicRepository, publishPackages, requireAll } from '@/publication/runner/publish.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -1380,17 +1380,17 @@ test('Python core metadata needs a long description, a license, a license file a
 });
 
 test('a Python distribution ships a license file at the sdist root, in LICENSES/ or in the wheel dist-info', () => {
-	expect(distributionLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/PKG-INFO', 'lint_py-1.1.0/LICENSE.txt'])).toBe(
+	expect(pythonArchiveLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/PKG-INFO', 'lint_py-1.1.0/LICENSE.txt'])).toBe(
 		true,
 	);
-	expect(distributionLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/LICENSES/MIT.txt'])).toBe(true);
-	expect(distributionLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/src/lint_py/LICENSE'])).toBe(false);
-	expect(distributionLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py-1.1.0.dist-info/licenses/LICENSE'])).toBe(
+	expect(pythonArchiveLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/LICENSES/MIT.txt'])).toBe(true);
+	expect(pythonArchiveLicensed('lint_py-1.1.0.tar.gz', ['lint_py-1.1.0/src/lint_py/LICENSE'])).toBe(false);
+	expect(pythonArchiveLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py-1.1.0.dist-info/licenses/LICENSE'])).toBe(
 		true,
 	);
-	expect(distributionLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py-1.1.0.dist-info/COPYING'])).toBe(true);
+	expect(pythonArchiveLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py-1.1.0.dist-info/COPYING'])).toBe(true);
 	expect(
-		distributionLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py/LICENSE', 'lint_py-1.1.0.dist-info/METADATA']),
+		pythonArchiveLicensed('lint_py-1.1.0-py3-none-any.whl', ['lint_py/LICENSE', 'lint_py-1.1.0.dist-info/METADATA']),
 	)
 		.toBe(false);
 });

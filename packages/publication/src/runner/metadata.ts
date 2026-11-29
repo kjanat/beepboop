@@ -37,7 +37,7 @@ export function pythonMissing(metadata: string, licensed: boolean): string[] {
 	});
 }
 
-export function distributionLicensed(file: string, entries: readonly string[]): boolean {
+export function pythonArchiveLicensed(file: string, entries: readonly string[]): boolean {
 	if (!file.endsWith('.tar.gz')) {
 		return entries.some(entry => /\.dist-info\/(?:licenses\/[^/]|(?:licen[cs]e|copying)[^/]*$)/i.test(entry));
 	}

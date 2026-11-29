@@ -266,6 +266,6 @@ export function pacedPublication(record: LedgerRecord, until: number): Publicati
 	};
 }
 
-export function reservation(publicationStatus: Package['publicationStatus']): PublishKind {
+export function publishKindOf(publicationStatus: Package['publicationStatus']): PublishKind {
 	return publicationStatus === 'missing' ? 'new' : 'update';
 }

@@ -4,6 +4,7 @@ import { cli, command, flag } from '@kjanat/dreamcli';
 import { Effect, Result } from 'effect';
 import { attemptPromise, HostFailure, parse, readJson } from '@/host/files.ts';
 import { outputEntry } from '@/host/github-output.ts';
+import { stableVersion } from '@/publication/distribution/assets.ts';
 import { generateManifests, renderManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
 
 export const generate = command('generate')
@@ -11,7 +12,7 @@ export const generate = command('generate')
 	.flag('config', flag.path({ type: 'file' }).env().required().describe('Package metadata JSON file'))
 	.flag(
 		'version',
-		flag.string({ pattern: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/ }).env().required().describe(
+		flag.string({ pattern: stableVersion }).env().required().describe(
 			'Stable release version, MAJOR.MINOR.PATCH',
 		),
 	)

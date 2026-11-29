@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { discoverers } from '@/discovery/managers/builtins.ts';
 import { fromPromise } from '@/kernel/errors/classify.ts';
 import { responseBytes, responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -8,10 +9,11 @@ import { record } from '@/kernel/schema/result.ts';
 import type { Publication } from '@/publication/publication.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
 import { VerificationOutcome } from '@/publication/registries/outcome.ts';
+import type { Adapter } from '@/publication/registries/registry.ts';
 import { checkOutcomes, verificationFailure } from '@/publication/registries/verification.ts';
 
 /** Public distribution verification. Never forwards GitHub or vault credentials to registries. */
-export function verifyImage(publication: Publication, request: Fetcher = platformFetch): Effect.Effect<CheckOutcome> {
+function verifyImage(publication: Publication, request: Fetcher = platformFetch): Effect.Effect<CheckOutcome> {
 	const [, host, image] = publication.name.match(/^(ghcr\.io|docker\.io)\/([a-z0-9][a-z0-9._/-]*)$/) ?? [];
 	if (!image || image.includes('..') || !/^[\w][\w.-]{0,127}$/.test(publication.version)) {
 		return Effect.succeed(VerificationOutcome.Rejected({}));
@@ -61,3 +63,4 @@ export function verifyImage(publication: Publication, request: Fetcher = platfor
 		return result.published(digest);
 	}).pipe(Effect.orElseSucceed(() => result.failed(verificationFailure)));
 }
+export const ociManager = { ...discoverers.oci, verifyPublication: verifyImage } satisfies Adapter<'oci'>;

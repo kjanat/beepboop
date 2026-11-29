@@ -13,7 +13,7 @@ import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
 import { claimStep, nextStep, publishWaitMinutes, releasedState, settledStep } from '@/publication/contract.ts';
-import { distributionLicensed, npmManifest, npmMissing, pythonMissing } from '@/publication/runner/metadata.ts';
+import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
 export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}
 
@@ -192,7 +192,7 @@ function build(
 				files,
 				file =>
 					checked(runner, file.endsWith('.tar.gz') ? ['tar', '-tzf', file] : ['unzip', '-Z1', file], '.').pipe(
-						Effect.map(listing => distributionLicensed(file, listing.split('\n').map(line => line.trim()))),
+						Effect.map(listing => pythonArchiveLicensed(file, listing.split('\n').map(line => line.trim()))),
 					),
 			);
 			return { digest: yield* sha256(sdist), files, missing: pythonMissing(metadata, listings.includes(true)) };

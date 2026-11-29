@@ -19,9 +19,9 @@ import {
 	pacedPublication,
 	publicationOf,
 	publish,
+	publishKindOf,
 	rateLimit,
 	released,
-	reservation,
 	reuse,
 	runHolder,
 	view,
@@ -213,7 +213,7 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 				held: PublishKind | undefined,
 			) {
 				const inventory = yield* store.inventory(repositoryId);
-				const kind = held ?? reservation(inventory?.packages.find(matches)?.publicationStatus);
+				const kind = held ?? publishKindOf(inventory?.packages.find(matches)?.publicationStatus);
 				const allowedAt = yield* pacing.reserve(manager, kind, reservationId);
 				return { kind, allowedAt };
 			});
