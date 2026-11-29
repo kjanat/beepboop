@@ -111,7 +111,7 @@ async function release(repository: Repository, stream = 'main') {
 
 async function rendered(component: 'Releases' | 'Repositories', query: string) {
 	const section = component === 'Releases' ? 'prepare' : 'repositories';
-	const context = { env: world.env, actor: adminSubject };
+	const context = { env: world.env, actor: adminSubject, query: Object.fromEntries(new URLSearchParams(query)) };
 	const data = component === 'Releases'
 		? await world.run(loaders.prepare(context))
 		: await world.run(loaders.repositories(context));

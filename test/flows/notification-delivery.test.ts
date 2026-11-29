@@ -250,7 +250,7 @@ test.each(['bad json', '{}'])(
 		const listed = await call(routes.notificationsList, {}, cliTransport(world, await world.cliSession()));
 		expect(listed.deliveries).toContainEqual(expect.objectContaining(expected));
 		expect(listed.deliveries).toHaveLength(2);
-		const data = await world.run(loaders.notifications({ env: world.env, actor: adminSubject }));
+		const data = await world.run(loaders.notifications({ env: world.env, actor: adminSubject, query: {} }));
 		type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
 		const module = mutableStruct({
 			default: Schema.declare<Component>((value): value is Component => typeof value === 'function'),

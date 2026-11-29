@@ -935,7 +935,7 @@ test('a deprecated key loads under its new name and warns in the refresh, the se
 	expect(preview.status).toBe(200);
 	expect(field(preview.body, 'notes')).toEqual(expect.arrayContaining([warning]));
 
-	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject }));
+	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject, query: {} }));
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Repositories.astro'));
 	const html = await (await experimental_AstroContainer.create()).renderToString(
 		decodeSync(componentModule, loaded).default,

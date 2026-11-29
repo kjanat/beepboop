@@ -228,8 +228,21 @@ test('the releases page still receives a fresh succeeded run when 200 unfinished
 			10 + index,
 		]),
 	]);
-	const data = await world.run(loaders.prepare({ env: world.env, actor: 'admin' }));
+	const data = await world.run(loaders.prepare({ env: world.env, actor: 'admin', query: {} }));
 	expect(data.executions.map(entry => entry.id)).toEqual(['done']);
+});
+
+test('the prepare page parses its repository ID and stream from the query', async () => {
+	const prepare = (query: Record<string, string>) =>
+		world.run(loaders.prepare({ env: world.env, actor: 'admin', query }));
+	const chosen = await prepare({ repository: '42', stream: 'main' });
+	expect([chosen.selectedRepositoryId, chosen.selectedStreamName]).toEqual([42, 'main']);
+	const malformed = await prepare({ repository: 'octo/widget', stream: 'main' });
+	expect([malformed.selectedRepositoryId, malformed.selectedStreamName]).toEqual([undefined, undefined]);
+	const repositories = await world.run(
+		loaders.repositories({ env: world.env, actor: 'admin', query: { repository: 'octo/widget' } }),
+	);
+	expect(repositories.selectedRepositoryName).toBe('octo/widget');
 });
 
 test('the run list reads executions in index order and caps the blocked rows that stay blocked', async () => {

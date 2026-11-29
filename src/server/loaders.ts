@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { CliSession as StoredCliSession } from '@/auth/adapters/d1/cli-sessions.ts';
 import type { Automation, AutomationBindings, AutomationService } from '@/automation/service.ts';
 import { withAutomation } from '@/automation/service.ts';
@@ -7,11 +7,14 @@ import type { ActiveCredential } from '@/credentials/adapters/d1/credentials.ts'
 import type { SecretDelivery } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { UnreadableRepository } from '@/discovery/adapters/d1/repositories.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import type { Readable } from '@/domain/problems/decoding.ts';
 import { readableValues } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
+import { mutableStruct, numberFromInput, safeDecode } from '@/kernel/schema/structs.ts';
 import { watchedPackages } from '@/notifications/package-watch.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { Section } from '@/server/sections.ts';
@@ -19,7 +22,28 @@ import type { Section } from '@/server/sections.ts';
 export interface LoaderContext {
 	env: AutomationBindings;
 	actor: string;
-	repository?: string;
+	query: Readonly<Record<string, string>>;
+}
+
+const repositoryNameQuery = mutableStruct({ repository: Schema.optional(textSchema) });
+const prepareQuery = mutableStruct({
+	repository: Schema.optional(
+		numberFromInput.check(Schema.isInt()).check(Schema.isGreaterThan(0)).check(
+			Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
+		),
+	),
+	stream: Schema.optional(textSchema),
+});
+type RepositoryNameQuery = Decoded<typeof repositoryNameQuery>;
+type PrepareQuery = Decoded<typeof prepareQuery>;
+
+function parsedRepositoryNameQuery(query: LoaderContext['query']): RepositoryNameQuery {
+	const parsed = safeDecode(repositoryNameQuery, query);
+	return parsed.success ? parsed.data : {};
+}
+function parsedPrepareQuery(query: LoaderContext['query']): PrepareQuery {
+	const parsed = safeDecode(prepareQuery, query);
+	return parsed.success ? parsed.data : {};
 }
 
 export type Panel<T> = { kind: 'loaded'; value: T } | { kind: 'failed' };
@@ -87,7 +111,7 @@ export const loaders = {
 			})),
 		);
 	}),
-	repositories: (_context) => withAutomation(service => {
+	repositories: ({ query }) => withAutomation(service => {
 		return Effect.all([
 			repositories(service),
 			service.store.onboardingPulls(),
@@ -96,6 +120,7 @@ export const loaders = {
 			Effect.map(([repositoryRows, onboarding, latestWinget]) => ({
 				section: 'repositories' as const,
 				repositories: repositoryRows,
+				selectedRepositoryName: parsedRepositoryNameQuery(query).repository,
 				onboarding,
 				latestWinget,
 			})),
@@ -135,16 +160,19 @@ export const loaders = {
 			})),
 		);
 	}),
-	prepare: (_context) => withAutomation(service => {
+	prepare: ({ query }) => withAutomation(service => {
 		return Effect.all([repositories(service), service.store.succeededExecutions()], concurrent).pipe(
 			Effect.map(([repositoryRows, succeeded]) => ({
 				section: 'prepare' as const,
 				repositories: repositoryRows.readable,
 				executions: succeeded,
+				selectedRepositoryId: parsedPrepareQuery(query).repository,
+				selectedStreamName: parsedPrepareQuery(query).stream,
 			})),
 		);
 	}),
-	executions: ({ repository }) => withAutomation(service => Effect.clockWith(clock => {
+	executions: ({ query }) => withAutomation(service => Effect.clockWith(clock => {
+		const { repository } = parsedRepositoryNameQuery(query);
 		return repositories(service).pipe(
 			Effect.flatMap(repositoryRows => {
 				const selected = repositoryRows.readable.find(entry => entry.name === repository);

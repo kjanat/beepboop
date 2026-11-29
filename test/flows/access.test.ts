@@ -61,7 +61,7 @@ function refusal(response: Reply): { status: number; error: string } {
 }
 
 async function badge(): Promise<string> {
-	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject }));
+	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject, query: {} }));
 	const loaded: unknown = await import(repositoriesComponent);
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {

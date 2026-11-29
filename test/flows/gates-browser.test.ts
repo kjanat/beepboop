@@ -88,7 +88,7 @@ test('the repository page lists the release gates of a stream and switches one o
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
 
-	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject }));
+	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject, query: {} }));
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Repositories.astro'));
 	const container = await experimental_AstroContainer.create();
 	window.document.body.innerHTML = await container.renderToString(decodeSync(componentModule, loaded).default, {

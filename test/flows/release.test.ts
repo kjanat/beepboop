@@ -728,7 +728,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 test('the runs loader reads one repository when the page names it', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const load = (name?: string) =>
-		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
 	const named = await load(repository.name);
 	expect([named.selected, named.repositories, named.executions.readable.map(run => run.id)]).toEqual([
 		repository.name,
@@ -1932,7 +1932,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	await insert.bind(failure.id, failure.repositoryId, failure.state, JSON.stringify(failure), failure.updatedAt).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 	const load = (name?: string) =>
-		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
 	for (const data of [await load(), await load(repository.name)]) {
 		expect(data.executions.readable).toHaveLength(200);
 		expect(data.executions.readable.some(run => run.id === 'part-one' || run.id === 'part-two')).toBe(false);
@@ -2101,7 +2101,7 @@ test('repository filters render only their own readable and unreadable runs even
 	await insert.bind('broken-only', 100, 'failed', '{bad', 1).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 	const load = (name?: string) =>
-		world.run(loaders.executions({ env: world.env, actor: 'admin', ...(name ? { repository: name } : {}) }));
+		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
 	const all = await load();
 	expect(all.executions.readable).toHaveLength(200);
 	expect(all.repositories).toEqual(['octo/broken', 'octo/gadget', 'octo/widget']);

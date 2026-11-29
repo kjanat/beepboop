@@ -35,7 +35,7 @@ const [view, outage] = await Effect.runPromise(
 			load(section, {
 				env,
 				actor,
-				repository: Astro.url.searchParams.get('repository') ?? undefined,
+				query: Object.fromEntries(Astro.url.searchParams),
 			}),
 			panel('github-status', githubOutage),
 		], { concurrency: 'unbounded' }).pipe(

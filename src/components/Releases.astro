@@ -30,9 +30,8 @@ const available = data.repositories.flatMap(r => {
 	const state = readiness(r);
 	return state.kind === 'ready' ? [state.repository] : [];
 });
-const repository =
-	available.find(r => String(r.id) === Astro.url.searchParams.get('repository'))
-		?? available[0];
+const repository = available.find(r => r.id === data.selectedRepositoryId)
+	?? available[0];
 const streams = Object.entries(repository?.configuration?.streams ?? {});
 const capabilities = new Map(
 	repository
@@ -41,13 +40,12 @@ const capabilities = new Map(
 		) => [name, releaseCapability(configured, repository.inventory)])
 		: [],
 );
-const streamName =
-	streams.some(([name]) => name === Astro.url.searchParams.get('stream'))
-		? (Astro.url.searchParams.get('stream') ?? undefined)
-		: (streams.find(([name]) => {
-			const found = capabilities.get(name);
-			return found !== undefined && releasable(found);
-		}) ?? streams[0])?.[0];
+const streamName = streams.some(([name]) => name === data.selectedStreamName)
+	? data.selectedStreamName
+	: (streams.find(([name]) => {
+		const found = capabilities.get(name);
+		return found !== undefined && releasable(found);
+	}) ?? streams[0])?.[0];
 const stream = streamName
 	? repository?.configuration?.streams[streamName]
 	: undefined;

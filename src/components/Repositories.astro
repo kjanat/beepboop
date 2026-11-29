@@ -29,7 +29,7 @@ interface Props {
 	data: ViewOf<'repositories'>;
 }
 const { data } = Astro.props;
-const selected = Astro.url.searchParams.get('repository');
+const selected = data.selectedRepositoryName;
 const repositories = [...data.repositories.readable].sort((left, right) =>
 	Number(right.name === selected) - Number(left.name === selected)
 );
