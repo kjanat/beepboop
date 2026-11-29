@@ -158,6 +158,5 @@ export const existingTriggersDescription = described(
 export const preparationResultFields = {
 	url: Schema.String,
 	head: Schema.String,
-	kind: Schema.Literals(['pull-request', 'commit']).annotate({ deprecated: true }),
-	versionLands: versionLandingSchema,
+	kind: versionLandingSchema,
 };

@@ -65,9 +65,9 @@ version whose preparation failed or was cancelled restarts it.
 The response is a preparation execution. Its immutable plan includes all groups
 and the operation graph. With `prepare.workflow`, the repository workflow applies
 the plan and regenerates lockfiles. Otherwise, Beepboop prepares the PR directly.
-The PR URL and commit appear in `preparation.result`, whose `kind` is
-`pull-request` or `commit`. `preparation._tag` is `Delegated` for workflow
-preparation and `Managed` for direct preparation.
+The PR URL and commit appear in `preparationResult`, whose `kind` is
+`via-version-pr` or `via-direct-commit`. `preparation._tag` is `Delegated` for
+workflow preparation and `Managed` for direct preparation.
 
 Managed preparation journals the proposed commit before publishing its branch.
 After interruption it resumes that exact commit. A changed branch or closed PR

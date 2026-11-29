@@ -1212,6 +1212,10 @@ test('release follows a started release through the bump, checks, dispatch and p
 	]));
 	expect(started.activity).toContainEqual(expect.objectContaining({ type: 'progress:done' }));
 	expect(prepareCalls()).toHaveLength(1);
+	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
+	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
+		{ kind: 'via-direct-commit', url: expect.any(String), head: expect.any(String) },
+	]);
 });
 
 test('activity output stays out of JSON output', async () => {
@@ -1677,6 +1681,14 @@ test('release links the version PR of a started release and stops following for 
 		text: `Version PR https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
 	});
 	expect(result.stdout.join('')).toContain('Merging the version PR publishes the release, and nothing asks again.');
+	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
+	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
+		{
+			kind: 'via-version-pr',
+			url: `https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
+			head: expect.any(String),
+		},
+	]);
 });
 
 test('release stops with the reason when the version bump fails', async () => {

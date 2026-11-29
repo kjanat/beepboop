@@ -219,7 +219,7 @@ export function followRelease(
 				}
 				if (execution.state === 'succeeded' && prepared) {
 					announced = true;
-					if (prepared.versionLands === 'via-version-pr') {
+					if (prepared.kind === 'via-version-pr') {
 						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
 						out.log('Merging the version PR publishes the release, and nothing asks again.');
 						return;

@@ -30,8 +30,7 @@ export function executionViewOf(execution: Execution) {
 		releaseUrl: tag === undefined ? undefined : githubHref(execution.repository, 'releases', 'tag', tag),
 		workflowFile: execution.workflow?.file,
 		preparationResult: result && {
-			kind: result.kind,
-			versionLands: versionLandingOfPreparationResult[result.kind],
+			kind: versionLandingOfPreparationResult[result.kind],
 			url: result.url,
 			head: result.head,
 		},
