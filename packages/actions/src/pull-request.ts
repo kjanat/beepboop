@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
-import type { ActionFailure, Environment, Invalid, } from '@/actions/protocol.ts';
+import type { ActionFailure, Environment, Invalid } from '@/actions/protocol.ts';
 import { attempt, fail, required } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
