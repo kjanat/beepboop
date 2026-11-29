@@ -12,7 +12,7 @@ import { pullRequestTransport } from '@/actions/pull-request.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
-import { Automation, applicationLayer } from '@/automation/service';
+import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { routes } from '@/contract/routes';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { semVer } from '@/domain/version.ts';
@@ -201,7 +201,7 @@ test('authentication caches JWKS across application layers, isolates transports,
 			service.authentication.workflowKeys,
 		));
 	const run = <A, E>(effect: Effect.Effect<A, E, Automation>, http = transport) =>
-		Effect.runPromise(effect.pipe(Effect.provide(applicationLayer(world.env, undefined, http))));
+		Effect.runPromise(effect.pipe(Effect.provide(applicationLayerFromUnparsedBindings(world.env, undefined, http))));
 	expect(await run(admin)).toBe(adminSubject);
 	expect((await run(workflow)).runId).toBe(1);
 	unavailable = true;
@@ -250,7 +250,7 @@ test('concurrent JWKS fetches retain independent cancellation and successful key
 					? administrator(adminRequest, world.env, service.authentication).pipe(Effect.asVoid)
 					: workflowIdentity(workflowRequest, origin, Number(world.env.OWNER_ID), service.authentication.workflowKeys)
 						.pipe(Effect.asVoid));
-			const check = verify.pipe(Effect.provide(applicationLayer(world.env, undefined, transport)));
+			const check = verify.pipe(Effect.provide(applicationLayerFromUnparsedBindings(world.env, undefined, transport)));
 			const interrupted = yield* Effect.forkChild(check);
 			yield* Deferred.await(first);
 			const successful = yield* Effect.forkChild(check);

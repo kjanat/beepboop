@@ -7,7 +7,12 @@ import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import type { Credentials } from '@/automation/gateway.ts';
 import { RepositoryGateway } from '@/automation/gateway.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests';
-import { currentOptions, maintainSetup, rebuildingStatus, setupEdits } from '@/automation/setup-proposal-maintenance.ts';
+import {
+	currentOptions,
+	maintainSetup,
+	rebuildingStatus,
+	setupEdits,
+} from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import { repositorySnapshot } from '@/automation/snapshot';
 import { Store } from '@/automation/store';
@@ -19,6 +24,8 @@ import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries
 import type { Grant } from '@/credentials/grant.ts';
 import { isRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
 import { secretsLayer, Vault } from '@/credentials/vault.ts';
+import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
+import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import { discover } from '@/discovery/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
@@ -56,7 +63,6 @@ import {
 	decodeSync,
 	looseStruct,
 	mutableArray,
-	mutableRecord,
 	mutableStruct,
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
@@ -116,7 +122,9 @@ export interface AutomationBindings extends AuthBindings, Credentials, WinGetBin
 	VAULT_ACTIVE_KEY: string;
 	NOTIFICATION_QUEUE: NotificationQueue;
 }
-export const vaultKeys = Schema.fromJsonString(mutableRecord(Schema.String, Schema.String));
+export interface ParsedAutomationBindings extends AutomationBindings {
+	readonly vaultKeyring: VaultKeyring;
+}
 
 export class AutomationService {
 	constructor(
@@ -1086,7 +1094,7 @@ export const authenticationLayer = Layer.effect(
 );
 
 export function applicationLayer(
-	env: AutomationBindings,
+	env: ParsedAutomationBindings,
 	defer?: (work: Promise<void>) => void,
 	transport: Fetcher = platformFetch,
 ) {
@@ -1102,13 +1110,10 @@ export function applicationLayer(
 		ApplicationSecrets,
 		Effect.gen(function*() {
 			const db = yield* Database;
-			const { env } = yield* ApplicationConfiguration;
-			const keys = yield* fromSync(() => decodeSync(vaultKeys, env.VAULT_KEYS));
 			return new Vault(
 				new AuditStore(db),
 				{ credentials: new CredentialStore(db), grants: new GrantStore(db), deliveries: new SecretDeliveryStore(db) },
-				keys,
-				env.VAULT_ACTIVE_KEY,
+				env.vaultKeyring,
 			);
 		}),
 	);
@@ -1119,6 +1124,17 @@ export function applicationLayer(
 }
 
 export function withAutomation<A, E, R>(
+export function applicationLayerFromUnparsedBindings(
+	env: AutomationBindings,
+	defer?: (work: Promise<void>) => void,
+	transport: Fetcher = platformFetch,
+) {
+	return Layer.unwrap(Result.match(parseVaultKeyring(env), {
+		onSuccess: vaultKeyring => Effect.succeed(applicationLayer({ ...env, vaultKeyring }, defer, transport)),
+		onFailure: problem => Effect.fail(precondition(describeVaultKeyringProblem(problem))),
+	}));
+}
+
 	use: (service: AutomationService) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | Automation> {
 	return Effect.flatMap(Automation, use);

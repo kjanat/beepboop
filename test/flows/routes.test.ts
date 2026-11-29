@@ -419,6 +419,25 @@ test('a broken Worker configuration fails with a logged internal error', async (
 	expect(logged.some(line => line.includes('Worker configuration invalid: OWNER_ID'))).toBe(true);
 });
 
+test('an active vault key missing from the keyring fails the Worker configuration', async () => {
+	runtimeEnv.VAULT_ACTIVE_KEY = 'v9';
+	const logged: string[] = [];
+	const error = console.error;
+	console.error = (...values: unknown[]) => logged.push(values.map(String).join(' '));
+	try {
+		const response = await reply(
+			await serve(new Request(`${origin}/api/repositories`, { headers: { Authorization: 'Bearer x' } })),
+		);
+		expect(response.status).toBe(500);
+	} finally {
+		console.error = error;
+	}
+	expect(
+		logged.some(line => line.includes('Worker configuration invalid: VAULT_ACTIVE_KEY v9 is not a key in VAULT_KEYS')),
+	)
+		.toBe(true);
+});
+
 test('the Actions request builders produce bodies the server parses', async () => {
 	const { endpoints, modes, requestBody } = await import('@/actions/protocol.ts');
 	const ids = {

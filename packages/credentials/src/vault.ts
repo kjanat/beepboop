@@ -4,12 +4,13 @@ import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { Grant, SecretGrant, WorkflowRun } from '@/credentials/grant.ts';
 import { allowsRun, isRuntimeGrant } from '@/credentials/grant.ts';
+import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { SecretTarget } from '@/github/secrets.ts';
 import { putSecret } from '@/github/secrets.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { base64, bytes } from '@/kernel/crypto/base64.ts';
-import { fromPromise, fromSync } from '@/kernel/errors/classify.ts';
+import { fromPromise } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { forbidden, invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
@@ -45,22 +46,19 @@ export class Vault {
 	constructor(
 		private audit: AuditStore,
 		private stores: CredentialStores,
-		private keyring: Record<string, string>,
-		private activeKey: string,
+		private keyring: VaultKeyring,
 	) {}
 	private key(id: string): Effect.Effect<CryptoKey, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const value = this.keyring[id];
-			if (!value) return yield* precondition('Encryption key unavailable');
-			const raw = yield* fromSync(() => bytes(value));
-			if (raw.length !== 32) return yield* precondition('Encryption key must be 32 bytes');
+			const raw = this.keyring.keys.get(id);
+			if (!raw) return yield* precondition('Encryption key unavailable');
 			return yield* fromPromise(() => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));
 		});
 	}
 	private seal(additional: string, value: string): Effect.Effect<{ ciphertext: string; iv: string }, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const iv = crypto.getRandomValues(new Uint8Array(12));
-			const key = yield* this.key(this.activeKey);
+			const key = yield* this.key(this.keyring.activeKeyId);
 			const ciphertext = yield* fromPromise(() =>
 				crypto.subtle.encrypt(
 					{ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(additional) },
@@ -92,8 +90,8 @@ export class Vault {
 		return Effect.gen({ self: this }, function*() {
 			yield* validCredential(alias, value);
 			const version = yield* this.stores.credentials.nextVersion(alias);
-			const sealed = yield* this.seal(`${alias}:${version}:${this.activeKey}`, value);
-			yield* this.stores.credentials.store({ alias, version, keyId: this.activeKey, ...sealed });
+			const sealed = yield* this.seal(`${alias}:${version}:${this.keyring.activeKeyId}`, value);
+			yield* this.stores.credentials.store({ alias, version, keyId: this.keyring.activeKeyId, ...sealed });
 			yield* this.audit.record(actor, 'credential.replace', alias);
 			return version;
 		});

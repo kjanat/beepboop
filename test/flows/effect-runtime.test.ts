@@ -258,8 +258,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	const vault = new Vault(
 		new AuditStore(sql),
 		{ credentials: new CredentialStore(sql), grants: new GrantStore(sql), deliveries: new SecretDeliveryStore(sql) },
-		{},
-		'test',
+		{ keys: new Map(), activeKeyId: 'test' },
 	);
 	const http = () => Promise.resolve(Response.json({ injected: 'http' }));
 	const calls: string[] = [];

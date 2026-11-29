@@ -15,7 +15,7 @@ import { Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import type { Automation, AutomationBindings } from '@/automation/service';
-import { applicationLayer } from '@/automation/service';
+import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import * as fetcher from '@/kernel/http/fetcher.ts';
 import { TransientBackoff } from '@/kernel/http/retry.ts';
@@ -77,7 +77,7 @@ export class World {
 	readonly coordinators: FakeNamespace<AutomationCoordinator>;
 	readonly budgets: FakeNamespace<PublishBudget>;
 	readonly env: Environment;
-	readonly application: ReturnType<typeof applicationLayer>;
+	readonly application: ReturnType<typeof applicationLayerFromUnparsedBindings>;
 	private constructor(
 		private readonly actions: SigningKey,
 		private readonly openauth: SigningKey,
@@ -109,7 +109,7 @@ export class World {
 			NOTIFICATION_QUEUE: this.notificationQueue,
 		};
 		this.application = Layer.merge(
-			applicationLayer(this.env, deferBackground, this.network.fetch),
+			applicationLayerFromUnparsedBindings(this.env, deferBackground, this.network.fetch),
 			Layer.succeed(TransientBackoff, () => Schedule.forever),
 		);
 		this.network.serve('api.github.com', request => this.github.handle(request));

@@ -19,7 +19,7 @@ import { ReleaseWorkflowLauncher } from '@/automation/release-workflow-launcher.
 import { RunCallbacks } from '@/automation/run-callbacks.ts';
 import { RunObservation } from '@/automation/run-observation.ts';
 import type { AutomationBindings } from '@/automation/service';
-import { Automation, applicationLayer } from '@/automation/service';
+import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views';
@@ -173,7 +173,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(coordinatorLayer(ctx.storage)),
 							Layer.provide(Layer.merge(projectionSink, repositoryRevisions)),
 							Layer.provideMerge(auditTrail),
-							Layer.provideMerge(infrastructure ?? applicationLayer(env, work => ctx.waitUntil(work))),
+							Layer.provideMerge(
+								infrastructure ?? applicationLayerFromUnparsedBindings(env, work => ctx.waitUntil(work)),
+							),
 						),
 					),
 				),
