@@ -12,6 +12,11 @@ import { preparationResultFields } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { outcomes } from '@/publication/domain/publication.ts';
+import {
+	preparationPlanSchema,
+	releaseReferenceSchema,
+	resolvedInputSchema,
+} from '@/release/adapters/codecs/execution-v1.ts';
 import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
 import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
 import { plannedGroup, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
@@ -105,11 +110,11 @@ export const workflowBeginView = mutableStruct({
 	configurationWarnings: mutableArray(Schema.String),
 	publicationUrls: mutableRecord(Schema.String, Schema.String),
 	publicationUrl: Schema.optional(Schema.String),
-	plan: Schema.optional(Schema.Unknown),
-	resolvedInputs: Schema.optional(Schema.Unknown),
+	plan: Schema.optional(preparationPlanSchema),
+	resolvedInputs: Schema.optional(mutableArray(resolvedInputSchema)),
 	package: Schema.optional(mutableStruct({ id: Schema.String, manager: Schema.Literals(managerNames) })),
 	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
-	upstreamRelease: Schema.optional(Schema.Unknown),
+	upstreamRelease: Schema.optional(releaseReferenceSchema),
 	force: Schema.Boolean,
 });
 
