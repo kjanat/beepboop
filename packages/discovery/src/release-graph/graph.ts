@@ -108,6 +108,7 @@ export interface ReleaseGraph {
 	unresolved: string[];
 }
 
+const registryLikeOption = /^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/;
 const entryEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
 const downstreamDestinations: readonly Destination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
 const optionalDestinations: readonly Destination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
@@ -1349,7 +1350,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 				return Array.isArray(options)
 					&& options.filter(option =>
 						typeof option === 'string'
-						&& /^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/.test(option)
+						&& registryLikeOption.test(option)
 					).length >= 2;
 			}).map(([input]) => `${code(file)} input ${code(input)}`);
 		});

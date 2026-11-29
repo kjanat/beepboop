@@ -6,7 +6,7 @@ import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, parseReleaseIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 
@@ -26,7 +26,7 @@ function releaseDispatches(stream: Stream): Set<string> {
 		dispatched.add(name);
 		for (const dependency of binding.needs ?? []) visit(dependency);
 	};
-	visit('prepare');
+	visit(prepareOperation);
 	visit(releaseOperation);
 	for (const [name, binding] of operations) if (binding.each === 'package') visit(name);
 	return dispatched;

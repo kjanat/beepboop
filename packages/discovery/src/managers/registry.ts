@@ -109,7 +109,7 @@ export class DiscoveryRegistry {
 		}
 		const ordering = publicationOrder(result.packages);
 		if (ordering.kind === 'ordered') result.publicationOrder = ordering.order;
-		else result.diagnostics.push({ code: 'cycle', severity: 'blocking', message: `Error: ${ordering.message}` });
+		else result.diagnostics.push({ code: 'cycle', severity: 'blocking', message: ordering.message });
 		result.managers = [...new Set(result.managers)].filter(name => enabled.includes(name)).sort();
 		result.diagnostics = uniqueDiagnostics(result.diagnostics);
 		return result;

@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
@@ -272,7 +273,7 @@ export function behaviourChanges(edits: Edit[]): string[] {
 function buildJobs(source: string): Set<string> {
 	return new Set(
 		Object.keys(record(record(document(source)).jobs)).flatMap(job =>
-			job.startsWith('build-') ? [job.slice('build-'.length)] : []
+			job.startsWith(binaryBuildJobPrefix) ? [job.slice(binaryBuildJobPrefix.length)] : []
 		),
 	);
 }

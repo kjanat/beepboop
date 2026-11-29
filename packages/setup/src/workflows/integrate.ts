@@ -6,7 +6,12 @@ import { object } from '@/discovery/managers/manifest-editing.ts';
 import { workflowEvents } from '@/discovery/release-graph/calls.ts';
 import { actionRole, beepboopAction, beepboopActionReference } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
-import { beginJobId, begunSource, ownedBinaryJob } from '@/discovery/workflow-analysis/owned-binary-job.ts';
+import {
+	beginJobId,
+	begunSource,
+	binaryBuildJobPrefix,
+	ownedBinaryJob,
+} from '@/discovery/workflow-analysis/owned-binary-job.ts';
 import { jobObstacles } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
@@ -160,7 +165,7 @@ function sourceBefore(steps: Record<string, unknown>[], planned: number): boolea
 }
 function wiredJobs(jobs: Record<string, unknown>, stream: string, operation: string): string[] {
 	const generated = Object.entries(jobs).some(([name, job]) =>
-		name.startsWith('build-') && stepsOf(job).some(step => object(step.with).ref === begunSource)
+		name.startsWith(binaryBuildJobPrefix) && stepsOf(job).some(step => object(step.with).ref === begunSource)
 	);
 	return Object.keys(jobs).filter(name =>
 		!(generated && name === beginJobId && ownedBinaryJob(name, object(jobs[name])))

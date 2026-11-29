@@ -5,6 +5,7 @@ import { parsePresetReference } from '@/domain/preset.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { tagRefPrefix } from '@/domain/ref-policy.ts';
 import { rawFile, rawPreset } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
@@ -96,7 +97,7 @@ function matchingTags(
 					prefix ? `/${prefix.split('/').map(encodeURIComponent).join('/')}` : ''
 				}`,
 				token,
-			).pipe(Effect.map(rows => (rows ?? []).map(row => row.ref.slice('refs/tags/'.length)))), {
+			).pipe(Effect.map(rows => (rows ?? []).map(row => row.ref.slice(tagRefPrefix.length)))), {
 			concurrency: ioConcurrency,
 		});
 		return refs.flat();

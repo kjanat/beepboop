@@ -1,6 +1,7 @@
 import { Clock, Effect, Schema } from 'effect';
 import type { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import { discover } from '@/discovery/discover.ts';
+import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
@@ -110,7 +111,7 @@ export class RepositoryCatalog {
 			const discovered: RepositoryDiscovery = {
 				...snapshot.repository,
 				sha: snapshot.sha,
-				inventory: { packages: [], workflows: [], managers: [], diagnostics: [], publicationOrder: [] },
+				inventory: emptyInventory(),
 				presetShas: {},
 				diagnostics: [],
 				updatedAt: clock.currentTimeMillisUnsafe(),

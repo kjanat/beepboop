@@ -4,6 +4,7 @@ import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-policy.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
@@ -38,7 +39,7 @@ export function completeTaggedStreams(
 	inventory: Inventory,
 	graph: ReleaseGraph,
 ): Stream[] {
-	const tagged = streams.filter(stream => stream.observe?.some(entry => entry.ref?.startsWith('refs/tags/')));
+	const tagged = streams.filter(stream => stream.observe?.some(entry => entry.ref?.startsWith(tagRefPrefix)));
 	const taken = inventory.workflows.map(workflow => workflow.file);
 	const names = new Set(streams.map(entry => entry.name));
 	const completions = new Map(
@@ -73,9 +74,7 @@ function completeTaggedStream(
 	if (stream.prepare || stream.release) return;
 	const refs = [
 		...new Set(
-			(stream.observe ?? []).flatMap(entry =>
-				entry.ref?.startsWith('refs/tags/') && entry.ref.endsWith('*') ? [entry.ref.slice(10, -1)] : []
-			),
+			(stream.observe ?? []).flatMap(entry => observedTagPrefix(entry.ref) ?? []),
 		),
 	];
 	const [tagPrefix] = refs;

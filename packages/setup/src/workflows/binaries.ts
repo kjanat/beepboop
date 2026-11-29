@@ -1,4 +1,4 @@
-import { beginJobId, begunSource } from '@/discovery/workflow-analysis/owned-binary-job.ts';
+import { beginJobId, begunSource, binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { platforms } from '@/domain/binary-platforms.ts';
 import { hostedRunners } from '@/domain/runners.ts';
@@ -50,7 +50,7 @@ export function assetConflicts(release: BinaryRelease): string[] {
 }
 
 export function buildJobId(build: BinaryBuild): string {
-	return `build-${build.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
+	return `${binaryBuildJobPrefix}${build.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
 }
 
 const cargoAuditable = '0.7.7';

@@ -1,5 +1,6 @@
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { observedTagPrefix } from '@/domain/ref-policy.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 
@@ -23,9 +24,7 @@ function streamPrefixes(stream: Stream): string[] {
 		...new Set([
 			...(stream.release?.tagPrefix === undefined ? [] : [stream.release.tagPrefix]),
 			...(stream.versionSource ? [stream.versionSource.prefix] : []),
-			...(stream.observe ?? []).flatMap(entry =>
-				entry.ref?.startsWith('refs/tags/') && entry.ref.endsWith('*') ? [entry.ref.slice(10, -1)] : []
-			),
+			...(stream.observe ?? []).flatMap(entry => observedTagPrefix(entry.ref) ?? []),
 		]),
 	];
 }

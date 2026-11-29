@@ -15,6 +15,7 @@ import {
 import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/release-graph/package-managers.ts';
 import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
+import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -45,8 +46,9 @@ const releaseEvidence: readonly RegExp[] = [
 	/^\.tool-versions$/,
 	/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+$/,
 ];
+const discoveryFileLimit = 400;
 const contents: readonly RegExp[] = [
-	/^\.github\/beepboop\.json$/,
+	new RegExp(`^${escapeRegExp(configurationPath)}$`),
 	/^pnpm-workspace\.ya?ml$/,
 	/^actions\/(?:begin|prepare|report)\/action\.ya?ml$/,
 	pkgbuildFile,
@@ -252,7 +254,7 @@ export function buildSnapshot(
 		const included = blobs.filter(path => !excluded.test(path) && (marker(path) || content(path)));
 		const blank = new Set(included.filter(path => marker(path) && !extraPaths.includes(path)));
 		const fetched = [...new Set([...extraPaths, ...included.filter(path => !blank.has(path))])];
-		if (fetched.length > 400) return yield* precondition('Discovery file limit exceeded');
+		if (fetched.length > discoveryFileLimit) return yield* precondition('Discovery file limit exceeded');
 		const read = new Map<string, string>();
 		const readAll = (paths: readonly string[]) =>
 			Effect.forEach(paths, path =>
@@ -270,7 +272,9 @@ export function buildSnapshot(
 				&& member(parentDirectory(path))
 			);
 			if (!claimed.length) break;
-			if (requested.size + claimed.length > 400) return yield* precondition('Discovery file limit exceeded');
+			if (requested.size + claimed.length > discoveryFileLimit) {
+				return yield* precondition('Discovery file limit exceeded');
+			}
 			for (const path of claimed) {
 				requested.add(path);
 				included.push(path);
@@ -283,7 +287,7 @@ export function buildSnapshot(
 			referenced.length;
 			referenced = referencedScripts(source.repository.name, blobs, read, requested)
 		) {
-			const batch = referenced.slice(0, Math.max(0, 400 - requested.size));
+			const batch = referenced.slice(0, Math.max(0, discoveryFileLimit - requested.size));
 			if (!batch.length) break;
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch);
@@ -295,7 +299,7 @@ export function buildSnapshot(
 		}
 		const sources = goMainSources(blobs.filter(path => !excluded.test(path))).slice(
 			0,
-			Math.max(0, 400 - requested.size),
+			Math.max(0, discoveryFileLimit - requested.size),
 		);
 		const goSources = Object.fromEntries(
 			(yield* Effect.forEach(
