@@ -12,6 +12,7 @@ import { contains, defaultRevision, repositoryId } from '@/github/repositories.t
 import type { GitObject } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
+import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubRejection, GitHubTransport, gitHubRequest } from '@/github/transport.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -39,7 +40,7 @@ export class RepositoryGateway {
 	call(
 		path: string,
 		token: string,
-		method = 'GET',
+		method: GitHubMethod = 'GET',
 		body?: unknown,
 		readOnlyGraphql = false,
 	): Effect.Effect<unknown, DomainError> {
@@ -56,7 +57,7 @@ export class RepositoryGateway {
 		schema: S,
 		path: string,
 		token: string,
-		method = 'GET',
+		method: GitHubMethod = 'GET',
 		body?: unknown,
 	): Effect.Effect<Decoded<S>, DomainError> {
 		return this.call(path, token, method, body).pipe(Effect.flatMap(value => Effect.fromResult(decode(schema, value))));

@@ -1,6 +1,6 @@
 import { Data, Effect } from 'effect';
 import { isJson } from '@/contract/http';
-import type { Route } from '@/contract/routes';
+import type { Method, Route } from '@/contract/routes';
 import type { ApiError } from '@/kernel/errors/domain-error.ts';
 import { errorEnvelope, securityKeyRequired } from '@/kernel/errors/domain-error.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -9,7 +9,7 @@ import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 export interface Outgoing {
-	method: 'GET' | 'POST';
+	method: Method;
 	path: string;
 	body: string | undefined;
 }

@@ -5,6 +5,7 @@ import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import { botIdentityOf, botLogin } from '@/github/bot-identity.ts';
 import { accessTokenSchema, appSchema, installationSchema, repositorySchema, userSchema } from '@/github/resources.ts';
+import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubTransport } from '@/github/transport.ts';
 import { fromPromise, toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
@@ -106,7 +107,7 @@ function read<S extends Contract>(
 	schema: S,
 	path: string,
 	token: string,
-	method?: string,
+	method?: GitHubMethod,
 	body?: unknown,
 ): Effect.Effect<Decoded<S>, DomainError, GitHubTransport> {
 	return GitHubTransport.use(github => github.call(path, token, method, body)).pipe(

@@ -7,13 +7,14 @@ import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 
+export type GitHubMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export const githubApiVersion = '2026-03-10';
 
 export interface GitHubRequests {
 	call(
 		path: string,
 		token: string,
-		method?: string,
+		method?: GitHubMethod,
 		body?: unknown,
 		readOnlyGraphql?: boolean,
 	): Effect.Effect<unknown, DomainError>;
@@ -21,7 +22,7 @@ export interface GitHubRequests {
 		schema: S,
 		path: string,
 		token: string,
-		method?: string,
+		method?: GitHubMethod,
 		body?: unknown,
 	): Effect.Effect<Decoded<S>, DomainError>;
 }
@@ -53,7 +54,7 @@ export const gitHubRequest = Effect.fn('GitHub.request')(function*(
 	transport: Fetcher,
 	path: string,
 	token: string,
-	method = 'GET',
+	method: GitHubMethod = 'GET',
 	body?: unknown,
 	readOnlyGraphql = false,
 ) {
@@ -143,7 +144,7 @@ export class GitHubTransport extends Context.Service<GitHubTransport, {
 	readonly call: (
 		path: string,
 		token: string,
-		method?: string,
+		method?: GitHubMethod,
 		body?: unknown,
 		readOnlyGraphql?: boolean,
 	) => Effect.Effect<unknown, DomainError>;
