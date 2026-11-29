@@ -2,13 +2,13 @@ import { Effect, Schema } from 'effect';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { managerNames } from '@/domain/catalog.ts';
+import type { DeprecatedKey } from '@/domain/configuration/names.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import type { DeprecatedKey } from '@/domain/configuration/names.ts';
 import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const publication = publicationSchema({
