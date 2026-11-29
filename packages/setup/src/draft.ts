@@ -95,7 +95,7 @@ export function previewSetup(
 		return { ...plan, planId };
 	});
 }
-function proposedSetup(
+function inferredSetupFromRepository(
 	snapshot: Snapshot,
 	inventory: Inventory,
 	baseline: SetupBaseline,
@@ -110,13 +110,13 @@ function proposedSetup(
 		const suggestion = suggested(snapshot, raw, workflows, inventory, graph, resolved, baseline.saved, candidates);
 		const normalized = safeDecode(setupChoicesSchema, suggestion);
 		const requested = normalized.success ? normalized.data : suggestion;
-		const proposal = completeChoices(
+		const inferredChoices = completeChoices(
 			snapshot,
 			inventory,
 			{ ...requested, streams: withDependencies(inventory, requested) },
 			raw,
 		);
-		return { raw, workflows, graph, candidates, requested, proposal };
+		return { raw, workflows, graph, candidates, requested, inferredChoices };
 	});
 }
 export function inferredConfiguration(
@@ -132,7 +132,7 @@ export function inferredConfiguration(
 		);
 		if (snapshot.files[configurationPath] !== undefined || !beginning.size) return undefined;
 		const baseline: SetupBaseline = { head: null };
-		const { raw, workflows, requested } = yield* proposedSetup(snapshot, inventory, baseline);
+		const { raw, workflows, requested } = yield* inferredSetupFromRepository(snapshot, inventory, baseline);
 		const unbuilt: SetupChoices = {
 			...requested,
 			streams: requested.streams.map(stream => {
@@ -160,16 +160,16 @@ function draftSetup(
 	resolved?: Configuration,
 ): Effect.Effect<Omit<SetupPlan, 'planId'>, DomainError> {
 	return Effect.gen(function*() {
-		const { raw, workflows, graph, candidates, requested, proposal } = yield* proposedSetup(
+		const { raw, workflows, graph, candidates, requested, inferredChoices } = yield* inferredSetupFromRepository(
 			snapshot,
 			inventory,
 			baseline,
 			resolved,
 		);
 		const chosen = input === undefined ? undefined : (yield* decodeRequest(setupChoicesInputCodec, input)).choices;
-		const choices = chosen ? completeChoices(snapshot, inventory, chosen, raw) : proposal;
-		const inferred = input === undefined || structurallyEqual(choices, proposal);
-		const { plan: drafts, proposed } = yield* drafted(
+		const choices = chosen ? completeChoices(snapshot, inventory, chosen, raw) : inferredChoices;
+		const inferred = input === undefined || structurallyEqual(choices, inferredChoices);
+		const { plan: drafts, proposedConfiguration } = yield* drafted(
 			snapshot,
 			inventory,
 			choices,
@@ -263,11 +263,11 @@ function draftSetup(
 			...(candidates.length ? { binaryCandidates: candidates } : {}),
 		};
 		return inferred
-			? { ...plan, adoption: proposalMarkdown(graph, snapshot, inventory, plan, proposed, resolved) }
+			? { ...plan, adoption: releasePlanMarkdown(graph, snapshot, inventory, plan, proposedConfiguration, resolved) }
 			: plan;
 	});
 }
-function proposalMarkdown(
+function releasePlanMarkdown(
 	graph: ReleaseGraph,
 	snapshot: Snapshot,
 	inventory: Inventory,
@@ -278,7 +278,7 @@ function proposalMarkdown(
 	const lines = [releasePlanHeading, ''];
 	for (const stream of plan.choices.streams) {
 		lines.push(`### Stream \`${stream.name}\``, '', ...streamSummary(stream, plan).map(line => `- ${line}`));
-		const proposal = graph.streams.find(entry => entry.id === stream.name);
+		const graphStream = graph.streams.find(entry => entry.id === stream.name);
 		if (stream.release) {
 			const inherited = resolved?.streams[stream.name];
 			const policy = stream.approval ?? inherited?.release.approval ?? defaultApprovalPolicy;
@@ -308,17 +308,17 @@ function proposalMarkdown(
 						}`,
 					]),
 			);
-		} else if (proposal) lines.push(`- ${startCommand(proposal, snapshot)}`);
+		} else if (graphStream) lines.push(`- ${startCommand(graphStream, snapshot)}`);
 		lines.push('');
 	}
-	const proposed = new Set(
+	const plannedPackageNames = new Set(
 		plan.choices.streams.flatMap(stream => stream.packages).flatMap(id => {
 			const index = plan.packageIds.indexOf(id);
 			const pkg = index < 0 ? undefined : plan.inventory.packages[index];
 			return pkg ? [pkg.name] : [];
 		}),
 	);
-	const omissions = graph.omissions.filter(omission => !proposed.has(omission.subject));
+	const omissions = graph.omissions.filter(omission => !plannedPackageNames.has(omission.subject));
 	if (omissions.length) {
 		lines.push(
 			'### Left out',
@@ -339,7 +339,7 @@ function drafted(
 	workflows: WorkflowEvidence[],
 	baseline: SetupBaseline,
 	resolved?: Configuration,
-): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposed: Configuration | undefined }, DomainError> {
+): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
 		const configuration = structuredClone(raw);
 		const streams = { ...object(configuration.streams) };
@@ -742,15 +742,15 @@ function drafted(
 		configuration.streams = streams;
 		configuration.managers = [...managers].sort();
 		const validated = Result.gen(function*() {
-			const proposal = resolved ? yield* mergeConfiguration({ ...resolved }, configuration) : configuration;
-			const legacy = yield* parseRepositoryConfiguration(proposal);
-			const proposed: Snapshot = {
+			const mergedConfiguration = resolved ? yield* mergeConfiguration({ ...resolved }, configuration) : configuration;
+			const legacy = yield* parseRepositoryConfiguration(mergedConfiguration);
+			const proposedSnapshot: Snapshot = {
 				...snapshot,
 				files: { ...snapshot.files, ...Object.fromEntries(edits.map(edit => [edit.path, edit.after])) },
 				paths: [...new Set([...snapshot.paths, ...edits.map(edit => edit.path)])],
 			};
 			const found = yield* Result.try({
-				try: () => validateAgainst(legacy, discover(proposed, legacy.managers), proposed),
+				try: () => validateAgainst(legacy, discover(proposedSnapshot, legacy.managers), proposedSnapshot),
 				catch: toDomainError,
 			});
 			return {
@@ -806,7 +806,7 @@ function drafted(
 			branchConflict: baseline.branchConflict === true,
 			...(prior ? { prior } : {}),
 		};
-		return { plan, proposed: Result.isSuccess(validated) ? validated.success.configuration : undefined };
+		return { plan, proposedConfiguration: Result.isSuccess(validated) ? validated.success.configuration : undefined };
 	});
 }
 /** The repository configuration keeps each generated workflow's setup input next to its binding. */

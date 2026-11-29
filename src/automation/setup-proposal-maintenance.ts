@@ -229,7 +229,7 @@ export function maintainSetup(
 				inferred: plan.adoption !== undefined,
 				...observationsKept,
 			};
-			const proposal = {
+			const pullRequestText = {
 				title: setupTitle(pull.branch, plan.edits),
 				body: setupBody(plan, {
 					branch: pull.branch,
@@ -249,7 +249,7 @@ export function maintainSetup(
 							? `Automatic update needs attention:\n${plan.blockers.map(message => `- ${message}`).join('\n')}`
 							: 'The default branch already matches the proposed setup.'
 					}`,
-					proposal,
+					pullRequestText,
 				);
 				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
 				return;
@@ -257,7 +257,7 @@ export function maintainSetup(
 			// Even an unchanged source may need a newer generator's output. An identical proposal needs no commit.
 			if (saved.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)) {
 				yield* current;
-				yield* setupStatus(gateway, name, id, pull.number, `${summary}\n\n${settled}`, proposal);
+				yield* setupStatus(gateway, name, id, pull.number, `${summary}\n\n${settled}`, pullRequestText);
 				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
 				return;
 			}
@@ -271,8 +271,8 @@ export function maintainSetup(
 			const result = yield* setupProposalPullRequest(gateway, {
 				snapshot,
 				branch: pull.branch,
-				title: proposal.title,
-				body: proposal.body,
+				title: pullRequestText.title,
+				body: pullRequestText.body,
 				edits: plan.edits,
 				expectedHead: pull.head,
 				checkpoint: () => current,
