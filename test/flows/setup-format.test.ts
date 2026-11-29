@@ -2,7 +2,13 @@ import { expect, test } from 'bun:test';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { licenseText, npmManifest } from '@root/test/support/repositories.ts';
-import { applyChoices, previewSetup, saveSetupDocument, storedSetupDocument } from '@root/test/support/setup.ts';
+import {
+	applyChoices,
+	deleteSetupDocument,
+	previewSetup,
+	saveSetupDocument,
+	storedSetupDocument,
+} from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
@@ -344,7 +350,7 @@ test('a refreshed format PR that is closed is not reopened', async () => {
 
 async function handConfigured(): Promise<{ repository: Repository; canonical: string }> {
 	const configured = await managed();
-	await world.db.prepare('DELETE FROM setup_documents WHERE repository_id=?').bind(configured.repository.id).run();
+	await deleteSetupDocument(world, configured.repository.id);
 	return configured;
 }
 const savedDocument = looseStruct({
@@ -409,7 +415,7 @@ test('an open setup PR without a setup document gets no second PR', async () => 
 	await tick();
 	const [pull] = setupPulls(repository);
 	if (!pull) throw new Error('Missing format PR');
-	await world.db.prepare('DELETE FROM setup_documents WHERE repository_id=?').bind(repository.id).run();
+	await deleteSetupDocument(world, repository.id);
 	await tick();
 	expect(setupPulls(repository).map(entry => [entry.number, entry.head.sha])).toEqual([
 		[pull.number, pull.head.sha],

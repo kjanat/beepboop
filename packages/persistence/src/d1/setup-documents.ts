@@ -17,4 +17,7 @@ export class SetupDocumentStore {
 	save(repositoryId: number, document: unknown): Effect.Effect<void, DomainError> {
 		return upsertDocument(this.sql, 'setup_documents', { repository_id: repositoryId }, document);
 	}
+	delete(repositoryId: number): Effect.Effect<void, DomainError> {
+		return this.sql.run('DELETE FROM setup_documents WHERE repository_id=?', repositoryId).pipe(Effect.asVoid);
+	}
 }

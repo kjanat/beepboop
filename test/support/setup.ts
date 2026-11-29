@@ -40,6 +40,10 @@ export function saveSetupDocument(world: World, repositoryId: number, document: 
 	return Effect.runPromise(new SetupDocumentStore(world.db).save(repositoryId, document));
 }
 
+export function deleteSetupDocument(world: World, repositoryId: number): Promise<void> {
+	return Effect.runPromise(new SetupDocumentStore(world.db).delete(repositoryId));
+}
+
 export function resolvedRepositoryConfiguration(snapshot: Snapshot): Promise<Configuration> {
 	return Effect.runPromise(
 		fromJson(snapshot.files[configurationPath] ?? '{}').pipe(
