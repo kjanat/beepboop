@@ -22,7 +22,7 @@ import { workflowChoices } from '@/server/views/workflows.ts';
 import {
 	manifestEntry,
 	packageDestinations,
-	repositoryChannels,
+	repositoryDownstreamManifests,
 } from '@/ui/destinations.ts';
 
 interface Props {
@@ -268,7 +268,7 @@ function wingetDestination(repository: RepositoryRecord) {
 										</td>
 									</tr>
 								))}
-								{repositoryChannels(repository.inventory).map((
+								{repositoryDownstreamManifests(repository.inventory).map((
 									{ outcome, entry },
 								) => (
 									<tr>

@@ -5,7 +5,7 @@ import { mergeApprover } from '@/domain/execution-approvers.ts';
 import { activeStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
-import { startLabels } from '@/domain/release-start.ts';
+import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
@@ -74,7 +74,7 @@ export function executionCard(execution: Execution, now: number) {
 	const preparation = execution.preparation?.result;
 	const reason = shownReason(execution.reason);
 	const origin = execution.started
-		? [`Started from ${startLabels[execution.started.via]}.`]
+		? [`Started from ${startOriginLabels[execution.started.via]}.`]
 		: execution.approvedBy === mergeApprover
 		? ['You merged the version PR.']
 		: [];

@@ -510,7 +510,7 @@ test('an auto-merge request that keeps failing leaves the format PR recorded', a
 const streamStarts = mutableStruct({
 	streams: mutableStruct({ main: looseStruct({ startFrom: Schema.optional(Schema.Unknown) }) }),
 });
-test('the format PR drops the dashboard and cli start channels', async () => {
+test('the format PR drops the dashboard and cli start origins', async () => {
 	const { repository } = await managed();
 	repository.allowAutoMerge = true;
 	rewrite(repository, configuration => {

@@ -19,7 +19,7 @@ import type { RefState } from '@/domain/refs.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { startChannel } from '@/domain/release-start.ts';
+import { startOriginSchema } from '@/domain/release-start.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
@@ -153,7 +153,7 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
 ]);
 const releaseStarted = mutableStruct({
-	via: startChannel,
+	via: startOriginSchema,
 	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),
 });

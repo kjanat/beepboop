@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import type { Channel } from '@/domain/destinations.ts';
+import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import {
-	channelHref,
 	destinationHref,
 	destinationOutcomes,
+	downstreamManifestHref,
 	primaryState,
-	repositoryChannelOutcomes,
+	repositoryDownstreamManifestOutcomes,
 	wingetOutcome,
 } from '@/publication/destinations.ts';
 import { publicationRegistryHref } from '@/publication/domain/links.ts';
@@ -20,7 +20,7 @@ const widget: Package = {
 	publication: { kind: 'registry' },
 	dependencies: [],
 };
-const tap: Channel = {
+const tap: DownstreamManifest = {
 	destination: 'homebrew',
 	kind: 'cask',
 	repository: 'octo/homebrew-tap',
@@ -59,14 +59,14 @@ test('the primary state comes from the primary registry and never from a channel
 });
 
 test('repository channels keep their checked outcome and default to unchecked', () => {
-	const scoop: Channel = {
+	const scoop: DownstreamManifest = {
 		destination: 'scoop',
 		repository: 'octo/bucket',
 		directory: 'bucket',
 		name: 'widget',
 		manifest: '.goreleaser.yaml',
 	};
-	expect(repositoryChannelOutcomes({
+	expect(repositoryDownstreamManifestOutcomes({
 		packages: [],
 		workflows: [],
 		managers: [],
@@ -78,11 +78,11 @@ test('repository channels keep their checked outcome and default to unchecked', 
 });
 
 test('channel links point at the AUR package page or the manifest file in the tap or bucket', () => {
-	expect(channelHref({ destination: 'aur', name: 'widget-bin', manifest: 'PKGBUILD' })).toBe(
+	expect(downstreamManifestHref({ destination: 'aur', name: 'widget-bin', manifest: 'PKGBUILD' })).toBe(
 		'https://aur.archlinux.org/packages/widget-bin',
 	);
-	expect(channelHref(tap)).toBe('https://github.com/octo/homebrew-tap/blob/HEAD/Casks/widget.rb');
-	expect(channelHref({ ...tap, destination: 'scoop', directory: '' })).toBe(
+	expect(downstreamManifestHref(tap)).toBe('https://github.com/octo/homebrew-tap/blob/HEAD/Casks/widget.rb');
+	expect(downstreamManifestHref({ ...tap, destination: 'scoop', directory: '' })).toBe(
 		'https://github.com/octo/homebrew-tap/blob/HEAD/widget.json',
 	);
 });

@@ -1,4 +1,4 @@
-import type { Channel } from '@/domain/destinations.ts';
+import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
@@ -6,8 +6,10 @@ import { fileProblem } from '@/domain/problems/diagnostics.ts';
 const aurName = /^[a-z0-9@_+][a-z0-9@._+-]*$/;
 export const pkgbuildFile = /(?:^|\/)PKGBUILD$/;
 
-export function pkgbuildChannels(snapshot: Snapshot): { channels: Channel[]; diagnostics: Diagnostic[] } {
-	const channels: Channel[] = [];
+export function pkgbuildDownstreamManifests(
+	snapshot: Snapshot,
+): { channels: DownstreamManifest[]; diagnostics: Diagnostic[] } {
+	const channels: DownstreamManifest[] = [];
 	const diagnostics: Diagnostic[] = [];
 	for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 		if (!pkgbuildFile.test(path)) continue;

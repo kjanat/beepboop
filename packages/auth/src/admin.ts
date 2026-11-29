@@ -5,7 +5,7 @@ import { verified, withinTokenLength } from '@/auth/jwt.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, unauthenticated } from '@/domain/problems/domain-error.ts';
-import type { StartChannel } from '@/domain/release-start.ts';
+import type { StartOrigin } from '@/domain/release-start.ts';
 
 const administratorClaims = Schema.Struct({
 	mode: Schema.Literal('access'),
@@ -14,7 +14,7 @@ const administratorClaims = Schema.Struct({
 });
 const decodeAdministratorClaims = Schema.decodeUnknownEffect(administratorClaims);
 
-export type AdminChannel = Exclude<StartChannel, 'action'>;
+export type AdminChannel = Exclude<StartOrigin, 'action'>;
 
 export function adminChannel(request: Request): AdminChannel {
 	return request.headers.has('authorization') ? 'cli' : 'dashboard';

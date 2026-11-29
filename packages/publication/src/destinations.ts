@@ -1,7 +1,12 @@
 import type { ManagerDestinationId, ManifestDestinationId } from '@/domain/catalog.ts';
 import { managerSpec } from '@/domain/catalog.ts';
-import type { Channel, ChannelOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
-import { channelKey, channelManifestFile, isChannelOutcome } from '@/domain/destinations.ts';
+import type {
+	DownstreamManifest,
+	DownstreamManifestOutcome,
+	RegistryOutcome,
+	RegistryState,
+} from '@/domain/destinations.ts';
+import { downstreamManifestFile, downstreamManifestKey, isDownstreamManifestOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { WinGetSubmission, WinGetSubmissionState } from '@/publication/winget/submission.ts';
@@ -22,9 +27,11 @@ export function wingetOutcome(submission: WinGetSubmission | undefined): Manifes
 	};
 }
 
-export function channelHref(channel: Channel): string {
-	if (channel.destination === 'aur') return `https://aur.archlinux.org/packages/${encodeURIComponent(channel.name)}`;
-	return githubHref(channel.repository, 'blob', 'HEAD', channel.directory, channelManifestFile(channel));
+export function downstreamManifestHref(downstream: DownstreamManifest): string {
+	if (downstream.destination === 'aur') {
+		return `https://aur.archlinux.org/packages/${encodeURIComponent(downstream.name)}`;
+	}
+	return githubHref(downstream.repository, 'blob', 'HEAD', downstream.directory, downstreamManifestFile(downstream));
 }
 
 export function destinationOutcomes(pkg: Package): RegistryOutcome[] {
@@ -42,13 +49,13 @@ export function destinationOutcomes(pkg: Package): RegistryOutcome[] {
 export function primaryState(pkg: Package): RegistryState {
 	const primary = managerSpec(pkg.manager).destinations?.primary;
 	const outcome = destinationOutcomes(pkg).find(outcome => outcome.destination === primary);
-	return outcome && !isChannelOutcome(outcome) ? outcome : { state: 'unchecked' };
+	return outcome && !isDownstreamManifestOutcome(outcome) ? outcome : { state: 'unchecked' };
 }
 
-export function repositoryChannelOutcomes(inventory: Inventory): ChannelOutcome[] {
-	const checked = new Map((inventory.destinations ?? []).map(outcome => [channelKey(outcome), outcome]));
-	return (inventory.channels ?? []).map(channel =>
-		checked.get(channelKey(channel)) ?? { ...channel, state: 'unchecked' }
+export function repositoryDownstreamManifestOutcomes(inventory: Inventory): DownstreamManifestOutcome[] {
+	const checked = new Map((inventory.destinations ?? []).map(outcome => [downstreamManifestKey(outcome), outcome]));
+	return (inventory.channels ?? []).map(downstream =>
+		checked.get(downstreamManifestKey(downstream)) ?? { ...downstream, state: 'unchecked' }
 	);
 }
 

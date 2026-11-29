@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
-import type { Channel } from '@/domain/destinations.ts';
+import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -79,15 +79,15 @@ test('published lookups set the status, the version, every destination and the p
 });
 
 test('repository channels report a published AUR package, a missing Scoop manifest and a failed tap lookup', async () => {
-	const aur: Channel = { destination: 'aur', name: 'widget-bin', manifest: 'PKGBUILD' };
-	const scoop: Channel = {
+	const aur: DownstreamManifest = { destination: 'aur', name: 'widget-bin', manifest: 'PKGBUILD' };
+	const scoop: DownstreamManifest = {
 		destination: 'scoop',
 		repository: 'octo/bucket',
 		directory: 'bucket',
 		name: 'widget',
 		manifest: '.goreleaser.yaml',
 	};
-	const tap: Channel = {
+	const tap: DownstreamManifest = {
 		destination: 'homebrew',
 		kind: 'cask',
 		repository: 'octo/homebrew-tap',

@@ -1,7 +1,7 @@
 import { Schema, Struct } from 'effect';
 import { managerDestinationIds } from '@/domain/catalog.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
-import type { ChannelOutcome, RegistryOutcome } from '@/domain/destinations.ts';
+import type { DownstreamManifestOutcome, RegistryOutcome } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
@@ -27,7 +27,7 @@ export const identity: Schema.Codec<PackageIdentity, unknown> = mutableStruct({
 	subpath: Schema.optional(Schema.String),
 });
 const publication = publicationSchema();
-export const channel = Schema.Union([
+export const downstreamManifest = Schema.Union([
 	mutableStruct({
 		destination: Schema.Literal('homebrew'),
 		kind: Schema.Literals(['cask', 'formula']),
@@ -53,24 +53,24 @@ function outcomeSchema<S extends Schema.Struct.Fields>(fields: S) {
 		mutableStruct({ ...fields, state: Schema.Literal('unchecked') }),
 	]);
 }
-export const channelOutcome: Schema.Codec<ChannelOutcome, unknown> = Schema.Union([
-	outcomeSchema(channel.members[0].fields),
-	outcomeSchema(channel.members[1].fields),
-	outcomeSchema(channel.members[2].fields),
-	mutableStruct({ ...channel.members[0].fields, state: Schema.Literal('tracking') }),
-	mutableStruct({ ...channel.members[1].fields, state: Schema.Literal('tracking') }),
-	mutableStruct({ ...channel.members[2].fields, state: Schema.Literal('tracking') }),
+export const downstreamManifestOutcome: Schema.Codec<DownstreamManifestOutcome, unknown> = Schema.Union([
+	outcomeSchema(downstreamManifest.members[0].fields),
+	outcomeSchema(downstreamManifest.members[1].fields),
+	outcomeSchema(downstreamManifest.members[2].fields),
+	mutableStruct({ ...downstreamManifest.members[0].fields, state: Schema.Literal('tracking') }),
+	mutableStruct({ ...downstreamManifest.members[1].fields, state: Schema.Literal('tracking') }),
+	mutableStruct({ ...downstreamManifest.members[2].fields, state: Schema.Literal('tracking') }),
 ]);
 const registryOutcome: Schema.Codec<RegistryOutcome, unknown> = Schema.Union([
 	outcomeSchema({ destination: Schema.Literals(managerDestinationIds) }),
-	channelOutcome,
+	downstreamManifestOutcome,
 ]);
 export const storedPackage = mutableStruct({
 	identity: Schema.optional(identity),
 	previousModule: Schema.optional(mutableStruct({ name: Schema.String, version: Schema.String })),
 	publicationStatus: Schema.optional(Schema.Literals(['published', 'missing', 'failed', 'unchecked'])),
 	destinations: Schema.optional(mutableArray(registryOutcome)),
-	channels: Schema.optional(mutableArray(channel)),
+	channels: Schema.optional(mutableArray(downstreamManifest)),
 	generated: Schema.optional(Schema.Boolean),
 	optional: Schema.optional(Schema.Boolean),
 	manager: managerNameSchema,

@@ -1,5 +1,5 @@
 import type { ManagerDestinationId, ManifestDestinationId, RegistryDestinationId } from '@/domain/catalog.ts';
-import { channelDestinationIds, destinationLabels } from '@/domain/catalog.ts';
+import { destinationLabels, downstreamManifestDestinationIds } from '@/domain/catalog.ts';
 
 export type Destination =
 	| { kind: 'registry'; id: RegistryDestinationId; label: string }
@@ -10,7 +10,7 @@ export function registryDestination(id: RegistryDestinationId): Destination {
 }
 export const winget: Destination = { kind: 'manifest', id: 'winget', label: destinationLabels.winget };
 
-export type Channel =
+export type DownstreamManifest =
 	| {
 		destination: 'homebrew';
 		kind: 'cask' | 'formula';
@@ -21,17 +21,17 @@ export type Channel =
 	}
 	| { destination: 'scoop'; repository: string; directory: string; name: string; manifest: string }
 	| { destination: 'aur'; name: string; manifest: string };
-export type RepositoryChannel = Exclude<Channel, { destination: 'aur' }>;
-export function channelManifestFile(channel: RepositoryChannel): string {
-	return `${channel.name}.${channel.destination === 'scoop' ? 'json' : 'rb'}`;
+export type RepositoryDownstreamManifest = Exclude<DownstreamManifest, { destination: 'aur' }>;
+export function downstreamManifestFile(downstream: RepositoryDownstreamManifest): string {
+	return `${downstream.name}.${downstream.destination === 'scoop' ? 'json' : 'rb'}`;
 }
-export function channelKey(channel: Channel): string {
-	return channel.destination === 'aur'
-		? `aur:${channel.name}`
-		: `${channel.destination}:${channel.repository}/${channel.directory}/${channel.name}`;
+export function downstreamManifestKey(downstream: DownstreamManifest): string {
+	return downstream.destination === 'aur'
+		? `aur:${downstream.name}`
+		: `${downstream.destination}:${downstream.repository}/${downstream.directory}/${downstream.name}`;
 }
-export function tracksBranch(channel: Channel): boolean {
-	return channel.destination === 'aur' && channel.name.endsWith('-git');
+export function tracksBranch(downstream: DownstreamManifest): boolean {
+	return downstream.destination === 'aur' && downstream.name.endsWith('-git');
 }
 
 export type RegistryState =
@@ -48,10 +48,10 @@ export const registryStateNames = [
 	'state'
 ][];
 export type RegistryStateName = (typeof registryStateNames)[number];
-export type ChannelOutcome = Channel & (RegistryState | { state: 'tracking' });
-export type RegistryOutcome = ({ destination: ManagerDestinationId } & RegistryState) | ChannelOutcome;
-export function isChannelOutcome(outcome: RegistryOutcome): outcome is ChannelOutcome {
-	return channelDestinationIds.some(id => id === outcome.destination);
+export type DownstreamManifestOutcome = DownstreamManifest & (RegistryState | { state: 'tracking' });
+export type RegistryOutcome = ({ destination: ManagerDestinationId } & RegistryState) | DownstreamManifestOutcome;
+export function isDownstreamManifestOutcome(outcome: RegistryOutcome): outcome is DownstreamManifestOutcome {
+	return downstreamManifestDestinationIds.some(id => id === outcome.destination);
 }
 
 export const notificationDestinationIdPattern = /^[\w-]{1,64}$/;

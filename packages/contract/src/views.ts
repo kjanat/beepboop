@@ -11,7 +11,7 @@ import { outcomes } from '@/domain/publication-outcomes.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
-import { startChannel } from '@/domain/release-start.ts';
+import { startOriginSchema } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import {
@@ -92,7 +92,7 @@ export const executionView = mutableStruct({
 	reason: Schema.optional(Schema.String),
 	approvalRequest: Schema.optional(approvalRequest),
 	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
-	started: Schema.optional(mutableStruct({ via: startChannel, force: Schema.optional(Schema.Literal(true)) })),
+	started: Schema.optional(mutableStruct({ via: startOriginSchema, force: Schema.optional(Schema.Literal(true)) })),
 	gateFindings: Schema.optional(gateFindings),
 	runId: Schema.optional(Schema.Finite),
 	runUrl: Schema.optional(Schema.String),

@@ -10,7 +10,7 @@ import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
-import type { StartChannel } from '@/domain/release-start.ts';
+import type { StartOrigin } from '@/domain/release-start.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -93,7 +93,7 @@ export type DelegatedPreparation = PreparationProgress & {
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
-	via: StartChannel;
+	via: StartOrigin;
 	actor: Actor;
 	force?: true;
 }

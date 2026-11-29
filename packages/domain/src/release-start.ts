@@ -3,9 +3,9 @@ import { workflowFilePattern } from '@/domain/catalog.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
 
-const startChannels = ['action', 'dashboard', 'cli'] as const;
-export type StartChannel = typeof startChannels[number];
-export const startChannel = Schema.Literals(startChannels);
+const startOrigins = ['action', 'dashboard', 'cli'] as const;
+export type StartOrigin = typeof startOrigins[number];
+export const startOriginSchema = Schema.Literals(startOrigins);
 export const configurableStarts = ['action'] as const;
 export type ConfigurableStart = typeof configurableStarts[number];
 export const releaseStart = strictStruct({
@@ -30,7 +30,7 @@ export const storedReleaseStarts = mapped(
 export const releaseStarts = refined(
 	mutableArray(releaseStartInput),
 	starts => new Set(starts.map(start => start.via)).size === starts.length,
-	'List each start channel once',
+	'List each start origin once',
 ).annotate({
 	identifier: 'releaseStarts',
 	description:
@@ -44,7 +44,7 @@ export function startsFrom(
 ): ReleaseStart | undefined {
 	return starts?.find(start => start.via === via);
 }
-export const startLabels: Record<StartChannel, string> = {
+export const startOriginLabels: Record<StartOrigin, string> = {
 	action: 'GitHub Actions',
 	dashboard: 'the dashboard',
 	cli: 'the CLI',

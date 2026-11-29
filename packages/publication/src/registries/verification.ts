@@ -83,7 +83,7 @@ export function verifyRegistry(
 	request: Fetcher,
 	url: string,
 	decode: (body: unknown) => RegistryEntry | undefined,
-	channel?: string,
+	distTagsUrl?: string,
 ): Effect.Effect<CheckOutcome> {
 	const result = checkOutcomes(publication, url);
 	return Effect.gen(function*() {
@@ -98,8 +98,8 @@ export function verifyRegistry(
 		) {
 			return result.rejected();
 		}
-		if (channel) {
-			const tagged = yield* registryRequest(request, channel);
+		if (distTagsUrl) {
+			const tagged = yield* registryRequest(request, distTagsUrl);
 			if (!tagged.ok) return result.pending();
 			const tags: unknown = yield* responseJson(tagged);
 			if (!tags || typeof tags !== 'object' || Reflect.get(tags, publication.distTag ?? '') !== publication.version) {

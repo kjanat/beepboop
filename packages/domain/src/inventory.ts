@@ -1,6 +1,11 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
-import type { Channel, ChannelOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
+import type {
+	DownstreamManifest,
+	DownstreamManifestOutcome,
+	RegistryOutcome,
+	RegistryState,
+} from '@/domain/destinations.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -28,7 +33,7 @@ export interface Package {
 	previousModule?: { name: string; version: string };
 	publicationStatus?: RegistryState['state'];
 	destinations?: RegistryOutcome[];
-	channels?: Channel[];
+	channels?: DownstreamManifest[];
 	generated?: boolean;
 	optional?: boolean;
 	manager: ManagerName;
@@ -55,8 +60,8 @@ export interface DiscoveredWorkflow {
 }
 export interface Inventory {
 	references?: HookReference[];
-	channels?: Channel[];
-	destinations?: ChannelOutcome[];
+	channels?: DownstreamManifest[];
+	destinations?: DownstreamManifestOutcome[];
 	packages: Package[];
 	workflows: DiscoveredWorkflow[];
 	managers: ManagerName[];

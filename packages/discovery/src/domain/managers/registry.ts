@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect';
-import { pkgbuildChannels } from '@/discovery/domain/managers/pkgbuild.ts';
+import { pkgbuildDownstreamManifests } from '@/discovery/domain/managers/pkgbuild.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
-import { channelKey } from '@/domain/destinations.ts';
+import { downstreamManifestKey } from '@/domain/destinations.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, parseIdentity } from '@/domain/package-identity.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -88,9 +88,9 @@ export class DiscoveryRegistry {
 				result.references.push(...inventory.references);
 			}
 		}
-		const pkgbuilds = pkgbuildChannels(snapshot);
-		const claimed = new Set(result.packages.flatMap(pkg => pkg.channels ?? []).map(channelKey));
-		const channels = pkgbuilds.channels.filter(channel => !claimed.has(channelKey(channel)));
+		const pkgbuilds = pkgbuildDownstreamManifests(snapshot);
+		const claimed = new Set(result.packages.flatMap(pkg => pkg.channels ?? []).map(downstreamManifestKey));
+		const channels = pkgbuilds.channels.filter(downstream => !claimed.has(downstreamManifestKey(downstream)));
 		if (channels.length) result.channels = channels;
 		result.diagnostics.push(...pkgbuilds.diagnostics);
 		const identities = new Set<string>();

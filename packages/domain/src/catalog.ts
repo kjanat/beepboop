@@ -47,8 +47,8 @@ export const managerDestinationIds = [
 	'vscode-marketplace',
 	'open-vsx',
 ] as const;
-export const channelDestinationIds = ['homebrew', 'scoop', 'aur'] as const;
-export const registryDestinationIds = [...managerDestinationIds, ...channelDestinationIds] as const;
+export const downstreamManifestDestinationIds = ['homebrew', 'scoop', 'aur'] as const;
+export const registryDestinationIds = [...managerDestinationIds, ...downstreamManifestDestinationIds] as const;
 export const manifestDestinationIds = ['winget'] as const;
 export type ManifestDestinationId = (typeof manifestDestinationIds)[number];
 export const destinationIds = [...registryDestinationIds, ...manifestDestinationIds] as const;

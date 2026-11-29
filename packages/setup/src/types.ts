@@ -1,7 +1,7 @@
 import { Schema } from 'effect';
 import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { reservedOperations } from '@/domain/release-operation.ts';
-import { configurableStarts, startChannel } from '@/domain/release-start.ts';
+import { configurableStarts, startOriginSchema } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { TriggerHandover, Versioning } from '@/domain/setup-terms.ts';
 import {
@@ -66,7 +66,7 @@ export const setupOptionSchema = Schema.Union([
 export type SetupOption = Decoded<typeof setupOptionSchema>;
 const retiredSetupOptionSchema = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('required'), stream: Schema.String, package: Schema.String }),
-	mutableStruct({ kind: Schema.Literal('start'), stream: Schema.String, value: startChannel }),
+	mutableStruct({ kind: Schema.Literal('start'), stream: Schema.String, value: startOriginSchema }),
 ]);
 export const savedSetupOptionsCodec = mapped(
 	mutableArray(Schema.Union([setupOptionSchema, retiredSetupOptionSchema])),

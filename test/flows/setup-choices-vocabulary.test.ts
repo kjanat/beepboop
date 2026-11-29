@@ -119,7 +119,7 @@ test('a readable setup choice wins over its earlier name, and a missing scope is
 	);
 });
 
-test('setup choices keep only the start channels that setup configures', () => {
+test('setup choices keep only the start origins that setup configures', () => {
 	const [stream] = readable.streams;
 	if (!stream) throw new Error('stream expected');
 	const decoded = decodeSync(setupChoicesReadableCodec, {

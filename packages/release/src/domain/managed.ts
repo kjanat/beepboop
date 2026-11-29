@@ -2,7 +2,7 @@ import { Clock, Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
-import { startLabels } from '@/domain/release-start.ts';
+import { startOriginLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { approvalOfPublishWhen, defaultPublishWhen, publishWhenSentences } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -14,7 +14,9 @@ import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';
 export function preparationBody(execution: Pick<Execution, 'configuration' | 'stream' | 'started'>): string {
 	const { started } = execution;
 	if (started) {
-		return `Started from ${startLabels[started.via]}. Merging this PR publishes the release, and nothing asks again.`;
+		return `Started from ${
+			startOriginLabels[started.via]
+		}. Merging this PR publishes the release, and nothing asks again.`;
 	}
 	const publishWhen = execution.configuration.streams[execution.stream]?.release.publishWhen ?? defaultPublishWhen;
 	return `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[approvalOfPublishWhen[publishWhen]]}`;

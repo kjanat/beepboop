@@ -3,8 +3,8 @@ import type { Discoverer } from '@/discovery/domain/managers/registry.ts';
 import { DiscoveryRegistry, uniqueDiagnostics } from '@/discovery/domain/managers/registry.ts';
 import type { ManagerDestinationId, ManagerName } from '@/domain/catalog.ts';
 import { destinationsOf, managerSpec } from '@/domain/catalog.ts';
-import type { Channel, ChannelOutcome, RegistryOutcome } from '@/domain/destinations.ts';
-import { isChannelOutcome } from '@/domain/destinations.ts';
+import type { DownstreamManifest, DownstreamManifestOutcome, RegistryOutcome } from '@/domain/destinations.ts';
+import { isDownstreamManifestOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -15,7 +15,7 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { publicationDestination } from '@/publication/domain/publication-destination.ts';
-import { checkChannel } from '@/publication/registries/channels.ts';
+import { checkDownstreamManifest } from '@/publication/registries/channels.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
 import { LookupOutcome, publicationStatus, VerificationOutcome } from '@/publication/registries/outcome.ts';
@@ -86,14 +86,25 @@ export class ManagerRegistry extends DiscoveryRegistry {
 				: { ...rest, publicationStatus: 'unchecked' };
 		});
 		const diagnostics: Diagnostic[] = [];
-		const channels = (list: Channel[], label: (channel: Channel) => string): Effect.Effect<ChannelOutcome[]> =>
-			Effect.forEach(list, channel =>
-				checkChannel(channel, request).pipe(Effect.map(({ outcome, failure }) => {
-					if (failure) {
-						diagnostics.push({ code: 'lookup-failed', severity: 'warning', message: `${label(channel)}: ${failure}` });
-					}
-					return outcome;
-				})), { concurrency: ioConcurrency });
+		const downstreamOutcomesOf = (
+			list: DownstreamManifest[],
+			label: (downstream: DownstreamManifest) => string,
+		): Effect.Effect<DownstreamManifestOutcome[]> =>
+			Effect.forEach(
+				list,
+				downstream =>
+					checkDownstreamManifest(downstream, request).pipe(Effect.map(({ outcome, failure }) => {
+						if (failure) {
+							diagnostics.push({
+								code: 'lookup-failed',
+								severity: 'warning',
+								message: `${label(downstream)}: ${failure}`,
+							});
+						}
+						return outcome;
+					})),
+				{ concurrency: ioConcurrency },
+			);
 		const lookups = (pkg: Package): { destination: ManagerDestinationId; latest: RegistryLookup }[] => {
 			const manager = this.managers.get(pkg.manager);
 			const mapped = managerSpec(pkg.manager).destinations;
@@ -116,12 +127,12 @@ export class ManagerRegistry extends DiscoveryRegistry {
 						latest(pkg, request, context).pipe(Effect.map(result => ({ destination, result }))),
 					{ concurrency: ioConcurrency },
 				),
-				channels(pkg.channels ?? [], () => `${pkg.manager}:${pkg.name}`),
+				downstreamOutcomesOf(pkg.channels ?? [], () => `${pkg.manager}:${pkg.name}`),
 			], { concurrency: ioConcurrency }).pipe(Effect.flatMap(([results, checked]) =>
 				Effect.sync(() => {
 					const primary = managerSpec(pkg.manager).destinations?.primary;
 					pkg.destinations = [
-						...(pkg.destinations ?? []).filter(outcome => !isChannelOutcome(outcome)),
+						...(pkg.destinations ?? []).filter(outcome => !isDownstreamManifestOutcome(outcome)),
 						...checked,
 					];
 					for (const { destination, result } of results) {
@@ -146,13 +157,13 @@ export class ManagerRegistry extends DiscoveryRegistry {
 		return Effect.gen(function*() {
 			yield* Effect.forEach(pending, resolve, { concurrency: ioConcurrency, discard: true });
 			const { destinations: _destinations, ...rest } = inventory;
-			const repositoryChannels = inventory.channels ?? [];
-			const destinations: ChannelOutcome[] = [];
-			for (let offset = 0; offset < repositoryChannels.length; offset += channelLookupBatchSize) {
+			const repositoryDownstreamManifests = inventory.channels ?? [];
+			const destinations: DownstreamManifestOutcome[] = [];
+			for (let offset = 0; offset < repositoryDownstreamManifests.length; offset += channelLookupBatchSize) {
 				destinations.push(
-					...yield* channels(
-						repositoryChannels.slice(offset, offset + channelLookupBatchSize),
-						channel => channel.manifest,
+					...yield* downstreamOutcomesOf(
+						repositoryDownstreamManifests.slice(offset, offset + channelLookupBatchSize),
+						downstream => downstream.manifest,
 					),
 				);
 			}

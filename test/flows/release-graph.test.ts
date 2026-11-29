@@ -200,7 +200,7 @@ describe('release streams', () => {
 		expect(main.versionGroup.carriers).toContainEqual({ path: 'jsr.json', status: 'derived' });
 		expect(omitted(micro509.graph, '@micro509/tsdown-plugin-argon2')).toStartWith('private');
 		expect(omitted(micro509.graph, 'pkg-pr-new.yml')).toContain('pull-request preview');
-		expect(stream(micro509.graph, 'openssl').channels).toEqual(['nightly']);
+		expect(stream(micro509.graph, 'openssl').cadences).toEqual(['nightly']);
 		const dreamcli = await load('dreamcli');
 		const release = stream(dreamcli.graph, 'dreamcli');
 		expect(release.trigger).toEqual({ kind: 'dispatch', workflow: 'publish.yml' });
@@ -267,7 +267,7 @@ describe('release streams', () => {
 		expect(go.choices[0]?.observe?.map(binding => binding.file)).toEqual(['release.yml']);
 		const master = await load('udm-iptv-master');
 		expect(stream(master.graph, 'main').workflows.map(entry => entry.file)).toEqual(['release.yml']);
-		expect(stream(master.graph, 'unifi-os').channels).toEqual(['nightly']);
+		expect(stream(master.graph, 'unifi-os').cadences).toEqual(['nightly']);
 	});
 
 	test('kprint keeps CLI and library versions apart and treats dprint names as aliases', async () => {
@@ -279,7 +279,7 @@ describe('release streams', () => {
 		const compatibility = main.evidence.find(item => item.rule === 'compatibility name');
 		expect(compatibility?.detail).toContain('`kprint` also ships as `dprint`');
 		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([streamName('crates'), defaultStreamName]);
-		expect(main.channels).toEqual(expect.arrayContaining(['nightly', 'prerelease']));
+		expect(main.cadences).toEqual(expect.arrayContaining(['nightly', 'prerelease']));
 		expect(target(main, 'oci').mustPublish).toBe(true);
 		expect(target(main, 'oci-artifact').mustPublish).toBe(false);
 		expect(target(main, 'npm').names).toEqual(['@kprint/kprint']);
@@ -381,7 +381,7 @@ describe('release streams', () => {
 		const { graph, markdown } = plan(inMemory(files, 1, 'octo/widget'));
 		const widget = stream(graph, 'widget');
 		expect(widget.trigger).toEqual({ kind: 'branch', workflow: 'snapshot.yml' });
-		expect(widget.channels).toEqual(['snapshot']);
+		expect(widget.cadences).toEqual(['snapshot']);
 		expect(rules(widget)).toEqual(expect.arrayContaining(['branch push', 'embedded dependency version']));
 		expect(widget.evidence.find(item => item.rule === 'embedded dependency version')?.detail).toContain(
 			'`tree-sitter`',
@@ -936,7 +936,7 @@ describe('release streams', () => {
 		const chain = plan(inMemory(chained, 1, 'octo/tool'));
 		const main = stream(chain.graph, 'main');
 		expect(main.trigger).toEqual({ kind: 'tags', prefix: 'v', patterns: ['v*'] });
-		expect(main.channels).toEqual(['stable']);
+		expect(main.cadences).toEqual(['stable']);
 		expect(main.workflows.map(entry => [entry.file, entry.role]).sort()).toEqual([
 			['ci.yml', 'entry'],
 			['crates.yml', 'called'],
@@ -980,7 +980,7 @@ describe('release streams', () => {
 			tags: ['v1.0.0', 'v1.1.0'],
 		});
 		expect(stream(release.graph, 'tool').trigger).toEqual({ kind: 'release' });
-		expect(stream(release.graph, 'tool').channels).toEqual(['stable']);
+		expect(stream(release.graph, 'tool').cadences).toEqual(['stable']);
 		expect(stream(release.graph, 'tool').versionGroup.source).toEqual({ kind: 'tags', prefix: 'v' });
 		expect(release.choices[0]?.observe).toEqual([
 			{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/tool'] },
@@ -998,7 +998,7 @@ describe('release streams', () => {
 			paths: ['package.json', '.github/workflows/publish.yml'],
 		});
 		expect(stream(branch.graph, 'tool').trigger).toEqual({ kind: 'branch', workflow: 'publish.yml' });
-		expect(stream(branch.graph, 'tool').channels).toEqual(['snapshot']);
+		expect(stream(branch.graph, 'tool').cadences).toEqual(['snapshot']);
 	});
 
 	test('selection honors matrices, mentions, exclusions, extensions and mirrors', () => {

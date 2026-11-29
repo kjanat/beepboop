@@ -88,7 +88,7 @@ await main(Effect.gen(function*() {
 			'Workflow commit differs from the planned source; refresh and publish the current commit before publishing provenance',
 		);
 	}
-	const channel = npm.version.includes('-') ? 'next' : 'latest';
+	const distTag = npm.version.includes('-') ? 'next' : 'latest';
 	switch (process.argv[2]) {
 		case 'metadata':
 			return yield* output('version', npm.version);
@@ -131,7 +131,7 @@ await main(Effect.gen(function*() {
 					);
 				}
 				// npm is used only for its supported provenance publication transport.
-				yield* run(['bunx', 'npm@12.2.1', 'publish', tarball, '--access', 'public', '--provenance', '--tag', channel], {
+				yield* run(['bunx', 'npm@12.2.1', 'publish', tarball, '--access', 'public', '--provenance', '--tag', distTag], {
 					cwd: directory,
 					env: { ...process.env, ...(token ? { NPM_CONFIG_USERCONFIG: userconfig } : {}) },
 				});
@@ -187,7 +187,7 @@ await main(Effect.gen(function*() {
 					? 'cancelled'
 					: 'failed',
 				...(manager === 'npm'
-					? { distTag: channel, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
+					? { distTag, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
 					: {}),
 			}));
 			return yield* output('publications', JSON.stringify(publications));

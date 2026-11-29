@@ -5,8 +5,8 @@ import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
-import type { ConfigurableStart, StartChannel } from '@/domain/release-start.ts';
-import { configurableStarts, startChannel } from '@/domain/release-start.ts';
+import type { ConfigurableStart, StartOrigin } from '@/domain/release-start.ts';
+import { configurableStarts, startOriginSchema } from '@/domain/release-start.ts';
 import type { ExistingTriggersChoice, TriggerHandover } from '@/domain/setup-terms.ts';
 import {
 	approvalOfPublishWhen,
@@ -240,7 +240,7 @@ const readableStreamFields = {
 	...sharedStreamFields,
 	versionScope: versionScopeSchema,
 	publishWhen: Schema.optional(publishWhenSchema),
-	startFrom: Schema.optional(mutableArray(startChannel)),
+	startFrom: Schema.optional(mutableArray(startOriginSchema)),
 	versionLands: Schema.optional(versionLandingSchema),
 	mustPublish: mutableArray(Schema.String),
 	prepare: Schema.optional(setupPreparationWorkflowReadableCodec),
@@ -254,7 +254,7 @@ const legacyStream = strictStruct({
 	versionScope: Schema.optional(versionScopeSchema),
 	versioning: Schema.optional(Schema.Literals(streamVersioning)),
 	approval: Schema.optional(Schema.Literals(approvalPolicies)),
-	start: Schema.optional(mutableArray(startChannel)),
+	start: Schema.optional(mutableArray(startOriginSchema)),
 	bump: Schema.optional(versionLandingRouteSchema),
 	mustPublish: Schema.optional(mutableArray(Schema.String)),
 	required: Schema.optional(mutableArray(Schema.String)),
@@ -263,8 +263,8 @@ const legacyStream = strictStruct({
 	operations: Schema.optional(mutableArray(setupOperationLegacyCodec)),
 });
 type LegacyStream = Decoded<typeof legacyStream>;
-function configurableStartsOf(channels: readonly StartChannel[]): ConfigurableStart[] {
-	return configurableStarts.filter(start => channels.includes(start));
+function configurableStartsOf(origins: readonly StartOrigin[]): ConfigurableStart[] {
+	return configurableStarts.filter(start => origins.includes(start));
 }
 function internalStream(
 	{ versionScope: scope, publishWhen: when, startFrom, versionLands: lands, ...rest }: ReadableStream,

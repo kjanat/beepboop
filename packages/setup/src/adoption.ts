@@ -96,11 +96,11 @@ export function adoptionChoices(
 			const visit = (file: string) => {
 				const member = members.get(file);
 				if (!member || reached.has(file)) return;
-				if (file !== self.file && (member.role === 'entry' || member.role === 'channel')) return;
+				if (file !== self.file && (member.role === 'entry' || member.role === 'cadence')) return;
 				reached.add(file);
 				for (const next of member.starts) {
 					const child = members.get(next);
-					if (child && member.completions.includes(next) && child.role !== 'entry' && child.role !== 'channel') {
+					if (child && member.completions.includes(next) && child.role !== 'entry' && child.role !== 'cadence') {
 						downstream.push(child);
 					} else visit(next);
 				}
@@ -163,7 +163,7 @@ export function adoptionChoices(
 				);
 			const tagged = entry.tagPatterns.length > 0 || entry.events.includes('release');
 			const dispatched = entry.events.includes('workflow_dispatch') || self.events.includes('workflow_dispatch');
-			const channel = entry.role === 'channel';
+			const cadence = entry.role === 'cadence';
 			const tagPatterns = entry.tagPatterns.filter(pattern => !pattern.startsWith('!'));
 			const contexts: { ref?: string; publications: string[] }[] = [
 				...(tagged
@@ -177,7 +177,7 @@ export function adoptionChoices(
 						const scoped = coveredFor(prefix);
 						return {
 							ref: `refs/tags/${prefix}*`,
-							publications: channel ? [] : [
+							publications: cadence ? [] : [
 								...required.filter(id => {
 									const pkg = known.get(id);
 									const tagged = pkg === undefined ? undefined : sourceTagPrefix(pkg.versionSource);
@@ -191,14 +191,14 @@ export function adoptionChoices(
 				...(entry.branchPatterns.length
 					? [{
 						ref: branchRef(entry.branchPatterns),
-						publications: channel || !dispatched
+						publications: cadence || !dispatched
 							? []
 							: required.filter(id => covered.has(id) && fileVersioned(id)),
 					}]
 					: []),
 				...(!entry.branchPatterns.length && !tagged
 					? [{
-						publications: channel || !dispatched
+						publications: cadence || !dispatched
 							? []
 							: required.filter(id => covered.has(id) && fileVersioned(id)),
 					}]
@@ -215,7 +215,7 @@ export function adoptionChoices(
 		};
 		const merged = new Map<string, Omit<Observation, 'name'>>();
 		for (
-			const binding of stream.workflows.filter(entry => entry.role === 'entry' || entry.role === 'channel').flatMap(
+			const binding of stream.workflows.filter(entry => entry.role === 'entry' || entry.role === 'cadence').flatMap(
 				entry => collect(entry, entry),
 			)
 		) {
@@ -302,7 +302,7 @@ const roles: Record<StreamProposal['workflows'][number]['role'], string> = {
 	entry: 'starts the release',
 	called: 'runs from the release',
 	recovery: 'runs from the release and can be dispatched alone to recover a destination',
-	channel: 'publishes the scheduled channel',
+	cadence: 'publishes a scheduled cadence of the release',
 	initiator: 'prepares and starts the release',
 	maintenance: 'runs separately to maintain aliases, release notes or downstream packages',
 };
@@ -334,7 +334,7 @@ export function releaseGraphMarkdown(graph: ReleaseGraph, snapshot: Snapshot): s
 		lines.push(
 			`- Workflows: ${stream.workflows.map(entry => `${code(entry.file)} ${roles[entry.role]}`).join('; ')}.`,
 		);
-		lines.push(`- Channels: ${stream.channels.join(', ')}.`);
+		lines.push(`- Cadences: ${stream.cadences.join(', ')}.`);
 		if (stream.facets.length) lines.push(`- Categories: ${stream.facets.join(', ')}.`);
 		const group = stream.versionGroup;
 		const source = group.source.kind === 'tags'

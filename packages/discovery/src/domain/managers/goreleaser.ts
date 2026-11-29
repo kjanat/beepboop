@@ -5,7 +5,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { goreleaserConfig } from '@/domain/catalog.ts';
-import type { Channel } from '@/domain/destinations.ts';
+import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
@@ -41,8 +41,8 @@ function entries(config: Record<string, unknown>, key: string): Record<string, u
 	const value = config[key];
 	return Array.isArray(value) ? value.map(object) : [];
 }
-function channelsOf(path: string, config: Record<string, unknown>, project: string) {
-	const channels: Channel[] = [];
+function downstreamManifestsOf(path: string, config: Record<string, unknown>, project: string) {
+	const channels: DownstreamManifest[] = [];
 	const diagnostics: Diagnostic[] = [];
 	const skip = (key: string, index: number) =>
 		diagnostics.push(
@@ -109,7 +109,7 @@ export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
 				);
 			}
 			const version = latestTag(snapshot.tags ?? [], 'v');
-			const { channels, diagnostics } = channelsOf(path, config, name);
+			const { channels, diagnostics } = downstreamManifestsOf(path, config, name);
 			result.diagnostics.push(...diagnostics);
 			result.packages.push({
 				manager: 'goreleaser',

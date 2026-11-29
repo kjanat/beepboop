@@ -10,7 +10,12 @@ import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { StoredPackage } from '@/persistence/codecs/stored.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
-import { channel, channelOutcome, storedDiagnostic, storedPackage } from '@/persistence/codecs/v1.ts';
+import {
+	downstreamManifest,
+	downstreamManifestOutcome,
+	storedDiagnostic,
+	storedPackage,
+} from '@/persistence/codecs/v1.ts';
 
 export type StoredInventory = Omit<Inventory, 'packages' | 'diagnostics'> & {
 	packages: StoredPackage[];
@@ -83,8 +88,8 @@ const inventory: Schema.Codec<StoredInventory, unknown> = mutableStruct({
 	references: Schema.optional(
 		mutableArray(mutableStruct({ repository: Schema.String, path: Schema.String, ref: Schema.String })),
 	),
-	channels: Schema.optional(mutableArray(channel)),
-	destinations: Schema.optional(mutableArray(channelOutcome)),
+	channels: Schema.optional(mutableArray(downstreamManifest)),
+	destinations: Schema.optional(mutableArray(downstreamManifestOutcome)),
 	packages: mutableArray(storedPackage),
 	workflows: mutableArray(discoveredWorkflow),
 	managers: mutableArray(managerNameSchema),

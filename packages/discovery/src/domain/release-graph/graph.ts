@@ -35,7 +35,7 @@ import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
 export type EvidenceStatus = 'declared' | 'inferred' | 'conflicting' | 'unresolved';
-export type StreamChannel = 'stable' | 'prerelease' | 'nightly' | 'snapshot';
+export type ReleaseCadence = 'stable' | 'prerelease' | 'nightly' | 'snapshot';
 export type StreamFacet =
 	| 'wasm-plugin'
 	| 'process-plugin'
@@ -73,7 +73,7 @@ export interface VersionGroup {
 	lockstep: EvidenceStatus;
 	evidence: Evidence[];
 }
-export type EntryRole = 'entry' | 'called' | 'recovery' | 'channel' | 'initiator' | 'maintenance';
+export type EntryRole = 'entry' | 'called' | 'recovery' | 'cadence' | 'initiator' | 'maintenance';
 export interface StreamWorkflow {
 	file: string;
 	role: EntryRole;
@@ -93,7 +93,7 @@ export interface StreamProposal {
 		| { kind: 'schedule'; workflow: string }
 		| { kind: 'branch'; workflow: string };
 	workflows: StreamWorkflow[];
-	channels: StreamChannel[];
+	cadences: ReleaseCadence[];
 	facets: StreamFacet[];
 	versionGroup: VersionGroup;
 	targets: Target[];
@@ -1213,7 +1213,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					&& [...ownPackages].every(id => theirPackages.has(id));
 			});
 		if (!host) continue;
-		for (const member of members) merged.set(member.file, maintenance ? 'maintenance' : 'channel');
+		for (const member of members) merged.set(member.file, maintenance ? 'maintenance' : 'cadence');
 		groups.set(host, [...groups.get(host) ?? [], ...members]);
 		groups.delete(key);
 	}
@@ -1323,13 +1323,13 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}
 		}
 		const untagged = trigger.kind === 'schedule' || trigger.kind === 'branch';
-		const channels = new Set<StreamChannel>(untagged ? [] : ['stable']);
+		const cadences = new Set<ReleaseCadence>(untagged ? [] : ['stable']);
 		const allText = memberFiles.flatMap(file => graph.jobs(file)).flatMap((
 			{ job },
 		) => [...job.runs, job.condition ?? ''])
 			.join('\n');
-		if (!untagged && /prerelease|\bnext\b|-rc|alpha|beta|preview/i.test(allText)) channels.add('prerelease');
-		const channelRoots = heads.filter(head => merged.get(head.file) !== 'maintenance');
+		if (!untagged && /prerelease|\bnext\b|-rc|alpha|beta|preview/i.test(allText)) cadences.add('prerelease');
+		const cadenceRoots = heads.filter(head => merged.get(head.file) !== 'maintenance');
 		const afterTag = (head: Workflow) => {
 			const reached = new Set<string>();
 			const pending = heads.filter(other => tagFamilies(other).length > 0 || other.events.includes('release')).map(
@@ -1344,16 +1344,16 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			return reached.has(head.file) && !(tagFamilies(head).length > 0 || head.events.includes('release'));
 		};
 		if (
-			channelRoots.some(head =>
+			cadenceRoots.some(head =>
 				head.events.includes('schedule') || (head.events.includes('workflow_run') && !afterTag(head))
 			)
 			|| /\b(?:dist-tag|--tag|channel|tag_name|release)[\s=:]+["']?nightly\b|\bnightly\s+release/i.test(allText)
-		) channels.add('nightly');
+		) cadences.add('nightly');
 		if (
 			trigger.kind === 'branch'
-			|| channelRoots.some(root => merged.get(root.file) === 'channel' && root.branchPatterns.length)
+			|| cadenceRoots.some(root => merged.get(root.file) === 'cadence' && root.branchPatterns.length)
 		) {
-			channels.add('snapshot');
+			cadences.add('snapshot');
 		}
 		const recoveries = memberFiles.flatMap(file => {
 			const workflow = graph.byFile.get(file);
@@ -1481,7 +1481,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			id: name,
 			trigger,
 			workflows: roles,
-			channels: [...channels],
+			cadences: [...cadences],
 			facets: facetsOf(graph, memberFiles, targets),
 			versionGroup,
 			targets,
