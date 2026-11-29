@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { DestinationInput } from '@/notifications/contract.ts';
+import type { DestinationInput } from '@/domain/notification-request-and-view-schemas.ts';
 import type { NotificationSubscription } from '@/notifications/notification.ts';
 import type { Notifications } from '@/notifications/notifications.ts';
 

@@ -1,15 +1,11 @@
 import { Effect, Result, Schema } from 'effect';
+import type { DeliveryProblem, VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
+import { deliveryProblem, versionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type {
-	DeliveryFields,
-	DeliveryProblem,
-	DeliveryRecord,
-	NotificationDelivery,
-	VersionChangedPayload,
-} from '@/notifications/notification.ts';
-import { deliveryProblem, deliveryStates, versionChangedPayload } from '@/notifications/notification.ts';
+import type { DeliveryFields, DeliveryRecord, NotificationDelivery } from '@/notifications/notification.ts';
+import { deliveryStates } from '@/notifications/notification.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { optionalColumn, parse } from '@/persistence/d1/database.ts';
 

@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
 import { projectedEntities } from '@/domain/change-feed.ts';
-import { notificationKinds } from '@/notifications/domain/notification-kinds.ts';
-import { watchedRegistries } from '@/notifications/domain/watched-registries.ts';
+import { notificationKinds } from '@/domain/notification-kinds.ts';
+import { watchedRegistries } from '@/domain/watched-registries.ts';
 
 function checkedValues(table: string, column: string): string[] {
 	const pattern = new RegExp(`\\b${column} TEXT NOT NULL[^,]*?CHECK \\(${column} IN \\(([^)]*)\\)\\)`, 'g');

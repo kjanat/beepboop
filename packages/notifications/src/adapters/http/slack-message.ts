@@ -1,4 +1,4 @@
-import type { VersionChangedPayload } from '@/notifications/notification.ts';
+import type { VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
 
 function escapeSlack(value: string): string {
 	return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');

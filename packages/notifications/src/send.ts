@@ -1,14 +1,10 @@
 import { Effect } from 'effect';
 import type { CredentialReader } from '@/credentials/vault.ts';
 import { formatActor } from '@/domain/audit.ts';
+import type { VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
+import type { NotificationKind } from '@/domain/notification-kinds.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import type { NotificationKind } from '@/notifications/domain/notification-kinds.ts';
-import type {
-	DeliveryOutcome,
-	NotificationDelivery,
-	RevisedDestination,
-	VersionChangedPayload,
-} from '@/notifications/notification.ts';
+import type { DeliveryOutcome, NotificationDelivery, RevisedDestination } from '@/notifications/notification.ts';
 
 export type PostResult = { readonly kind: 'responded'; readonly status: number } | { readonly kind: 'unreachable' };
 

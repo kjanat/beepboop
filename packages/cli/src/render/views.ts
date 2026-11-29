@@ -8,11 +8,11 @@ import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
+import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
 import { defaultVersionBump, startsFrom } from '@/domain/release-start.ts';
 import type { RepositoryView } from '@/domain/repository-release-view.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
-import type { NotificationsView } from '@/notifications/contract.ts';
 
 function executionState(look: Look, state: ExecutionState): string {
 	const kind = executionLookState(state);
