@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from 'effect';
+import { Context, Effect, Layer } from 'effect';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
@@ -22,9 +22,11 @@ import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
+import { readReleaseByTag } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
-import { gitRefSchema, releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
+import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
@@ -64,11 +66,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 				if (state?.kind !== 'ready') return undefined;
 				const repository = state.repository;
 				const token = yield* gateway.token(repository.name, repository.id);
-				const run = yield* gateway.read(
-					workflowRunSchema,
-					`/repos/${repository.name}/actions/runs/${event.runId}`,
-					token,
-				);
+				const run = yield* readWorkflowRunById(gateway, repository.name, event.runId, token);
 				if (run.repository.id !== repository.id || !observedEvents.includes(String(run.event))) return undefined;
 				return { repository, run, token };
 			});
@@ -138,11 +136,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 					)
 				);
 				const tagTarget = Effect.fnUntraced(function*(name: string) {
-					const tag = yield* gateway.read(
-						Schema.NullOr(gitRefSchema),
-						`/repos/${repository.name}/git/ref/tags/${encodeURIComponent(name)}`,
-						token,
-					);
+					const tag = yield* readGitRef(gateway, repository.name, 'tags', name, token);
 					if (!tag) return undefined;
 					return yield* gateway.peelTag(repository.name, tag.object, token);
 				});
@@ -263,11 +257,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 						}
 						const releaseId = `github-release:${repository.name}`;
 						if (tagged && binding.publications?.some(id => selectorKey(id) === selectorKey(releaseId))) {
-							const release = yield* gateway.read(
-								Schema.NullOr(releaseSchema),
-								`/repos/${repository.name}/releases/tags/${encodeURIComponent(branch)}`,
-								token,
-							);
+							const release = yield* readReleaseByTag(gateway, repository.name, branch, token);
 							publications.push({
 								id: releaseId,
 								manager: 'github-release',

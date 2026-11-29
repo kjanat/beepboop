@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema } from 'effect';
+import { Context, Effect, Layer, Option } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { requireImmutableReleases } from '@/automation/immutable-release.ts';
 import { Automation } from '@/automation/service.ts';
@@ -15,14 +15,11 @@ import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semVer, tagFor } from '@/domain/version.ts';
-import {
-	comparisonSchema,
-	gitRefSchema,
-	releaseSchema,
-	workflowRunSchema,
-	workflowRunsSchema,
-} from '@/github/resources.ts';
+import { compareCommits } from '@/github/commit-resources.ts';
+import { readExistingGitRef } from '@/github/git-ref-resources.ts';
+import { readReleaseByTag } from '@/github/release-resources.ts';
 import { TagSigner } from '@/github/signing.ts';
+import { listWorkflowRunsForCommit, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
@@ -162,16 +159,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 				) return 'Distribution refs did not land';
 				const gateway = automation.gateway;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
-				const branch = yield* gateway.read(
-					gitRefSchema,
-					`/repos/${execution.repository}/git/ref/heads/${encodeURIComponent(evidence.branch)}`,
-					token,
-				);
+				const branch = yield* readExistingGitRef(gateway, execution.repository, 'heads', evidence.branch, token);
 				if (branch.object.type !== 'commit') return 'Distribution ancestry did not land';
 				if (branch.object.sha !== evidence.ancestryCommit) {
-					const compared = yield* gateway.read(
-						comparisonSchema,
-						`/repos/${execution.repository}/compare/${evidence.ancestryCommit}...${branch.object.sha}`,
+					const compared = yield* compareCommits(
+						gateway,
+						execution.repository,
+						evidence.ancestryCommit,
+						branch.object.sha,
 						token,
 					);
 					if (compared.status !== 'ahead' || compared.merge_base_commit.sha !== evidence.ancestryCommit) {
@@ -239,30 +234,24 @@ export class RefPublication extends Context.Service<RefPublication, {
 				});
 				for (const execution of releases) {
 					if (execution.runId === undefined) continue;
-					const run = yield* gateway.read(
-						workflowRunSchema,
-						`/repos/${release.repository}/actions/runs/${execution.runId}`,
-						token,
-					);
+					const run = yield* readWorkflowRunById(gateway, release.repository, execution.runId, token);
 					if (run.status !== 'completed') return [];
 				}
 				for (const commit of new Set(owned.map(tag => tag.commit))) {
 					for (let page = 1;; page++) {
-						const { workflow_runs: runs } = yield* gateway.read(
-							workflowRunsSchema,
-							`/repos/${release.repository}/actions/runs?head_sha=${commit}&per_page=100&page=${page}`,
+						const { workflow_runs: runs } = yield* listWorkflowRunsForCommit(
+							gateway,
+							release.repository,
+							commit,
 							token,
+							page,
 						);
 						if (runs.some(run => run.status !== 'completed')) return [];
 						if (runs.length < 100) break;
 					}
 				}
 				for (const tag of owned) {
-					const published = yield* gateway.read(
-						Schema.NullOr(releaseSchema),
-						`/repos/${release.repository}/releases/tags/${encodeURIComponent(tag.name)}`,
-						token,
-					);
+					const published = yield* readReleaseByTag(gateway, release.repository, tag.name, token);
 					if (
 						published
 						&& !(published.draft

@@ -5,7 +5,8 @@ import { backfillRefusal } from '@/domain/configuration/backfill.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
-import { gitRefSchema, releaseSchema } from '@/github/resources.ts';
+import { readExistingGitRef } from '@/github/git-ref-resources.ts';
+import { readExistingReleaseById } from '@/github/release-resources.ts';
 import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -109,9 +110,8 @@ export const executionEndpoints = {
 			if (refusal) return yield* precondition(refusal);
 			const gateway = service.gateway;
 			const token = yield* gateway.token(parent.repository, parent.repositoryId, { contents: 'read' });
-			const base = `/repos/${parent.repository}`;
-			const published = yield* gateway.read(releaseSchema, `${base}/releases/${release.releaseId}`, token);
-			const ref = yield* gateway.read(gitRefSchema, `${base}/git/ref/tags/${encodeURIComponent(release.tag)}`, token);
+			const published = yield* readExistingReleaseById(gateway, parent.repository, release.releaseId, token);
+			const ref = yield* readExistingGitRef(gateway, parent.repository, 'tags', release.tag, token);
 			const target = yield* gateway.peelTag(parent.repository, ref.object, token);
 			if (
 				published.draft !== false || published.tag_name !== release.tag

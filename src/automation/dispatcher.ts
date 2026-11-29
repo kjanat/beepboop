@@ -14,10 +14,15 @@ import { logFailure } from '@/domain/problems/failure-log.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
-import { dispatchSchema, workflowRunSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { GitHubRunResult } from '@/github/run-state.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { GitHubRejection } from '@/github/transport.ts';
+import {
+	dispatchWorkflowRun,
+	listWorkflowDispatchRuns,
+	readWorkflowRunById,
+	rerunFailedWorkflowRunJobs,
+} from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
@@ -80,11 +85,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					actions: 'write',
 				});
 				const run = execution.runId
-					? yield* gateway.read(
-						workflowRunSchema,
-						`/repos/${execution.repository}/actions/runs/${execution.runId}`,
-						token,
-					)
+					? yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token)
 					: null;
 				const moved = yield* commits.moved(
 					execution,
@@ -101,11 +102,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					);
 				}
 				if (run !== null && (run.head_sha === execution.sourceSha || execution.currentWorkflow)) {
-					yield* gateway.call(
-						`/repos/${execution.repository}/actions/runs/${execution.runId}/rerun-failed-jobs`,
-						token,
-						'POST',
-					);
+					yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run.id, token);
 					yield* executions.put(
 						redispatched(execution, publications, cause, {
 							kind: 'rerun-failed-jobs',
@@ -150,11 +147,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				});
 				if (execution.runId) {
 					const runId = execution.runId;
-					const run = yield* gateway.read(
-						workflowRunSchema,
-						`/repos/${execution.repository}/actions/runs/${runId}`,
-						token,
-					);
+					const run = yield* readWorkflowRunById(gateway, execution.repository, runId, token);
 					if (run.repository.id !== execution.repositoryId || run.path !== workflowPath(workflow.file)) {
 						return yield* precondition('Run identity changed');
 					}
@@ -217,11 +210,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					return;
 				}
 				if (['dispatching', 'uncertain'].includes(execution.state)) {
-					const data = yield* gateway.read(
-						workflowRunsSchema,
-						`/repos/${execution.repository}/actions/workflows/${workflow.file}/runs?event=workflow_dispatch&per_page=100`,
-						token,
-					);
+					const data = yield* listWorkflowDispatchRuns(gateway, execution.repository, workflow.file, token);
 					const matches = data.workflow_runs.filter(
 						(run) =>
 							run.display_title === expectedRunTitle(execution)
@@ -277,21 +266,15 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				yield* executions.put(
 					dispatchingSince({ ...ready, attempts: ready.attempts + 1 }, clock.currentTimeMillisUnsafe()),
 				);
-				const dispatched = yield* Effect.result(gateway.read(
-					dispatchSchema,
-					`/repos/${ready.repository}/actions/workflows/${workflow.file}/dispatches`,
-					token,
-					'POST',
-					{
-						ref: workflow.ref,
-						inputs: {
-							...workflow.inputs,
-							...(ready.package ? { package: ready.package.id } : {}),
-							...(ready.titled ? { [titleInput]: runTitle(ready) } : {}),
-							[executionIdInput]: ready.id,
-						},
+				const dispatched = yield* Effect.result(dispatchWorkflowRun(gateway, ready.repository, workflow.file, token, {
+					ref: workflow.ref,
+					inputs: {
+						...workflow.inputs,
+						...(ready.package ? { package: ready.package.id } : {}),
+						...(ready.titled ? { [titleInput]: runTitle(ready) } : {}),
+						[executionIdInput]: ready.id,
 					},
-				));
+				}));
 				if (dispatched._tag === 'Failure') {
 					const error = dispatched.failure;
 					if (!(error instanceof GitHubRejection)) return yield* error;

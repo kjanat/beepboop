@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Schema } from 'effect';
+import { Clock, Context, Effect, Layer } from 'effect';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -18,8 +18,9 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
-import { releaseSchema, workflowRunSchema } from '@/github/resources.ts';
+import { readReleaseById } from '@/github/release-resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
+import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
@@ -397,9 +398,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const draft = execution.draftRelease;
 					const uploaded = new Set(
 						draft
-							? (yield* gateway.read(
-								Schema.NullOr(releaseSchema),
-								`/repos/${execution.repository}/releases/${draft.id}`,
+							? (yield* readReleaseById(
+								gateway,
+								execution.repository,
+								draft.id,
 								yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'write' }),
 							))?.assets.map(asset => asset.name) ?? []
 							: [],
@@ -480,14 +482,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							contents: 'read',
 							actions: 'write',
 						});
-						const path = `/repos/${execution.repository}/actions/runs/${execution.runId}`;
-						const run = yield* gateway.read(workflowRunSchema, path, token);
+						const run = yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token);
 						if (run.status === 'completed' && run.conclusion === 'success') {
 							return yield* precondition('Workflow run has already completed successfully; reconcile this operation');
 						}
 						if (run.status !== 'completed') {
-							const cancelled = yield* Effect.result(gateway.call(`${path}/cancel`, token, 'POST'));
-							const checked = yield* Effect.result(gateway.read(workflowRunSchema, path, token));
+							const cancelled = yield* Effect.result(cancelWorkflowRun(gateway, execution.repository, run.id, token));
+							const checked = yield* Effect.result(readWorkflowRunById(gateway, execution.repository, run.id, token));
 							if (
 								checked._tag === 'Success' && checked.success.status === 'completed'
 								&& checked.success.conclusion === 'success'

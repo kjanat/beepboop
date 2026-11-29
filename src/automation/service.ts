@@ -51,7 +51,6 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubAppKey } from '@/github/app.ts';
 import { GitHubApp, isolateGitHubApp } from '@/github/app.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { workflowRunsSchema } from '@/github/resources.ts';
 import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, PullRequestEdited, PullRequestMerged } from '@/github/webhooks.ts';
 import {
@@ -60,6 +59,7 @@ import {
 	repositoryInboxEvent,
 	verifySignature,
 } from '@/github/webhooks.ts';
+import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
@@ -769,9 +769,10 @@ export class AutomationService {
 					dependents.some(next => next.publications?.some(reference => matchesPackage(reference, pkg)))
 				);
 				const token = yield* this.gateway.token(repository.name, repository.id);
-				const { workflow_runs: runs } = yield* this.gateway.read(
-					workflowRunsSchema,
-					`/repos/${repository.name}/actions/runs?head_sha=${tag.commit}&per_page=100`,
+				const { workflow_runs: runs } = yield* listWorkflowRunsForCommit(
+					this.gateway,
+					repository.name,
+					tag.commit,
 					token,
 				);
 				const run = runs

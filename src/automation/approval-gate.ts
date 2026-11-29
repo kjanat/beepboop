@@ -27,7 +27,8 @@ import {
 } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import { checkRunsSchema, commitSchema, commitStatusSchema, workflowRunsSchema } from '@/github/resources.ts';
+import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit } from '@/github/commit-resources.ts';
+import { listWorkflowRunsForCommit, rerunFailedWorkflowRunJobs } from '@/github/workflow-run-resources.ts';
 import type { LedgerPackage } from '@/publication/contract.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
@@ -102,7 +103,6 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					checks: 'read',
 					statuses: 'read',
 				});
-				const base = `/repos/${subject.repository}`;
 				const manifest: string[] = [];
 				const repository = yield* store.repositories.get(subject.repositoryId);
 				const references = subject.configuration.streams[subject.stream]?.packages;
@@ -115,18 +115,10 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					));
 				}
 				const [commit, checks, { workflow_runs: workflowRuns }, status] = yield* Effect.all([
-					gateway.read(commitSchema, `${base}/commits/${subject.sourceSha}`, token),
-					gateway.read(
-						checkRunsSchema,
-						`${base}/commits/${subject.sourceSha}/check-runs?per_page=100&filter=latest`,
-						token,
-					),
-					gateway.read(
-						workflowRunsSchema,
-						`${base}/actions/runs?head_sha=${subject.sourceSha}&per_page=100`,
-						token,
-					),
-					gateway.read(commitStatusSchema, `${base}/commits/${subject.sourceSha}/status`, token),
+					readExistingCommit(gateway, subject.repository, subject.sourceSha, token),
+					listLatestCommitCheckRuns(gateway, subject.repository, subject.sourceSha, token),
+					listWorkflowRunsForCommit(gateway, subject.repository, subject.sourceSha, token),
+					readCombinedCommitStatus(gateway, subject.repository, subject.sourceSha, token),
 				], { concurrency: 'unbounded' });
 				const verified = commit.commit.verification.verified === true;
 				const outcomes: GateOutcome[] = [{
@@ -521,11 +513,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							actions: 'write',
 						});
 						for (const [run, attempt] of runs) {
-							yield* gateway.call(
-								`/repos/${execution.repository}/actions/runs/${run}/rerun-failed-jobs`,
-								token,
-								'POST',
-							);
+							yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run, token);
 							next = {
 								...next,
 								reruns: [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }],

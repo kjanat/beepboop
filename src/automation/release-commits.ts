@@ -1,10 +1,11 @@
-import { Context, Effect, Layer, Schema } from 'effect';
+import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { commitSchema, comparisonSchema, gitRefSchema } from '@/github/resources.ts';
+import { compareCommits, readCommitAtRef } from '@/github/commit-resources.ts';
+import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { releasePaths } from '@/release/domain/version.ts';
@@ -83,39 +84,28 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					}
 					return releaseExecution !== undefined && (yield* versionKept(releaseExecution, sha));
 				}
-				const comparison = yield* gateway.read(
-					comparisonSchema,
-					`/repos/${execution.repository}/compare/${execution.sourceSha}...${sha}`,
-					token,
-				);
+				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, sha, token);
 				return comparison.status === 'ahead';
 			});
 			const head = Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
 				const configured = execution.workflow?.ref;
 				if (configured === undefined) return undefined;
-				const namespace = /^refs\/(heads|tags)\//.exec(configured)?.[1] ?? execution.refNamespace;
+				const prefix = /^refs\/(heads|tags)\//.exec(configured)?.[1];
+				const namespace = gitRefNamespaces.find(candidate => candidate === prefix) ?? execution.refNamespace;
 				const pattern = configured.replace(/^refs\/(heads|tags)\//, '');
 				const patterned = /[*?[]/.test(pattern);
 				const ref = patterned ? observedRef : pattern;
 				if (!ref) return undefined;
 				if (patterned || namespace !== undefined) {
-					for (const candidate of namespace === undefined ? ['tags', 'heads'] : [namespace]) {
-						const found = yield* gateway.read(
-							Schema.NullOr(gitRefSchema),
-							`/repos/${execution.repository}/git/ref/${candidate}/${encodeURIComponent(ref)}`,
-							token,
-						);
+					for (const candidate of namespace === undefined ? gitRefNamespaces : [namespace]) {
+						const found = yield* readGitRef(gateway, execution.repository, candidate, ref, token);
 						if (found === null) continue;
 						const target = yield* gateway.peelTag(execution.repository, found.object, token);
 						return { ref, sha: target.sha, tag: candidate === 'tags' } satisfies RefHead;
 					}
 					return yield* precondition(`Workflow ref ${ref} no longer exists`);
 				}
-				const commit = yield* gateway.read(
-					Schema.NullOr(commitSchema),
-					`/repos/${execution.repository}/commits/${encodeURIComponent(ref)}`,
-					token,
-				);
+				const commit = yield* readCommitAtRef(gateway, execution.repository, ref, token);
 				if (commit === null) return yield* precondition(`Workflow ref ${ref} no longer exists`);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
@@ -131,11 +121,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						}
 						const tag = execution.upstreamRelease?.tag;
 						if (!tag) return 'Backfill has no release tag';
-						const ref = yield* gateway.read(
-							Schema.NullOr(gitRefSchema),
-							`/repos/${execution.repository}/git/ref/tags/${encodeURIComponent(tag)}`,
-							token,
-						);
+						const ref = yield* readGitRef(gateway, execution.repository, 'tags', tag, token);
 						if (!ref) return `Release tag ${tag} no longer exists`;
 						const target = yield* gateway.peelTag(execution.repository, ref.object, token);
 						if (target.type !== 'commit' || target.sha !== execution.sourceSha) {

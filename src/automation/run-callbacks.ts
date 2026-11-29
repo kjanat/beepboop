@@ -12,8 +12,8 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import { workflowRunSchema } from '@/github/resources.ts';
 import { classifyRun } from '@/github/run-state.ts';
+import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
@@ -90,11 +90,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Stale run attempt');
 					}
 					const token = yield* gateway.token(execution.repository, execution.repositoryId);
-					const run = yield* gateway.read(
-						workflowRunSchema,
-						`/repos/${execution.repository}/actions/runs/${identity.runId}`,
-						token,
-					);
+					const run = yield* readWorkflowRunById(gateway, execution.repository, identity.runId, token);
 					if (
 						run.repository.id !== execution.repositoryId
 						|| run.head_sha !== identity.sha
