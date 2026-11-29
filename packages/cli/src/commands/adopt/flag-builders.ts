@@ -65,6 +65,7 @@ export const describedSetupFlags = {
 	'release-existing-triggers': flag.enum(existingTriggersChoices).describe(
 		`Release workflow: ${existingTriggersQuestion}`,
 	),
+	'release-triggers': flag.enum(workflowTriggers).deprecated('Use --release-existing-triggers'),
 	'release-commands': flag.string().describe('Bash commands of the release job'),
 	'release-publication-steps': flag.string().describe('Advanced: publicationSteps as JSON'),
 	'release-credentials': flag.string().describe('Advanced: release credentials as JSON'),

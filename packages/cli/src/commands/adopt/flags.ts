@@ -73,7 +73,7 @@ const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>
 	bump: ['version-lands', 'bump'],
 	approval: ['publish-when', 'approval'],
 	'prepare.triggers': ['prepare-existing-triggers', 'prepare-triggers'],
-	'release.triggers': ['release-existing-triggers'],
+	'release.triggers': ['release-existing-triggers', 'release-triggers'],
 	'release.binaries': ['binary', 'target'],
 };
 const deprecatedNames = new Set([
@@ -83,6 +83,7 @@ const deprecatedNames = new Set([
 	'bump',
 	'approval',
 	'prepare-triggers',
+	'release-triggers',
 ]);
 const currentValues = {
 	versioning: versioningOfVersionScope,

@@ -91,6 +91,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Deprecated
 
+- `beepboop adopt --release-triggers` is now `--release-existing-triggers`, the same as `--prepare-triggers` and `--prepare-existing-triggers`. The old flag still sets the release workflow's trigger handover and warns.
 - The stream keys `needs` and `channels` of `.github/beepboop.json` are now `publicationNeeds` and `distTags`. Both earlier keys still load and warn, and the format setup PR renames them. `prepare.version` has no effect and warns; setup and `beepboop:default` no longer write it.
 - `kjanat/beepboop/actions/release` is now `kjanat/beepboop/actions/start`. The old path still starts a release and warns. Setup writes `actions/start` into the Start release workflow.
 - `POST /api/workflow/release` is now `POST /api/workflow/publish-release`, the route of the `publish-release` Actions client mode. The old path still publishes the GitHub release, answers with a `Deprecation` header and logs `route.deprecated`.

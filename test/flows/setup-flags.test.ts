@@ -278,6 +278,12 @@ const legacyCases: typeof cases = [
 		read: c => main(c).prepare?.triggers,
 		value: 'dispatchOnly',
 	},
+	{
+		flags: ['release-triggers'],
+		args: ['--release-triggers', 'dispatchOnly'],
+		read: c => main(c).release?.triggers,
+		value: 'dispatchOnly',
+	},
 ];
 
 test('each earlier flag name still sets its field and warns about its current name', async () => {
@@ -289,6 +295,7 @@ test('each earlier flag name still sets its field and warns about its current na
 		bump: 'version-lands',
 		approval: 'publish-when',
 		'prepare-triggers': 'prepare-existing-triggers',
+		'release-triggers': 'release-existing-triggers',
 	};
 	for (const entry of legacyCases) {
 		const result = await app.execute(['adopt', 'octo/tool', '--json', ...release, ...entry.args], {
