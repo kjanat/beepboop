@@ -1,8 +1,9 @@
 import { Effect, Schema } from 'effect';
-import { enableAutoMerge } from '@/automation/preparation-pull-requests.ts';
+import type { PullRequestBranchPolicy, PullRequestDraft } from '@/automation/preparation-pull-requests.ts';
+import { enableAutoMerge, pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
-import type { Edit } from '@/domain/inventory.ts';
+import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { decode, textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -17,6 +18,100 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
+
+export interface SetupProposalRewrite {
+	readonly setupEdits: Edit[];
+	readonly existingPull?: number | undefined;
+	readonly takeOver?: boolean;
+}
+
+function setupProposalBranchPolicy(
+	gateway: RepositoryGateway,
+	snapshot: Snapshot,
+	branch: string,
+	rewrite: SetupProposalRewrite | undefined,
+): PullRequestBranchPolicy {
+	const { name, id } = snapshot.repository;
+	return {
+		editsAlreadyOnBranch: rewrite?.setupEdits ?? [],
+		checkExistingBranchBeforeCommit: (branchHead, token) =>
+			Effect.gen(function*() {
+				if (!rewrite || rewrite.takeOver === true) return;
+				const changed = (yield* gateway.read(
+					comparisonSchema,
+					`/repos/${name}/compare/${snapshot.sha}...${branchHead}`,
+					token,
+				)).files;
+				if (
+					changed.length >= 300 || changed.some(file => !rewrite.setupEdits.some(edit => edit.path === file.filename))
+				) {
+					return yield* precondition('Setup branch contains unrelated changes; review it before refreshing');
+				}
+				for (const edit of rewrite.setupEdits) {
+					if ((yield* gateway.file(name, edit.path, branchHead, token)) !== edit.after) {
+						return yield* precondition(`Setup branch was edited: ${edit.path}`);
+					}
+				}
+			}),
+		commitParent: 'snapshot',
+		forcePush: true,
+		checkBeforeBranchUpdate: (branchHead, token) =>
+			Effect.gen(function*() {
+				if (rewrite?.existingPull === undefined) return;
+				const pull = yield* gateway.read(pullSchema, `/repos/${name}/pulls/${rewrite.existingPull}`, token);
+				if (
+					pull.state !== 'open' || pull.head.sha !== branchHead || pull.head.ref !== branch
+					|| pull.head.repo.id !== id
+				) return yield* precondition('Setup pull request changed during refresh');
+			}),
+		pullRequestBody: (body, existing, token) =>
+			Effect.gen(function*() {
+				if (!existing) return `${setupBlock(body)}\n`;
+				const previousBody = typeof existing.body === 'string' ? existing.body : '';
+				return placeBlock(
+					previousBody,
+					setupBlock(body),
+					yield* previousRender(gateway, name, existing.number, previousBody, token),
+				);
+			}),
+		reusesOnlyOpenPullRequests: true,
+	};
+}
+
+export function setupProposalPullRequest<R = never>(
+	gateway: RepositoryGateway,
+	draft: Omit<PullRequestDraft<R>, 'branchPolicy'> & SetupProposalRewrite,
+): Effect.Effect<{ url: string; head: string }, DomainError, R> {
+	const { setupEdits, existingPull, takeOver, ...pull } = draft;
+	return pullRequest(gateway, {
+		...pull,
+		branchPolicy: setupProposalBranchPolicy(gateway, draft.snapshot, draft.branch, {
+			setupEdits,
+			existingPull,
+			...(takeOver === undefined ? {} : { takeOver }),
+		}),
+	});
+}
+
+/** Refresh the setup documentation without creating an empty commit or overwriting branch edits. */
+export function refreshSetupProposalPullRequest(
+	gateway: RepositoryGateway,
+	snapshot: Snapshot,
+	branch: string,
+	title: string,
+	body: string,
+	expectedHead: string,
+): Effect.Effect<{ url: string; head: string }, DomainError> {
+	return refreshPullRequest(
+		gateway,
+		snapshot,
+		branch,
+		title,
+		body,
+		expectedHead,
+		setupProposalBranchPolicy(gateway, snapshot, branch, undefined),
+	);
+}
 
 function generatedComparison(gateway: RepositoryGateway, name: string, head: string, token: string) {
 	return Effect.gen(function*() {

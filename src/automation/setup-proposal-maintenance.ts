@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Result, Schema } from 'effect';
-import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import {
 	autoMergeSetup,
 	generatedFiles,
@@ -8,6 +7,7 @@ import {
 	proposalScope,
 	revokeAutoMerge,
 	setupHead,
+	setupProposalPullRequest,
 	setupStatus,
 } from '@/automation/setup-proposal-pull-requests.ts';
 import type { Store } from '@/automation/store.ts';
@@ -249,7 +249,7 @@ export function maintainSetup(
 			const format = outdatedConfiguration(raw, inventory.packages)
 				? yield* fromPromise(() => sha256Hex(JSON.stringify(canonical)))
 				: undefined;
-			const result = yield* pullRequest(gateway, {
+			const result = yield* setupProposalPullRequest(gateway, {
 				snapshot,
 				branch: pull.branch,
 				title: proposal.title,
@@ -350,7 +350,7 @@ function migrateSetup(
 			presetShas: resolved.presetShas,
 		}, resolved.configuration);
 		if (plan.blockers.length || !plan.edits.length) return;
-		const result = yield* pullRequest(gateway, {
+		const result = yield* setupProposalPullRequest(gateway, {
 			snapshot,
 			branch,
 			title: setupTitle(branch, plan.edits),
@@ -405,7 +405,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 	const edits = [{ path: configurationPath, before: source, after }];
 	const branch = pull?.branch ?? setupBranch(snapshot);
 	const head = pull ? pull.head : yield* setupHead(gateway, name, id, branch);
-	const result = yield* pullRequest(gateway, {
+	const result = yield* setupProposalPullRequest(gateway, {
 		snapshot,
 		branch,
 		title: setupTitle(branch, edits),

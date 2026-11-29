@@ -1,5 +1,4 @@
 import { Effect, Schema } from 'effect';
-import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import {
 	followsProposal,
 	observationsKept,
@@ -8,7 +7,13 @@ import {
 	setupEdits,
 	workflowAccess,
 } from '@/automation/setup-proposal-maintenance.ts';
-import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-proposal-pull-requests.ts';
+import {
+	generatedFiles,
+	openSetupPull,
+	refreshSetupProposalPullRequest,
+	setupHead,
+	setupProposalPullRequest,
+} from '@/automation/setup-proposal-pull-requests.ts';
 import { routes } from '@/contract/routes.ts';
 import type { StreamGates } from '@/contract/views.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
@@ -163,8 +168,8 @@ export const repositoryEndpoints = {
 				if (blockers.length) return yield* precondition(blockers.join('\n'));
 				if (!plan.edits.length) return yield* precondition('Release setup already matches the reviewed configuration');
 				const result = head && !takeOver && saved?.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)
-					? yield* refreshPullRequest(service.gateway, snapshot, branch, title, body, head)
-					: yield* pullRequest(service.gateway, {
+					? yield* refreshSetupProposalPullRequest(service.gateway, snapshot, branch, title, body, head)
+					: yield* setupProposalPullRequest(service.gateway, {
 						snapshot,
 						branch,
 						title,
