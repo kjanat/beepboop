@@ -35,9 +35,9 @@ import {
 } from '@/release/domain/planning/release-request.ts';
 import { conflictMessage } from '@/release/domain/refs.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
-import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import type { AdminContext } from '@/server/handlers/kit.ts';
 import { admin, readyRepository } from '@/server/handlers/kit.ts';
+import { executionViewOf, executionViewsOf } from '@/server/handlers/release/execution-view.ts';
 
 export interface Selected {
 	repository: ReadyRepository;

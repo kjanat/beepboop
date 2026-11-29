@@ -10,8 +10,8 @@ import { approvalModeOfPublishRequest } from '@/release/domain/execution/approva
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { backfillSource } from '@/release/domain/execution-facts.ts';
-import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import { admin } from '@/server/handlers/kit.ts';
+import { executionViewOf, executionViewsOf } from '@/server/handlers/release/execution-view.ts';
 
 const shortId = /^[0-9a-f]{8,63}$/;
 

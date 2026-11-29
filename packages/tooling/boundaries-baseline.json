@@ -118,41 +118,5 @@
 	{
 		"file": "packages/release/src/domain/release-set.ts",
 		"specifier": "@/discovery/discover.ts"
-	},
-	{
-		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/automation/service.ts"
-	},
-	{
-		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/contract/routes.ts"
-	},
-	{
-		"file": "packages/release/src/http/executions.ts",
-		"specifier": "@/server/handlers/kit.ts"
-	},
-	{
-		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/preparation-pull-requests.ts"
-	},
-	{
-		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/automation/service.ts"
-	},
-	{
-		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/contract/routes.ts"
-	},
-	{
-		"file": "packages/release/src/http/releases.ts",
-		"specifier": "@/server/handlers/kit.ts"
-	},
-	{
-		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/contract/routes.ts"
-	},
-	{
-		"file": "packages/release/src/http/workflow.ts",
-		"specifier": "@/server/handlers/kit.ts"
 	}
 ]

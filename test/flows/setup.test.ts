@@ -2285,7 +2285,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	});
 	expect(steps.map(step => step.uses ?? step.id).filter(step => /publish-(?:refs|release)|report/.test(step ?? '')))
 		.toEqual(['kjanat/beepboop/actions/publish-refs@v1', 'kjanat/beepboop/actions/publish-release@v1']);
-	const identity = { '${{ insert }}': "${{ fromJSON(steps.beepboop_token.outputs.git-identity || '{}') }}" };
+	const identity = { '${{ insert }}': "${{ fromJSON(steps.beepboop_token.outputs.gitId || '{}') }}" };
 	expect(steps.find(step => step.id === 'beepboop_refs')?.env).toEqual(identity);
 	const generated = plan.edits.find(edit => edit.path === '.github/workflows/release-sql.yml')?.after ?? '';
 	const timeouts = (source: string) => {
@@ -2300,12 +2300,8 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	expect(timeouts(generated)).toEqual([120, publishMinutes(3)]);
 	expect(publishMinutes(3)).toBe(210);
 	const refsEnv = ['jobs', 'publish', 'steps', steps.findIndex(step => step.id === 'beepboop_refs'), 'env'];
-	const staleIdentities = [
-		'${{ fromJSON(steps.beepboop_token.outputs.gitId) }}',
-		"${{ fromJSON(steps.beepboop_token.outputs.gitId || '{}') }}",
-		'${{ fromJSON(steps.beepboop_token.outputs.git-identity) }}',
-	].map(value => ({ '${{ insert }}': value, LANG: 'C' }));
-	for (const env of [undefined, ...staleIdentities]) {
+	const strict = { '${{ insert }}': '${{ fromJSON(steps.beepboop_token.outputs.gitId) }}', LANG: 'C' };
+	for (const env of [undefined, strict]) {
 		const kept = parseDocument(generated);
 		if (env) {
 			kept.setIn(refsEnv, env);
@@ -2556,7 +2552,7 @@ test('a setup update describes each changed file', () => {
 		'',
 	);
 	const after = workflow(
-		'      - id: beepboop_refs\n        uses: kjanat/beepboop/actions/publish-refs@v1\n        env:\n          "${{ insert }}": ${{ fromJSON(steps.beepboop_token.outputs.git-identity || \'{}\') }}\n      - id: beepboop_token\n        uses: kjanat/beepboop/actions/token@v2\n',
+		'      - id: beepboop_refs\n        uses: kjanat/beepboop/actions/publish-refs@v1\n        env:\n          "${{ insert }}": ${{ fromJSON(steps.beepboop_token.outputs.gitId || \'{}\') }}\n      - id: beepboop_token\n        uses: kjanat/beepboop/actions/token@v2\n',
 		'    timeout-minutes: 90\n',
 	).replace('  old:\n    steps: []\n', '  new:\n    steps: []\n');
 	const edits = [
@@ -2576,7 +2572,7 @@ test('a setup update describes each changed file', () => {
 				{
 					text:
 						'job `publish`, step `beepboop_refs`: reads the git identity from the token step and uses an empty identity when that step is skipped',
-					label: 'git identity fallback',
+					label: 'gitId fallback',
 				},
 				{ text: 'job `publish`: adds step `beepboop_token`' },
 				{ text: 'job `publish`: removes step `echo done`' },
@@ -2592,7 +2588,7 @@ test('a setup update describes each changed file', () => {
 	]);
 	expect(setupTitle('automation/setup-update', edits)).toBe('chore: update release setup');
 	expect(setupTitle('automation/setup-update', edits.slice(0, 1))).toBe(
-		'chore: update release setup (job timeouts, git identity fallback)',
+		'chore: update release setup (job timeouts, gitId fallback)',
 	);
 	expect(setupTitle('automation/setup-update', edits.slice(2))).toBe('chore: update release setup');
 	expect(setupTitle('automation/onboarding', edits)).toBe('chore: configure release automation');

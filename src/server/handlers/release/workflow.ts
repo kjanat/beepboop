@@ -27,10 +27,10 @@ import {
 	workflowRunReleaseStartRefusal,
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
-import { executionViewOf } from '@/release/http/execution-view.ts';
-import { beginRelease, releasePlan } from '@/release/http/releases.ts';
 import type { EnrolledContext } from '@/server/handlers/kit.ts';
 import { workflow, workflowToken } from '@/server/handlers/kit.ts';
+import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
+import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
 
 const reportedOutcomes = [...outcomes, 'rate-limited'] as const;
 

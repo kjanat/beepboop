@@ -8,7 +8,7 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
-import { dispatchedExecution } from '@/release/http/workflow.ts';
+import { dispatchedExecution } from '@/server/handlers/release/workflow.ts';
 
 const identity: RunIdentity = {
 	repositoryId: 1,

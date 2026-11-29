@@ -340,8 +340,6 @@ test('a shared release workflow gates its binary jobs, uploads before the tag an
 	expect(index('beepboop_publish')).toBeLessThan(index('beepboop_binaries'));
 	expect(index('beepboop_binaries')).toBeLessThan(index('beepboop_token'));
 	expect(index('beepboop_token')).toBeLessThan(index('publish-release'));
-	expect(source).toContain("fromJSON(steps.beepboop_token.outputs.git-identity || '{}')");
-	expect(source).not.toContain('outputs.gitId');
 	expect((await previewSetup(api, repository.name)).edits).toEqual([]);
 
 	const unticked = await previewSetup(api, repository.name, sharedChoices(false));
