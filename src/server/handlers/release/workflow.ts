@@ -5,7 +5,7 @@ import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { parseActor, runAttemptActor } from '@/domain/audit.ts';
+import { runAttemptActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
@@ -117,7 +117,7 @@ export const workflowEndpoints = {
 						env.ownerId,
 						service.gateway,
 						{
-							audit: (actor, action, target) => service.store.audit(parseActor(actor), action, target),
+							audit: (actor, action, target) => service.store.audit(actor, action, target),
 							execution: id =>
 								service.coordinators.execution(identity.repositoryId, id).pipe(
 									Effect.map(execution => execution && dispatchedExecution(execution)),

@@ -1,7 +1,7 @@
 import { Effect, Option, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { AuditAction } from '@/domain/audit.ts';
-import { runActor } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
+import { runAttemptActor } from '@/domain/audit.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates } from '@/domain/execution-state-groups.ts';
@@ -115,7 +115,7 @@ export interface DispatchedExecution {
 }
 
 export interface TokenAudit {
-	audit(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
+	audit(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
 	execution(id: ExecutionId): Effect.Effect<DispatchedExecution | undefined, DomainError>;
 }
 
@@ -208,7 +208,7 @@ export function issueWorkflowToken(
 		const bot = body.includeBotIdentity ? yield* issuer.botIdentity : undefined;
 		const token = yield* issuer.freshInstallationToken(identity.repository, identity.repositoryId, permissions);
 		const granted = Object.entries(permissions).map(([name, level]) => `${name}:${level}`).join(',');
-		yield* log.audit(runActor(identity), 'token.issued', `${identity.repository} ${granted}`);
+		yield* log.audit(runAttemptActor(identity), 'token.issued', `${identity.repository} ${granted}`);
 		return { token, ...(bot ? { bot } : {}) };
 	});
 }

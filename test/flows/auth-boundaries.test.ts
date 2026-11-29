@@ -48,6 +48,13 @@ test('a token request names the bot identity by includeBotIdentity or by the dep
 	}
 });
 
+test('an issued workflow token is audited under the run attempt actor', async () => {
+	expect((await workflowToken({})).status).toBe(200);
+	const row = await world.db.prepare("SELECT actor_json FROM audit WHERE action='token.issued'").first();
+	const stored = Schema.decodeUnknownSync(Schema.Struct({ actor_json: Schema.fromJsonString(Schema.Unknown) }))(row);
+	expect(stored.actor_json).toEqual({ kind: 'run', runId: 7, repositoryId: expect.any(Number), runAttempt: 1 });
+});
+
 test('the token action always asks for the bot identity and parses its purpose', () => {
 	expect(Result.getOrThrow(requestBody('token', { TOKEN_PURPOSE: 'publish-actions' }, 0))).toMatchObject({
 		purpose: 'publish-actions',
