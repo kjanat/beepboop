@@ -18,6 +18,7 @@ import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configur
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
+import { observeMode } from '@/domain/configuration/schema.ts';
 import type { Edit, Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
@@ -112,7 +113,7 @@ function storedObservation(choices: unknown, raw: unknown, inventory: Inventory)
 					...stream,
 					observe: stream.observe.map(entry => {
 						const binding = object(workflows[entry.name]);
-						if (binding.mode !== 'observe') return entry;
+						if (binding.mode !== observeMode) return entry;
 						const needs = Array.isArray(binding.needs) ? binding.needs.map(String) : [];
 						const stored = Array.isArray(binding.publications)
 							? binding.publications.map(id => selectorKey(String(id), inventory.packages))

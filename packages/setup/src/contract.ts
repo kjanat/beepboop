@@ -4,7 +4,7 @@ import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
-import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { streamVersioning, versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import {
 	actionsRevisionPattern,
@@ -25,7 +25,9 @@ import {
 } from '@/kernel/schema/structs.ts';
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
-export const streamVersionings = ['workspace', 'independent', 'none'] as const;
+
+export { streamVersioning as streamVersionings } from '@/domain/setup-terms.ts';
+
 const observed = strictStruct(
 	mutableStruct({
 		name: identifier,
@@ -78,7 +80,7 @@ export const setupStream = strictStruct(
 	mutableStruct({
 		name: identifier,
 		packages: mutableArray(Schema.String),
-		versioning: Schema.Literals(streamVersionings),
+		versioning: Schema.Literals(streamVersioning),
 		approval: Schema.optional(Schema.Literals(approvalPolicies)),
 		start: Schema.optional(mutableArray(startChannel)),
 		bump: Schema.optional(versionBump),

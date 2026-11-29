@@ -10,10 +10,10 @@ import { publishable } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
-import { versionPrMerges } from '@/domain/setup-terms.ts';
+import { streamVersioning, versionPrMerges } from '@/domain/setup-terms.ts';
+import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import { bumpable, startable } from '@/setup/contract.ts';
 import type { SetupChoices, SetupOption, SetupPlan, SetupWorkflow } from '@/setup/types.ts';
-import { triggerHandovers, versionings } from '@/setup/types.ts';
 
 const operations: readonly Operation[] = reservedOperations;
 export function setupOptions(plan: SetupPlan): SetupOption[] {
@@ -45,7 +45,7 @@ export function setupOptions(plan: SetupPlan): SetupOption[] {
 				...(binding.job === undefined ? {} : { job: binding.job }),
 			}));
 		}),
-		...versionings.map((value): SetupOption => ({ kind: 'versioning', stream: stream.name, value })),
+		...streamVersioning.map((value): SetupOption => ({ kind: 'versioning', stream: stream.name, value })),
 		...(stream.release
 			? approvalPolicies.map((value): SetupOption => ({ kind: 'approval', stream: stream.name, value }))
 			: []),
@@ -60,7 +60,7 @@ export function setupOptions(plan: SetupPlan): SetupOption[] {
 			: []),
 		...operations.flatMap(operation =>
 			stream[operation]
-				? triggerHandovers.map((value): SetupOption => ({ kind: 'triggers', stream: stream.name, operation, value }))
+				? workflowTriggers.map((value): SetupOption => ({ kind: 'triggers', stream: stream.name, operation, value }))
 				: []
 		),
 		...binaryOptions(plan, stream),

@@ -5,7 +5,7 @@ import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { releaseStarts, versionBump } from '@/domain/release-start.ts';
+import { approvalPolicyOf, releaseStarts, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
@@ -113,7 +113,7 @@ export function completeChoices(
 			const stored = object(object(raw.streams)[stream.name]);
 			const configured = object(stored.release).approval;
 			const approval = stream.approval
-				?? (configured === 'required' || configured === 'merge' || configured === 'push' ? configured : undefined);
+				?? approvalPolicyOf(configured);
 			const starts = safeDecode(releaseStarts, stored.start);
 			const start = stream.start
 				?? (starts.success ? starts.data.flatMap(entry => entry.via === 'action' ? [entry.via] : []) : undefined);

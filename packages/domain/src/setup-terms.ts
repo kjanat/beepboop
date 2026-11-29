@@ -2,8 +2,11 @@ import { Schema } from 'effect';
 import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
 import { startWorkflowFile } from '@/domain/release-start.ts';
 
-type Versioning = 'workspace' | 'independent' | 'none';
-type TriggerHandover = 'review' | 'dispatchOnly' | 'preserve';
+import type { workflowTriggers } from '@/domain/workflow-setup.ts';
+
+export const streamVersioning = ['workspace', 'independent', 'none'] as const;
+export type Versioning = (typeof streamVersioning)[number];
+export type TriggerHandover = (typeof workflowTriggers)[number];
 
 export const publishWhens = ['approved-in-beepboop', 'version-pr-merged', 'version-commit-pushed'] as const;
 export type PublishWhen = typeof publishWhens[number];
@@ -137,8 +140,6 @@ export const existingTriggersDescription = described(
 	existingTriggersNames,
 	existingTriggersSentences,
 );
-
-export const streamVersioning = ['workspace', 'independent', 'none'] as const;
 
 export const preparationResultFields = {
 	url: Schema.String,

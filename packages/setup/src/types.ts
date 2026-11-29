@@ -10,10 +10,11 @@ export type { SetupChoices } from '@/setup/contract.ts';
 
 export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
 export type SetupOperation = NonNullable<SetupChoices['streams'][number]['operations']>[number];
-export type Versioning = SetupChoices['streams'][number]['versioning'];
-export type TriggerHandover = SetupWorkflow['triggers'];
-export const versionings: readonly Versioning[] = ['workspace', 'independent', 'none'];
-export const triggerHandovers: readonly TriggerHandover[] = ['review', 'dispatchOnly', 'preserve'];
+
+import type { TriggerHandover, Versioning } from '@/domain/setup-terms.ts';
+
+export { workflowTriggers as triggerHandovers } from '@/domain/workflow-setup.ts';
+export type { TriggerHandover, Versioning };
 export type SetupOption =
 	| { kind: 'package'; stream: string; package: string }
 	| { kind: 'workflow'; stream: string; operation: Operation; file: string; job?: string }

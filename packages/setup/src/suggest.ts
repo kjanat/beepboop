@@ -8,6 +8,7 @@ import { defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts
 import { legacyConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
+import { observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -82,7 +83,7 @@ export function suggested(
 			: inventory.packages.filter(publishable).map(packageId);
 		const observe = Object.entries(object(current.workflows)).flatMap(([binding, value]) => {
 			const workflow = object(value);
-			if (workflow.mode !== 'observe' || typeof workflow.file !== 'string') return [];
+			if (workflow.mode !== observeMode || typeof workflow.file !== 'string') return [];
 			const needs = Array.isArray(workflow.needs) ? workflow.needs.map(String) : [];
 			return [{
 				name: binding,
@@ -139,7 +140,7 @@ export function suggested(
 		};
 		const operations = Object.entries(object(current.workflows)).flatMap(([operation, value]) => {
 			const binding = object(value);
-			if (binding.mode === 'observe' || typeof binding.file !== 'string') return [];
+			if (binding.mode === observeMode || typeof binding.file !== 'string') return [];
 			const before = previous?.operations?.find(entry => entry.name === operation);
 			const input = generator(binding, before);
 			const needs = Array.isArray(binding.needs) ? binding.needs.map(String) : [];

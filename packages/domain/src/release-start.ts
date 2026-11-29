@@ -42,5 +42,9 @@ export const startLabels: Record<StartChannel, string> = {
 };
 export const approvalPolicies = ['required', 'merge', 'push'] as const;
 export type ApprovalPolicy = typeof approvalPolicies[number];
+export const defaultApprovalPolicy: ApprovalPolicy = 'required';
+export function approvalPolicyOf(value: unknown): ApprovalPolicy | undefined {
+	return approvalPolicies.find(policy => policy === value);
+}
 
 export const approvalShaPattern = /^[0-9a-f]{7,40}$/;

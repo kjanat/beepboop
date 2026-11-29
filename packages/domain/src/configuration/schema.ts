@@ -21,7 +21,13 @@ import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { approvalPolicies, releaseStart, releaseStarts, versionBump } from '@/domain/release-start.ts';
+import {
+	approvalPolicies,
+	defaultApprovalPolicy,
+	releaseStart,
+	releaseStarts,
+	versionBump,
+} from '@/domain/release-start.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
@@ -63,6 +69,10 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 
+export const bindingModes = ['observe', 'dispatch'] as const;
+export type BindingMode = (typeof bindingModes)[number];
+export const observeMode: BindingMode = 'observe';
+export const dispatchMode: BindingMode = 'dispatch';
 const managerName = Schema.Literals(managerNames);
 
 const binding = {
@@ -70,7 +80,7 @@ const binding = {
 	artifactInputs: Schema.optional(mutableArray(inputSchema)),
 	platform: Schema.optional(platformSchema),
 	refs: Schema.optional(refPolicyValue),
-	mode: Schema.optional(Schema.Literals(['observe', 'dispatch'])),
+	mode: Schema.optional(Schema.Literals(bindingModes)),
 	backfill: Schema.optional(Schema.Boolean),
 	each: Schema.optional(Schema.Literal('package')),
 	needs: Schema.optional(strings),
@@ -258,7 +268,7 @@ function bindingSchema() {
 		}),
 		schedule: Schema.optional(cron),
 		publications: Schema.optional(packageReferences),
-		mode: Schema.optional(Schema.Literals(['observe', 'dispatch'])),
+		mode: Schema.optional(Schema.Literals(bindingModes)),
 		backfill: Schema.optional(Schema.Boolean).annotate({
 			description: 'Allow this standalone dispatch operation to run for an existing published release',
 		}),
@@ -404,7 +414,9 @@ function streamSchema() {
 				...(stream.prepare.versionPrMerge ? { versionPrMerge: stream.prepare.versionPrMerge } : {}),
 			},
 			release: {
-				approval: release.publishWhen ? approvalOfPublishWhen[release.publishWhen] : release.approval ?? 'required',
+				approval: release.publishWhen
+					? approvalOfPublishWhen[release.publishWhen]
+					: release.approval ?? defaultApprovalPolicy,
 				...(release.workflow ? { workflow: release.workflow } : {}),
 			},
 			...(stream.startFrom ?? stream.start ? { start: stream.startFrom ?? stream.start } : {}),
@@ -527,7 +539,7 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 			}
 		}
 		for (const needed of Object.keys(operation.needsJobs ?? {})) {
-			if (!operation.needs?.includes(needed) || operationsOf.get(needed)?.mode !== 'observe') {
+			if (!operation.needs?.includes(needed) || operationsOf.get(needed)?.mode !== observeMode) {
 				issue(ctx, 'unknown-reference', `needsJobs.${needed} must name an observed operation listed in needs`, [
 					...where(name),
 					'needsJobs',

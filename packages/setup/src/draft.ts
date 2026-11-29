@@ -14,7 +14,7 @@ import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { configurationPath, configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
-import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
+import { configurationDiagnostics, dispatchMode, observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
@@ -26,7 +26,7 @@ import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { startWorkflowFile } from '@/domain/release-start.ts';
+import { defaultApprovalPolicy, startWorkflowFile } from '@/domain/release-start.ts';
 import {
 	publishWhenNames,
 	publishWhenSentences,
@@ -274,7 +274,7 @@ function proposalMarkdown(
 		const proposal = graph.streams.find(entry => entry.id === stream.name);
 		if (stream.release) {
 			const inherited = resolved?.streams[stream.name];
-			const policy = stream.approval ?? inherited?.release.approval ?? 'required';
+			const policy = stream.approval ?? inherited?.release.approval ?? defaultApprovalPolicy;
 			const bump = stream.bump ?? inherited?.prepare.bump ?? 'pr';
 			const landing = bump === 'commit'
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
@@ -483,14 +483,14 @@ function drafted(
 					? { backfill: false }
 					: {};
 			const bindings = Object.fromEntries(
-				Object.entries(workflows).filter(([, value]) => object(value).mode !== 'observe'),
+				Object.entries(workflows).filter(([, value]) => object(value).mode !== observeMode),
 			);
 			for (const entry of selection.observe ?? []) {
 				const observed: Record<string, unknown> = {
 					...object(workflows[entry.name]),
 					...clearBackfill(entry.name),
 					file: entry.file,
-					mode: 'observe',
+					mode: observeMode,
 					...(entry.ref ? { ref: entry.ref } : {}),
 					publications: entry.publications,
 					...(entry.needs?.length ? { needs: entry.needs } : {}),
@@ -609,7 +609,7 @@ function drafted(
 				else delete inputs.beepboop_operation;
 				if (Object.keys(inputs).length) binding.inputs = inputs;
 				else delete binding.inputs;
-				if (binding.mode === 'observe' || inherited.mode === 'observe') binding.mode = 'dispatch';
+				if (binding.mode === observeMode || inherited.mode === observeMode) binding.mode = dispatchMode;
 				if (typeof binding.ref === 'string' && binding.ref.includes('*')) {
 					blockers.push(`${selection.name}: ${operation} needs an exact dispatch ref in the existing configuration.`);
 				}

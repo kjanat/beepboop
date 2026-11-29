@@ -1,11 +1,12 @@
 import type { Stream } from '@/domain/configuration/schema.ts';
+import { observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 
 export function releaseWorkflowTagPrefix(stream: Stream): string | undefined {
 	const workflow = stream.release.workflow;
-	return workflow !== undefined && workflow.mode !== 'observe' && !workflow.ref?.includes('*')
+	return workflow !== undefined && workflow.mode !== observeMode && !workflow.ref?.includes('*')
 			&& workflow.refs?.phase === 'version'
 		? workflow.refs.prefix
 		: undefined;

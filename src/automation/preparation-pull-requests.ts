@@ -6,7 +6,7 @@ import { sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { setupBranches } from '@/domain/setup-branches.ts';
+import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
@@ -456,7 +456,7 @@ function finishPullRequest(
 			`/repos/${name}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`,
 			token,
 		)).filter(pull => pull.merged !== true && typeof pull.merged_at !== 'string');
-		const setup = setupBranches.includes(branch);
+		const setup = isSetupBranch(branch);
 		const pulls = setup ? unmerged.filter(pull => pull.state === 'open') : unmerged;
 		if (pulls.length > 1) {
 			return yield* precondition(`Several unmerged pull requests use ${branch}; keep one of them`);

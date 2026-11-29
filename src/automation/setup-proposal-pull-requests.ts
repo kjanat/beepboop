@@ -7,7 +7,7 @@ import { decode, textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { setupBranches } from '@/domain/setup-branches.ts';
+import { isSetupBranch, setupBranches } from '@/domain/setup-branches.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { comparisonSchema, gitRefSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
@@ -93,7 +93,7 @@ export function openSetupPull(gateway: RepositoryGateway, name: string, id: numb
 		if (rows.length > 1) return yield* precondition('Multiple open setup pull requests');
 		const pull = rows[0];
 		if (!pull) return;
-		if (pull.head.repo.id !== id || !setupBranches.includes(pull.head.ref)) {
+		if (pull.head.repo.id !== id || !isSetupBranch(pull.head.ref)) {
 			return yield* precondition('Setup pull request repository mismatch');
 		}
 		return {
@@ -121,7 +121,7 @@ export function setupMerge(
 		if (number === undefined) return undefined;
 		const token = yield* gateway.token(name, id, { contents: 'read', pull_requests: 'read' });
 		const pull = yield* gateway.read(pullSchema, `/repos/${name}/pulls/${number}`, token);
-		if (pull.merged !== true || pull.head.repo.id !== id || !setupBranches.includes(pull.head.ref)) {
+		if (pull.merged !== true || pull.head.repo.id !== id || !isSetupBranch(pull.head.ref)) {
 			return undefined;
 		}
 		const sha = yield* gateway.mergeCommit(name, number, token);
@@ -228,7 +228,7 @@ export function setupStatus(
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id, { pull_requests: 'write' });
 		const pull = yield* gateway.read(pullSchema, `/repos/${name}/pulls/${number}`, token);
-		if (pull.state !== 'open' || !setupBranches.includes(pull.head.ref) || pull.head.repo.id !== id) return;
+		if (pull.state !== 'open' || !isSetupBranch(pull.head.ref) || pull.head.repo.id !== id) return;
 		const current = typeof pull.body === 'string' ? pull.body : '';
 		const body = proposal === undefined
 			? withStatus(current, status)

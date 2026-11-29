@@ -4,6 +4,7 @@ import { binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import type { SetupBranch } from '@/domain/setup-branches.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import {
 	approvalOfPublishWhen,
@@ -20,7 +21,7 @@ import { listed } from '@/kernel/text/listing.ts';
 
 const longestTitle = 72;
 
-export function setupBranch(snapshot: Snapshot): string {
+export function setupBranch(snapshot: Snapshot): SetupBranch {
 	return snapshot.files[configurationPath] === undefined ? onboardingBranch : updateBranch;
 }
 

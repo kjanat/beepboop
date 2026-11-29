@@ -3,6 +3,8 @@ import { Effect, Result, Schema, Struct } from 'effect';
 import { legacyConfiguration, readableConfiguration } from '@/domain/configuration/names.ts';
 import { parseRepositoryConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import { approvalPolicyOf } from '@/domain/release-start.ts';
+import { isSetupBranch } from '@/domain/setup-branches.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,
@@ -152,4 +154,22 @@ test('a repository setting overrides a preset whichever names each of them uses'
 	);
 	expect([resolved.configuration.streams.main?.versioning, resolved.configuration.streams.main?.release.approval])
 		.toEqual(['independent', 'push']);
+});
+
+test.each([
+	['required', 'required'],
+	['merge', 'merge'],
+	['push', 'push'],
+	['manual', undefined],
+	[undefined, undefined],
+])('approval policy %p parses to %p', (value, policy) => {
+	expect(approvalPolicyOf(value)).toBe(policy);
+});
+
+test.each([
+	['automation/onboarding', true],
+	['automation/setup-update', true],
+	['automation/onboarding-2', false],
+])('%s is a setup branch: %p', (ref, expected) => {
+	expect(isSetupBranch(ref)).toBe(expected);
 });
