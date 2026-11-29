@@ -3,14 +3,13 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import type { AdminChannel } from '@/auth/admin.ts';
 import { adminChannel, administrator } from '@/auth/admin.ts';
-import { securityKeyRequired } from '@/auth/elevation.ts';
 import type { AutomationService, ParsedAutomationBindings } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
 import type { AdminActor } from '@/domain/audit.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { decodeRequest, forbidden, notFound } from '@/domain/problems/domain-error.ts';
+import { decodeRequest, forbidden, notFound, securityKeyRequired } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
@@ -111,7 +110,7 @@ export function elevated<Q extends ProvenContract, S extends Contract>(
 					adminActor: { kind: 'admin', subject: actor },
 					channel,
 				});
-				if (input.proof === undefined) return yield* forbidden(securityKeyRequired);
+				if (input.proof === undefined) return yield* securityKeyRequired();
 				yield* context.service.authentication.authenticators.consume(actor, input.proof);
 				return yield* respond(route.response, commit);
 			}),

@@ -8,7 +8,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Fiber, Result, Schema, Struct } from 'effect';
 import { TestClock } from 'effect/testing';
-import { ApiFailure } from '@/contract/client.ts';
+import { ApiFailure, InvalidRequest, outgoing } from '@/contract/client.ts';
 import { routeIds, routes } from '@/contract/routes.ts';
 import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -220,13 +220,29 @@ test('contract calls round-trip through the server for a discovered repository',
 	expect(world.network.unrouted).toEqual([]);
 });
 
+test('a GET request encodes its query through the route request schema', async () => {
+	expect(await Effect.runPromise(outgoing(routes.executionsList, {}))).toEqual({
+		method: 'GET',
+		path: '/api/executions',
+		body: undefined,
+	});
+	expect(
+		await Effect.runPromise(outgoing(routes.executionsList, { stream: 'main', states: 'failed,running', limit: 3 })),
+	).toEqual({ method: 'GET', path: '/api/executions?stream=main&states=failed%2Crunning&limit=3', body: undefined });
+	const refused = await Effect.runPromise(Effect.flip(outgoing(routes.executionsList, { states: 'sideways' })));
+	expect(refused).toBeInstanceOf(InvalidRequest);
+	expect(refused.path).toBe('/api/executions');
+	const tooMany = await Effect.runPromise(Effect.flip(outgoing(routes.executionsList, { limit: 500 })));
+	expect(tooMany).toBeInstanceOf(InvalidRequest);
+});
+
 test('elevated routes check the request before they spend the security-key proof', async () => {
 	const token = await world.cliSession();
 	const repository = await discoveredWidget(world, token);
 	const send = cliTransport(world, token);
 
 	const legacyClient = await refused(call(routes.credentialsReplace, { alias: 'npm-token', value: 'secret' }, send));
-	expect([legacyClient.status, legacyClient.problem?.code]).toEqual([403, 'forbidden']);
+	expect([legacyClient.status, legacyClient.problem?.code]).toEqual([403, 'security-key-required']);
 	expect(legacyClient.message).toBe('This action needs a security-key touch; upgrade the beepboop CLI');
 
 	await world.elevate();

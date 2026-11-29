@@ -4,7 +4,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden } from '@/domain/problems/domain-error.ts';
 
 export const elevationLifetime = Duration.minutes(1);
-export const securityKeyRequired = 'This action needs a security-key touch; upgrade the beepboop CLI';
 
 export const grantElevation = Effect.fnUntraced(function*(
 	documents: EphemeralDocumentStore,

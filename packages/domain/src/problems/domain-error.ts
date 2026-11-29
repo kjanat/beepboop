@@ -33,6 +33,7 @@ export type Issue = Decoded<typeof issue>;
 export const apiError = Schema.Union([
 	mutableStruct({ code: Schema.Literal('unauthenticated') }),
 	mutableStruct({ code: Schema.Literal('forbidden'), reason: Schema.String }),
+	mutableStruct({ code: Schema.Literal('security-key-required') }),
 	mutableStruct({
 		code: Schema.Literal('not-found'),
 		resource: Schema.Literals(resources),
@@ -63,6 +64,7 @@ export type ErrorCode = ApiError['code'];
 export const statusOf = {
 	unauthenticated: 401,
 	forbidden: 403,
+	'security-key-required': 403,
 	'not-found': 404,
 	'method-not-allowed': 405,
 	invalid: 400,
@@ -94,6 +96,8 @@ export function messageOf(problem: ApiError): string {
 			return 'Authentication required';
 		case 'forbidden':
 			return problem.reason;
+		case 'security-key-required':
+			return 'This action needs a security-key touch; upgrade the beepboop CLI';
 		case 'not-found':
 			return `${resourceLabels[problem.resource]} not found`;
 		case 'method-not-allowed':
@@ -134,6 +138,9 @@ export function notFound(resource: Resource, message?: string, id?: string): Dom
 }
 export function forbidden(reason: string): DomainError {
 	return domainError({ code: 'forbidden', reason });
+}
+export function securityKeyRequired(): DomainError {
+	return domainError({ code: 'security-key-required' });
 }
 export function unauthenticated(message?: string): DomainError {
 	return domainError({ code: 'unauthenticated' }, message);

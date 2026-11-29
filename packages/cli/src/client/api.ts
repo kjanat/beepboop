@@ -1,7 +1,7 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import { elevate } from '@/cli/client/elevation.ts';
-import { localFailure, reached, refusal, rejected, unreachable, warnOutage } from '@/cli/client/errors.ts';
+import { invalidRequest, localFailure, reached, refusal, rejected, unreachable, warnOutage } from '@/cli/client/errors.ts';
 import { login } from '@/cli/client/login.ts';
 import type { Session, SessionStore } from '@/cli/client/session-store.ts';
 import { readSession, removeSession, saveSession } from '@/cli/client/session-store.ts';
@@ -89,7 +89,11 @@ export class Client {
 		return Effect.gen({ self: this }, function*() {
 			const transport = this.transport(yield* this.session());
 			return yield* call(route, input, transport).pipe(
-				Effect.catchTags({ Unreachable: unreachable, ApiFailure: error => Effect.fail(refusal(error)) }),
+				Effect.catchTags({
+					Unreachable: unreachable,
+					InvalidRequest: invalidRequest,
+					ApiFailure: error => Effect.fail(refusal(error)),
+				}),
 			);
 		});
 	}
@@ -101,7 +105,11 @@ export class Client {
 		return Effect.gen({ self: this }, function*() {
 			const transport = this.transport(yield* this.session());
 			return yield* elevatedCall(route, input, transport, Effect.suspend(() => this.elevated(prompts))).pipe(
-				Effect.catchTags({ Unreachable: unreachable, ApiFailure: error => Effect.fail(refusal(error)) }),
+				Effect.catchTags({
+					Unreachable: unreachable,
+					InvalidRequest: invalidRequest,
+					ApiFailure: error => Effect.fail(refusal(error)),
+				}),
 			);
 		});
 	}
