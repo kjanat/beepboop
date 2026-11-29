@@ -5,8 +5,8 @@ import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { cargoMembers } from '@/discovery/managers/workspaces.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 function workspaceVersion(source: string): unknown {

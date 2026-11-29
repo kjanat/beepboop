@@ -3,6 +3,10 @@ import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { sha } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { setupBranches } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
@@ -17,10 +21,6 @@ import {
 	ruleSchema,
 } from '@/github/resources.ts';
 import { rateLimited } from '@/github/transport.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition, upstream } from '@/kernel/errors/domain-error.ts';
-import { logRecovered } from '@/kernel/logging/failure-log.ts';
-import { sha } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { AutoMerge, PreparationResult } from '@/release/domain/execution/types.ts';

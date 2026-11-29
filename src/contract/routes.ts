@@ -16,10 +16,10 @@ import {
 	streamGates,
 } from '@/contract/views.ts';
 import { repositoryView } from '@/discovery/contract.ts';
+import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { approvalShaPattern } from '@/kernel/schema/ids.ts';
-import { shaSchema as sha, textSchema as text } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
 	looseStruct,

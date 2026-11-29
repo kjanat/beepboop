@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery/release-graph/calls.ts';
+import { sha } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import { comparisonSchema } from '@/github/resources.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { sha } from '@/kernel/schema/result.ts';
 
 export function unchangedSince(
 	gateway: RepositoryGateway,

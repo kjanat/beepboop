@@ -1,6 +1,6 @@
 import { Clock, Context, Data, Effect, Layer } from 'effect';
-import { legacyDiagnostic } from '@/kernel/errors/diagnostics.ts';
-import { DomainError, domainError, invalid, upstream } from '@/kernel/errors/domain-error.ts';
+import { legacyDiagnostic } from '@/domain/problems/diagnostics.ts';
+import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
 import { responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';

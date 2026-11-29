@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Option } from 'effect';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { SigningIdentity, TagSignerBinding } from '@/domain/refs.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 
 export interface Signer {
 	readonly identity: Effect.Effect<SigningIdentity, DomainError>;

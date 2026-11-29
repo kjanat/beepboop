@@ -8,11 +8,11 @@ import {
 	parseIdentity,
 	publishablePackages,
 } from '@/domain/package-identity.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import { toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';

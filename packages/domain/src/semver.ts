@@ -1,6 +1,6 @@
+import type { Parsed } from '@/domain/parsing/schema-result.ts';
+import { matches } from '@/domain/parsing/schema-result.ts';
 import type { SemVer } from '@/domain/version.ts';
-import type { Parsed } from '@/kernel/schema/result.ts';
-import { matches } from '@/kernel/schema/result.ts';
 
 const numeric = '0|[1-9][0-9]*';
 const identifier = `${numeric}|[0-9]*[A-Za-z-][0-9A-Za-z-]*`;

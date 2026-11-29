@@ -6,14 +6,14 @@ import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics, configurationProblem } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
+import { logFailure } from '@/domain/problems/failure-log.ts';
 import type { Access, RepositoryDiscovery } from '@/domain/repository.ts';
 import { repositoryReference } from '@/domain/repository-name.ts';
 import type { InstallationState } from '@/github/app.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
-import { logFailure } from '@/kernel/logging/failure-log.ts';
 
 export interface CatalogSources {
 	readonly store: RepositoryStore;

@@ -1,9 +1,9 @@
 import { Schema } from 'effect';
 import type { DiscoveredWorkflow, Inventory, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import { identityOf, selectorKey } from '@/domain/package-identity.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
-import { blocking, legacyDiagnostic, messages } from '@/kernel/errors/diagnostics.ts';
-import { stringsSchema as strings } from '@/kernel/schema/result.ts';
+import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import { blocking, legacyDiagnostic, messages } from '@/domain/problems/diagnostics.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { StoredPackage } from '@/persistence/codecs/stored.ts';

@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { rejectWith } from '@/kernel/errors/refusal.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';

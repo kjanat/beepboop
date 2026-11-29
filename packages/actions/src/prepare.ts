@@ -14,11 +14,11 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Effect, Result } from 'effect';
 import type { ActionFailure, Invalid } from '@/actions/protocol.ts';
 import { attempt, refuse, required } from '@/actions/protocol.ts';
+import { array, record, sha, string, strings, text } from '@/domain/parsing/schema-result.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { checkoutAt } from '@/host/git.ts';
 import { runMain } from '@/host/main.ts';
 import { hasPathSegment } from '@/kernel/path/relative-path.ts';
-import { array, record, sha, string, strings, text } from '@/kernel/schema/result.ts';
 
 interface PlannedEdit {
 	path: string;

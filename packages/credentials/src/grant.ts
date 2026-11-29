@@ -1,14 +1,14 @@
 import type { Effect } from 'effect';
 import { Schema, SchemaTransformation } from 'effect';
 import { workflowFilePattern } from '@/domain/catalog.ts';
+import { textSchema } from '@/domain/parsing/schema-result.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { decodeRequest } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { decodeRequest } from '@/kernel/errors/domain-error.ts';
 import { credentialAliasPattern, githubSecretNamePattern } from '@/kernel/schema/ids.ts';
-import { textSchema } from '@/kernel/schema/result.ts';
 import { decodeSync, encodeSync, matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
 
 const grantFields = {

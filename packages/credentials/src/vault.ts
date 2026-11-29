@@ -5,14 +5,14 @@ import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliv
 import type { Grant, SecretGrant, WorkflowRun } from '@/credentials/grant.ts';
 import { allowsRun, isRuntimeGrant } from '@/credentials/grant.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { forbidden, invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { SecretTarget } from '@/github/secrets.ts';
 import { putSecret } from '@/github/secrets.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { base64, bytes } from '@/kernel/crypto/base64.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { forbidden, invalid, notFound, precondition } from '@/kernel/errors/domain-error.ts';
 import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
 import type { AuditStore } from '@/persistence/d1/audit.ts';
 

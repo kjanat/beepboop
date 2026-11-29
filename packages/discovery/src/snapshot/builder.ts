@@ -16,13 +16,13 @@ import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/release-g
 import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { safeVersionPath } from '@/domain/version-files.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
 

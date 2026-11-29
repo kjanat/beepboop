@@ -2,8 +2,8 @@ import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { latestTag, majorSuffix, tagSource } from '@/domain/version-tags.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 const pseudoVersion =

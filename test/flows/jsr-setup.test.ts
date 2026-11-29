@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { Effect, Layer } from 'effect';
 import { Secrets } from '@/credentials/vault.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition, upstream } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { registryLayer } from '@/publication/registries/registry.ts';
 import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 

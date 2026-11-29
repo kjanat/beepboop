@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { admin, storedRepository } from '@/server/handlers/kit.ts';
 
 function enrolled(service: AutomationService, id: number): Effect.Effect<RepositoryRecord, DomainError> {

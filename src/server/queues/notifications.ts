@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from 'effect';
 import type { AutomationBindings } from '@/automation/service.ts';
 import { Automation, applicationLayer } from '@/automation/service.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { logRecovered } from '@/kernel/logging/failure-log.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import type { NotificationQueueMessage } from '@/notifications/delivery.ts';
 import { notificationRetryDelaySeconds } from '@/notifications/delivery.ts';

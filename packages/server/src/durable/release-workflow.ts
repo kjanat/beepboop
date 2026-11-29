@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import type { ReleaseSteps } from '@/automation/release-workflow-driver.ts';
 import { driveRelease } from '@/automation/release-workflow-driver.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 
 export interface ReleaseWorkflowParams {

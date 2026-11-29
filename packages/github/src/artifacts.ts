@@ -1,8 +1,8 @@
 import type { Effect } from 'effect';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { githubApiVersion } from '@/github/transport.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
 export function downloadWorkflowArtifact(

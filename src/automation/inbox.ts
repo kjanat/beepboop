@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import type { InboxEntry } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';

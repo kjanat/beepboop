@@ -1,8 +1,8 @@
 import { Result } from 'effect';
 import type { Document } from 'yaml';
 import { parseDocument } from 'yaml';
-import { DomainError, precondition } from '@/kernel/errors/domain-error.ts';
-import { record } from '@/kernel/schema/result.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
+import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 
 export function yamlDocument(source: string): Document.Parsed {
 	return parseDocument(source, { uniqueKeys: true });

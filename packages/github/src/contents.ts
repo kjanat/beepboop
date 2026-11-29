@@ -1,6 +1,10 @@
 import { Effect, Option, Schema } from 'effect';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { rawFile, rawPreset } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
@@ -11,12 +15,8 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
-import { decode } from '@/kernel/schema/result.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 
 export interface TreeEntry {

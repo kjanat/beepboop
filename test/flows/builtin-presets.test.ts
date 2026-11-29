@@ -3,7 +3,7 @@ import { Effect, Result } from 'effect';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 
 const unreachable = (reference: string) => Effect.fail(precondition(`Loaded ${reference} from GitHub`));
 

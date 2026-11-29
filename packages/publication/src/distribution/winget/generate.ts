@@ -6,9 +6,9 @@ import { installerArchitecture, installerType } from '@/publication/distribution
 // Copyright (c) 2026 Kaj Kowalski; Copyright (c) 2021 rhysd
 
 import { stringify } from 'yaml';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { unsafeRelativePath } from '@/kernel/path/relative-path.ts';
 import { assetName, checksumOf, expand, https, parseChecksums, releaseTag } from '@/publication/distribution/assets.ts';
 import { plainText } from '@/publication/distribution/winget/notes.ts';

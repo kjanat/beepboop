@@ -11,11 +11,11 @@ import type { SessionStore } from '@/auth/adapters/d1/sessions.ts';
 import { consumeElevation, grantElevation } from '@/auth/elevation.ts';
 import type { AuthBindings } from '@/auth/service.ts';
 import type { SecurityChallenge } from '@/auth/session-documents.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
+import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { decodeRequest, forbidden, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { base64, bytes } from '@/kernel/crypto/base64.ts';
-import { fromPromise, fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { decodeRequest, forbidden, notFound, precondition } from '@/kernel/errors/domain-error.ts';
-import { record } from '@/kernel/schema/result.ts';
 import { mapped, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 const clientExtensionResults = Schema.Unknown.pipe(

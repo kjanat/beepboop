@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Clock, Effect, Schema } from 'effect';
-import { fromPromise, fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
 import { deferSlot, publishKinds, reserveSlot } from '@/publication/publish-pace.ts';

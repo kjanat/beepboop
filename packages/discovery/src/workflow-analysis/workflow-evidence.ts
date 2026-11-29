@@ -4,9 +4,9 @@ import { workflowEvents } from '@/discovery/release-graph/calls.ts';
 import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
 import { ownedBinaryJob } from '@/discovery/workflow-analysis/owned-binary-job.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 
 export interface WorkflowEvidence {

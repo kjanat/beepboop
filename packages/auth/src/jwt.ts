@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import type { VerifiedJwt, VerifyJwtOptions } from 'micro509/jose';
 import { verifyJwt } from 'micro509/jose';
-import { fromPromise, toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { unauthenticated, upstream } from '@/kernel/errors/domain-error.ts';
+import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { unauthenticated, upstream } from '@/domain/problems/domain-error.ts';
 
 export function verified(
 	token: string,

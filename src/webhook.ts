@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 
 const MAX_BODY = 1_048_576;
 export function readBody(request: Request): Effect.Effect<Uint8Array, DomainError> {

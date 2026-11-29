@@ -28,10 +28,10 @@ import {
 	parseReleaseIdentity,
 	releaseIdentity,
 } from '@/domain/package-identity.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
-import { record } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Effect } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
 import { ActionFailure, attempt, attemptAsync, fail, required } from '@/actions/protocol.ts';
+import { array, record, text } from '@/domain/parsing/schema-result.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { githubApiVersion } from '@/github/transport.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
@@ -13,7 +14,6 @@ import { runMain } from '@/host/main.ts';
 import { responseJson, responseText } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
-import { array, record, text } from '@/kernel/schema/result.ts';
 
 export type PullRequestOperation = 'created' | 'updated' | 'none';
 export type PullRequestResult =

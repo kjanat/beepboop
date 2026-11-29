@@ -1,7 +1,7 @@
 import { Clock, Effect, Schema } from 'effect';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { decodeDeliveryV1 } from '@/notifications/codecs.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { parse } from '@/persistence/d1/database.ts';

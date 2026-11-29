@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';

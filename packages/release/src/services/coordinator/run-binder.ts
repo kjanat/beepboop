@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
 import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { WorkflowRunGuard } from '@/release/services/coordinator/workflow-run-guard.ts';

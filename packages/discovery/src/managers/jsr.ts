@@ -5,8 +5,8 @@ import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { jsrManifest, jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { registry } from '@/domain/package-publication.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 const precedence = ['jsr.json', 'jsr.jsonc', 'deno.json', 'deno.jsonc'];

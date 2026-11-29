@@ -1,6 +1,6 @@
 import { Schema } from 'effect';
+import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { textSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 

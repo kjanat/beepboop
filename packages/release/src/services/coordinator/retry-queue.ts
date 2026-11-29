@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
-import { recover, retryable } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { recover, retryable } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import type { InboxEntry, Observation } from '@/release/adapters/do/keys.ts';

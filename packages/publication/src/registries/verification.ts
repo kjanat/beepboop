@@ -1,8 +1,8 @@
 import type { Scope } from 'effect';
 import { Effect, Result } from 'effect';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { semver } from '@/domain/semver.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { ResponseReadError, responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Outcome, Publication } from '@/publication/publication.ts';

@@ -2,12 +2,12 @@ import { Effect, Schema } from 'effect';
 import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import { binaries, binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
+import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { stringsSchema as strings } from '@/kernel/schema/result.ts';
 import {
 	mapped,
 	mutableArray,

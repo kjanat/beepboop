@@ -5,11 +5,11 @@ import { administrator } from '@/auth/admin.ts';
 import type { AutomationBindings, AutomationService } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { decodeRequest, forbidden, notFound, securityKeyRequired } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { decodeRequest, forbidden, notFound, securityKeyRequired } from '@/kernel/errors/domain-error.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 

@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
 import { discoverers } from '@/discovery/managers/builtins.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
 import { responseBytes, responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { sha256DigestPattern, sha256Hex } from '@/kernel/schema/ids.ts';
-import { record } from '@/kernel/schema/result.ts';
 import type { Publication } from '@/publication/publication.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
 import { VerificationOutcome } from '@/publication/registries/outcome.ts';

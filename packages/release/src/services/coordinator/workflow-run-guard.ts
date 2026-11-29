@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 
 export interface RunBinding {

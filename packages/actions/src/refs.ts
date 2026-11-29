@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { Effect, Result } from 'effect';
 import type { Invalid } from '@/actions/protocol.ts';
 import { ActionFailure, attempt, refuse } from '@/actions/protocol.ts';
+import { array, boolean, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DistributionEvidence, RefChange, RefPlan, RefState } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { git } from '@/host/git.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
-import { array, boolean, record, text } from '@/kernel/schema/result.ts';
 
 interface Git {
 	read(...args: string[]): Effect.Effect<string, ActionFailure>;

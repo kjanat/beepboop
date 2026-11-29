@@ -3,9 +3,9 @@ import type { Scalar } from 'yaml';
 import { isMap, isScalar, isSeq } from 'yaml';
 import { hookConfig } from '@/domain/catalog.ts';
 import type { Edit, HookReference, Snapshot } from '@/domain/inventory.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { validYaml } from '@/kernel/parse/yaml.ts';
+import { validYaml } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 
 interface Entry {

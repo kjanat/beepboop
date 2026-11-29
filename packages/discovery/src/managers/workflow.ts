@@ -5,9 +5,9 @@ import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { workflowEvents } from '@/discovery/release-graph/calls.ts';
 import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
 export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 	name: 'workflow',
 	discover(snapshot) {

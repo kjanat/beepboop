@@ -1,17 +1,17 @@
 import { Cache, Clock, Context, DateTime, Duration, Effect, Equal, Exit, Hash, Option, Schema } from 'effect';
 import { signJwt } from 'micro509/jose';
 import { importPkcs8Pem } from 'micro509/keys';
+import { decode } from '@/domain/parsing/schema-result.ts';
+import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import { botIdentityOf, botLogin } from '@/github/bot-identity.ts';
 import { accessTokenSchema, appSchema, installationSchema, repositorySchema, userSchema } from '@/github/resources.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubTransport } from '@/github/transport.ts';
-import { fromPromise, toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import { decode } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 

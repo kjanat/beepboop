@@ -1,14 +1,14 @@
 import { Effect, Option, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenPurpose } from '@/auth/contract.ts';
+import { array, record } from '@/domain/parsing/schema-result.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
 import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
 import type { BotIdentity, PermissionLevel, Permissions } from '@/github/app.ts';
 import { isPermissionLevel } from '@/github/app.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { forbidden, invalid } from '@/kernel/errors/domain-error.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
-import { array, record } from '@/kernel/schema/result.ts';
 
 const issuable = new Set(['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata']);
 

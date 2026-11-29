@@ -14,6 +14,8 @@ import {
 	publishablePackages,
 	selectorKey,
 } from '@/domain/package-identity.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -23,8 +25,6 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowRun } from '@/github/resources.ts';
 import { gitRefSchema, releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';

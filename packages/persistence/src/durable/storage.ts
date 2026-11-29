@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
-import { fromPromise, fromSync } from '@/kernel/errors/classify.ts';
-import { decodeError, isDecodingFailure } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
+import { decodeError, isDecodingFailure } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Singleton, Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 

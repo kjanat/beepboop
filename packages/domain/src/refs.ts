@@ -1,9 +1,9 @@
 import type { Effect } from 'effect';
 import { Schema } from 'effect';
+import { stringsSchema } from '@/domain/parsing/schema-result.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { digestHex } from '@/kernel/crypto/digest.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { stringsSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
 

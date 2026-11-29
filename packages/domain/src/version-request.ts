@@ -1,9 +1,9 @@
 import { Effect, Result } from 'effect';
+import { invalid, record, text } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { invalid, record, text } from '@/kernel/schema/result.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 export const semanticVersionIncrements = ['patch', 'minor', 'major'] as const;

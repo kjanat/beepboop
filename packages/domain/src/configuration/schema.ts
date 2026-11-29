@@ -14,7 +14,10 @@ import { configurationPath } from '@/domain/configuration/path.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { parseReleaseIdentity } from '@/domain/package-identity.ts';
+import { textSchema as nonempty, stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { presetReferencePattern } from '@/domain/preset.ts';
+import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
+import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
@@ -46,10 +49,7 @@ import {
 	workflowSetupValue,
 } from '@/domain/workflow-setup.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
-import type { Diagnostic, DiagnosticCode } from '@/kernel/errors/diagnostics.ts';
-import { isDiagnosticCode } from '@/kernel/errors/diagnostics.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
-import { textSchema as nonempty, stringsSchema as strings } from '@/kernel/schema/result.ts';
 import type { Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	mapped,

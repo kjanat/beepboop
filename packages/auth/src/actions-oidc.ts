@@ -1,9 +1,9 @@
 import { Clock, Effect, Result } from 'effect';
 import type { JwsKeyResolver } from 'micro509/jose';
 import { boundedToken, verified } from '@/auth/jwt.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { forbidden, unauthenticated } from '@/kernel/errors/domain-error.ts';
-import { integer, sha, text } from '@/kernel/schema/result.ts';
+import { integer, sha, text } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { forbidden, unauthenticated } from '@/domain/problems/domain-error.ts';
 
 export interface RunIdentity {
 	helperSha?: string;

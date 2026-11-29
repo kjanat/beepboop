@@ -2,6 +2,12 @@ import { Clock, Effect, Schema } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { repositorySnapshot } from '@/automation/snapshot.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { countSchema, decode, looseSchema, record, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
+import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { readiness } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
@@ -12,13 +18,7 @@ import {
 	gitCommitSchema,
 	gitRefSchema,
 } from '@/github/resources.ts';
-import { fromPromise, fromSync, recover } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { logRecovered } from '@/kernel/logging/failure-log.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
-import { countSchema, decode, looseSchema, record, shaSchema, text, textSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';

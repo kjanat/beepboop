@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { RepositoryGateway } from '@/automation/gateway.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 
 export function repositorySnapshot(
 	gateway: RepositoryGateway,

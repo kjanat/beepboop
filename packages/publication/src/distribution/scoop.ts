@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { textSchema as text } from '@/kernel/schema/result.ts';
+import { textSchema as text } from '@/domain/parsing/schema-result.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

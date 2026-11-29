@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { managerCatalog } from '@/domain/catalog.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 
 export const publishKinds = ['new', 'update'] as const;
 export type PublishKind = (typeof publishKinds)[number];

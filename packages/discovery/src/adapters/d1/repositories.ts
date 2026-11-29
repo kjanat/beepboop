@@ -11,11 +11,11 @@ import {
 } from '@/discovery/adapters/d1/repository-rows.ts';
 import { encodeRepository, identifyRepository } from '@/discovery/repositories/codec-v1.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { Readable } from '@/domain/problems/decoding.ts';
+import { readableValues, readEach } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Access, RepositoryDiscovery } from '@/domain/repository.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { Readable } from '@/kernel/errors/decoding.ts';
-import { readableValues, readEach } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { decodeSync, mutableArray } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';

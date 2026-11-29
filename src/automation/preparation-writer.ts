@@ -6,9 +6,9 @@ import {
 	resumePreparation,
 } from '@/automation/preparation-pull-requests.ts';
 import { Automation } from '@/automation/service.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
-import { logRecovered } from '@/kernel/logging/failure-log.ts';
 import type { Execution, PreparationResult } from '@/release/domain/execution/types.ts';
 import type { PreparationRequest } from '@/release/domain/preparation-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';

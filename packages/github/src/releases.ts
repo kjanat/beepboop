@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
+import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { githubApiVersion } from '@/github/transport.ts';
-import { fromPromise, toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition, upstream } from '@/kernel/errors/domain-error.ts';
 import { responseBytes, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 

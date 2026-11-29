@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 
 export interface BackfillProgress {
 	selected: number;

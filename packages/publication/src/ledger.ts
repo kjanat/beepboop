@@ -1,8 +1,8 @@
 import { Result, Schema } from 'effect';
 import { registryLabel } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';

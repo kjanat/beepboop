@@ -3,8 +3,8 @@ import { cliSubject } from '@/auth/cli-sessions.ts';
 import { accessCookie, cookie } from '@/auth/cookies.ts';
 import { boundedToken, verified } from '@/auth/jwt.ts';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { forbidden, unauthenticated } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { forbidden, unauthenticated } from '@/domain/problems/domain-error.ts';
 
 export function administrator(
 	request: Request,

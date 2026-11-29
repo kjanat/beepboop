@@ -7,7 +7,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Cause, Effect, Exit } from 'effect';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
-import { DomainError, errorEnvelope } from '@/kernel/errors/domain-error.ts';
+import { DomainError, errorEnvelope } from '@/domain/problems/domain-error.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 
 let world: World;

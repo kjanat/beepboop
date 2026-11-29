@@ -10,13 +10,13 @@ import { beginJobId, begunSource, ownedBinaryJob } from '@/discovery/workflow-an
 import { jobObstacles } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { yaml, yamlData } from '@/domain/parsing/yaml.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import { toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { yaml, yamlData } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/publication/contract.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';

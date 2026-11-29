@@ -13,8 +13,8 @@ import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema, Struct } from 'effect';
 import { Automation, withAutomation } from '@/automation/service.ts';
 import { Store } from '@/automation/store.ts';
+import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import { readiness } from '@/domain/repository.ts';
-import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

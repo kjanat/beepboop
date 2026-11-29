@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect';
-import { yaml } from '@/kernel/parse/yaml.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 
 const jobSchema = looseStruct({

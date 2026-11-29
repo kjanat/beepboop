@@ -5,6 +5,7 @@ import { registryOf, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
 import { packageLabel } from '@/domain/package-label.ts';
+import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import { approvalPolicies, versionBump } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
@@ -15,7 +16,6 @@ import {
 	versionPrMergeSentences,
 } from '@/domain/setup-terms.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
-import { shaSchema } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableStruct, schemaIssues } from '@/kernel/schema/structs.ts';
 

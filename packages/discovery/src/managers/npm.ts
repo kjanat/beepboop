@@ -7,9 +7,9 @@ import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, publishable, registry } from '@/domain/package-publication.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 
 const defaultRegistry = /^https?:\/\/registry\.(?:npmjs\.org|yarnpkg\.com)(?:[/:?#]|$)/;
 function foreignRegistry(value: unknown): boolean {

@@ -2,15 +2,15 @@ import { Effect } from 'effect';
 import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';
+import { blocking } from '@/domain/problems/diagnostics.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import type { VersionRequest } from '@/domain/version-request.ts';
 import { nextVersion } from '@/domain/version-request.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { distinct } from '@/kernel/collections/distinct.ts';
-import { blocking } from '@/kernel/errors/diagnostics.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Stream } from '@/release/domain/execution/types.ts';
 
 export function releasedVersion(pkg: Package): string | undefined {

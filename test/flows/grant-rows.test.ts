@@ -4,7 +4,7 @@ import { Cause, Effect, Exit } from 'effect';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { Grant } from '@/credentials/grant.ts';
 import { grantRow, parseGrant, requestGrant } from '@/credentials/grant.ts';
-import { DomainError } from '@/kernel/errors/domain-error.ts';
+import { DomainError } from '@/domain/problems/domain-error.ts';
 import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
 
 const fields = {

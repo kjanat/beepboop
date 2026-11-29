@@ -10,9 +10,9 @@ import {
 	revokeGrant,
 	syncCredential,
 } from '@/credentials/http/credentials.ts';
+import { forbidden } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
-import { forbidden } from '@/kernel/errors/domain-error.ts';
 import { admin, elevated, readyRepository, workflow } from '@/server/handlers/kit.ts';
 
 const triageCredential = 'TYPESAFE_API_KEY';

@@ -4,12 +4,12 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { channelKey } from '@/domain/destinations.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, parseIdentity } from '@/domain/package-identity.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 
 export interface Discoverer {
 	readonly name: ManagerName;

@@ -1,9 +1,9 @@
 import { Clock, Effect } from 'effect';
 import type { WatchedRegistry } from '@/domain/catalog.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { recover } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { recover } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { WatchedPackages } from '@/notifications/adapters/d1/watched-packages.ts';
 import type { Notifications } from '@/notifications/delivery.ts';

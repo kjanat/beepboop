@@ -5,7 +5,7 @@ import { glob, object } from '@/discovery/managers/manifest-editing.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
 const cargoReadmes = ['README.md', 'README.txt', 'README'];

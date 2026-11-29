@@ -1,11 +1,11 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { commitSchema, comparisonSchema, gitRefSchema } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';

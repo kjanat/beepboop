@@ -7,7 +7,7 @@ import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { BinaryBuild, BinaryCandidate, VersionDeclaration } from '@/domain/binary-platforms.ts';
 import { candidateOf, leftOut, supportedTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { binaryRelease } from '@/setup/suggest.ts';
 
 function snapshot(files: Record<string, string>, extra: string[] = []): Snapshot {

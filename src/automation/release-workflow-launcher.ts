@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from 'effect';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 
 export interface ReleaseWorkflowInstance {

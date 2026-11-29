@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { SessionStore } from '@/auth/adapters/d1/sessions.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { forbidden } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { forbidden } from '@/domain/problems/domain-error.ts';
 
 export const grantElevation = Effect.fnUntraced(function*(
 	sessions: SessionStore,

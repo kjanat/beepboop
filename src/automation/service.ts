@@ -33,6 +33,14 @@ import { formatActor } from '@/domain/audit.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { Parsed } from '@/domain/parsing/schema-result.ts';
+import { countSchema, decode, integer, looseSchema, record } from '@/domain/parsing/schema-result.ts';
+import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { logFailure } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
@@ -49,16 +57,8 @@ import { GitHubTransport, gitHubTransportLayer } from '@/github/transport.ts';
 import type { InboxEvent, SetupPullEdit, SetupPullMerge } from '@/github/webhooks.ts';
 import { inboxEvent, verifySignature } from '@/github/webhooks.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import { fromJson, fromSync, recover } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import { logFailure } from '@/kernel/logging/failure-log.ts';
-import type { Parsed } from '@/kernel/schema/result.ts';
-import { countSchema, decode, integer, looseSchema, record } from '@/kernel/schema/result.ts';
 import {
 	decodeSync,
 	looseStruct,

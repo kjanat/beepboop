@@ -5,6 +5,10 @@ import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -17,10 +21,6 @@ import {
 	workflowRunsSchema,
 } from '@/github/resources.ts';
 import { TagSigner } from '@/github/signing.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { logFailure, logRecovered } from '@/kernel/logging/failure-log.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';

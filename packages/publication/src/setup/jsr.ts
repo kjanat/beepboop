@@ -2,9 +2,9 @@ import { Effect } from 'effect';
 import { Secrets } from '@/credentials/vault.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import { jsrPackageNamePattern } from '@/domain/catalog.ts';
-import { toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { domainError, upstream } from '@/kernel/errors/domain-error.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { domainError, upstream } from '@/domain/problems/domain-error.ts';
 import { responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import { Registry } from '@/publication/registries/registry.ts';
 

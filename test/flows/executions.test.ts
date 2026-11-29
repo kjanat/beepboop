@@ -1,8 +1,8 @@
 import { expect, setSystemTime, test } from 'bun:test';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { Effect, Exit, Layer } from 'effect';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { inState } from '@/release/domain/execution/execution.ts';

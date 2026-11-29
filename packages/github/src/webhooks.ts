@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';

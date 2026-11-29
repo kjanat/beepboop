@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { ProjectedEntity } from '@/contract/changes.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Sql, SqlDatabase, SqlStatement } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
 

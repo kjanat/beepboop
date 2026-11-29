@@ -1,9 +1,9 @@
 import { Clock, Effect } from 'effect';
 import type { Vault } from '@/credentials/vault.ts';
 import type { WatchedRegistry } from '@/domain/catalog.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';

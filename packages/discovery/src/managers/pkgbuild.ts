@@ -1,7 +1,7 @@
 import type { Channel } from '@/domain/destinations.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 
 const aurName = /^[a-z0-9@_+][a-z0-9@._+-]*$/;
 export const pkgbuildFile = /(?:^|\/)PKGBUILD$/;

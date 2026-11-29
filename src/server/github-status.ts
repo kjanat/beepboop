@@ -1,8 +1,8 @@
 import { Effect, Semaphore } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GitHubOutage } from '@/github/status.ts';
 import { fetchOutage } from '@/github/status.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
 interface Snapshot {

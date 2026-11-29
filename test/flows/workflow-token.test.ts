@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { dispatchedExecution } from '@/release/http/workflow.ts';
 

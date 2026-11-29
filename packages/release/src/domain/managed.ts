@@ -1,10 +1,10 @@
 import { Clock, Effect } from 'effect';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { publishWhenNames, publishWhenSentences } from '@/domain/setup-terms.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleasePlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';

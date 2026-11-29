@@ -3,9 +3,9 @@ import { managerDestinationIds, managerNames } from '@/domain/catalog.ts';
 import type { ChannelOutcome, RegistryOutcome } from '@/domain/destinations.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
+import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import { diagnostic, isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
-import { diagnostic, isDiagnosticCode } from '@/kernel/errors/diagnostics.ts';
-import { stringsSchema as strings } from '@/kernel/schema/result.ts';
 import { mapped, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
 

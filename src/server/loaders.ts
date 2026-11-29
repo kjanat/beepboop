@@ -8,10 +8,10 @@ import type { SecretDelivery } from '@/credentials/adapters/d1/secret-deliveries
 import { grantRow } from '@/credentials/grant.ts';
 import type { UnreadableRepository } from '@/discovery/adapters/d1/repositories.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { recover } from '@/kernel/errors/classify.ts';
-import type { Readable } from '@/kernel/errors/decoding.ts';
-import { readableValues } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { recover } from '@/domain/problems/classify.ts';
+import type { Readable } from '@/domain/problems/decoding.ts';
+import { readableValues } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { packageWatches } from '@/notifications/package-watch.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';

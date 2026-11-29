@@ -2,10 +2,10 @@ import { Effect } from 'effect';
 import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { semver } from '@/domain/semver.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 
 export function fileEdits(

@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { Effect, Schema } from 'effect';
 import { open } from 'tweetnacl-sealedbox-js';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import type { SecretTarget } from '@/github/secrets.ts';
 import { putSecret } from '@/github/secrets.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { base64, bytes } from '@/kernel/crypto/base64.ts';
-import { decode } from '@/kernel/schema/result.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
 interface Exchange {

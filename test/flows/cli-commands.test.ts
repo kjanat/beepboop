@@ -10,8 +10,8 @@ import { Effect, Schema, Struct } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
-import type { ApiError } from '@/kernel/errors/domain-error.ts';
-import { messageOf, statusOf } from '@/kernel/errors/domain-error.ts';
+import type { ApiError } from '@/domain/problems/domain-error.ts';
+import { messageOf, statusOf } from '@/domain/problems/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

@@ -1,4 +1,6 @@
 import { Effect, Exit } from 'effect';
+import { decode } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { workflowRun } from '@/github/actions.ts';
 import type { BotIdentity, GitHubApp, InstallationState, Permissions } from '@/github/app.ts';
@@ -14,10 +16,8 @@ import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubRejection, GitHubTransport, gitHubRequest } from '@/github/transport.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import { decode } from '@/kernel/schema/result.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 

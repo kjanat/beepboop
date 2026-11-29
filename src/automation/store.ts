@@ -1,11 +1,11 @@
 import { Effect, Schema } from 'effect';
 import type { ExecutionFilter } from '@/contract/routes.ts';
 import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
-import { fromJson, fromSync, recover } from '@/kernel/errors/classify.ts';
-import type { Readable } from '@/kernel/errors/decoding.ts';
-import { decodeError, isDecodingFailure, readableValues, readEach } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { record } from '@/kernel/schema/result.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
+import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
+import type { Readable } from '@/domain/problems/decoding.ts';
+import { decodeError, isDecodingFailure, readableValues, readEach } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 
 export interface ReleaseSteps {
 	readonly run: <A extends Rpc.Serializable<A>>(

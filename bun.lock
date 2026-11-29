@@ -129,6 +129,7 @@
         "effect": "^4.1.2",
         "packageurl-js": "^2.0.1",
         "re2js": "2.10.0",
+        "yaml": "^2.9.1",
       },
     },
     "packages/github": {
@@ -146,6 +147,7 @@
       "name": "@beepboopbot/host",
       "version": "0.0.0",
       "dependencies": {
+        "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
         "effect": "^4.1.2",
       },
@@ -155,7 +157,6 @@
       "version": "0.0.0",
       "dependencies": {
         "effect": "^4.1.2",
-        "yaml": "^2.9.1",
       },
     },
     "packages/notifications": {

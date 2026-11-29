@@ -9,8 +9,8 @@ import {
 	matrixLimit,
 	staticGuard,
 } from '@/discovery/release-graph/bindings.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 
 export interface WorkflowDocument {

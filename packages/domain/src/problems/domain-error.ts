@@ -1,6 +1,6 @@
 import type { Effect } from 'effect';
 import { Data, Schema } from 'effect';
-import { diagnostic } from '@/kernel/errors/diagnostics.ts';
+import { diagnostic } from '@/domain/problems/diagnostics.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct, schemaIssues } from '@/kernel/schema/structs.ts';

@@ -6,12 +6,12 @@ import { deprecatedKeys, legacyConfiguration } from '@/domain/configuration/name
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import { invalid, record, strings } from '@/domain/parsing/schema-result.ts';
 import { parsePresetReference } from '@/domain/preset.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
-import { invalid, record, strings } from '@/kernel/schema/result.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 type Invalid = DomainError | Schema.SchemaError;

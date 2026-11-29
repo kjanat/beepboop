@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import type { Grant } from '@/credentials/grant.ts';
 import { grantRow, parseGrant } from '@/credentials/grant.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql, upsertDocument } from '@/persistence/d1/database.ts';

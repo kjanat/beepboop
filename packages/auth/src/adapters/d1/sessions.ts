@@ -1,7 +1,7 @@
 import { Effect, Result, Schema } from 'effect';
 import type { SessionDocument, SessionKind } from '@/auth/session-documents.ts';
 import { sessionDocuments } from '@/auth/session-documents.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { optionalColumn, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';

@@ -2,13 +2,13 @@ import { Effect, Result } from 'effect';
 import { parse as parseToml, TomlError } from 'smol-toml';
 import { isScalar } from 'yaml';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { validYaml, yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { textVersionPattern } from '@/domain/version-files.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import { fromSync } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { validYaml, yamlData, yamlDocument } from '@/kernel/parse/yaml.ts';
 
 function toml(source: string) {
 	return Effect.suspend(() => Result.match(Result.try(() => parseToml(source)), {

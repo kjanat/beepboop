@@ -3,7 +3,7 @@ import { packageManifests } from '@/discovery/managers/package-json.ts';
 import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
-import { fileProblem } from '@/kernel/errors/diagnostics.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 
 const identifier = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 

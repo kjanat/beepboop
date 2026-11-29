@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
-import { notFound } from '@/kernel/errors/domain-error.ts';
+import { notFound } from '@/domain/problems/domain-error.ts';
 import { admin, elevated } from '@/server/handlers/kit.ts';
 
 export const changeEndpoints = {

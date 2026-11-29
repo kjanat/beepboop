@@ -1,13 +1,13 @@
 import { Effect, Schema } from 'effect';
 import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
+import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, startChannel, versionBump } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { actionsRevisionPattern, setupWorkflow, tagPrefixSchema, workflowRefSchema } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
-import { textSchema as text } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import {
 	looseStruct,

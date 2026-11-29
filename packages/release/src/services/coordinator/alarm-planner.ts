@@ -1,6 +1,6 @@
 import type { Scope } from 'effect';
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Keyspace, Write } from '@/persistence/durable/keyspace.ts';
 import { Singleton } from '@/persistence/durable/keyspace.ts';

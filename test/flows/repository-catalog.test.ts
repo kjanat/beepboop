@@ -8,8 +8,8 @@ import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import type { CatalogSources } from '@/discovery/repositories/catalog.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
 import type { RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 let world: World;

@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
+import { isDecodingFailure } from '@/domain/problems/decoding.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
-import { isDecodingFailure } from '@/kernel/errors/decoding.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { backfillPage, drainBackfill } from '@/persistence/d1/backfill-page.ts';
 import type { Sql } from '@/persistence/d1/database.ts';

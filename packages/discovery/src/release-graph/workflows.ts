@@ -25,8 +25,8 @@ import {
 } from '@/discovery/release-graph/package-managers.ts';
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/release-graph/shell.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
-import { yaml } from '@/kernel/parse/yaml.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
 export const destinations = [

@@ -5,9 +5,9 @@ import { macosTransport } from '@/cli/fido2/macos.ts';
 import type { Authenticator } from '@/cli/fido2/types.ts';
 import { SecurityKeyError } from '@/cli/fido2/types.ts';
 import { windowsAuthenticator } from '@/cli/fido2/windows.ts';
+import type { Parsed } from '@/domain/parsing/schema-result.ts';
+import { array, record, text } from '@/domain/parsing/schema-result.ts';
 import { sha256 } from '@/kernel/crypto/sha256.ts';
-import type { Parsed } from '@/kernel/schema/result.ts';
-import { array, record, text } from '@/kernel/schema/result.ts';
 
 interface RequestOptions {
 	challenge: string;

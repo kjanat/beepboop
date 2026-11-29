@@ -9,7 +9,7 @@ import { Effect, Fiber, Result, Schema, Struct } from 'effect';
 import { TestClock } from 'effect/testing';
 import { ApiFailure } from '@/contract/client.ts';
 import { routeIds, routes } from '@/contract/routes.ts';
-import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
+import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

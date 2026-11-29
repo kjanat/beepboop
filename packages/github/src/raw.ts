@@ -1,8 +1,8 @@
 import { Effect, Option, Result } from 'effect';
+import { record } from '@/domain/parsing/schema-result.ts';
 import { responseBytes, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
-import { record } from '@/kernel/schema/result.ts';
 
 const contentsLimit = 1_048_576;
 

@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { WatchedRegistry } from '@/domain/catalog.ts';
 import { watchedRegistries } from '@/domain/catalog.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { WatchState } from '@/notifications/package-watch.ts';

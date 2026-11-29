@@ -5,8 +5,8 @@ import { publishingJobs } from '@/discovery/workflow-analysis/publishing-jobs.ts
 import { references, usedActions } from '@/discovery/workflow-analysis/workflow-references.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';

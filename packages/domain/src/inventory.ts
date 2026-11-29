@@ -2,9 +2,9 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import type { Channel, ChannelOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import type { Access } from '@/domain/repository.ts';
-import type { Diagnostic } from '@/kernel/errors/diagnostics.ts';
 
 export interface HookReference {
 	repository: string;

@@ -1,9 +1,9 @@
 import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
 import type { ProjectedEntity } from '@/contract/changes.ts';
 import { projectedEntities } from '@/contract/changes.ts';
-import { recover } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { logFailure } from '@/kernel/logging/failure-log.ts';
+import { recover } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { logFailure } from '@/domain/problems/failure-log.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { Projection } from '@/persistence/d1/projection.ts';

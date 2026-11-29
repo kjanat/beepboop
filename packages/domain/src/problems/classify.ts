@@ -1,6 +1,6 @@
 import { Effect, Result, Schema } from 'effect';
-import type { ApiError } from '@/kernel/errors/domain-error.ts';
-import { apiError, DomainError, messageOf } from '@/kernel/errors/domain-error.ts';
+import type { ApiError } from '@/domain/problems/domain-error.ts';
+import { apiError, DomainError, messageOf } from '@/domain/problems/domain-error.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 interface Classified {

@@ -9,9 +9,9 @@ import { parse } from 'yaml';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken, publishCode } from '@/auth/workflow-token.ts';
+import { decode } from '@/domain/parsing/schema-result.ts';
 import { revisionFiles } from '@/github/contents.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { decode } from '@/kernel/schema/result.ts';
 import { entrypoints } from '@/tooling/actions/runtime-bundle.ts';
 
 let world: World;

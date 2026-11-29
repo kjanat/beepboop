@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GateSkip, ReleaseGate } from '@/domain/release-gates.ts';
 import { gateSkip } from '@/domain/release-gates.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { mapped, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';

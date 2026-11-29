@@ -22,8 +22,8 @@ import { Effect, Schema, Struct } from 'effect';
 import { Window } from 'happy-dom';
 import { app } from '@/cli/main.ts';
 import { streamRelease } from '@/discovery/contract.ts';
+import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import { startFromEffect } from '@/domain/setup-terms.ts';
-import { errorEnvelope } from '@/kernel/errors/domain-error.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,

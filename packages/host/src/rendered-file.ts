@@ -1,9 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { attemptPromise, HostFailure } from '@/host/files.ts';
 import { outputEntry, writeOutput } from '@/host/github-output.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 
 export interface Rendered {
 	name: string;

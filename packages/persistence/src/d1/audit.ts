@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { parseActor } from '@/domain/audit.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';

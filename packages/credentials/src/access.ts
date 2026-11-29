@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
 import type { Grant } from '@/credentials/grant.ts';
 import { requestGrant } from '@/credentials/grant.ts';
+import { record, text } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import { record, text } from '@/kernel/schema/result.ts';
 
 /** Resolve permissions against stored configuration, never browser-supplied scope. */
 export function configuredGrant(repository: ReadyRepository, input: unknown): Effect.Effect<Grant, DomainError> {

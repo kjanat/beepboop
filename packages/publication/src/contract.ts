@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import { textSchema as text } from '@/kernel/schema/result.ts';
+import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { Cause, Effect, Exit } from 'effect';
+import { classify, fromSync } from '@/domain/problems/classify.ts';
+import { readEach } from '@/domain/problems/decoding.ts';
 import { packageIdentity } from '@/domain/purl/index.ts';
-import { classify, fromSync } from '@/kernel/errors/classify.ts';
-import { readEach } from '@/kernel/errors/decoding.ts';
 
 const message = 'Invalid purl: "name" is a required component';
 const unnamed = () => packageIdentity('pkg:npm/');

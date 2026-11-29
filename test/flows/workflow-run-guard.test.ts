@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
 import type { RunBinding } from '@/release/services/coordinator/workflow-run-guard.ts';
 import { WorkflowRunGuard } from '@/release/services/coordinator/workflow-run-guard.ts';
 

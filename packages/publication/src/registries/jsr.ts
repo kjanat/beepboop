@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { jsrDiscoverer } from '@/discovery/managers/jsr.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import { jsrPackageNamePattern } from '@/domain/catalog.ts';
-import { fromJson, fromPromise } from '@/kernel/errors/classify.ts';
+import { fromJson, fromPromise } from '@/domain/problems/classify.ts';
 import { responseBytes, responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';

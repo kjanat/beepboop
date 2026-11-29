@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect';
 import { failure, signIn } from '@/cli/render/output.ts';
 import type { ApiFailure, Unreachable } from '@/contract/client.ts';
 import { failureOf } from '@/contract/client.ts';
-import type { ErrorCode } from '@/kernel/errors/domain-error.ts';
+import type { ErrorCode } from '@/domain/problems/domain-error.ts';
 
 const codes = {
 	unauthenticated: 'SESSION_REVOKED',

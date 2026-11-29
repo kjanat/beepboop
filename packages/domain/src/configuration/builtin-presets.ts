@@ -5,9 +5,9 @@ import npmPreset from '@root/presets/npm.json' with { type: 'json' };
 import rustWorkspacePreset from '@root/presets/rust-workspace.json' with { type: 'json' };
 import { Effect } from 'effect';
 import type { BuiltinPresetName } from '@/domain/preset.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { digestHex } from '@/kernel/crypto/digest.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
 
 export const builtinPresets: Readonly<Record<BuiltinPresetName, unknown>> = {
 	default: defaultPreset,

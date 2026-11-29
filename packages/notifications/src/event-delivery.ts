@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import { matchesSubscription } from '@/notifications/subscriptions.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
