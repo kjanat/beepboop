@@ -30,7 +30,7 @@ export const versionRequest = Schema.Union([
 ]);
 export const versionInput = Schema.Union([semVer, versionRequest]);
 
-function release(value: unknown): Effect.Effect<string, DomainError> {
+function parseSemver(value: unknown): Effect.Effect<string, DomainError> {
 	return Effect.fromResult(
 		text(value).pipe(Result.flatMap(input => {
 			const parsed = safeDecode(semVer, input);
@@ -41,7 +41,7 @@ function release(value: unknown): Effect.Effect<string, DomainError> {
 
 export function parseVersionRequest(value: unknown): Effect.Effect<VersionRequest, DomainError> {
 	return Effect.gen(function*() {
-		if (typeof value === 'string') return { version: yield* release(value) };
+		if (typeof value === 'string') return { version: yield* parseSemver(value) };
 		const input = yield* Effect.fromResult(record(value));
 		const allowed = input.version !== undefined
 			? ['version']
@@ -49,7 +49,7 @@ export function parseVersionRequest(value: unknown): Effect.Effect<VersionReques
 			? ['bump', 'base', 'identifier']
 			: ['bump'];
 		if (Object.keys(input).some(key => !allowed.includes(key))) return yield* precondition('Ambiguous version request');
-		if (input.version !== undefined) return { version: yield* release(input.version) };
+		if (input.version !== undefined) return { version: yield* parseSemver(input.version) };
 		const bump = plainBumps.find(kind => kind === input.bump);
 		if (bump) return { bump };
 		const base = semanticVersionIncrements.find(kind => kind === input.base);
@@ -63,12 +63,12 @@ export function parseVersionRequest(value: unknown): Effect.Effect<VersionReques
 }
 export function nextVersion(current: string, request: VersionRequest): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		const normalized = (yield* release(current)).split('+')[0] ?? '';
+		const normalized = (yield* parseSemver(current)).split('+')[0] ?? '';
 		const split = normalized.indexOf('-');
 		const core = split < 0 ? normalized : normalized.slice(0, split);
 		const pre = split < 0 ? undefined : normalized.slice(split + 1);
 		let target: string;
-		if ('version' in request) target = yield* release(request.version);
+		if ('version' in request) target = yield* parseSemver(request.version);
 		else if (request.bump === 'stable') {
 			if (!pre) return yield* precondition('A stable version requires a prerelease');
 			target = core;
