@@ -4,12 +4,18 @@ import type { Repository, Run } from '@root/test/support/github.ts';
 import { dispatchedPublishWorkflow, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
+import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ReleaseWorkflowParams } from '@/server/durable/release-workflow.ts';
 
-const buildThenRelease = [{ id: 'build', group: 'widget' }, { id: 'release', group: 'widget', needs: ['build'] }];
+type PlannedOperations = NonNullable<InputOf<typeof routes.releasesPlanSet>['plan']['operations']>;
 
-export async function releaseSet(world: World, operations: unknown[] = buildThenRelease) {
+const buildThenRelease: PlannedOperations = [
+	{ id: 'build', group: 'widget' },
+	{ id: 'release', group: 'widget', needs: ['build'] },
+];
+
+export async function releaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
 	const token = await world.cliSession();
 	const transport = cliTransport(world, token);
 	const repository = await discoveredWidget(world, token);
@@ -33,7 +39,10 @@ export async function releaseSet(world: World, operations: unknown[] = buildThen
 		}),
 	}, 'Build before the release');
 	await call(routes.repositoriesDiscover, { repository: repository.name }, transport);
-	const plan = { groups: [{ id: 'widget', packages: ['pkg:npm/widget'], version: { bump: 'minor' } }], operations };
+	const plan: InputOf<typeof routes.releasesPlanSet>['plan'] = {
+		groups: [{ id: 'widget', packages: ['pkg:npm/widget'], version: { bump: 'minor' } }],
+		operations,
+	};
 	const request = { repositoryId: repository.id, stream: 'main', plan };
 	const reviewed = await call(routes.releasesPlanSet, request, transport);
 	const preparation = await call(

@@ -217,7 +217,7 @@ function releaseRepository(
 							: publishes
 							? stream.release.approval === 'push'
 								? `Publish ${summary.version} once its commit is verified and its checks pass?`
-								: `Create the publication run of ${summary.version}?`
+								: `Create the release execution of ${summary.version}?`
 							: committing
 							? `Prepare this release and commit its version bump to ${repository.defaultBranch}?`
 							: 'Prepare this release and open its version PR?',
@@ -229,7 +229,7 @@ function releaseRepository(
 		) return out.log(started ? 'Release start cancelled.' : 'Release preparation cancelled.');
 		const preparation = yield* step(
 			out,
-			started ? 'Starting the release' : publishes ? 'Creating the publication run' : 'Preparing the release',
+			started ? 'Starting the release' : publishes ? 'Creating the release execution' : 'Preparing the release',
 			client.call(routes.releasesPrepare, {
 				...request,
 				sourceSha: summary.sourceSha,
@@ -293,7 +293,7 @@ function releaseRepository(
 			return;
 		}
 		out.log(
-			'After merge, Beepboop creates a publication run when package manifests and configured version files match an unreleased version. Follow it with beepboop executions list.',
+			'After merge, Beepboop creates a release execution when package manifests and configured version files match an unreleased version. Follow it with beepboop executions list.',
 		);
 		if (stream.versionFiles?.length) out.log('Version files alone do not start publication.');
 		if (policy === 'required') {

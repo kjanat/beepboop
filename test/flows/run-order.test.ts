@@ -8,7 +8,7 @@ import { Effect, Schema, Struct } from 'effect';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Store } from '@/automation/store.ts';
 import type { Client } from '@/cli/client/api.ts';
-import type { executionFilter } from '@/contract/routes.ts';
+import type { executionFilter, InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -39,7 +39,11 @@ beforeEach(async () => {
 
 async function template() {
 	const repository = await discoveredWidget(world, token);
-	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
+	const request: InputOf<typeof routes.releasesPlan> = {
+		repositoryId: repository.id,
+		stream: 'main',
+		version: { bump: 'patch' },
+	};
 	const plan = await Effect.runPromise(client.call(routes.releasesPlan, request));
 	const prepared = await Effect.runPromise(
 		client.call(routes.releasesPrepare, { ...request, sourceSha: plan.sourceSha, planId: plan.planId }),
@@ -224,7 +228,7 @@ test('the releases page still receives a fresh succeeded run when 200 unfinished
 			10 + index,
 		]),
 	]);
-	const data = await world.run(loaders.releases({ env: world.env, actor: 'admin' }));
+	const data = await world.run(loaders.prepare({ env: world.env, actor: 'admin' }));
 	expect(data.executions.map(entry => entry.id)).toEqual(['done']);
 });
 

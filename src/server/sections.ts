@@ -3,7 +3,7 @@ export const sections = [
 	'repositories',
 	'packages',
 	'notifications',
-	'releases',
+	'prepare',
 	'executions',
 	'winget',
 	'secrets',
@@ -44,7 +44,7 @@ export const sectionPages = {
 		title: 'Notifications',
 		description: 'Choose where package releases are announced.',
 	},
-	releases: {
+	prepare: {
 		path: '/releases',
 		nav: 'Prepare a release',
 		title: 'Prepare a release',
@@ -72,7 +72,7 @@ export const sectionPages = {
 		path: '/activity',
 		nav: 'Activity',
 		title: 'Activity',
-		description: 'The history of release operations, access changes, and workflow requests.',
+		description: 'The history of executions, access changes, and workflow requests.',
 	},
 	security: {
 		path: '/security',

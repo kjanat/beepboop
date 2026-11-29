@@ -3,12 +3,14 @@ import { join } from 'node:path';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { bearer, field } from '@root/test/support/http.ts';
 import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import { app } from '@/cli/main.ts';
+import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { messageOf, statusOf } from '@/domain/problems/domain-error.ts';
@@ -55,7 +57,11 @@ async function modes(args: string[], started: string) {
 
 async function preparation() {
 	const repository = await discoveredWidget(world, token);
-	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
+	const request: InputOf<typeof routes.releasesPlan> = {
+		repositoryId: repository.id,
+		stream: 'main',
+		version: { bump: 'patch' },
+	};
 	const plan = await Effect.runPromise(client.call(routes.releasesPlan, request));
 	const prepared = await Effect.runPromise(
 		client.call(routes.releasesPrepare, { ...request, sourceSha: plan.sourceSha, planId: plan.planId }),
@@ -128,7 +134,7 @@ test('runs list, cancel and recover show each operation with its state', async (
 	const { prepared } = await preparation();
 	const short = prepared.id.slice(0, 12);
 	const cwd = spyOn(process, 'cwd').mockReturnValue(directory);
-	const listed = await modes(['executions', 'list'], 'Listing release operations').finally(() => cwd.mockRestore());
+	const listed = await modes(['executions', 'list'], 'Listing executions').finally(() => cwd.mockRestore());
 	expect(listed.tty).toContain(`${short}  octo/widget  main    prepare    1.0.1`);
 	expect(listed.parsed).toEqual([expect.objectContaining({ id: prepared.id })]);
 	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
@@ -405,6 +411,25 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const piped = await app.execute(startArgs, { isTTY: false, env: {} });
 	expect(piped.exitCode).toBe(0);
 	expect([...piped.stdout, ...piped.stderr].join('')).not.toContain('Starting the release set');
+});
+
+test('releases plan-set refuses a plan file that is not a release plan before calling the server', async () => {
+	const { repository } = await independent();
+	const plan = join(directory, 'not-a-plan.json');
+	await Bun.write(plan, JSON.stringify({ groups: [{ id: 'widget', packages: [] }] }));
+	const refused = await runCli(['releases', 'plan-set', repository.name, '--stream', 'main', '--plan', plan]);
+	expect(refused.exitCode).toBe(1);
+	expect(refused.stderr.join('')).toContain(`${plan} is not a release plan`);
+});
+
+test('a version request outside the known bumps is refused at the route', async () => {
+	const repository = await discoveredWidget(world, token);
+	const refused = await bearer(world, token)('/api/releases/plan', {
+		repositoryId: repository.id,
+		stream: 'main',
+		version: { bump: 'huge' },
+	});
+	expect([refused.status, field(refused.body, 'problem')]).toEqual([400, expect.objectContaining({ code: 'invalid' })]);
 });
 
 for (

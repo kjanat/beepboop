@@ -10,6 +10,7 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 import { outcomes } from '@/publication/publication.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import { approvalRequest, executionStates, retiredStates } from '@/release/domain/execution/states.ts';
+import { releaseSetRequest } from '@/release/domain/planning/plan.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
@@ -54,7 +55,7 @@ export interface Status {
 	detail?: string;
 }
 
-export { approvalRequest, executionStates, retiredStates };
+export { approvalRequest, executionStates, releaseSetRequest, retiredStates };
 export type { ExecutionState };
 export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
 
@@ -108,12 +109,15 @@ export const workflowBeginView = mutableStruct({
 	force: Schema.Boolean,
 });
 
+export const binaryLegStates = ['waiting', 'running', 'succeeded', 'failed', 'skipped'] as const;
+export type BinaryLegState = (typeof binaryLegStates)[number];
+
 export const binaryProgress = mutableStruct({
 	legs: mutableArray(mutableStruct({
 		build: Schema.String,
 		target: Schema.String,
 		job: Schema.String,
-		state: Schema.Literals(['waiting', 'running', 'succeeded', 'failed', 'skipped']),
+		state: Schema.Literals(binaryLegStates),
 		kind: Schema.optional(Schema.Literals(githubJobKinds)),
 		status: Schema.optional(Schema.String),
 		conclusion: Schema.optional(Schema.NullOr(Schema.String)),

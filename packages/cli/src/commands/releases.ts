@@ -9,7 +9,7 @@ import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure } from '@/cli/render/output.ts';
 import { executionTable, executionView, planView } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
-import { executionView as executionViewSchema } from '@/contract/views.ts';
+import { executionView as executionViewSchema, releaseSetRequest } from '@/contract/views.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -37,6 +37,12 @@ interface ReleaseReview<I> {
 		client: Client,
 		request: ReleaseRequest<I> & { sourceSha: string; planId: string },
 	): Effect.Effect<unknown, CLIError>;
+}
+function releaseSetPlanFile(path: string, raw: unknown) {
+	const plan = safeDecode(releaseSetRequest, raw);
+	return plan.success
+		? Effect.succeed({ plan: plan.data })
+		: Effect.fail(failure(`${path} is not a release plan: ${plan.error.message}`, 'INVALID_FILE'));
 }
 const singleReview: Review = { plan: 'plan', prepare: 'prepare', subject: 'Prepare' };
 const setReview: Review = { plan: 'plan-set', prepare: 'prepare-set', subject: 'prepare-set' };
@@ -158,7 +164,7 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 					operation,
 					flags,
 					repository: args.repository,
-					input: readJson(flags.plan).pipe(Effect.map(plan => ({ plan }))),
+					input: readJson(flags.plan).pipe(Effect.flatMap(raw => releaseSetPlanFile(flags.plan, raw))),
 					selection: `--plan ${flags.plan}`,
 					plan: (client, request) => client.call(routes.releasesPlanSet, request),
 					prepare: (client, request) => client.call(routes.releasesPrepareSet, request),
@@ -185,7 +191,7 @@ export const releases = releaseGroup.command(
 							preparationId: args.preparationId,
 							sourceSha: flags.sourceSha,
 						}),
-						started => `Started ${started.length} ${started.length === 1 ? 'operation' : 'operations'}`,
+						started => `Started ${started.length} ${started.length === 1 ? 'execution' : 'executions'}`,
 					),
 				);
 			})

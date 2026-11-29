@@ -12,7 +12,7 @@ import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import type { Client } from '@/cli/client/api.ts';
 import { slimRun } from '@/cli/commands/executions.ts';
 import { app } from '@/cli/main.ts';
-import type { executionFilter } from '@/contract/routes.ts';
+import type { executionFilter, InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ExecutionView } from '@/contract/views.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -63,7 +63,11 @@ const ids = (result: { stdout: readonly string[] }) =>
 
 async function prepared() {
 	const repository = await discoveredWidget(world, token);
-	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
+	const request: InputOf<typeof routes.releasesPlan> = {
+		repositoryId: repository.id,
+		stream: 'main',
+		version: { bump: 'patch' },
+	};
 	const plan = await Effect.runPromise(client.call(routes.releasesPlan, request));
 	return Effect.runPromise(
 		client.call(routes.releasesPrepare, { ...request, sourceSha: plan.sourceSha, planId: plan.planId }),

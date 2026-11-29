@@ -71,9 +71,9 @@ function serverFilter(repository: string | undefined, filters: RunFilters) {
 	};
 }
 
-export const executions = group('executions').description('Follow, publish, cancel and recover release operations')
+export const executions = group('executions').description('Follow, publish, cancel and recover executions')
 	.command(
-		base('list', 'List release operations; in a Git checkout only that repository, unless --all')
+		base('list', 'List executions; in a Git checkout only that repository, unless --all')
 			.example('beepboop executions list', "This checkout's repository, or every repository outside a checkout")
 			.example(
 				'beepboop executions list --all --state failed --state blocked',
@@ -113,9 +113,9 @@ export const executions = group('executions').description('Follow, publish, canc
 					const repository = yield* listedRepository(client, filters);
 					const found = yield* step(
 						out,
-						'Listing release operations',
+						'Listing executions',
 						client.call(routes.executionsList, serverFilter(repository, filters)),
-						rows => `${rows.length} ${rows.length === 1 ? 'operation' : 'operations'}`,
+						rows => `${rows.length} ${rows.length === 1 ? 'execution' : 'executions'}`,
 					);
 					yield* executionTable(out, found, flags.full ? found : found.map(slimRun));
 				})

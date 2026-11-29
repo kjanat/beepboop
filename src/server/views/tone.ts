@@ -58,7 +58,7 @@ function releaseState(release: ReturnType<typeof releaseSummaries>[number]): Sta
 	}
 	if (release.publishing) return { tone: 'active', label: 'Publishing' };
 	if (latest.state === 'succeeded' && latest.operation === prepareOperation) {
-		return { tone: 'waiting', label: 'Prepared', detail: 'No publication run yet' };
+		return { tone: 'waiting', label: 'Prepared', detail: 'No release execution yet' };
 	}
 	return { tone: executionTone[latest.state], label: runStateLabel(latest) };
 }

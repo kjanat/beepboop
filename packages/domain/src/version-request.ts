@@ -1,10 +1,10 @@
-import { Effect, Result } from 'effect';
+import { Effect, Result, Schema } from 'effect';
 import { invalid, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
-import { safeDecode } from '@/kernel/schema/structs.ts';
+import { matchesPattern, safeDecode, strictStruct } from '@/kernel/schema/structs.ts';
 
 export const semanticVersionIncrements = ['patch', 'minor', 'major'] as const;
 export type SemanticVersionIncrement = (typeof semanticVersionIncrements)[number];
@@ -15,6 +15,20 @@ export type VersionRequest =
 	| { bump: SemanticVersionIncrement }
 	| { bump: 'prerelease'; base: SemanticVersionIncrement; identifier: string }
 	| { bump: 'next' | 'stable' };
+
+const prereleaseIdentifierPattern = /^[A-Za-z][A-Za-z0-9-]*$/;
+const increment = Schema.Literals(semanticVersionIncrements);
+export const versionRequest = Schema.Union([
+	strictStruct({ version: semVer }),
+	strictStruct({ bump: increment }),
+	strictStruct({
+		bump: Schema.Literal('prerelease'),
+		base: increment,
+		identifier: Schema.String.check(matchesPattern(prereleaseIdentifierPattern)),
+	}),
+	strictStruct({ bump: Schema.Literals(['next', 'stable']) }),
+]);
+export const versionInput = Schema.Union([semVer, versionRequest]);
 
 function release(value: unknown): Effect.Effect<string, DomainError> {
 	return Effect.fromResult(
@@ -41,7 +55,7 @@ export function parseVersionRequest(value: unknown): Effect.Effect<VersionReques
 		const base = semanticVersionIncrements.find(kind => kind === input.base);
 		if (input.bump === 'prerelease' && base) {
 			const identifier = yield* Effect.fromResult(text(input.identifier));
-			if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(identifier)) return yield* precondition('Invalid prerelease identifier');
+			if (!prereleaseIdentifierPattern.test(identifier)) return yield* precondition('Invalid prerelease identifier');
 			return { bump: 'prerelease', base, identifier };
 		}
 		return yield* precondition('Invalid version request');

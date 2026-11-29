@@ -10,6 +10,7 @@ import {
 	packageTagPage,
 	planReview,
 	recoveryActions,
+	releaseSetRequest,
 	securityChallenge,
 	securityProof,
 	streamGates,
@@ -21,6 +22,7 @@ import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionInput } from '@/domain/version-request.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import {
@@ -41,6 +43,7 @@ import {
 	publishReportRequest,
 	reportStep,
 } from '@/publication/contract.ts';
+import { preparationResultSchema, refPlanSchema } from '@/release/adapters/codecs/execution-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
 
 export type Method = 'GET' | 'POST';
@@ -262,7 +265,7 @@ export const routes = {
 		path: '/api/releases/plan-set',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: text, plan: Schema.Unknown }),
+		request: mutableStruct({ repositoryId: id, stream: text, plan: releaseSetRequest }),
 		response: planReview,
 	}),
 	releasesPrepareSet: route({
@@ -273,7 +276,7 @@ export const routes = {
 		request: mutableStruct({
 			repositoryId: id,
 			stream: text,
-			plan: Schema.Unknown,
+			plan: releaseSetRequest,
 			sourceSha: sha,
 			planId: text,
 		}),
@@ -287,7 +290,7 @@ export const routes = {
 		request: mutableStruct({
 			repositoryId: id,
 			stream: text,
-			version: Schema.Unknown,
+			version: versionInput,
 			packages: Schema.optional(mutableArray(text)),
 			force: Schema.optional(Schema.Boolean),
 		}),
@@ -301,7 +304,7 @@ export const routes = {
 		request: mutableStruct({
 			repositoryId: id,
 			stream: text,
-			version: Schema.Unknown,
+			version: versionInput,
 			packages: Schema.optional(mutableArray(text)),
 			sourceSha: sha,
 			planId: text,
@@ -576,7 +579,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({ executionId: text, files: mutableArray(mutableStruct({ path: text, content: text })) }),
-		response: Schema.Unknown,
+		response: Schema.Union([preparationResultSchema, mutableStruct({ unchanged: Schema.Literal(true) })]),
 	}),
 	workflowReport: route({
 		method: 'POST',
@@ -622,7 +625,7 @@ export const routes = {
 				mode: Schema.optional(Schema.Literals(['100644', '100755'])),
 			}))),
 		}),
-		response: Schema.Unknown,
+		response: refPlanSchema,
 	}),
 	workflowRefsComplete: route({
 		method: 'POST',
@@ -633,7 +636,7 @@ export const routes = {
 			executionId: text,
 			versionTag: Schema.optional(mutableStruct({ name: text, oid: sha, commit: sha })),
 		}),
-		response: Schema.Unknown,
+		response: refPlanSchema,
 	}),
 	workflowRelease: route({
 		method: 'POST',
@@ -641,7 +644,7 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({ executionId: text }),
-		response: Schema.Unknown,
+		response: executionView,
 	}),
 	workflowPublishNext: route({
 		method: 'POST',

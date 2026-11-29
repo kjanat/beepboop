@@ -143,7 +143,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	else if (!pending) {
 		out.log(
 			`${repository.defaultBranch} already carries ${look.version(summary.version)}. ${
-				started ? 'Starting publishes it.' : 'This creates its publication run.'
+				started ? 'Starting publishes it.' : 'This creates its release execution.'
 			}`,
 		);
 	}

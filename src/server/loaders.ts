@@ -136,10 +136,10 @@ export const loaders = {
 			})),
 		);
 	}),
-	releases: (_context) => withAutomation(service => {
+	prepare: (_context) => withAutomation(service => {
 		return Effect.all([repositories(service), service.store.succeededExecutions()], concurrent).pipe(
 			Effect.map(([repositoryRows, succeeded]) => ({
-				section: 'releases' as const,
+				section: 'prepare' as const,
 				repositories: repositoryRows.readable,
 				executions: succeeded,
 			})),

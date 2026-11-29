@@ -247,7 +247,9 @@ export const workflowEndpoints = {
 	workflowRelease: workflow(
 		routes.workflowRelease,
 		(input, { identity, service }) =>
-			service.coordinators.publishRelease(identity.repositoryId, input.executionId, identity),
+			service.coordinators.publishRelease(identity.repositoryId, input.executionId, identity).pipe(
+				Effect.map(executionViewOf),
+			),
 	),
 	workflowPrepared: workflow(routes.workflowPrepared, (input, context) =>
 		Effect.gen(function*() {

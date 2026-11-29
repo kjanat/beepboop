@@ -121,7 +121,7 @@ export function executionTable(out: Out, executions: readonly ExecutionView[], j
 			version: row.version ? look.version(row.version) : '',
 			commit: look.sha(row.sourceSha),
 			state: executionState(look, row.state),
-		})), 'No release operations yet.');
+		})), 'No executions yet.');
 }
 
 const reasoned = looseStruct({ reason: Schema.optional(Schema.String) });
