@@ -1,5 +1,5 @@
 import { Effect, Schema, SchemaRepresentation } from 'effect';
-import { targetsSchema } from '@/discovery/managers/targets.ts';
+import { targetsSchema } from '@/discovery/domain/managers/targets.ts';
 import { renamedConfigurationKeys } from '@/domain/configuration/names.ts';
 import { configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';

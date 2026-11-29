@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { registryRequest } from '@/publication/registries/verification.ts';

@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { pullRequest } from '@/automation/preparation-pull-requests.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/managers/precommit.ts';
+import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/domain/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';

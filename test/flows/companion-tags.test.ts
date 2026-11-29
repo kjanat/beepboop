@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
-import { companionProposals } from '@/discovery/analysis/companions.ts';
+import { companionProposals } from '@/discovery/domain/analysis/companions.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { binaries } from '@/domain/binary-platforms.ts';
 import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';

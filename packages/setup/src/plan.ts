@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryBuild, binaryTargets } from '@/domain/binary-platforms.ts';
 import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/workflow-analysis/publishing-jobs.ts';
+import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/domain/workflow-analysis/publishing-jobs.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 
 const snapshot = (files: Record<string, string>): Snapshot => ({

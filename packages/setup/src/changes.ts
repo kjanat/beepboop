@@ -1,6 +1,6 @@
 import { parse } from 'yaml';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { binaryBuildJobPrefix } from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';

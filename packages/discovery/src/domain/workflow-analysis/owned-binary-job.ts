@@ -1,5 +1,5 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 
 export const beginJobId = 'begin';
 export const binaryBuildJobPrefix = 'build-';

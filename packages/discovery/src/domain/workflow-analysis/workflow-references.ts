@@ -1,7 +1,7 @@
 import { Result } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { disabled, expandStep } from '@/discovery/release-graph/bindings.ts';
-import { localAction } from '@/discovery/release-graph/calls.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { disabled, expandStep } from '@/discovery/domain/release-graph/bindings.ts';
+import { localAction } from '@/discovery/domain/release-graph/calls.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 

@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect';
-import { pkgbuildChannels } from '@/discovery/managers/pkgbuild.ts';
+import { pkgbuildChannels } from '@/discovery/domain/managers/pkgbuild.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { channelKey } from '@/domain/destinations.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';

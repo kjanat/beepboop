@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 
 const snapshot = (files: Record<string, string>): Snapshot => ({

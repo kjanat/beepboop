@@ -1,4 +1,4 @@
-import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';

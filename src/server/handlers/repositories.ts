@@ -12,7 +12,7 @@ import { generatedFiles, openSetupPull, setupHead } from '@/automation/setup-pro
 import { routes } from '@/contract/routes.ts';
 import type { StreamGates } from '@/contract/views.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';

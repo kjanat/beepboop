@@ -1,6 +1,6 @@
 import { Result } from 'effect';
-import { filled, lacking, licenseFile, readmeFile } from '@/discovery/analysis/metadata-fields.ts';
-import { glob, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
+import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
+import { glob, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';

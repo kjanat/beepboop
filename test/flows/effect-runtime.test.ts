@@ -22,7 +22,7 @@ import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
 import { Vault } from '@/credentials/vault.ts';
-import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
+import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { classify, fromSync, recover } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { GitHubApp, makeGitHubApp } from '@/github/app.ts';

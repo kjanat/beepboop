@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import { applyEdits, modify, parseTree } from 'jsonc-parser';
-import { jsonIndent, object } from '@/discovery/managers/manifest-editing.ts';
-import { discoverNpmTargets } from '@/discovery/managers/npm-targets.ts';
-import { packageManifests } from '@/discovery/managers/package-json.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import { jsonIndent, object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { discoverNpmTargets } from '@/discovery/domain/managers/npm-targets.ts';
+import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, publishable, registry } from '@/domain/package-publication.ts';

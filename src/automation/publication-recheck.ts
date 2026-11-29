@@ -1,11 +1,12 @@
 import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import { canVerifyPublication } from '@/domain/catalog.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
-import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
+import { verifyPublication } from '@/publication/registries/verify.ts';
 import {
 	publishedAfterFailure,
 	recheckable,

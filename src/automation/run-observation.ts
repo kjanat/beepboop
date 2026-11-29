@@ -3,10 +3,11 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
+import type { WorkflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
+import { gateState, resolvable, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import type { WorkflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
-import { gateState, resolvable, workflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
+import { canVerifyPublication } from '@/domain/catalog.ts';
 import {
 	matchesPackage,
 	packageId,
@@ -29,7 +30,7 @@ import type { RunJob } from '@/github/run-state.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
-import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
+import { verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
 import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';

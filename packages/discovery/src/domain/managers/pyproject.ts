@@ -1,4 +1,4 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 
 export function isPyproject(path: string): boolean {
 	return /(?:^|\/)pyproject\.toml$/.test(path) && !path.startsWith('.github/');

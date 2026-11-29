@@ -214,6 +214,9 @@ export function isLockfile(path: string): boolean {
 export function managerSpec(name: ManagerName): ManagerSpec {
 	return managerCatalog[name];
 }
+export function canVerifyPublication(manager: ManagerName): boolean {
+	return managerSpec(manager).verifiable;
+}
 type RegistryManager = {
 	[M in ManagerName]: (typeof managerCatalog)[M]['destinations'] extends undefined ? never : M;
 }[ManagerName];

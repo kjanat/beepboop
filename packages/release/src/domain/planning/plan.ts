@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect';
-import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
+import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Edit, Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, selectorKey } from '@/domain/package-identity.ts';

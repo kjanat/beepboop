@@ -1,7 +1,7 @@
 import type { Effect } from 'effect';
 import { Schema } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { npmDiscoverer } from '@/discovery/managers/npm.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { npmDiscoverer } from '@/discovery/domain/managers/npm.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { LookupOutcome } from '@/publication/registries/outcome.ts';

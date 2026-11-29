@@ -1,9 +1,9 @@
 import { Result } from 'effect';
 import { parse as parseToml } from 'smol-toml';
-import { parseGoMod } from '@/discovery/managers/go.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import { parseGoMod } from '@/discovery/domain/managers/go.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { goreleaserConfig } from '@/domain/catalog.ts';
 import type { Channel } from '@/domain/destinations.ts';
 import type { Snapshot } from '@/domain/inventory.ts';

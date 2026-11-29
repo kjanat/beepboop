@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gateJobs, gateState, workflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
+import { gateJobs, gateState, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { parseGitHubRunConclusion } from '@/github/run-values.ts';
 

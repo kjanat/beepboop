@@ -1,4 +1,4 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 
 export const ownerId = 6353477;
 export const ownerLogin = 'octo';

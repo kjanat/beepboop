@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect';
 import type { ParseError } from 'jsonc-parser';
 import { applyEdits, modify, parse as parseJsonc } from 'jsonc-parser';
 import { parseSync } from 'rolldown/utils';
-import { jsonIndent } from '@/discovery/managers/manifest-editing.ts';
+import { jsonIndent } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';

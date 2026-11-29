@@ -1,5 +1,5 @@
-import { unsettableVersion } from '@/discovery/analysis/go-version.ts';
-import { object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
+import { unsettableVersion } from '@/discovery/domain/analysis/go-version.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { BinaryCandidate } from '@/domain/binary-platforms.ts';
 import { supportedTargets } from '@/domain/binary-platforms.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';

@@ -7,7 +7,7 @@ import { npmManifest } from '@root/test/support/repositories.ts';
 import { Effect, Result } from 'effect';
 import { parse, stringify } from 'yaml';
 import { requestBody } from '@/actions/protocol.ts';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { previewSetup } from '@/setup/draft.ts';

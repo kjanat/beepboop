@@ -1,6 +1,6 @@
 import { Clock, Effect, Schema } from 'effect';
-import { discover } from '@/discovery/discover.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import { discover } from '@/discovery/domain/discover.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { PresetLoader } from '@/domain/configuration/presets.ts';

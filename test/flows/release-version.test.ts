@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect, Exit } from 'effect';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion, unreleasedManifestVersion } from '@/release/domain/version.ts';

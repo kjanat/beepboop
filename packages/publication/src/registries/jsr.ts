@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { jsrDiscoverer } from '@/discovery/managers/jsr.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { jsrDiscoverer } from '@/discovery/domain/managers/jsr.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { fromJson, fromPromise } from '@/domain/problems/classify.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';

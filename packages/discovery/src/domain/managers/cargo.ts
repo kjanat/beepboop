@@ -1,9 +1,9 @@
 import { Effect, Result } from 'effect';
 import { parse as parseToml } from 'smol-toml';
-import { editTomlVersion, object } from '@/discovery/managers/manifest-editing.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
-import { cargoMembers } from '@/discovery/managers/workspaces.ts';
+import { editTomlVersion, object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
+import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';

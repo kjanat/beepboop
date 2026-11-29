@@ -1,5 +1,5 @@
-import type { ReleaseGraph } from '@/discovery/release-graph/graph.ts';
-import { gateJobs, workflowJobs } from '@/discovery/workflow-analysis/job-gate.ts';
+import type { ReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
+import { gateJobs, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';

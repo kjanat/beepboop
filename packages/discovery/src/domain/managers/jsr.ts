@@ -1,8 +1,8 @@
 import type { ParseError } from 'jsonc-parser';
 import { applyEdits, modify, parse } from 'jsonc-parser';
-import { jsonIndent, object } from '@/discovery/managers/manifest-editing.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import { jsonIndent, object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { jsrManifest, jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { registry } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';

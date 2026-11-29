@@ -15,7 +15,7 @@ import { parse } from 'yaml';
 import type { Client } from '@/cli/client/api.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
-import { jobObstacles } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryTargets, defaultBinaryTargets, supportedTargets } from '@/domain/binary-platforms.ts';
 import {
 	publishWhenQuestion,

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { normalizedProject, projectNamePattern, pypiDiscoverer } from '@/discovery/managers/pypi.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { normalizedProject, projectNamePattern, pypiDiscoverer } from '@/discovery/domain/managers/pypi.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
 import {

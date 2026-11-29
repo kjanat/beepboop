@@ -1,5 +1,5 @@
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';

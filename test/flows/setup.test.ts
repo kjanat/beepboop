@@ -15,7 +15,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
 import { parse, parseDocument } from 'yaml';
 import { rebuildingStatus } from '@/automation/setup-proposal-maintenance.ts';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { BinaryBuild } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { mergeConfiguration } from '@/domain/configuration/presets.ts';

@@ -8,7 +8,7 @@ import { createContext } from 'astro/middleware';
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Schema } from 'effect';
 import { identityToken } from '@/actions/session.ts';
 import { Client } from '@/cli/client/api.ts';
-import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
+import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
 import { fromSync, recover } from '@/domain/problems/classify.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';

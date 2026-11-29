@@ -3,7 +3,7 @@ import type { Ask, CLIError, Out, SelectChoice } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { lookOf } from '@/cli/render/look.ts';
 import { failure, prompted } from '@/cli/render/output.ts';
-import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { BinaryRelease } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut, supportedTargets } from '@/domain/binary-platforms.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';

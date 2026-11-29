@@ -1,4 +1,4 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import {
 	disabled,
 	forwardInput,
@@ -6,10 +6,10 @@ import {
 	literalBindings,
 	matrixCombinations,
 	staticGuard,
-} from '@/discovery/release-graph/bindings.ts';
-import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery/release-graph/calls.ts';
-import type { Job } from '@/discovery/release-graph/workflows.ts';
-import { buildJob } from '@/discovery/release-graph/workflows.ts';
+} from '@/discovery/domain/release-graph/bindings.ts';
+import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery/domain/release-graph/calls.ts';
+import type { Job } from '@/discovery/domain/release-graph/workflows.ts';
+import { buildJob } from '@/discovery/domain/release-graph/workflows.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 
 export interface PublishingJob {

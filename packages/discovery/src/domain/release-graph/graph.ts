@@ -1,9 +1,9 @@
 import { parse as parseToml } from 'smol-toml';
-import { cargoBinaryNames } from '@/discovery/analysis/binary-candidates.ts';
-import { parseGoMod } from '@/discovery/managers/go.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { normalizedProject } from '@/discovery/managers/pypi.ts';
-import { isPyproject, privateProject } from '@/discovery/managers/pyproject.ts';
+import { cargoBinaryNames } from '@/discovery/domain/analysis/binary-candidates.ts';
+import { parseGoMod } from '@/discovery/domain/managers/go.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { normalizedProject } from '@/discovery/domain/managers/pypi.ts';
+import { isPyproject, privateProject } from '@/discovery/domain/managers/pyproject.ts';
 import {
 	crossesDirectories,
 	directoryFlagPattern,
@@ -11,16 +11,16 @@ import {
 	publishFolder,
 	workspaceScope,
 	workspaceSelectors,
-} from '@/discovery/release-graph/cli-flags.ts';
-import { packDirectories } from '@/discovery/release-graph/shell.ts';
-import type { Job, ObservedDestination, StepEffect, Workflow } from '@/discovery/release-graph/workflows.ts';
+} from '@/discovery/domain/release-graph/cli-flags.ts';
+import { packDirectories } from '@/discovery/domain/release-graph/shell.ts';
+import type { Job, ObservedDestination, StepEffect, Workflow } from '@/discovery/domain/release-graph/workflows.ts';
 import {
 	declaredWorkspaces,
 	inWorkspaces,
 	literalPrefix,
 	workflowModels,
-} from '@/discovery/release-graph/workflows.ts';
-import { mentionsAction } from '@/discovery/workflow-analysis/beepboop-action.ts';
+} from '@/discovery/domain/release-graph/workflows.ts';
+import { mentionsAction } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';

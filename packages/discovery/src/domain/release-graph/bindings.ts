@@ -1,4 +1,4 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 
 const stringMark = '\u0000';
 const numeric = /^-?\d+(?:\.\d+)?$/;

@@ -1,4 +1,4 @@
-import { discoverers } from '@/discovery/managers/builtins.ts';
+import { discoverers } from '@/discovery/domain/managers/builtins.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import { goManager } from '@/publication/registries/go.ts';

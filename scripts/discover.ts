@@ -2,8 +2,8 @@
 
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
-import { discover } from '@/discovery/discover.ts';
-import { inferReleaseGraph } from '@/discovery/release-graph/graph.ts';
+import { discover } from '@/discovery/domain/discover.ts';
+import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

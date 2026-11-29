@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from 'effect';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey, soleMatch } from '@/domain/package-identity.ts';
 import { invalid } from '@/domain/parsing/schema-result.ts';

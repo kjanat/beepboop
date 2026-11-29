@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from 'effect';
-import type { Discoverer } from '@/discovery/managers/registry.ts';
-import { DiscoveryRegistry, uniqueDiagnostics } from '@/discovery/managers/registry.ts';
+import type { Discoverer } from '@/discovery/domain/managers/registry.ts';
+import { DiscoveryRegistry, uniqueDiagnostics } from '@/discovery/domain/managers/registry.ts';
 import type { ManagerDestinationId, ManagerName } from '@/domain/catalog.ts';
 import { destinationsOf, managerSpec } from '@/domain/catalog.ts';
 import type { Channel, ChannelOutcome, RegistryOutcome } from '@/domain/destinations.ts';

@@ -11,8 +11,8 @@ import {
 	setupStatus,
 } from '@/automation/setup-proposal-pull-requests.ts';
 import type { Store } from '@/automation/store.ts';
-import { discover } from '@/discovery/discover.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { discover } from '@/discovery/domain/discover.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configuration/canonical.ts';

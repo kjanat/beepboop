@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { Effect, Result, Schema } from 'effect';
-import { filled, lacking, licenseFile, readmeFile } from '@/discovery/analysis/metadata-fields.ts';
+import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 

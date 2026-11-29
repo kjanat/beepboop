@@ -1,5 +1,5 @@
-import { metadataDiagnostics } from '@/discovery/analysis/package-metadata.ts';
-import { discoveryRegistry } from '@/discovery/managers/builtins.ts';
+import { metadataDiagnostics } from '@/discovery/domain/analysis/package-metadata.ts';
+import { discoveryRegistry } from '@/discovery/domain/managers/builtins.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 

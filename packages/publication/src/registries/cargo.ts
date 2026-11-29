@@ -1,6 +1,6 @@
 import { Effect, Result, Schema } from 'effect';
-import { cargoDiscoverer } from '@/discovery/managers/cargo.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { cargoDiscoverer } from '@/discovery/domain/managers/cargo.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { compareVersions, isPrerelease } from '@/domain/semver.ts';
 import { responseText } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';

@@ -2,17 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { Result } from 'effect';
 import type { Alias, Document, Node } from 'yaml';
 import { isAlias, isMap, isNode, isSeq, parseDocument, visit } from 'yaml';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { workflowEvents } from '@/discovery/release-graph/calls.ts';
-import { actionRole, beepboopAction, beepboopActionReference } from '@/discovery/workflow-analysis/beepboop-action.ts';
-import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
+import { actionRole, beepboopAction, beepboopActionReference } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
+import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import {
 	beginJobId,
 	begunSource,
 	binaryBuildJobPrefix,
 	ownedBinaryJob,
-} from '@/discovery/workflow-analysis/owned-binary-job.ts';
-import { jobObstacles } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+} from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
+import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { yaml, yamlData } from '@/domain/parsing/yaml.ts';

@@ -1,9 +1,9 @@
 import { Effect, Result } from 'effect';
-import { goMainSources } from '@/discovery/analysis/binary-candidates.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { pkgbuildFile } from '@/discovery/managers/pkgbuild.ts';
-import { workspaceMembers } from '@/discovery/managers/workspaces.ts';
-import { bindInputs, matrixCombinations, substitute } from '@/discovery/release-graph/bindings.ts';
+import { goMainSources } from '@/discovery/domain/analysis/binary-candidates.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { pkgbuildFile } from '@/discovery/domain/managers/pkgbuild.ts';
+import { workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
+import { bindInputs, matrixCombinations, substitute } from '@/discovery/domain/release-graph/bindings.ts';
 import {
 	actionBindings,
 	liveJobs,
@@ -11,9 +11,9 @@ import {
 	workflowCalls,
 	workflowDocuments,
 	workflowEvents,
-} from '@/discovery/release-graph/calls.ts';
-import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/release-graph/cli-flags.ts';
-import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
+} from '@/discovery/domain/release-graph/calls.ts';
+import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/domain/release-graph/cli-flags.ts';
+import { literalPrefix } from '@/discovery/domain/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Snapshot } from '@/domain/inventory.ts';

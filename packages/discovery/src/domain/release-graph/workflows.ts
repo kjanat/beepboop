@@ -1,8 +1,8 @@
 import { Result } from 'effect';
 import type { ParseError } from 'jsonc-parser';
 import { parse as parseJsonc } from 'jsonc-parser';
-import { glob, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
-import { bindInputs, bindStep, disabled, expandStep, staticGuard } from '@/discovery/release-graph/bindings.ts';
+import { glob, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { bindInputs, bindStep, disabled, expandStep, staticGuard } from '@/discovery/domain/release-graph/bindings.ts';
 import {
 	actionBindings,
 	liveJobs,
@@ -11,7 +11,7 @@ import {
 	workflowCalls,
 	workflowDocuments,
 	workflowEvents,
-} from '@/discovery/release-graph/calls.ts';
+} from '@/discovery/domain/release-graph/calls.ts';
 import {
 	directoryOverride,
 	forwardedArguments,
@@ -21,9 +21,9 @@ import {
 	withoutValueFlags,
 	workspaceScope,
 	workspaceSelectors,
-} from '@/discovery/release-graph/cli-flags.ts';
-import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/release-graph/shell.ts';
-import { jobNeeds } from '@/discovery/workflow-analysis/job-gate.ts';
+} from '@/discovery/domain/release-graph/cli-flags.ts';
+import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/domain/release-graph/shell.ts';
+import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';

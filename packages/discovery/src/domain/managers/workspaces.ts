@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { inWorkspace, object, tomlTable } from '@/discovery/managers/manifest-editing.ts';
+import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 

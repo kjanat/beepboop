@@ -22,8 +22,8 @@ import { GrantSelection, sameRuntimeGrant, secretAliases } from '@/credentials/g
 import { credentialReader, credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
-import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
-import { discover } from '@/discovery/discover.ts';
+import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor, formatActor } from '@/domain/audit.ts';

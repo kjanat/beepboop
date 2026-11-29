@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { goreleaserDiscoverer } from '@/discovery/managers/goreleaser.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { goreleaserDiscoverer } from '@/discovery/domain/managers/goreleaser.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import type { CheckOutcome, LookupOutcome } from '@/publication/registries/outcome.ts';

@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { discoverers } from '@/discovery/managers/builtins.ts';
+import { discoverers } from '@/discovery/domain/managers/builtins.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';

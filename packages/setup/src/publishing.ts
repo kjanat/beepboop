@@ -1,8 +1,8 @@
 import { Effect, Result } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { cargoJobPackages } from '@/discovery/release-graph/graph.ts';
-import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/workflow-analysis/publishing-jobs.ts';
-import { references, usedActions } from '@/discovery/workflow-analysis/workflow-references.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { cargoJobPackages } from '@/discovery/domain/release-graph/graph.ts';
+import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/domain/workflow-analysis/publishing-jobs.ts';
+import { references, usedActions } from '@/discovery/domain/workflow-analysis/workflow-references.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

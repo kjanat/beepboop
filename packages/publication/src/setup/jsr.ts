@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { CredentialReader } from '@/credentials/vault.ts';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

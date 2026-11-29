@@ -1,8 +1,8 @@
-import { staticGuard } from '@/discovery/release-graph/bindings.ts';
-import type { ReleaseGraph, StreamProposal, StreamWorkflow, Target } from '@/discovery/release-graph/graph.ts';
-import { code } from '@/discovery/release-graph/graph.ts';
-import type { ObservedDestination } from '@/discovery/release-graph/workflows.ts';
-import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
+import { staticGuard } from '@/discovery/domain/release-graph/bindings.ts';
+import type { ReleaseGraph, StreamProposal, StreamWorkflow, Target } from '@/discovery/domain/release-graph/graph.ts';
+import { code } from '@/discovery/domain/release-graph/graph.ts';
+import type { ObservedDestination } from '@/discovery/domain/release-graph/workflows.ts';
+import { literalPrefix } from '@/discovery/domain/release-graph/workflows.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';

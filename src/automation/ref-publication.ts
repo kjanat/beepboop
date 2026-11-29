@@ -5,6 +5,7 @@ import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { canVerifyPublication } from '@/domain/catalog.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -22,11 +23,7 @@ import { listWorkflowRunsForCommit, readWorkflowRunById } from '@/github/workflo
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
-import {
-	canVerifyPublication,
-	verifyPublication,
-	verifySecondaryPublications,
-} from '@/publication/registries/verify.ts';
+import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
 import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
 import { createDistribution, readDistributionFile, readDistributionMode } from '@/release/distribution/validation.ts';
 import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';

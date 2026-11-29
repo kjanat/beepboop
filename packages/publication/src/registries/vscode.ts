@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from 'effect';
-import { vscodeDiscoverer } from '@/discovery/managers/vscode.ts';
+import { vscodeDiscoverer } from '@/discovery/domain/managers/vscode.ts';
 import { parseExtension } from '@/domain/package-identity.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';

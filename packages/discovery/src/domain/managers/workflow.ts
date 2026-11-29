@@ -1,10 +1,10 @@
 import { Result } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
-import { workflowEvents } from '@/discovery/release-graph/calls.ts';
-import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
-import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
+import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
+import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
+import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';

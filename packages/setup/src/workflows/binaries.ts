@@ -1,4 +1,4 @@
-import { beginJobId, begunSource, binaryBuildJobPrefix } from '@/discovery/workflow-analysis/owned-binary-job.ts';
+import { beginJobId, begunSource, binaryBuildJobPrefix } from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryAssetName, platforms } from '@/domain/binary-platforms.ts';
 import { hostedRunners } from '@/domain/runners.ts';

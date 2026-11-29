@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
-import { discoveryRegistry } from '@/discovery/managers/builtins.ts';
-import type { DiscoveryRegistry } from '@/discovery/managers/registry.ts';
+import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
+import { discoveryRegistry } from '@/discovery/domain/managers/builtins.ts';
+import type { DiscoveryRegistry } from '@/discovery/domain/managers/registry.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';

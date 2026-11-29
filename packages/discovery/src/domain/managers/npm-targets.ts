@@ -1,8 +1,8 @@
 import { Result } from 'effect';
 import { parse as parseToml } from 'smol-toml';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { packageManifests } from '@/discovery/managers/package-json.ts';
-import { npmTargetDescriptor, platformMap, targetFields, targetsSchema } from '@/discovery/managers/targets.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
+import { npmTargetDescriptor, platformMap, targetFields, targetsSchema } from '@/discovery/domain/managers/targets.ts';
 import { npmTargets } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';

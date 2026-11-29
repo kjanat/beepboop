@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import type { SetupPlan } from '@/setup/plan.ts';

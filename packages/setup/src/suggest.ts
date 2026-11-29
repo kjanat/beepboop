@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import type { ReleaseGraph } from '@/discovery/release-graph/graph.ts';
-import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
-import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { ReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
+import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { BinaryCandidate, BinaryRelease } from '@/domain/binary-platforms.ts';
 import { defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { legacyConfiguration } from '@/domain/configuration/names.ts';

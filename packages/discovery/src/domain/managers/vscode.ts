@@ -1,7 +1,7 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
-import { packageManifests } from '@/discovery/managers/package-json.ts';
-import type { DiscovererOf } from '@/discovery/managers/registry.ts';
-import { emptyInventory } from '@/discovery/managers/registry.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
+import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
+import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 

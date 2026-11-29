@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import {
 	disabled,
 	forwardInput,
@@ -8,7 +8,7 @@ import {
 	matrixCombinations,
 	matrixLimit,
 	staticGuard,
-} from '@/discovery/release-graph/bindings.ts';
+} from '@/discovery/domain/release-graph/bindings.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
