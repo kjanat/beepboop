@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -8,10 +8,6 @@ import { outputEntry, writeOutput } from '@/host/github-output.ts';
 export interface Rendered {
 	name: string;
 	content: string;
-}
-
-export function releaseChecksums(path: string): Effect.Effect<string, HostFailure> {
-	return attemptPromise(() => readFile(path, 'utf8'));
 }
 
 export function writeRendered(

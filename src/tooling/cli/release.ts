@@ -72,7 +72,9 @@ await main(Effect.gen(function*() {
 		}),
 		yield* attempt((): unknown => JSON.parse(process.env.EXECUTION_CONTEXT ?? '{}')),
 	);
-	if (!checkoutAt(directory, context.sourceSha)) return yield* refuse('Checkout is not the planned release commit');
+	if (context.sourceSha === undefined || !checkoutAt(directory, context.sourceSha)) {
+		return yield* refuse('Checkout is not the planned release commit');
+	}
 	if (
 		context.operation !== releaseOperation || context.stream !== 'cli' || context.version !== npm.version
 		|| npm.version !== jsr.version || npm.name !== jsr.name
