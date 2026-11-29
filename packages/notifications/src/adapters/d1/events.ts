@@ -6,15 +6,19 @@ import { decodeDeliveryV1 } from '@/notifications/codecs.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { parse } from '@/persistence/d1/database.ts';
 import { documentRow, rowDocument } from '@/persistence/d1/document-row.ts';
-import { decodeEventV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import type { AutomationEvent, SubscriptionDelivery } from '@/release/domain/execution/types.ts';
+import type { AutomationEvent, Execution, SubscriptionDelivery } from '@/release/domain/execution/types.ts';
+
+export interface ReleaseRecordDecoders {
+	readonly decodeEvent: (value: unknown) => AutomationEvent;
+	readonly decodeExecution: (value: unknown) => Execution;
+}
 
 export class ReleaseEvents {
-	constructor(private readonly sql: Sql) {}
+	constructor(private readonly sql: Sql, private readonly decoders: ReleaseRecordDecoders) {}
 
 	event(id: string): Effect.Effect<AutomationEvent | undefined, DomainError> {
 		return this.sql.first('SELECT document FROM release_events WHERE id=?', id).pipe(
-			Effect.flatMap(row => row ? fromSync(() => decodeEventV1(rowDocument(row))) : Effect.undefined),
+			Effect.flatMap(row => row ? fromSync(() => this.decoders.decodeEvent(rowDocument(row))) : Effect.undefined),
 		);
 	}
 
@@ -54,7 +58,11 @@ export class ReleaseEvents {
 	pending(): Effect.Effect<SubscriptionDelivery[], DomainError> {
 		return this.sql.all(
 			"SELECT document FROM subscription_deliveries WHERE state='pending' ORDER BY updated_at,id LIMIT 100",
-		).pipe(Effect.flatMap(rows => fromSync(() => rows.map(row => decodeDeliveryV1(rowDocument(row))))));
+		).pipe(
+			Effect.flatMap(rows =>
+				fromSync(() => rows.map(row => decodeDeliveryV1(rowDocument(row), this.decoders.decodeExecution)))
+			),
+		);
 	}
 
 	settle(id: string, succeeded: boolean): Effect.Effect<void, DomainError> {

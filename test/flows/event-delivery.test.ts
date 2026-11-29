@@ -9,6 +9,7 @@ import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent, deliverPending } from '@/notifications/event-delivery.ts';
 import { sql } from '@/persistence/d1/database';
+import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { ScheduledSweep } from '@/server/scheduled/sweep.ts';
 
@@ -56,7 +57,7 @@ async function follower(operation = 'rebuild') {
 	const enqueued: Execution[] = [];
 	let refuse = true;
 	const delivery: EventDelivery = {
-		events: new ReleaseEvents(sql(world.db)),
+		events: new ReleaseEvents(sql(world.db), releaseRecordDecodersV1),
 		repositories: Effect.succeed(repositories),
 		repository: id => Effect.succeed(repositories.find(repository => repository.id === id)),
 		packagePublished: () => Effect.die('No package event'),
@@ -129,6 +130,18 @@ test('the scheduled sweep delivers an outbox release event before it acknowledge
 		),
 	);
 	expect(await coordinator.object.releaseEvents()).toEqual([]);
-	expect(await world.run(new ReleaseEvents(sql(world.db)).event(release.id))).toEqual(release);
+	expect(await world.run(new ReleaseEvents(sql(world.db), releaseRecordDecodersV1).event(release.id))).toEqual(release);
 	expect(await deliveryRows()).toMatchObject([{ state: 'delivered', error: null }]);
+});
+
+test('a pending issue delivery reads back with its issue', async () => {
+	const events = new ReleaseEvents(sql(world.db), releaseRecordDecodersV1);
+	const issue = {
+		id: 'issue-delivery',
+		eventId: release.id,
+		repositoryId: 7,
+		issue: { title: 'Tool 2.0.0', body: 'Released' },
+	};
+	await world.run(events.queue(release, [issue]));
+	expect(await world.run(events.pending())).toEqual([issue]);
 });

@@ -75,6 +75,7 @@ import { resolvePublished } from '@/publication/registries/verify.ts';
 import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
+import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
 import { createExecution, deriveExecution } from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { AutomationEvent, Execution, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
@@ -990,7 +991,7 @@ export class AutomationService {
 		});
 	}
 	releaseEvents() {
-		return new ReleaseEvents(sql(this.store.db));
+		return new ReleaseEvents(sql(this.store.db), releaseRecordDecodersV1);
 	}
 	eventDelivery(): EventDelivery {
 		return {
