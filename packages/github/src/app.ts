@@ -1,6 +1,8 @@
 import { Cache, Clock, Context, DateTime, Duration, Effect, Equal, Exit, Hash, Option, Schema } from 'effect';
 import { signJwt } from 'micro509/jose';
 import { importPkcs8Pem } from 'micro509/keys';
+import type { PermissionLevel } from '@/domain/github-app-permissions.ts';
+import { permissionLevels } from '@/domain/github-app-permissions.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -25,8 +27,6 @@ export interface GitHubAppKey {
 export const installationTokenReuses = ['reuse-cached-token', 'issue-fresh-token'] as const;
 export type InstallationTokenReuse = (typeof installationTokenReuses)[number];
 
-export const permissionLevels = ['read', 'write'] as const;
-export type PermissionLevel = (typeof permissionLevels)[number];
 export type Permissions = Readonly<Record<string, PermissionLevel>>;
 export function isPermissionLevel(value: unknown): value is PermissionLevel {
 	return permissionLevels.some(level => level === value);

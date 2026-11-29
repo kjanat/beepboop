@@ -1,4 +1,5 @@
 import { Schema } from 'effect';
-import { permissionLevels } from '@/github/app.ts';
 
+export const permissionLevels = ['read', 'write'] as const;
+export type PermissionLevel = (typeof permissionLevels)[number];
 export const requestedPermissions = Schema.Record(Schema.String, Schema.Literals(permissionLevels));

@@ -1,5 +1,4 @@
 import { Schema, SchemaGetter, SchemaTransformation } from 'effect';
-import { requestedPermissions } from '@/auth/contract.ts';
 import {
 	acknowledged,
 	approvalReadiness,
@@ -22,6 +21,7 @@ import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { repositoryView } from '@/discovery/domain/contract.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
+import { requestedPermissions } from '@/domain/github-app-permissions.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
