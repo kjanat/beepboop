@@ -3,11 +3,9 @@ import type { BinaryBuild, BinaryCandidate, BinaryTarget } from '@/domain/binary
 import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
-import type { ApprovalPolicy, VersionBump } from '@/domain/release-start.ts';
-import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import type { VersionPrMerge } from '@/domain/setup-terms.ts';
-import { versionPrMerges } from '@/domain/setup-terms.ts';
+import type { ApprovalPolicy, VersionBump, VersionPrMerge } from '@/domain/setup-terms.ts';
+import { approvalPolicies, versionBumps, versionPrMerges } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';

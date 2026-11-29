@@ -17,8 +17,8 @@ import {
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { ApprovalPolicy, releaseStarts, VersionBump } from '@/domain/release-start.ts';
-import type { Versioning } from '@/domain/setup-terms.ts';
+import type { releaseStarts } from '@/domain/release-start.ts';
+import type { ApprovalPolicy, VersionBump, Versioning } from '@/domain/setup-terms.ts';
 import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {

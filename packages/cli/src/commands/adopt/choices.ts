@@ -11,12 +11,12 @@ import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.
 import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, bumpable, setupStream, startable } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
+	approvalPolicies,
 	existingTriggersNames,
 	existingTriggersQuestion,
 	existingTriggersSentences,
@@ -26,6 +26,7 @@ import {
 	startFromQuestion,
 	startFromSentences,
 	streamVersioning,
+	versionBumps,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,

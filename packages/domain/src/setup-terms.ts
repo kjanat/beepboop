@@ -1,9 +1,23 @@
 import { Schema } from 'effect';
-import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
+import type { ConfigurableStart } from '@/domain/release-start.ts';
 import { startWorkflowFile } from '@/domain/release-start.ts';
 
 import type { workflowTriggers } from '@/domain/workflow-setup.ts';
 
+export const versionBumps = ['commit', 'pr'] as const;
+export type VersionBump = typeof versionBumps[number];
+export const defaultVersionBump: VersionBump = 'pr';
+export const versionBump = Schema.Literals(versionBumps).annotate({
+	identifier: 'versionBump',
+	description:
+		'Earlier name of versionLands: commit pushes a signed bot commit to the default branch, pr opens a version PR.',
+});
+export const approvalPolicies = ['required', 'merge', 'push'] as const;
+export type ApprovalPolicy = typeof approvalPolicies[number];
+export const defaultApprovalPolicy: ApprovalPolicy = 'required';
+export function approvalPolicyOf(value: unknown): ApprovalPolicy | undefined {
+	return approvalPolicies.find(policy => policy === value);
+}
 export const streamVersioning = ['workspace', 'independent', 'none'] as const;
 export type Versioning = (typeof streamVersioning)[number];
 export type TriggerHandover = (typeof workflowTriggers)[number];

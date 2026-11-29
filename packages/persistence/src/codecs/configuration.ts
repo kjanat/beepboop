@@ -9,13 +9,14 @@ import {
 	streamValueFields,
 } from '@/domain/configuration/schema.ts';
 import { stringsSchema as strings, textSchema } from '@/domain/parsing/schema-result.ts';
-import { approvalPolicies, versionBump } from '@/domain/release-start.ts';
 import {
+	approvalPolicies,
 	defaultPublishWhen,
 	defaultVersionScope,
 	publishWhenNames,
 	publishWhenSchema,
 	streamVersioning,
+	versionBump,
 	versionLandsNames,
 	versionScopeNames,
 	versionScopeSchema,

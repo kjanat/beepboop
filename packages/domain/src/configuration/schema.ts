@@ -29,14 +29,9 @@ import {
 	releaseOperation,
 	reservedOperations,
 } from '@/domain/release-operation.ts';
+import { configurableStartsOnly, releaseStarts, storedReleaseStarts } from '@/domain/release-start.ts';
 import {
 	approvalPolicies,
-	configurableStartsOnly,
-	releaseStarts,
-	storedReleaseStarts,
-	versionBump,
-} from '@/domain/release-start.ts';
-import {
 	companionModulesSentence,
 	defaultPublishWhen,
 	defaultVersionScope,
@@ -47,6 +42,7 @@ import {
 	publishWhenNames,
 	publishWhenSchema,
 	streamVersioning,
+	versionBump,
 	versionLandingSchema,
 	versionLandsDescription,
 	versionLandsNames,

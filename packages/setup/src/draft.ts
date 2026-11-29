@@ -28,7 +28,7 @@ import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { defaultApprovalPolicy, defaultVersionBump, startWorkflowFile } from '@/domain/release-start.ts';
+import { startWorkflowFile } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	actionAliasesOperation,
@@ -42,6 +42,8 @@ import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	approvalOfPublishWhen,
 	bumpOfVersionLands,
+	defaultApprovalPolicy,
+	defaultVersionBump,
 	publishWhenNames,
 	publishWhenSentences,
 	versionLandsNames,

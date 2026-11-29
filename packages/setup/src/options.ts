@@ -9,11 +9,11 @@ import {
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
-import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
+import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { bumpable, startable } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import { streamVersioning, versionPrMerges } from '@/domain/setup-terms.ts';
+import { approvalPolicies, streamVersioning, versionBumps, versionPrMerges } from '@/domain/setup-terms.ts';
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 

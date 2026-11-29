@@ -1,12 +1,13 @@
 import { Effect, Result, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
+import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseKind, setupChoicesReadableCodec, setupStream } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
+	approvalPolicies,
 	companionModulesSentence,
 	publishWhenNames,
 	publishWhenQuestion,
@@ -14,6 +15,7 @@ import {
 	startFromEffect,
 	startFromSentences,
 	streamVersioning,
+	versionBumps,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,

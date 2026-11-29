@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import { versionBumps } from '@/domain/release-start.ts';
+import { versionBumps } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';

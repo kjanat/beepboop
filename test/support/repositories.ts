@@ -1,6 +1,6 @@
 import type { FakeGitHub, Repository } from '@root/test/support/github.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { ApprovalPolicy } from '@/domain/release-start.ts';
+import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
 import { publishWhenNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {

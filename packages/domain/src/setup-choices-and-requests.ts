@@ -6,10 +6,11 @@ import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartChannel } from '@/domain/release-start.ts';
-import { approvalPolicies, configurableStarts, startChannel, versionBump } from '@/domain/release-start.ts';
+import { configurableStarts, startChannel } from '@/domain/release-start.ts';
 import type { ExistingTriggersChoice, TriggerHandover } from '@/domain/setup-terms.ts';
 import {
 	approvalOfPublishWhen,
+	approvalPolicies,
 	bumpOfVersionLands,
 	existingTriggersNames,
 	existingTriggersSchema,
@@ -17,6 +18,7 @@ import {
 	publishWhenSchema,
 	streamVersioning,
 	triggersOfExistingTriggers,
+	versionBump,
 	versioningOfVersionScope,
 	versionLandingSchema,
 	versionLandsNames,

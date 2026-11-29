@@ -4,11 +4,11 @@ import { legacyConfiguration, readableConfiguration } from '@/domain/configurati
 import { parseRepositoryConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import type { ApprovalPolicy } from '@/domain/release-start.ts';
-import { approvalPolicyOf } from '@/domain/release-start.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
+import type { ApprovalPolicy } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
+	approvalPolicyOf,
 	existingTriggersQuestion,
 	existingTriggersSentences,
 	mustPublishSentence,

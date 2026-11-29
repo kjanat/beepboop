@@ -4,8 +4,9 @@ import { binaryCandidates, packageCandidates } from '@/cli/commands/adopt/comple
 import type { SetupFlagPath } from '@/cli/commands/adopt/flags.ts';
 import { setupFlagPaths } from '@/cli/commands/adopt/flags.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
-import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
+import { configurableStarts } from '@/domain/release-start.ts';
 import {
+	approvalPolicies,
 	companionModulesSentence,
 	existingTriggersChoices,
 	existingTriggersQuestion,
@@ -14,6 +15,7 @@ import {
 	publishWhens,
 	startFromQuestion,
 	streamVersioning,
+	versionBumps,
 	versionLandings,
 	versionLandsQuestion,
 	versionPrMergeQuestion,

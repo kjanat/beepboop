@@ -1,8 +1,8 @@
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
-import type { ApprovalPolicy, ConfigurableStart, VersionBump } from '@/domain/release-start.ts';
+import type { ConfigurableStart } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import type { TriggerHandover, Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
+import type { ApprovalPolicy, TriggerHandover, VersionBump, Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 
 export type SetupWorkflow = NonNullable<SetupChoices['streams'][number]['prepare']>;
