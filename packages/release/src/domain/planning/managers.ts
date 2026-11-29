@@ -15,7 +15,6 @@ import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
-
 export function selectedReleasePackages(
 	inventory: Inventory,
 	selected?: string[],
@@ -107,6 +106,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	}
 	if (!edits.length) diagnostics.push(alreadyPrepared(version, snapshot.sha));
 	return {
+		_tag: 'Release',
 		lockfiles: Object.keys(snapshot.files).filter(isLockfile),
 		version,
 		sourceSha: snapshot.sha,

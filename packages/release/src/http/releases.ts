@@ -126,6 +126,7 @@ function taggedRestart(
 			return yield* precondition(`Tag ${tag.name} is not owned by a stopped, unpublished release`);
 		}
 		const plan: ReleasePlan = {
+			_tag: 'Release',
 			version,
 			sourceSha: restart.sourceSha,
 			edits: [],
@@ -157,6 +158,7 @@ export function delegatedPlan(
 			if (prepared && !prepared.edits.length && !prepared.requiresPreparation) return prepared;
 		}
 		return {
+			_tag: 'Release',
 			version,
 			sourceSha: snapshot.sha,
 			packages,

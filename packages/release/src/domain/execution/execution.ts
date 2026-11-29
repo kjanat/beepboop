@@ -214,8 +214,9 @@ export function completion(execution: Execution, runSucceeded: boolean): Executi
 			? 'succeeded'
 			: 'failed';
 	}
-	if (execution.managed) return execution.managed.result ? 'succeeded' : 'blocked';
-	if (execution.operation === prepareOperation && execution.plan && !execution.prepared?.result) return 'blocked';
+	const preparation = execution.preparation;
+	if (preparation?._tag === 'Managed') return preparation.result ? 'succeeded' : 'blocked';
+	if (preparation && !preparation.result) return 'blocked';
 	if (!outputsComplete(execution)) return 'blocked';
 	if (
 		execution.workflow?.refs

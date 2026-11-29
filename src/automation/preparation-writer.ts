@@ -39,7 +39,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 						Effect.flatMap(merge =>
 							lock.serialized(Effect.gen(function*() {
 								const current = yield* executions.get(execution.id);
-								const preparation = current.prepared ?? current.managed;
+								const preparation = current.preparation;
 								if (preparation?.result?.head !== result.head) return;
 								preparation.result = { ...result, autoMerge: merge };
 								yield* executions.put(current);
@@ -49,6 +49,11 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 					),
 				);
 			};
+			const opened = ({ url, head }: { url: string; head: string }): PreparationResult => ({
+				kind: 'pull-request',
+				url,
+				head,
+			});
 			const write = (request: PreparationRequest): Effect.Effect<PreparationResult, DomainError> => {
 				const checkpoint = (head: string) => {
 					request.preparation.head = head;
@@ -58,9 +63,11 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 					CommitVersion: ({ snapshot, message, edits, head }) =>
 						commitVersion(gateway, snapshot, message, edits, head, checkpoint),
 					ResumePullRequest: ({ snapshot, branch, title, body, head }) =>
-						resumePreparation(gateway, snapshot, branch, title, body, head),
+						resumePreparation(gateway, snapshot, branch, title, body, head).pipe(Effect.map(opened)),
 					OpenPullRequest: ({ snapshot, branch, title, body, edits, coAuthored }) =>
-						pullRequest(gateway, { snapshot, branch, title, body, edits, checkpoint, coAuthored }),
+						pullRequest(gateway, { snapshot, branch, title, body, edits, checkpoint, coAuthored }).pipe(
+							Effect.map(opened),
+						),
 				});
 			};
 			return PreparationWriter.of({

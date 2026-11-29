@@ -210,7 +210,7 @@ export const workflowEndpoints = {
 				version: registered.version,
 				sourceSha: registered.sourceSha,
 				updatedAt: registered.updatedAt,
-				plan: registered.plan,
+				plan: registered.preparation?.plan,
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,
 				draftRelease: registered.draftRelease,
@@ -252,7 +252,7 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const execution = yield* bound(context, input.executionId);
 			const { gateway, store } = context.service;
-			const plan = execution.plan;
+			const plan = execution.preparation?._tag === 'Delegated' ? execution.preparation.plan : undefined;
 			if (execution.operation !== prepareOperation || !plan) {
 				return yield* precondition('Execution has no preparation plan');
 			}

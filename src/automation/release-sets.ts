@@ -149,9 +149,10 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						if (prior.target !== target) return yield* precondition('Release set already targets another revision');
 						return yield* Effect.forEach(prior.ids, id => executions.get(id), { concurrency: 'unbounded' });
 					}
-					const result = preparation.managed?.result ?? preparation.prepared?.result;
-					const plan = preparation.managed?.plan ?? preparation.plan;
-					if (!result || !plan) return yield* precondition('Preparation result unavailable');
+					const prepared = preparation.preparation;
+					const result = prepared?.result;
+					if (!prepared || !result) return yield* precondition('Preparation result unavailable');
+					const generated = prepared._tag === 'Delegated' ? prepared.edits : undefined;
 					const revision = yield* Effect.fromResult(sha(target));
 					const snapshot = yield* preparedSnapshot(
 						automation.gateway,
@@ -159,9 +160,9 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						preparation.repositoryId,
 						result,
 						revision,
-						(preparation.prepared?.edits ?? plan.edits).map(edit => edit.path),
+						(generated ?? prepared.plan.edits).map(edit => edit.path),
 					);
-					for (const edit of preparation.prepared?.edits ?? []) {
+					for (const edit of generated ?? []) {
 						if (snapshot.files[edit.path] !== edit.after) {
 							return yield* precondition(`Generated preparation file changed: ${edit.path}`);
 						}
@@ -285,7 +286,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					yield* pacing.defer(execution.package?.manager, until);
 					yield* executions.put(inState({
 						...execution,
-						
+
 						supersededRuns: [...(execution.supersededRuns ?? []), runId],
 						runId: undefined,
 						runAttempt: undefined,
@@ -295,8 +296,8 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						reason: `Registry rate limit until ${new Date(until).toISOString()}`,
 						publications: execution.publications.map(publication =>
 							publication.outcome === 'rate-limited' ? { ...publication, outcome: 'pending' } : publication
-						)
-}, 'ready'));
+						),
+					}, 'ready'));
 				}),
 			});
 		}),

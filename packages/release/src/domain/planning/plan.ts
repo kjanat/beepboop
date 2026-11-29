@@ -37,6 +37,7 @@ export const releaseSetRequest = strictStruct({
 });
 export type PlannedOperation = Decoded<typeof operation> & { version: string };
 export interface ReleaseSetPlan {
+	_tag: 'ReleaseSet';
 	lockfiles: string[];
 	sourceSha: string;
 	groups: { id: string; packages: string[]; version: string }[];
@@ -136,6 +137,7 @@ export function planReleaseSet(
 		);
 		if (ordering.kind === 'cycle') return yield* precondition(ordering.message);
 		return {
+			_tag: 'ReleaseSet',
 			lockfiles: Object.keys(snapshot.files).filter(isLockfile),
 			sourceSha: snapshot.sha,
 			groups: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)),

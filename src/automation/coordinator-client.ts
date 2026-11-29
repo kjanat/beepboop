@@ -1,6 +1,12 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, ExecutionStateView, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import type {
+	BinaryProgress,
+	ExecutionStateView,
+	PackageTagPage,
+	RecoveryAction,
+	StreamGates,
+} from '@/contract/views.ts';
 import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
@@ -16,8 +22,8 @@ import type { Publication } from '@/publication/publication.ts';
 import {
 	automationEventSchema,
 	executionSchema,
+	preparationOutcomeSchema,
 	preparationResultSchema,
-	preparedReleaseSchema,
 	refPlanSchema,
 	refStatesSchema,
 } from '@/release/adapters/codecs/execution-v1.ts';
@@ -27,8 +33,8 @@ import type {
 	Artifact,
 	AutomationEvent,
 	Execution,
+	PreparationOutcome,
 	PreparationResult,
-	PreparedRelease,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
 import { releaseOperationsSchema } from '@/release/domain/release-set.ts';
@@ -213,7 +219,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		stream: string,
 		version: string,
-	) => Effect.Effect<PreparedRelease[], DomainError>;
+	) => Effect.Effect<PreparationOutcome[], DomainError>;
 	readonly releaseExecutions: (
 		repositoryId: number,
 		stream: string,
@@ -331,7 +337,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			preparationVersions: (repositoryId, stream) =>
 				call(strings, repositoryId, rpc => rpc.preparationVersions(stream)),
 			preparationResults: (repositoryId, stream, version) =>
-				call(mutableArray(preparedReleaseSchema), repositoryId, rpc => rpc.preparationResults(stream, version)),
+				call(mutableArray(preparationOutcomeSchema), repositoryId, rpc => rpc.preparationResults(stream, version)),
 			releaseExecutions: (repositoryId, stream, version) =>
 				call(executions, repositoryId, rpc => rpc.releaseExecutions(stream, version)),
 			reclaimable: (repositoryId, stream, version, primary, conflicts, restartId) =>

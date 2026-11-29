@@ -110,7 +110,10 @@ test('large begin contexts travel through a file and the packed prepare process 
 			sourceSha: checkout.sha,
 			version: '1.1.0',
 			plan: { edits: [{ path: 'package.json', before, after }], lockfiles: [] },
-			prepared: { edits: [{ path: 'Cargo.lock', before: 'x'.repeat(300_000), after: 'y'.repeat(300_000) }] },
+			preparation: {
+				_tag: 'Delegated',
+				edits: [{ path: 'Cargo.lock', before: 'x'.repeat(300_000), after: 'y'.repeat(300_000) }],
+			},
 		}));
 		const begun = await runAction(
 			world,
@@ -123,7 +126,7 @@ test('large begin contexts travel through a file and the packed prepare process 
 		const context = JSON.parse(begun.outputs.context ?? '{}');
 		expect(begun.outputs.context?.length).toBeLessThan(2_000);
 		expect(context.plan).toBeUndefined();
-		expect(context.prepared).toBeUndefined();
+		expect(context.preparation).toBeUndefined();
 		expect(begun.context?.length).toBeGreaterThan(1_000_000);
 		const contextFile = join(scratch, 'context.json');
 		writeFileSync(contextFile, begun.context ?? '{}');

@@ -28,7 +28,9 @@ export class RunBinder extends Context.Service<RunBinder, {
 				bind: Effect.fnUntraced(function*(id: string, identity: RunIdentity, expectation: BindExpectation) {
 					const execution = yield* executions.get(id);
 					const workflow = execution.workflow;
-					if (!workflow || execution.managed) return yield* precondition('Execution has no workflow binding');
+					if (!workflow || execution.preparation?._tag === 'Managed') {
+						return yield* precondition('Execution has no workflow binding');
+					}
 					if (expectation._tag !== 'NewRun') yield* WorkflowRunGuard.require(execution, identity, expectation);
 					return { execution, workflow };
 				}),

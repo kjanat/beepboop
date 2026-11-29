@@ -163,13 +163,13 @@ async function compile(
 		artifacts: [],
 		createdAt: 0,
 		updatedAt: 0,
-		managed: {
-			kind: 'prepare',
+		preparation: {
+			_tag: 'Managed',
 			plan: prepared,
 			branch: 'beepboop/release',
 			title: 'Release',
 			body: '',
-			result: { url: 'https://github.com/octo/widget/pull/1', head: 'b'.repeat(40) },
+			result: { kind: 'pull-request', url: 'https://github.com/octo/widget/pull/1', head: 'b'.repeat(40) },
 		},
 	};
 	return compileReleaseSet(preparation, snapshot('1.1.0'));

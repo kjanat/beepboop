@@ -22,8 +22,10 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 			const writer = yield* PreparationWriter;
 			return ManagedPreparation.of({
 				run: Effect.fnUntraced(function*(execution: Execution) {
-					const operation = execution.managed;
-					if (!operation || execution.workflow) return yield* precondition('Invalid managed operation');
+					const operation = execution.preparation;
+					if (operation?._tag !== 'Managed' || execution.workflow) {
+						return yield* precondition('Invalid managed operation');
+					}
 					yield* Effect.gen(function*() {
 						if (operation.result) {
 							yield* executions.put(inState(execution, 'succeeded'));
@@ -57,9 +59,9 @@ export class ManagedPreparation extends Context.Service<ManagedPreparation, {
 						recover(error =>
 							executions.put(inState({
 								...execution,
-								
-								reason: decodeError(error)
-}, landsByCommit(execution) && error.problem.code === 'precondition' ? 'failed' : 'uncertain'))
+
+								reason: decodeError(error),
+							}, landsByCommit(execution) && error.problem.code === 'precondition' ? 'failed' : 'uncertain'))
 						),
 					);
 				}),

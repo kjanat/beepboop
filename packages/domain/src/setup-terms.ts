@@ -143,5 +143,5 @@ export const streamVersioning = ['workspace', 'independent', 'none'] as const;
 export const preparationResultFields = {
 	url: Schema.String,
 	head: Schema.String,
-	kind: Schema.optional(Schema.Literal('commit')),
+	kind: Schema.Literals(['pull-request', 'commit']),
 };

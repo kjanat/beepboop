@@ -33,8 +33,7 @@ const tracked = looseStruct({
 	release: Schema.optional(looseStruct({ tag: Schema.optional(Schema.String) })),
 	draftRelease: Schema.optional(looseStruct({ tag: Schema.String })),
 	workflow: Schema.optional(looseStruct({ file: Schema.String })),
-	managed: Schema.optional(looseStruct({ result: Schema.optional(result) })),
-	prepared: Schema.optional(looseStruct({ result: Schema.optional(result) })),
+	preparation: Schema.optional(looseStruct({ result: Schema.optional(result) })),
 	publications: mutableArray(
 		looseStruct({
 			id: Schema.String,
@@ -261,7 +260,7 @@ export function followRelease(
 					: row.id === releaseExecutionId
 			);
 			if (!announced && preparation) {
-				const prepared = preparation.managed?.result ?? preparation.prepared?.result;
+				const prepared = preparation.preparation?.result;
 				if (preparation.state === 'failed' || preparation.state === 'cancelled') {
 					spinner.fail();
 					out.error(`The version bump stopped: ${preparation.reason ?? preparation.state}`);
@@ -270,7 +269,7 @@ export function followRelease(
 				}
 				if (preparation.state === 'succeeded' && prepared) {
 					announced = true;
-					if (prepared.kind !== 'commit') {
+					if (prepared.kind === 'pull-request') {
 						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
 						out.log('Merging the version PR publishes the release, and nothing asks again.');
 						return;

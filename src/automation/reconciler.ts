@@ -61,7 +61,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				}
 				if (!active.includes(execution) || execution.state === 'pending') return 'continue';
 				if (execution.state === 'awaiting-approval') return yield* gate.review(execution, all);
-				if (execution.managed) {
+				if (execution.preparation?._tag === 'Managed') {
 					yield* managed.run(execution);
 					return 'continue';
 				}

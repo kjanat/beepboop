@@ -15,7 +15,6 @@ import {
 } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
-
 export function publishesAutomatically(run: Execution): boolean {
 	return run.state === 'awaiting-approval'
 		&& (run.configuration.streams[run.stream]?.release.approval === 'push' || run.approvedBy !== undefined);
@@ -48,8 +47,10 @@ const runStateLabels = {
 } as const satisfies Record<Execution['state'], string>;
 
 function target(run: Execution): string {
-	const plan = run.managed?.plan ?? run.plan;
-	const groups = plan && 'groups' in plan ? plan.groups.map(group => [group.id, group.version, group.packages]) : null;
+	const plan = run.preparation?.plan;
+	const groups = plan?._tag === 'ReleaseSet'
+		? plan.groups.map(group => [group.id, group.version, group.packages])
+		: null;
 	const known = run.version !== undefined || run.releaseSet !== undefined || run.package !== undefined || groups;
 	return JSON.stringify([
 		run.version ?? null,

@@ -179,7 +179,8 @@ function shown(value: unknown): string {
 }
 function valueChange(before: unknown, after: unknown): string {
 	if (Array.isArray(before) && Array.isArray(after)) {
-		const missing = (from: unknown[], to: unknown[]) => from.filter(value => !to.some(other => structurallyEqual(value, other)));
+		const missing = (from: unknown[], to: unknown[]) =>
+			from.filter(value => !to.some(other => structurallyEqual(value, other)));
 		const added = missing(after, before), removed = missing(before, after);
 		const parts = [
 			...(added.length ? [`adds ${added.map(item).join(', ')}`] : []),

@@ -100,9 +100,10 @@ export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
 ): Effect.Effect<string, DomainError> {
+	const { _tag: _kind, ...fields } = plan;
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
-			plan,
+			plan: fields,
 			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
 			presetShas: provenance?.presetShas,
 		}))

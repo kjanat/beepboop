@@ -669,7 +669,7 @@ async function refusedBump() {
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const [prepared] = (await executions(api)).filter(entry => entry.operation === 'prepare');
-	const head = prepared?.managed?.head;
+	const head = prepared?.preparation?.head;
 	if (!prepared || !head) throw new Error('The refused bump recorded no commit');
 	expect(prepared.state).toBe('failed');
 	const retry = async () => {
@@ -683,7 +683,7 @@ async function refusedBump() {
 test('retrying a refused commit bump after the protection lifts pushes the recorded commit', async () => {
 	const { repository, api, source, head, retry } = await refusedBump();
 	repository.protectedBranches.clear();
-	expect(await retry()).toMatchObject({ state: 'succeeded', managed: { result: { head, kind: 'commit' } } });
+	expect(await retry()).toMatchObject({ state: 'succeeded', preparation: { result: { head, kind: 'commit' } } });
 	expect(world.github.resolve(repository, repository.defaultBranch)).toMatchObject({ sha: head, parents: [source] });
 	passChecks(repository, head);
 	expect((await world.push(repository)).status).toBe(202);
@@ -696,7 +696,7 @@ test('a commit bump that reached the default branch below later commits counts a
 	repository.protectedBranches.clear();
 	repository.refs.set(`heads/${repository.defaultBranch}`, head);
 	const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the bump');
-	expect(await retry()).toMatchObject({ state: 'succeeded', managed: { result: { head } } });
+	expect(await retry()).toMatchObject({ state: 'succeeded', preparation: { result: { head } } });
 	expect(world.github.head(repository)).toBe(later.sha);
 	passChecks(repository, head);
 	passChecks(repository, later.sha);

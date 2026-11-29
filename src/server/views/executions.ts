@@ -71,7 +71,7 @@ export function executionCard(run: Execution, now: number) {
 	const missing = required.filter(id =>
 		!run.publications.some(p => matchesPublication(id, p) && p.outcome === 'succeeded')
 	);
-	const preparation = run.managed?.result ?? run.prepared?.result;
+	const preparation = run.preparation?.result;
 	const reason = shownReason(run.reason);
 	const origin = run.started
 		? [`Started from ${startLabels[run.started.via]}.`]
@@ -96,11 +96,11 @@ export function executionCard(run: Execution, now: number) {
 			? 'Started on GitHub'
 			: 'Not dispatched yet',
 		preparationUrl: preparation?.url.startsWith('https://github.com/') ? preparation.url : undefined,
-		autoMerge: preparation?.autoMerge?.state === 'refused'
+		autoMerge: preparation?.kind !== 'pull-request' || !preparation.autoMerge
+			? undefined
+			: preparation.autoMerge.state === 'refused'
 			? preparation.autoMerge.note
-			: preparation?.autoMerge
-			? versionPrMergeSentences[preparation.autoMerge.method].replaceAll('`', '')
-			: undefined,
+			: versionPrMergeSentences[preparation.autoMerge.method].replaceAll('`', ''),
 		publications: run.publications.map(publication => ({
 			...publication,
 			label: publicationName(run, publication),
@@ -108,7 +108,7 @@ export function executionCard(run: Execution, now: number) {
 		})),
 		release: releaseLink(run),
 		retryable: Boolean(run.workflow) && retiredStates.includes(run.state)
-			&& !(run.operation === prepareOperation && !run.plan && !run.managed),
+			&& !(run.operation === prepareOperation && !run.preparation),
 		checksStop: run.operation === releaseOperation && stoppedByGates(run.reason)
 			&& (run.state === 'awaiting-approval'
 				|| (run.state === 'failed' && run.attempts === 0 && run.approvedAt === undefined)),

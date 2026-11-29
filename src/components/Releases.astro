@@ -100,8 +100,7 @@ function packageStatuses(pkg: Package): Status[] {
 }
 const preparations = data.executions.filter(e =>
 	e.state === 'succeeded' && e.repositoryId === repository?.id
-	&& ((e.managed?.plan && 'groups' in e.managed.plan)
-		|| (e.plan && 'groups' in e.plan))
+	&& e.preparation?.plan._tag === 'ReleaseSet'
 );
 ---
 {!repository ? (

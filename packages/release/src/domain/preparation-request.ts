@@ -1,7 +1,5 @@
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
-
-export type Preparation = NonNullable<Execution['prepared']> | NonNullable<Execution['managed']>;
+import type { Execution, Preparation } from '@/release/domain/execution/types.ts';
 
 export interface PreparationDraft {
 	readonly branch: string;

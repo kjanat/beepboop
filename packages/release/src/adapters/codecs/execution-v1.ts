@@ -4,11 +4,13 @@ import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import { invalid } from '@/domain/problems/domain-error.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { gateSkip } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
-import { autoMergeMethods, preparationResultFields, versionPrMerge } from '@/domain/setup-terms.ts';
+import { autoMergeMethods, versionPrMerge } from '@/domain/setup-terms.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
@@ -23,7 +25,10 @@ import type {
 	AutomationEvent,
 	Execution,
 	ExecutionState,
-	PreparedRelease,
+	Preparation,
+	PreparationOutcome,
+	PreparationPlan,
+	PreparationResult,
 	ReleasePlan,
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';
@@ -34,7 +39,7 @@ const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	before: Schema.String,
 	after: Schema.String,
 });
-const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
+const releasePlanFields = {
 	lockfiles: Schema.optional(strings),
 	version: Schema.String,
 	sourceSha: Schema.String,
@@ -42,8 +47,8 @@ const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
 	packages: mutableArray(pkg),
 	diagnostics: strings,
 	requiresPreparation: Schema.Boolean,
-});
-const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
+};
+const releaseSetPlanFields = {
 	lockfiles: strings,
 	sourceSha: Schema.String,
 	groups: mutableArray(mutableStruct({ id: Schema.String, packages: strings, version: Schema.String })),
@@ -60,8 +65,17 @@ const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
 	edits: mutableArray(edit),
 	diagnostics: strings,
 	requiresPreparation: Schema.Boolean,
+};
+const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
+	_tag: Schema.Literal('Release'),
+	...releasePlanFields,
+});
+const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
+	_tag: Schema.Literal('ReleaseSet'),
+	...releaseSetPlanFields,
 });
 const plan = Schema.Union([releasePlan, releaseSetPlan]);
+const legacyPlan = Schema.Union([mutableStruct(releasePlanFields), mutableStruct(releaseSetPlanFields)]);
 const outcome = Schema.Literals(outcomes);
 const publicationFields = mutableStruct({
 	identity: Schema.optional(identity),
@@ -136,33 +150,76 @@ export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
 	publicKey: Schema.optional(Schema.String),
 });
 const autoMergeMethod = Schema.Literals(autoMergeMethods);
-export const preparationResultSchema = mutableStruct({
-	...preparationResultFields,
-	autoMerge: Schema.optional(Schema.Union([
-		mutableStruct({ method: autoMergeMethod, state: Schema.Literal('enabled') }),
-		mutableStruct({ method: autoMergeMethod, state: Schema.Literal('refused'), note: Schema.String }),
-	])),
-});
+const autoMerge = Schema.Union([
+	mutableStruct({ method: autoMergeMethod, state: Schema.Literal('enabled') }),
+	mutableStruct({ method: autoMergeMethod, state: Schema.Literal('refused'), note: Schema.String }),
+]);
+export const preparationResultSchema: Schema.Codec<PreparationResult, unknown> = Schema.Union([
+	mutableStruct({
+		kind: Schema.Literal('pull-request'),
+		url: Schema.String,
+		head: Schema.String,
+		autoMerge: Schema.optional(autoMerge),
+	}),
+	mutableStruct({ kind: Schema.Literal('commit'), url: Schema.String, head: Schema.String }),
+]);
 const releaseStarted = mutableStruct({
 	via: startChannel,
 	actor: Schema.String,
 	force: Schema.optional(Schema.Literal(true)),
 });
-export const preparedReleaseSchema: Schema.Codec<PreparedRelease, unknown> = mutableStruct({
-	...preparationResultSchema.fields,
+export const preparationOutcomeSchema: Schema.Codec<PreparationOutcome, unknown> = mutableStruct({
+	result: preparationResultSchema,
 	started: Schema.optional(releaseStarted),
 });
+const preparationProgress = {
+	head: Schema.optional(Schema.String),
+	result: Schema.optional(preparationResultSchema),
+};
+const preparationSchema: Schema.Codec<Preparation, unknown> = Schema.Union([
+	mutableStruct({
+		_tag: Schema.Literal('Managed'),
+		plan,
+		branch: Schema.String,
+		title: Schema.String,
+		body: Schema.String,
+		...preparationProgress,
+	}),
+	mutableStruct({
+		_tag: Schema.Literal('Delegated'),
+		plan,
+		edits: Schema.optional(mutableArray(edit)),
+		...preparationProgress,
+	}),
+]);
+const legacyPreparationResult = mutableStruct({
+	url: Schema.String,
+	head: Schema.String,
+	kind: Schema.optional(Schema.Literal('commit')),
+	autoMerge: Schema.optional(autoMerge),
+});
+const legacyPreparationFields = {
+	prepared: Schema.optional(mutableStruct({
+		edits: mutableArray(edit),
+		head: Schema.optional(Schema.String),
+		result: Schema.optional(legacyPreparationResult),
+	})),
+	managed: Schema.optional(mutableStruct({
+		kind: Schema.Literal('prepare'),
+		plan: legacyPlan,
+		branch: Schema.String,
+		title: Schema.String,
+		body: Schema.String,
+		head: Schema.optional(Schema.String),
+		result: Schema.optional(legacyPreparationResult),
+	})),
+	plan: Schema.optional(legacyPlan),
+};
 export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
 	mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String }),
 );
 const executionFields = {
-	prepared: Schema.optional(
-		mutableStruct({
-			edits: mutableArray(edit),
-			head: Schema.optional(Schema.String),
-			result: Schema.optional(preparationResultSchema),
-		}),
-	),
+	preparation: Schema.optional(preparationSchema),
 	releaseSet: Schema.optional(mutableStruct({
 		preparationId: Schema.String,
 		group: Schema.String,
@@ -170,15 +227,6 @@ const executionFields = {
 		workflowId: Schema.optional(Schema.String),
 		operationCount: Schema.optional(Schema.Finite),
 		workflowError: Schema.optional(Schema.String),
-	})),
-	managed: Schema.optional(mutableStruct({
-		kind: Schema.Literal('prepare'),
-		plan,
-		branch: Schema.String,
-		title: Schema.String,
-		body: Schema.String,
-		head: Schema.optional(Schema.String),
-		result: Schema.optional(preparationResultSchema),
 	})),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),
 	refPlan: Schema.optional(refPlanSchema),
@@ -195,7 +243,6 @@ const executionFields = {
 	refNamespace: Schema.optional(Schema.Literals(['heads', 'tags'])),
 	upstreamRelease: Schema.optional(releaseReference),
 	release: Schema.optional(releaseReference),
-	plan: Schema.optional(plan),
 	id: Schema.String,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
@@ -240,15 +287,22 @@ const unsettledStates = executionStates.filter(
 	(state): state is Exclude<ExecutionState, 'awaiting-approval' | 'cancelled'> =>
 		state !== 'awaiting-approval' && state !== 'cancelled',
 );
-export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
-	mutableStruct({
-		...executionFields,
-		state: Schema.Literal('awaiting-approval'),
-		approvalRequest: Schema.optional(approvalRequest),
-	}),
-	mutableStruct({ ...executionFields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
-	mutableStruct({ ...executionFields, state: Schema.Literals(unsettledStates) }),
-]);
+function executionVariants<const F extends Schema.Struct.Fields>(fields: F) {
+	return [
+		mutableStruct({
+			...fields,
+			state: Schema.Literal('awaiting-approval'),
+			approvalRequest: Schema.optional(approvalRequest),
+		}),
+		mutableStruct({ ...fields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
+		mutableStruct({ ...fields, state: Schema.Literals(unsettledStates) }),
+	] as const;
+}
+export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union(executionVariants(executionFields));
+const storedExecutionSchema = Schema.Union(executionVariants({ ...executionFields, ...legacyPreparationFields }));
+type StoredExecution = Decoded<typeof storedExecutionSchema>;
+type LegacyPreparationResult = Decoded<typeof legacyPreparationResult>;
+type LegacyPlan = Decoded<typeof legacyPlan>;
 export const automationEventSchema: Schema.Codec<AutomationEvent, unknown> = mutableStruct({
 	occurredAt: Schema.optional(Schema.Finite),
 	id: Schema.String,
@@ -287,8 +341,44 @@ export function currentState(execution: Execution): Execution {
 	}
 	return execution;
 }
+function currentResult({ kind, url, head, autoMerge }: LegacyPreparationResult): PreparationResult {
+	if (kind === 'commit') return { kind, url, head };
+	return { kind: 'pull-request', url, head, ...(autoMerge ? { autoMerge } : {}) };
+}
+function taggedPlan(plan: LegacyPlan): PreparationPlan {
+	return 'groups' in plan ? { _tag: 'ReleaseSet', ...plan } : { _tag: 'Release', ...plan };
+}
+function storedPreparation({ prepared, managed, plan }: StoredExecution): Preparation | undefined {
+	if (managed) {
+		return {
+			_tag: 'Managed',
+			plan: taggedPlan(managed.plan),
+			branch: managed.branch,
+			title: managed.title,
+			body: managed.body,
+			...(managed.head === undefined ? {} : { head: managed.head }),
+			...(managed.result ? { result: currentResult(managed.result) } : {}),
+		};
+	}
+	if (!plan) {
+		if (prepared) throw invalid('Stored preparation has no plan', ['plan']);
+		return undefined;
+	}
+	return {
+		_tag: 'Delegated',
+		plan: taggedPlan(plan),
+		...(prepared ? { edits: prepared.edits } : {}),
+		...(prepared?.head === undefined ? {} : { head: prepared.head }),
+		...(prepared?.result ? { result: currentResult(prepared.result) } : {}),
+	};
+}
+function currentPreparation(stored: StoredExecution): Execution {
+	const { prepared: _prepared, managed: _managed, plan: _plan, ...execution } = stored;
+	const preparation = execution.preparation ?? storedPreparation(stored);
+	return preparation ? { ...execution, preparation } : execution;
+}
 export function decodeExecutionV1(value: unknown): Execution {
-	return currentState(identifyExecution(decodeSync(executionSchema, value)));
+	return currentState(identifyExecution(currentPreparation(decodeSync(storedExecutionSchema, value))));
 }
 export function decodeEventV1(value: unknown): AutomationEvent {
 	return decodeSync(automationEventSchema, value);

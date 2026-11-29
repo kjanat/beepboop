@@ -43,6 +43,7 @@ function planned(
 	requiresPreparation: boolean,
 ): ReleasePlan {
 	return {
+		_tag: 'Release',
 		lockfiles: Object.keys(snapshot.files).filter(isLockfile),
 		version,
 		sourceSha: snapshot.sha,

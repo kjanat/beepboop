@@ -44,7 +44,13 @@ import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import type { DistributionArtifact } from '@/release/distribution/artifact.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
-import type { Artifact, AutomationEvent, Execution, PreparedRelease } from '@/release/domain/execution/types.ts';
+import type {
+	Artifact,
+	AutomationEvent,
+	Execution,
+	PreparationOutcome,
+	PreparationResult,
+} from '@/release/domain/execution/types.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -240,7 +246,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	preparationResults(stream: string, version: string): Promise<PreparedRelease[]> {
+	preparationResults(stream: string, version: string): Promise<PreparationOutcome[]> {
 		return this.run(
 			ExecutionControl.use(control => control.preparationResults(stream, version)),
 			'coordinator.preparationResults',
@@ -330,7 +336,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			repositoryId: execution.repositoryId,
 		});
 	}
-	prepared(id: string, identity: RunIdentity, edits: Edit[]): Promise<{ url: string; head: string }> {
+	prepared(id: string, identity: RunIdentity, edits: Edit[]): Promise<PreparationResult> {
 		return this.serial(RunCallbacks.use(callbacks => callbacks.prepared(id, identity, edits)), 'coordinator.prepared', {
 			executionId: id,
 		});

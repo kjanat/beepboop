@@ -288,6 +288,7 @@ const storedRepository = {
 test('stored repositories keep their plan identity and decode under the configuration shape', async () => {
 	const repository = decodeRepositoryV1(structuredClone(storedRepository));
 	const plan = {
+		_tag: 'Release' as const,
 		version: '1.1.0',
 		sourceSha: storedRepository.sha,
 		edits: [],

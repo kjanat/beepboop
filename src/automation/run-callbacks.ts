@@ -14,10 +14,18 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { workflowRunSchema } from '@/github/resources.ts';
 import { classifyRun } from '@/github/run-state.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Publication } from '@/publication/publication.ts';
-import { dependenciesReady, expectedRunTitle, inState, mergePublications, settleRun, validatePublicationIdentity } from '@/release/domain/execution/execution.ts';
+import {
+	dependenciesReady,
+	expectedRunTitle,
+	inState,
+	mergePublications,
+	settleRun,
+	validatePublicationIdentity,
+} from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution, PreparationResult } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -106,14 +114,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					const next: Execution = inState({
 						...settleRun(execution, classifyRun(run)),
 						resolvedInputs,
-						
+
 						runId: identity.runId,
 						runAttempt: identity.attempt,
 						workflowSha: identity.workflowSha,
 						helperShas: [
 							...new Set([...(execution.helperShas ?? []), identity.helperSha ?? identity.workflowSha]),
-						]
-}, 'running');
+						],
+					}, 'running');
 					yield* executions.put(next);
 					return next;
 				}),
@@ -122,16 +130,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						_tag: 'SameRun',
 						mismatch: 'Preparation run identity mismatch',
 					});
-					if (execution.operation !== prepareOperation || !execution.plan) {
+					const preparation = execution.preparation;
+					if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 						return yield* precondition('Preparation run identity mismatch');
 					}
 					const ordered = [...edits].sort((a, b) => a.path.localeCompare(b.path));
-					if (execution.prepared && JSON.stringify(execution.prepared.edits) !== JSON.stringify(ordered)) {
+					if (preparation.edits && !structurallyEqual(preparation.edits, ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
-					if (execution.prepared?.result) return execution.prepared.result;
-					const prepared = execution.prepared ?? { edits: ordered };
-					execution.prepared = prepared;
+					if (preparation.result) return preparation.result;
+					preparation.edits = ordered;
 					yield* executions.put(execution);
 					const source = yield* repositorySnapshot(
 						gateway,
@@ -140,7 +148,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						execution.sourceSha,
 						ordered.map(edit => edit.path),
 					);
-					const result = yield* writer.submit(preparationRequest(execution, prepared, source, {
+					const result = yield* writer.submit(preparationRequest(execution, preparation, source, {
 						branch: `release/${execution.stream}/${execution.id}`,
 						title: `chore(release): prepare ${execution.version ?? 'release set'}`,
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
@@ -148,7 +156,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						}`,
 						edits: ordered,
 					}));
-					prepared.result = result;
+					preparation.result = result;
 					yield* executions.put(execution);
 					return result;
 				}),

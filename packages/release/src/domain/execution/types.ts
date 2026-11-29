@@ -11,9 +11,11 @@ import type { PublishKind } from '@/publication/publish-pace.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
+import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 export type { Configuration, Stream, Subscription, WorkflowBinding } from '@/domain/configuration/schema.ts';
 export interface ReleasePlan {
+	_tag: 'Release';
 	lockfiles?: string[];
 	version: string;
 	sourceSha: string;
@@ -64,22 +66,38 @@ export type SubscriptionDelivery = {
 export type AutoMerge =
 	| { method: AutoMergeMethod; state: 'enabled' }
 	| { method: AutoMergeMethod; state: 'refused'; note: string };
-export interface PreparationResult {
-	url: string;
-	head: string;
-	kind?: 'commit';
-	autoMerge?: AutoMerge;
-}
-export interface PreparedRelease extends PreparationResult {
+export type PreparationResult =
+	| { kind: 'pull-request'; url: string; head: string; autoMerge?: AutoMerge }
+	| { kind: 'commit'; url: string; head: string };
+export interface PreparationOutcome {
+	result: PreparationResult;
 	started?: ReleaseStarted;
 }
+export type PreparationPlan = ReleasePlan | ReleaseSetPlan;
+interface PreparationProgress {
+	head?: string;
+	result?: PreparationResult;
+}
+export type ManagedPreparation = PreparationProgress & {
+	_tag: 'Managed';
+	plan: PreparationPlan;
+	branch: string;
+	title: string;
+	body: string;
+};
+export type DelegatedPreparation = PreparationProgress & {
+	_tag: 'Delegated';
+	plan: PreparationPlan;
+	edits?: Edit[];
+};
+export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
 	via: StartChannel;
 	actor: string;
 	force?: true;
 }
 export interface ExecutionCommonFields {
-	prepared?: { edits: Edit[]; head?: string; result?: PreparationResult };
+	preparation?: Preparation;
 	releaseSet?: {
 		preparationId: string;
 		group: string;
@@ -87,15 +105,6 @@ export interface ExecutionCommonFields {
 		workflowId?: string;
 		operationCount?: number;
 		workflowError?: string;
-	};
-	managed?: {
-		kind: 'prepare';
-		plan: ReleasePlan | import('@/release/domain/planning/plan.ts').ReleaseSetPlan;
-		branch: string;
-		title: string;
-		body: string;
-		head?: string;
-		result?: PreparationResult;
 	};
 	resolvedInputs?: ResolvedInput[];
 	refPlan?: RefPlan;
@@ -107,7 +116,6 @@ export interface ExecutionCommonFields {
 	refNamespace?: RefNamespace;
 	upstreamRelease?: ReleaseReference;
 	release?: ReleaseReference;
-	plan?: ReleasePlan | import('@/release/domain/planning/plan.ts').ReleaseSetPlan;
 	id: string;
 	repositoryId: number;
 	repository: string;

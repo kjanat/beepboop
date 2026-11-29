@@ -59,13 +59,7 @@ import { inboxEvent, verifySignature } from '@/github/webhooks.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import {
-	decodeSync,
-	looseStruct,
-	mutableArray,
-	mutableStruct,
-	safeDecode,
-} from '@/kernel/schema/structs.ts';
+import { decodeSync, looseStruct, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import type { NotificationQueue } from '@/notifications/delivery.ts';
 import { Notifications } from '@/notifications/delivery.ts';
@@ -185,13 +179,13 @@ export class AutomationService {
 			if (execution.repositoryId !== repository.id) {
 				return yield* precondition('Execution belongs to another repository');
 			}
-			if (execution.managed) return yield* this.coordinators.enqueue(repository.id, execution);
+			if (execution.preparation?._tag === 'Managed') return yield* this.coordinators.enqueue(repository.id, execution);
 			const existing = yield* this.coordinators.execution(repository.id, execution.id);
 			if (existing) return yield* this.coordinators.enqueue(repository.id, execution);
 			const stream = execution.configuration.streams[execution.stream];
 			if (
 				execution.operation === prepareOperation
-				&& !execution.plan
+				&& !execution.preparation
 				&& execution.version
 				&& stream?.prepare.strategy !== 'workflow'
 			) {
@@ -203,7 +197,7 @@ export class AutomationService {
 					(stream?.versionFiles ?? []).map(rule => rule.path),
 				);
 				if (versionsInFiles(repository.inventory)) {
-					execution.plan = yield* planRelease(
+					const plan = yield* planRelease(
 						snapshot,
 						repository.inventory,
 						execution.version,
@@ -211,6 +205,7 @@ export class AutomationService {
 						undefined,
 						stream?.versionFiles,
 					);
+					execution.preparation = { _tag: 'Delegated', plan };
 				}
 			}
 			for (const operation of execution.workflow?.needs ?? []) {
@@ -310,7 +305,7 @@ export class AutomationService {
 	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const { started, ...result } of results) {
+			for (const { started, result } of results) {
 				if (!started) continue;
 				const merge = result.kind === 'commit'
 					? (yield* this.gateway.contains(repository.name, repository.id, result.head, target))
@@ -336,7 +331,7 @@ export class AutomationService {
 	): Effect.Effect<string | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const result of results) {
+			for (const { result } of results) {
 				if (result.kind === 'commit') continue;
 				const merge = yield* preparationMerge(this.gateway, repository.name, repository.id, result, target).pipe(
 					recover(error =>
@@ -358,7 +353,7 @@ export class AutomationService {
 	): Effect.Effect<string | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.coordinators.preparationResults(repository.id, stream, version);
-			for (const result of results) {
+			for (const { result } of results) {
 				if (result.kind !== 'commit') continue;
 				if (yield* this.gateway.contains(repository.name, repository.id, result.head, target)) return result.head;
 			}

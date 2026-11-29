@@ -81,11 +81,8 @@ function expandPackages(
 /** Compile a frozen preparation into operations for its verified merged revision. */
 export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): Effect.Effect<Execution[], DomainError> {
 	return Effect.gen(function*() {
-		const plan = preparation.managed?.plan ?? preparation.plan;
-		if (
-			preparation.state !== 'succeeded' || !(preparation.managed?.result ?? preparation.prepared?.result) || !plan
-			|| !('groups' in plan)
-		) {
+		const plan = preparation.preparation?.plan;
+		if (preparation.state !== 'succeeded' || !preparation.preparation?.result || !plan || plan._tag !== 'ReleaseSet') {
 			return yield* precondition('Completed release-set preparation required');
 		}
 		if (snapshot.repository.id !== preparation.repositoryId || snapshot.repository.name !== preparation.repository) {
