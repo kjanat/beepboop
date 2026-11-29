@@ -3,10 +3,9 @@ import { Effect, Result } from 'effect';
 import type { CborMap, CborValue } from '@/cli/fido2/cbor.ts';
 import { bytes, decode, encode, map } from '@/cli/fido2/cbor.ts';
 import type { PinProtocol } from '@/cli/fido2/pin.ts';
-import { pinProtocol } from '@/cli/fido2/pin.ts';
+import { pinProtocol, sha256 } from '@/cli/fido2/pin.ts';
 import type { Assertion, AssertionRequest, Authenticator, HidDevice, HidTransport } from '@/cli/fido2/types.ts';
 import { closeAll, SecurityKeyError } from '@/cli/fido2/types.ts';
-import { sha256 } from '@/kernel/crypto/sha256.ts';
 
 // CTAPHID command bytes and CTAP2 status codes, from CTAP 2.1 sections 8.1.9 and 8.2.
 const command = { init: 0x06, cbor: 0x10, keepalive: 0x3b, error: 0x3f } as const;

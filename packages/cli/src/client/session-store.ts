@@ -5,7 +5,7 @@ import { Effect } from 'effect';
 import { cliTokenPattern } from '@/auth/session-secrets.ts';
 import { local } from '@/cli/client/errors.ts';
 import { failure, signIn } from '@/cli/render/output.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 
 export interface Session {
 	token: string;

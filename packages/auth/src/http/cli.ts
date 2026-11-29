@@ -5,8 +5,8 @@ import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts
 import { cliToken, confirmationCode, loginSecretPattern } from '@/auth/session-secrets.ts';
 import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { responseText } from '@/kernel/http/body.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
 
 export const cliApprovalLifetime = Duration.minutes(5);
 

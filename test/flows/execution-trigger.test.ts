@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionId, subscriptionIssueId } from '@/release/domain/identity-keys.ts';

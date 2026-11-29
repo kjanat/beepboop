@@ -40,7 +40,7 @@ import { operationInput } from '@/domain/workflow-inputs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { canVerifyPublication } from '@/publication/registries/verify.ts';
 import { startCommand } from '@/setup/adoption.ts';

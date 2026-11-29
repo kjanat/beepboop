@@ -6,8 +6,8 @@ import { local, localFailure, reached, warnOutage } from '@/cli/client/errors.ts
 import { parseSession } from '@/cli/client/session-store.ts';
 import { failure, signIn } from '@/cli/render/output.ts';
 import { failureOf, send } from '@/contract/client.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { responseJson } from '@/kernel/http/body.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
 
 export function login(
 	client: Client,

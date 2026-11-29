@@ -8,7 +8,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { storedDocumentWithReleaseStageName } from '@/persistence/codecs/release-stage-name.ts';
 import {
 	migrateStoredExecutionsToReleaseStageName,

@@ -5,7 +5,7 @@ import { cliTokenPattern } from '@/auth/session-secrets.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { unauthenticated } from '@/domain/problems/domain-error.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 
 type CliEnvironment = Pick<AuthBindings, 'ADMIN_SUBJECT'> & Partial<Pick<AuthBindings, 'DB'>>;
 export function cliBearer(request: Request): string | undefined {

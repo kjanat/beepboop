@@ -1,10 +1,10 @@
-import { Buffer } from 'node:buffer';
 import { Effect, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { validDistributionArtifact } from '@/domain/distribution-validation.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import type { DistributionFile } from '@/release/distribution/validation.ts';
 import { readDistributionFile } from '@/release/distribution/validation.ts';
 import { filesFromZip, maxDirectoryEntries, maxDistributionFiles } from '@/release/distribution/zip.ts';
@@ -89,8 +89,8 @@ export function readDistributionArtifact(
 			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
 		}
 		const bytes = yield* gateway.downloadWorkflowArtifact(identity.repository, artifact.id, token);
-		const hash = yield* fromPromise(() => crypto.subtle.digest('SHA-256', new Uint8Array(bytes)));
-		if (Buffer.from(hash).toString('hex') !== artifact.digest) {
+		const hash = yield* fromPromise(() => sha256Hex(new Uint8Array(bytes)));
+		if (hash !== artifact.digest) {
 			return yield* precondition('Distribution artifact digest mismatch');
 		}
 		const entries = yield* fromSync(() => filesFromZip(bytes));

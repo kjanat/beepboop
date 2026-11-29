@@ -6,7 +6,7 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';

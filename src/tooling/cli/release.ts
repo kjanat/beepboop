@@ -50,7 +50,7 @@ function checksum(path: string): Effect.Effect<string | undefined, ToolFailure> 
 	return attemptPromise(async () => {
 		const file = Bun.file(join(directory, path));
 		if (!await file.exists()) return undefined;
-		return `sha256-${sha256Hex(await file.bytes())}`;
+		return `sha256-${await sha256Hex(await file.bytes())}`;
 	});
 }
 

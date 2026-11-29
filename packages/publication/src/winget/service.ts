@@ -18,7 +18,7 @@ import {
 	gitCommitSchema,
 	gitRefSchema,
 } from '@/github/resources.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';

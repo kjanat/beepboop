@@ -56,7 +56,9 @@ const workspacePackers: readonly { readonly lockfiles: readonly string[]; readon
 const packageAttempts = 8;
 
 function sha256(path: string): Effect.Effect<string, RunnerFailure> {
-	return Effect.fromResult(attempt(() => sha256Hex(readFileSync(path))));
+	return Effect.fromResult(attempt(() => readFileSync(path))).pipe(
+		Effect.flatMap(bytes => attemptAsync(() => sha256Hex(bytes))),
+	);
 }
 
 function scratch(name: string): Effect.Effect<string, RunnerFailure, Scope.Scope> {
