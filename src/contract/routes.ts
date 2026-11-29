@@ -45,7 +45,7 @@ import {
 	publishReportRequest,
 	reportStep,
 } from '@/publication/contract.ts';
-import { preparationResultSchema, refPlanSchema } from '@/release/adapters/codecs/execution-v1.ts';
+import { preparationResultSchema, refPlanSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
 
 export type Method = 'GET' | 'POST';
@@ -332,7 +332,7 @@ export const routes = {
 		request: executionRef,
 		response: binaryProgress,
 	}),
-	executionsApproval: route({
+	executionsApprovalReadiness: route({
 		method: 'POST',
 		path: '/api/executions/approval',
 		auth: 'admin',
@@ -648,7 +648,7 @@ export const routes = {
 		}),
 		response: refPlanSchema,
 	}),
-	workflowRelease: route({
+	workflowPublishRelease: route({
 		method: 'POST',
 		path: '/api/workflow/release',
 		auth: 'workflow',

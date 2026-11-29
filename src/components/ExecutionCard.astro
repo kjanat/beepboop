@@ -13,39 +13,46 @@ import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
+import { executionLabel } from '@/server/views/tone.ts';
 
 interface Props {
-	run: Execution;
+	execution: Execution;
 	now: number;
 	grouped?: boolean;
 }
-const { run, now, grouped = false } = Astro.props;
-const card = executionCard(run, now);
+const { execution, now, grouped = false } = Astro.props;
+const card = executionCard(execution, now);
 ---
-<article class="run-card" id={run.id}>
+<article class="run-card" id={execution.id}>
 	<div class="section-heading">
 		<div>
-			{!grouped && <p class="eyebrow">{run.repository} / {run.stream}</p>}
+			{!grouped && (
+				<p class="eyebrow">{execution.repository} / {execution.stream}</p>
+			)}
 			<h2>
 				{grouped
-					? `${run.operation} operation`
-					: run.version
-					? `Version ${run.version}`
-					: 'Workflow operation'}
+					? executionLabel(execution.operation)
+					: execution.version
+					? `Version ${execution.version}`
+					: 'Workflow execution'}
 			</h2>
 		</div>
-		<Badge tone={executionTone[run.state]} label={runStateLabel(run)} />
+		<Badge
+			tone={executionTone[execution.state]}
+			label={runStateLabel(execution)}
+		/>
 	</div>
 	<p title={card.wait?.detail}>
 		{card.wait
 			? card.wait.fact
 			: card.approving
 			? 'Waiting for you to publish it.'
-			: ((run.state !== 'succeeded' || run.reason === runFailedNote) && card.reason)
-				|| (run.state === 'verifying'
+			: ((execution.state !== 'succeeded' || execution.reason === runFailedNote)
+				&& card.reason)
+				|| (execution.state === 'verifying'
 					? 'The workflow finished. Beepboop is waiting for the registries to show every publication.'
-					: run.state === 'succeeded'
-					? 'This operation completed.'
+					: execution.state === 'succeeded'
+					? 'This execution completed.'
 					: 'Follow the workflow and publication results below.')}
 	</p>
 	{card.autoMerge && <p class="notice">{card.autoMerge}</p>}
@@ -56,30 +63,30 @@ const card = executionCard(run, now);
 		</p>
 	)}
 	<dl class="fields metadata">
-		<Field label="Operation">{run.operation}</Field>
-		{run.package && (
-			<Field label="Package">{packageLabel(run.package.id)}</Field>
+		<Field label="Execution">{executionLabel(execution.operation)}</Field>
+		{execution.package && (
+			<Field label="Package">{packageLabel(execution.package.id)}</Field>
 		)}
 		<Field label="Commit">
 			<Commit
-				repository={run.repository}
-				sha={run.sourceSha}
+				repository={execution.repository}
+				sha={execution.sourceSha}
 				label="Open commit on GitHub"
 			/>
 		</Field>
-		<Field label="Updated"><Time value={run.updatedAt} /></Field>
+		<Field label="Updated"><Time value={execution.updatedAt} /></Field>
 		{card.release && (
 			<Field label="Release">
 				<code>{card.release.tag}</code>
 				<Arrow href={card.release.href} label="Open release on GitHub" />
 			</Field>
 		)}
-		{run.runId && (
-			<Field label="Workflow run">
-				<code>{run.runId}</code>
+		{execution.runId && (
+			<Field label="GitHub workflow run">
+				<code>{execution.runId}</code>
 				<Arrow
-					href={githubHref(run.repository, 'actions', 'runs', String(run.runId))}
-					label="Open workflow run on GitHub"
+					href={githubHref(execution.repository, 'actions', 'runs', String(execution.runId))}
+					label="Open the GitHub workflow run"
 				/>
 			</Field>
 		)}
@@ -130,16 +137,16 @@ const card = executionCard(run, now);
 			action={routes.executionsPublish.path}
 			data-automatic={card.automatic ? 'true' : undefined}
 		>
-			<input type="hidden" name="id" value={run.id}>
-			<input type="hidden" name="sourceSha" value={run.sourceSha}>
+			<input type="hidden" name="id" value={execution.id}>
+			<input type="hidden" name="sourceSha" value={execution.sourceSha}>
 			<input type="hidden" name="force" value="false">
 			<p>
 				{card.automatic
 					? 'Checks on commit'
 					: 'Publish from commit'}
-				<code>{run.sourceSha}</code>
+				<code>{execution.sourceSha}</code>
 				<Arrow
-					href={githubHref(run.repository, 'commit', run.sourceSha)}
+					href={githubHref(execution.repository, 'commit', execution.sourceSha)}
 					label="Open commit on GitHub"
 				/>
 			</p>
@@ -147,7 +154,7 @@ const card = executionCard(run, now);
 				<li>Checking the commit signature and checks…</li>
 			</ul>
 			<button class="primary" disabled hidden={card.automatic}>
-				{run.version ? `Publish ${run.version}` : 'Publish this commit'}
+				{execution.version ? `Publish ${execution.version}` : 'Publish this commit'}
 			</button>
 		</form>
 	)}
@@ -158,7 +165,7 @@ const card = executionCard(run, now);
 			action={routes.executionsChecks.path}
 			class="actions"
 		>
-			<input type="hidden" name="id" value={run.id}>
+			<input type="hidden" name="id" value={execution.id}>
 			{card.rerunnable && (
 				<button
 					class="primary"
@@ -186,13 +193,17 @@ const card = executionCard(run, now);
 		</form>
 	)}
 	{card.retryable && (
-		<RecoverForm id={run.id} recovery="retry" label={`Retry ${card.name}`}>
+		<RecoverForm
+			id={execution.id}
+			recovery="retry"
+			label={`Retry ${card.name}`}
+		>
 			Retry
 		</RecoverForm>
 	)}
 	{card.redispatchable && (
 		<RecoverForm
-			id={run.id}
+			id={execution.id}
 			recovery="redispatch"
 			label={`Release ${card.name} with the current workflow`}
 		>
@@ -205,7 +216,7 @@ const card = executionCard(run, now);
 	)}
 	{card.reconcilable && (
 		<RecoverForm
-			id={run.id}
+			id={execution.id}
 			recovery="reconcile"
 			label={`Check workflow outcome of ${card.name}`}
 		>
@@ -222,31 +233,31 @@ const card = executionCard(run, now);
 			method="post"
 			action={routes.executionsCancel.path}
 		>
-			<input type="hidden" name="id" value={run.id}>
+			<input type="hidden" name="id" value={execution.id}>
 			<button aria-label={`Cancel ${card.name}`}>Cancel</button>
 		</form>
 	)}
-	<details data-fold={`details:${run.id}`}>
-		<summary aria-label={`Run details for ${card.name}`}>
-			Run details
+	<details data-fold={`execution-details:${execution.id}`}>
+		<summary aria-label={`Execution details for ${card.name}`}>
+			Execution details
 		</summary>
 		<dl>
 			<dt>Configuration commit</dt>
 			<dd>
-				<code>{run.configurationSha}</code>
+				<code>{execution.configurationSha}</code>
 				<Arrow
-					href={githubHref(run.repository, 'commit', run.configurationSha)}
+					href={githubHref(execution.repository, 'commit', execution.configurationSha)}
 					label="Open configuration commit on GitHub"
 				/>
 			</dd>
 			<dt>Workflow commit</dt>
 			<dd>
-				{run.workflowSha
+				{execution.workflowSha
 					? (
 					 <>
-						 <code>{run.workflowSha}</code>
+						 <code>{execution.workflowSha}</code>
 						 <Arrow
-							 href={githubHref(run.repository, 'commit', run.workflowSha)}
+							 href={githubHref(execution.repository, 'commit', execution.workflowSha)}
 							 label="Open workflow commit on GitHub"
 						 />
 					 </>
@@ -254,11 +265,11 @@ const card = executionCard(run, now);
 					: card.workflowCommit}
 			</dd>
 			<dt>Run attempt</dt>
-			<dd>{run.runAttempt ?? 'Not started'}</dd>
+			<dd>{execution.runAttempt ?? 'Not started'}</dd>
 		</dl>
-		{!!run.artifacts.length && (
+		{!!execution.artifacts.length && (
 			<ul class="artifact-list">
-				{run.artifacts.map(a => (
+				{execution.artifacts.map(a => (
 					<li>
 						{a.name}
 						<code>{a.digest}</code>

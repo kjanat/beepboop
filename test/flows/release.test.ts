@@ -247,16 +247,16 @@ test('a finished run whose registry publication appears late is verified without
 	expect(stored['state']).toBe('verifying');
 	expect(executionCard(finished, Date.now()).missing).toEqual([]);
 	const counts = (state: Execution['state']) => {
-		const { attention, running } = overview({
+		const { attention, active } = overview({
 			section: 'overview',
 			completed: [],
 			repositories: { readable: [], unreadable: [] },
 			executions: { readable: [inAnyState(finished, state)], unreadable: [] },
 		});
-		return { attention, running };
+		return { attention, active };
 	};
-	expect(counts('verifying')).toEqual({ attention: 0, running: 1 });
-	expect(counts('awaiting-approval')).toEqual({ attention: 1, running: 0 });
+	expect(counts('verifying')).toEqual({ attention: 0, active: 1 });
+	expect(counts('awaiting-approval')).toEqual({ attention: 1, active: 0 });
 	expect(releaseSummaries([inState(finished, 'awaiting-approval')]).map(release => release.attention)).toEqual([
 		true,
 	]);
@@ -343,7 +343,7 @@ test('the overview counts only runs that still need the user and shows each vers
 		repositories: { readable: [], unreadable: [] },
 		executions: { readable, unreadable: [] },
 	});
-	expect([view.attention, view.waiting.map(entry => entry.id), view.running]).toEqual([
+	expect([view.attention, view.waiting.map(entry => entry.id), view.active]).toEqual([
 		2,
 		['waiting', 'abandoned'],
 		1,
@@ -698,7 +698,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 			]),
 			text: page.document.body.textContent,
 			broken: all('.run-card pre').map(error => error.textContent),
-			polled: page.document.querySelector('[data-runs-latest]')?.getAttribute('data-runs-repository'),
+			polled: page.document.querySelector('[data-executions-latest]')?.getAttribute('data-executions-repository'),
 		};
 		await page.happyDOM.close();
 		return view;
@@ -771,12 +771,13 @@ test('an earlier run that still needs the user decides its stage and stays unfol
 	]);
 	expect(folds).toEqual([
 		[`release:${finished.repositoryId}:main:${finished.version}:`, true],
-		['run:done', false],
-		['details:done', false],
-		['run:unknown', true],
-		['details:unknown', false],
+		['execution:done', false],
+		['execution-details:done', false],
+		['execution:unknown', true],
+		['execution-details:unknown', false],
 	]);
-	expect(page.document.querySelector('details[data-fold="run:unknown"] form[data-action="recover"]')).not.toBeNull();
+	expect(page.document.querySelector('details[data-fold="execution:unknown"] form[data-action="recover"]')).not
+		.toBeNull();
 	await page.happyDOM.close();
 });
 
@@ -1166,7 +1167,7 @@ test('a finished run whose publication cannot be rechecked is blocked and needs 
 		operationCount: 2,
 	};
 	expect(releaseSetSummaries([inState({ ...finished, releaseSet }, 'blocked')]).map(summary => summary.state)).toEqual([
-		'needs attention',
+		'attention',
 	]);
 });
 
@@ -2065,7 +2066,9 @@ test('repository filters render only their own readable and unreadable runs even
 				element.textContent.includes(name) || (name === 'octo/broken' && element.textContent === 'Repository 100')
 			),
 		).toBe(true);
-		expect(page.document.querySelector('[data-runs-latest]')?.getAttribute('data-runs-repository')).toBe(name);
+		expect(page.document.querySelector('[data-executions-latest]')?.getAttribute('data-executions-repository')).toBe(
+			name,
+		);
 		expect(page.document.querySelectorAll('.run-card pre')).toHaveLength(broken);
 		await page.happyDOM.close();
 	}

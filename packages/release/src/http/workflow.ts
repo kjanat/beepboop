@@ -245,8 +245,8 @@ export const workflowEndpoints = {
 				input.versionTag,
 			),
 	),
-	workflowRelease: workflow(
-		routes.workflowRelease,
+	workflowPublishRelease: workflow(
+		routes.workflowPublishRelease,
 		(input, { identity, service }) =>
 			service.coordinators.publishRelease(identity.repositoryId, input.executionId, identity).pipe(
 				Effect.map(executionViewOf),

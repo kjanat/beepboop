@@ -144,7 +144,11 @@ test('a stream that only observes offers no release and every surface says what 
 	expect([planned.status, refusal(planned.body)]).toEqual([422, observed]);
 	const prepared = await api('/api/releases/prepare', { ...request, sourceSha: 'a'.repeat(40), planId: 'plan' });
 	expect([prepared.status, refusal(prepared.body)]).toEqual([422, observed]);
-	const set = await api('/api/releases/plan-set', { repositoryId: repository.id, stream: 'main', plan: {} });
+	const set = await api('/api/releases/plan-set', {
+		repositoryId: repository.id,
+		stream: 'main',
+		plan: { groups: [{ id: 'main', packages: ['pkg:npm/widget'], version: '1.0.0' }] },
+	});
 	expect([set.status, refusal(set.body)]).toEqual([422, observed]);
 
 	const form = await rendered('Releases', `?repository=${repository.id}`);

@@ -849,10 +849,12 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 	expect(releaseExecution).toEqual(expect.objectContaining({ state: 'awaiting-approval', sourceSha: merged.sha }));
 	repository.refs.set('tags/v1.2.4', before);
 	const conflict = `Version tag v1.2.4 already targets ${before.slice(0, 12)}`;
-	expect(await Effect.runPromise(client.call(routes.executionsApproval, { id: releaseExecution.id }))).toEqual({
-		problems: [],
-		blocked: [`${conflict}. Release a new version.`],
-	});
+	expect(await Effect.runPromise(client.call(routes.executionsApprovalReadiness, { id: releaseExecution.id }))).toEqual(
+		{
+			problems: [],
+			blocked: [`${conflict}. Release a new version.`],
+		},
+	);
 	const forced = await run(['executions', 'publish', releaseExecution.id, '--sourceSha', merged.sha, '--force']);
 	expect([forced.exitCode === 0, forced.stderr.join('')]).toEqual([false, expect.stringContaining(conflict)]);
 	expect((await run(['executions', 'approve', releaseExecution.id, '--sourceSha', merged.sha])).exitCode).not.toBe(0);

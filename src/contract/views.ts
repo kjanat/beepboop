@@ -12,7 +12,7 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 import { outcomes } from '@/publication/publication.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
 import { approvalRequest, executionStates, retiredStates } from '@/release/domain/execution/states.ts';
-import { releaseSetRequest } from '@/release/domain/planning/plan.ts';
+import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
@@ -57,8 +57,8 @@ export interface Status {
 	detail?: string;
 }
 
-export { approvalRequest, executionStates, releaseSetRequest, retiredStates };
 export type { ExecutionState };
+export { approvalRequest, executionStates, releaseSetRequest, retiredStates };
 export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
 
 export const executionApprovers = ['merge', 'start'] as const;

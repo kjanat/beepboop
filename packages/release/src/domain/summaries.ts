@@ -194,7 +194,8 @@ export function releaseSummaries(
 	);
 }
 
-export type ReleaseSetState = 'succeeded' | 'needs attention' | 'waiting for you to publish' | 'in progress';
+export const releaseSetStates = ['succeeded', 'attention', 'awaiting-approval', 'in-progress'] as const;
+export type ReleaseSetState = (typeof releaseSetStates)[number];
 
 /** Group the operations of one frozen monorepo release, including independent versions. */
 export function releaseSetSummaries(executions: Execution[]) {
@@ -215,10 +216,10 @@ export function releaseSetSummaries(executions: Execution[]) {
 		const state: ReleaseSetState = complete === total
 			? 'succeeded'
 			: attention
-			? 'needs attention'
+			? 'attention'
 			: runs.some(run => run.state === 'awaiting-approval' && !publishesAutomatically(run))
-			? 'waiting for you to publish'
-			: 'in progress';
+			? 'awaiting-approval'
+			: 'in-progress';
 		return {
 			id,
 			repository: first.repository,

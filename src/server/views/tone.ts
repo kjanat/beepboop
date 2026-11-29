@@ -20,10 +20,17 @@ export const submissionTone = {
 
 export const releaseSetTone = {
 	succeeded: 'ok',
-	'needs attention': 'warn',
-	'waiting for you to publish': 'waiting',
-	'in progress': 'active',
+	attention: 'warn',
+	'awaiting-approval': 'waiting',
+	'in-progress': 'active',
 } as const satisfies Record<ReleaseSetState, Tone>;
+
+export const releaseSetLabels = {
+	succeeded: 'succeeded',
+	attention: 'needs attention',
+	'awaiting-approval': 'waiting for you to publish',
+	'in-progress': 'in progress',
+} as const satisfies Record<ReleaseSetState, string>;
 
 const deliveryTone = {
 	pending: 'waiting',

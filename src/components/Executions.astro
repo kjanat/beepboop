@@ -15,7 +15,11 @@ import {
 } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { pipeline, progress } from '@/server/views/executions.ts';
-import { releaseSetTone } from '@/server/views/tone.ts';
+import {
+	executionLabel,
+	releaseSetLabels,
+	releaseSetTone,
+} from '@/server/views/tone.ts';
 
 interface Props {
 	data: ViewOf<'executions'>;
@@ -23,17 +27,23 @@ interface Props {
 const { repositories, selected } = Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
 const { now } = Astro.props.data;
-const latest = Math.max(0, ...executions.map(run => run.updatedAt));
-const position = new Map(executions.map((run, index) => [run.id, index]));
-const first = (runs: readonly { id: string }[]) =>
-	Math.min(...runs.map(run => position.get(run.id) ?? 0));
+const latest = Math.max(0, ...executions.map(execution => execution.updatedAt));
+const position = new Map(
+	executions.map((execution, index) => [execution.id, index]),
+);
+const first = (members: readonly { id: string }[]) =>
+	Math.min(...members.map(execution => position.get(execution.id) ?? 0));
 const pipelines = releaseSummaries(
 	executions,
 	[],
 	needingUser(executions, Astro.props.data.completed),
 ).sort((a, b) => first(a.runs) - first(b.runs));
 ---
-<span data-runs-latest={latest} data-runs-repository={selected} hidden></span>
+<span
+	data-executions-latest={latest}
+	data-executions-repository={selected}
+	hidden
+></span>
 {repositories.length > 1 && (
 	<nav class="filters" aria-label="Repository">
 		<a
@@ -59,10 +69,13 @@ const pipelines = releaseSummaries(
 				<p class="eyebrow">{release.repository}</p>
 				<h2>Monorepo release</h2>
 			</div>
-			<Badge tone={releaseSetTone[release.state]} label={release.state} />
+			<Badge
+				tone={releaseSetTone[release.state]}
+				label={releaseSetLabels[release.state]}
+			/>
 		</div>
 		<p>
-			{release.complete} of {release.total} operations complete. Each package
+			{release.complete} of {release.total} executions complete. Each package
 			group keeps its own version.
 		</p>
 		<dl class="fields metadata">
@@ -80,24 +93,26 @@ const pipelines = releaseSummaries(
 					<tr>
 						<th>Package group</th>
 						<th>Version</th>
-						<th>Operation</th>
+						<th>Execution</th>
 						<th>Progress</th>
 					</tr>
 				</thead>
 				<tbody>
-					{release.runs.map(run => (
+					{release.runs.map(execution => (
 						<tr>
-							<td>{run.releaseSet?.group}</td>
-							<td>{run.version}</td>
+							<td>{execution.releaseSet?.group}</td>
+							<td>{execution.version}</td>
 							<td>
-								{run.operation}
+								{executionLabel(execution.operation)}
 								<Arrow
-									href={`#${run.id}`}
-									label={`Show the ${run.operation} operation`}
+									href={`#${execution.id}`}
+									label={`Show the ${executionLabel(execution.operation)}`}
 								/>
-								{run.package && <small><code>{run.package.id}</code></small>}
+								{execution.package && (
+									<small><code>{execution.package.id}</code></small>
+								)}
 							</td>
-							<td>{progress(run, now)}</td>
+							<td>{progress(execution, now)}</td>
 						</tr>
 					))}
 				</tbody>
@@ -114,9 +129,9 @@ const pipelines = releaseSummaries(
 			</RecoverForm>
 		)}
 		<details>
-			<summary>Coordination details</summary>
+			<summary>Release set details</summary>
 			<dl class="fields">
-				<Field label="Cloudflare Workflow"><code>{release.id}</code></Field>
+				<Field label="Release set ID"><code>{release.id}</code></Field>
 			</dl>
 		</details>
 	</article>
@@ -145,8 +160,8 @@ const pipelines = releaseSummaries(
 )}
 {pipelines.map(release => {
 	const view = pipeline(release, now);
-	if (!view) return release.runs.map(run => (
-	 <ExecutionCard run={run} now={now} />
+	if (!view) return release.runs.map(execution => (
+	 <ExecutionCard execution={execution} now={now} />
  ));
 	return (
 	 <article class="run-card release-pipeline">
@@ -189,7 +204,7 @@ const pipelines = releaseSummaries(
 			 	release.latest.releaseSet?.group ?? ''
 			 }`}
 		 >
-			 <summary class="release-summary">Publications and operations</summary>
+			 <summary class="release-summary">Publications and executions</summary>
 			 {!!view.publications.length && (
 				 <div class="table-scroll">
 					 <table>
@@ -227,18 +242,18 @@ const pipelines = releaseSummaries(
 				 <details
 					 class="stage-detail"
 					 open={entry.open}
-					 data-fold={`run:${entry.run.id}`}
+					 data-fold={`execution:${entry.run.id}`}
 				 >
 					 <summary class="stage-summary">
-						 {entry.run.operation}
+						 {executionLabel(entry.run.operation)}
 						 {entry.run.package && ` ${packageLabel(entry.run.package.id)}`}
-						 {entry.earlier && ' (earlier run)'}
+						 {entry.earlier && ' (earlier execution)'}
 						 <Badge
 							 tone={executionTone[entry.run.state]}
 							 label={runStateLabel(entry.run)}
 						 />
 					 </summary>
-					 <ExecutionCard run={entry.run} now={now} grouped />
+					 <ExecutionCard execution={entry.run} now={now} grouped />
 				 </details>
 			 ))}
 		 </details>

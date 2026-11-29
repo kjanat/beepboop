@@ -450,7 +450,7 @@ test('the Actions request builders produce bodies the server parses', async () =
 		triage: 'workflowTriage',
 		'refs-plan': 'workflowRefsPlan',
 		'refs-complete': 'workflowRefsComplete',
-		release: 'workflowRelease',
+		release: 'workflowPublishRelease',
 		token: 'workflowToken',
 	} as const satisfies Record<(typeof modes)[number], keyof typeof routes>;
 	const prepared = `${import.meta.dir}/prepared.json`;

@@ -9,14 +9,14 @@ export function overview({ repositories, executions, completed }: ViewOf<'overvi
 	const waiting = executions.readable
 		.filter(run => needing.has(run.id))
 		.sort(newestActiveFirst);
-	const running = executions.readable.filter(e => activeStates.includes(e.state)).length;
+	const active = executions.readable.filter(e => activeStates.includes(e.state)).length;
 	const setup = repositories.readable.filter(r => readiness(r).kind !== 'ready').length
 		+ repositories.unreadable.length;
 	return {
 		attention: waiting.length + executions.unreadable.length,
 		waiting,
 		unreadable: executions.unreadable.length,
-		running,
+		active,
 		setup,
 		unconnected: !repositories.readable.length && !repositories.unreadable.length,
 		releases: releaseSummaries(executions.readable, repositories.readable, needing).slice(0, 10),

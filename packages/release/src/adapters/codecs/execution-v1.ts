@@ -5,11 +5,11 @@ import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
-import type { RefPlan, RefState } from '@/domain/refs.ts';
+import type { RefState } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
-import { autoMergeMethods, versionPrMerge } from '@/domain/setup-terms.ts';
+import { versionPrMerge } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
@@ -36,6 +36,13 @@ import type {
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
+import {
+	autoMergeSchema,
+	preparationResultSchema,
+	refPlanSchema,
+} from '@/release/adapters/codecs/workflow-replies-v1.ts';
+
+export { preparationResultSchema, refPlanSchema };
 
 const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	path: Schema.String,
@@ -129,29 +136,6 @@ const resolvedInput: Schema.Codec<ResolvedInput, unknown> = mutableStruct({
 	kind: outputSchema.fields.kind,
 	artifact,
 });
-export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
-	distribution: Schema.optional(mutableStruct({
-		sourceSha: Schema.String,
-		commit: Schema.String,
-		tree: Schema.String,
-		ancestryCommit: Schema.String,
-		branch: Schema.String,
-		expected: Schema.String,
-	})),
-	repository: Schema.String,
-	executionId: Schema.String,
-	version: Schema.String,
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		annotated: Schema.Boolean,
-		signed: Schema.Boolean,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
-	publicKey: Schema.optional(Schema.String),
-});
 const shaLike = Schema.String;
 export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('plan'), planId: Schema.String }),
@@ -162,20 +146,6 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 	mutableStruct({ kind: Schema.Literal('release-set'), preparationId: Schema.String, sourceSha: shaLike }),
 	mutableStruct({ kind: Schema.Literal('subscription'), subscriptionId: Schema.String, eventId: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
-]);
-const autoMergeMethod = Schema.Literals(autoMergeMethods);
-const autoMerge = Schema.Union([
-	mutableStruct({ method: autoMergeMethod, state: Schema.Literal('enabled') }),
-	mutableStruct({ method: autoMergeMethod, state: Schema.Literal('refused'), note: Schema.String }),
-]);
-export const preparationResultSchema: Schema.Codec<PreparationResult, unknown> = Schema.Union([
-	mutableStruct({
-		kind: Schema.Literal('pull-request'),
-		url: Schema.String,
-		head: Schema.String,
-		autoMerge: Schema.optional(autoMerge),
-	}),
-	mutableStruct({ kind: Schema.Literal('commit'), url: Schema.String, head: Schema.String }),
 ]);
 const releaseStarted = mutableStruct({
 	via: startChannel,
@@ -210,7 +180,7 @@ const legacyPreparationResult = mutableStruct({
 	url: Schema.String,
 	head: Schema.String,
 	kind: Schema.optional(Schema.Literal('commit')),
-	autoMerge: Schema.optional(autoMerge),
+	autoMerge: Schema.optional(autoMergeSchema),
 });
 const legacyPreparationFields = {
 	prepared: Schema.optional(mutableStruct({

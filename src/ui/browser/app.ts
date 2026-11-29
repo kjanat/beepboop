@@ -1,12 +1,21 @@
 import { Cause, Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import type { RecoveryAction } from '@/contract/views.ts';
-import { parseRecoveryAction } from '@/contract/views.ts';
+import { parseRecoveryAction, releaseSetRequest } from '@/contract/views.ts';
 import type { NotificationKind, WatchedRegistry } from '@/domain/catalog.ts';
 import { notificationKinds, watchedRegistries } from '@/domain/catalog.ts';
+import { textSchema } from '@/domain/parsing/schema-result.ts';
+import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, mutableArray, mutableRecord, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import {
+	looseStruct,
+	mutableArray,
+	mutableRecord,
+	mutableStruct,
+	numberFromInput,
+	safeDecode,
+} from '@/kernel/schema/structs.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
 import {
@@ -132,6 +141,7 @@ const repositoryChoice: Schema.Codec<RepositoryChoice, unknown> = mutableStruct(
 		credentials: mutableArray(Schema.String),
 	})),
 });
+const releaseTarget = mutableStruct({ repositoryId: numberFromInput.check(Schema.isInt()), stream: textSchema });
 function decoded<S extends Contract>(schema: S, value: unknown, message: string): Effect.Effect<Decoded<S>, Refused> {
 	const parsed = safeDecode(schema, value);
 	return parsed.success ? Effect.succeed(parsed.data) : refuse(message);
@@ -355,7 +365,7 @@ each('form[data-action="publish"]', form =>
 			approve.hidden = false;
 		};
 		yield* Effect.forkDetach(
-			api(routes.executionsApproval, { id }).pipe(
+			api(routes.executionsApprovalReadiness, { id }).pipe(
 				Effect.matchCause({
 					onSuccess: ({ problems, blocked }) => {
 						status?.replaceChildren(
@@ -391,14 +401,14 @@ rememberFolds(document, () => sessionStorage);
 for (const details of findAll(document, 'details[data-gates]', HTMLDetailsElement)) {
 	Effect.runFork(report(gates(details)));
 }
-const runsLatest = find(document, '[data-runs-latest]', HTMLElement);
-if (runsLatest) {
+const executionsLatest = find(document, '[data-executions-latest]', HTMLElement);
+if (executionsLatest) {
 	pollChanges({
-		rendered: Number(runsLatest.dataset.runsLatest),
+		rendered: Number(executionsLatest.dataset.executionsLatest),
 		load: signal =>
 			Effect.runPromise(
-				api(routes.executionsList, { repository: runsLatest.dataset.runsRepository }).pipe(
-					Effect.map(runs => Math.max(0, ...runs.map(run => run.updatedAt))),
+				api(routes.executionsList, { repository: executionsLatest.dataset.executionsRepository }).pipe(
+					Effect.map(executions => Math.max(0, ...executions.map(execution => execution.updatedAt))),
 				),
 				{ signal },
 			),
@@ -456,12 +466,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				yield* reload;
 			}
 		} else if (action === 'release-prepare' || action === 'release-set') {
-			const common = { repositoryId: Number(data.repositoryId), stream: data.stream ?? '' };
-			const version = data.versionMode === 'explicit'
-				? data.version
-				: data.versionMode === 'prerelease'
-				? { bump: 'prerelease', base: data.base, identifier: data.identifier }
-				: { bump: data.versionMode };
+			const common = yield* decoded(releaseTarget, data, 'Choose a repository and a release stream.');
 			const chosen = findAll(form, 'fieldset[data-group]', HTMLFieldSetElement).filter(group => {
 				const selected = group.querySelector('input[type=checkbox]');
 				return selected instanceof HTMLInputElement && selected.checked;
@@ -496,14 +501,26 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			}
 			let run: { id: string };
 			if (action === 'release-set') {
-				const request = { ...common, plan: { groups, operations } };
+				const plan = yield* decoded(releaseSetRequest, { groups, operations }, 'The release set is not complete.');
+				const request = { ...common, plan };
 				const reviewed = yield* api(routes.releasesPlanSet, request);
 				run = yield* api(routes.releasesPrepareSet, {
 					...request,
 					sourceSha: reviewed.sourceSha,
 					planId: reviewed.planId,
 				});
-			} else run = yield* submitRelease({ ...common, version });
+			} else {
+				const version = yield* decoded(
+					versionInput,
+					data.versionMode === 'explicit'
+						? data.version
+						: data.versionMode === 'prerelease'
+						? { bump: 'prerelease', base: data.base, identifier: data.identifier }
+						: { bump: data.versionMode },
+					'Choose a version or a bump.',
+				);
+				run = yield* submitRelease({ ...common, version });
+			}
 			yield* navigate(`/executions#${encodeURIComponent(run.id)}`);
 		} else if (action === 'discover') {
 			show(`Inspecting ${data.repository ?? 'repository'}…`, form);
