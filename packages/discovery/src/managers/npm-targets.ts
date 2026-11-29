@@ -113,12 +113,12 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 			const descriptor = parsed.data;
 			sourceOverride = descriptor.versionSource;
 			bundle = descriptor.bundle?.name;
-			const facades = 'platformScope' in descriptor && typeof descriptor.platformScope === 'string'
-				? [{ name: String(descriptor.facade), pkg: String(descriptor.binary) }]
-				: Array.isArray(descriptor.facades)
+			const facades = descriptor.platformScope !== undefined
+				? [{ name: descriptor.facade, pkg: descriptor.binary }]
+				: descriptor.facades !== undefined
 				? descriptor.facades
-				: [{ name: String(descriptor.facade) }];
-			const scope = typeof descriptor.platformScope === 'string' ? descriptor.platformScope : descriptor.scope;
+				: [{ name: descriptor.facade }];
+			const scope = descriptor.platformScope ?? descriptor.scope;
 			for (const facade of facades) {
 				groups.push({
 					name: facade.name,
