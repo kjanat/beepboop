@@ -270,7 +270,6 @@ const executionFields = {
 	currentWorkflow: Schema.optional(Schema.Boolean),
 	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
 	titled: Schema.optional(Schema.Boolean),
-	dispatchedAt: Schema.optional(Schema.Finite),
 	approvedBy: Schema.optional(Schema.Literals(['merge', 'start'])),
 	started: Schema.optional(releaseStarted),
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
@@ -283,23 +282,28 @@ const executionFields = {
 	updatedAt: Schema.Finite,
 	reason: Schema.optional(Schema.String),
 };
-const unsettledStates = executionStates.filter(
-	(state): state is Exclude<ExecutionState, 'awaiting-approval' | 'cancelled'> =>
-		state !== 'awaiting-approval' && state !== 'cancelled',
+const statesWithoutStateFields = executionStates.filter(
+	(state): state is Exclude<ExecutionState, 'awaiting-approval' | 'cancelled' | 'dispatching'> =>
+		state !== 'awaiting-approval' && state !== 'cancelled' && state !== 'dispatching',
 );
-function executionVariants<const F extends Schema.Struct.Fields>(fields: F) {
-	return [
-		mutableStruct({
-			...fields,
-			state: Schema.Literal('awaiting-approval'),
-			approvalRequest: Schema.optional(approvalRequest),
-		}),
-		mutableStruct({ ...fields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
-		mutableStruct({ ...fields, state: Schema.Literals(unsettledStates) }),
-	] as const;
-}
-export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union(executionVariants(executionFields));
-const storedExecutionSchema = Schema.Union(executionVariants({ ...executionFields, ...legacyPreparationFields }));
+export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
+	mutableStruct({
+		...executionFields,
+		state: Schema.Literal('awaiting-approval'),
+		approvalRequest: Schema.optional(approvalRequest),
+	}),
+	mutableStruct({ ...executionFields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
+	mutableStruct({ ...executionFields, state: Schema.Literal('dispatching'), dispatchedAt: Schema.Finite }),
+	mutableStruct({ ...executionFields, state: Schema.Literals(statesWithoutStateFields) }),
+]);
+const storedExecutionSchema = mutableStruct({
+	...executionFields,
+	...legacyPreparationFields,
+	state: Schema.Literals(executionStates),
+	approvalRequest: Schema.optional(approvalRequest),
+	cancelledBy: Schema.optional(Schema.String),
+	dispatchedAt: Schema.optional(Schema.Finite),
+});
 type StoredExecution = Decoded<typeof storedExecutionSchema>;
 type LegacyPreparationResult = Decoded<typeof legacyPreparationResult>;
 type LegacyPlan = Decoded<typeof legacyPlan>;
@@ -372,13 +376,32 @@ function storedPreparation({ prepared, managed, plan }: StoredExecution): Prepar
 		...(prepared?.result ? { result: currentResult(prepared.result) } : {}),
 	};
 }
-function currentPreparation(stored: StoredExecution): Execution {
-	const { prepared: _prepared, managed: _managed, plan: _plan, ...execution } = stored;
-	const preparation = execution.preparation ?? storedPreparation(stored);
-	return preparation ? { ...execution, preparation } : execution;
+function currentShape(stored: StoredExecution): Execution {
+	const {
+		prepared: _prepared,
+		managed: _managed,
+		plan: _plan,
+		state,
+		approvalRequest: storedApprovalRequest,
+		cancelledBy,
+		dispatchedAt,
+		...common
+	} = stored;
+	const preparation = common.preparation ?? storedPreparation(stored);
+	const fields = preparation ? { ...common, preparation } : common;
+	switch (state) {
+		case 'awaiting-approval':
+			return { ...fields, state, ...(storedApprovalRequest ? { approvalRequest: storedApprovalRequest } : {}) };
+		case 'cancelled':
+			return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
+		case 'dispatching':
+			return { ...fields, state, dispatchedAt: dispatchedAt ?? fields.updatedAt };
+		default:
+			return { ...fields, state };
+	}
 }
 export function decodeExecutionV1(value: unknown): Execution {
-	return currentState(identifyExecution(currentPreparation(decodeSync(storedExecutionSchema, value))));
+	return currentState(identifyExecution(currentShape(decodeSync(storedExecutionSchema, value))));
 }
 export function decodeEventV1(value: unknown): AutomationEvent {
 	return decodeSync(automationEventSchema, value);

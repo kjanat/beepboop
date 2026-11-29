@@ -4,6 +4,7 @@ import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { defined } from '@root/test/support/defined.ts';
 import type { ExecutionChanges } from '@root/test/support/executions.ts';
+import { inAnyState } from '@root/test/support/executions.ts';
 import { ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
@@ -249,7 +250,7 @@ test('a finished run whose registry publication appears late is verified without
 			section: 'overview',
 			completed: [],
 			repositories: { readable: [], unreadable: [] },
-			executions: { readable: [inState(finished, state)], unreadable: [] },
+			executions: { readable: [inAnyState(finished, state)], unreadable: [] },
 		});
 		return { attention, running };
 	};
@@ -317,7 +318,7 @@ test('the overview counts only runs that still need the user and shows each vers
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
-		...inState(finished, state),
+		...inAnyState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,
@@ -400,7 +401,7 @@ test('a run cancelled after a newer release started stays below the unfinished r
 		updatedAt: number,
 		{ state = finished.state, ...changes }: ExecutionChanges,
 	): Execution => ({
-		...inState(finished, state),
+		...inAnyState(finished, state),
 		id,
 		createdAt,
 		updatedAt,
@@ -471,7 +472,7 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 	async tag => {
 		const { finished } = await finishedRelease('pending');
 		const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
-			...inState(finished, state),
+			...inAnyState(finished, state),
 			id,
 			createdAt: at,
 			updatedAt: at,
@@ -855,7 +856,7 @@ test('a verified release badge shows a check and its version with the count in t
 test('a stage with one execution per package stays unfinished until every package succeeds', async () => {
 	const { finished } = await finishedRelease('pending');
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
-		...inState(finished, state),
+		...inAnyState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,
@@ -905,7 +906,7 @@ test('stages follow the configured order and leave out the ones a release skippe
 		},
 	};
 	const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
-		...inState(finished, state),
+		...inAnyState(finished, state),
 		configuration,
 		id,
 		createdAt: at,
@@ -969,15 +970,15 @@ test('a release stays publishing until the observed workflow that owns its packa
 		publications: [],
 		createdAt: 1,
 	}, 'succeeded');
-	const observed = (state: Execution['state'], outcome: 'succeeded' | 'failed' | 'cancelled'): Execution => ({
-		...succeededRelease,
-		id: 'observed',
-		operation: 'publish',
-		eventId: 'observed:1',
-		state,
-		publications: [{ ...npm, outcome }],
-		createdAt: 2,
-	});
+	const observed = (state: Execution['state'], outcome: 'succeeded' | 'failed' | 'cancelled'): Execution =>
+		inAnyState({
+			...succeededRelease,
+			id: 'observed',
+			operation: 'publish',
+			eventId: 'observed:1',
+			publications: [{ ...npm, outcome }],
+			createdAt: 2,
+		}, state);
 	const shown = (runs: Execution[]) => {
 		const [release] = releaseSummaries(runs);
 		if (!release) throw new Error('No release');
@@ -1030,7 +1031,7 @@ test('two releases of one repository with different tags both stay in the public
 test('a later run replaces a failed run only for the same release target', async () => {
 	const { finished } = await finishedRelease('pending');
 	const run = (id: string, at: number, { state = 'failed', ...changes }: ExecutionChanges): Execution => ({
-		...inState(finished, state),
+		...inAnyState(finished, state),
 		id,
 		createdAt: at,
 		updatedAt: at,

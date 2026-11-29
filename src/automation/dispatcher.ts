@@ -23,6 +23,7 @@ import { released, runHolder } from '@/publication/ledger.ts';
 import type { Publication } from '@/publication/publication.ts';
 import {
 	dependenciesReady,
+	dispatchingSince,
 	expectedRunTitle,
 	inState,
 	recheckable,
@@ -284,12 +285,9 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const draftRelease = yield* releases.draft(execution);
 				if (draftRelease) execution.draftRelease = draftRelease;
 				busy.add(execution.stream);
-				yield* executions.put(inState({
-					...execution,
-
-					attempts: execution.attempts + 1,
-					dispatchedAt: clock.currentTimeMillisUnsafe(),
-				}, 'dispatching'));
+				yield* executions.put(
+					dispatchingSince({ ...execution, attempts: execution.attempts + 1 }, clock.currentTimeMillisUnsafe()),
+				);
 				const dispatched = yield* Effect.result(gateway.read(
 					dispatchSchema,
 					`/repos/${execution.repository}/actions/workflows/${workflow.file}/dispatches`,
@@ -310,7 +308,6 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					if (!(error instanceof GitHubRejection)) return yield* error;
 					yield* executions.put(inState({
 						...execution,
-
 						attempts: execution.attempts + 1,
 						notBefore: error.retryAt,
 						reason: `Dispatch rejected: ${decodeError(error)}`,

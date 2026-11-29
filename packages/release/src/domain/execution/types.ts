@@ -143,7 +143,6 @@ export interface ExecutionCommonFields {
 	currentWorkflow?: boolean;
 	draftRelease?: { id: number; tag: string };
 	titled?: boolean;
-	dispatchedAt?: number;
 	approvedBy?: 'merge' | 'start';
 	started?: ReleaseStarted;
 	skippedGates?: GateSkip[];
@@ -161,23 +160,32 @@ export interface ApprovalRequest {
 	actor: string;
 	sourceSha: string;
 }
-export type UnsettledState = Exclude<ExecutionState, 'awaiting-approval' | 'cancelled'>;
-export type AwaitingApprovalExecution = ExecutionCommonFields & {
-	state: 'awaiting-approval';
-	approvalRequest?: ApprovalRequest;
-	cancelledBy?: never;
-};
-export type CancelledExecution = ExecutionCommonFields & {
-	state: 'cancelled';
-	cancelledBy?: string;
-	approvalRequest?: never;
-};
-export type UnsettledExecution = ExecutionCommonFields & {
-	state: UnsettledState;
-	approvalRequest?: never;
-	cancelledBy?: never;
-};
-export type Execution = AwaitingApprovalExecution | CancelledExecution | UnsettledExecution;
+interface StateBoundFields {
+	approvalRequest: ApprovalRequest;
+	cancelledBy: string;
+	dispatchedAt: number;
+}
+type NoStateFields = Record<never, never>;
+interface StateSpecificFields {
+	pending: NoStateFields;
+	'awaiting-approval': { approvalRequest?: ApprovalRequest };
+	blocked: NoStateFields;
+	ready: NoStateFields;
+	dispatching: { dispatchedAt: number };
+	running: NoStateFields;
+	verifying: NoStateFields;
+	succeeded: NoStateFields;
+	failed: NoStateFields;
+	cancelled: { cancelledBy?: string };
+	uncertain: NoStateFields;
+}
+export type ExecutionIn<S extends ExecutionState> = S extends ExecutionState ?
+		& ExecutionCommonFields
+		& { state: S }
+		& StateSpecificFields[S]
+		& { [K in Exclude<keyof StateBoundFields, keyof StateSpecificFields[S]>]?: never }
+	: never;
+export type Execution = ExecutionIn<ExecutionState>;
 
 export interface ActivityEntry {
 	id: string;

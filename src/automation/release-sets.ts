@@ -286,7 +286,6 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					yield* pacing.defer(execution.package?.manager, until);
 					yield* executions.put(inState({
 						...execution,
-
 						supersededRuns: [...(execution.supersededRuns ?? []), runId],
 						runId: undefined,
 						runAttempt: undefined,

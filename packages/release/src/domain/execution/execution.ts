@@ -19,14 +19,11 @@ import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
 import type {
-	AwaitingApprovalExecution,
-	CancelledExecution,
 	Configuration,
 	Execution,
+	ExecutionIn,
 	ExecutionState,
 	ReleaseReference,
-	UnsettledExecution,
-	UnsettledState,
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
 import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
@@ -172,15 +169,17 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		return execution;
 	});
 }
-export function inState(execution: Execution, state: 'awaiting-approval'): AwaitingApprovalExecution;
-export function inState(execution: Execution, state: 'cancelled'): CancelledExecution;
-export function inState(execution: Execution, state: UnsettledState): UnsettledExecution;
-export function inState(execution: Execution, state: ExecutionState): Execution;
-export function inState(execution: Execution, state: ExecutionState): Execution {
-	const { approvalRequest, cancelledBy, ...fields } = execution;
+export type UndispatchedState = Exclude<ExecutionState, 'dispatching'>;
+export function inState<S extends UndispatchedState>(execution: Execution, state: S): ExecutionIn<S>;
+export function inState(execution: Execution, state: UndispatchedState): Execution {
+	const { approvalRequest, cancelledBy, dispatchedAt: _dispatchedAt, ...fields } = execution;
 	if (state === 'awaiting-approval') return { ...fields, state, ...(approvalRequest ? { approvalRequest } : {}) };
 	if (state === 'cancelled') return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
 	return { ...fields, state };
+}
+export function dispatchingSince(execution: Execution, dispatchedAt: number): ExecutionIn<'dispatching'> {
+	const { approvalRequest: _approvalRequest, cancelledBy: _cancelledBy, ...fields } = execution;
+	return { ...fields, state: 'dispatching', dispatchedAt };
 }
 export function runTitle(execution: Execution): string {
 	const label = execution.operation === prepareOperation
@@ -208,7 +207,8 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
-export function completion(execution: Execution, runSucceeded: boolean): Execution['state'] {
+export type SettledRunState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
+export function completion(execution: Execution, runSucceeded: boolean): SettledRunState {
 	if (!runSucceeded) {
 		return requiredPublications(execution).length && completion(execution, true) === 'succeeded'
 			? 'succeeded'
@@ -232,7 +232,7 @@ export function completion(execution: Execution, runSucceeded: boolean): Executi
 	return open.every(recheckable) ? 'verifying' : 'blocked';
 }
 export const runFailedNote = 'The workflow run failed after every required publication succeeded.';
-export function settle(execution: Execution, runSucceeded: boolean): Execution {
+export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn<SettledRunState> {
 	const state = completion(execution, runSucceeded);
 	return !runSucceeded && state === 'succeeded'
 		? { ...inState(execution, state), reason: runFailedNote }
@@ -241,33 +241,40 @@ export function settle(execution: Execution, runSucceeded: boolean): Execution {
 /** Settle the publication lifecycle without discarding the provider's outcome. */
 export function settleRun(execution: Execution, result: RunOutcome): Execution {
 	const prior = execution.github && githubRunLabel(execution.github);
-	const next: Execution = { ...execution, github: result.observation };
-	if (prior && next.reason?.startsWith(prior)) delete next.reason;
+	const { reason: priorReason, ...observed } = { ...execution, github: result.observation };
+	const kept = prior && priorReason?.startsWith(prior) ? undefined : priorReason;
+	const next: Execution = { ...observed, ...(kept === undefined ? {} : { reason: kept }) };
 	if (!result.observation.completed) {
-		next.state = result.observation.kind === 'unknown' ? 'uncertain' : 'running';
-		if (result.observation.kind !== 'running') next.reason = githubRunLabel(result.observation);
-		return next;
+		const running = inState(next, result.observation.kind === 'unknown' ? 'uncertain' : 'running');
+		return result.observation.kind === 'running'
+			? running
+			: { ...running, reason: githubRunLabel(result.observation) };
 	}
 	const succeeded = result.observation.kind === 'succeeded';
 	const settled = settle(next, succeeded);
 	const missing = unreported(settled);
 	if (settled.state === 'blocked' && succeeded && missing.length) {
-		settled.reason = `The workflow run reported no outcome for ${missing.join(', ')}.`;
-	} else if (settled.state === 'succeeded') {
-		if (succeeded) delete settled.reason;
-		else if (result.observation.kind !== 'failed') {
-			settled.reason = `${githubRunLabel(result.observation)} after every required publication succeeded.`;
-		}
-	} else if (!succeeded) {
-		if (result.observation.kind === 'action-required') settled.state = 'blocked';
-		else if (result.observation.kind === 'unknown') settled.state = 'uncertain';
-		else if (
-			result.observation.kind === 'cancelled'
-			&& !requiredPublications(next).some((p) => p.outcome === 'failed')
-		) settled.state = 'cancelled';
-		settled.reason = githubFailureReason(result);
+		return { ...settled, reason: `The workflow run reported no outcome for ${missing.join(', ')}.` };
 	}
-	return settled;
+	if (settled.state === 'succeeded') {
+		if (succeeded) return withoutReason(settled);
+		return result.observation.kind === 'failed'
+			? settled
+			: { ...settled, reason: `${githubRunLabel(result.observation)} after every required publication succeeded.` };
+	}
+	if (succeeded) return settled;
+	const state = result.observation.kind === 'action-required'
+		? 'blocked'
+		: result.observation.kind === 'unknown'
+		? 'uncertain'
+		: result.observation.kind === 'cancelled' && !requiredPublications(next).some((p) => p.outcome === 'failed')
+		? 'cancelled'
+		: settled.state;
+	return { ...inState(settled, state), reason: githubFailureReason(result) };
+}
+export function withoutReason(execution: Execution): Execution {
+	const { reason: _reason, ...rest } = execution;
+	return rest;
 }
 export function reopened(publications: Publication[]): Publication[] {
 	return publications.map(publication =>

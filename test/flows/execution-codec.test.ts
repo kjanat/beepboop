@@ -4,6 +4,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
 import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
+import { dispatchingSince, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;
 eachWorld(created => {
@@ -83,4 +84,45 @@ test('stored executions with the old preparation keys decode into one preparatio
 	expect(() => decodeExecutionV1({ ...document, prepared: { edits: plan.edits } })).toThrow(
 		'Stored preparation has no plan',
 	);
+}, 30_000);
+
+test('stored executions keep only the fields their state can have', async () => {
+	const document = await storedDocument();
+	const running = decodeExecutionV1({
+		...document,
+		state: 'running',
+		dispatchedAt: 4,
+		approvalRequest: { actor: 'octo', sourceSha: 's'.repeat(40) },
+		cancelledBy: 'octo',
+	});
+	expect(running.state).toBe('running');
+	expect(['dispatchedAt', 'approvalRequest', 'cancelledBy'].filter(key => key in running)).toEqual([]);
+	const dispatching = decodeExecutionV1({ ...document, state: 'dispatching', updatedAt: 9 });
+	expect(dispatching.state === 'dispatching' && dispatching.dispatchedAt).toBe(9);
+	const waiting = decodeExecutionV1({
+		...document,
+		state: 'awaiting-approval',
+		approvalRequest: { actor: 'octo', sourceSha: 's'.repeat(40) },
+		dispatchedAt: 4,
+	});
+	expect([waiting.approvalRequest?.actor, 'dispatchedAt' in waiting]).toEqual(['octo', false]);
+	const cancelled = decodeExecutionV1({ ...document, state: 'cancelled', cancelledBy: 'octo', dispatchedAt: 4 });
+	expect([cancelled.cancelledBy, 'dispatchedAt' in cancelled]).toEqual(['octo', false]);
+}, 30_000);
+
+test('a transition drops the fields the next state cannot have', async () => {
+	const document = await storedDocument();
+	const waiting = decodeExecutionV1({
+		...document,
+		state: 'awaiting-approval',
+		approvalRequest: { actor: 'octo', sourceSha: 's'.repeat(40) },
+		notBefore: 5,
+	});
+	const dispatching = dispatchingSince(waiting, 7);
+	expect([dispatching.dispatchedAt, 'approvalRequest' in dispatching, dispatching.notBefore]).toEqual([7, false, 5]);
+	const running = inState(dispatching, 'running');
+	expect('dispatchedAt' in running).toBe(false);
+	const cancelled = { ...inState(running, 'cancelled'), cancelledBy: 'octo' };
+	expect('cancelledBy' in inState(cancelled, 'failed')).toBe(false);
+	expect(inState(waiting, 'awaiting-approval').approvalRequest?.actor).toBe('octo');
 }, 30_000);

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -170,7 +171,7 @@ async function fixture(
 			inputs: { beepboop_execution_id: execution.id },
 		});
 		await coordinator.enqueue({
-			...inState(execution, register ? 'dispatching' : options.cancelled ? 'cancelled' : 'running'),
+			...inAnyState(execution, register ? 'dispatching' : options.cancelled ? 'cancelled' : 'running'),
 			...(options.companion ? { moduleTags: [{ id: 'pkg:golang/github.com/octo/widget/go', prefix: 'go/v' }] } : {}),
 			dependencies,
 			...(register

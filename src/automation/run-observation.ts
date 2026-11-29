@@ -169,7 +169,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							if (previous.state === 'succeeded' || (previous.runAttempt ?? 0) >= run.run_attempt) continue;
 						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);
-						const execution = yield* createExecution(repository, {
+						const created = yield* createExecution(repository, {
 							stream: streamName,
 							operation,
 							eventId,
@@ -177,10 +177,12 @@ export class RunObservation extends Context.Service<RunObservation, {
 							version,
 							observed: true,
 						});
-						execution.runId = run.id;
-						execution.runAttempt = run.run_attempt;
-						execution.refNamespace = tagged ? 'tags' : 'heads';
-						execution.state = 'running';
+						const execution = inState({
+							...created,
+							runId: run.id,
+							runAttempt: run.run_attempt,
+							refNamespace: tagged ? 'tags' : 'heads',
+						}, 'running');
 						execution.dependencies = (yield* executions.all).filter(other =>
 							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
 							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
