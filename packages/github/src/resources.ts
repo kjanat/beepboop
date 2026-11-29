@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 import { countSchema, shaSchema, textSchema } from '@/domain/parsing/schema-result.ts';
+import { githubRunConclusion, githubRunEvent, githubRunStatus } from '@/github/run-values.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -102,9 +103,9 @@ export const workflowRunSchema = mutableStruct({
 	repository: identified,
 	display_title: textSchema,
 	path: textSchema,
-	event: Schema.String,
-	status: Schema.NullOr(Schema.String),
-	conclusion: Schema.NullOr(Schema.String),
+	event: githubRunEvent,
+	status: Schema.NullOr(githubRunStatus),
+	conclusion: Schema.NullOr(githubRunConclusion),
 	head_sha: shaSchema,
 	head_branch: Schema.NullOr(Schema.String),
 	run_attempt: countSchema,
@@ -115,8 +116,8 @@ export const workflowJobsSchema = mutableStruct({
 	total_count: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 	jobs: mutableArray(mutableStruct({
 		name: Schema.String,
-		status: Schema.String,
-		conclusion: Schema.NullOr(Schema.String),
+		status: githubRunStatus,
+		conclusion: Schema.NullOr(githubRunConclusion),
 		started_at: Schema.optional(Schema.NullOr(Schema.String)),
 		completed_at: Schema.optional(Schema.NullOr(Schema.String)),
 		runner_id: Schema.optional(Schema.NullOr(Schema.Finite)),
@@ -171,8 +172,8 @@ export const checkRunsSchema = mutableStruct({
 	check_runs: mutableArray(
 		mutableStruct({
 			name: Schema.String,
-			status: Schema.String,
-			conclusion: Schema.NullOr(Schema.String),
+			status: githubRunStatus,
+			conclusion: Schema.NullOr(githubRunConclusion),
 			details_url: Schema.NullOr(Schema.String),
 		}),
 	),

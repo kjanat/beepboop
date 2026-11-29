@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, classifyRun } from '@/github/run-state.ts';
+import { parseGitHubRunConclusion, parseGitHubRunStatus } from '@/github/run-values.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import {
 	inState,
@@ -59,7 +60,12 @@ function execution(): Execution {
 	});
 }
 function job(conclusion: string | null, fields: Partial<RunJob> = {}): RunJob {
-	return { name: 'Publish', status: 'completed', conclusion, ...fields };
+	return {
+		name: 'Publish',
+		status: 'completed',
+		conclusion: conclusion === null ? null : parseGitHubRunConclusion(conclusion),
+		...fields,
+	};
 }
 const failed = { status: 'completed', conclusion: 'failure' };
 const succeeded = { status: 'completed', conclusion: 'success' };
@@ -74,7 +80,7 @@ const published = {
 
 for (const status of ['queued', 'requested', 'pending', 'waiting']) {
 	test(`${status} jobs and runs wait without appearing to execute`, () => {
-		expect(classifyJob(job(null, { status })).kind).toBe('waiting');
+		expect(classifyJob(job(null, { status: parseGitHubRunStatus(status) })).kind).toBe('waiting');
 		const result = classifyRun({ status, conclusion: null });
 		expect([result.observation.kind, result.observation.completed, result.retry]).toEqual([
 			'waiting',

@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { repositoryNameParts } from '@/domain/repository-name.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
+import { workflowRunSchema } from '@/github/resources.ts';
 import { GitHubRejection, gitHubRequest } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 
 function answering(status: number, message: string, headers: Record<string, string> = {}) {
 	const requests: { url: string; userAgent: string | null }[] = [];
@@ -47,4 +49,27 @@ test('a repository name splits into its owner and repository only when it is a v
 	expect(repositoryNameParts('octo/..')).toBeUndefined();
 	expect(repositoryNameParts('widget')).toBeUndefined();
 	expect(repositoryNameParts('octo/widget/extra')).toBeUndefined();
+});
+
+test('a workflow run keeps a status, conclusion and event that GitHub adds later', () => {
+	const run = decodeSync(workflowRunSchema, {
+		id: 1,
+		repository: { id: 2 },
+		display_title: 'Release',
+		path: '.github/workflows/release.yml',
+		event: 'future_event',
+		status: 'future_status',
+		conclusion: 'future_conclusion',
+		head_sha: 'a'.repeat(40),
+		head_branch: null,
+		run_attempt: 1,
+	});
+	expect([run.event, run.status, run.conclusion].map(value => String(value))).toEqual([
+		'future_event',
+		'future_status',
+		'future_conclusion',
+	]);
+	expect(decodeSync(workflowRunSchema, { ...run, status: 'completed', conclusion: 'success' }).conclusion).toBe(
+		'success',
+	);
 });

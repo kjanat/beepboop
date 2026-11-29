@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test';
 import { Effect, Result } from 'effect';
+import type { GitHubRunConclusion, GitHubRunEvent } from '@/github/run-values.ts';
 import { handledWebhookEvent, isInstallationWebhookEvent, repositoryInboxEvent } from '@/github/webhooks.ts';
 import { requestBody } from '@/server/request-body.ts';
 
-const run = { id: 9, conclusion: 'success', event: 'push', path: '.github/workflows/release.yml' };
+const conclusion: GitHubRunConclusion = 'success';
+const event: GitHubRunEvent = 'push';
+const run = { id: 9, conclusion, event, path: '.github/workflows/release.yml' };
 
 test('only repository and installation events are handled', () => {
 	expect(handledWebhookEvent('release')).toBe('release');
@@ -36,6 +39,16 @@ test('repository webhooks decode into inbox events', () => {
 			run: { ...run, conclusion: null, headRepositoryId: 4 },
 		}),
 	);
+});
+
+test('a workflow run value GitHub adds later decodes as an unknown value and keeps its text', () => {
+	const decoded = repositoryInboxEvent('workflow_run', {
+		action: 'reviewed',
+		workflow_run: { ...run, conclusion: 'future_conclusion', event: 'future_event' },
+	});
+	const inbox = Result.getOrThrow(decoded);
+	const values = inbox?.kind === 'workflow_run' ? [inbox.action, inbox.run.conclusion, inbox.run.event] : [];
+	expect(values.map(value => String(value))).toEqual(['reviewed', 'future_conclusion', 'future_event']);
 });
 
 test('a malformed repository webhook is refused instead of losing its fields', () => {

@@ -3,6 +3,7 @@ import type { Parsed } from '@/domain/parsing/schema-result.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { githubRunConclusion, githubRunEvent, githubWorkflowRunAction } from '@/github/run-values.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
@@ -98,11 +99,11 @@ export function isInstallationWebhookEvent(event: HandledWebhookEvent): event is
 const pushPayload = mutableStruct({ ref: Schema.String });
 const releasePayload = mutableStruct({ action: Schema.String, release: mutableStruct({ tag_name: Schema.String }) });
 const workflowRunPayload = mutableStruct({
-	action: Schema.String,
+	action: githubWorkflowRunAction,
 	workflow_run: mutableStruct({
 		id: positiveInteger,
-		conclusion: Schema.optional(Schema.NullOr(Schema.String)),
-		event: Schema.String,
+		conclusion: Schema.optional(Schema.NullOr(githubRunConclusion)),
+		event: githubRunEvent,
 		path: Schema.String,
 		head_repository: Schema.optional(Schema.NullOr(mutableStruct({ id: Schema.Finite.check(Schema.isInt()) }))),
 	}),
@@ -115,11 +116,11 @@ export const inboxEvent = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('release'), action: Schema.String, tag: Schema.optional(Schema.String) }),
 	mutableStruct({
 		kind: Schema.Literal('workflow_run'),
-		action: Schema.String,
+		action: githubWorkflowRunAction,
 		run: mutableStruct({
 			id: positiveInteger,
-			conclusion: Schema.NullOr(Schema.String),
-			event: Schema.String,
+			conclusion: Schema.NullOr(githubRunConclusion),
+			event: githubRunEvent,
 			path: Schema.String,
 			headRepositoryId: Schema.NullOr(Schema.Finite.check(Schema.isInt())),
 		}),

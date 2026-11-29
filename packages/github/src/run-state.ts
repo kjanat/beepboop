@@ -1,9 +1,10 @@
 import type { GitHubJobKind, GitHubRunState } from '@/domain/github-run-state.ts';
+import type { GitHubRunConclusion, GitHubRunStatus } from '@/github/run-values.ts';
 
 export interface RunJob {
 	name: string;
-	status: string;
-	conclusion: string | null;
+	status: GitHubRunStatus;
+	conclusion: GitHubRunConclusion | null;
 	started_at?: string | null | undefined;
 	completed_at?: string | null | undefined;
 	runner_id?: number | null | undefined;
