@@ -331,7 +331,7 @@ export class AutomationService {
 			wake: id => this.coordinators.wake(id),
 			refreshed: (name, repository, saved, snapshot) =>
 				Effect.gen({ self: this }, function*() {
-					const released = yield* this.releaseFromManifest(name, repository, saved);
+					const released = yield* this.startManifestReleasesAndRecordDiagnostics(name, repository, saved);
 					yield* maintainSetup(this.store, this.gateway, snapshot, this.publishingAccess(snapshot.repository)).pipe(
 						this.store.auditFailure(beepboopActor, 'repository.setup.failed', name),
 					);
@@ -468,7 +468,7 @@ export class AutomationService {
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
 		);
 	}
-	private releaseFromManifest(
+	private startManifestReleasesAndRecordDiagnostics(
 		name: string,
 		stored: RepositoryRecord,
 		saved: string,
@@ -477,7 +477,7 @@ export class AutomationService {
 			const state = readiness(stored);
 			if (state.kind !== 'ready') return stored;
 			const tagged: Diagnostic[] = [];
-			const exit = yield* Effect.exit(this.releaseStreams(state.repository, tagged));
+			const exit = yield* Effect.exit(this.startManifestReleasesForEachStream(state.repository, tagged));
 			const record = tagged.length ? { ...stored, diagnostics: [...stored.diagnostics, ...tagged] } : stored;
 			const persisted: Effect.Effect<void, DomainError> = tagged.length
 				? this.store.repositories.replaceDiscovery(saved, record)
@@ -489,7 +489,10 @@ export class AutomationService {
 			return record;
 		});
 	}
-	private releaseStreams(repository: ReadyRepository, tagged: Diagnostic[]): Effect.Effect<void, DomainError> {
+	private startManifestReleasesForEachStream(
+		repository: ReadyRepository,
+		tagged: Diagnostic[],
+	): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			let tags: RefState[] | undefined;
 			let setupMerge: { sha: string; body: string } | null | undefined;
