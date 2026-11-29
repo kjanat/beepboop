@@ -8,6 +8,7 @@ import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { prepareWorkflow } from '@root/test/support/packed-release.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { executions, only, prepareRelease } from '@root/test/support/releases.ts';
 import { editableConfiguration, passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -273,7 +274,9 @@ test('a refusal note that GitHub does not accept still records the refusal', asy
 			? Response.json({ message: 'Server Error' }, { status: 500 })
 			: undefined
 	);
+	const logged = loggedErrors();
 	const { repository, api } = await managed('squash', false);
+	expect(logged.events()).toContainEqual(expect.objectContaining({ event: 'pull-request.auto-merge-note-failed' }));
 	const note =
 		'Beepboop could not turn on squash auto-merge for this version PR. GitHub said: Pull request Auto merge is not allowed for this repository. The PR stays open until you merge it.';
 	expect(one(repository.pulls, 'version PR').comments).toBeUndefined();

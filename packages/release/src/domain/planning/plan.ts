@@ -13,7 +13,8 @@ import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
-import { plannedOperation, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
+import type { plannedOperation } from '@/release/domain/planning/release-set-request.ts';
+import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export type PlannedOperation = Decoded<typeof plannedOperation> & { version: string };

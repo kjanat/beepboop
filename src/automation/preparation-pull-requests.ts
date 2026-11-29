@@ -416,7 +416,8 @@ export function enableAutoMerge(
 		const note =
 			`Beepboop could not turn on ${method} auto-merge for this ${subject}. GitHub said: ${reason}. The PR stays open until you merge it.`;
 		yield* gateway.call(`/repos/${repository}/issues/${number}/comments`, token, 'POST', { body: note }).pipe(
-			Effect.ignore,
+			Effect.asVoid,
+			logRecovered('pull-request.auto-merge-note-failed', { repository, number }),
 		);
 		return { method, state: 'refused' as const, note };
 	});

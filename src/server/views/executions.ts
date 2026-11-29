@@ -3,8 +3,7 @@ import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { matchesPublication } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
-import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation } from '@/domain/release-operation.ts';
 import { startLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
@@ -12,10 +11,10 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/links.ts';
 import type { Publication } from '@/publication/publication.ts';
-import { releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
-import { currentWorkflowRedispatchable, runFailedNote } from '@/release/domain/execution/execution.ts';
-import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
+import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { activeStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { executionActions, releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { releaseSummaries } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, publishesAutomatically, runStateLabel } from '@/release/domain/summaries.ts';
@@ -100,22 +99,13 @@ export function executionCard(run: Execution, now: number) {
 			href: publicationHref(run, publication, publication.outcome === 'succeeded'),
 		})),
 		release: releaseLink(run),
-		retryable: Boolean(run.workflow) && retiredStates.includes(run.state)
-			&& !(run.operation === prepareOperation && !run.preparation),
-		checksStop: run.operation === releaseOperation && stoppedByGates(run)
-			&& (run.state === 'awaiting-approval'
-				|| (run.state === 'failed' && run.attempts === 0 && run.approvedAt === undefined)),
-		rerunnable: rerunnable(run),
-		redispatchable: currentWorkflowRedispatchable(run),
-		reconcilable: run.state === 'uncertain',
-		cancellable: !settledStates.includes(run.state),
+		...executionActions(run),
 	};
 }
 
 type Release = ReturnType<typeof releaseSummaries>[number];
 
 const urgency: readonly Tone[] = ['error', 'warn', 'active', 'waiting', 'ok', 'neutral'];
-const working: readonly Execution['state'][] = ['ready', 'dispatching', 'running', 'verifying'];
 const inFlight: readonly Execution['state'][] = ['pending', 'ready', 'dispatching', 'running', 'verifying'];
 
 /** One release as a row of stages, like a workflow run and its jobs. */
@@ -185,16 +175,19 @@ export function pipeline(release: Release, now: number) {
 		};
 	});
 	const requiredIds = release.publications.map(publication => publication.id);
-	const extra = new Map<string, (typeof reported)[number]>();
+	const extra = new Map<string, Map<string, (typeof reported)[number]>>();
 	for (const entry of reported) {
 		if (requiredIds.some(id => matchesPublication(id, entry.publication))) continue;
-		const key = JSON.stringify([entry.publication.id, entry.publication.version]);
-		if (extra.get(key)?.publication.outcome !== 'succeeded') extra.set(key, entry);
+		const versions = extra.get(entry.publication.id) ?? new Map<string, (typeof reported)[number]>();
+		if (versions.get(entry.publication.version)?.publication.outcome !== 'succeeded') {
+			versions.set(entry.publication.version, entry);
+		}
+		extra.set(entry.publication.id, versions);
 	}
 	const overall = releaseStatus(release);
 	const status: Status = overall.tone === 'warn'
 		? overall
-		: newest.some(run => working.includes(run.state))
+		: newest.some(run => activeStates.includes(run.state))
 		? { tone: 'active', label: 'In progress' }
 		: newest.some(run => run.state === 'pending')
 		? { tone: 'waiting', label: 'Waiting to start' }
@@ -205,7 +198,7 @@ export function pipeline(release: Release, now: number) {
 		stages,
 		publications: [
 			...required,
-			...[...extra.values()].map(entry => ({
+			...[...extra.values()].flatMap(versions => [...versions.values()]).map(entry => ({
 				required: entry.publication.required,
 				...shown(entry.run, entry.publication, entry.publication.outcome),
 			})),

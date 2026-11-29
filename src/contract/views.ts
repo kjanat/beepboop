@@ -182,6 +182,12 @@ export const gateView = mutableStruct({
 	skipped: Schema.optional(mutableStruct({ actor: Schema.String, at: Schema.Finite })),
 });
 export type GateView = Decoded<typeof gateView>;
+export const gateTone = {
+	passed: 'ok',
+	waiting: 'waiting',
+	failed: 'error',
+	absent: 'neutral',
+} as const satisfies Record<GateView['state'], Tone>;
 export const streamGates = mutableStruct({
 	stream: Schema.String,
 	commit: Schema.String,

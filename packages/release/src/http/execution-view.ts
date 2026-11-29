@@ -1,6 +1,6 @@
 import { githubHref } from '@/publication/links.ts';
-import { requiredPublications } from '@/release/domain/execution-facts.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { requiredPublications } from '@/release/domain/execution-facts.ts';
 
 export function executionViewOf(execution: Execution) {
 	const tag = execution.state === 'succeeded'

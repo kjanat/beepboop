@@ -18,6 +18,11 @@ import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
+import {
+	autoMergeSchema,
+	preparationResultSchema,
+	refPlanSchema,
+} from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
@@ -36,11 +41,6 @@ import type {
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
-import {
-	autoMergeSchema,
-	preparationResultSchema,
-	refPlanSchema,
-} from '@/release/adapters/codecs/workflow-replies-v1.ts';
 
 export { preparationResultSchema, refPlanSchema };
 

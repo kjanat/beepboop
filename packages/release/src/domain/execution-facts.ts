@@ -1,6 +1,9 @@
-import { releaseOperation } from '@/domain/release-operation.ts';
+import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { currentWorkflowRedispatchable } from '@/release/domain/execution/execution.ts';
+import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;
@@ -20,4 +23,27 @@ export function requiredPublications(
 	execution: Pick<Execution, 'releaseSet' | 'configuration' | 'stream'>,
 ): readonly string[] {
 	return execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? [];
+}
+
+export interface ExecutionActions {
+	readonly retryable: boolean;
+	readonly checksStop: boolean;
+	readonly rerunnable: boolean;
+	readonly redispatchable: boolean;
+	readonly reconcilable: boolean;
+	readonly cancellable: boolean;
+}
+
+export function executionActions(execution: Execution): ExecutionActions {
+	return {
+		retryable: Boolean(execution.workflow) && retiredStates.includes(execution.state)
+			&& !(execution.operation === prepareOperation && !execution.preparation),
+		checksStop: execution.operation === releaseOperation && stoppedByGates(execution)
+			&& (execution.state === 'awaiting-approval'
+				|| (execution.state === 'failed' && execution.attempts === 0 && execution.approvedAt === undefined)),
+		rerunnable: rerunnable(execution),
+		redispatchable: currentWorkflowRedispatchable(execution),
+		reconcilable: execution.state === 'uncertain',
+		cancellable: !settledStates.includes(execution.state),
+	};
 }
