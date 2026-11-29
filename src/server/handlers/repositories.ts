@@ -17,11 +17,12 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
+import { configuredStream } from '@/domain/configuration/stream-lookup.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { fromJson } from '@/domain/problems/classify.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { conflict, domainError, invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
+import { conflict, domainError, invalid, precondition } from '@/domain/problems/domain-error.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
@@ -46,9 +47,7 @@ function changeGate(
 ): Effect.Effect<StreamGates, DomainError> {
 	return Effect.gen(function*() {
 		const repository = yield* storedRepository(service, input.repositoryId, 'Repository is not enrolled');
-		if (!repository.configuration || !Object.hasOwn(repository.configuration.streams, input.stream)) {
-			return yield* notFound('stream', `Unknown stream ${input.stream}`, input.stream);
-		}
+		yield* configuredStream(repository.configuration, input.stream);
 		const skips = service.store.gateSkips;
 		yield* change === 'skip'
 			? skips.skip(repository.id, input.stream, input.gate, actor)
