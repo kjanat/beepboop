@@ -132,21 +132,31 @@ test('a managed release travels from discovery to a verified publication', async
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
 	const deprecation = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
-	await world.db.prepare(
-		"UPDATE repositories SET document=json_insert(document,'$.findings[#]',json(?)) WHERE id=?",
-	).bind(
-		JSON.stringify({
-			code: 'deprecated-key',
-			severity: 'warning',
-			subject: { kind: 'file', path: '.github/beepboop.json' },
-			message: deprecation,
-		}),
-		repository.id,
-	).run();
+	const beginOperation =
+		'.github/workflows/mirror.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.';
+	for (
+		const finding of [
+			{ code: 'deprecated-key', path: '.github/beepboop.json', message: deprecation },
+			{ code: 'deprecated-begin-operation', path: '.github/workflows/mirror.yml', message: beginOperation },
+		]
+	) {
+		await world.db.prepare(
+			"UPDATE repositories SET document=json_insert(document,'$.findings[#]',json(?)) WHERE id=?",
+		).bind(
+			JSON.stringify({
+				code: finding.code,
+				severity: 'warning',
+				subject: { kind: 'file', path: finding.path },
+				message: finding.message,
+			}),
+			repository.id,
+		).run();
+	}
 	const begun = await begin(world, identity, releaseExecution.id, 'main', 'release');
 	expect(begun.outputs['execution-id']).toBe(releaseExecution.id);
 	expect(begun.logs.filter(line => line.startsWith('::warning'))).toEqual([
 		`::warning file=.github/beepboop.json::${deprecation}`,
+		`::warning file=.github/beepboop.json::${beginOperation}`,
 	]);
 	expect(text(JSON.parse(begun.outputs.context ?? '{}'), 'state')).toBe('running');
 

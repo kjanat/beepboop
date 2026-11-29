@@ -5,15 +5,17 @@ import {
 } from '@root/test/support/begin-operation-workflows.ts';
 import {
 	editOnlyMigratesBeginOperationFromPromoteToRelease,
-	migrateBeginOperationFromPromoteToReleaseInWorkflowSource,
+	editsMigratingBeginOperationFromPromoteToRelease,
+	migrateBeginOperationFromPromoteToReleaseInSource,
 	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
-	workflowEditsMigratingBeginOperationFromPromoteToRelease,
+	workflowsBeginningPromote,
+	workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics,
 } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
 const noStreamConfiguresPromote: ReadonlySet<string> = new Set();
 
 function migrated(source: string, streams: ReadonlySet<string> = noStreamConfiguresPromote): string | undefined {
-	const migration = migrateBeginOperationFromPromoteToReleaseInWorkflowSource(source, streams);
+	const migration = migrateBeginOperationFromPromoteToReleaseInSource('workflow', source, streams);
 	return migration.kind === 'begin-operation-renamed-from-promote-to-release' ? migration.migratedSource : undefined;
 }
 function beginStep(uses: string, inputs: string): string {
@@ -69,7 +71,7 @@ test.each([
 	['a workflow without jobs', 'on: workflow_dispatch\n'],
 	['invalid YAML', 'jobs: [\n'],
 ])('a workflow with %s is left unchanged', (_case, source) => {
-	expect(migrateBeginOperationFromPromoteToReleaseInWorkflowSource(source, noStreamConfiguresPromote)).toEqual({
+	expect(migrateBeginOperationFromPromoteToReleaseInSource('workflow', source, noStreamConfiguresPromote)).toEqual({
 		kind: 'no-begin-step-with-promote-operation',
 	});
 });
@@ -112,21 +114,65 @@ test('an edit is a begin operation migration only when its after is the migratio
 		}),
 	).toBe(false);
 	expect(editOnlyMigratesBeginOperationFromPromoteToRelease({ path, before: after, after })).toBe(false);
+	expect(
+		editOnlyMigratesBeginOperationFromPromoteToRelease({
+			path: 'release.yml',
+			before: handWrittenReleaseWorkflowBeginningPromote,
+			after,
+		}),
+	).toBe(false);
+	expect(
+		editOnlyMigratesBeginOperationFromPromoteToRelease({
+			path: '.github/actions/register/action.yml',
+			before: promoteCompositeAction,
+			after: releaseCompositeAction,
+		}),
+	).toBe(true);
+});
+
+const promoteCompositeAction =
+	'name: Register\nruns:\n  using: composite\n  steps:\n    # registers the release\n    - uses: kjanat/beepboop/actions/begin@v1\n      with: { stream: main, operation: promote }\n    - run: echo registered\n      shell: bash\n';
+const releaseCompositeAction = promoteCompositeAction.replace('operation: promote', 'operation: release');
+
+test('a composite action step that begins promote becomes release and the rest of the action stays', () => {
+	expect(migrateBeginOperationFromPromoteToReleaseInSource('composite-action', promoteCompositeAction, new Set()))
+		.toEqual({ kind: 'begin-operation-renamed-from-promote-to-release', migratedSource: releaseCompositeAction });
+});
+
+test.each([
+	['a configured promote workflow of its stream', promoteCompositeAction, new Set(['main'])],
+	['no runs', 'name: Register\n', new Set<string>()],
+	['runs without steps', 'name: Register\nruns:\n  using: node24\n  main: index.js\n', new Set<string>()],
+	['steps outside runs', beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }'), new Set<string>()],
+])('a composite action with %s is left unchanged', (_case, source, streams) => {
+	expect(migrateBeginOperationFromPromoteToReleaseInSource('composite-action', source, streams)).toEqual({
+		kind: 'no-begin-step-with-promote-operation',
+	});
 });
 
 const promoteWorkflow = beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }');
 const releaseWorkflow = promoteWorkflow.replace('promote', 'release');
 const configurationEdit = { path: '.github/beepboop.json', before: '{}\n', after: '{ "streams": {} }\n' };
 
-test('only workflow files directly under .github/workflows are migrated', () => {
+test('workflow files directly under .github/workflows and composite actions under .github/actions are migrated', () => {
 	const files = {
 		'.github/workflows/release.yml': promoteWorkflow,
 		'.github/workflows/mirror.yaml': promoteWorkflow,
 		'.github/workflows/nested/release.yml': promoteWorkflow,
-		'.github/actions/begin/action.yml': promoteWorkflow,
+		'.github/actions/register/action.yml': promoteCompositeAction,
+		'.github/actions/nested/register/action.yaml': promoteCompositeAction,
+		'.github/actions/register/steps.yml': promoteCompositeAction,
+		'.github/actions/jobs/action.yml': promoteWorkflow,
+		'action.yml': promoteCompositeAction,
 		'release.yml': promoteWorkflow,
 	};
-	expect(workflowEditsMigratingBeginOperationFromPromoteToRelease([], files, noStreamConfiguresPromote)).toEqual([
+	expect(editsMigratingBeginOperationFromPromoteToRelease([], files, noStreamConfiguresPromote)).toEqual([
+		{
+			path: '.github/actions/nested/register/action.yaml',
+			before: promoteCompositeAction,
+			after: releaseCompositeAction,
+		},
+		{ path: '.github/actions/register/action.yml', before: promoteCompositeAction, after: releaseCompositeAction },
 		{ path: '.github/workflows/mirror.yaml', before: promoteWorkflow, after: releaseWorkflow },
 		{ path: '.github/workflows/release.yml', before: promoteWorkflow, after: releaseWorkflow },
 	]);
@@ -146,7 +192,7 @@ test('setup edits gain the migrated workflows and a note for each when workflow 
 	).toEqual({
 		edits: [configurationEdit, migratedEdit],
 		notes: ['release.yml: the setup PR renames the operation of actions/begin from promote to release.'],
-		migratedWorkflowEdits: [migratedEdit],
+		migratedEdits: [migratedEdit],
 	});
 });
 
@@ -163,18 +209,28 @@ test('a workflow that the setup plan already edits is migrated from the planned 
 });
 
 test('setup edits leave the workflows out and name them with the missing permission without workflow access', () => {
-	const files = { '.github/workflows/release.yml': promoteWorkflow, '.github/workflows/mirror.yml': promoteWorkflow };
+	const files = {
+		'.github/workflows/release.yml': promoteWorkflow,
+		'.github/workflows/mirror.yml': promoteWorkflow,
+		'.github/actions/register/action.yml': promoteCompositeAction,
+	};
+	const compositeEdit = {
+		path: '.github/actions/register/action.yml',
+		before: promoteCompositeAction,
+		after: releaseCompositeAction,
+	};
 	expect(
 		setupEditsWithBeginOperationMigratedFromPromoteToRelease([configurationEdit], files, noStreamConfiguresPromote, {
 			kind: 'missing',
 			appPage: 'https://github.com/apps/beepboop',
 		}),
 	).toEqual({
-		edits: [configurationEdit],
+		edits: [configurationEdit, compositeEdit],
 		notes: [
+			'.github/actions/register/action.yml: the setup PR renames the operation of actions/begin from promote to release.',
 			'The actions/begin steps of mirror.yml, release.yml begin the operation promote. The setup PR renames it to release once the GitHub App installation has Workflows: write permission. Update permissions for https://github.com/apps/beepboop and approve the installation update.',
 		],
-		migratedWorkflowEdits: [],
+		migratedEdits: [compositeEdit],
 	});
 });
 
@@ -185,5 +241,29 @@ test('setup edits stay as planned when no workflow begins promote', () => {
 			kind: 'missing',
 			appPage: 'https://github.com/apps/beepboop',
 		}),
-	).toEqual({ edits: [configurationEdit], notes: [], migratedWorkflowEdits: [] });
+	).toEqual({ edits: [configurationEdit], notes: [], migratedEdits: [] });
+});
+
+test('each workflow that begins promote gets a warning naming it and the missing permission', () => {
+	const files = {
+		'.github/workflows/release.yml': promoteWorkflow,
+		'.github/workflows/ci.yml': releaseWorkflow,
+		'.github/actions/register/action.yml': promoteCompositeAction,
+	};
+	const appPage = 'https://github.com/apps/beepboop';
+	expect(
+		workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(
+			workflowsBeginningPromote(files, noStreamConfiguresPromote),
+			appPage,
+		),
+	).toEqual([
+		{
+			code: 'deprecated-begin-operation',
+			severity: 'warning',
+			subject: { kind: 'file', path: '.github/workflows/release.yml' },
+			message:
+				'.github/workflows/release.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission. Update permissions for https://github.com/apps/beepboop and approve the installation update.',
+		},
+	]);
+	expect(workflowsBeginningPromote(files, new Set(['main']))).toEqual([]);
 });

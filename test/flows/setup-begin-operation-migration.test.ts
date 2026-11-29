@@ -4,16 +4,18 @@ import {
 	handWrittenReleaseWorkflowBeginningRelease,
 } from '@root/test/support/begin-operation-workflows.ts';
 import type { Repository } from '@root/test/support/github.ts';
-import { bearer } from '@root/test/support/http.ts';
+import { bearer, field } from '@root/test/support/http.ts';
 import { applyChoices, deleteSetupDocument } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
-import { eachWorld } from '@root/test/support/world.ts';
+import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
+import { experimental_AstroContainer } from 'astro/container';
 import { Schema } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { setupAutoMerge } from '@/automation/setup-proposal-pull-requests.ts';
-import { updateBranch } from '@/domain/setup-branches.ts';
+import { deprecatedBeginOperationRenameBranch, initialSetupBranch, updateBranch } from '@/domain/setup-branches.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
-import { decodeSync, looseStruct } from '@/kernel/schema/structs.ts';
+import { decodeSync, looseStruct, mutableStruct } from '@/kernel/schema/structs.ts';
+import { loaders } from '@/server/loaders.ts';
 
 let world: World;
 eachWorld(created => {
@@ -66,7 +68,7 @@ function withPromoteStreamKey(current: Record<string, unknown>): unknown {
 	const { release, ...main } = streams.main;
 	return { ...current, streams: { ...streams, main: { ...main, promote: release } } };
 }
-function push(repository: Repository, files: Record<string, string>): void {
+function push(repository: Repository, files: Record<string, string | null>): void {
 	world.github.push(repository, files, 'Hand-written release setup');
 }
 const json = (value: unknown) => `${JSON.stringify(value, null, '\t')}\n`;
@@ -213,4 +215,163 @@ test('an open setup PR with saved choices takes a later begin step beginning pro
 		['open', 'SQUASH', [setupAutoMerge.enabled('squash')]],
 	]);
 	expect(branchFile(repository, mirrorWorkflowPath)).toBe(mirrorWorkflowBeginningRelease);
+});
+
+const compositeActionPath = '.github/actions/register/action.yml';
+const compositeActionBeginningPromote =
+	'name: Register\ndescription: Registers the release with Beepboop\nruns:\n  using: composite\n  steps:\n    # registers the approved release\n    - uses: kjanat/beepboop/actions/begin@v1\n      with:\n        execution-id: ${{ inputs.execution-id }}\n        operation: promote\n';
+const compositeActionBeginningRelease = compositeActionBeginningPromote.replace(
+	'operation: promote',
+	'operation: release',
+);
+
+test('a composite action that begins promote is migrated in the format PR beside the workflows', async () => {
+	const { repository } = await handConfiguredLikeSvg({ [compositeActionPath]: compositeActionBeginningPromote });
+	await tick();
+	expect(setupPulls(repository).map(pull => [pull.state, pull.autoMerge])).toEqual([['open', 'SQUASH']]);
+	expect(branchFile(repository, compositeActionPath)).toBe(compositeActionBeginningRelease);
+	expect(branchFile(repository, releaseWorkflowPath)).toBe(handWrittenReleaseWorkflowBeginningRelease);
+});
+
+test('without workflow access a composite action that begins promote is still migrated', async () => {
+	const { repository } = await managed();
+	await deleteSetupDocument(world, repository.id);
+	push(repository, {
+		[compositeActionPath]: compositeActionBeginningPromote,
+		[mirrorWorkflowPath]: mirrorWorkflowBeginningPromote,
+	});
+	withoutWorkflowAccess();
+	await tick();
+	const pulls = setupPulls(repository);
+	expect(pulls.map(pull => [pull.state, pull.autoMerge])).toEqual([['open', 'SQUASH']]);
+	expect(branchFile(repository, compositeActionPath)).toBe(compositeActionBeginningRelease);
+	expect(branchFile(repository, mirrorWorkflowPath)).toBe(mirrorWorkflowBeginningPromote);
+	expect(pulls[0]?.body).toContain('The actions/begin steps of mirror.yml begin the operation promote.');
+});
+
+function unconfigured(files: Record<string, string>): Repository {
+	const repository = world.github.create('octo/plain', {
+		'Cargo.toml': '[package]\nname = "plain"\nversion = "1.0.0"\nedition = "2024"\n',
+		'src/main.rs': 'fn main() {}\n',
+		...files,
+	});
+	repository.allowAutoMerge = true;
+	return repository;
+}
+async function discoverRepository(repository: Repository) {
+	const api = bearer(world, await world.cliSession());
+	const discovered = await api('/api/repositories/discover', { repository: repository.name });
+	expect(discovered.status).toBe(200);
+	return discovered;
+}
+const renameBranchFile = (repository: Repository, path: string) =>
+	world.github.file(repository, path, deprecatedBeginOperationRenameBranch);
+
+test('a repository without the configuration file gets one PR of its own that renames the begin operation', async () => {
+	const repository = unconfigured({
+		[releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningPromote,
+		[compositeActionPath]: compositeActionBeginningPromote,
+	});
+	await discoverRepository(repository);
+	await tick();
+	expect(repository.pulls.map(pull => [pull.head.ref, pull.state, pull.autoMerge, pull.title])).toEqual([
+		[
+			deprecatedBeginOperationRenameBranch,
+			'open',
+			'SQUASH',
+			'chore: rename the deprecated actions/begin operation promote to release',
+		],
+	]);
+	const [pull] = repository.pulls;
+	if (!pull) throw new Error('Missing rename PR');
+	expect(pull.body).toContain('Beepboop renames the deprecated operation `promote` of `actions/begin` to `release`.');
+	expect(pull.body).not.toContain('configure release automation');
+	expect(pull.comments).toEqual([setupAutoMerge.enabled('squash')]);
+	expect(renameBranchFile(repository, releaseWorkflowPath)).toBe(handWrittenReleaseWorkflowBeginningRelease);
+	expect(renameBranchFile(repository, compositeActionPath)).toBe(compositeActionBeginningRelease);
+	expect(renameBranchFile(repository, configurationPath)).toBeUndefined();
+	const head = pull.head.sha;
+	await tick();
+	expect(repository.pulls.map(entry => [entry.head.ref, entry.head.sha])).toEqual([
+		[deprecatedBeginOperationRenameBranch, head],
+	]);
+	expect(repository.refs.has(`heads/${initialSetupBranch}`)).toBe(false);
+});
+
+test('a closed rename PR of a repository without the configuration file stays closed', async () => {
+	const repository = unconfigured({ [releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningPromote });
+	await discoverRepository(repository);
+	await tick();
+	const [pull] = repository.pulls;
+	if (!pull) throw new Error('Missing rename PR');
+	pull.state = 'closed';
+	repository.refs.delete(`heads/${deprecatedBeginOperationRenameBranch}`);
+	await tick();
+	expect(repository.pulls.map(entry => entry.state)).toEqual(['closed']);
+});
+
+test('a merged rename PR of a repository without the configuration file gets no further PR', async () => {
+	const repository = unconfigured({ [releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningPromote });
+	await discoverRepository(repository);
+	await tick();
+	const [pull] = repository.pulls;
+	if (!pull) throw new Error('Missing rename PR');
+	world.github.merge(repository, pull.number, 'squash');
+	await tick();
+	expect(world.github.file(repository, releaseWorkflowPath)).toBe(handWrittenReleaseWorkflowBeginningRelease);
+	expect(repository.pulls.map(entry => [entry.state, entry.merged])).toEqual([['closed', true]]);
+});
+
+test('a repository without the configuration file and with saved setup choices gets the rename PR', async () => {
+	const { repository } = await managed();
+	push(repository, { [configurationPath]: null, [mirrorWorkflowPath]: mirrorWorkflowBeginningPromote });
+	await tick();
+	expect(repository.pulls.filter(pull => pull.state === 'open').map(pull => pull.head.ref)).toEqual([
+		deprecatedBeginOperationRenameBranch,
+	]);
+	expect(renameBranchFile(repository, mirrorWorkflowPath)).toBe(mirrorWorkflowBeginningRelease);
+});
+
+const findingsShape = Schema.Array(looseStruct({ code: Schema.String, message: Schema.String }));
+type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
+const componentModule = mutableStruct({
+	default: Schema.declare<Component>((value): value is Component => typeof value === 'function'),
+});
+const deprecatedBeginOperationWarning =
+	'.github/workflows/release.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.';
+async function beginOperationFindings(repository: Repository): Promise<string[]> {
+	const discovered = await discoverRepository(repository);
+	return decodeSync(findingsShape, field(discovered.body, 'findings')).flatMap(entry =>
+		entry.code === 'deprecated-begin-operation' ? [entry.message] : []
+	);
+}
+
+test('a current configuration without workflow access warns about each workflow that begins promote until access is granted', async () => {
+	const { repository } = await managed();
+	await deleteSetupDocument(world, repository.id);
+	push(repository, { [releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningPromote });
+	withoutWorkflowAccess();
+	const [warning] = await beginOperationFindings(repository);
+	expect(warning).toStartWith(deprecatedBeginOperationWarning);
+	await tick();
+	expect(setupPulls(repository)).toEqual([]);
+	const data = await world.run(loaders.repositories({ env: world.env, actor: adminSubject, query: {} }));
+	const loaded: unknown = await import('../../src/components/Repositories.astro');
+	const html = await (await experimental_AstroContainer.create()).renderToString(
+		decodeSync(componentModule, loaded).default,
+		{ props: { data }, request: new Request(`${origin}/repositories`) },
+	);
+	expect(html).toContain(deprecatedBeginOperationWarning);
+	world.network.serve('api.github.com', request => world.github.handle(request));
+	expect(await beginOperationFindings(repository)).toEqual([]);
+});
+
+test('the begin operation warning goes once the workflow begins release', async () => {
+	const { repository } = await managed();
+	await deleteSetupDocument(world, repository.id);
+	push(repository, { [releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningPromote });
+	withoutWorkflowAccess();
+	expect(await beginOperationFindings(repository)).toHaveLength(1);
+	push(repository, { [releaseWorkflowPath]: handWrittenReleaseWorkflowBeginningRelease });
+	expect(await beginOperationFindings(repository)).toEqual([]);
 });

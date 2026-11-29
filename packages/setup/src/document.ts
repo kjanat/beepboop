@@ -23,6 +23,12 @@ export const setupDocumentSchema = looseStruct({
 	choices: Schema.optional(setupChoicesLegacyCodec),
 	edits: Schema.optional(previouslyGeneratedSetupEditsSchema),
 	options: Schema.optional(savedSetupOptionsCodec),
+	deprecatedBeginOperationRename: Schema.optional(mutableStruct({
+		fingerprint: Schema.String,
+		url: Schema.String,
+		head: Schema.String,
+		edits: previouslyGeneratedSetupEditsSchema,
+	})),
 });
 export type SetupDocument = Decoded<typeof setupDocumentSchema>;
 export type StoredSetupDocument = Encoded<typeof setupDocumentSchema>;

@@ -54,6 +54,7 @@ function catalog(overrides: Partial<CatalogSources> = {}) {
 				calls.inferred++;
 			}).pipe(Effect.andThen(Effect.fail(precondition('Inference failed')))),
 		setupPullOpen: () => Effect.succeed(false),
+		deprecatedBeginOperationDiagnostics: () => Effect.succeed([]),
 		resolvePublished: inventory => Effect.succeed(inventory),
 		wake: id => Effect.sync(() => void calls.woken.push(id)),
 		refreshed: (name, repository) =>
@@ -89,6 +90,15 @@ test('refresh saves an unconfigured repository after a failed inference and hand
 	expect(pending.diagnostics.map(entry => entry.message)).toEqual([
 		'The setup pull request is open. Merge it to enable releases.',
 	]);
+});
+
+test('refresh saves the repository without begin operation findings when their check fails', async () => {
+	const { catalog: failing, calls } = catalog({
+		deprecatedBeginOperationDiagnostics: () => Effect.fail(precondition('Installation unreachable')),
+	});
+	const saved = await run(failing.refresh('octo/widget', 11));
+	expect(saved.diagnostics.map(entry => entry.code)).toEqual(['unconfigured']);
+	expect(calls.refreshed.map(entry => entry.repository.name)).toEqual(['octo/widget']);
 });
 
 test('setAccess wakes the coordinator only when the stored access changes', async () => {

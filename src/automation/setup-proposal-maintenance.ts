@@ -31,6 +31,7 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
+import { deprecatedBeginOperationRenameBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
@@ -49,9 +50,9 @@ import { setupOptions } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 import {
+	editsMigratingBeginOperationFromPromoteToRelease,
 	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
 	streamsConfiguringAnOperationNamedPromote,
-	workflowEditsMigratingBeginOperationFromPromoteToRelease,
 } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
 export function sameEdits(left: Edit[], right: Edit[]): boolean {
@@ -78,44 +79,40 @@ export function workflowAccess(
 }
 function formatMigrationFingerprint(
 	canonical: unknown,
-	migratedWorkflowEdits: readonly Edit[],
+	migratedEdits: readonly Edit[],
 ): Effect.Effect<string, DomainError> {
-	const formatted = migratedWorkflowEdits.length
-		? { configuration: canonical, workflows: migratedWorkflowEdits.map(({ path, after }) => ({ path, after })) }
+	const formatted = migratedEdits.length
+		? { configuration: canonical, files: migratedEdits.map(({ path, after }) => ({ path, after })) }
 		: canonical;
 	return fromPromise(() => sha256Hex(JSON.stringify(formatted)));
 }
-type BeginOperationMigrationOfRepositoryWorkflows =
-	| { readonly kind: 'no-workflow-begins-promote' }
+type BeginOperationMigrationOfRepositoryFiles =
+	| { readonly kind: 'no-file-begins-promote' }
 	| {
-		readonly kind: 'workflows-begin-promote';
+		readonly kind: 'files-begin-promote';
 		readonly access: WorkflowAccess;
-		readonly migratedWorkflowEdits: Edit[];
+		readonly migratedEdits: Edit[];
 		readonly notes: string[];
 	};
-function beginOperationMigrationOfRepositoryWorkflows(
+function beginOperationMigrationOfRepositoryFiles(
+	store: Store,
 	gateway: RepositoryGateway,
 	snapshot: Snapshot,
-	raw: unknown,
-): Effect.Effect<BeginOperationMigrationOfRepositoryWorkflows, DomainError> {
+): Effect.Effect<BeginOperationMigrationOfRepositoryFiles, DomainError> {
 	return Effect.gen(function*() {
-		if (!workflowEditsMigratingBeginOperationFromPromoteToRelease([], snapshot.files, new Set()).length) {
-			return { kind: 'no-workflow-begins-promote' };
+		if (!editsMigratingBeginOperationFromPromoteToRelease([], snapshot.files, new Set()).length) {
+			return { kind: 'no-file-begins-promote' };
 		}
-		const resolved = yield* repositoryConfiguration(gateway, raw);
-		const access = yield* workflowAccess(gateway, snapshot.repository.name, snapshot.repository.id);
+		const { name, id } = snapshot.repository;
+		const configuration = (yield* store.repositories.get(id))?.configuration;
+		const access = yield* workflowAccess(gateway, name, id);
 		const migrated = setupEditsWithBeginOperationMigratedFromPromoteToRelease(
 			[],
 			snapshot.files,
-			streamsConfiguringAnOperationNamedPromote(resolved.configuration),
+			streamsConfiguringAnOperationNamedPromote(configuration),
 			access,
 		);
-		return {
-			kind: 'workflows-begin-promote',
-			access,
-			migratedWorkflowEdits: migrated.migratedWorkflowEdits,
-			notes: migrated.notes,
-		};
+		return { kind: 'files-begin-promote', access, migratedEdits: migrated.migratedEdits, notes: migrated.notes };
 	});
 }
 function setupPlanWithBeginOperationMigratedFromPromoteToRelease(
@@ -123,7 +120,7 @@ function setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 	snapshot: Snapshot,
 	resolved: ResolvedConfiguration,
 	access: WorkflowAccess,
-): { plan: SetupPlan; migratedWorkflowEdits: Edit[] } {
+): { plan: SetupPlan; migratedEdits: Edit[] } {
 	const migrated = setupEditsWithBeginOperationMigratedFromPromoteToRelease(
 		plan.edits,
 		snapshot.files,
@@ -132,7 +129,7 @@ function setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 	);
 	return {
 		plan: { ...plan, edits: migrated.edits, notes: [...plan.notes, ...migrated.notes] },
-		migratedWorkflowEdits: migrated.migratedWorkflowEdits,
+		migratedEdits: migrated.migratedEdits,
 	};
 }
 function currentInventory(store: Store, snapshot: Snapshot): Effect.Effect<Inventory, DomainError> {
@@ -275,7 +272,7 @@ export function reconcileSetupProposalAfterDiscovery(
 					: undefined);
 			const repaired = saved.observationsKept === true ? choices : storedObservation(choices, raw, inventory);
 			const access = yield* workflowAccess(gateway, name, id);
-			const { plan, migratedWorkflowEdits } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
+			const { plan, migratedEdits } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 				yield* previewSetup(snapshot, inventory, repaired, {
 					publishing,
 					...savedSetup(saved),
@@ -334,8 +331,8 @@ export function reconcileSetupProposalAfterDiscovery(
 			if ((yield* proposalScope(plan.edits, canonical)) !== 'format') {
 				yield* revokeAutoMerge(gateway, name, id, pull.number);
 			}
-			const format = outdatedConfiguration(raw, inventory.packages) || migratedWorkflowEdits.length
-				? yield* formatMigrationFingerprint(canonical, migratedWorkflowEdits)
+			const format = outdatedConfiguration(raw, inventory.packages) || migratedEdits.length
+				? yield* formatMigrationFingerprint(canonical, migratedEdits)
 				: undefined;
 			const result = yield* setupProposalPullRequest(gateway, {
 				snapshot,
@@ -403,25 +400,25 @@ function migrateSetup(
 		const { name, id } = snapshot.repository;
 		const source = snapshot.files[configurationPath];
 		const choices = savedSetup(saved).saved;
-		if (source === undefined) return;
+		if (source === undefined) {
+			return yield* renameDeprecatedBeginOperationWithoutConfiguration(store, gateway, snapshot, saved, document);
+		}
 		if (!choices) return yield* formatSetup(store, gateway, snapshot, saved, document);
 		const raw = yield* fromJson(source);
 		const inventory = yield* currentInventory(store, snapshot);
 		const missing = saved.migration !== 'proposed' && setupMissing(raw, choices);
 		const canonical = canonicalConfiguration(raw, inventory.packages);
-		const workflowMigration = yield* beginOperationMigrationOfRepositoryWorkflows(gateway, snapshot, raw);
-		const migratedWorkflowEdits = workflowMigration.kind === 'workflows-begin-promote'
-			? workflowMigration.migratedWorkflowEdits
-			: [];
-		const format = outdatedConfiguration(raw, inventory.packages) || migratedWorkflowEdits.length
-			? yield* formatMigrationFingerprint(canonical, migratedWorkflowEdits)
+		const fileMigration = yield* beginOperationMigrationOfRepositoryFiles(store, gateway, snapshot);
+		const migratedEdits = fileMigration.kind === 'files-begin-promote' ? fileMigration.migratedEdits : [];
+		const format = outdatedConfiguration(raw, inventory.packages) || migratedEdits.length
+			? yield* formatMigrationFingerprint(canonical, migratedEdits)
 			: undefined;
 		if (!missing && (format === undefined || saved.formatMigration === format)) return;
 		const resolved = yield* repositoryConfiguration(gateway, raw);
 		const branch = setupBranch(snapshot);
 		const head = yield* setupHead(gateway, name, id, branch);
-		const access = workflowMigration.kind === 'workflows-begin-promote'
-			? workflowMigration.access
+		const access = fileMigration.kind === 'files-begin-promote'
+			? fileMigration.access
 			: yield* workflowAccess(gateway, name, id);
 		const { plan } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 			yield* previewSetup(snapshot, inventory, undefined, {
@@ -483,27 +480,27 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 ): Effect.fn.Return<void, DomainError> {
 	const { name, id } = snapshot.repository;
 	const source = snapshot.files[configurationPath];
-	if (source === undefined) return;
+	if (source === undefined) {
+		return yield* renameDeprecatedBeginOperationWithoutConfiguration(store, gateway, snapshot, saved, document);
+	}
 	const parsed = yield* Effect.result(fromJson(source));
 	if (Result.isFailure(parsed)) return;
 	const raw = parsed.success;
 	const inventory = yield* currentInventory(store, snapshot);
 	const configurationOutdated = outdatedConfiguration(raw, inventory.packages);
-	const workflowMigration = yield* beginOperationMigrationOfRepositoryWorkflows(gateway, snapshot, raw);
-	const migratedWorkflowEdits = workflowMigration.kind === 'workflows-begin-promote'
-		? workflowMigration.migratedWorkflowEdits
-		: [];
-	if (!configurationOutdated && !migratedWorkflowEdits.length) return;
+	const fileMigration = yield* beginOperationMigrationOfRepositoryFiles(store, gateway, snapshot);
+	const migratedEdits = fileMigration.kind === 'files-begin-promote' ? fileMigration.migratedEdits : [];
+	if (!configurationOutdated && !migratedEdits.length) return;
 	const canonical = canonicalConfiguration(raw, inventory.packages);
-	const format = yield* formatMigrationFingerprint(canonical, migratedWorkflowEdits);
+	const format = yield* formatMigrationFingerprint(canonical, migratedEdits);
 	if (saved.formatMigration === format) return;
 	if (!pull && document === undefined && (yield* openSetupPull(gateway, name, id))) return;
 	const after = configurationOutdated ? formatJson(yield* Effect.fromResult(json(canonical))) : source;
 	const edits = [
 		...(configurationOutdated ? [{ path: configurationPath, before: source, after }] : []),
-		...migratedWorkflowEdits,
+		...migratedEdits,
 	];
-	const notes = workflowMigration.kind === 'workflows-begin-promote' ? workflowMigration.notes : [];
+	const notes = fileMigration.kind === 'files-begin-promote' ? fileMigration.notes : [];
 	const branch = pull?.branch ?? setupBranch(snapshot);
 	const head = pull ? pull.head : yield* setupHead(gateway, name, id, branch);
 	const result = yield* setupProposalPullRequest(gateway, {
@@ -549,6 +546,60 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 	}
 	yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
 	yield* autoMergeSetup(gateway, name, id, result.url, edits, canonical).pipe(
+		retryTransient<DomainError>({ attempts: 3, delay: 1000, while: error => error.problem.code === 'upstream' }),
+		logRecovered('setup.auto-merge-failed', { repository: name, url: result.url }),
+	);
+});
+const deprecatedBeginOperationRenameTitle = 'chore: rename the deprecated actions/begin operation promote to release';
+const renameDeprecatedBeginOperationWithoutConfiguration = Effect.fn(
+	'renameDeprecatedBeginOperationWithoutConfiguration',
+)(function*(
+	store: Store,
+	gateway: RepositoryGateway,
+	snapshot: Snapshot,
+	saved: SetupDocument,
+	document: string | undefined,
+): Effect.fn.Return<void, DomainError> {
+	const { name, id } = snapshot.repository;
+	const fileMigration = yield* beginOperationMigrationOfRepositoryFiles(store, gateway, snapshot);
+	if (fileMigration.kind === 'no-file-begins-promote' || !fileMigration.migratedEdits.length) return;
+	const edits = fileMigration.migratedEdits;
+	const fingerprint = yield* formatMigrationFingerprint(undefined, edits);
+	const previous = saved.deprecatedBeginOperationRename;
+	if (previous?.fingerprint === fingerprint) return;
+	if (document === undefined && (yield* openSetupPull(gateway, name, id))) return;
+	const branch = deprecatedBeginOperationRenameBranch;
+	const head = yield* setupHead(gateway, name, id, branch);
+	const result = yield* setupProposalPullRequest(gateway, {
+		snapshot,
+		branch,
+		title: deprecatedBeginOperationRenameTitle,
+		body: `${
+			[
+				'Beepboop renames the deprecated operation `promote` of `actions/begin` to `release`.',
+				fileMigration.notes.map(note => `- ${note}`).join('\n'),
+				changeDetails(edits),
+			].join('\n\n')
+		}\n`,
+		edits,
+		expectedHead: head ?? undefined,
+		previouslyGeneratedSetupEdits: previous?.edits ?? [],
+		coAuthored: true,
+	});
+	const next = encodeSetupDocumentForStorage({
+		...saved,
+		deprecatedBeginOperationRename: { fingerprint, url: result.url, head: result.head, edits },
+	});
+	const db = sql(store.db);
+	yield* document === undefined
+		? db.run(
+			'INSERT INTO setup_documents(repository_id,document) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING',
+			id,
+			JSON.stringify(next),
+		)
+		: replaceDocument(db, 'setup_documents', id, document, next);
+	yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);
+	yield* autoMergeSetup(gateway, name, id, result.url, edits, undefined).pipe(
 		retryTransient<DomainError>({ attempts: 3, delay: 1000, while: error => error.problem.code === 'upstream' }),
 		logRecovered('setup.auto-merge-failed', { repository: name, url: result.url }),
 	);

@@ -5,10 +5,12 @@ import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { PresetLoader } from '@/domain/configuration/presets.ts';
 import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configuration/presets.ts';
+import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics, configurationProblem } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
@@ -32,6 +34,10 @@ export interface CatalogSources {
 	preset: PresetLoader;
 	inferConfiguration(snapshot: Snapshot, inventory: Inventory): Effect.Effect<string | undefined, DomainError>;
 	setupPullOpen(name: string, id: number): Effect.Effect<boolean, DomainError>;
+	deprecatedBeginOperationDiagnostics(
+		snapshot: Snapshot,
+		configuration: Configuration | undefined,
+	): Effect.Effect<Diagnostic[], DomainError>;
 	resolvePublished(inventory: Inventory, name: string, id: number): Effect.Effect<Inventory>;
 	wake(id: number): Effect.Effect<void, DomainError>;
 	refreshed(
@@ -153,6 +159,13 @@ export class RepositoryCatalog {
 						: 'Not configured yet. Configure releases opens a setup pull request.',
 				});
 			}
+			discovered.diagnostics.push(
+				...yield* this.sources.deprecatedBeginOperationDiagnostics(snapshot, discovered.configuration).pipe(
+					Effect.catch(error =>
+						logFailure('setup.begin-operation-check-failed', error).pipe(Effect.as<Diagnostic[]>([]))
+					),
+				),
+			);
 			discovered.inventory = discover(snapshot, discovered.configuration?.managers);
 			if (discovered.configuration) {
 				discovered.diagnostics.push(...validateAgainst(discovered.configuration, discovered.inventory, snapshot));

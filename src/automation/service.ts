@@ -88,6 +88,11 @@ import { inferredConfiguration } from '@/setup/draft.ts';
 import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
+import {
+	streamsConfiguringAnOperationNamedPromote,
+	workflowsBeginningPromote,
+	workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics,
+} from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
 const webhookRepositoryIds = Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ id: countSchema }))));
 const webhookInstallationEvent = mutableStruct({
@@ -293,6 +298,17 @@ export class AutomationService {
 			preset: file => this.gateway.publicJsonFile(file),
 			inferConfiguration: inferredConfiguration,
 			setupPullOpen: (name, id) => openSetupPull(this.gateway, name, id).pipe(Effect.map(Boolean)),
+			deprecatedBeginOperationDiagnostics: (snapshot, configuration) =>
+				Effect.gen({ self: this }, function*() {
+					const workflows = workflowsBeginningPromote(
+						snapshot.files,
+						streamsConfiguringAnOperationNamedPromote(configuration),
+					);
+					if (!workflows.length) return [];
+					const { name, id } = snapshot.repository;
+					if (yield* this.gateway.canEditWorkflows(name, id)) return [];
+					return workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(workflows, yield* this.gateway.appPage);
+				}),
 			resolvePublished: (inventory, name, id) =>
 				resolvePublished(inventory, this.dependencies.transport, this.gateway.verification(name, id)),
 			wake: id => this.coordinators.wake(id),

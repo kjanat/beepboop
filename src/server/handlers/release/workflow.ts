@@ -7,7 +7,7 @@ import type { Actor } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
-import { messages } from '@/domain/problems/diagnostics.ts';
+import { configurationWarningCodes, messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -167,7 +167,7 @@ export const workflowEndpoints = {
 				...executionViewOf(registered),
 				...plannedPublicationUrls(registered),
 				configurationWarnings: messages(
-					(repository?.diagnostics ?? []).filter(entry => entry.code === 'deprecated-key'),
+					(repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code)),
 				),
 				plan: registered.preparation?.plan,
 				resolvedInputs: registered.resolvedInputs,

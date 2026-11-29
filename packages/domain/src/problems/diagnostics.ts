@@ -34,7 +34,9 @@ export const diagnosticCodes = [
 	'companion-module',
 	'package-tag',
 	'deprecated-key',
+	'deprecated-begin-operation',
 ] as const;
+export const configurationWarningCodes: readonly DiagnosticCode[] = ['deprecated-key', 'deprecated-begin-operation'];
 export type DiagnosticCode = (typeof diagnosticCodes)[number];
 
 export function isDiagnosticCode(value: string): value is DiagnosticCode {
