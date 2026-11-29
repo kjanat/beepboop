@@ -239,7 +239,7 @@ test('the coordinator rewrites stored executions once before it reads them', asy
 	}
 });
 
-test('execution and plan identities of the release stage keep the hashes of stored runs', async () => {
+test('execution and plan identities of the release stage keep the hashes of stored executions', async () => {
 	const hashed = (operation: string) =>
 		Effect.runPromise(executionId(1, defaultStreamName, operation, parseExecutionTrigger('release:1')));
 	const stored = (operation: string) => sha256Hex(JSON.stringify([1, 'main', operation, 'release:1']));

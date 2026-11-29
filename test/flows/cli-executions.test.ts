@@ -75,7 +75,7 @@ async function prepared() {
 	);
 }
 
-test('runs list defaults to the checkout repository, and --all, --repository and the environment override it', async () => {
+test('executions list defaults to the checkout repository, and --all, --repository and the environment override it', async () => {
 	const run = await prepared();
 	const here = await checkout('octo/widget');
 	const elsewhere = await checkout('octo/other');
@@ -102,7 +102,7 @@ test('runs list defaults to the checkout repository, and --all, --repository and
 	}
 });
 
-test('runs list filters by stream, operation, state, version and limit', async () => {
+test('executions list filters by stream, operation, state, version and limit', async () => {
 	const run = await prepared();
 	const outside = join(directory, 'plain');
 	await mkdir(outside);
@@ -124,7 +124,7 @@ test('runs list filters by stream, operation, state, version and limit', async (
 	expect(bad.stderr.join('')).toContain('sideways');
 });
 
-test('runs list --json prints a summary, and --full prints the whole record', async () => {
+test('executions list --json prints a summary, and --full prints the whole record', async () => {
 	const run = await prepared();
 	const outside = join(directory, 'plain');
 	await mkdir(outside);
@@ -145,7 +145,7 @@ test('runs list --json prints a summary, and --full prints the whole record', as
 	expect(full).toHaveProperty('id', run.id);
 });
 
-test('runs list matches a renamed repository by identity, whatever name its old runs carry', async () => {
+test('executions list matches a renamed repository by identity, whatever name its old executions carry', async () => {
 	const run = await prepared();
 	await world.db.prepare('UPDATE repositories SET name=? WHERE name=?').bind('octo/renamed', 'octo/widget').run();
 	const outside = join(directory, 'plain');

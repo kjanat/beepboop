@@ -146,7 +146,7 @@ test('repositories show and list warn about a deprecated configuration key', asy
 	expect(listed.stdout.join('')).toContain(warning);
 });
 
-test('runs list, cancel and recover show each operation with its state', async () => {
+test('executions list, cancel and recover show each operation with its state', async () => {
 	const { prepared } = await preparation();
 	const short = prepared.id.slice(0, 12);
 	const cwd = spyOn(process, 'cwd').mockReturnValue(directory);

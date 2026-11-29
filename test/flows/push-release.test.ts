@@ -780,7 +780,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 	]);
 }, 60_000);
 
-test('runs recover --action redispatch follows the release of the current workflow to its end', async () => {
+test('executions recover --action redispatch follows the release of the current workflow to its end', async () => {
 	const { client } = await savedClient(world, directory);
 	const { repository, merged } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
@@ -994,7 +994,7 @@ test('a redispatch refuses a release that never ran', async () => {
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Publish this release first; it never ran']);
 }, 60_000);
 
-test('runs recover --action redispatch --json prints the operation without following it', async () => {
+test('executions recover --action redispatch --json prints the operation without following it', async () => {
 	await savedClient(world, directory);
 	const { repository, merged } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());

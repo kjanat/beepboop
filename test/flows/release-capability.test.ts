@@ -195,7 +195,7 @@ test('the form names the last release an observing stream recorded', async () =>
 	expect(form.text).toContain('Last recorded release: 0.13.1');
 });
 
-test('a tag-versioned stream with a publishing workflow goes straight to a publication run', async () => {
+test('a tag-versioned stream with a publishing workflow goes straight to a release execution', async () => {
 	const repository = await statute({
 		workflow: { file: 'tag.yml', refs: { phase: 'version', prefix: 'v' }, publications: [module] },
 	});

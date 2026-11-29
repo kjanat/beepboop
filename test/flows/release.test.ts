@@ -323,7 +323,7 @@ test('an execution whose workflow run finished and whose registry publication ap
 	]);
 });
 
-test('the overview counts only runs that still need the user and shows each version as one release', async () => {
+test('the overview counts only executions that still need the user and shows each version as one release', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
@@ -401,7 +401,7 @@ test('the overview counts only runs that still need the user and shows each vers
 	await page.happyDOM.close();
 });
 
-test('a run cancelled after a newer release started stays below the unfinished release', async () => {
+test('an execution cancelled after a newer release started stays below the unfinished release', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
 	if (!record) throw new Error('No stored repository');
@@ -588,7 +588,7 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 	},
 );
 
-test('the runs page filters by repository and folds a settled release', async () => {
+test('the executions page filters by repository and folds a settled release', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const { runId: _runId, runAttempt: _runAttempt, workflowSha: _workflowSha, ...unstarted } = finished;
@@ -730,7 +730,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 	expect([everything.polled, widget.polled]).toEqual([null, 'octo/widget']);
 });
 
-test('the runs loader reads one repository when the page names it', async () => {
+test('the executions loader reads one repository when the page names it', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const load = (name?: string) =>
 		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
@@ -747,7 +747,7 @@ test('the runs loader reads one repository when the page names it', async () => 
 	expect(other).toEqual([]);
 });
 
-test('an earlier run that still needs the user decides its stage and stays unfolded', async () => {
+test('an earlier execution that still needs the user decides its stage and stays unfolded', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const readable: Execution[] = [
@@ -819,7 +819,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry']]);
 });
 
-test('a stage whose run failed after publishing is green and says the run failed', async () => {
+test('a stage whose workflow run failed after publishing is green and says the workflow run failed', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const readable = [{ ...inState(finished, 'succeeded'), reason: runFailedNote, publications: published }];
@@ -1040,7 +1040,7 @@ test('two releases of one repository with different tags both stay in the public
 	]);
 });
 
-test('a later run replaces a failed run only for the same release target', async () => {
+test('a later execution replaces a failed execution only for the same release target', async () => {
 	const { finished } = await finishedRelease('pending');
 	const run = (id: string, at: number, { state = 'failed', ...changes }: ExecutionChanges): Execution => ({
 		...inAnyState(finished, state),
@@ -1083,7 +1083,7 @@ test('a later run replaces a failed run only for the same release target', async
 	]);
 });
 
-test('a run that publishes once its checks pass is not waiting for the user', async () => {
+test('an execution that publishes once its checks pass is not waiting for the user', async () => {
 	const { finished } = await finishedRelease('pending');
 	const waiting = { ...inState(finished, 'awaiting-approval'), id: 'waiting' };
 	const started = { ...waiting, id: 'started', approvedBy: 'start' as const };
@@ -1126,7 +1126,7 @@ test('a run that publishes once its checks pass is not waiting for the user', as
 	expect(executionCard(started, Date.now()).automatic).toBe(true);
 });
 
-test('a newer active run decides the release badge over earlier verified publications', async () => {
+test('a newer active execution decides the release badge over earlier verified publications', async () => {
 	const { finished } = await finishedRelease('pending');
 	const published = finished.publications.map(publication => ({ ...publication, outcome: 'succeeded' as const }));
 	const done = { ...inState(finished, 'succeeded'), id: 'done', publications: published, createdAt: 1 };
@@ -1193,7 +1193,7 @@ test('the execution card wait names a merged version PR as its origin', async ()
 	expect(card.wait?.detail).toStartWith('You merged the version PR.');
 });
 
-test('runs created in the same millisecond have one order whatever the input order', async () => {
+test('executions created in the same millisecond have one order whatever the input order', async () => {
 	const { finished } = await finishedRelease('pending');
 	const failed = { ...inState(finished, 'failed'), id: 'a-failed', createdAt: 5 };
 	const retried = { ...inState(finished, 'running'), id: 'b-running', createdAt: 5 };
@@ -1221,7 +1221,7 @@ test('a registry outage during verification is retried once the registry answers
 	expect(world.github.dispatches).toHaveLength(1);
 });
 
-test('a finished run whose publication cannot be rechecked is blocked and needs attention', async () => {
+test('an execution whose workflow run finished and whose publication cannot be rechecked is blocked and needs attention', async () => {
 	const { finished } = await finishedRelease('skipped');
 	expect(finished.state).toBe('blocked');
 	expect(finished.publications.map(publication => publication.outcome)).toEqual(['skipped']);
@@ -1238,14 +1238,14 @@ test('a finished run whose publication cannot be rechecked is blocked and needs 
 	]);
 });
 
-test('a cancelled run with a cancelled publication settles as cancelled', async () => {
+test('a cancelled execution with a cancelled publication settles as cancelled', async () => {
 	const { finished, stored } = await finishedRelease('cancelled');
 	expect(finished.state).toBe('cancelled');
 	expect(finished.publications.map(publication => publication.outcome)).toEqual(['cancelled']);
 	expect(decodeExecutionV1(stored).state).toBe('cancelled');
 });
 
-test('a cancelled publication already on the registry when the run ends settles as succeeded', async () => {
+test('a cancelled publication already on the registry when the workflow run ends settles as succeeded', async () => {
 	const { finished } = await finishedRelease('cancelled', true);
 	expect([finished.state, finished.publications.map(publication => publication.outcome)]).toEqual([
 		'succeeded',
@@ -1310,7 +1310,7 @@ test('a stored blocked release decodes as verifying only when a recheck can sett
 	expect(decodeExecutionV1({ ...stored, state: 'blocked', workflow }).state).toBe('blocked');
 });
 
-test('the state filter matches the state a stored blocked run decodes to and keeps the limit correct', async () => {
+test('the state filter matches the state a stored blocked execution decodes to and keeps the limit correct', async () => {
 	const { stored, finished } = await finishedRelease('pending');
 	const workflow = {
 		...decodeSync(mutableRecord(Schema.String, Schema.Unknown), stored['workflow']),
@@ -1966,7 +1966,7 @@ test('completion evidence survives execution pagination and later auxiliary work
 	).toBe(true);
 });
 
-test('many legacy blocked run IDs are normalized once without hiding an older verifying execution', async () => {
+test('many legacy blocked execution IDs are normalized once without hiding an older verifying execution', async () => {
 	const { stored, finished } = await finishedRelease('pending');
 	await world.db.prepare('DELETE FROM executions').run();
 	const insert = world.db.prepare(
@@ -2088,7 +2088,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 	expect((await coordinator.execution(next.id))?.refPlan).toBeUndefined();
 }, 30000);
 
-test('repository filters render only their own readable and unreadable runs even outside the global page', async () => {
+test('repository filters render only their own readable and unreadable executions even outside the global page', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const store = new Store(world.db);
 	const original = await Effect.runPromise(store.repositories.get(repository.id));
