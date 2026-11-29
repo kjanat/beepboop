@@ -34,6 +34,7 @@ const internal: SetupChoices = {
 		publishWhen: 'version-pr-merged',
 		versionLands: 'via-direct-commit',
 		startFrom: ['action'],
+		publicationNeeds: { 'pkg:npm/widget': ['pkg:npm/core'] },
 		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', existingTriggers: 'replace-with-dispatch' },
 		release: { ...workflow, existingTriggers: 'keep-and-block-conflicts' },
 		operations: [{ ...operation, existingTriggers: 'keep-and-report' }],
@@ -48,6 +49,7 @@ const readable: ReadableSetupChoices = {
 		publishWhen: 'version-pr-merged',
 		startFrom: ['action'],
 		versionLands: 'via-direct-commit',
+		publicationNeeds: { 'pkg:npm/widget': ['pkg:npm/core'] },
 		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', existingTriggers: 'replace-with-dispatch' },
 		release: { ...workflow, existingTriggers: 'keep-and-block-conflicts' },
 		operations: [{ ...operation, existingTriggers: 'keep-and-report' }],
@@ -62,6 +64,7 @@ const legacy = {
 		approval: 'merge',
 		bump: 'commit',
 		start: ['action'],
+		needs: { 'pkg:npm/widget': ['pkg:npm/core'] },
 		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', triggers: 'dispatchOnly' },
 		release: { ...workflow, triggers: 'preserve' },
 		operations: [{ ...operation, triggers: 'review' }],
@@ -100,6 +103,7 @@ test('setup choices with the earlier names decode as deprecated aliases and warn
 		'--choices choices.json: streams[0].start is deprecated. Use streams[0].startFrom.',
 		'--choices choices.json: streams[0].bump is deprecated. Use streams[0].versionLands.',
 		'--choices choices.json: streams[0].required is deprecated. Use streams[0].mustPublish.',
+		'--choices choices.json: streams[0].needs is deprecated. Use streams[0].publicationNeeds.',
 		'--choices choices.json: streams[0].prepare.triggers is deprecated. Use streams[0].prepare.existingTriggers.',
 		'--choices choices.json: streams[0].release.triggers is deprecated. Use streams[0].release.existingTriggers.',
 		'--choices choices.json: streams[0].operations[0].triggers is deprecated. Use streams[0].operations[0].existingTriggers.',
@@ -109,7 +113,7 @@ test('setup choices with the earlier names decode as deprecated aliases and warn
 test('a readable setup choice wins over its earlier name, and a missing scope is refused', () => {
 	const [stream] = readable.streams;
 	if (!stream) throw new Error('stream expected');
-	const both = { streams: [{ ...stream, versioning: 'workspace', required: [], approval: 'push' }] };
+	const both = { streams: [{ ...stream, versioning: 'workspace', required: [], approval: 'push', needs: {} }] };
 	expect(decodeSync(setupChoicesInputCodec, both).choices).toEqual(internal);
 	const { versionScope: _scope, ...unscoped } = stream;
 	const parsed = safeDecode(setupChoicesInputCodec, { streams: [unscoped] });

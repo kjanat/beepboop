@@ -149,10 +149,10 @@ function generatedWorkflowsForObservedTagStream(
 			),
 		)
 		: [];
-	const needs: Record<string, string[]> = {};
+	const publicationNeeds: Record<string, string[]> = {};
 	const depend = (id: string, dependencies: readonly string[]) => {
 		const unique = [...new Set(dependencies)].filter(dependency => dependency !== id);
-		if (unique.length) needs[id] = unique;
+		if (unique.length) publicationNeeds[id] = unique;
 	};
 	for (const id of observed) {
 		const order = orders.get(id) ?? 0;
@@ -182,7 +182,7 @@ function generatedWorkflowsForObservedTagStream(
 				),
 			}
 			: {}),
-		...(Object.keys(needs).length ? { needs } : {}),
+		...(Object.keys(publicationNeeds).length ? { publicationNeeds } : {}),
 		packages: [...stream.packages, ...added],
 		mustPublish: [...stream.mustPublish, ...added.filter(id => !byId.get(id)?.optional)],
 		...(preparation.length

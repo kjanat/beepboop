@@ -126,7 +126,7 @@ const sharedStreamFields = {
 	versionFiles: Schema.optional(mutableArray(versionFileRuleSchema)),
 	companionModules: Schema.optional(mutableArray(Schema.String)),
 	observe: Schema.optional(mutableArray(observed)),
-	needs: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
+	publicationNeeds: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
 };
 const setupStreamFields = {
 	...sharedStreamFields,
@@ -223,6 +223,7 @@ const legacyStream = strictStruct({
 	bump: Schema.optional(legacyVersionLandingSchema),
 	mustPublish: Schema.optional(mutableArray(Schema.String)),
 	required: Schema.optional(mutableArray(Schema.String)),
+	needs: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
 	prepare: Schema.optional(setupPreparationWorkflowLegacyCodec),
 	release: Schema.optional(setupWorkflowLegacyCodec),
 	operations: Schema.optional(mutableArray(setupOperationLegacyCodec)),
@@ -235,7 +236,7 @@ function internalStream({ startFrom, ...rest }: ReadableStream): SetupStream {
 	return { ...rest, ...(startFrom ? { startFrom: configurableStartsOf(startFrom) } : {}) };
 }
 function upgradedStream(stream: LegacyStream, context: ValidationContext): SetupStream {
-	const { versionScope: scope, versioning, approval, start, bump, mustPublish, required, ...rest } = stream;
+	const { versionScope: scope, versioning, approval, start, bump, mustPublish, required, needs, ...rest } = stream;
 	const chosenScope = scope ?? (versioning && versionScopeOfLegacyVersioning[versioning]);
 	const chosenMustPublish = mustPublish ?? required;
 	if (!chosenScope) context.addIssue({ path: ['versionScope'], message: 'Missing key: versionScope' });
@@ -243,6 +244,7 @@ function upgradedStream(stream: LegacyStream, context: ValidationContext): Setup
 	const publishWhen = rest.publishWhen ?? (approval && publishWhenOfLegacyApproval[approval]);
 	const startFrom = rest.startFrom ?? start;
 	const versionLands = rest.versionLands ?? (bump && versionLandingOfLegacyBump[bump]);
+	const publicationNeeds = rest.publicationNeeds ?? needs;
 	return internalStream({
 		...rest,
 		versionScope: chosenScope ?? defaultVersionScope,
@@ -250,6 +252,7 @@ function upgradedStream(stream: LegacyStream, context: ValidationContext): Setup
 		...(publishWhen ? { publishWhen } : {}),
 		...(startFrom ? { startFrom } : {}),
 		...(versionLands ? { versionLands } : {}),
+		...(publicationNeeds ? { publicationNeeds } : {}),
 	});
 }
 export const setupStreamReadableCodec = mapped(
@@ -281,6 +284,7 @@ const deprecatedStreamKeys = [
 	{ key: 'start', replacement: 'startFrom' },
 	{ key: 'bump', replacement: 'versionLands' },
 	{ key: 'required', replacement: 'mustPublish' },
+	{ key: 'needs', replacement: 'publicationNeeds' },
 ] as const;
 function deprecatedWorkflowKeys(value: unknown, path: string): RenamedConfigurationKey[] {
 	return isRecord(value) && Object.hasOwn(value, 'triggers')

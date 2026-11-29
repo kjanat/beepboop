@@ -166,7 +166,9 @@ export function suggested(
 			...(current?.versionFiles?.length ? { versionFiles: current.versionFiles } : {}),
 			...(Object.keys(publicationNeeds).length
 				? {
-					needs: Object.fromEntries(Object.entries(publicationNeeds).map(([needed, values]) => [needed, [...values]])),
+					publicationNeeds: Object.fromEntries(
+						Object.entries(publicationNeeds).map(([needed, values]) => [needed, [...values]]),
+					),
 				}
 				: {}),
 			...(operations.length ? { operations } : {}),

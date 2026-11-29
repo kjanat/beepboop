@@ -15,6 +15,7 @@ import type { VersionScope } from '@/domain/setup-terms.ts';
 import {
 	alwaysStarted,
 	companionModulesSentence,
+	publicationNeedsSentence,
 	publishWhenQuestion,
 	publishWhenSentences,
 	publishWhens,
@@ -62,7 +63,7 @@ const streamHelp: Record<StreamField, string> = {
 	versionSource: 'Read versions from tags, for example {"kind": "tags", "prefix": "v"}.',
 	versionFiles: 'Other files that carry the version, each with a path, a format and a key.',
 	companionModules: companionModulesSentence,
-	needs: 'Publications that must finish first, keyed by package reference.',
+	publicationNeeds: `${publicationNeedsSentence}.`,
 	operations: 'Workflows that run after other operations, each with a name, file, needs and publications.',
 };
 

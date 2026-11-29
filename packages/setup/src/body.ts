@@ -176,12 +176,12 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 					}).join(', ')
 				}: ${workflow(entry)}`
 			),
-			...(stream.needs && Object.keys(stream.needs).length
+			...(stream.publicationNeeds && Object.keys(stream.publicationNeeds).length
 				? [
 					'  - Publication order',
 					...dependencyStages(
 						[...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)],
-						stream.needs,
+						stream.publicationNeeds,
 					).map((stage, index) =>
 						`    ${index + 1}. ${stage.length > 1 ? 'In parallel: ' : ''}${stage.map(packageMarkdown).join(', ')}`
 					),

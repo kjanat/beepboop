@@ -448,12 +448,12 @@ function drafted(
 				mustPublish: required,
 				...(selection.versionSource ? { versionSource: selection.versionSource } : {}),
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
-				...(selection.needs ? { publicationNeeds: selection.needs } : {}),
+				...(selection.publicationNeeds ? { publicationNeeds: selection.publicationNeeds } : {}),
 				...(selection.companionModules?.length ? { companionModules: selection.companionModules } : {}),
 			};
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
-			if (!selection.needs) delete updated.publicationNeeds;
+			if (!selection.publicationNeeds) delete updated.publicationNeeds;
 			const credentialRequests = streamCredentialRequests(selection, snapshot.files);
 			for (const { file, job } of credentialRequests.unresolvedJobs) {
 				blockers.push(

@@ -246,7 +246,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 	}]);
 	const module = 'pkg:golang/github.com/octo/lint/go', github = 'pkg:github/octo/lint';
 	const registries = ['pkg:npm/%40octo/lint', 'pkg:pypi/lint-py', github];
-	expect(stream.needs).toEqual({
+	expect(stream.publicationNeeds).toEqual({
 		'pkg:npm/%40octo/lint': [module],
 		'pkg:pypi/lint-py': [module],
 		[github]: [module],
@@ -266,7 +266,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		}),
 		JSON.parse(plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? '{}'),
 	);
-	expect(configured.streams[stream.name]?.publicationNeeds).toEqual(stream.needs);
+	expect(configured.streams[stream.name]?.publicationNeeds).toEqual(stream.publicationNeeds);
 	expect(configured.streams[stream.name]?.release.workflow.publications).toEqual([module]);
 	expect(configured.streams[stream.name]?.workflows['observe-release']?.needs).toEqual(['release']);
 	expect(configured.streams[stream.name]?.workflows.crates?.needs).toEqual(['observe-release']);
@@ -709,8 +709,8 @@ async function stagedRelease() {
 		'After the plan, build and assemble jobs of release.yml succeed, publish-crates.yml (new) publishes lint-core and lint to crates.io.',
 	);
 	const module = 'pkg:golang/github.com/octo/lint/go';
-	expect(stream.needs?.['pkg:cargo/lint-core']).toEqual([module]);
-	expect(stream.needs?.['pkg:cargo/lint']).toEqual([module, 'pkg:cargo/lint-core']);
+	expect(stream.publicationNeeds?.['pkg:cargo/lint-core']).toEqual([module]);
+	expect(stream.publicationNeeds?.['pkg:cargo/lint']).toEqual([module, 'pkg:cargo/lint-core']);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
 	expect(one(repository.pulls, 'setup pull request').body).toContain(

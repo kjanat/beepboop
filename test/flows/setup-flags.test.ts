@@ -168,7 +168,12 @@ const cases: {
 		value: [id],
 	},
 	{ flags: ['observe'], args: ['--observe', '[]'], read: c => main(c).observe, value: [] },
-	{ flags: ['needs'], args: ['--needs', '{}'], read: c => main(c).needs, value: {} },
+	{
+		flags: ['publication-needs'],
+		args: ['--publication-needs', '{}'],
+		read: c => main(c).publicationNeeds,
+		value: {},
+	},
 	{ flags: ['operations'], args: ['--operations', '[]'], read: c => main(c).operations, value: [] },
 	{
 		flags: ['prepare-file', 'prepare-job', 'prepare-existing-triggers', 'prepare-commands'],
@@ -285,6 +290,7 @@ const legacyCases: typeof cases = [
 		read: c => main(c).release?.existingTriggers,
 		value: 'replace-with-dispatch',
 	},
+	{ flags: ['needs'], args: ['--needs', '{}'], read: c => main(c).publicationNeeds, value: {} },
 ];
 
 test('each earlier flag name still sets its field and warns about its current name', async () => {
@@ -297,6 +303,7 @@ test('each earlier flag name still sets its field and warns about its current na
 		approval: 'publish-when',
 		'prepare-triggers': 'prepare-existing-triggers',
 		'release-triggers': 'release-existing-triggers',
+		needs: 'publication-needs',
 	};
 	for (const entry of legacyCases) {
 		const result = await app.execute(['adopt', 'octo/tool', '--json', ...release, ...entry.args], {
@@ -365,9 +372,9 @@ test('setup flags reject values outside their enums and invalid JSON', async () 
 	});
 	expect(target.exitCode).not.toBe(0);
 	expect(target.stderr.join('')).toContain('plan9-amd64');
-	const json = await app.execute(['adopt', 'octo/tool', '--needs', '{'], { isTTY: false, env: {} });
+	const json = await app.execute(['adopt', 'octo/tool', '--publication-needs', '{'], { isTTY: false, env: {} });
 	expect(json.exitCode).not.toBe(0);
-	expect(json.stderr.join('')).toContain('--needs is not valid JSON');
+	expect(json.stderr.join('')).toContain('--publication-needs is not valid JSON');
 	const unknown = await app.execute(['adopt', 'octo/tool', '--package', 'nope'], { isTTY: false, env: {} });
 	expect(unknown.exitCode).not.toBe(0);
 	expect(unknown.stderr.join('')).toContain('--package nope is not a discovered package');

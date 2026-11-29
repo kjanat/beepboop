@@ -157,10 +157,10 @@ export function streamSummary(
 			}.`,
 		);
 	}
-	const needs = stream.needs ?? {};
-	if (Object.keys(needs).length) {
+	const publicationNeeds = stream.publicationNeeds ?? {};
+	if (Object.keys(publicationNeeds).length) {
 		const ids = [...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)];
-		const stages = dependencyStages(ids, needs);
+		const stages = dependencyStages(ids, publicationNeeds);
 		lines.push(
 			`Publication order:\n${
 				stages.map((stage, index) => `  ${index + 1}. ${stage.length > 1 ? 'In parallel: ' : ''}${publishes(stage)}`)

@@ -39,7 +39,7 @@ export const streamEditors = {
 	versionSource: 'json',
 	versionFiles: 'json',
 	companionModules: 'json',
-	needs: 'json',
+	publicationNeeds: 'json',
 	operations: 'json',
 } as const satisfies Editors<StreamField>;
 export const workflowEditors = {

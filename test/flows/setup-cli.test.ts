@@ -1242,7 +1242,7 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 	expect(merging?.kind === 'select' && merging.choices.map(choice => [choice.value, choice.label])).toEqual(
 		versionPrMerges.map(value => [value, `${value}: ${versionPrMergeSentences[value].replaceAll('`', '')}`]),
 	);
-	for (const field of ['versionSource', 'versionFiles', 'companionModules', 'needs', 'operations']) {
+	for (const field of ['versionSource', 'versionFiles', 'companionModules', 'publicationNeeds', 'operations']) {
 		expect(messages).toContain(`main: ${field} as JSON (empty leaves it out)`);
 	}
 	expect(messages).toContain('main: release credentials as JSON (empty leaves it out)');
