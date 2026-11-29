@@ -49,6 +49,7 @@ import {
 } from '@/publication/contract.ts';
 import { preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
+import { setupPlan } from '@/setup/plan.ts';
 
 export type Method = 'GET' | 'POST';
 export type Auth = 'admin' | 'elevated' | 'workflow' | 'workflow-token';
@@ -252,7 +253,7 @@ export const routes = {
 		auth: 'admin',
 		idempotent: true,
 		request: setupPreviewRequest,
-		response: Schema.Unknown,
+		response: setupPlan,
 	}),
 	setupApply: route({
 		method: 'POST',

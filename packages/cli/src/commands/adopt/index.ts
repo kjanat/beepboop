@@ -88,7 +88,7 @@ function setupRepository(
 		const initial = yield* step(
 			out,
 			'Building the setup plan',
-			client.call(routes.setupPreview, { repository }).pipe(Effect.flatMap(parsePlan)),
+			client.call(routes.setupPreview, { repository }),
 			plan => `Setup plan for ${look.sha(plan.sourceSha)} is ready`,
 		);
 		const reviewing = !!flags.choices || !!flags.output || out.jsonMode;
@@ -122,21 +122,20 @@ function setupRepository(
 			opened(plan).pipe(Effect.map(result => out.log(`Setup PR: ${look.link(result.url)}`)));
 		if (given && !flags.choices) {
 			const flagged = yield* applySetupFlags(initial.choices, given, initial);
-			const preview = yield* step(
+			const plan = yield* step(
 				out,
 				'Building the setup plan from your flags',
 				client.call(routes.setupPreview, { repository, choices: flagged }),
 				() => 'Setup plan is ready',
 			);
-			const plan = yield* parsePlan(preview);
 			const output = flags.output;
 			if (output) {
 				yield* Effect.tryPromise({
-					try: () => Bun.write(output, `${JSON.stringify(preview, null, 2)}\n`),
+					try: () => Bun.write(output, `${JSON.stringify(plan, null, 2)}\n`),
 					catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
 				});
 			}
-			if (out.jsonMode) return yield* emit(out, preview);
+			if (out.jsonMode) return yield* emit(out, plan);
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);
 			if (output) return out.log(`Open the setup PR with: beepboop adopt ${repository} --plan ${output} --apply`);
@@ -166,21 +165,20 @@ function setupRepository(
 			? initial.choices
 			: yield* unprompted(chooseSetup(initial, ask, out), () => Effect.undefined);
 		if (choices === undefined) return out.setExitCode(1);
-		const preview = yield* step(
+		const plan = yield* step(
 			out,
 			'Building the setup plan from your choices',
 			client.call(routes.setupPreview, { repository, choices }),
 			() => 'Setup plan is ready',
 		);
-		const plan = yield* parsePlan(preview);
 		const output = flags.output;
 		if (output) {
 			yield* Effect.tryPromise({
-				try: () => Bun.write(output, `${JSON.stringify(preview, null, 2)}\n`),
+				try: () => Bun.write(output, `${JSON.stringify(plan, null, 2)}\n`),
 				catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
 			});
 		}
-		if (out.jsonMode) return yield* emit(out, preview);
+		if (out.jsonMode) return yield* emit(out, plan);
 		if (output) {
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);

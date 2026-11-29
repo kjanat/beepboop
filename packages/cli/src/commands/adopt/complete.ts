@@ -5,7 +5,6 @@ import { Client } from '@/cli/client/api.ts';
 import { defaultServer } from '@/cli/config.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { routes } from '@/contract/routes.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 import type { SetupPlan } from '@/setup/types.ts';
 
 function flagValue(argv: readonly string[], name: string): string | undefined {
@@ -57,7 +56,7 @@ function candidates(pick: (plan: SetupPlan) => readonly string[]): CompletionHan
 				flagValue(context.argv, 'server') ?? context.env.BEEPBOOP_SERVER ?? defaultServer,
 			);
 			const repository = yield* adoptedRepository(context, app.schema);
-			return pick(yield* parseSetupPlan(yield* client.call(routes.setupPreview, { repository })));
+			return pick(yield* client.call(routes.setupPreview, { repository }));
 		}));
 }
 

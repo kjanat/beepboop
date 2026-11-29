@@ -31,7 +31,6 @@ import {
 	packageCandidates,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 import type { SetupChoices, SetupPlan, Versioning } from '@/setup/types.ts';
 import { api } from '@/ui/browser/api.ts';
 import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';
@@ -446,16 +445,13 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 function takeOverAllowed(plan: SetupPlan): boolean {
 	return plan.branchConflict && plan.blockers.length === 1 && plan.edits.length > 0;
 }
-function parsePlan(value: unknown): Effect.Effect<SetupPlan, Refused> {
-	return parseSetupPlan(value).pipe(Effect.mapError(error => new Refused({ message: error.message })));
-}
 export function setup(form: HTMLFormElement, action: string) {
 	return Effect.gen(function*() {
 		const repository = form.dataset.repository;
 		if (!repository) return yield* refuse('Repository missing');
 		const session = sessions.get(form);
 		if (!session) {
-			const plan = yield* parsePlan(yield* api(routes.setupPreview, { repository }));
+			const plan = yield* api(routes.setupPreview, { repository });
 			editor(form, plan);
 			const apply = find(form, 'button[value="apply"]', HTMLButtonElement);
 			if (apply) apply.disabled = true;
@@ -464,7 +460,7 @@ export function setup(form: HTMLFormElement, action: string) {
 		const choices = yield* Effect.fromResult(session.choices()), identity = JSON.stringify(choices);
 		if (action !== 'apply' && action !== 'takeover') {
 			delete session.reviewed;
-			const plan = yield* parsePlan(yield* api(routes.setupPreview, { repository, choices }));
+			const plan = yield* api(routes.setupPreview, { repository, choices });
 			session.plan = plan;
 			if (!plan.blockers.length) session.reviewed = identity;
 			if (takeOverAllowed(plan)) session.takeOver = identity;

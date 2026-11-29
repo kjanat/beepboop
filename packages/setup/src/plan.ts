@@ -60,7 +60,7 @@ const evidence: Schema.Codec<WorkflowEvidence, unknown> = mutableStruct({
 	reports: Schema.Boolean,
 	publishes: Schema.Boolean,
 });
-const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
+export const setupPlan: Schema.Codec<SetupPlan, unknown> = mutableStruct({
 	actionRelease: Schema.optional(
 		mutableStruct({ manifests: strings, files: strings, missing: strings, commands: Schema.String }),
 	),
