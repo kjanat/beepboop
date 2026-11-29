@@ -92,7 +92,7 @@ export const goreleaserDiscoverer: DiscovererOf<'goreleaser'> = {
 			if (!goreleaserConfig.test(path)) continue;
 			const parsed = yaml(source);
 			if (Result.isFailure(parsed)) {
-				result.diagnostics.push(fileProblem(path, 'invalid-manifest', `cannot safely discover configuration`));
+				result.diagnostics.push(fileProblem(path, 'invalid-manifest', 'invalid YAML'));
 				continue;
 			}
 			const config = parsed.success;

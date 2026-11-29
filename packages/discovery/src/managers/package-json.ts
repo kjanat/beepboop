@@ -12,7 +12,7 @@ export function* packageManifests(
 		if (path !== 'package.json' && !path.endsWith('/package.json')) continue;
 		const parsed = Result.try(() => object(JSON.parse(source)));
 		if (Result.isFailure(parsed)) {
-			diagnostics.push(fileProblem(path, 'invalid-manifest', `cannot safely discover configuration`));
+			diagnostics.push(fileProblem(path, 'invalid-manifest', 'invalid JSON'));
 			continue;
 		}
 		yield { path, manifest: parsed.success };

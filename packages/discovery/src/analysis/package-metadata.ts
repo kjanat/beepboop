@@ -93,13 +93,13 @@ function missing(snapshot: Snapshot, pkg: Package): string[] {
 }
 
 export function metadataDiagnostics(snapshot: Snapshot, packages: readonly Package[]): Diagnostic[] {
-	return packages.flatMap(pkg => {
+	return packages.flatMap((pkg): Diagnostic[] => {
 		const fields = missing(snapshot, pkg);
 		return fields.length
 			? [{
-				code: 'package-metadata' as const,
-				severity: 'warning' as const,
-				subject: { kind: 'package' as const, key: packageId(pkg) },
+				code: 'package-metadata',
+				severity: 'warning',
+				subject: { kind: 'package', key: packageId(pkg) },
 				message: `${pkg.name} (${pkg.manifest}) lacks ${fields.join(', ')}`,
 			}]
 			: [];

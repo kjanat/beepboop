@@ -5,6 +5,7 @@ import { discoverNpmTargets } from '@/discovery/managers/npm-targets.ts';
 import { packageManifests } from '@/discovery/managers/package-json.ts';
 import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, publishable, registry } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
@@ -65,7 +66,7 @@ export const npmDiscoverer: DiscovererOf<'npm'> = {
 	name: 'npm',
 	discover(snapshot) {
 		const inventory = emptyInventory();
-		const detected = new Set<import('@/domain/catalog.ts').ManagerName>();
+		const detected = new Set<ManagerName>();
 		const optional = new Map<string, string[]>();
 		for (const { path, manifest: pkg } of packageManifests(snapshot, inventory.diagnostics)) {
 			if (typeof object(pkg.engines).vscode === 'string') continue;

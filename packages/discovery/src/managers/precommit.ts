@@ -4,6 +4,8 @@ import { isMap, isScalar, isSeq } from 'yaml';
 import { hookConfig } from '@/domain/catalog.ts';
 import type { Edit, HookReference, Snapshot } from '@/domain/inventory.ts';
 import { validYaml } from '@/domain/parsing/yaml.ts';
+import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
@@ -35,12 +37,15 @@ function entries(source: string): Result.Result<Entry[], DomainError> {
 		return found;
 	});
 }
-export function discoverHooks(snapshot: Snapshot): Result.Result<HookReference[], DomainError> {
+export function discoverHooks(snapshot: Snapshot): Result.Result<HookReference[], Diagnostic> {
 	return Result.gen(function*() {
 		const references: HookReference[] = [];
 		for (const [path, source] of Object.entries(snapshot.files)) {
 			if (!hookConfig.test(path)) continue;
-			for (const entry of yield* entries(source)) {
+			const found = entries(source).pipe(
+				Result.mapError(error => fileProblem(path, 'invalid-manifest', error.message)),
+			);
+			for (const entry of yield* found) {
 				references.push({ path, repository: entry.repository, ref: String(entry.rev.value) });
 			}
 		}

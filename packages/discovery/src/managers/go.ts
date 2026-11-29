@@ -79,7 +79,7 @@ export const goDiscoverer: DiscovererOf<'go'> = {
 			if (path !== 'go.mod' && !path.endsWith('/go.mod')) continue;
 			const mod = parseGoMod(source);
 			if (mod) modules.push({ path, mod });
-			else inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', `cannot safely discover configuration`));
+			else inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', 'no module directive'));
 		}
 		const rootModule = modules.find(entry => entry.path === 'go.mod');
 		const vanityRoot = rootModule ? splitModulePath(rootModule.mod.module)?.prefix : undefined;

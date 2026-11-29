@@ -5,6 +5,7 @@ import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { workflowEvents } from '@/discovery/release-graph/calls.ts';
 import { actionRole } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { workflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
@@ -12,7 +13,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 	name: 'workflow',
 	discover(snapshot) {
 		const inventory = emptyInventory();
-		const detected = new Set<import('@/domain/catalog.ts').ManagerName>();
+		const detected = new Set<ManagerName>();
 		for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 			if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) continue;
 			const parsed = Result.all({
@@ -20,7 +21,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 				workflow: yaml(source),
 			});
 			if (Result.isFailure(parsed)) {
-				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', `cannot safely discover configuration`));
+				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', parsed.failure.message));
 				continue;
 			}
 			const { evidence, workflow } = parsed.success;

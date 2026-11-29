@@ -4,6 +4,7 @@ import { editTomlVersion, object } from '@/discovery/managers/manifest-editing.t
 import type { DiscovererOf } from '@/discovery/managers/registry.ts';
 import { emptyInventory } from '@/discovery/managers/registry.ts';
 import { cargoMembers } from '@/discovery/managers/workspaces.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -28,11 +29,11 @@ function editWorkspaceVersion(before: string, version: string): string | undefin
 	return after !== undefined && workspaceVersion(after) === version ? after : undefined;
 }
 
-export const cargoDiscoverer = {
+export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 	name: 'cargo',
 	discover(snapshot) {
 		const inventory = emptyInventory();
-		const detected = new Set<import('@/domain/catalog.ts').ManagerName>();
+		const detected = new Set<ManagerName>();
 		const root = Result.try(() => object(parseToml(snapshot.files['Cargo.toml'] ?? '')));
 		if (Result.isFailure(root)) {
 			inventory.diagnostics.push(fileProblem('Cargo.toml', 'invalid-manifest', 'invalid TOML'));
@@ -55,7 +56,9 @@ export const cargoDiscoverer = {
 			const inherited = object(pkg.version).workspace === true;
 			const version = inherited ? object(workspace.package).version : pkg.version;
 			if (!manifest || (typeof pkg.name === 'string' && typeof version !== 'string')) {
-				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', `cannot safely discover configuration`));
+				inventory.diagnostics.push(
+					fileProblem(path, 'invalid-manifest', manifest ? 'package version is not a string' : 'invalid TOML'),
+				);
 				continue;
 			}
 			if (typeof pkg.name !== 'string' || typeof version !== 'string') continue;
@@ -158,4 +161,4 @@ export const cargoDiscoverer = {
 			}
 		});
 	},
-} satisfies DiscovererOf<'cargo'>;
+};

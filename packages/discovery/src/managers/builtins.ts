@@ -53,7 +53,7 @@ export const discoverers = {
 				result.references = hooks.success;
 				if (result.references.length) result.managers.push('pre-commit');
 			} else {
-				result.diagnostics.push({ code: 'invalid-manifest', severity: 'blocking', message: hooks.failure.message });
+				result.diagnostics.push(hooks.failure);
 			}
 			return result;
 		},
