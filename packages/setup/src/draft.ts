@@ -65,11 +65,7 @@ import { evidence, requirablePackage, storedConfiguration, suggested } from '@/s
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
-import {
-	integrateReleaseWorkflow,
-	integrateWorkflow,
-	workflowActions,
-} from '@/setup/workflows/integrate.ts';
+import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
 import { startWorkflow } from '@/setup/workflows/start.ts';
 
 export const branchConflictBlocker =
