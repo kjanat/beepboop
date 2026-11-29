@@ -1,22 +1,23 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
+import { call, cliTransport } from '@root/test/support/client.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Result, Schema } from 'effect';
-import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import { routes } from '@/contract/routes.ts';
 import type {
 	PendingWinGetSubmission,
-	WinGetCommitCheckRuns,
-	WinGetCommitStatus,
 	WinGetPlan,
 	WinGetSubmission,
 	WinGetSubmissionCheckOutcome,
-} from '@/publication/winget/submission.ts';
+} from '@/domain/winget-submission.ts';
+import { openWinGetSubmissionStates, winGetSubmissionStates } from '@/domain/winget-submission.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { WinGetCommitCheckRuns, WinGetCommitStatus } from '@/publication/winget/submission.ts';
 import {
 	failedWinGetSubmission,
-	openWinGetSubmissionStates,
 	parseSubmission,
 	winGetSubmissionCheckOutcomeOfCommit,
 	winGetSubmissionFromPullRequest,
@@ -25,7 +26,6 @@ import {
 	winGetSubmissionPullRequest,
 	winGetSubmissionRetryable,
 	winGetSubmissionReviewOutcomeOfPullRequestReviews,
-	winGetSubmissionStates,
 } from '@/publication/winget/submission.ts';
 
 let world: World;
@@ -240,6 +240,16 @@ test('WinGet review outcome follows the latest deciding review of each reviewer'
 	).toEqual(Result.succeed('changes-requested'));
 	expect(Result.isFailure(winGetSubmissionReviewOutcomeOfPullRequestReviews([{ state: 'APPROVED', user: null }])))
 		.toBe(true);
+});
+
+test('the WinGet list answers every stored submission in the typed contract shape', async () => {
+	for (const [index, submission] of submissionOfEveryState.entries()) {
+		await world.db.prepare('INSERT INTO winget_submissions(id,package,version,document,updated_at) VALUES(?,?,?,?,?)')
+			.bind(`42:${index}`, plan.packageIdentifier, `1.1.${index}`, JSON.stringify(submission), index).run();
+	}
+	const listed = await call(routes.wingetList, {}, cliTransport(world, await world.cliSession()));
+	expect(listed).toHaveLength(submissionOfEveryState.length);
+	expect(listed).toEqual(expect.arrayContaining(submissionOfEveryState));
 });
 
 test('reconciling an open WinGet submission stores its validation and review outcome', async () => {

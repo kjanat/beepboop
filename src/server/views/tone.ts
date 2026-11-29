@@ -4,8 +4,8 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
+import type { WinGetSubmissionState } from '@/domain/winget-submission.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
-import type { WinGetSubmissionState } from '@/publication/winget/submission.ts';
 import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
 import { checksPolicy, executionStateLabel, releaseProgress } from '@/release/domain/summaries.ts';
 

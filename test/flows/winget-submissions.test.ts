@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1.ts';
 import { Effect } from 'effect';
-import { sql } from '@/persistence/d1/database.ts';
-import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 import type {
 	PendingWinGetSubmission,
 	PullRequestWinGetSubmission,
 	PullRequestWinGetSubmissionState,
-} from '@/publication/winget/submission.ts';
+} from '@/domain/winget-submission.ts';
+import { sql } from '@/persistence/d1/database.ts';
+import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 
 function submission(
 	repositoryId: number,

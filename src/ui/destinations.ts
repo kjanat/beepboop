@@ -1,6 +1,7 @@
 import type { DownstreamManifestOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
 import { isDownstreamManifestOutcome, registryDestination, winget } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
+import type { WinGetSubmissionReviewOutcome, WinGetSubmissionState } from '@/domain/winget-submission.ts';
 import type { ManifestOutcome } from '@/publication/destinations.ts';
 import {
 	destinationHref,
@@ -9,7 +10,6 @@ import {
 	primaryState,
 	repositoryDownstreamManifestOutcomes,
 } from '@/publication/destinations.ts';
-import type { WinGetSubmissionReviewOutcome, WinGetSubmissionState } from '@/publication/winget/submission.ts';
 
 export interface DestinationEntry {
 	label: string;

@@ -10,6 +10,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { readiness } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import type { PendingWinGetSubmission, WinGetPlan, WinGetSubmission } from '@/domain/winget-submission.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
@@ -26,12 +27,7 @@ import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
 import { WinGetSubmissions } from '@/publication/adapters/d1/winget-submissions.ts';
 import { generateManifests, renderManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
-import type {
-	PendingWinGetSubmission,
-	WinGetPlan,
-	WinGetRelease,
-	WinGetSubmission,
-} from '@/publication/winget/submission.ts';
+import type { WinGetRelease } from '@/publication/winget/submission.ts';
 import {
 	failedWinGetSubmission,
 	parseSubmission,

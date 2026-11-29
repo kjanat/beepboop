@@ -8,8 +8,8 @@ import type {
 } from '@/domain/destinations.ts';
 import { downstreamManifestFile, downstreamManifestKey, isDownstreamManifestOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
+import type { WinGetSubmission, WinGetSubmissionState } from '@/domain/winget-submission.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
-import type { WinGetSubmission, WinGetSubmissionState } from '@/publication/winget/submission.ts';
 import { winGetSubmissionPullRequest } from '@/publication/winget/submission.ts';
 
 export type ManifestOutcome =

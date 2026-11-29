@@ -47,6 +47,7 @@ import { setupPlan } from '@/domain/setup-plan.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
+import { winGetSubmissionSchema } from '@/domain/winget-submission.ts';
 import { reportedArtifactSchema, reportedPublicationSchema } from '@/domain/workflow-report.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
@@ -118,7 +119,7 @@ export const routes = {
 		auth: 'admin',
 		idempotent: true,
 		request: none,
-		response: Schema.Unknown,
+		response: mutableArray(winGetSubmissionSchema),
 	}),
 	repositoriesList: route({
 		method: 'GET',
@@ -186,7 +187,7 @@ export const routes = {
 		auth: 'admin',
 		idempotent: false,
 		request: mutableStruct({ repositoryId: id, releaseId: id, digest: text }),
-		response: Schema.Unknown,
+		response: winGetSubmissionSchema,
 	}),
 	repositoriesResolve: route({
 		method: 'POST',
