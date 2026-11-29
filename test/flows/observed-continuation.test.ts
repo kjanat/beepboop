@@ -8,6 +8,7 @@ import { Automation } from '@/automation/service.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { ReleaseHistory } from '@/release/domain/history.ts';
 
 let world: World;
@@ -39,7 +40,7 @@ async function observed(count = 1) {
 		createExecution(ready, {
 			stream: 'main',
 			operation: 'check',
-			eventId: 'observed:9001',
+			trigger: parseExecutionTrigger('observed:9001'),
 			sourceSha: stored.sha,
 			observed: true,
 		}),
@@ -186,7 +187,7 @@ test('suspension during reconciliation prevents subsequent executions from advan
 					streams: { ...ready.configuration.streams, second: defined(ready.configuration.streams.main) },
 				},
 			},
-			{ stream: 'second', operation: 'follow0', eventId: 'second', sourceSha: stored.sha },
+			{ stream: 'second', operation: 'follow0', trigger: parseExecutionTrigger('second'), sourceSha: stored.sha },
 		),
 	);
 	next.state = 'ready';
@@ -253,7 +254,7 @@ test('settled history uses no per-execution D1 access budget before newer active
 		await storage.put(`execution:history-${i}`, {
 			...unstarted,
 			id: `history-${i}`,
-			eventId: `history-${i}`,
+			trigger: parseExecutionTrigger(`history-${i}`),
 			state: i % 3 === 0 ? 'cancelled' : i % 3 === 1 ? 'failed' : 'succeeded',
 			version: '0.0.1',
 			publications: [],
@@ -271,7 +272,7 @@ test('settled history uses no per-execution D1 access budget before newer active
 	});
 	await world.wait(20_000);
 	expect((await executions(repository)).find(run => run.id === execution.id)?.state).toBe('succeeded');
-	expect((await executions(repository)).filter(run => run.eventId === execution.eventId && run.operation === 'follow0'))
+	expect((await executions(repository)).filter(run => executionTriggerKey(run.trigger) === executionTriggerKey(execution.trigger) && run.operation === 'follow0'))
 		.toHaveLength(1);
 	expect(accessReads).toBeLessThan(20);
 	const before = accessReads;

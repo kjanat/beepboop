@@ -107,7 +107,7 @@ function observed(context: EnrolledContext, stream: string, operation: string, v
 			createExecution(enrollment, {
 				stream,
 				operation,
-				eventId: `observed:${identity.runId}`,
+				trigger: { kind: 'observed', runId: identity.runId },
 				sourceSha: identity.sha,
 				version,
 				observed: true,

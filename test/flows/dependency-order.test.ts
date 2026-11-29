@@ -19,6 +19,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 import { compileReleaseSet } from '@/release/domain/release-set.ts';
@@ -151,7 +152,7 @@ async function compile(
 		repository: 'octo/widget',
 		stream: 'main',
 		operation: 'prepare',
-		eventId: 'release-set',
+		trigger: parseExecutionTrigger('release-set'),
 		configuration,
 		configurationSha: 'c'.repeat(40),
 		presetShas: {},

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, Preparation, ReleasePlan } from '@/release/domain/execution/types.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
 
@@ -32,7 +33,7 @@ function execution(bump: 'commit' | 'pr', fields: Partial<Execution> = {}): Exec
 			version: '1.1.0',
 			configurationSha: 'configuration',
 			sourceSha: 's'.repeat(40),
-			eventId: 'manual-p',
+			trigger: parseExecutionTrigger('manual-p'),
 			configuration: {
 				extends: [],
 				managers: ['npm'],

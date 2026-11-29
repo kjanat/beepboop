@@ -36,7 +36,7 @@ const scheduleStreams = Effect.fnUntraced(
 					const execution = yield* createExecution(ready, {
 						stream: streamName,
 						operation,
-						eventId: `schedule:${tick}`,
+						trigger: { kind: 'schedule', tick },
 						sourceSha: ready.sha,
 					});
 					yield* automation.enqueue(ready, execution);

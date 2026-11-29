@@ -5,6 +5,7 @@ import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts'
 import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { dispatchedExecution } from '@/release/http/workflow.ts';
 
 const identity: RunIdentity = {
@@ -64,7 +65,7 @@ test('the token check sees the run title and workflow of the execution', () => {
 		version: '1.0.0',
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: 'manual',
+		trigger: parseExecutionTrigger('manual'),
 		configuration: { extends: [], managers: ['npm'], subscriptions: [], streams: {} },
 		publications: [],
 		operation: 'release',

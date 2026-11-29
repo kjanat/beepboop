@@ -26,6 +26,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { planRefs, refsLanded, streamModuleTagPrefixes } from '@/release/domain/refs.ts';
 import type { SetupChoices } from '@/setup/types.ts';
 
@@ -307,7 +308,7 @@ function releaseExecution(packages: Package[], phase: 'version' | 'aliases' = 'v
 			createExecution(repository, {
 				stream: 'main',
 				operation: 'release',
-				eventId: `release:1.1.0:${commit}`,
+				trigger: parseExecutionTrigger(`release:1.1.0:${commit}`),
 				sourceSha: commit,
 				version: '1.1.0',
 			})

@@ -8,6 +8,7 @@ import { Effect } from 'effect';
 import { Store } from '@/automation/store.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
 let world: World;
 eachWorld(created => {
@@ -25,7 +26,7 @@ async function fixture(state: 'running' | 'blocked' | 'verifying' | 'failed' | '
 	const execution = await world.run(createExecution(ready, {
 		stream: 'main',
 		operation: 'release',
-		eventId: 'cancel',
+		trigger: parseExecutionTrigger('cancel'),
 		sourceSha: source,
 		version: '1.0.0',
 	}));

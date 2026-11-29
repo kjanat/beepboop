@@ -9,6 +9,7 @@ import { decodeSync } from '@/kernel/schema/structs.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
@@ -258,7 +259,7 @@ test('implicit release stage selection survives storage and uses reported versio
 		stream: 'main',
 		operation: releaseOperation,
 		observed: true,
-		eventId: 'test',
+		trigger: parseExecutionTrigger('test'),
 		sourceSha: sha,
 		version: '1.2.3',
 	}));

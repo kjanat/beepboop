@@ -220,7 +220,7 @@ export class AutomationService {
 					deriveExecution(execution, repository, {
 						stream: execution.stream,
 						operation,
-						eventId: execution.eventId,
+						trigger: execution.trigger,
 						sourceSha: execution.sourceSha,
 						version: execution.version,
 						upstreamRelease: execution.upstreamRelease,
@@ -526,7 +526,7 @@ export class AutomationService {
 					createExecution(repository, {
 						stream: name,
 						operation: releaseOperation,
-						eventId: `release:${version}:${plan.sourceSha}`,
+						trigger: { kind: 'release', version, sourceSha: plan.sourceSha },
 						sourceSha: plan.sourceSha,
 						version,
 					})
@@ -575,7 +575,7 @@ export class AutomationService {
 				const releaseExecution = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,
-					eventId: `release:${version}:${snapshot.sha}`,
+					trigger: { kind: 'release', version, sourceSha: snapshot.sha },
 					sourceSha: snapshot.sha,
 					version,
 				});
@@ -737,7 +737,7 @@ export class AutomationService {
 					)
 					.sort((left, right) => right.id - left.id)[0];
 				if (!run) continue;
-				const observed = yield* executionId(repository.id, streamName, operation, `observed:${run.id}`);
+				const observed = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
 				if (!(yield* this.coordinators.execution(repository.id, observed))) {
 					yield* this.coordinators.observeRun(repository.id, run.id);
 					yield* this.store.audit('beepboop', 'release.backfill', `${repository.name}:${tag.name}:${run.id}`);

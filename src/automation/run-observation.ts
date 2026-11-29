@@ -32,6 +32,7 @@ import { canVerifyPublication, verifyPublication } from '@/publication/registrie
 import type { Observation } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { createExecution, deriveExecution, inState } from '@/release/domain/execution/execution.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
@@ -86,7 +87,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 						for (const [needed, required] of Object.entries(binding.needsJobs ?? {})) {
 							const neededBinding = stream.workflows[needed];
 							if (!neededBinding || run.path !== workflowPath(neededBinding.file)) continue;
-							const id = yield* executionId(repository.id, streamName, operation, `observed:${run.id}`);
+							const id = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
 							if (yield* executions.stored(id)) continue;
 							if (workflow === undefined) {
 								const source = yield* gateway.file(repository.name, run.path, run.head_sha, token);
@@ -110,7 +111,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 					const next = yield* deriveExecution(parent, repository, {
 						stream: gate.stream,
 						operation: gate.operation,
-						eventId: parent.eventId,
+						trigger: parent.trigger,
 						sourceSha: parent.sourceSha,
 						...(parent.version ? { version: parent.version } : {}),
 					});
@@ -162,8 +163,8 @@ export class RunObservation extends Context.Service<RunObservation, {
 						const version = tagged ? taggedVersion(stream, pattern, branch) : undefined;
 						const manifestVersions = !tagged
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
-						const eventId = `observed:${run.id}`;
-						const id = yield* executionId(repository.id, streamName, operation, eventId);
+						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
+						const id = yield* executionId(repository.id, streamName, operation, trigger);
 						if (yield* storage.has(Keys.execution, id)) {
 							const previous = yield* executions.get(id);
 							if (previous.state === 'succeeded' || (previous.runAttempt ?? 0) >= run.run_attempt) continue;
@@ -172,7 +173,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 						const created = yield* createExecution(repository, {
 							stream: streamName,
 							operation,
-							eventId,
+							trigger,
 							sourceSha: snapshot.sha,
 							version,
 							observed: true,

@@ -7,6 +7,7 @@ import { Automation } from '@/automation/service.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
 let world: World;
 eachWorld(created => {
@@ -37,7 +38,7 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
 		createExecution(ready, {
 			stream: 'main',
 			operation: 'release',
-			eventId: `release:1.0.0:${stored.sha}`,
+			trigger: parseExecutionTrigger(`release:1.0.0:${stored.sha}`),
 			sourceSha: stored.sha,
 			version: '1.0.0',
 		}),
@@ -79,7 +80,7 @@ test('a completed release dispatches its dependent workflow', async () => {
 	await world.wait(20_000);
 	const child = (await executions(repository)).find(run => run.operation === 'npm');
 	if (!child) throw new Error('Expected npm execution');
-	expect(child?.eventId).toBe(execution.eventId);
+	expect(child && executionTriggerKey(child.trigger)).toBe(executionTriggerKey(execution.trigger));
 	expect(child?.sourceSha).toBe(execution.sourceSha);
 	expect(child?.version).toBe(execution.version);
 	expect(repository.runs.some(run => run.path.endsWith('release.yml'))).toBe(false);
@@ -171,7 +172,7 @@ test('a new release supersedes pending members but recovering an older plan pres
 		operation: 'release',
 		sourceSha: execution.sourceSha,
 		version: '1.0.1',
-		eventId: `release:1.0.1:${execution.sourceSha}`,
+		trigger: parseExecutionTrigger(`release:1.0.1:${execution.sourceSha}`),
 	}));
 	next.configuration = execution.configuration;
 	await coordinator.enqueue(next);
@@ -186,6 +187,6 @@ test('a new release supersedes pending members but recovering an older plan pres
 	await coordinator.recover(execution.id, 'reconcile', 'admin');
 	const recovered = await executions(repository);
 	expect(recovered.some(run => run.id === missing.id)).toBe(true);
-	expect(recovered.filter(run => run.eventId === next.eventId && run.operation !== 'release').map(run => run.state))
+	expect(recovered.filter(run => executionTriggerKey(run.trigger) === executionTriggerKey(next.trigger) && run.operation !== 'release').map(run => run.state))
 		.toEqual(['ready', 'ready']);
 });

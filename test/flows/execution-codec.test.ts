@@ -126,3 +126,10 @@ test('a transition drops the fields the next state cannot have', async () => {
 	expect('cancelledBy' in inState(cancelled, 'failed')).toBe(false);
 	expect(inState(waiting, 'awaiting-approval').approvalRequest?.actor).toBe('octo');
 }, 30_000);
+
+test('a stored execution with an event ID string loads with its typed trigger', async () => {
+	const { trigger: _trigger, ...document } = await storedDocument();
+	expect(decodeExecutionV1({ ...document, eventId: 'observed:5' }).trigger).toEqual({ kind: 'observed', runId: 5 });
+	expect(decodeExecutionV1({ ...document, eventId: 'manual' }).trigger).toEqual({ kind: 'legacy', key: 'manual' });
+	expect(() => decodeExecutionV1(document)).toThrow('Stored execution has no trigger');
+}, 30_000);

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { Effect, Exit } from 'effect';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { ReleaseHistory } from '@/release/domain/history.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
 
@@ -14,7 +15,7 @@ function execution(id: string, version = '1.0.0') {
 		version,
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: `manual-${id}`,
+		trigger: parseExecutionTrigger(`manual-${id}`),
 		configuration: {
 			extends: [],
 			managers: ['npm'],

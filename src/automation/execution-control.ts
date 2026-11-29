@@ -125,7 +125,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const storeReleasePlan = Effect.fnUntraced(function*(releaseExecution: Execution, existing: boolean) {
 				if (
 					releaseExecution.operation !== releaseOperation || releaseExecution.releaseSet
-					|| !releaseExecution.eventId.startsWith('release:')
+					|| releaseExecution.trigger.kind !== 'release'
 				) {
 					return false;
 				}
@@ -149,7 +149,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const member = yield* deriveExecution(releaseExecution, revision, {
 						operation,
 						stream: releaseExecution.stream,
-						eventId: releaseExecution.eventId,
+						trigger: releaseExecution.trigger,
 						sourceSha: releaseExecution.sourceSha,
 						version: releaseExecution.version,
 					});

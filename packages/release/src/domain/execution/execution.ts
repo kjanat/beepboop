@@ -20,6 +20,7 @@ import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Configuration,
 	Execution,
@@ -35,7 +36,7 @@ import { streamModuleTags } from '@/release/domain/refs.ts';
 export interface ExecutionRequest {
 	stream: string;
 	operation: string;
-	eventId: string;
+	trigger: ExecutionTrigger;
 	sourceSha: string;
 	version?: string | undefined;
 	observed?: boolean;
@@ -95,7 +96,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
 
-		const { stream: streamName, operation, eventId, version, upstreamRelease } = request;
+		const { stream: streamName, operation, trigger, version, upstreamRelease } = request;
 		const observed = request.observed === true;
 		const stream = source.configuration.streams[streamName];
 		if (!stream) return yield* precondition('Unknown stream');
@@ -105,7 +106,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			? stream.release.workflow
 			: stream.workflows[operation];
 		if (!binding) return yield* precondition('Operation has no workflow binding');
-		if (binding.backfill && !eventId.startsWith('backfill:')) return yield* precondition('Start backfills in Beepboop');
+		if (binding.backfill && trigger.kind !== 'backfill') return yield* precondition('Start backfills in Beepboop');
 		if (binding.each === 'package' && request.perPackage !== true) {
 			return yield* precondition('Per-package operations run inside a release set');
 		}
@@ -127,10 +128,10 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 				`Companion module ${absent} of stream ${streamName} is missing from discovery; refresh discovery or remove it from companionModules`,
 			);
 		}
-		const id = yield* executionId(source.repositoryId, streamName, operation, eventId);
+		const id = yield* executionId(source.repositoryId, streamName, operation, trigger);
 		const dependencies = yield* Effect.forEach(
 			binding.needs ?? [],
-			need => executionId(source.repositoryId, streamName, need, eventId),
+			need => executionId(source.repositoryId, streamName, need, trigger),
 			{ concurrency: 'unbounded' },
 		);
 		const execution: Execution = {
@@ -140,7 +141,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			repository: source.repository,
 			stream: streamName,
 			operation,
-			eventId,
+			trigger,
 			configuration: structuredClone(source.configuration),
 			configurationSha: source.configurationSha,
 			presetShas: { ...source.presetShas },

@@ -16,6 +16,7 @@ import {
 } from '@/persistence/durable/release-stage-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 
@@ -99,7 +100,7 @@ function storedExecution(stage: 'before' | 'after') {
 		version: '1.0.0',
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: 'release:1',
+		trigger: parseExecutionTrigger('release:1'),
 		configuration: storedConfiguration(before ? storedStreamBeforeRename() : storedStreamAfterRename(), operation),
 		operation,
 		presetShas: {},
@@ -238,7 +239,7 @@ test('the coordinator rewrites stored executions once before it reads them', asy
 });
 
 test('execution and plan identities of the release stage keep the hashes of stored runs', async () => {
-	const hashed = (operation: string) => Effect.runPromise(executionId(1, 'main', operation, 'release:1'));
+	const hashed = (operation: string) => Effect.runPromise(executionId(1, 'main', operation, parseExecutionTrigger('release:1')));
 	const stored = (operation: string) => sha256Hex(JSON.stringify([1, 'main', operation, 'release:1']));
 	expect(await hashed('release')).toBe(await stored('promote'));
 	expect(await hashed('observe-release')).toBe(await stored('release'));

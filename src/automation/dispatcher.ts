@@ -92,7 +92,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					moved
 					&& !(run !== null && run.head_sha === execution.sourceSha && (yield* refs.versionTagged(execution)))
 				) return yield* precondition(moved);
-				if (run !== null && execution.eventId.startsWith('observed:') && run.conclusion === 'success') {
+				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
 					return yield* precondition(
 						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,
 					);

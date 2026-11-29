@@ -6,6 +6,7 @@ import { startLabels } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { publishWhenNames, publishWhenSentences } from '@/domain/setup-terms.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, PreparationPlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';
 
@@ -33,7 +34,7 @@ export function createReleasePreparation(
 		const execution = yield* createExecution(repository, {
 			stream,
 			operation: prepareOperation,
-			eventId: `plan:${identity}`,
+			trigger: { kind: 'plan', planId: identity },
 			sourceSha: repository.sha,
 			version: plan._tag === 'Release' ? plan.version : undefined,
 		});
@@ -62,8 +63,8 @@ function createManagedPreparation(
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');
 		const identity = yield* planIdentity(plan, repository);
-		const eventId = `plan:${identity}`;
-		const id = yield* executionId(repository.id, stream, prepareOperation, eventId);
+		const trigger: ExecutionTrigger = { kind: 'plan', planId: identity };
+		const id = yield* executionId(repository.id, stream, prepareOperation, trigger);
 		const versions = plan._tag === 'Release'
 			? plan.version
 			: plan.groups.map(group => `${group.id} ${group.version}`).join(', ');
@@ -74,7 +75,7 @@ function createManagedPreparation(
 			repository: repository.name,
 			stream,
 			operation: prepareOperation,
-			eventId,
+			trigger,
 			configuration: structuredClone(configuration),
 			configurationSha: repository.sha,
 			presetShas: { ...repository.presetShas },

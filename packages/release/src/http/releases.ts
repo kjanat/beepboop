@@ -110,7 +110,8 @@ function taggedRestart(
 		const releaseExecutions = yield* service.coordinators.releaseExecutions(repository.id, name, version);
 		const stopped = releaseExecutions.filter(execution =>
 			(execution.state === 'failed' || execution.state === 'cancelled')
-			&& execution.eventId === `release:${version}:${execution.sourceSha}` && releaseCommit(execution) === tag.commit
+			&& execution.trigger.kind === 'release' && execution.trigger.version === version
+			&& execution.trigger.sourceSha === execution.sourceSha && releaseCommit(execution) === tag.commit
 		);
 		const [restart] = stopped;
 		if (
@@ -305,7 +306,7 @@ export function beginRelease(
 			const releaseExecution = yield* createExecution(repository, {
 				stream: name,
 				operation: releaseOperation,
-				eventId: `release:${plan.version}:${plan.sourceSha}`,
+				trigger: { kind: 'release', version: plan.version, sourceSha: plan.sourceSha },
 				sourceSha: plan.sourceSha,
 				version: plan.version,
 			});
@@ -324,7 +325,7 @@ export function beginRelease(
 				? createExecution(repository, {
 					stream: name,
 					operation: prepareOperation,
-					eventId: `plan:${planId}`,
+					trigger: { kind: 'plan', planId },
 					sourceSha: repository.sha,
 					version: plan.version,
 				})

@@ -6,6 +6,7 @@ import { Store } from '@/automation/store.ts';
 import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
 function execution(id: string, verifying = false) {
 	return {
@@ -16,7 +17,7 @@ function execution(id: string, verifying = false) {
 		version: '1.0.0',
 		configurationSha: 'config',
 		sourceSha: 'source',
-		eventId: id,
+		trigger: parseExecutionTrigger(id),
 		configuration: {
 			extends: [],
 			managers: ['npm'],

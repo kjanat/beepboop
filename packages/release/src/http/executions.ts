@@ -112,7 +112,7 @@ export const executionEndpoints = {
 			const backfill = yield* createExecution(repository, {
 				stream: parent.stream,
 				operation: input.operation,
-				eventId: `backfill:${parent.id}:${repository.sha}`,
+				trigger: { kind: 'backfill', parentId: parent.id, sourceSha: repository.sha },
 				sourceSha: release.commit,
 				version: release.version,
 				upstreamRelease: release,

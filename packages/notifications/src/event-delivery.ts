@@ -8,7 +8,7 @@ import type { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import { matchesSubscription } from '@/notifications/subscriptions.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution, SubscriptionDelivery } from '@/release/domain/execution/types.ts';
-import { executionId } from '@/release/domain/identity-keys.ts';
+import { subscriptionIssueId } from '@/release/domain/identity-keys.ts';
 
 export interface EventDelivery {
 	readonly events: ReleaseEvents;
@@ -73,7 +73,7 @@ export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery,
 			if (!matchesSubscription(subscription, event)) continue;
 			if ('issue' in subscription) {
 				if (!event.version) continue;
-				const id = yield* executionId(repository.id, subscription.id, 'issue', `package:${event.id}`);
+				const id = yield* subscriptionIssueId(repository.id, subscription.id, event.id);
 				deliveries.push({
 					id,
 					eventId: event.id,
@@ -89,7 +89,7 @@ export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery,
 				createExecution(repository, {
 					stream: subscription.stream,
 					operation: subscription.operation,
-					eventId: `${subscription.id}:${event.id}`,
+					trigger: { kind: 'subscription', subscriptionId: subscription.id, eventId: event.id },
 					sourceSha: repository.sha,
 					version: event.version,
 					upstreamRelease: event.release,

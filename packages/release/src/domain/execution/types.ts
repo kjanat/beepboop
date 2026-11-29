@@ -10,6 +10,7 @@ import type { Publication } from '@/publication/publication.ts';
 import type { PublishKind } from '@/publication/publish-pace.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
@@ -121,7 +122,7 @@ export interface ExecutionCommonFields {
 	repository: string;
 	stream: string;
 	operation: string;
-	eventId: string;
+	trigger: ExecutionTrigger;
 	configuration: Configuration;
 	configurationSha: string;
 	presetShas: Record<string, string>;

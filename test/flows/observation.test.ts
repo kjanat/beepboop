@@ -24,6 +24,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
 import type { SetupChoices } from '@/setup/types.ts';
@@ -581,7 +582,7 @@ test('a run that registers itself records the namespace of the ref it ran on', a
 	const journal = await world.coordinator(repository).exportJournal();
 	for (const entry of journal.filter(candidate => candidate.key.startsWith('execution:'))) {
 		const execution = decodeExecutionV1(entry.value);
-		registered.push([execution.eventId, execution.refNamespace]);
+		registered.push([executionTriggerKey(execution.trigger), execution.refNamespace]);
 	}
 	expect(registered.sort()).toEqual([['observed:9001', 'tags'], ['observed:9002', 'heads']]);
 });

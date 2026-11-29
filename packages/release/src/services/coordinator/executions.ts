@@ -100,13 +100,13 @@ export class Executions extends Context.Service<Executions, {
 			const commit = (entries: readonly [Committed, ...Committed[]], extra?: readonly Write[]) =>
 				journal.commit(entries, extra).pipe(Effect.andThen(history.record(entries)));
 			const pendingContinuations = Effect.fnUntraced(function*(observed: Execution) {
-				if (observed.state !== 'succeeded' || !observed.eventId.startsWith('observed:')) return [];
+				if (observed.state !== 'succeeded' || observed.trigger.kind !== 'observed') return [];
 				const bindings = Object.entries(observed.configuration.streams[observed.stream]?.workflows ?? {}).filter((
 					[, binding],
 				) => binding.mode !== 'observe' && binding.needs?.includes(observed.operation));
 				const missing: string[] = [];
 				for (const [operation] of bindings) {
-					const id = yield* executionId(observed.repositoryId, observed.stream, operation, observed.eventId);
+					const id = yield* executionId(observed.repositoryId, observed.stream, operation, observed.trigger);
 					if (!(yield* stored(id))) missing.push(operation);
 				}
 				return missing;
@@ -121,7 +121,7 @@ export class Executions extends Context.Service<Executions, {
 					const execution = yield* deriveExecution(observed, record, {
 						stream: observed.stream,
 						operation,
-						eventId: observed.eventId,
+						trigger: observed.trigger,
 						sourceSha: observed.sourceSha,
 						...(observed.version ? { version: observed.version } : {}),
 					});

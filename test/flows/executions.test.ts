@@ -6,6 +6,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ExecutionCommitted } from '@/release/services/coordinator/executions.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
@@ -26,7 +27,7 @@ function execution(id: string, fields: Partial<Execution> = {}): Execution {
 			version: '1.0.0',
 			configurationSha: 'configuration',
 			sourceSha: 'source',
-			eventId: `manual-${id}`,
+			trigger: parseExecutionTrigger(`manual-${id}`),
 			configuration: {
 				extends: [],
 				managers: ['npm'],
@@ -220,7 +221,7 @@ test('a failing listener fails the put after the commit and stops the listeners 
 
 test('only a succeeded observed run with a waiting operation has continuations, and they need the repository', async () => {
 	const memory = new MemoryStorage();
-	const base = execution('o', { state: 'succeeded', eventId: 'observed:push:1', operation: 'prepare' });
+	const base = execution('o', { state: 'succeeded', trigger: { kind: 'observed', runId: 1 }, operation: 'prepare' });
 	const main = base.configuration.streams.main;
 	if (!main) throw new Error('No main stream');
 	const publish = { file: 'publish.yml', inputs: {}, required: true, needs: ['prepare'] };
@@ -236,7 +237,7 @@ test('only a succeeded observed run with a waiting operation has continuations, 
 			return {
 				pending: yield* executions.pendingContinuations(observed),
 				running: yield* executions.pendingContinuations(inState(observed, 'running')),
-				manual: yield* executions.pendingContinuations({ ...observed, eventId: 'manual-o' }),
+				manual: yield* executions.pendingContinuations({ ...observed, trigger: parseExecutionTrigger('manual-o') }),
 				refused: yield* Effect.flip(executions.continuations(observed)),
 			};
 		}),

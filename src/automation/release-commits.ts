@@ -59,9 +59,9 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				return yield* kept(execution.sourceSha);
 			});
 			const contains = Effect.fnUntraced(function*(execution: Execution, sha: string, token: string) {
-				if (execution.eventId.startsWith('backfill:')) return sha === execution.configurationSha;
+				if (execution.trigger.kind === 'backfill') return sha === execution.configurationSha;
 				if (sha === execution.sourceSha) return true;
-				if (!execution.eventId.startsWith('observed:') && !execution.currentWorkflow) {
+				if (execution.trigger.kind !== 'observed' && !execution.currentWorkflow) {
 					const all = yield* executions.all;
 					let releaseExecution = execution.operation === releaseOperation
 						? execution
@@ -125,7 +125,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				moved: Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
 					const current = yield* head(execution, token, observedRef);
 					if (!current) return undefined;
-					if (execution.eventId.startsWith('backfill:')) {
+					if (execution.trigger.kind === 'backfill') {
 						if (current.sha !== execution.configurationSha) {
 							return 'Backfill workflow changed; start the backfill again';
 						}
@@ -150,7 +150,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						}`;
 					}
 					if (yield* contains(execution, current.sha, token)) return undefined;
-					if (!execution.eventId.startsWith('observed:')) return moved(execution, current);
+					if (execution.trigger.kind !== 'observed') return moved(execution, current);
 					return `${current.ref} at ${current.sha.slice(0, 12)} no longer contains ${execution.sourceSha.slice(0, 12)}`;
 				}),
 			});

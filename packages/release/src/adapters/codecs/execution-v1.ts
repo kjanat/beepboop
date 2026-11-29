@@ -20,6 +20,8 @@ import { outcomes } from '@/publication/publication.ts';
 import { completion, inState } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Artifact,
 	AutomationEvent,
@@ -149,6 +151,17 @@ export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
 	})),
 	publicKey: Schema.optional(Schema.String),
 });
+const shaLike = Schema.String;
+export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = Schema.Union([
+	mutableStruct({ kind: Schema.Literal('plan'), planId: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('release'), version: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('observed'), runId: Schema.Finite }),
+	mutableStruct({ kind: Schema.Literal('backfill'), parentId: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('schedule'), tick: Schema.Finite }),
+	mutableStruct({ kind: Schema.Literal('release-set'), preparationId: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('subscription'), subscriptionId: Schema.String, eventId: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
+]);
 const autoMergeMethod = Schema.Literals(autoMergeMethods);
 const autoMerge = Schema.Union([
 	mutableStruct({ method: autoMergeMethod, state: Schema.Literal('enabled') }),
@@ -248,7 +261,7 @@ const executionFields = {
 	repository: Schema.String,
 	stream: Schema.String,
 	operation: Schema.String,
-	eventId: Schema.String,
+	trigger: executionTriggerSchema,
 	configuration: storedConfiguration,
 	configurationSha: Schema.String,
 	presetShas: shas,
@@ -304,6 +317,8 @@ export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
 const storedExecutionSchema = mutableStruct({
 	...executionFields,
 	...legacyPreparationFields,
+	trigger: Schema.optional(executionTriggerSchema),
+	eventId: Schema.optional(Schema.String),
 	state: Schema.Literals(executionStates),
 	approvalRequest: Schema.optional(approvalRequest),
 	cancelledBy: Schema.optional(Schema.String),
@@ -390,8 +405,13 @@ function currentShape(stored: StoredExecution): Execution {
 		approvalRequest: storedApprovalRequest,
 		cancelledBy,
 		dispatchedAt,
-		...common
+		trigger: storedTrigger,
+		eventId,
+		...storedCommon
 	} = stored;
+	const trigger = storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
+	if (!trigger) throw invalid('Stored execution has no trigger', ['trigger']);
+	const common = { ...storedCommon, trigger };
 	const preparation = common.preparation ?? storedPreparation(stored);
 	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
 	const fields = {

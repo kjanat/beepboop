@@ -64,7 +64,10 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (!dependenciesReady(execution, dependencies)) {
 						return yield* precondition('Execution dependencies have not succeeded');
 					}
-					if (execution.attempts === 0 && execution.eventId !== `observed:${identity.runId}`) {
+					if (
+						execution.attempts === 0
+						&& !(execution.trigger.kind === 'observed' && execution.trigger.runId === identity.runId)
+					) {
 						return yield* precondition('Execution has not been dispatched');
 					}
 					if (

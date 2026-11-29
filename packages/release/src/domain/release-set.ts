@@ -11,6 +11,7 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 
@@ -33,7 +34,7 @@ function expandPackages(
 	targets: string[],
 	inventory: Inventory,
 	repositoryId: number,
-	event: string,
+	trigger: ExecutionTrigger,
 ): Effect.Effect<Execution[], DomainError> {
 	return Effect.gen(function*() {
 		const workflow = member.workflow;
@@ -58,7 +59,7 @@ function expandPackages(
 		const identified = yield* Effect.forEach(
 			selected,
 			target =>
-				executionId(repositoryId, member.stream, `${member.operation}#${target.id}`, event).pipe(
+				executionId(repositoryId, member.stream, `${member.operation}#${target.id}`, trigger).pipe(
 					Effect.map(id => ({ ...target, executionId: id })),
 				),
 			{ concurrency: 'unbounded' },
@@ -108,7 +109,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			}
 		}
 		const revision = { defaultBranch: snapshot.repository.defaultBranch, inventory };
-		const event = `release-set:${preparation.id}:${snapshot.sha}`;
+		const trigger: ExecutionTrigger = { kind: 'release-set', preparationId: preparation.id, sourceSha: snapshot.sha };
 		const operations: Execution[] = [];
 		const names = new Set(plan.operations.map(op => op.id));
 		for (const operation of plan.operations) {
@@ -116,7 +117,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			const execution = yield* deriveExecution(preparation, revision, {
 				stream: preparation.stream,
 				operation: operation.id,
-				eventId: event,
+				trigger,
 				sourceSha: snapshot.sha,
 				version: operation.version,
 				perPackage: true,
@@ -161,7 +162,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			};
 			execution.dependencies = yield* Effect.forEach(
 				needs,
-				name => executionId(preparation.repositoryId, preparation.stream, name, event),
+				name => executionId(preparation.repositoryId, preparation.stream, name, trigger),
 				{ concurrency: 'unbounded' },
 			);
 			execution.releaseSet = { preparationId: preparation.id, group: operation.group, required: [] };
@@ -206,7 +207,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 							)
 						)
 						: required;
-					const expanded = yield* expandPackages(member, targets, inventory, preparation.repositoryId, event);
+					const expanded = yield* expandPackages(member, targets, inventory, preparation.repositoryId, trigger);
 					operations.splice(operations.indexOf(member), 1, ...expanded);
 					const ids = expanded.map(execution => execution.id);
 					for (const other of operations) {

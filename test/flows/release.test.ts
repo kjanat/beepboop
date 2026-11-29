@@ -38,6 +38,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution, inState, runFailedNote } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
 import {
@@ -169,12 +170,12 @@ test('a managed release travels from discovery to a verified publication', async
 	for (const execution of executions) {
 		expect(execution.id).toBe(
 			await Effect.runPromise(
-				executionId(execution.repositoryId, execution.stream, execution.operation, execution.eventId),
+				executionId(execution.repositoryId, execution.stream, execution.operation, execution.trigger),
 			),
 		);
 	}
 	const preparation = executions.find(execution => execution.operation === 'prepare');
-	expect(preparation?.eventId).toBe(`plan:${text(plan.body, 'planId')}`);
+	expect(preparation && executionTriggerKey(preparation.trigger)).toBe(`plan:${text(plan.body, 'planId')}`);
 	const succeeded = await only(api, 'release');
 	expect(journal.find(entry => entry.key.startsWith('release-event:'))?.value).toMatchObject({
 		release: { tag: 'v1.1.0', commit: merged.sha },
@@ -606,7 +607,7 @@ test('the runs page filters by repository and folds a settled release', async ()
 		inState({
 			...unstarted,
 			id: 'observed',
-			eventId: 'observed:77',
+			trigger: parseExecutionTrigger('observed:77'),
 			operation: 'crates',
 
 			publications: [],
@@ -975,7 +976,7 @@ test('a release stays publishing until the observed workflow that owns its packa
 			...succeededRelease,
 			id: 'observed',
 			operation: 'publish',
-			eventId: 'observed:1',
+			trigger: parseExecutionTrigger('observed:1'),
 			publications: [{ ...npm, outcome }],
 			createdAt: 2,
 		}, state);
@@ -1479,7 +1480,7 @@ test('a later publication of the released version creates the package tags the r
 			...releaseExecution,
 			id: 'observed-publication',
 			operation: 'npm-backfill',
-			eventId: 'observed:1',
+			trigger: parseExecutionTrigger('observed:1'),
 		}, 'succeeded'));
 		await settled(() => repository.refs.has('tags/widget-v1.1.0'));
 		const ref = repository.refs.get('tags/widget-v1.1.0');
@@ -1983,7 +1984,7 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 			createExecution(ready, {
 				stream: 'sdk',
 				operation: 'release',
-				eventId: `sdk:${sourceSha}`,
+				trigger: parseExecutionTrigger(`sdk:${sourceSha}`),
 				sourceSha,
 				version: '1.1.0',
 			}),

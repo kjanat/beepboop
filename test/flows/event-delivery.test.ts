@@ -85,7 +85,7 @@ test('a release event queues one execution for a subscribed repository and retri
 		repositoryId: repository.id,
 		stream: 'main',
 		operation: 'rebuild',
-		eventId: `follow-tool:${release.id}`,
+		trigger: { kind: 'subscription', subscriptionId: 'follow-tool', eventId: release.id },
 		version: '2.0.0',
 		upstreamRelease: release.release,
 	});

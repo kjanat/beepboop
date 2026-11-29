@@ -13,6 +13,7 @@ import {
 	unreported,
 } from '@/release/domain/execution/execution.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 
@@ -25,7 +26,7 @@ function execution(): Execution {
 		version: '1.0.0',
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: 'manual-run',
+		trigger: parseExecutionTrigger('manual-run'),
 		configuration: {
 			extends: [],
 			managers: ['npm'],

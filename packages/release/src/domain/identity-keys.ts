@@ -8,6 +8,8 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { sha256Hex } from '@/kernel/schema/ids.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
@@ -91,9 +93,21 @@ export function executionId(
 	repositoryId: number,
 	stream: string,
 	operation: string,
+	trigger: ExecutionTrigger,
+): Effect.Effect<string, DomainError> {
+	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger));
+}
+
+function identityHash(repositoryId: number, scope: string, operation: string, key: string) {
+	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, scope, operation, key])));
+}
+
+export function subscriptionIssueId(
+	repositoryId: number,
+	subscriptionId: string,
 	eventId: string,
 ): Effect.Effect<string, DomainError> {
-	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, stream, identifiedOperation(operation), eventId])));
+	return identityHash(repositoryId, subscriptionId, 'issue', `package:${eventId}`);
 }
 
 export function planIdentity(
@@ -139,9 +153,9 @@ export function releaseEventId(
 }
 
 export function sameReleaseEvent(
-	left: Pick<Execution, 'repositoryId' | 'eventId' | 'sourceSha' | 'configurationSha'>,
-	right: Pick<Execution, 'repositoryId' | 'eventId' | 'sourceSha' | 'configurationSha'>,
+	left: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
+	right: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
 ): boolean {
-	return left.repositoryId === right.repositoryId && left.eventId === right.eventId
+	return left.repositoryId === right.repositoryId && sameExecutionTrigger(left.trigger, right.trigger)
 		&& left.sourceSha === right.sourceSha && left.configurationSha === right.configurationSha;
 }

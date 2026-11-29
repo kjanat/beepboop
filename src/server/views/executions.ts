@@ -92,7 +92,7 @@ export function executionCard(run: Execution, now: number) {
 			: undefined,
 		workflowCommit: run.workflowSha
 			? undefined
-			: run.eventId.startsWith('observed:')
+			: run.trigger.kind === 'observed'
 			? 'Started on GitHub'
 			: 'Not dispatched yet',
 		preparationUrl: preparation?.url.startsWith('https://github.com/') ? preparation.url : undefined,
