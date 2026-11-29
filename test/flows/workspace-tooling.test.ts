@@ -862,6 +862,46 @@ describe('boundaries', () => {
 		]);
 	});
 
+	test('the contract package imports only the domain and kernel packages, by alias or by package name', async () => {
+		repository({
+			'tsconfig.json': aliases.replace(
+				'"@/domain/*": ["./packages/domain/src/*"]',
+				'"@/domain/*": ["./packages/domain/src/*"],\n\t\t\t"@/contract/*": ["./packages/contract/src/*"],\n\t\t\t"@/setup/*": ["./packages/setup/src/*"]',
+			),
+			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
+			'packages/kernel/src/k.ts': 'export const k = 1;\n',
+			'packages/domain/package.json':
+				'{ "name": "@beepboop/domain", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*" } }',
+			'packages/domain/src/d.ts': "import { k } from '@/kernel/k.ts';\nexport const d = k;\n",
+			'packages/setup/package.json':
+				'{ "name": "@beepboop/setup", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/domain": "workspace:*" } }',
+			'packages/setup/src/s.ts': "import { d } from '@/domain/d.ts';\nexport const s = d;\n",
+			'packages/contract/package.json': JSON.stringify({
+				name: '@beepboop/contract',
+				exports: { './*': './src/*' },
+				dependencies: {
+					'@beepboop/kernel': 'workspace:*',
+					'@beepboop/domain': 'workspace:*',
+					'@beepboop/setup': 'workspace:*',
+				},
+			}),
+			'packages/contract/src/routes.ts': [
+				"import { k } from '@/kernel/k.ts';",
+				"import { d } from '@beepboop/domain/d.ts';",
+				"import { v } from '@/contract/views.ts';",
+				"import type { S } from '@/setup/s.ts';",
+				"import { s } from '@beepboop/setup/s.ts';",
+			].join('\n'),
+			'packages/contract/src/views.ts': 'export const v = 1;\n',
+		});
+		const report = await Effect.runPromise(checkBoundaries(root));
+
+		expect(report.violations.map(describeViolation)).toEqual([
+			'packages/contract/src/routes.ts imports @/setup/s.ts from packages/setup, but packages/contract may import only packages/domain and packages/kernel',
+			'packages/contract/src/routes.ts imports @beepboop/setup/s.ts from packages/setup, but packages/contract may import only packages/domain and packages/kernel',
+		]);
+	});
+
 	test('the baseline tolerates the imports it lists and reports listed imports that stopped happening', async () => {
 		const baseline = [
 			{ file: 'packages/kernel/src/a.ts', specifier: '@/legacy.ts' },

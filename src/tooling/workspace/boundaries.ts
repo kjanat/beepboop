@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { Effect, Result, Schema } from 'effect';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, main, parse, readJson, refuse } from '@/tooling/runtime.ts';
+import type { Workspace } from '@/tooling/workspace/manifests.ts';
 import { exported, packageName, readWorkspaces } from '@/tooling/workspace/manifests.ts';
 import type { Alias } from '@/tooling/workspace/modules.ts';
 import {
@@ -45,8 +46,38 @@ export function layerOf(path: string): Layer {
 	return 'adapter';
 }
 
+const packagesImportableByRestrictedPackage: ReadonlyMap<string, readonly string[]> = new Map([
+	['contract', ['domain', 'kernel']],
+]);
+
+function restrictedPackageImport(
+	file: string,
+	specifier: string,
+	importer: Workspace,
+	dependency: Workspace,
+): Violation[] {
+	const allowed = packagesImportableByRestrictedPackage.get(importer.directory);
+	if (allowed === undefined || allowed.includes(dependency.directory)) return [];
+	return [{
+		_tag: 'RestrictedPackageImport',
+		file,
+		specifier,
+		importer: importer.base,
+		dependency: dependency.base,
+		allowed: allowed.map(directory => `packages/${directory}`),
+	}];
+}
+
 export type Violation =
 	| { readonly _tag: 'OutsidePackage'; readonly file: string; readonly specifier: string; readonly target: string }
+	| {
+		readonly _tag: 'RestrictedPackageImport';
+		readonly file: string;
+		readonly specifier: string;
+		readonly importer: string;
+		readonly dependency: string;
+		readonly allowed: readonly string[];
+	}
 	| {
 		readonly _tag: 'LayerCrossing';
 		readonly file: string;
@@ -158,6 +189,10 @@ export function describe(violation: Violation): string {
 	switch (violation._tag) {
 		case 'OutsidePackage':
 			return `${violation.file} imports ${violation.specifier}, which resolves outside any package (${violation.target})`;
+		case 'RestrictedPackageImport':
+			return `${violation.file} imports ${violation.specifier} from ${violation.dependency}, but ${violation.importer} may import only ${
+				violation.allowed.join(' and ')
+			}`;
 		case 'LayerCrossing':
 			return `${violation.file} imports ${violation.specifier}, which crosses from the ${violation.from} layer into the ${violation.to} layer`;
 		case 'MissingExtension':
@@ -222,6 +257,7 @@ export const checkBoundaries = Effect.fn('checkBoundaries')(function*(
 					continue;
 				}
 				if (dependency.directory === owner.directory) continue;
+				violations.push(...restrictedPackageImport(file, specifier, owner, dependency));
 				edges.set(owner.name, (edges.get(owner.name) ?? new Set()).add(dependency.name));
 				if (!owner.dependencies.has(dependency.name)) {
 					violations.push({ _tag: 'Undeclared', file, specifier, dependency: dependency.name });
@@ -230,6 +266,7 @@ export const checkBoundaries = Effect.fn('checkBoundaries')(function*(
 			}
 			if (platformModules.test(path) || builtins.has(path)) continue;
 			if (named && named.directory !== owner.directory) {
+				violations.push(...restrictedPackageImport(file, specifier, owner, named));
 				edges.set(owner.name, (edges.get(owner.name) ?? new Set()).add(named.name));
 			}
 			const exportedPath = named ? exported(named, known, specifier, kind) : undefined;

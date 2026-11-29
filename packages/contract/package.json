@@ -7,16 +7,8 @@
 		"./*": "./src/*"
 	},
 	"dependencies": {
-		"@beepboopbot/auth": "workspace:*",
-		"@beepboopbot/credentials": "workspace:*",
-		"@beepboopbot/discovery": "workspace:*",
 		"@beepboopbot/domain": "workspace:*",
 		"@beepboopbot/kernel": "workspace:*",
-		"@beepboopbot/notifications": "workspace:*",
-		"@beepboopbot/persistence": "workspace:*",
-		"@beepboopbot/publication": "workspace:*",
-		"@beepboopbot/release": "workspace:*",
-		"@beepboopbot/setup": "workspace:*",
 		"effect": "^4.1.2"
 	}
 }
