@@ -22,6 +22,8 @@ import type { CompletionCandidate } from '@/release/adapters/d1/completions.ts';
 import { CompletionStore } from '@/release/adapters/d1/completions.ts';
 import { executionOrderSql, validJson } from '@/release/adapters/d1/execution-order.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
+import type { ExecutionState } from '@/release/domain/execution/states.ts';
+import { executionStates } from '@/release/domain/execution/states.ts';
 import type { ActivityEntry, Execution } from '@/release/domain/execution/types.ts';
 
 export interface UnreadableExecution {
@@ -30,13 +32,21 @@ export interface UnreadableExecution {
 	repositoryId: number;
 	error: string;
 }
-const executionRow = mutableStruct({
+const executionRowFields = {
 	id: Schema.String,
 	repository_id: Schema.Finite,
-	state: Schema.String,
 	document: Schema.String,
 	created: Schema.NullOr(Schema.Finite).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
+};
+const executionRow = mutableStruct({ ...executionRowFields, state: Schema.Literals(executionStates) });
+const unnormalizedExecutionRow = mutableStruct({
+	...executionRowFields,
+	state: Schema.String,
+	revision: Schema.NullOr(Schema.Finite),
 });
+function knownExecutionState(state: string): ExecutionState {
+	return executionStates.find(known => known === state) ?? 'uncertain';
+}
 type ExecutionRow = Decoded<typeof executionRow>;
 const executionColumns = `id, repository_id, state, document, ${validJson('$.createdAt')} AS created`;
 const executionPage = 200;
@@ -99,14 +109,12 @@ export class Store {
 				...values,
 				limit,
 			).pipe(
-				Effect.flatMap(rows =>
-					parse(mutableArray(mutableStruct({ ...executionRow.fields, revision: Schema.NullOr(Schema.Finite) })), rows)
-				),
+				Effect.flatMap(rows => parse(mutableArray(unnormalizedExecutionRow), rows)),
 			);
 			if (!rows.length) return { selected: 0, changed: 0 };
 			let changed = 0;
 			const normalized = rows.map(row => {
-				let state = row.state;
+				let state = knownExecutionState(row.state);
 				try {
 					state = decodeExecutionV1(JSON.parse(row.document)).state;
 				} catch (error) {
