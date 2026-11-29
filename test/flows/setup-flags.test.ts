@@ -139,7 +139,7 @@ const cases: {
 	{
 		flags: ['version-lands'],
 		args: ['--version-lands', 'via-direct-commit'],
-		read: c => main(c).bump,
+		read: c => main(c).versionLandingRoute,
 		value: 'commit',
 	},
 	{
@@ -266,7 +266,7 @@ const legacyCases: typeof cases = [
 	{ flags: ['required'], args: ['--required', id], read: c => main(c).mustPublish, value: [id] },
 	{ flags: ['versioning'], args: ['--versioning', 'independent'], read: c => main(c).versioning, value: 'independent' },
 	{ flags: ['start'], args: ['--start', 'action'], read: c => main(c).start, value: ['action'] },
-	{ flags: ['bump'], args: ['--bump', 'commit'], read: c => main(c).bump, value: 'commit' },
+	{ flags: ['bump'], args: ['--bump', 'commit'], read: c => main(c).versionLandingRoute, value: 'commit' },
 	{ flags: ['approval'], args: ['--approval', 'merge'], read: c => main(c).approval, value: 'merge' },
 	{
 		flags: ['prepare-triggers'],
@@ -386,7 +386,7 @@ test('flags given with --choices override only their fields', async () => {
 	const stream: SetupChoices['streams'][number] = {
 		...main(proposal.choices),
 		approval: 'required',
-		bump: 'pr',
+		versionLandingRoute: 'pr',
 		start: [],
 	};
 	const file = join(directory, 'choices.json');
@@ -396,7 +396,7 @@ test('flags given with --choices override only their fields', async () => {
 	);
 	const plan = await preview(['--choices', file, '--version-lands', 'via-direct-commit', '--start-from', 'action']);
 	expect(main(plan.choices)).toEqual(main(decodeSync(setupChoicesSchema, {
-		streams: [{ ...stream, bump: 'commit', start: ['action'] }],
+		streams: [{ ...stream, versionLandingRoute: 'commit', start: ['action'] }],
 	})));
 	const refused = await app.execute([
 		'adopt',
@@ -493,7 +493,7 @@ test('flagged adopt saves a reviewable plan and stops on blockers', async () => 
 	});
 	expect([saved.exitCode, saved.stderr.join('')]).toEqual([0, '']);
 	expect(saved.stdout.join('')).toContain(`Open the setup PR with: beepboop adopt octo/tool --plan ${output} --apply`);
-	expect(main(decodeSync(previewed, await Bun.file(output).json()).choices).bump).toBe('commit');
+	expect(main(decodeSync(previewed, await Bun.file(output).json()).choices).versionLandingRoute).toBe('commit');
 	expect(repository.pulls).toHaveLength(0);
 	const blocked = await app.execute(['adopt', 'octo/tool', '--version-lands', 'via-direct-commit'], {
 		prompter: silent,

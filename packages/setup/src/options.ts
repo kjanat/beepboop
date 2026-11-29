@@ -11,9 +11,9 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { bumpable, startable } from '@/domain/setup-choices-and-requests.ts';
+import { choosesVersionLandingRoute, startable } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import { approvalPolicies, streamVersioning, versionBumps, versionPrMerges } from '@/domain/setup-terms.ts';
+import { approvalPolicies, streamVersioning, versionLandingRoutes, versionPrMerges } from '@/domain/setup-terms.ts';
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
@@ -54,10 +54,10 @@ export function setupOptions(plan: SetupPlan): SetupOption[] {
 		...(startable(stream)
 			? configurableStarts.map((value): SetupOption => ({ kind: 'start', stream: stream.name, value }))
 			: []),
-		...(bumpable(stream)
-			? versionBumps.map((value): SetupOption => ({ kind: 'bump', stream: stream.name, value }))
+		...(choosesVersionLandingRoute(stream)
+			? versionLandingRoutes.map((value): SetupOption => ({ kind: 'bump', stream: stream.name, value }))
 			: []),
-		...(bumpable(stream)
+		...(choosesVersionLandingRoute(stream)
 			? versionPrMerges.map((value): SetupOption => ({ kind: 'versionPrMerge', stream: stream.name, value }))
 			: []),
 		...operations.flatMap(operation =>
@@ -113,7 +113,7 @@ export function selected(option: SetupOption, choices: SetupChoices): boolean {
 	if (option.kind === 'versioning') return stream?.versioning === option.value;
 	if (option.kind === 'approval') return stream?.approval === option.value;
 	if (option.kind === 'start') return stream?.start?.includes(option.value) ?? false;
-	if (option.kind === 'bump') return stream?.bump === option.value;
+	if (option.kind === 'bump') return stream?.versionLandingRoute === option.value;
 	if (option.kind === 'versionPrMerge') return (stream?.versionPrMerge ?? 'manual') === option.value;
 	if (option.kind === 'triggers') return stream?.[option.operation]?.triggers === option.value;
 	if (option.kind === 'binary') {
@@ -185,7 +185,7 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 			const starts = starting.filter(state).map(option => option.value);
 			const start = starting.length ? starts.length || stream.start ? starts : undefined : stream.start;
 			const bumps = own.flatMap(option => option.kind === 'bump' && state(option) ? [option.value] : []);
-			const bump = bumps.find(value => value !== stream.bump) ?? bumps[0];
+			const bump = bumps.find(value => value !== stream.versionLandingRoute) ?? bumps[0];
 			const merges = own.flatMap(option => option.kind === 'versionPrMerge' && state(option) ? [option.value] : []);
 			const merge = merges.find(value => value !== (stream.versionPrMerge ?? 'manual')) ?? merges[0]
 				?? stream.versionPrMerge;
@@ -195,7 +195,7 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 				observe: _observe,
 				approval: _approval,
 				start: _start,
-				bump: _bump,
+				versionLandingRoute: _versionLandingRoute,
 				versionPrMerge: _merge,
 				...kept
 			} = stream;
@@ -203,7 +203,7 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 				...kept,
 				...(approval ? { approval } : {}),
 				...(start ? { start } : {}),
-				...(bump ? { bump } : {}),
+				...(bump ? { versionLandingRoute: bump } : {}),
 				...(merge && (merge !== 'manual' || stream.versionPrMerge) ? { versionPrMerge: merge } : {}),
 				name: stream.name,
 				packages,

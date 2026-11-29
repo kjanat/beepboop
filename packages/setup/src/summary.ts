@@ -144,12 +144,16 @@ export function streamSummary(
 		);
 	} else if (stream.release && stream.packages.length) {
 		lines.push(
-			stream.bump === 'commit' ? 'Beepboop pushes the version commit itself.' : 'Beepboop opens the version PR itself.',
+			stream.versionLandingRoute === 'commit'
+				? 'Beepboop pushes the version commit itself.'
+				: 'Beepboop opens the version PR itself.',
 		);
 	}
 	const versionFiles = stream.versionFiles?.map(file => file.path) ?? [];
 	if (versionFiles.length) {
-		lines.push(`The version ${stream.bump === 'commit' ? 'commit' : 'PR'} also updates ${listed(versionFiles)}.`);
+		lines.push(
+			`The version ${stream.versionLandingRoute === 'commit' ? 'commit' : 'PR'} also updates ${listed(versionFiles)}.`,
+		);
 	}
 	const needs = stream.needs ?? {};
 	if (Object.keys(needs).length) {

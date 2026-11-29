@@ -16,7 +16,7 @@ import {
 	publishWhenNames,
 	publishWhenSchema,
 	streamVersioning,
-	versionBump,
+	versionLandingRouteSchema,
 	versionLandsNames,
 	versionScopeNames,
 	versionScopeSchema,
@@ -32,7 +32,7 @@ const storedStreamInput = mutableStruct({
 	prepare: mutableStruct({
 		...streamPrepareFields,
 		version: Schema.optional(Schema.Literal('manual')),
-		bump: Schema.optional(versionBump),
+		bump: Schema.optional(versionLandingRouteSchema),
 	}),
 	release: mutableStruct({
 		...Struct.omit(streamReleaseFields, ['publishWhen']),

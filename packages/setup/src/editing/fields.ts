@@ -30,7 +30,7 @@ export const streamEditors = {
 	versioning: 'control',
 	approval: 'control',
 	start: 'control',
-	bump: 'control',
+	versionLandingRoute: 'control',
 	versionPrMerge: 'control',
 	actionRelease: 'control',
 	observe: 'control',

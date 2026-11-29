@@ -15,7 +15,7 @@ import {
 } from '@/domain/setup-branches.ts';
 import {
 	approvalOfPublishWhen,
-	bumpOfVersionLands,
+	landingRouteOfVersionLands,
 	publishWhenSentences,
 	startFromEffect,
 	versionLandsSentences,
@@ -212,7 +212,7 @@ function effect(path: string, after: unknown): string | undefined {
 		return policy && publishWhenSentences[policy];
 	}
 	if (path.endsWith('.prepare.versionLands')) {
-		const bump = Object.entries(bumpOfVersionLands).find(([name]) => name === after)?.[1];
+		const bump = Object.entries(landingRouteOfVersionLands).find(([name]) => name === after)?.[1];
 		return bump && versionLandsSentences[bump];
 	}
 	if (path.endsWith('.prepare.versionPrMerge')) {

@@ -32,7 +32,7 @@ const internal: SetupChoices = {
 		mustPublish: ['pkg:npm/widget'],
 		versioning: 'independent',
 		approval: 'merge',
-		bump: 'commit',
+		versionLandingRoute: 'commit',
 		start: ['action'],
 		prepare: { ...workflow, file: 'prepare.yml', job: 'prepare', triggers: 'dispatchOnly' },
 		release: { ...workflow, triggers: 'preserve' },
@@ -172,7 +172,7 @@ test('a pending setup edit is stored with the readable choice names and reads ba
 				versioning: 'independent' as const,
 				approval: 'merge' as const,
 				start: ['action' as const],
-				bump: 'commit' as const,
+				versionLandingRoute: 'commit' as const,
 			}],
 		},
 	};

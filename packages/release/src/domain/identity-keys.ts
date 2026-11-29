@@ -7,7 +7,7 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { approvalOfPublishWhen, bumpOfVersionLands, versioningOfVersionScope } from '@/domain/setup-terms.ts';
+import { approvalOfPublishWhen, landingRouteOfVersionLands, versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -74,7 +74,7 @@ function identifiedRole(key: string, value: unknown): unknown {
 		return { ...(approval ? { approval } : {}), ...bound, ...rest };
 	}
 	const { strategy, versionLands, ...rest } = role;
-	const bump = Object.entries(bumpOfVersionLands).find(([name]) => name === versionLands)?.[1];
+	const bump = Object.entries(landingRouteOfVersionLands).find(([name]) => name === versionLands)?.[1];
 	return {
 		...(strategy === undefined ? {} : { strategy }),
 		version: 'manual',

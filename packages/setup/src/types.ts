@@ -4,7 +4,12 @@ import { reservedOperations } from '@/domain/release-operation.ts';
 import { configurableStarts, startChannel } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { TriggerHandover, Versioning } from '@/domain/setup-terms.ts';
-import { approvalPolicies, streamVersioning, versionBump, versionPrMergeSchema } from '@/domain/setup-terms.ts';
+import {
+	approvalPolicies,
+	streamVersioning,
+	versionLandingRouteSchema,
+	versionPrMergeSchema,
+} from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { workflowTriggers } from '@/domain/workflow-setup.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -42,7 +47,7 @@ export const setupOptionSchema = Schema.Union([
 		stream: streamNameSchema,
 		value: Schema.Literals(configurableStarts),
 	}),
-	mutableStruct({ kind: Schema.Literal('bump'), stream: streamNameSchema, value: versionBump }),
+	mutableStruct({ kind: Schema.Literal('bump'), stream: streamNameSchema, value: versionLandingRouteSchema }),
 	mutableStruct({ kind: Schema.Literal('versionPrMerge'), stream: streamNameSchema, value: versionPrMergeSchema }),
 	mutableStruct({
 		kind: Schema.Literal('triggers'),

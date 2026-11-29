@@ -32,17 +32,17 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	actionAliasesOperation,
 	actionAliasesWorkflowFile,
-	bumpable,
+	choosesVersionLandingRoute,
 	setupChoicesSchema,
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	approvalOfPublishWhen,
-	bumpOfVersionLands,
 	defaultApprovalPolicy,
-	defaultVersionBump,
+	defaultVersionLandingRoute,
 	existingTriggersNames,
+	landingRouteOfVersionLands,
 	publishWhenNames,
 	publishWhenSentences,
 	versionLandsNames,
@@ -243,7 +243,7 @@ function draftSetup(
 					`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${publishWhenNames.required}\`: ${publishWhenSentences.required}`,
 				]
 				: []),
-			...(bumpable(stream) && !stream.bump
+			...(choosesVersionLandingRoute(stream) && !stream.versionLandingRoute
 				? [
 					`${stream.name}: tick \`versionLands\`. Until you do, it is \`${versionLandsNames.pr}\`: ${versionLandsSentences.pr}`,
 				]
@@ -310,7 +310,8 @@ function releasePlanMarkdown(
 			const policy = stream.approval
 				?? (inherited ? approvalOfPublishWhen[inherited.release.publishWhen] : defaultApprovalPolicy);
 			const inheritedLanding = inherited?.prepare.versionLands;
-			const bump = stream.bump ?? (inheritedLanding ? bumpOfVersionLands[inheritedLanding] : defaultVersionBump);
+			const bump = stream.versionLandingRoute
+				?? (inheritedLanding ? landingRouteOfVersionLands[inheritedLanding] : defaultVersionLandingRoute);
 			const landing = bump === 'commit'
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';
@@ -654,7 +655,9 @@ function drafted(
 				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
-			if (selection.bump) updated.prepare = { ...updated.prepare, versionLands: versionLandsNames[selection.bump] };
+			if (selection.versionLandingRoute) {
+				updated.prepare = { ...updated.prepare, versionLands: versionLandsNames[selection.versionLandingRoute] };
+			}
 			if (selection.actionRelease && selection.release) {
 				const file = actionAliasesWorkflowFile(selection.name);
 				const previousAlias = workflows.aliases, aliasRefs = previousAlias?.refs;

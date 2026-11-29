@@ -16,7 +16,7 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	actionReleaseKind,
 	actionReleaseWorkflowFile,
-	bumpable,
+	choosesVersionLandingRoute,
 	emptySetupStream,
 	setupStream,
 	startable,
@@ -34,7 +34,7 @@ import {
 	startFromQuestion,
 	startFromSentences,
 	streamVersioning,
-	versionBumps,
+	versionLandingRoutes,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,
@@ -57,8 +57,8 @@ import {
 	binaryTargetDefaults,
 	binaryTicked,
 	chosenApproval,
-	chosenBump,
 	chosenMerge,
+	chosenVersionLandingRoute,
 	defaultTriggers,
 	distributionCommands,
 	generatedJob,
@@ -487,23 +487,23 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					else if (start === noStartFromChoiceValue) stream.start = [];
 					else delete stream.start;
 				}
-				if (bumpable(stream) && (all || !stream.bump)) {
+				if (choosesVersionLandingRoute(stream) && (all || !stream.versionLandingRoute)) {
 					const bump = yield* select(
 						ask,
 						`${stream.name}: versionLands. ${versionLandsQuestion}`,
 						preferring([
 							unanswered,
-							...versionBumps.map(value => ({
+							...versionLandingRoutes.map(value => ({
 								value,
 								label: `${versionLandsNames[value]}: ${versionLandsSentences[value].replaceAll('`', '')}`,
 							})),
-						], stream.bump ?? ''),
+						], stream.versionLandingRoute ?? ''),
 					);
-					const chosen = chosenBump(bump);
-					if (chosen) stream.bump = chosen;
-					else delete stream.bump;
+					const chosen = chosenVersionLandingRoute(bump);
+					if (chosen) stream.versionLandingRoute = chosen;
+					else delete stream.versionLandingRoute;
 				}
-				if (bumpable(stream) && all && stream.bump !== 'commit') {
+				if (choosesVersionLandingRoute(stream) && all && stream.versionLandingRoute !== 'commit') {
 					const merge = yield* select(
 						ask,
 						`${stream.name}: versionPrMerge. ${versionPrMergeQuestion}`,

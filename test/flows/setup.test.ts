@@ -2925,7 +2925,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 					mustPublish: ['pkg:npm/%40kjanat/rshellcheck'],
 					versioning: 'workspace',
 					approval: 'merge',
-					bump: 'pr',
+					versionLandingRoute: 'pr',
 					start: ['action'],
 					release: { file: 'release-rshellcheck.yml', job: 'release' },
 				},
@@ -3011,7 +3011,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 	expect(body.indexOf('Release after merge')).toBeLessThan(body.indexOf('- Discovery'));
 	expect(bodyChoices(body, setupOptions(plan), plan.choices).streams[0]).toMatchObject({
 		approval: 'merge',
-		bump: 'pr',
+		versionLandingRoute: 'pr',
 		start: ['action'],
 	});
 	expect(releaseAfterMerge(body)).toBe(false);

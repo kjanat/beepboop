@@ -11,7 +11,7 @@ import { emptySetupStream, setupChoicesSchema, setupStream } from '@/domain/setu
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	approvalOfPublishWhen,
-	bumpOfVersionLands,
+	landingRouteOfVersionLands,
 	triggersOfExistingTriggers,
 	versioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
@@ -38,7 +38,7 @@ export const streamFlagKinds = {
 	versioning: 'text',
 	approval: 'text',
 	start: 'list',
-	bump: 'text',
+	versionLandingRoute: 'text',
 	versionPrMerge: 'text',
 	actionRelease: 'json',
 	versionSource: 'json',
@@ -70,7 +70,7 @@ const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>
 	mustPublish: ['must-publish', 'required'],
 	versioning: ['version-scope', 'versioning'],
 	start: ['start-from', 'start'],
-	bump: ['version-lands', 'bump'],
+	versionLandingRoute: ['version-lands', 'bump'],
 	approval: ['publish-when', 'approval'],
 	'prepare.triggers': ['prepare-existing-triggers', 'prepare-triggers'],
 	'release.triggers': ['release-existing-triggers', 'release-triggers'],
@@ -87,7 +87,7 @@ const deprecatedNames = new Set([
 ]);
 const currentValues = {
 	versioning: versioningOfVersionScope,
-	bump: bumpOfVersionLands,
+	versionLandingRoute: landingRouteOfVersionLands,
 	approval: approvalOfPublishWhen,
 	triggers: triggersOfExistingTriggers,
 } as const satisfies Partial<Record<StreamField | WorkflowField, Readonly<Record<string, string>>>>;

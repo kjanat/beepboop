@@ -256,7 +256,7 @@ test('a saved setup document in an earlier shape decodes to typed fields and is 
 		versioning: 'workspace',
 		approval: 'merge',
 		start: ['action'],
-		bump: 'pr',
+		versionLandingRoute: 'pr',
 		release: { triggers: 'review' },
 	});
 	expect(saved.edits).toEqual(earlier.edits);

@@ -6,7 +6,7 @@ import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import { approvalOfPublishWhen, bumpOfVersionLands } from '@/domain/setup-terms.ts';
+import { approvalOfPublishWhen, landingRouteOfVersionLands } from '@/domain/setup-terms.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
@@ -124,8 +124,8 @@ export function fillSetupChoiceDefaultsFromRepository(
 			const start = stream.start
 				?? stored?.startFrom?.flatMap(entry => entry.via === 'action' ? [entry.via] : []);
 			const writtenVersionLands = stored?.prepare?.versionLands;
-			const bump = stream.bump
-				?? (writtenVersionLands === undefined ? undefined : bumpOfVersionLands[writtenVersionLands]);
+			const bump = stream.versionLandingRoute
+				?? (writtenVersionLands === undefined ? undefined : landingRouteOfVersionLands[writtenVersionLands]);
 			const merge = stream.versionPrMerge ?? stored?.prepare?.versionPrMerge;
 			const prepare = preparationWorkflowOf(complete(prepareOperation, stream.prepare)),
 				releaseWorkflow = complete(
@@ -150,7 +150,7 @@ export function fillSetupChoiceDefaultsFromRepository(
 					: {}),
 				...(releaseWorkflow && approval ? { approval } : {}),
 				...(start ? { start } : {}),
-				...(bump ? { bump } : {}),
+				...(bump ? { versionLandingRoute: bump } : {}),
 				...(merge ? { versionPrMerge: merge } : {}),
 				...(prepare ? { prepare } : {}),
 				...(releaseWorkflow ? { release: releaseWorkflow } : {}),

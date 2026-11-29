@@ -11,15 +11,15 @@ import type { ExistingTriggersChoice, TriggerHandover } from '@/domain/setup-ter
 import {
 	approvalOfPublishWhen,
 	approvalPolicies,
-	bumpOfVersionLands,
 	existingTriggersNames,
 	existingTriggersSchema,
+	landingRouteOfVersionLands,
 	publishWhenNames,
 	publishWhenSchema,
 	streamVersioning,
 	triggersOfExistingTriggers,
-	versionBump,
 	versioningOfVersionScope,
+	versionLandingRouteSchema,
 	versionLandingSchema,
 	versionLandsNames,
 	versionPrMergeSchema,
@@ -136,7 +136,7 @@ export const setupStream = strictStruct(
 		versioning: Schema.Literals(streamVersioning),
 		approval: Schema.optional(Schema.Literals(approvalPolicies)),
 		start: Schema.optional(mutableArray(Schema.Literals(configurableStarts))),
-		bump: Schema.optional(versionBump),
+		versionLandingRoute: Schema.optional(versionLandingRouteSchema),
 		mustPublish: mutableArray(Schema.String),
 		prepare: Schema.optional(generatedPreparationWorkflow),
 		release: Schema.optional(generatedWorkflow),
@@ -144,7 +144,7 @@ export const setupStream = strictStruct(
 	}).fields,
 );
 type SetupStream = Decoded<typeof setupStream>;
-export function bumpable(stream: SetupStream): boolean {
+export function choosesVersionLandingRoute(stream: SetupStream): boolean {
 	return !!stream.release && stream.versionSource?.kind !== 'tags';
 }
 export function startable(stream: SetupStream): boolean {
@@ -255,7 +255,7 @@ const legacyStream = strictStruct({
 	versioning: Schema.optional(Schema.Literals(streamVersioning)),
 	approval: Schema.optional(Schema.Literals(approvalPolicies)),
 	start: Schema.optional(mutableArray(startChannel)),
-	bump: Schema.optional(versionBump),
+	bump: Schema.optional(versionLandingRouteSchema),
 	mustPublish: Schema.optional(mutableArray(Schema.String)),
 	required: Schema.optional(mutableArray(Schema.String)),
 	prepare: Schema.optional(setupPreparationWorkflowLegacyCodec),
@@ -274,7 +274,7 @@ function internalStream(
 		versioning: versioningOfVersionScope[scope],
 		...(when ? { approval: approvalOfPublishWhen[when] } : {}),
 		...(startFrom ? { start: configurableStartsOf(startFrom) } : {}),
-		...(lands ? { bump: bumpOfVersionLands[lands] } : {}),
+		...(lands ? { versionLandingRoute: landingRouteOfVersionLands[lands] } : {}),
 	};
 }
 function upgradedStream(stream: LegacyStream, context: ValidationContext): SetupStream {
@@ -295,13 +295,13 @@ function upgradedStream(stream: LegacyStream, context: ValidationContext): Setup
 		...(lands ? { versionLands: lands } : {}),
 	});
 }
-function readableStreamOf({ versioning, approval, start, bump, ...rest }: SetupStream): ReadableStream {
+function readableStreamOf({ versioning, approval, start, versionLandingRoute, ...rest }: SetupStream): ReadableStream {
 	return {
 		...rest,
 		versionScope: versionScopeNames[versioning],
 		...(approval ? { publishWhen: publishWhenNames[approval] } : {}),
 		...(start ? { startFrom: start } : {}),
-		...(bump ? { versionLands: versionLandsNames[bump] } : {}),
+		...(versionLandingRoute ? { versionLands: versionLandsNames[versionLandingRoute] } : {}),
 	};
 }
 export const setupStreamReadableCodec = mapped(

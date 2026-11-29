@@ -814,7 +814,7 @@ test('the dashboard proposes the crate binary for Unix targets and writes edited
 
 test('the dashboard asks for the start workflow, bump and approval without picking any, and writes the ticked ones', async () => {
 	const form = await open(toolRepository().name);
-	const bump = dom.find(form, '[data-field="bump"]', window.HTMLSelectElement);
+	const bump = dom.find(form, '[data-field="versionLandingRoute"]', window.HTMLSelectElement);
 	const approval = dom.find(form, '[data-field="approval"]', window.HTMLSelectElement);
 	const starts = [...form.querySelectorAll('input[data-field="start"]')].filter(input =>
 		input instanceof window.HTMLInputElement

@@ -78,7 +78,7 @@ test('setup writes the chosen settings under their readable names over a file wi
 				mustPublish: ['pkg:npm/widget'],
 				versioning: 'workspace',
 				approval: 'push',
-				bump: 'pr',
+				versionLandingRoute: 'pr',
 				start: ['action'],
 				release: { file: 'publish.yml', triggers: 'dispatchOnly', commands: '', publicationSteps: {} },
 			}],

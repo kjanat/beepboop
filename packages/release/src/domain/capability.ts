@@ -4,7 +4,7 @@ import { publishablePackages } from '@/domain/package-identity.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { StreamRelease } from '@/domain/repository-release-view.ts';
 import type { VersionLanding } from '@/domain/setup-terms.ts';
-import { bumpOfVersionLands, defaultVersionLanding } from '@/domain/setup-terms.ts';
+import { defaultVersionLanding, landingRouteOfVersionLands } from '@/domain/setup-terms.ts';
 import type { StartRefusal } from '@/domain/start-refusal.ts';
 import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
@@ -120,7 +120,7 @@ export function streamReleases(repository: RepositoryRecord): Record<string, Str
 				? {
 					kind: capability.kind,
 					summary,
-					lands: bumpOfVersionLands[capability.lands],
+					lands: landingRouteOfVersionLands[capability.lands],
 					through: capability.through.kind,
 				}
 				: { kind: capability.kind, summary };

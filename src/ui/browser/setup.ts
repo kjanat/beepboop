@@ -21,7 +21,7 @@ import {
 	startFromEffect,
 	startFromSentences,
 	streamVersioning,
-	versionBumps,
+	versionLandingRoutes,
 	versionLandsNames,
 	versionLandsQuestion,
 	versionLandsSentences,
@@ -39,8 +39,8 @@ import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
 	chosenApproval,
-	chosenBump,
 	chosenMerge,
+	chosenVersionLandingRoute,
 	packageCandidates,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
@@ -56,7 +56,7 @@ const streamHelp: Record<StreamField, string> = {
 	versioning: '',
 	approval: '',
 	start: '',
-	bump: '',
+	versionLandingRoute: '',
 	versionPrMerge: '',
 	actionRelease: '',
 	observe: '',
@@ -194,12 +194,12 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		hint(releasing, `${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
 		const bump = select(releasing, `versionLands: ${versionLandsQuestion}`, [
 			['', 'Choose'],
-			...versionBumps.map((entry): [string, string] => [
+			...versionLandingRoutes.map((entry): [string, string] => [
 				entry,
 				`${versionLandsNames[entry]}: ${versionLandsSentences[entry]}`,
 			]),
-		], value.bump ?? '');
-		bump.dataset.field = 'bump';
+		], value.versionLandingRoute ?? '');
+		bump.dataset.field = 'versionLandingRoute';
 		const merging = select(
 			releasing,
 			`versionPrMerge: ${versionPrMergeQuestion}`,
@@ -282,7 +282,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				];
 				const policy: Versioning = safeDecode(Schema.Literals(streamVersioning), versioning.value).data ?? 'workspace';
 				const publishWhen = chosenApproval(approval.value);
-				const landing = chosenBump(bump.value);
+				const landing = chosenVersionLandingRoute(bump.value);
 				const merge = chosenMerge(merging.value, value.versionPrMerge);
 				const started = starts.filter(entry => entry.input.checked).map(entry => entry.channel);
 				const extra: Record<string, unknown> = {
@@ -297,7 +297,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 						}
 						: {}),
 					...(publishWhen ? { approval: publishWhen } : {}),
-					...(landing ? { bump: landing } : {}),
+					...(landing ? { versionLandingRoute: landing } : {}),
 					...(merge ? { versionPrMerge: merge } : {}),
 					...(started.length || value.start ? { start: started } : {}),
 				};

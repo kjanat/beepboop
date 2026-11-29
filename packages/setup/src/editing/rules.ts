@@ -4,8 +4,8 @@ import { candidateOf, defaultBinaryTargets, unconfigured } from '@/domain/binary
 import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import type { ApprovalPolicy, VersionBump, VersionPrMerge } from '@/domain/setup-terms.ts';
-import { approvalPolicies, versionBumps, versionPrMerges } from '@/domain/setup-terms.ts';
+import type { ApprovalPolicy, VersionLandingRoute, VersionPrMerge } from '@/domain/setup-terms.ts';
+import { approvalPolicies, versionLandingRoutes, versionPrMerges } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
@@ -119,8 +119,8 @@ export function distributionCommands(previous: SetupWorkflow | undefined, build:
 	return [build, previous?.commands || suggested].filter(Boolean).join('\n');
 }
 
-export function chosenBump(value: string): VersionBump | undefined {
-	return versionBumps.find(entry => entry === value);
+export function chosenVersionLandingRoute(value: string): VersionLandingRoute | undefined {
+	return versionLandingRoutes.find(entry => entry === value);
 }
 
 export function chosenApproval(value: string): ApprovalPolicy | undefined {

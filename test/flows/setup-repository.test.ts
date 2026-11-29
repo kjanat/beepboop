@@ -445,7 +445,7 @@ test('a fresh setup ticks no approval, start or bump and writes none of them', a
 	expect(plan.blockers).toEqual([]);
 	expect(plan.choices.streams[0]).not.toHaveProperty('approval');
 	expect(plan.choices.streams[0]).not.toHaveProperty('start');
-	expect(plan.choices.streams[0]).not.toHaveProperty('bump');
+	expect(plan.choices.streams[0]).not.toHaveProperty('versionLandingRoute');
 	expect(modeOf(repository, initialSetupBranch)).toEqual({
 		publishWhen: undefined,
 		versionLands: undefined,
@@ -524,7 +524,7 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 	world.github.merge(repository, pull.number);
 	const plan = await previewSetup(api, repository.name);
 	expect(plan.edits).toEqual([]);
-	expect(plan.choices.streams[0]).toMatchObject({ approval: 'push', bump: 'commit', start: ['action'] });
+	expect(plan.choices.streams[0]).toMatchObject({ approval: 'push', versionLandingRoute: 'commit', start: ['action'] });
 });
 
 test('the setup PR ticks versionPrMerge manual by default and writes the method ticked in its body', async () => {
@@ -561,7 +561,11 @@ test('the setup PR ticks versionPrMerge manual by default and writes the method 
 test('unticking the start workflow writes an empty startFrom, and setup reads it back without asking again', async () => {
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
-	await applyChoices(api, repository.name, crateChoices({ approval: 'required', bump: 'pr', start: [] }));
+	await applyChoices(
+		api,
+		repository.name,
+		crateChoices({ approval: 'required', versionLandingRoute: 'pr', start: [] }),
+	);
 	expect(modeOf(repository, initialSetupBranch)).toEqual({
 		publishWhen: 'approved-in-beepboop',
 		versionLands: 'via-version-pr',
@@ -571,13 +575,17 @@ test('unticking the start workflow writes an empty startFrom, and setup reads it
 	const plan = await previewSetup(api, repository.name);
 	expect(plan.edits).toEqual([]);
 	expect(plan.notes.filter(note => note.includes('Until you do'))).toEqual([]);
-	expect(plan.choices.streams[0]).toMatchObject({ approval: 'required', bump: 'pr', start: [] });
+	expect(plan.choices.streams[0]).toMatchObject({ approval: 'required', versionLandingRoute: 'pr', start: [] });
 });
 
 test('a maintenance rebuild keeps the approval, starts and bump the default branch configures', async () => {
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
-	await applyChoices(api, repository.name, crateChoices({ approval: 'push', bump: 'pr', start: ['action'] }));
+	await applyChoices(
+		api,
+		repository.name,
+		crateChoices({ approval: 'push', versionLandingRoute: 'pr', start: ['action'] }),
+	);
 	world.github.merge(repository, 1);
 	const source = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	const legacy = JSON.stringify(source, (key, value) => key === 'setup' ? undefined : value, '\t')

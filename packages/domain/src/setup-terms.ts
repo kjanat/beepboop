@@ -4,10 +4,10 @@ import { startWorkflowFile } from '@/domain/release-start.ts';
 
 import type { workflowTriggers } from '@/domain/workflow-setup.ts';
 
-export const versionBumps = ['commit', 'pr'] as const;
-export type VersionBump = typeof versionBumps[number];
-export const defaultVersionBump: VersionBump = 'pr';
-export const versionBump = Schema.Literals(versionBumps).annotate({
+export const versionLandingRoutes = ['commit', 'pr'] as const;
+export type VersionLandingRoute = typeof versionLandingRoutes[number];
+export const defaultVersionLandingRoute: VersionLandingRoute = 'pr';
+export const versionLandingRouteSchema = Schema.Literals(versionLandingRoutes).annotate({
 	identifier: 'versionBump',
 	description:
 		'Earlier name of versionLands: commit pushes a signed bot commit to the default branch, pr opens a version PR.',
@@ -49,12 +49,12 @@ export const defaultVersionLanding: VersionLanding = 'via-version-pr';
 export const versionLandsNames = {
 	pr: 'via-version-pr',
 	commit: 'via-direct-commit',
-} as const satisfies Record<VersionBump, VersionLanding>;
-export const bumpOfVersionLands = {
+} as const satisfies Record<VersionLandingRoute, VersionLanding>;
+export const landingRouteOfVersionLands = {
 	'via-version-pr': 'pr',
 	'via-direct-commit': 'commit',
-} as const satisfies Record<VersionLanding, VersionBump>;
-export const versionLandsSentences: Record<VersionBump, string> = {
+} as const satisfies Record<VersionLanding, VersionLandingRoute>;
+export const versionLandsSentences: Record<VersionLandingRoute, string> = {
 	pr: 'Beepboop opens a version PR, and merging it puts the new version on the default branch.',
 	commit: 'Beepboop pushes a signed commit with the new version straight to the default branch.',
 };

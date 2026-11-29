@@ -18,7 +18,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { releaseStarts } from '@/domain/release-start.ts';
-import type { ApprovalPolicy, VersionBump, Versioning } from '@/domain/setup-terms.ts';
+import type { ApprovalPolicy, Versioning, VersionLandingRoute } from '@/domain/setup-terms.ts';
 import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -45,7 +45,7 @@ const execution = looseStruct({ id: Schema.String, operation: Schema.String, sta
 
 async function configured(
 	start: Decoded<typeof releaseStarts>,
-	bump?: VersionBump,
+	bump?: VersionLandingRoute,
 	approval: ApprovalPolicy = 'required',
 	versioning: Exclude<Versioning, 'none'> = 'workspace',
 ) {
@@ -854,7 +854,7 @@ test('a tag-based dashboard start releases the reviewed version after its versio
 	]);
 });
 
-async function taggedWithPolicy(approval: ApprovalPolicy, bump: VersionBump) {
+async function taggedWithPolicy(approval: ApprovalPolicy, bump: VersionLandingRoute) {
 	const { repository, api } = await configured([], bump, approval);
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.managers = ['workflow'];

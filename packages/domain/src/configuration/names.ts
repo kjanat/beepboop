@@ -1,8 +1,8 @@
 import { adoptedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	approvalOfPublishWhen,
-	bumpOfVersionLands,
 	existingTriggersNames,
+	landingRouteOfVersionLands,
 	publishWhenNames,
 	triggersOfExistingTriggers,
 	versioningOfVersionScope,
@@ -35,7 +35,7 @@ const toLegacy: Names = {
 		{ from: 'publicationNeeds', to: 'needs', values: unchanged },
 		{ from: 'distTags', to: 'channels', values: unchanged },
 	],
-	prepare: [{ from: 'versionLands', to: 'bump', values: bumpOfVersionLands }],
+	prepare: [{ from: 'versionLands', to: 'bump', values: landingRouteOfVersionLands }],
 	release: [{ from: 'publishWhen', to: 'approval', values: approvalOfPublishWhen }],
 	setup: [{ from: 'existingTriggers', to: 'triggers', values: triggersOfExistingTriggers }],
 };
