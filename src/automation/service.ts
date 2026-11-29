@@ -32,7 +32,7 @@ import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts'
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Parsed } from '@/domain/parsing/schema-result.ts';
-import { countSchema, decode, integer, looseSchema, record } from '@/domain/parsing/schema-result.ts';
+import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -100,12 +100,19 @@ import type { PublishingAccess } from '@/setup/publishing.ts';
 import { workflowCredentials } from '@/setup/workflows/integrate.ts';
 import { readBody } from '@/webhook.ts';
 
-const webhookInstallation = mutableStruct({ account: mutableStruct({ id: looseSchema }) });
 const webhookRepositoryIds = Schema.optional(Schema.NullOr(mutableArray(mutableStruct({ id: countSchema }))));
+const webhookInstallationEvent = mutableStruct({
+	action: Schema.String,
+	installation: mutableStruct({ account: mutableStruct({ id: countSchema }) }),
+	repository_selection: Schema.optional(Schema.Literals(['all', 'selected'])),
+	repositories: webhookRepositoryIds,
+	repositories_added: webhookRepositoryIds,
+	repositories_removed: webhookRepositoryIds,
+});
 const webhookRepository = mutableStruct({
-	id: looseSchema,
-	full_name: looseSchema,
-	owner: mutableStruct({ id: looseSchema }),
+	id: countSchema,
+	full_name: Schema.String,
+	owner: mutableStruct({ id: countSchema }),
 });
 
 export interface AutomationBindings extends AuthBindings, Credentials, WinGetBindings {
@@ -760,23 +767,25 @@ export class AutomationService {
 			}
 			const payload = yield* Effect.fromResult(record(yield* fromJson(new TextDecoder().decode(bytes))));
 			if (event === 'installation' || event === 'installation_repositories') {
-				const { account } = yield* Effect.fromResult(decode(webhookInstallation, payload.installation));
-				if (account.id !== Number(this.env.OWNER_ID)) return new Response(null, { status: 204 });
+				const installation = yield* Effect.fromResult(decode(webhookInstallationEvent, payload));
+				if (installation.installation.account.id !== Number(this.env.OWNER_ID)) {
+					return new Response(null, { status: 204 });
+				}
 				// Enrollment is explicit. Lifecycle events reconcile only repositories already enrolled.
-				const ids = (items: unknown) =>
-					Effect.fromResult(decode(webhookRepositoryIds, items)).pipe(
-						Effect.map(rows => new Set((rows ?? []).map(row => row.id))),
-					);
-				const removed = yield* ids(payload.repositories_removed);
-				const added = yield* ids(payload.action === 'created' ? payload.repositories : payload.repositories_added);
-				const all = payload.action === 'created' && payload.repository_selection === 'all';
+				const ids = (rows: readonly { readonly id: number }[] | null | undefined) =>
+					new Set((rows ?? []).map(row => row.id));
+				const removed = ids(installation.repositories_removed);
+				const added = ids(
+					installation.action === 'created' ? installation.repositories : installation.repositories_added,
+				);
+				const all = installation.action === 'created' && installation.repository_selection === 'all';
 				for (const repository of yield* this.store.repositories.enrollments()) {
 					const access: Access | undefined =
-						payload.action === 'deleted' || payload.action === 'suspend' || removed.has(repository.id)
+						installation.action === 'deleted' || installation.action === 'suspend' || removed.has(repository.id)
 							? { kind: 'suspended', since: clock.currentTimeMillisUnsafe() }
 							: all || added.has(repository.id)
 							? { kind: 'active' }
-							: payload.action === 'unsuspend' && repository.access.kind === 'suspended'
+							: installation.action === 'unsuspend' && repository.access.kind === 'suspended'
 							? yield* this.catalog.access(repository.name)
 							: undefined;
 					if (access) yield* this.catalog.setAccess(repository.id, access);
@@ -788,8 +797,7 @@ export class AutomationService {
 			if (source.owner.id !== Number(this.env.OWNER_ID)) {
 				return new Response(null, { status: 204 });
 			}
-			const sourceId = yield* Effect.fromResult(integer(source.id));
-			const repository = yield* this.store.repositories.get(sourceId);
+			const repository = yield* this.store.repositories.get(source.id);
 			if (!repository || repository.name !== source.full_name) {
 				return new Response(null, { status: 204 });
 			}

@@ -158,7 +158,7 @@ export class FakeGitHub {
 		this.route(
 			'GET',
 			/^\/app\/installations$/,
-			() => json([{ id: installationId, account: { id: ownerId, login: ownerLogin } }]),
+			() => json([{ id: installationId, account: { id: ownerId, login: ownerLogin }, suspended_at: this.suspendedAt }]),
 		);
 		this.route(
 			'POST',

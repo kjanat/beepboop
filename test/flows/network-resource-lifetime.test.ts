@@ -285,7 +285,12 @@ test('parallel verification performs one real installation validation and token 
 			const path = new URL(String(input)).pathname;
 			routes.push(path);
 			if (path === '/repos/o/r/installation') {
-				return Response.json({ id: 2, account: { id: 1, login: 'o' }, permissions: { contents: 'read' } });
+				return Response.json({
+					id: 2,
+					account: { id: 1, login: 'o' },
+					suspended_at: null,
+					permissions: { contents: 'read' },
+				});
 			}
 			if (path === '/app/installations/2/access_tokens') {
 				expect(init?.method).toBe('POST');

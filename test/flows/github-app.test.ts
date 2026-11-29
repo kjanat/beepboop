@@ -276,6 +276,7 @@ test('the installation of the owner is found past the first page', async () => {
 			Array.from({ length: 100 }, (_, index) => ({
 				id: 50_000 + index,
 				account: { id: 90_000 + index, login: `other${index}` },
+				suspended_at: null,
 			})),
 		);
 	});

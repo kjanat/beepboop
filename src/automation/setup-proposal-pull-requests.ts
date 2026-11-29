@@ -26,12 +26,12 @@ function generatedComparison(gateway: RepositoryGateway, name: string, head: str
 			token,
 		);
 		const commits = comparison.commits;
-		if (!commits.length || commits.length !== Number(comparison.ahead_by) || commits.at(-1)?.sha !== head) {
+		if (!commits.length || commits.length !== comparison.ahead_by || commits.at(-1)?.sha !== head) {
 			return undefined;
 		}
 		const bot = yield* gateway.botIdentity;
 		const generated = commits.every(commit =>
-			commit.author.id === bot.id && commit.commit.verification.verified === true
+			commit.author?.id === bot.id && commit.commit.verification.verified
 		);
 		return generated ? comparison : undefined;
 	});
