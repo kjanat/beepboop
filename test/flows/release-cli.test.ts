@@ -2190,7 +2190,7 @@ test('a failed run stays failed and logs the release check when GitHub cannot li
 	const logged = loggedErrors();
 	expect((await publishedBeforeFailedRun(false))[0]).toBe('failed');
 	expect(logged.events()).toContainEqual(expect.objectContaining({
-		event: 'release.recheck-failed',
+		event: 'execution.recheck-failed',
 		executionId: expect.any(String),
 		error: expect.any(String),
 	}));

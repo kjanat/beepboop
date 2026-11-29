@@ -235,7 +235,7 @@ export class AutomationService {
 			}
 			return yield* this.coordinators.enqueue(repository.id, prepared);
 		}).pipe(
-			Effect.withSpan('release.enqueue', { attributes: { repositoryId: repository.id, executionId: execution.id } }),
+			Effect.withSpan('execution.enqueue', { attributes: { repositoryId: repository.id, executionId: execution.id } }),
 			Effect.annotateLogs({ repositoryId: repository.id, executionId: execution.id }),
 		);
 	}

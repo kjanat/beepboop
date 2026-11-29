@@ -203,7 +203,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						yield* executions.put(
 							yield* releases.published(ended).pipe(
 								recover(error =>
-									logFailure('release.recheck-failed', error, { executionId: ended.id }).pipe(Effect.as(ended))
+									logFailure('execution.recheck-failed', error, { executionId: ended.id }).pipe(Effect.as(ended))
 								),
 							),
 						);
