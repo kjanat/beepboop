@@ -646,7 +646,7 @@ test('a matching commit cannot disambiguate a shared run ID prefix', async () =>
 		.bind(twin, releaseExecution.id).run();
 	const refused = await run(['executions', 'publish', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
 	expect(refused.exitCode).not.toBe(0);
-	expect(refused.stderr.join('')).toContain(`Several operations start with ${prefix}`);
+	expect(refused.stderr.join('')).toContain(`Several executions start with ${prefix}`);
 	expect(world.github.dispatches).toHaveLength(0);
 });
 

@@ -668,7 +668,7 @@ test('a short ID shared by two operations is refused before either changes', asy
 	) {
 		expect([refused.status, field(refused.body, 'error')]).toEqual([
 			422,
-			`Several operations start with ${prefix}; give more of the ID`,
+			`Several executions start with ${prefix}; give more of the ID`,
 		]);
 	}
 	expect(await storedState(repository, failed.id)).toBe('failed');

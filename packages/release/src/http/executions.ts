@@ -20,7 +20,7 @@ function execution(
 ): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
 		const matches = shortId.test(id) ? yield* service.store.executionsStarting(id) : [];
-		if (matches.length > 1) return yield* precondition(`Several operations start with ${id}; give more of the ID`);
+		if (matches.length > 1) return yield* precondition(`Several executions start with ${id}; give more of the ID`);
 		const known = matches[0]
 			?? (repositoryId === undefined && !shortId.test(id) ? yield* service.store.execution(id) : undefined);
 		const owner = repositoryId ?? known?.repositoryId;

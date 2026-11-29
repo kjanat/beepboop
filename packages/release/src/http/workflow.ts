@@ -115,7 +115,7 @@ function observed(context: EnrolledContext, stream: string, operation: string, v
 		if (execution.operation === releaseOperation) {
 			return yield* precondition('The release must be published in Beepboop before registration');
 		}
-		if (!execution.workflow) return yield* precondition('Operation is not a workflow');
+		if (!execution.workflow) return yield* precondition('Execution has no workflow binding');
 		if (!matchesRef(execution.workflow.ref, identity.ref)) {
 			return yield* precondition('Observed run does not match configured ref');
 		}

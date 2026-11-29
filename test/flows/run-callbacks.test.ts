@@ -58,7 +58,7 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 		refusal(coordinator.publishClaim(id, stranger, purl, `sha256:${'0'.repeat(64)}`)),
 		refusal(coordinator.publishReport(id, stranger, { executionId: id, purl, outcome: 'published' })),
 	];
-	expect(await Promise.all(callbacks(preparation.id))).toEqual(Array(8).fill('Operation is not a workflow'));
+	expect(await Promise.all(callbacks(preparation.id))).toEqual(Array(8).fill('Execution has no workflow binding'));
 	expect(await Promise.all(callbacks(releaseExecution.id))).toEqual([
 		'Workflow binding mismatch',
 		'Preparation run identity mismatch',

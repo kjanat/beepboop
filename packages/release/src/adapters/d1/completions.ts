@@ -159,7 +159,7 @@ export class CompletionStore {
      WHERE r.completion_at>json_extract(candidate.value,'$.after')`,
 					values: [JSON.stringify(candidates)],
 				},
-				'Release history maintenance is pending; run the database migration command before retrying',
+				'Release completion backfill is pending; run the database migration command before retrying',
 			).pipe(Effect.flatMap(rows => parse(mutableArray(proofRow), rows)));
 			return rows.map(row => ({
 				repositoryId: row.repository_id,
