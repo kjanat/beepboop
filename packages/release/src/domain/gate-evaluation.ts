@@ -55,7 +55,9 @@ export function commitGateFindings(
 	else if (!outcomes.some(outcome => outcome.gate.kind === 'check')) {
 		pending.push({ kind: 'no-verification-check-yet' });
 	}
-	const checks = kept.flatMap(outcome => outcome.gate.kind === 'check' ? [{ ...outcome, name: outcome.gate.name }] : []);
+	const checks = kept.flatMap(outcome =>
+		outcome.gate.kind === 'check' ? [{ ...outcome, name: outcome.gate.name }] : []
+	);
 	const running = checks.filter(check => check.state === 'waiting').map(check => check.name);
 	if (running.length) pending.push({ kind: 'checks-running', checks: running });
 	const failing = checks.flatMap(check =>

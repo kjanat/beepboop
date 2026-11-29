@@ -272,7 +272,11 @@ test('settled history uses no per-execution D1 access budget before newer active
 	});
 	await world.wait(20_000);
 	expect((await executions(repository)).find(run => run.id === execution.id)?.state).toBe('succeeded');
-	expect((await executions(repository)).filter(run => executionTriggerKey(run.trigger) === executionTriggerKey(execution.trigger) && run.operation === 'follow0'))
+	expect(
+		(await executions(repository)).filter(run =>
+			executionTriggerKey(run.trigger) === executionTriggerKey(execution.trigger) && run.operation === 'follow0'
+		),
+	)
 		.toHaveLength(1);
 	expect(accessReads).toBeLessThan(20);
 	const before = accessReads;

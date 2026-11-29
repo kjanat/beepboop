@@ -187,6 +187,10 @@ test('a new release supersedes pending members but recovering an older plan pres
 	await coordinator.recover(execution.id, 'reconcile', 'admin');
 	const recovered = await executions(repository);
 	expect(recovered.some(run => run.id === missing.id)).toBe(true);
-	expect(recovered.filter(run => executionTriggerKey(run.trigger) === executionTriggerKey(next.trigger) && run.operation !== 'release').map(run => run.state))
+	expect(
+		recovered.filter(run =>
+			executionTriggerKey(run.trigger) === executionTriggerKey(next.trigger) && run.operation !== 'release'
+		).map(run => run.state),
+	)
 		.toEqual(['ready', 'ready']);
 });
