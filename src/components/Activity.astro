@@ -5,6 +5,7 @@ import { actorLabel, parseActor } from '@/domain/audit.ts';
 import { repositoryNameText } from '@/domain/repository-name.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { auditActionLabel } from '@/server/views/activity.ts';
 
 interface Props {
 	data: ViewOf<'activity'>;
@@ -52,7 +53,7 @@ function activityActor(
 					 <td>
 						 <Time value={entry.createdAt} />
 					 </td>
-					 <td>{entry.action.replaceAll('.', ' ').replaceAll('-', ' ')}</td>
+					 <td>{auditActionLabel(entry.action)}</td>
 					 <td>
 						 {actor.label}
 						 {actor.href && (

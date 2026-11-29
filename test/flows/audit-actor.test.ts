@@ -8,6 +8,7 @@ import type { Actor } from '@/domain/audit.ts';
 import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
+import { auditActionLabel } from '@/server/views/activity.ts';
 
 type Shown = { kind: 'admin' } | { kind: 'run'; runId: number } | { kind: 'system'; component: string };
 
@@ -156,6 +157,12 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	expect(html).not.toContain('Workflow run 9007199254740992');
 	expect(html).not.toContain('Infinity');
 	expect(html).toContain('Administrator');
+	expect(html).toContain('<td>Credential revealed</td>');
+});
+
+test('an activity entry shows the label of its action, and an unknown stored action as stored', () => {
+	expect([auditActionLabel('execution.start'), auditActionLabel('hooks.update'), auditActionLabel('release.legacy')])
+		.toEqual(['Execution started', 'Hook references updated', 'release.legacy']);
 });
 
 test('credential reads and grants by setup, merges, notifications and action starts keep their own actor', () => {
