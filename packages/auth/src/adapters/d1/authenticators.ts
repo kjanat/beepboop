@@ -62,7 +62,7 @@ export class AuthenticatorStore {
 		);
 	}
 	replace(id: string, document: string, next: SavedAuthenticator): Written {
-		return replaceDocument(this.sql, 'authenticators', 'id', id, document, next);
+		return replaceDocument(this.sql, 'authenticators', id, document, next);
 	}
 	remove(subject: string, id: string): Written {
 		return this.sql.run(

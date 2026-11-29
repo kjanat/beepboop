@@ -15,6 +15,6 @@ export class OnboardingStore {
 		);
 	}
 	save(repositoryId: number, document: unknown): Effect.Effect<void, DomainError> {
-		return upsertDocument(this.sql, 'onboarding', 'repository_id', { repository_id: repositoryId }, document);
+		return upsertDocument(this.sql, 'onboarding', { repository_id: repositoryId }, document);
 	}
 }

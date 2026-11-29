@@ -40,7 +40,6 @@ export class GrantStore {
 				upsertDocument(
 					this.sql,
 					'grants',
-					'id',
 					{ id: row.id, alias: row.alias, repository_id: row.repositoryId },
 					row,
 				)

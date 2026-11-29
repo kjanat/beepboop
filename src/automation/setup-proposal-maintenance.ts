@@ -201,7 +201,7 @@ export function maintainSetup(
 		});
 		const save = (next: SetupDocument) =>
 			// Do not overwrite a newer explicit setup operation or another reconciliation's journal.
-			replaceDocument(db, 'onboarding', 'repository_id', id, row.document, next);
+			replaceDocument(db, 'onboarding', id, row.document, next);
 		yield* Effect.gen(function*() {
 			const raw = yield* fromJson(snapshot.files[configurationPath] ?? '{}');
 			const resolved = yield* repositoryConfiguration(gateway, raw);
@@ -365,7 +365,7 @@ function migrateSetup(
 			previouslyGeneratedSetupEdits: [],
 			coAuthored: true,
 		});
-		yield* replaceDocument(sql(store.db), 'onboarding', 'repository_id', id, document, {
+		yield* replaceDocument(sql(store.db), 'onboarding', id, document, {
 			...saved,
 			...result,
 			sourceSha: snapshot.sha,
@@ -439,7 +439,7 @@ const formatSetup = Effect.fn('formatSetup')(function*(
 			id,
 			JSON.stringify(next),
 		)
-		: replaceDocument(db, 'onboarding', 'repository_id', id, document, next);
+		: replaceDocument(db, 'onboarding', id, document, next);
 	if (pull) {
 		yield* store.audit(beepboopActor, 'repository.setup.refreshed', `${name} ${snapshot.sha} ${result.url}`);
 		return;

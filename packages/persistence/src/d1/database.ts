@@ -70,24 +70,39 @@ export function optionalColumn<S extends Contract, T>(
 	return row => row === null ? Effect.undefined : parse(schema, row).pipe(Effect.map(pick));
 }
 
+const documentKeys: { readonly onboarding: 'repository_id'; readonly authenticators: 'id'; readonly grants: 'id' } = {
+	onboarding: 'repository_id',
+	authenticators: 'id',
+	grants: 'id',
+};
+export type DocumentTable = keyof typeof documentKeys;
+interface UpsertedColumns {
+	readonly onboarding: { readonly repository_id: number };
+	readonly grants: { readonly id: string; readonly alias: string; readonly repository_id: number };
+}
+
 export function replaceDocument(
 	db: Sql,
-	table: string,
-	key: string,
-	id: unknown,
+	table: DocumentTable,
+	id: string | number,
 	previous: string,
 	next: unknown,
 ): Effect.Effect<SqlResult, DomainError> {
-	return db.run(`UPDATE ${table} SET document=? WHERE ${key}=? AND document=?`, JSON.stringify(next), id, previous);
+	return db.run(
+		`UPDATE ${table} SET document=? WHERE ${documentKeys[table]}=? AND document=?`,
+		JSON.stringify(next),
+		id,
+		previous,
+	);
 }
 
-export function upsertDocument(
+export function upsertDocument<T extends keyof UpsertedColumns>(
 	db: Sql,
-	table: string,
-	key: string,
-	columns: Record<string, unknown>,
+	table: T,
+	columns: UpsertedColumns[T],
 	document: unknown,
 ): Effect.Effect<void, DomainError> {
+	const key = documentKeys[table];
 	const names = [...Object.keys(columns), 'document'];
 	const updates = names.filter(name => name !== key).map(name => `${name}=excluded.${name}`);
 	return db.run(
