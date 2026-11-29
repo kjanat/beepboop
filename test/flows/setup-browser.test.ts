@@ -12,6 +12,7 @@ import { routes } from '@/contract/routes.ts';
 import type { GrantDelivery } from '@/domain/credential-grants.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,
@@ -34,7 +35,6 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 // Browser modules are checked separately to keep DOM and Worker Element types apart.
 const browserModule = new URL('../../src/ui/browser/setup.ts', import.meta.url).href;

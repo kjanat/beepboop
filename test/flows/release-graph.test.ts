@@ -13,6 +13,7 @@ import { workflowModels } from '@/discovery/domain/release-graph/workflows.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -29,7 +30,6 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { adoptionChoices, adoptionMarkdown } from '@/setup/adoption.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 const snapshotSchema = mutableStruct({
 	repository: mutableStruct({ id: Schema.Finite, name: Schema.String, defaultBranch: Schema.String }),

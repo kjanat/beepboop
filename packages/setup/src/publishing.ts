@@ -7,13 +7,13 @@ import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import type { PublishingCheck } from '@/domain/setup-plan.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import type { PublishingCheck } from '@/setup/plan.ts';
 
 export interface PublishingAccess {
 	request: Fetcher;

@@ -7,12 +7,12 @@ import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { observedWorkflowPrefix, reservedOperations } from '@/domain/release-operation.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { latestTag, tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
 
 const labels: Record<ObservedDestination, string> = {
 	npm: 'npm',

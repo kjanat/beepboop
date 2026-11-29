@@ -8,6 +8,8 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { updateBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -27,8 +29,6 @@ import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 let world: World;
 eachWorld(created => {

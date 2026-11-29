@@ -15,6 +15,8 @@ import { app } from '@/cli/main.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import {
 	existingTriggerChoices,
 	publishWhens,
@@ -36,8 +38,6 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 
 let world: World;

@@ -11,6 +11,9 @@ import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { actionReleaseWorkflowFile, bumpable, setupStream, startable } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
 	existingTriggersNames,
@@ -35,8 +38,6 @@ import {
 import { actionsRevisionPattern } from '@/domain/workflow-setup.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { actionReleaseWorkflowFile, bumpable, setupStream, startable } from '@/setup/contract.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile, ungenerated } from '@/setup/editing/commands.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
@@ -58,7 +59,6 @@ import {
 	triggerChoices,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 

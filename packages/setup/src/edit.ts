@@ -1,6 +1,6 @@
 import { Schema } from 'effect';
+import { setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import { setupChoicesSchema } from '@/setup/contract.ts';
 import type { SetupEdit } from '@/setup/types.ts';
 
 const setupEditSchema: Schema.Codec<SetupEdit, unknown> = mutableStruct({

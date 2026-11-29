@@ -5,11 +5,11 @@ import { publishable } from '@/domain/package-publication.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import type { ApprovalPolicy, VersionBump } from '@/domain/release-start.ts';
 import { approvalPolicies, versionBumps } from '@/domain/release-start.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import type { SetupWorkflow, TriggerHandover, Versioning } from '@/setup/types.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
 

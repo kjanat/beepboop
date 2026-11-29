@@ -1,14 +1,14 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { actionRelease } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { crateScript, plainCrateNames } from '@/publication/crate-script.ts';
-import type { actionRelease } from '@/setup/contract.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 
 export interface Selection {
 	name: string;

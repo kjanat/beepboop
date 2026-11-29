@@ -2,6 +2,9 @@ import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { onboardingBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { startable } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
 	existingTriggersNames,
@@ -24,10 +27,7 @@ import {
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { startable } from '@/setup/contract.ts';
 import { optionId, selected, setupOptions } from '@/setup/options.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import type { SetupOption, SetupWorkflow, TriggerHandover } from '@/setup/types.ts';
 
 function binaryOrigin(build: BinaryBuild): string {

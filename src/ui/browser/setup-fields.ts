@@ -4,6 +4,7 @@ import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-p
 import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { existingTriggersNames, existingTriggersQuestion, existingTriggersSentences } from '@/domain/setup-terms.ts';
 import { generatedWorkflow, workflowTriggers } from '@/domain/workflow-setup.ts';
 import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
@@ -23,7 +24,6 @@ import {
 	publicationStepDefault,
 	triggerChoices,
 } from '@/setup/editing/rules.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { node, Refused } from '@/ui/browser/dom.ts';
 

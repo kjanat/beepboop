@@ -22,6 +22,10 @@ import type { BinaryBuild } from '@/domain/binary-platforms.ts';
 import { failsOn } from '@/domain/binary-platforms.ts';
 import { mergeConfiguration } from '@/domain/configuration/presets.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { versioningOfVersionScope } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -41,15 +45,11 @@ import {
 import { cratePublishCommands } from '@/publication/crate-script.ts';
 import { releaseAfterMerge, setupBody } from '@/setup/body.ts';
 import { behaviourChanges, changeDetails, describeEdits, setupTitle } from '@/setup/changes.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import { branchConflictBlocker } from '@/setup/draft.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import { pinned } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';

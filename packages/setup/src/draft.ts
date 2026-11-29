@@ -30,6 +30,16 @@ import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { defaultApprovalPolicy, defaultVersionBump, startWorkflowFile } from '@/domain/release-start.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import {
+	actionAliasesOperation,
+	actionAliasesWorkflowFile,
+	bumpable,
+	setupChoicesInputCodec,
+	setupChoicesSchema,
+	startable,
+} from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	publishWhenNames,
 	publishWhenSentences,
@@ -49,16 +59,6 @@ import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
 import { completeChoices, withDependencies, workflowPublishesGitHubRelease } from '@/setup/choices.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import {
-	actionAliasesOperation,
-	actionAliasesWorkflowFile,
-	bumpable,
-	setupChoicesInputCodec,
-	setupChoicesSchema,
-	startable,
-} from '@/setup/contract.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
 import { evidence, requirablePackage, storedConfiguration, suggested } from '@/setup/suggest.ts';

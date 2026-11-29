@@ -10,11 +10,11 @@ import { requestBody } from '@/actions/protocol.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { actionAliasesWorkflowFile, actionReleaseWorkflowFile } from '@/domain/setup-choices-and-requests.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { actionAliasesWorkflowFile, actionReleaseWorkflowFile } from '@/setup/contract.ts';
 import { previewSetup } from '@/setup/draft.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 function snapshot(files: Record<string, string>): Snapshot {

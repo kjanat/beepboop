@@ -1,10 +1,10 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import { registryLabel } from '@/domain/catalog.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 
 type Stream = SetupChoices['streams'][number];
 

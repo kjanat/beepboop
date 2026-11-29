@@ -1,9 +1,18 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { configuredOperation } from '@/domain/release-operation.ts';
+import type {
+	ReadableSetupChoices,
+	SetupChoices,
+	setupApplyRequest,
+	setupPreviewRequest,
+} from '@/domain/setup-choices-and-requests.ts';
+import {
+	deprecatedSetupChoiceWarnings,
+	setupChoicesInputCodec,
+	setupChoicesReadableCodec,
+} from '@/domain/setup-choices-and-requests.ts';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import type { ReadableSetupChoices, SetupChoices, setupApplyRequest, setupPreviewRequest } from '@/setup/contract.ts';
-import { deprecatedSetupChoiceWarnings, setupChoicesInputCodec, setupChoicesReadableCodec } from '@/setup/contract.ts';
 
 const workflow = { file: 'release.yml', job: 'release', commands: 'npm publish', publicationSteps: {} };
 const operation = {

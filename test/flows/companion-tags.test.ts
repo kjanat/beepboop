@@ -11,6 +11,7 @@ import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -28,7 +29,6 @@ import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { planRefs, refsLanded, streamModuleTagPrefixes } from '@/release/domain/refs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
 
 const commit = 'a'.repeat(40);
 const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };

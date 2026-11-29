@@ -46,6 +46,8 @@ import type { Access, ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { setupChoicesInputCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refusal.ts';
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
@@ -107,8 +109,6 @@ import {
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesInputCodec, setupChoicesSchema } from '@/setup/contract.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';

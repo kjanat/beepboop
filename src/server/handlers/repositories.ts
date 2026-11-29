@@ -31,22 +31,22 @@ import { conflict, domainError, invalid, precondition } from '@/domain/problems/
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { repositoryName, repositoryReference } from '@/domain/repository-name.ts';
+import type { SetupChoices, SetupChoicesInput } from '@/domain/setup-choices-and-requests.ts';
+import {
+	deprecatedSetupChoiceWarnings,
+	setupApplyRequestInput,
+	setupChoicesReadableCodec,
+	setupPreviewRequestInput,
+} from '@/domain/setup-choices-and-requests.ts';
+import { setupPlan } from '@/domain/setup-plan.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
 import { admin, adminWithRequestDecoder, storedRepository } from '@/server/handlers/kit.ts';
 import { setupBody } from '@/setup/body.ts';
 import { setupBranch, setupTitle } from '@/setup/changes.ts';
-import type { SetupChoices, SetupChoicesInput } from '@/setup/contract.ts';
-import {
-	deprecatedSetupChoiceWarnings,
-	setupApplyRequestInput,
-	setupChoicesReadableCodec,
-	setupPreviewRequestInput,
-} from '@/setup/contract.ts';
 import { branchConflictBlocker, previewSetup } from '@/setup/draft.ts';
 import { setupOptions } from '@/setup/options.ts';
-import { setupPlan } from '@/setup/plan.ts';
 import { withRegistryStatus } from '@/setup/suggest.ts';
 
 function reference(input: string) {

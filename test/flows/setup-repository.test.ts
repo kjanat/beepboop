@@ -8,6 +8,7 @@ import { Effect, Schema, Struct } from 'effect';
 import { parse } from 'yaml';
 import { binaries, defaultBinaryTargets } from '@/domain/binary-platforms.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { alwaysStarted, startFromEffect, startFromQuestion, versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
@@ -25,7 +26,6 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
 import { optionId } from '@/setup/options.ts';
 
 let world: World;

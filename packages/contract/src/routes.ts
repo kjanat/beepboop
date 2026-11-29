@@ -42,6 +42,8 @@ import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryView } from '@/domain/repository-release-view.ts';
+import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/domain/setup-choices-and-requests.ts';
+import { setupPlan } from '@/domain/setup-plan.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
@@ -54,8 +56,6 @@ import {
 	numberFromInput,
 	refined,
 } from '@/kernel/schema/structs.ts';
-import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
-import { setupPlan } from '@/setup/plan.ts';
 
 export type Method = 'GET' | 'POST';
 export type Auth = 'admin' | 'elevated' | 'workflow' | 'workflow-token';

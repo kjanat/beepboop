@@ -2,6 +2,9 @@ import { Effect, Result, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { actionReleaseKind, setupChoicesReadableCodec, setupStream } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
 	companionModulesSentence,
@@ -22,8 +25,6 @@ import {
 	versionScopeSentences,
 } from '@/domain/setup-terms.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { actionReleaseKind, setupChoicesReadableCodec, setupStream } from '@/setup/contract.ts';
 import type { StreamField } from '@/setup/editing/fields.ts';
 import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
@@ -33,7 +34,6 @@ import {
 	packageCandidates,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
 import type { Versioning } from '@/setup/types.ts';
 import { api } from '@/ui/browser/api.ts';
 import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';

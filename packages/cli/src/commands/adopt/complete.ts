@@ -5,7 +5,7 @@ import { Client } from '@/cli/client/api.ts';
 import { defaultServer } from '@/cli/config.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { routes } from '@/contract/routes.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 
 function flagValue(argv: readonly string[], name: string): string | undefined {
 	let value: string | undefined;

@@ -14,8 +14,8 @@ import { Effect, Predicate } from 'effect';
 import type { HTMLFormElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { app } from '@/cli/main.ts';
+import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import {
 	choicesEditors,
 	choicesFields,

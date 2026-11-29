@@ -18,6 +18,8 @@ import { routes } from '@/contract/routes.ts';
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryTargets, defaultBinaryTargets, supportedTargets } from '@/domain/binary-platforms.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
+import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import {
 	publishWhenQuestion,
 	startFromQuestion,
@@ -43,9 +45,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 let world: World;
 let directory: string;

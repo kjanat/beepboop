@@ -16,6 +16,7 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -23,7 +24,6 @@ import { workflowSetup } from '@/domain/workflow-setup.ts';
 import { mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { adoptionChoices } from '@/setup/adoption.ts';
 import { completeTaggedStreams } from '@/setup/completion.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 

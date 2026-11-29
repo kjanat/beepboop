@@ -7,11 +7,11 @@ import { Effect, Predicate, Result } from 'effect';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import { mergeConfiguration } from '@/domain/configuration/presets.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/contract.ts';
-import { setupChoicesReadableCodec } from '@/setup/contract.ts';
-import type { SetupPlan } from '@/setup/plan.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 export function withDefaultPreset(file: string): unknown {
 	const value: unknown = JSON.parse(file);

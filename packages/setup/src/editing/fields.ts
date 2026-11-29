@@ -1,6 +1,6 @@
 import type { Schema } from 'effect';
+import { setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
 import { generatedWorkflow } from '@/domain/workflow-setup.ts';
-import { setupChoicesSchema, setupStream } from '@/setup/contract.ts';
 
 export type ChoicesField = keyof typeof setupChoicesSchema.fields;
 export type StreamField = keyof typeof setupStream.fields;
