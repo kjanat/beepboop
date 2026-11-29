@@ -127,6 +127,36 @@ test('interactive adoption offers action refs for a repository with no publishab
 	expect(repository.pulls).toHaveLength(0);
 });
 
+for (const mode of ['off', 'distribution'] as const) {
+	test(`interactive adoption reads the ${mode} action release answer`, async () => {
+		const repository = world.github.create(`octo/action-${mode}`, {
+			'action.yml': 'name: Tool\nruns:\n  using: node24\n  main: dist/index.js\n',
+			'dist/index.js': 'console.log(1);\n',
+		});
+		const distributionFiles =
+			'Distribution files, comma-separated. Include every runtime asset, chunk and license; entry points are only a starting list.';
+		const session = defaults(
+			{ 'main: adopt action release refs?': mode, [distributionFiles]: 'dist/index.js' },
+			{ 'Open or refresh the setup PR with these exact changes?': false },
+		);
+		const result = await app.execute(['adopt', repository.name], {
+			prompter: session.prompter,
+			isTTY: true,
+			color: false,
+			env: {},
+		});
+		const offered = session.prompts.find(prompt => prompt.message === 'main: adopt action release refs?');
+		expect(offered?.kind === 'select' && offered.choices.map(choice => choice.value)).toEqual([
+			'off',
+			'source',
+			'distribution',
+		]);
+		expect(session.prompts.some(prompt => prompt.message === distributionFiles)).toBe(mode === 'distribution');
+		expect(result.stdout.join('')).not.toContain('action-aliases.yml');
+		expect(repository.pulls).toHaveLength(0);
+	});
+}
+
 test('interactive adoption gives a release stream added after the proposal its own default prefix', async () => {
 	const repository = world.github.create('octo/composite', {
 		'action.yaml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n',

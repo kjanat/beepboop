@@ -11,8 +11,10 @@ import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.
 import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
+import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
+	actionReleaseKind,
 	actionReleaseWorkflowFile,
 	bumpable,
 	emptySetupStream,
@@ -68,6 +70,15 @@ import {
 	triggerChoices,
 	versioningChoices,
 } from '@/setup/editing/rules.ts';
+import type { WorkflowSource } from '@/setup/editing/workflow-source.ts';
+import {
+	existingWorkflowFile,
+	generatedWorkflowFile,
+	preparationJobInReleaseWorkflow,
+	versionPrWithoutPreparationJob,
+	workflowSourceChoiceValue,
+	workflowSourceOfChoiceValue,
+} from '@/setup/editing/workflow-source.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 
@@ -110,6 +121,8 @@ function select(ask: Ask, message: string, entries: SelectChoice[]): Effect.Effe
 }
 
 const unanswered: SelectChoice = { value: '', label: 'Leave it for the setup PR' };
+const noStartFromChoiceValue = 'none';
+const keepCurrentActionReleaseChoiceValue = 'off';
 
 function preferring(entries: SelectChoice[], value: string | undefined): SelectChoice[] {
 	return [...entries.filter(entry => entry.value === value), ...entries.filter(entry => entry.value !== value)];
@@ -205,9 +218,17 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				const paired = preparing && previous?.file === stream.release?.file;
 				const canShare = preparing && (paired || created.some(entry => entry.choice === stream.release));
 				const existing = previous && plan.workflows.some(w => w.file === previous.file) ? previous.file : undefined;
-				const preferred = paired
-					? 'same'
-					: existing ?? (preparing ? reasons.length ? canShare ? 'same' : 'new' : 'managed' : 'new');
+				const preferred: WorkflowSource = paired
+					? preparationJobInReleaseWorkflow
+					: existing
+					? existingWorkflowFile(existing)
+					: !preparing
+					? generatedWorkflowFile
+					: !reasons.length
+					? versionPrWithoutPreparationJob
+					: canShare
+					? preparationJobInReleaseWorkflow
+					: generatedWorkflowFile;
 				if (preparing) {
 					out.log(look.note(
 						reasons.length
@@ -217,35 +238,54 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 				}
 				const entries: SelectChoice[] = [
 					...(preparing && !reasons.length
-						? [{ value: 'managed', label: 'Beepboop opens the version PR (no preparation job)' }]
+						? [{
+							value: workflowSourceChoiceValue(versionPrWithoutPreparationJob),
+							label: 'Beepboop opens the version PR (no preparation job)',
+						}]
 						: []),
-					...(canShare ? [{ value: 'same', label: 'Add a preparation job to the release workflow' }] : []),
-					{ value: 'new', label: preparing ? 'Create a separate preparation workflow' : 'Create a release workflow' },
+					...(canShare
+						? [{
+							value: workflowSourceChoiceValue(preparationJobInReleaseWorkflow),
+							label: 'Add a preparation job to the release workflow',
+						}]
+						: []),
+					{
+						value: workflowSourceChoiceValue(generatedWorkflowFile),
+						label: preparing ? 'Create a separate preparation workflow' : 'Create a release workflow',
+					},
 					...plan.workflows.filter(w => !rejected.has(w.file)).map(w => ({
-						value: w.file,
+						value: workflowSourceChoiceValue(existingWorkflowFile(w.file)),
 						label: `${w.file} (${w.events.join(', ')})`,
 					})),
 				];
-				const selected = yield* select(
-					ask,
-					`${stream.name}: ${preparing ? 'prepare release changes' : 'publish packages'}`,
-					preferring(entries, preferred),
+				const selected = workflowSourceOfChoiceValue(
+					yield* select(
+						ask,
+						`${stream.name}: ${preparing ? 'prepare release changes' : 'publish packages'}`,
+						preferring(entries, workflowSourceChoiceValue(preferred)),
+					),
 				);
-				if (selected === 'managed') return undefined;
-				const file = selected === 'same' ? stream.release?.file ?? '' : selected === 'new'
-					? previous && !existing ? previous.file : suggestedWorkflowFile(role, selectedPackages, plan, files())
-					: selected;
+				if (selected.kind === 'version-pr-without-preparation-job') return undefined;
+				const sharesReleaseWorkflow = selected.kind === 'preparation-job-in-release-workflow';
+				const generatesWorkflowFile = selected.kind === 'generated-workflow-file';
+				const file = selected.kind === 'existing-workflow-file'
+					? selected.file
+					: sharesReleaseWorkflow
+					? stream.release?.file ?? ''
+					: previous && !existing
+					? previous.file
+					: suggestedWorkflowFile(role, selectedPackages, plan, files());
 				const evidence = plan.workflows.find(w => w.file === file);
-				const taken = preparing && selected !== 'same' && file === stream.release?.file
+				const taken = preparing && !sharesReleaseWorkflow && file === stream.release?.file
 					? stream.release.job
 					: undefined;
-				const sharedTriggers = selected !== 'same' && !!evidence && evidence.jobs.length > 1 && !evidence.prepares
+				const sharedTriggers = !sharesReleaseWorkflow && !!evidence && evidence.jobs.length > 1 && !evidence.prepares
 					&& !evidence.reports
 					&& evidence.events.some(event => event !== 'workflow_dispatch');
 				const usable = sharedTriggers
 					? []
 					: evidence?.jobs.filter(name =>
-						(selected === 'same' || !obstaclesOf(evidence, name) || evidence.preparationJobs.includes(name)
+						(sharesReleaseWorkflow || !obstaclesOf(evidence, name) || evidence.preparationJobs.includes(name)
 							|| evidence.reportingJobs.includes(name)) && name !== taken
 					)
 						?? [];
@@ -292,9 +332,9 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						usable.map(value => ({ value })),
 					)
 					: generatedJob(role));
-				out.log(`${stream.name}: ${look.heading(file)}, ${job} job${selected === 'new' ? ' (generated)' : ''}.`);
+				out.log(`${stream.name}: ${look.heading(file)}, ${job} job${generatesWorkflowFile ? ' (generated)' : ''}.`);
 				let triggers: SetupWorkflow['triggers'] = 'review';
-				if (selected !== 'same' && evidence?.events.some(event => event !== 'workflow_dispatch')) {
+				if (!sharesReleaseWorkflow && evidence?.events.some(event => event !== 'workflow_dispatch')) {
 					const prior = defaultTriggers(file, previous);
 					const entry = (value: SetupWorkflow['triggers']) => ({
 						value,
@@ -379,7 +419,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						: commands,
 					publicationSteps,
 				};
-				if (selected === 'new') created.push({ choice, stream, role });
+				if (generatesWorkflowFile) created.push({ choice, stream, role });
 				return choice;
 			});
 		const chooseBinaries = (
@@ -429,14 +469,22 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					const start = yield* select(
 						ask,
 						`${stream.name}: startFrom. ${startFromQuestion}`,
-						preferring([
-							unanswered,
-							{ value: 'action', label: `action: ${startFromSentences.action.replaceAll('`', '')}` },
-							{ value: 'none', label: `none: ${alwaysStarted.replaceAll('`', '')}` },
-						], stream.start === undefined ? '' : stream.start.includes('action') ? 'action' : 'none'),
+						preferring(
+							[
+								unanswered,
+								{ value: 'action', label: `action: ${startFromSentences.action.replaceAll('`', '')}` },
+								{ value: noStartFromChoiceValue, label: `none: ${alwaysStarted.replaceAll('`', '')}` },
+							],
+							stream.start === undefined
+								? unanswered.value
+								: stream.start.includes('action')
+								? 'action'
+								: noStartFromChoiceValue,
+						),
 					);
-					if (start === 'action') stream.start = ['action'];
-					else if (start === 'none') stream.start = [];
+					const via = safeDecode(Schema.Literals(configurableStarts), start);
+					if (via.success) stream.start = [via.data];
+					else if (start === noStartFromChoiceValue) stream.start = [];
 					else delete stream.start;
 				}
 				if (bumpable(stream) && (all || !stream.bump)) {
@@ -551,7 +599,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						ask,
 						`${stream.name}: adopt action release refs?`,
 						preferring([
-							{ value: 'off', label: 'Keep the current release setup' },
+							{ value: keepCurrentActionReleaseChoiceValue, label: 'Keep the current release setup' },
 							{ value: 'source', label: 'Immutable patch GitHub Releases and mutable major/minor refs' },
 							...(plan.actionReleaseOffer.files.length
 								? [{
@@ -559,14 +607,15 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 									label: 'Also publish generated files on version refs and retain source-only default-branch history',
 								}]
 								: []),
-						], stream.actionRelease?.kind ?? 'off'),
+						], stream.actionRelease?.kind ?? keepCurrentActionReleaseChoiceValue),
 					);
+					const kind = safeDecode(actionReleaseKind, mode).data;
 					const previousDistribution = stream.actionRelease?.kind === 'distribution'
 						? stream.actionRelease.files
 						: undefined;
 					delete stream.actionRelease;
-					if (mode === 'source') stream.actionRelease = { kind: 'source' };
-					if (mode === 'distribution') {
+					if (kind === 'source') stream.actionRelease = { kind: 'source' };
+					if (kind === 'distribution') {
 						const files = yield* prompted(() =>
 							ask({
 								kind: 'input',

@@ -25,6 +25,14 @@ import {
 	publicationStepDefault,
 	triggerChoices,
 } from '@/setup/editing/rules.ts';
+import {
+	existingWorkflowFile,
+	generatedWorkflowFile,
+	preparationJobInReleaseWorkflow,
+	versionPrWithoutPreparationJob,
+	workflowSourceChoiceValue,
+	workflowSourceOfChoiceValue,
+} from '@/setup/editing/workflow-source.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { node, Refused } from '@/ui/browser/dom.ts';
 
@@ -178,14 +186,36 @@ export function workflow(
 	const known = initial && plan.workflows.find(w => w.file === initial.file);
 	const pairedInitially = preparing && initial && initial.file === publication?.file();
 	const preparationChoices: [string, string][] = [
-		['', 'Beepboop opens the version PR (no preparation job)'],
-		['same', 'Add a preparation job to the release workflow'],
+		[
+			workflowSourceChoiceValue(versionPrWithoutPreparationJob),
+			'Beepboop opens the version PR (no preparation job)',
+		],
+		[workflowSourceChoiceValue(preparationJobInReleaseWorkflow), 'Add a preparation job to the release workflow'],
 	];
+	const initialSource = pairedInitially
+		? preparationJobInReleaseWorkflow
+		: known
+		? existingWorkflowFile(initial.file)
+		: initial || !preparing
+		? generatedWorkflowFile
+		: versionPrWithoutPreparationJob;
 	const file = select(box, preparing ? 'How should release changes be prepared?' : 'Release workflow', [
 		...(preparing ? preparationChoices : []),
-		['new', preparing ? 'Create a separate preparation workflow' : 'Create a release workflow'],
-		...plan.workflows.map((w): [string, string] => [w.file, w.file]),
-	], pairedInitially ? 'same' : known ? initial.file : initial ? 'new' : preparing ? '' : 'new');
+		[
+			workflowSourceChoiceValue(generatedWorkflowFile),
+			preparing ? 'Create a separate preparation workflow' : 'Create a release workflow',
+		],
+		...plan.workflows.map((w): [string, string] => [workflowSourceChoiceValue(existingWorkflowFile(w.file)), w.file]),
+	], workflowSourceChoiceValue(initialSource));
+	const source = () => workflowSourceOfChoiceValue(file.value);
+	const existingFile = () => {
+		const chosen = source();
+		return chosen.kind === 'existing-workflow-file' ? chosen.file : undefined;
+	};
+	const existingEvidence = () => {
+		const chosen = existingFile();
+		return chosen === undefined ? undefined : plan.workflows.find(w => w.file === chosen);
+	};
 	file.dataset.field = 'file';
 	let modeEdited = !!initial, filenameEdited = !!initial && !known;
 	const explanation = hint(box, '');
@@ -264,12 +294,24 @@ export function workflow(
 	let mappingControls = new Map<string, HTMLSelectElement>();
 	parent.append(box);
 	const editor: WorkflowEditor = {
-		file: () => file.value === 'same' ? publication?.file() ?? '' : file.value === 'new' ? filename.value : file.value,
-		isNew: () => file.value === 'new',
+		file: () => {
+			const chosen = source();
+			switch (chosen.kind) {
+				case 'version-pr-without-preparation-job':
+					return '';
+				case 'preparation-job-in-release-workflow':
+					return publication?.file() ?? '';
+				case 'generated-workflow-file':
+					return filename.value;
+				case 'existing-workflow-file':
+					return chosen.file;
+			}
+		},
+		isNew: () => source().kind === 'generated-workflow-file',
 		refresh: () => {},
 		read: () => {
-			if (preparing && !file.value) return Result.succeed(undefined);
-			if (file.value !== 'new' && file.value !== 'same' && !job.value) {
+			if (preparing && source().kind === 'version-pr-without-preparation-job') return Result.succeed(undefined);
+			if (source().kind === 'existing-workflow-file' && !job.value) {
 				return Result.fail(new Refused({ message: 'Choose which job to use in this workflow.' }));
 			}
 			if (commands.required && !commands.value.trim()) {
@@ -305,7 +347,8 @@ export function workflow(
 		},
 	};
 	function selectedJob(): string {
-		if (file.value !== 'new' && file.value !== 'same') return job.value;
+		const chosen = source().kind;
+		if (chosen !== 'generated-workflow-file' && chosen !== 'preparation-job-in-release-workflow') return job.value;
 		const evidence = plan.workflows.find(w => w.file === editor.file());
 		return inferredJob(role, parseStreamName(selection().name), editor.file(), evidence, initial) ?? generatedJob(role);
 	}
@@ -343,9 +386,13 @@ export function workflow(
 	function refreshMappings() {
 		mappingControls = new Map();
 		mappings.replaceChildren();
-		const evidence = plan.workflows.find(w => w.file === file.value);
+		const chosenFile = existingFile();
+		const evidence = existingEvidence();
 		const steps = evidence?.steps.filter(step => step.job === job.value) ?? [];
-		if (!preparing && evidence && job.value && !evidence.reportingJobs.includes(job.value) && steps.length) {
+		if (
+			!preparing && chosenFile !== undefined && evidence && job.value && !evidence.reportingJobs.includes(job.value)
+			&& steps.length
+		) {
 			hint(
 				mappings,
 				'Select the existing publishing step for each package, or add shell commands below. A step is an entry in the selected GitHub Actions job.',
@@ -359,7 +406,7 @@ export function workflow(
 						...steps.map((step): [string, string] => [step.id, step.label]),
 					],
 					mappingValues.get(pkg.id)
-						?? publicationStepDefault(pkg.id, file.value, job.value, steps, selection().packages.length, initial),
+						?? publicationStepDefault(pkg.id, chosenFile, job.value, steps, selection().packages.length, initial),
 				);
 				mappingControls.set(pkg.id, control);
 				control.addEventListener('change', () => {
@@ -372,11 +419,23 @@ export function workflow(
 	}
 	function refresh() {
 		const reasons = preparationReasons(plan, selection());
-		if (preparing && !modeEdited) file.value = reasons.length ? publication?.isNew() ? 'same' : 'new' : '';
-		const same = [...file.options].find(option => option.value === 'same');
+		const preferredPreparation = () =>
+			!reasons.length
+				? versionPrWithoutPreparationJob
+				: publication?.isNew()
+				? preparationJobInReleaseWorkflow
+				: generatedWorkflowFile;
+		if (preparing && !modeEdited) file.value = workflowSourceChoiceValue(preferredPreparation());
+		const same = [...file.options].find(option =>
+			option.value === workflowSourceChoiceValue(preparationJobInReleaseWorkflow)
+		);
 		if (same) same.disabled = !publication?.isNew() && !(pairedInitially && publication?.file() === initial?.file);
-		if (same?.disabled && file.value === 'same') file.value = reasons.length ? 'new' : '';
-		const managed = preparing && !file.value, shared = file.value === 'same', creating = file.value === 'new';
+		if (same?.disabled && source().kind === 'preparation-job-in-release-workflow') {
+			file.value = workflowSourceChoiceValue(reasons.length ? generatedWorkflowFile : versionPrWithoutPreparationJob);
+		}
+		const chosen = source().kind;
+		const managed = preparing && chosen === 'version-pr-without-preparation-job';
+		const shared = chosen === 'preparation-job-in-release-workflow', creating = chosen === 'generated-workflow-file';
 		controls.hidden = managed;
 		for (const control of controls.querySelectorAll('input,select,textarea')) {
 			if (
@@ -399,10 +458,13 @@ export function workflow(
 		visible(filename, creating && !managed);
 		filename.required = creating && !managed;
 		if (!filenameEdited && creating) filename.value = suggestedWorkflowFile(role, selection(), plan);
-		const evidence = plan.workflows.find(w => w.file === file.value);
+		const chosenFile = existingFile();
+		const evidence = existingEvidence();
 		const previousJob = job.value;
 		job.replaceChildren(option('', 'Choose a job'), ...(evidence?.jobs ?? []).map(value => option(value, value)));
-		const inferred = inferredJob(role, parseStreamName(selection().name), file.value, evidence, initial);
+		const inferred = chosenFile === undefined
+			? undefined
+			: inferredJob(role, parseStreamName(selection().name), chosenFile, evidence, initial);
 		job.value = evidence?.jobs.includes(previousJob) ? previousJob : inferred ?? '';
 		const multiple = (evidence?.jobs.length ?? 0) > 1;
 		const override = !managed && !creating && !shared && !!inferred && multiple;
@@ -412,10 +474,10 @@ export function workflow(
 		job.required = !job.disabled;
 		jobHelp.hidden = managed || creating || shared;
 		jobHelp.textContent = job.value
-			? `Using the ${job.value} job from ${file.value}.`
+			? `Using the ${job.value} job from ${chosenFile}.`
 			: 'A job is a named group of steps in this workflow. Choose the job that performs this part of the release.';
 		const automatic = evidence?.events.some(event => event !== 'workflow_dispatch') ?? false;
-		if (!triggersEdited) triggers.value = defaultTriggers(file.value, initial);
+		if (!triggersEdited) triggers.value = chosenFile === undefined ? 'review' : defaultTriggers(chosenFile, initial);
 		visible(triggers, !managed && !creating && !shared && automatic);
 		triggerHelp.hidden = triggers.disabled;
 		binaries?.refresh();
@@ -447,7 +509,7 @@ export function workflow(
 	});
 	job.addEventListener('change', () => {
 		jobHelp.textContent = job.value
-			? `Using the ${job.value} job from ${file.value}.`
+			? `Using the ${job.value} job from ${existingFile()}.`
 			: 'Choose the job that performs this part of the release.';
 		refreshMappings();
 	});

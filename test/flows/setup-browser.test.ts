@@ -242,7 +242,7 @@ test('managed preparation hides and disables all job and command inputs', async 
 	const preparing = role(form, 'prepare');
 	const mode = control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement);
 	change(mode, 'new');
-	change(mode, '');
+	change(mode, 'managed');
 	for (const input of preparing.querySelectorAll('input,textarea,select')) {
 		if (input === mode) continue;
 		expect(input.hasAttribute('disabled')).toBe(true);
@@ -531,7 +531,7 @@ for (const locked of [false, true]) {
 		change(preparation, 'same');
 		change(publication, 'publish.yml');
 		expect([...preparation.options].find(option => option.value === 'same')?.disabled).toBe(true);
-		expect(preparation.value).toBe(locked ? 'new' : '');
+		expect(preparation.value).toBe(locked ? 'new' : 'managed');
 		if (!locked) expect(preparing.textContent).toContain('Only the release workflow is needed.');
 		await act(form, 'preview');
 		expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);

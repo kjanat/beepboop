@@ -49,6 +49,14 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { setupBranch } from '@/setup/changes.ts';
 import { encodeSetupDocumentForStorage, setupDocumentSchema } from '@/setup/document.ts';
+import {
+	existingWorkflowFile,
+	generatedWorkflowFile,
+	preparationJobInReleaseWorkflow,
+	versionPrWithoutPreparationJob,
+	workflowSourceChoiceValue,
+	workflowSourceOfChoiceValue,
+} from '@/setup/editing/workflow-source.ts';
 
 const root = new URL('../../', import.meta.url);
 
@@ -278,4 +286,15 @@ test('an added setup stream starts empty under the first unused release-N name',
 		mustPublish: [],
 		versioning: 'workspace',
 	});
+});
+
+test('each workflow source has one choice value that reads back as the same source', () => {
+	const sources = [
+		versionPrWithoutPreparationJob,
+		preparationJobInReleaseWorkflow,
+		generatedWorkflowFile,
+		existingWorkflowFile('release.yml'),
+	];
+	expect(sources.map(workflowSourceChoiceValue)).toEqual(['managed', 'same', 'new', 'release.yml']);
+	expect(sources.map(source => workflowSourceOfChoiceValue(workflowSourceChoiceValue(source)))).toEqual(sources);
 });
