@@ -201,7 +201,7 @@ export class World {
 		return token;
 	}
 	async elevate(): Promise<void> {
-		await this.db.prepare('INSERT INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)')
+		await this.db.prepare('INSERT INTO ephemeral_documents(id,kind,document,expires_at) VALUES(?,?,?,?)')
 			.bind(
 				'proof',
 				'elevation',

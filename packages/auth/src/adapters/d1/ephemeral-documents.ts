@@ -39,7 +39,7 @@ export class EphemeralDocumentStore {
 			const encoded = yield* fromSync((): unknown => Schema.encodeUnknownSync(ephemeralDocuments[kind])(document));
 			const now = yield* Clock.currentTimeMillis;
 			yield* this.sql.run(
-				`${verb} INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)`,
+				`${verb} INTO ephemeral_documents(id,kind,document,expires_at) VALUES(?,?,?,?)`,
 				id,
 				kind,
 				JSON.stringify(encoded),
@@ -53,7 +53,7 @@ export class EphemeralDocumentStore {
 	): Effect.Effect<EphemeralDocument<K> | undefined, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sql.first(
-				'DELETE FROM sessions WHERE kind=? AND id=? AND expires_at>? RETURNING document',
+				'DELETE FROM ephemeral_documents WHERE kind=? AND id=? AND expires_at>? RETURNING document',
 				kind,
 				id,
 				clock.currentTimeMillisUnsafe(),
@@ -71,7 +71,7 @@ export class EphemeralDocumentStore {
 	}
 	sweep(): Effect.Effect<number, DomainError> {
 		return Effect.clockWith(clock => {
-			return this.sql.run('DELETE FROM sessions WHERE expires_at<=?', clock.currentTimeMillisUnsafe()).pipe(
+			return this.sql.run('DELETE FROM ephemeral_documents WHERE expires_at<=?', clock.currentTimeMillisUnsafe()).pipe(
 				Effect.map(result => result.meta.changes),
 			);
 		});

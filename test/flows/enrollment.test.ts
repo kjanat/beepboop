@@ -223,7 +223,7 @@ test('overlapping additional enrollment requests redeem the same proof only once
 
 test('legacy enrollment challenges expire instead of inferring an authorized mode', async () => {
 	const api = bearer(world, await world.cliSession());
-	world.db.execute('INSERT INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)', [
+	world.db.execute('INSERT INTO ephemeral_documents(id,kind,document,expires_at) VALUES(?,?,?,?)', [
 		'legacy',
 		'security-challenge',
 		JSON.stringify({ subject: adminSubject, register: true, first: false, challenge: 'old' }),

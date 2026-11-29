@@ -14,7 +14,7 @@ const approval = JSON.stringify({ subject: 'admin' });
 
 const deployedWrites: { sql: string; values: (string | number)[] }[] = [
 	{
-		sql: 'INSERT INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)',
+		sql: 'INSERT INTO ephemeral_documents(id,kind,document,expires_at) VALUES(?,?,?,?)',
 		values: ['flow-1', 'login-flow', flow, later],
 	},
 	{
@@ -25,7 +25,7 @@ const deployedWrites: { sql: string; values: (string | number)[] }[] = [
 	{ sql: 'INSERT INTO authenticators(id,subject,document) VALUES(?,?,?)', values: ['key-2', 'admin', '{}'] },
 	{ sql: 'INSERT INTO cli_sessions(id,subject,created_at) VALUES(?,?,?)', values: ['cli-1', 'admin', now] },
 	{
-		sql: 'INSERT OR IGNORE INTO sessions(id,kind,document,expires_at) VALUES(?,?,?,?)',
+		sql: 'INSERT OR IGNORE INTO ephemeral_documents(id,kind,document,expires_at) VALUES(?,?,?,?)',
 		values: ['cli-approval:1', 'cli-approval', approval, later],
 	},
 	{
@@ -155,6 +155,9 @@ test('ephemeral documents keep their kind, drop kindless rows and lose the CLI a
 		{ kind: 'cli-approval', id: challenge },
 		{ kind: 'login-flow', id: 'flow-2' },
 	]);
+	for (const later of migrationFiles().filter(file => file > migration)) {
+		db.sqlite.run(readFileSync(join(migrationsDirectory, later), 'utf8'));
+	}
 	const sessions = new EphemeralDocumentStore(db);
 	expect(await Effect.runPromise(sessions.take('cli-approval', challenge))).toEqual({ subject: 'admin' });
 	expect(await Effect.runPromise(sessions.take('login-flow', 'flow-2'))).toEqual({

@@ -36,7 +36,7 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const elevated = async (path: string, body: Record<string, unknown>) => {
-		await world.db.prepare('DELETE FROM sessions WHERE id=?').bind('proof').run();
+		await world.db.prepare('DELETE FROM ephemeral_documents WHERE id=?').bind('proof').run();
 		await world.elevate();
 		return api(path, { ...body, proof: 'proof' });
 	};
@@ -62,7 +62,9 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	expect(refusal(await elevated('/api/credentials/revoke', { grantId: 'missing' }))).toEqual([404, 'Unknown grant']);
 	expect(refusal(await elevated('/api/credentials/grant', { selection: { ...selection, repositoryId: 999 } })))
 		.toEqual([404, 'Repository is not enrolled']);
-	expect(await world.db.prepare('SELECT id FROM sessions WHERE id=?').bind('proof').first()).toEqual({ id: 'proof' });
+	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toEqual({
+		id: 'proof',
+	});
 
 	expect(
 		(await elevated('/api/credentials/replace', { alias: 'github:user:beepboop-by-kjanat', value: 'secret' })).body,
@@ -157,7 +159,7 @@ test('triage delivers only its granted credential to the configured default-bran
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 
 	const elevated = async (path: string, body: Record<string, unknown>) => {
-		await world.db.prepare('DELETE FROM sessions WHERE id=?').bind('proof').run();
+		await world.db.prepare('DELETE FROM ephemeral_documents WHERE id=?').bind('proof').run();
 		await world.elevate();
 		return api(path, { ...body, proof: 'proof' });
 	};

@@ -74,11 +74,11 @@ test('the application layer refuses an OWNER_ID that is not a positive integer',
 test('a login keeps only a well-formed CLI challenge', async () => {
 	const challenge = 'c'.repeat(64);
 	for (const [query, stored] of [[challenge, challenge], ['not-a-challenge', null]] as const) {
-		world.db.sqlite.run("DELETE FROM sessions WHERE kind='login-flow'");
+		world.db.sqlite.run("DELETE FROM ephemeral_documents WHERE kind='login-flow'");
 		const login = await world.handle(new Request(`${origin}/auth/login?cli=${query}`));
 		expect(login.status).toBe(302);
 		const row = world.db.sqlite.query<{ document: string }, []>(
-			"SELECT document FROM sessions WHERE kind='login-flow'",
+			"SELECT document FROM ephemeral_documents WHERE kind='login-flow'",
 		).get();
 		expect(
 			Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ cli: Schema.NullOr(Schema.String) })))(

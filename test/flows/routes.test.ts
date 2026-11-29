@@ -288,7 +288,9 @@ test('elevated routes check the request before they spend the security-key proof
 	expect(guidance.message).toBe(
 		'Add this credential alias to the selected stream’s credentials list in .github/beepboop.json first',
 	);
-	expect(await world.db.prepare('SELECT id FROM sessions WHERE id=?').bind('proof').first()).toEqual({ id: 'proof' });
+	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toEqual({
+		id: 'proof',
+	});
 
 	const unnamed = await refused(call(routes.credentialsGrant, {
 		proof: 'proof',
@@ -305,7 +307,9 @@ test('elevated routes check the request before they spend the security-key proof
 		issues: [{ path: ['secretName'], message: 'Secret name required' }],
 	}]);
 	expect(unnamed.message).toBe('secretName: Secret name required');
-	expect(await world.db.prepare('SELECT id FROM sessions WHERE id=?').bind('proof').first()).toEqual({ id: 'proof' });
+	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toEqual({
+		id: 'proof',
+	});
 
 	const stale = await refused(call(
 		routes.credentialsReplace,
@@ -319,7 +323,7 @@ test('elevated routes check the request before they spend the security-key proof
 		send,
 	);
 	expect(stored.version).toBe(1);
-	expect(await world.db.prepare('SELECT id FROM sessions WHERE id=?').bind('proof').first()).toBeNull();
+	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toBeNull();
 	const audit = await world.db.prepare('SELECT actor, actor_json FROM audit WHERE action=?').bind('credential.replace')
 		.first();
 	expect(audit).toEqual({
