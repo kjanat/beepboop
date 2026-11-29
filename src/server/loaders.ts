@@ -2,7 +2,6 @@ import { Effect, Schema } from 'effect';
 import type { CliSession as StoredCliSession } from '@/auth/adapters/d1/cli-sessions.ts';
 import type { Automation, AutomationBindings, AutomationService } from '@/automation/service.ts';
 import { withAutomation } from '@/automation/service.ts';
-import type { UnreadableExecution } from '@/automation/store.ts';
 import type { ActiveCredential } from '@/credentials/adapters/d1/credentials.ts';
 import type { SecretDelivery } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { UnreadableRepository } from '@/discovery/adapters/d1/repositories.ts';
@@ -17,6 +16,7 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct, numberFromInput, safeDecode } from '@/kernel/schema/structs.ts';
 import { watchedPackages } from '@/notifications/package-watch.ts';
+import type { UnreadableExecution } from '@/release/adapters/d1/execution-store.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { Section } from '@/server/sections.ts';
 
