@@ -150,7 +150,10 @@ export class ManagerRegistry extends DiscoveryRegistry {
 			const destinations: ChannelOutcome[] = [];
 			for (let offset = 0; offset < repositoryChannels.length; offset += channelLookupBatchSize) {
 				destinations.push(
-					...yield* channels(repositoryChannels.slice(offset, offset + channelLookupBatchSize), channel => channel.manifest),
+					...yield* channels(
+						repositoryChannels.slice(offset, offset + channelLookupBatchSize),
+						channel => channel.manifest,
+					),
 				);
 			}
 			return {

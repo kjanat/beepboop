@@ -316,7 +316,9 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 								return {
 									kind: 'wait' as const,
 									until,
-									reason: `${registryLabel(record.manager)} allows ${label(record)} at ${new Date(until).toISOString()}`,
+									reason: `${registryLabel(record.manager)} allows ${label(record)} at ${
+										new Date(until).toISOString()
+									}`,
 								};
 							}
 						}

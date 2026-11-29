@@ -79,7 +79,9 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			return ReleaseEventOutbox.of({
 				owed: execution => releaseGroup(execution).pipe(Effect.map(group => group !== undefined)),
 				capture,
-				events: storage.list(Keys.releaseEventOutbox, 100).pipe(Effect.map(entries => entries.map(entry => entry.value))),
+				events: storage.list(Keys.releaseEventOutbox, 100).pipe(
+					Effect.map(entries => entries.map(entry => entry.value)),
+				),
 				acknowledge: id => storage.remove(Keys.releaseEventOutbox, id),
 			});
 		}),

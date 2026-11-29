@@ -4,7 +4,6 @@ import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { defaultPreset } from '@/domain/preset.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 
-
 function unstated(value: Record<string, unknown>, inherited: unknown, stated: unknown): Record<string, unknown> {
 	if (!Predicate.isObject(inherited)) return value;
 	const kept: Record<string, unknown> = {};

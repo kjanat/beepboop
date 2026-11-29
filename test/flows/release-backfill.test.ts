@@ -53,21 +53,24 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 			sourceSha: commit,
 			version: '1.0.0',
 		});
-		return yield* service.coordinators.enqueue(repository.id, inState({
-			...execution,
-			
-			release: {
-				id: 'github:published',
-				repository: { id: repository.id, name: repository.name },
-				stream: 'main',
-				commit,
-				version: '1.0.0',
-				tag: 'v1.0.0',
-				releaseId: 999,
-				artifacts: [],
-				publications: [],
-			}
-}, 'failed'));
+		return yield* service.coordinators.enqueue(
+			repository.id,
+			inState({
+				...execution,
+
+				release: {
+					id: 'github:published',
+					repository: { id: repository.id, name: repository.name },
+					stream: 'main',
+					commit,
+					version: '1.0.0',
+					tag: 'v1.0.0',
+					releaseId: 999,
+					artifacts: [],
+					publications: [],
+				},
+			}, 'failed'),
+		);
 	}));
 	repository.releases.push({
 		id: 999,

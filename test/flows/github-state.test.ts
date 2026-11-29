@@ -2,7 +2,16 @@ import { expect, test } from 'bun:test';
 import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, classifyRun } from '@/github/run-state.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import { inState, publishedAfterFailure, rechecked, recheckedPublication, recoverable, runFailedNote, settleRun, unreported } from '@/release/domain/execution/execution.ts';
+import {
+	inState,
+	publishedAfterFailure,
+	rechecked,
+	recheckedPublication,
+	recoverable,
+	runFailedNote,
+	settleRun,
+	unreported,
+} from '@/release/domain/execution/execution.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';

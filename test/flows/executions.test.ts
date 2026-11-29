@@ -139,7 +139,7 @@ test('an execution that moves on drops the reason it carried, and isolating it r
 		Effect.gen(function*() {
 			const executions = yield* Executions;
 			yield* executions.put(execution('a', { state: 'dispatching', reason: 'Waiting for a runner' }));
-			yield* executions.put(inState((yield* executions.get('a')), 'running'));
+			yield* executions.put(inState(yield* executions.get('a'), 'running'));
 			const moved = (yield* executions.get('a')).reason;
 			yield* executions.isolate('a', failure);
 			const isolated = yield* executions.get('a');

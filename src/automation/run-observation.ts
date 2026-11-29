@@ -194,9 +194,9 @@ export class RunObservation extends Context.Service<RunObservation, {
 							if (target.type !== 'commit' || target.sha !== snapshot.sha) {
 								yield* settle(inState({
 									...execution,
-									
-									reason: `Release tag ${branch} does not point at the source commit`
-}, 'failed'));
+
+									reason: `Release tag ${branch} does not point at the source commit`,
+								}, 'failed'));
 								continue;
 							}
 						}
@@ -224,11 +224,11 @@ export class RunObservation extends Context.Service<RunObservation, {
 						if (mismatched.length) {
 							yield* settle(inState({
 								...execution,
-								
+
 								reason: `Tag ${branch} names version ${version}, but ${
 									mismatched.map(p => `${p.name} carries ${p.version}`).join(', ')
-								}`
-}, 'failed'));
+								}`,
+							}, 'failed'));
 							continue;
 						}
 						if (!record) {
