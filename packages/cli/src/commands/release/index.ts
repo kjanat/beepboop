@@ -169,11 +169,12 @@ function releaseRepository(
 		const summary = yield* decodeRelease(summarySchema, plan);
 		if (summary.blockers?.length) return yield* Effect.fail(failure(summary.blockers.join('\n'), 'BLOCKED_PLAN'));
 		const started = plan.starts;
-		const committing = stream.prepare.bump === 'commit';
+		const preparing = release.kind === 'prepares' ? release : undefined;
+		const committing = preparing?.lands === 'commit';
 		const pending = plan.edits.length > 0 || plan.requiresPreparation === true;
 		const publishes = direct || !pending;
 		const merging = yield* versionPrMergeOf(options, stream.prepare.versionPrMerge);
-		const opensPr = pending && !committing && !(stream.prepare.workflow && stream.prepare.strategy === 'workflow');
+		const opensPr = pending && preparing?.lands === 'pr' && preparing.through !== 'workflow';
 		if (merging && !opensPr) {
 			return yield* Effect.fail(failure(
 				`${summary.version} of ${selected} opens no version PR to merge`,

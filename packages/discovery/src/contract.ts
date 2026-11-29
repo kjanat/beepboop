@@ -1,9 +1,18 @@
 import { Schema } from 'effect';
+import { versionBumps } from '@/domain/release-start.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
-const releaseKinds = ['observes', 'unpublishable', 'releases', 'prepares'] as const;
-export const streamRelease = mutableStruct({ kind: Schema.Literals(releaseKinds), summary: Schema.String });
+export const preparationRouteKinds = ['workflow', 'manifests', 'files'] as const;
+export const streamRelease = Schema.Union([
+	mutableStruct({ kind: Schema.Literals(['observes', 'unpublishable', 'releases']), summary: Schema.String }),
+	mutableStruct({
+		kind: Schema.Literal('prepares'),
+		summary: Schema.String,
+		lands: Schema.Literals(versionBumps),
+		through: Schema.Literals(preparationRouteKinds),
+	}),
+]);
 export type StreamRelease = Decoded<typeof streamRelease>;
 const startableReleaseKinds: readonly StreamRelease['kind'][] = ['releases', 'prepares'];
 export function startsReleases(release: StreamRelease | undefined): boolean {

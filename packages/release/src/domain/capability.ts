@@ -115,7 +115,11 @@ export function streamReleases(repository: RepositoryRecord): Record<string, Str
 	return Object.fromEntries(
 		Object.entries(repository.configuration?.streams ?? {}).map(([name, stream]) => {
 			const capability = releaseCapability(stream, repository.inventory);
-			return [name, { kind: capability.kind, summary: capabilitySentence(name, capability) }];
+			const summary = capabilitySentence(name, capability);
+			const release: StreamRelease = capability.kind === 'prepares'
+				? { kind: capability.kind, summary, lands: capability.lands, through: capability.through.kind }
+				: { kind: capability.kind, summary };
+			return [name, release];
 		}),
 	);
 }
