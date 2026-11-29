@@ -36,6 +36,7 @@ import { ProjectionStore } from '@/persistence/d1/projection.ts';
 import { migrateStoredDistTags } from '@/persistence/durable/dist-tag.ts';
 import { ProjectionSink } from '@/persistence/durable/journal.ts';
 import { migrateStoredPublishKinds } from '@/persistence/durable/publish-kind.ts';
+import { migrateStoredPypiPurls } from '@/persistence/durable/pypi-purl.ts';
 import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/publication/contract.ts';
 import { PublicationLedger, RegistryVerification } from '@/publication/ledger/service.ts';
@@ -161,6 +162,14 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 				Keys.ledger.prefix,
 				Keys.releaseEventJournal.prefix,
 				Keys.releaseEventOutbox.prefix,
+			]);
+			await migrateStoredPypiPurls(ctx.storage, [
+				Keys.execution.prefix,
+				Keys.releaseSet.prefix,
+				Keys.ledger.prefix,
+				Keys.releaseEventJournal.prefix,
+				Keys.releaseEventOutbox.prefix,
+				Keys.outbox.prefix,
 			]);
 		});
 		this.#runtime = ManagedRuntime.make(

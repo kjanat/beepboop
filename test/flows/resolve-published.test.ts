@@ -72,7 +72,7 @@ test('published lookups set the status, the version, every destination and the p
 	expect(inventory.diagnostics).toEqual([{
 		code: 'lookup-failed',
 		severity: 'warning',
-		subject: { kind: 'package', key: 'pkg:generic/pypi/widget-py' },
+		subject: { kind: 'package', key: 'pkg:pypi/widget-py' },
 		message: 'pypi:widget-py: HTTP 500 from https://pypi.org/pypi/widget-py/json',
 	}]);
 });

@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { identifiedManagers, legacyJsrIdentity } from '@/domain/catalog.ts';
+import { identifiedManagers, legacyJsrIdentity, managerSpec } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts';
@@ -29,9 +29,12 @@ export function parseIdentity(
 			),
 		);
 	}
-	const type = pkg.manager === 'go' && pkg.name.includes('/') ? 'golang' : ['npm', 'cargo'].includes(pkg.manager)
-		? pkg.manager
-		: (repository || pkg.name.includes('/')) && ['goreleaser', 'github-release'].includes(pkg.manager)
+	const catalogType = managerSpec(pkg.manager).purlType;
+	const type = pkg.manager === 'go' && pkg.name.includes('/')
+		? 'golang'
+		: catalogType === 'npm' || catalogType === 'cargo' || catalogType === 'pypi'
+		? catalogType
+		: (repository || pkg.name.includes('/')) && catalogType === 'github'
 		? 'github'
 		: 'generic';
 	const version = pkg.version && identityVersion(type, pkg.manager, pkg.version);
@@ -130,11 +133,19 @@ export function packageKey(input: PackageIdentity | string): string {
 	return typeof input === 'string' ? remembered(`key ${input}`, compute) : compute();
 }
 
-/** Upgrade only Beepboop's historical JSR encoding; generic PURL parsing stays lossless. */
+export function legacyPypiIdentity(identity: { type: string; namespace?: string }): boolean {
+	return identity.type === 'generic' && identity.namespace === 'pypi';
+}
+
+/** Upgrade only Beepboop's historical JSR and PyPI encodings; generic PURL parsing stays lossless. */
 export function parseReleaseIdentity(
 	input: PackageIdentity | string,
 ): Result.Result<PackageIdentity, InvalidPackageUrl> {
 	return parsePackageIdentity(input).pipe(Result.flatMap(identity => {
+		if (legacyPypiIdentity(identity)) {
+			const { namespace: _namespace, ...pypi } = identity;
+			return parsePackageIdentity({ ...pypi, type: 'pypi' });
+		}
 		if (!legacyJsrIdentity(identity)) return Result.succeed(identity);
 		const { repository_url: _repository, ...qualifiers } = identity.qualifiers ?? {};
 		return parsePackageIdentity({ ...identity, type: 'jsr', qualifiers });
