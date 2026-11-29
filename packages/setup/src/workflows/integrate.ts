@@ -47,7 +47,11 @@ import {
 	refSteps,
 	releaseSteps,
 } from '@/setup/workflows/binaries.ts';
-import { deprecatedGeneratedReleaseJob, generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
+import {
+	deprecatedGeneratedReleaseJob,
+	generatedJobNames,
+	releaseJobMarkersWrittenByPreviousGenerator,
+} from '@/setup/workflows/generated-job-names.ts';
 import { rootPackageManifestFields } from '@/setup/workflows/root-package-manifest.ts';
 
 const prepareMinutes = 120;
@@ -90,6 +94,19 @@ function condition(value: unknown): string {
 }
 function guards(job: unknown, operation: Operation): boolean {
 	return condition(object(job).if) === condition(operationGate(operation));
+}
+const releaseGuardWrittenByPreviousGenerator =
+	`inputs.${operationInput} == '${releaseJobMarkersWrittenByPreviousGenerator.dispatchedOperationInputValue}'`;
+function beginStepIndex(job: unknown): number {
+	return stepsOf(job).findIndex(step => actionRole(step.uses) === 'begin');
+}
+function guardedByReleaseGuardOfPreviousGenerator(job: unknown): boolean {
+	const begin = stepsOf(job)[beginStepIndex(job)];
+	return object(begin?.with).operation === releaseJobMarkersWrittenByPreviousGenerator.beginStepOperation
+		&& condition(object(job).if) === condition(expression(releaseGuardWrittenByPreviousGenerator));
+}
+function guardsRelease(job: unknown): boolean {
+	return guards(job, releaseOperation) || guardedByReleaseGuardOfPreviousGenerator(job);
 }
 function disabled(entry: unknown): boolean {
 	return condition(object(entry).if) === 'false';
@@ -381,7 +398,7 @@ export function integrateReleaseWorkflow(
 		const raw = yield* Result.try({ try: () => object(yamlData(document)), catch: toDomainError });
 		const jobs = object(raw.jobs);
 		const deprecatedJobPresent = !Object.hasOwn(jobs, generatedJobNames.release)
-			&& guards(jobs[deprecatedGeneratedReleaseJob], releaseOperation);
+			&& guardsRelease(jobs[deprecatedGeneratedReleaseJob]);
 		const renamesDeprecatedJob = deprecatedJobPresent && releaseWorkflow.job === generatedJobNames.release;
 		if (renamesDeprecatedJob) {
 			const jobsNode = document.get('jobs', true);
@@ -401,10 +418,18 @@ export function integrateReleaseWorkflow(
 		const built = Object.keys(jobs).filter(name => ownedBinaryJob(name, object(jobs[name])));
 		if (
 			existing && (Object.keys(jobs).length - built.length !== 2
-				|| !guards(jobs[prepareJob], prepareOperation) || !guards(jobs[publishJob], releaseOperation)
+				|| !guards(jobs[prepareJob], prepareOperation) || !guardsRelease(jobs[publishJob])
 				|| Object.keys(object(raw.on)).some(event => event !== 'workflow_dispatch'))
 		) {
 			return fail(`shared workflows need separate preparation and publication jobs guarded by ${operationInput}`);
+		}
+		const migratesReleaseGuardOfPreviousGenerator = existing
+			&& guardedByReleaseGuardOfPreviousGenerator(jobs[publishJob]);
+		if (migratesReleaseGuardOfPreviousGenerator) {
+			document.setIn(
+				['jobs', publishJob, 'steps', beginStepIndex(jobs[publishJob]), 'with', 'operation'],
+				releaseOperation,
+			);
 		}
 		for (const job of [prepareJob, publishJob]) {
 			if (!existing) document.setIn(['jobs', job], document.createNode({ 'runs-on': hostedRunners.linux, steps: [] }));
@@ -421,6 +446,11 @@ export function integrateReleaseWorkflow(
 		} else if (publishJob === deprecatedGeneratedReleaseJob && deprecatedJobPresent) {
 			notes.push(
 				`${releaseWorkflow.file}: the job name ${deprecatedGeneratedReleaseJob} is deprecated. Choose the job ${generatedJobNames.release} to rename it.`,
+			);
+		}
+		if (migratesReleaseGuardOfPreviousGenerator) {
+			notes.push(
+				`${releaseWorkflow.file}: the setup PR migrates the guard of job ${publishJob} from ${releaseGuardWrittenByPreviousGenerator} to inputs.${operationInput} == '${releaseOperation}' and its begin operation from ${releaseJobMarkersWrittenByPreviousGenerator.beginStepOperation} to ${releaseOperation}.`,
 			);
 		}
 		for (const [operation, choice] of [[prepareOperation, prepare], [releaseOperation, releaseWorkflow]] as const) {

@@ -1085,6 +1085,79 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 	expect(renamed.content).toBe(generated.success.content);
 });
 
+test('a shared workflow from the previous generator migrates its publish guard and promote begin operation to release', () => {
+	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
+	const snapshot = {
+		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: ['Cargo.toml'],
+	};
+	const packages = discover(snapshot).packages;
+	const workflow = { file: 'release.yml', existingTriggers: 'keep-and-report' as const, publicationSteps: {} };
+	const prepare = { ...workflow, commands: 'cargo update --workspace' };
+	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
+	const integrate = (source: string, job: string | undefined) => {
+		const integrated = integrateReleaseWorkflow(
+			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
+			defaultStreamName,
+			prepare,
+			job === undefined ? release : { ...release, job },
+			packages,
+		);
+		if (Result.isFailure(integrated)) throw integrated.failure;
+		return integrated.success;
+	};
+	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
+	if (Result.isFailure(generated)) throw generated.failure;
+	const current = generated.success.content;
+	const releaseGuard = "${{ inputs.beepboop_operation == 'release' }}";
+	const previousGuard = "${{ inputs.beepboop_operation == 'publish' }}";
+	const guardedJobsSchema = mutableStruct({
+		jobs: mutableRecord(
+			Schema.String,
+			looseStruct({
+				if: Schema.optional(Schema.String),
+				steps: mutableArray(looseStruct({
+					id: Schema.optional(Schema.String),
+					with: Schema.optional(mutableRecord(Schema.String, Schema.Unknown)),
+				})),
+			}),
+		),
+	});
+	const releaseJob = (source: string) => decodeSync(guardedJobsSchema, parse(source)).jobs.release;
+	const beginOperation = (source: string) =>
+		releaseJob(source)?.steps.find(step => step.id === 'beepboop')?.with?.operation;
+	expect([releaseJob(current)?.if, beginOperation(current)]).toEqual([releaseGuard, 'release']);
+	const previous = current
+		.replace(`if: ${releaseGuard}`, `if: ${previousGuard}`)
+		.replace('operation: release }', 'operation: promote }')
+		.replace('- release\n        default: release\n', '- publish\n        default: publish\n');
+	expect([releaseJob(previous)?.if, beginOperation(previous)]).toEqual([previousGuard, 'promote']);
+	expect(previous).toContain('          - publish\n        default: publish\n');
+	const migrated = integrate(previous, 'release');
+	expect(migrated.blockers).toEqual([]);
+	expect([releaseJob(migrated.content)?.if, beginOperation(migrated.content)]).toEqual([releaseGuard, 'release']);
+	expect(migrated.notes).toEqual([
+		"release.yml: the setup PR migrates the guard of job release from inputs.beepboop_operation == 'publish' to inputs.beepboop_operation == 'release' and its begin operation from promote to release.",
+	]);
+	expect(migrated.content).toBe(current);
+	const previousWithPublishJob = previous.replace('\n  release:\n', '\n  publish:\n');
+	const renamed = integrate(previousWithPublishJob, 'release');
+	expect(renamed.blockers).toEqual([]);
+	expect(renamed.content).toBe(current);
+	expect(renamed.notes).toEqual([
+		'release.yml: the setup PR renames the job publish to release.',
+		"release.yml: the setup PR migrates the guard of job release from inputs.beepboop_operation == 'publish' to inputs.beepboop_operation == 'release' and its begin operation from promote to release.",
+	]);
+	const configuredPublishOperation = previous.replace('operation: promote }', 'operation: publish }');
+	const kept = integrate(configuredPublishOperation, 'release');
+	expect(kept.blockers).toEqual([
+		'release.yml: shared workflows need separate preparation and publication jobs guarded by beepboop_operation',
+	]);
+	expect(kept.content).toBe(configuredPublishOperation);
+});
+
 test('a crate script report keeps a failed publish step failed when the job is cancelled', () => {
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
