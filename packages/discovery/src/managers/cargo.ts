@@ -8,6 +8,7 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { parseVersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 
 function workspaceVersion(source: string): unknown {
@@ -102,12 +103,15 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 		return inventory;
 	},
 	ownsVersionSource(source) {
-		const path = source.split('#')[0] ?? '';
-		return path === 'Cargo.toml' || path.endsWith('/Cargo.toml');
+		const parsed = parseVersionSource(source);
+		return parsed.kind === 'file' && (parsed.file === 'Cargo.toml' || parsed.file.endsWith('/Cargo.toml'));
 	},
 	editVersion({ source, before, version }) {
-		const [path, key] = source.split('#');
-		if (!path || !key) return Effect.fail(precondition('Invalid version source'));
+		const parsed = parseVersionSource(source);
+		if (parsed.kind !== 'file' || !parsed.file || !parsed.key) {
+			return Effect.fail(precondition('Invalid version source'));
+		}
+		const key = parsed.key;
 		const section = key.slice(0, -'.version'.length);
 		const after = key === 'workspace.package.version'
 			? editWorkspaceVersion(before, version)

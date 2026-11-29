@@ -13,6 +13,15 @@ export function tagSource(prefix: string): string {
 export function tagPrefix(source: string): string | undefined {
 	return source.startsWith('tags:') ? source.slice('tags:'.length) : undefined;
 }
+export type VersionSource =
+	| { readonly kind: 'tags'; readonly prefix: string }
+	| { readonly kind: 'file'; readonly file: string; readonly key: string | undefined };
+export function parseVersionSource(source: string): VersionSource {
+	const prefix = tagPrefix(source);
+	if (prefix !== undefined) return { kind: 'tags', prefix };
+	const [file = '', key] = source.split('#');
+	return { kind: 'file', file, key };
+}
 export function latestTag(
 	tags: readonly string[],
 	prefix: string,

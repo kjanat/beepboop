@@ -25,7 +25,7 @@ import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo 
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
-import { tagPrefix } from '@/domain/version-tags.ts';
+import { parseVersionSource, tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
@@ -922,7 +922,8 @@ function versionGroupOf(
 	).workspace;
 	const inherited = typeof object(object(workspace).package).version === 'string';
 	for (const pkg of packages) {
-		const source = tagPrefix(pkg.versionSource) === undefined ? pkg.versionSource.split('#')[0] ?? '' : '';
+		const parsed = parseVersionSource(pkg.versionSource);
+		const source = parsed.kind === 'file' ? parsed.file : '';
 		if (!source || carriers.has(source)) continue;
 		const status: Carrier['status'] = pkg.generated
 			? 'derived'

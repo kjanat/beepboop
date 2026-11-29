@@ -8,7 +8,7 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { safeVersionPath } from '@/domain/version-files.ts';
-import { latestTag, tagPrefix } from '@/domain/version-tags.ts';
+import { latestTag, parseVersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -70,9 +70,9 @@ function ownedMaps(
 }
 
 function readVersion(snapshot: Snapshot, source: string): { version?: string } | undefined {
-	const prefix = tagPrefix(source);
-	if (prefix !== undefined) return { version: latestTag(snapshot.tags ?? [], prefix) };
-	const [file, key] = source.split('#');
+	const versionSource = parseVersionSource(source);
+	if (versionSource.kind === 'tags') return { version: latestTag(snapshot.tags ?? [], versionSource.prefix) };
+	const { file, key } = versionSource;
 	if (!file || !key || !safeVersionPath(file)) return undefined;
 	const parsed = Result.try(() =>
 		file.endsWith('Cargo.toml') ? parseToml(snapshot.files[file] ?? '') : JSON.parse(snapshot.files[file] ?? '')
