@@ -1,5 +1,4 @@
-import type { Effect } from 'effect';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { checkRunsSchema, commitSchema, commitStatusSchema, comparisonSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
@@ -25,8 +24,9 @@ export function readCommitAtRef(
 	repository: string,
 	ref: string,
 	token: string,
-): Effect.Effect<GitHubCommit | null, DomainError> {
-	return github.read(Schema.NullOr(commitSchema), `/repos/${repository}/commits/${encodeURIComponent(ref)}`, token);
+): Effect.Effect<GitHubCommit | undefined, DomainError> {
+	return github.read(Schema.NullOr(commitSchema), `/repos/${repository}/commits/${encodeURIComponent(ref)}`, token)
+		.pipe(Effect.map(found => found ?? undefined));
 }
 
 export function readExistingCommit(

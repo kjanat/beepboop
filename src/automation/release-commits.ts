@@ -99,14 +99,14 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (patterned || namespace !== undefined) {
 					for (const candidate of namespace === undefined ? gitRefNamespaces : [namespace]) {
 						const found = yield* readGitRef(gateway, execution.repository, candidate, ref, token);
-						if (found === null) continue;
+						if (found === undefined) continue;
 						const target = yield* gateway.peelTag(execution.repository, found.object, token);
 						return { ref, sha: target.sha, tag: candidate === 'tags' } satisfies RefHead;
 					}
 					return yield* precondition(`Workflow ref ${ref} no longer exists`);
 				}
 				const commit = yield* readCommitAtRef(gateway, execution.repository, ref, token);
-				if (commit === null) return yield* precondition(`Workflow ref ${ref} no longer exists`);
+				if (commit === undefined) return yield* precondition(`Workflow ref ${ref} no longer exists`);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
 			return ReleaseCommits.of({

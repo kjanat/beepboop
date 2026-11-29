@@ -1,5 +1,4 @@
-import type { Effect } from 'effect';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { gitRefSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
@@ -19,8 +18,10 @@ export function readGitRef(
 	namespace: GitRefNamespace,
 	name: string,
 	token: string,
-): Effect.Effect<GitRef | null, DomainError> {
-	return github.read(Schema.NullOr(gitRefSchema), gitRefPath(repository, namespace, name), token);
+): Effect.Effect<GitRef | undefined, DomainError> {
+	return github.read(Schema.NullOr(gitRefSchema), gitRefPath(repository, namespace, name), token).pipe(
+		Effect.map(found => found ?? undefined),
+	);
 }
 
 export function readExistingGitRef(

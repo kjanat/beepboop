@@ -1,6 +1,7 @@
 import type { CronExpression } from 'cron-parser';
 import { CronExpressionParser } from 'cron-parser';
 import { Effect, Result, Schema } from 'effect';
+import { automationEventKinds, packageVersionChangedEvent } from '@/domain/automation-events.ts';
 import {
 	defaultWinGetTagPrefix,
 	jobKeyPattern,
@@ -138,11 +139,11 @@ export const subscriptionIssue = strictStruct({
 const subscriptionValue = Schema.Union([
 	mutableStruct({
 		...subscriptionFields,
-		event: Schema.Literals(['release', 'package.version.changed', 'workflow_run']),
+		event: Schema.Literals(automationEventKinds),
 		stream: Schema.String,
 		operation: Schema.String,
 	}),
-	mutableStruct({ ...subscriptionFields, event: Schema.Literal('package.version.changed'), issue: subscriptionIssue }),
+	mutableStruct({ ...subscriptionFields, event: Schema.Literal(packageVersionChangedEvent), issue: subscriptionIssue }),
 ]);
 export const wingetValue = mutableStruct({
 	config: Schema.String,
@@ -439,11 +440,11 @@ function subscriptionSchema() {
 		sourceGroup: Schema.optional(nonempty),
 		publication: Schema.optional(nonempty),
 	});
-	const packageChanged = strictStruct({ ...subscriptionCommon, event: Schema.Literal('package.version.changed') });
+	const packageChanged = strictStruct({ ...subscriptionCommon, event: Schema.Literal(packageVersionChangedEvent) });
 	const packageIssue = strictStruct({
 		id: identifier,
 		source: nonempty,
-		event: Schema.Literal('package.version.changed'),
+		event: Schema.Literal(packageVersionChangedEvent),
 		issue: subscriptionIssue,
 	});
 	const workflowRun = strictStruct({

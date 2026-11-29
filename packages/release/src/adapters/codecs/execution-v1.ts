@@ -1,4 +1,5 @@
 import { Schema, SchemaGetter } from 'effect';
+import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
@@ -302,7 +303,7 @@ export const automationEventSchema: Schema.Codec<AutomationEvent, unknown> = mut
 	occurredAt: Schema.optional(Schema.Finite),
 	id: Schema.String,
 	source: Schema.String,
-	event: Schema.Literals(['release', 'workflow_run', 'package.version.changed']),
+	event: Schema.Literals(automationEventKinds),
 	version: Schema.optional(Schema.String),
 	workflow: Schema.optional(Schema.String),
 	release: Schema.optional(releaseReference),

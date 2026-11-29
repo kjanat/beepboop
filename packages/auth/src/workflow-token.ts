@@ -3,6 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { AuditAction } from '@/domain/audit.ts';
 import { runActor } from '@/domain/audit.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
+import type { ExecutionState } from '@/domain/execution-states.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
 import { array, record } from '@/domain/parsing/schema-result.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
@@ -105,7 +106,7 @@ const sameDefinition = Effect.fnUntraced(function*(
 
 export interface DispatchedExecution {
 	readonly repositoryId: number;
-	readonly state: string;
+	readonly state: ExecutionState;
 	readonly runId?: number;
 	readonly workflow?: { readonly file: string; readonly ref: string };
 	readonly runTitle: string;
@@ -116,7 +117,7 @@ export interface TokenAudit {
 	execution(id: string): Effect.Effect<DispatchedExecution | undefined, DomainError>;
 }
 
-const dispatchedStates: ReadonlySet<string> = new Set(['dispatching', 'running', 'uncertain']);
+const dispatchedStates: readonly ExecutionState[] = ['dispatching', 'running', 'uncertain'];
 
 function dispatchedByBeepboop(
 	identity: RunIdentity,
@@ -131,7 +132,7 @@ function dispatchedByBeepboop(
 		const workflow = execution?.workflow;
 		if (
 			!execution || !workflow || execution.repositoryId !== identity.repositoryId
-			|| !dispatchedStates.has(execution.state)
+			|| !dispatchedStates.includes(execution.state)
 			|| (execution.runId !== undefined && execution.runId !== identity.runId)
 			|| identity.workflowRef !== workflowRef(identity.repository, workflow.file, identity.ref)
 			|| shortRefName(identity.ref) !== shortRefName(workflow.ref)

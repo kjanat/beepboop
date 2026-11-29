@@ -1,3 +1,4 @@
+import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
@@ -54,7 +55,7 @@ export interface AutomationEvent {
 	occurredAt?: number;
 	id: string;
 	source: string;
-	event: 'release' | 'workflow_run' | 'package.version.changed';
+	event: AutomationEventKind;
 	version?: string;
 	workflow?: string;
 	release?: ReleaseReference;

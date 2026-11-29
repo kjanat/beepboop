@@ -26,8 +26,10 @@ export function readReleaseById(
 	repository: string,
 	releaseId: number,
 	token: string,
-): Effect.Effect<GitHubRelease | null, DomainError> {
-	return github.read(Schema.NullOr(releaseSchema), `/repos/${repository}/releases/${releaseId}`, token);
+): Effect.Effect<GitHubRelease | undefined, DomainError> {
+	return github.read(Schema.NullOr(releaseSchema), `/repos/${repository}/releases/${releaseId}`, token).pipe(
+		Effect.map(found => found ?? undefined),
+	);
 }
 
 export function readExistingReleaseById(
@@ -53,12 +55,12 @@ export function readReleaseByTag(
 	repository: string,
 	tag: string,
 	token: string,
-): Effect.Effect<GitHubRelease | null, DomainError> {
+): Effect.Effect<GitHubRelease | undefined, DomainError> {
 	return github.read(
 		Schema.NullOr(releaseSchema),
 		`/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
 		token,
-	);
+	).pipe(Effect.map(found => found ?? undefined));
 }
 
 export function listReleases(

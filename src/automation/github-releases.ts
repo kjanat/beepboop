@@ -89,7 +89,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 			) {
 				const gateway = automation.gateway;
 				const release = yield* readReleaseById(gateway, execution.repository, draft.id, token);
-				if (release === null) return yield* precondition('Draft GitHub release no longer exists');
+				if (release === undefined) return yield* precondition('Draft GitHub release no longer exists');
 				if (draft.tag !== target.tag || release.tag_name !== target.tag || release.prerelease !== target.prerelease) {
 					return yield* precondition('Draft GitHub release does not match the release operation');
 				}
@@ -247,7 +247,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						required: workflow.refs?.immutable,
 					});
 					const ref = yield* readGitRef(gateway, execution.repository, 'tags', tag, read);
-					if (ref === null) return yield* precondition('Publish the release tag before the release');
+					if (ref === undefined) return yield* precondition('Publish the release tag before the release');
 					const object = ref.object;
 					if (object.type !== 'tag') return yield* precondition('Release tag must be annotated');
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);
