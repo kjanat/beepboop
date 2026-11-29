@@ -8,10 +8,12 @@ import { readJson } from '@/cli/json-file.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
 import { executionTable, executionView, planView } from '@/cli/render/views.ts';
+import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ExecutionView, PlanReview } from '@/contract/views.ts';
 import { releaseSetRequest } from '@/contract/views.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -23,11 +25,11 @@ interface Review {
 }
 interface ReviewFlags {
 	server: string;
-	stream: string;
+	stream: StreamName;
 	sourceSha?: string | undefined;
 	planId?: string | undefined;
 }
-type ReleaseRequest<I> = I & { repositoryId: number; stream: string };
+type ReleaseRequest<I> = I & { repositoryId: number; stream: StreamName };
 interface ReleaseReview<I> {
 	review: Review;
 	operation: ReviewOperation;
@@ -49,7 +51,7 @@ function releaseSetPlanFile(path: string, raw: unknown) {
 }
 const singleReview: Review = { plan: 'plan', prepare: prepareOperation, subject: 'Prepare' };
 const setReview: Review = { plan: 'plan-set', prepare: 'prepare-set', subject: 'prepare-set' };
-const releaseStream = flag.string().prompt({ kind: 'input', message: 'Release stream' }).required();
+const releaseStream = streamNameFlag.prompt({ kind: 'input', message: 'Release stream' }).required();
 const reviewFlags = (review: Review) => ({
 	sourceSha: flag.string({ pattern: shaPattern }).describe(
 		`Required for ${review.prepare}: source SHA from ${review.plan}`,

@@ -12,6 +12,7 @@ import { startApprover } from '@/domain/execution-approvers.ts';
 import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 
 export const followInterval = 5_000;
 export const followLimit = Duration.minutes(60);
@@ -20,7 +21,7 @@ export interface Followed {
 	repository: string;
 	repositoryId: number;
 	defaultBranch?: string;
-	stream: string;
+	stream: StreamName;
 	version: string;
 	execution: { id: string };
 	bumped: boolean;

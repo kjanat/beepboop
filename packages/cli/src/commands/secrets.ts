@@ -6,6 +6,7 @@ import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { credentialTables } from '@/cli/render/views.ts';
+import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import {
 	credentialAliasDescription,
@@ -13,6 +14,7 @@ import {
 	githubSecretNamePattern,
 } from '@/domain/credential-names.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 
 function securityKey(
 	ask: (prompt: { kind: 'password'; message: string }) => Promise<unknown>,
@@ -113,7 +115,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 	.command(
 		repository('grant', 'Let a configured release workflow use a stored secret')
 			.arg('alias', arg.string({ pattern: credentialAliasPattern }).describe('Stored secret name'))
-			.flag('stream', flag.string().describe('Release stream; defaults to the only configured stream'))
+			.flag('stream', streamNameFlag.describe('Release stream; defaults to the only configured stream'))
 			.flag(
 				'operation',
 				flag.string().default(releaseOperation).describe('prepare, release or another configured operation'),
@@ -135,7 +137,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 						enrolled(client, args.repository),
 						found => `${look.pkg(found.name)} has ${Object.keys(found.configuration?.streams ?? {}).length} streams`,
 					);
-					const streams = Object.keys(target.configuration?.streams ?? {});
+					const streams = streamEntries(target.configuration?.streams ?? {}).map(([name]) => name);
 					const [only, ...more] = streams;
 					const stream = flags.stream ?? (only && !more.length ? only : undefined);
 					if (!stream) {

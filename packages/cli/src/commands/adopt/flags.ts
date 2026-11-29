@@ -15,6 +15,7 @@ import {
 	triggersOfExistingTriggers,
 	versioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
 import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
@@ -241,7 +242,7 @@ function binaries(
 
 function generated(
 	plan: SetupPlan,
-	stream: string,
+	stream: StreamName,
 	role: ReservedOperation,
 	packages: readonly string[],
 	given: Record<string, unknown>,

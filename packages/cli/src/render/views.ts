@@ -11,6 +11,7 @@ import { registryStateNames } from '@/domain/destinations.ts';
 import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
 import { defaultVersionBump, startsFrom } from '@/domain/release-start.ts';
 import type { RepositoryView } from '@/domain/repository-release-view.ts';
+import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -57,7 +58,7 @@ const shownPackage = looseStruct({
 });
 const shownRepository = looseStruct({
 	inventory: Schema.optional(looseStruct({ packages: mutableArray(shownPackage) })),
-	configuration: Schema.optional(looseStruct({ streams: mutableRecord(Schema.String, streamSchema) })),
+	configuration: Schema.optional(looseStruct({ streams: mutableRecord(streamNameSchema, streamSchema) })),
 });
 
 function startWorkflow(stream: Decoded<typeof streamSchema>): string | undefined {
@@ -71,7 +72,7 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 		const look = lookOf(out);
 		const detail = safeDecode(shownRepository, repository);
 		out.log(look.heading(`${look.pkg(repository.name)} on ${repository.defaultBranch} at ${look.sha(repository.sha)}`));
-		const streams = Object.entries(detail.success ? detail.data.configuration?.streams ?? {} : {});
+		const streams = streamEntries(detail.success ? detail.data.configuration?.streams ?? {} : {});
 		if (streams.length) {
 			table(
 				out,

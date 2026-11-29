@@ -254,6 +254,14 @@ test('eligible streams are inferred and ambiguous stream choices describe their 
 	expect(headless.exitCode).not.toBe(0);
 	expect(headless.stderr.join('')).toContain('Choose a release stream: main, second');
 	expect(headless.stderr.join('')).toContain('Pass --stream NAME');
+	const invalid = await app.execute(
+		['release', 'patch', '--repository', repository.name, '--stream', 'Second Stream'],
+		{
+			isTTY: false,
+			env: {},
+		},
+	);
+	expect([invalid.exitCode === 0, invalid.stderr.join('')]).toEqual([false, expect.stringContaining('--stream')]);
 	const prompts: string[] = [];
 	const prompter: PromptEngine = {
 		async promptOne(config) {

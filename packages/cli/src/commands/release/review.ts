@@ -15,6 +15,7 @@ import {
 	versionPrMerge,
 	versionPrMergeSentences,
 } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableStruct, schemaIssues } from '@/kernel/schema/structs.ts';
@@ -59,7 +60,7 @@ export function decodeRelease<S extends Contract>(schema: S, value: unknown): Ef
 
 export interface ReleaseOptions {
 	repository?: string;
-	stream?: string;
+	stream?: StreamName;
 	version?: string;
 	yes: boolean;
 	dryRun: boolean;
@@ -84,7 +85,7 @@ export function versionPrMergeOf(
 
 interface ReleasePreview {
 	repository: { name: string; defaultBranch: string };
-	stream: string;
+	stream: StreamName;
 	config: Decoded<typeof streamSchema>;
 	summary: Decoded<typeof summarySchema>;
 	plan: ResponseOf<typeof routes.releasesPlan>;

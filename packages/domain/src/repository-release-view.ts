@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 import { versionBumps } from '@/domain/release-start.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -27,7 +28,7 @@ export const repositoryView = looseStruct({
 	suspended: Schema.optional(Schema.Boolean),
 	diagnostics: mutableArray(Schema.String),
 	findings: Schema.optional(mutableArray(looseStruct({ severity: Schema.String, message: Schema.String }))),
-	configuration: Schema.optional(looseStruct({ streams: mutableRecord(Schema.String, Schema.Unknown) })),
-	releases: mutableRecord(Schema.String, streamRelease),
+	configuration: Schema.optional(looseStruct({ streams: mutableRecord(streamNameSchema, Schema.Unknown) })),
+	releases: mutableRecord(streamNameSchema, streamRelease),
 });
 export type RepositoryView = Decoded<typeof repositoryView>;

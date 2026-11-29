@@ -7,12 +7,14 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { followInterval, followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { executionTable, executionView } from '@/cli/render/views.ts';
+import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { executionStates, recoveryActions, retiredStates } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
 
 const recoveryVerb = { reconcile: 'Reconciling', retry: 'Retrying', redispatch: 'Dispatching' } as const;
 const checkVerb = {
@@ -24,7 +26,7 @@ const checkVerb = {
 interface RunFilters {
 	repository?: string | undefined;
 	all: boolean;
-	stream?: string | undefined;
+	stream?: StreamName | undefined;
 	operation?: string | undefined;
 	state: readonly ExecutionState[];
 	version?: string | undefined;
@@ -93,7 +95,7 @@ export const executions = group('executions').description('Follow, publish, canc
 				'all',
 				flag.boolean().default(false).describe('List every repository, ignoring the checkout and --repository'),
 			)
-			.flag('stream', flag.string().describe('Only this release stream'))
+			.flag('stream', streamNameFlag.describe('Only this release stream'))
 			.flag('operation', flag.string().describe('Only this operation, such as prepare or release'))
 			.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 			.flag('releaseVersion', flag.string().describe('Only this version'))

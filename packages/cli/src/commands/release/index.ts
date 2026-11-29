@@ -15,6 +15,7 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
+import { streamNameFlag } from '@/cli/stream-flag.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import { packageLabel } from '@/domain/package-label.ts';
@@ -22,6 +23,8 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import { startsReleases } from '@/domain/repository-release-view.ts';
 import { semverPattern } from '@/domain/semver.ts';
 import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 
 export type ReleaseVersionInput = InputOf<typeof routes.releasesPlan>['version'];
@@ -49,7 +52,7 @@ function releaseRepository(
 			client.call(routes.repositoriesResolve, { repository: reference }),
 			found => `${look.pkg(found.name)} releases from ${found.defaultBranch}`,
 		);
-		const configured = Object.entries(repository.configuration?.streams ?? {});
+		const configured = streamEntries(repository.configuration?.streams ?? {});
 		if (!configured.length) {
 			return yield* Effect.fail(
 				failure(
@@ -63,7 +66,7 @@ function releaseRepository(
 			configured,
 			([name, raw]) => decodeRelease(streamSchema, raw).pipe(Effect.map(stream => ({ name, stream }))),
 		);
-		const starts = (name: string) => startsReleases(repository.releases[name]);
+		const starts = (name: StreamName) => startsReleases(repository.releases[name]);
 		const eligible = streams.filter(({ name, stream }) => starts(name) && stream.versioning !== 'independent');
 		let selected = options.stream;
 		if (!selected && eligible.length === 1) selected = eligible[0]?.name;
@@ -328,7 +331,7 @@ export const releaseCommand = base(
 	.example('beepboop release minor --no-auto', 'You merge this version PR yourself')
 	.arg('version', arg.string().optional().describe('patch, minor, major or an explicit semantic version'))
 	.flag('repository', flag.string().describe('Repository override; otherwise resolve the current Git remote'))
-	.flag('stream', flag.string().describe('Release stream; inferred when only one is configured'))
+	.flag('stream', streamNameFlag.describe('Release stream; inferred when only one is configured'))
 	.flag('yes', flag.boolean().default(false).describe('Skip the confirmation; the preview still prints'))
 	.flag(
 		'dry-run',

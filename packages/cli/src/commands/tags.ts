@@ -9,13 +9,16 @@ import type { Look } from '@/cli/render/look.ts';
 import { lookOf, step, table } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { packageTagState } from '@/cli/render/states.ts';
+import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import type { PackageTagView } from '@/contract/views.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
 export interface PackageTagOptions {
 	repository?: string | undefined;
-	stream?: string | undefined;
+	stream?: StreamName | undefined;
 	yes: boolean;
 	dryRun: boolean;
 }
@@ -31,7 +34,7 @@ const labels: Record<PackageTagView['outcome'], string> = {
 
 function packageTags(
 	client: Client,
-	request: { repositoryId: number; stream: string; apply: boolean },
+	request: { repositoryId: number; stream: StreamName; apply: boolean },
 ): Effect.Effect<PackageTagView[], CLIError> {
 	return Effect.gen(function*() {
 		const results: PackageTagView[] = [];
@@ -77,7 +80,7 @@ function backfillPackageTags(
 			client.call(routes.repositoriesResolve, { repository: reference }),
 			found => `Read ${look.pkg(found.name)}`,
 		);
-		const streams = Object.entries(repository.configuration?.streams ?? {}).filter(([, raw]) => {
+		const streams = streamEntries(repository.configuration?.streams ?? {}).filter(([, raw]) => {
 			const stream = safeDecode(streamSchema, raw);
 			return stream.success && (stream.data.packageTags?.length ?? 0) > 0;
 		}).map(([name]) => name);
@@ -165,7 +168,7 @@ export const tags = group('tags').description('Create the package tags of releas
 			.example('beepboop tags backfill --dry-run', 'Print the missing tags and create nothing')
 			.example('beepboop tags backfill --repository octo/widget --stream main --yes', 'Create them without asking')
 			.flag('repository', flag.string().describe('Repository override; otherwise resolve the current Git remote'))
-			.flag('stream', flag.string().describe('Stream with packageTags; inferred when only one has them'))
+			.flag('stream', streamNameFlag.describe('Stream with packageTags; inferred when only one has them'))
 			.flag('yes', flag.boolean().default(false).describe('Skip the confirmation; the preview still prints'))
 			.flag('dry-run', flag.boolean().default(false).describe('Print the missing tags and create nothing'))
 			.action(connected((client, { flags, ask, out }) =>
