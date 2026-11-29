@@ -13,10 +13,12 @@ import {
 	securityChallenge,
 	securityProof,
 	streamGates,
+	workflowBeginView,
 } from '@/contract/views.ts';
 import { repositoryView } from '@/discovery/contract.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
+import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { versionPrMerge } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
@@ -65,7 +67,7 @@ const executionRef = mutableStruct({ id: text, repositoryId: Schema.optional(id)
 export const executionFilter = mutableStruct({
 	repository: Schema.optional(text),
 	stream: Schema.optional(text),
-	operation: Schema.optional(text),
+	operation: Schema.optional(operationName),
 	states: Schema.optional(text.pipe(
 		Schema.decodeTo(Schema.Array(Schema.String), {
 			decode: SchemaGetter.split(),
@@ -254,7 +256,7 @@ export const routes = {
 			stream: text,
 			plan: Schema.Unknown,
 			sourceSha: sha,
-			planId: Schema.String,
+			planId: text,
 		}),
 		response: executionView,
 	}),
@@ -283,7 +285,7 @@ export const routes = {
 			version: Schema.Unknown,
 			packages: Schema.optional(mutableArray(text)),
 			sourceSha: sha,
-			planId: Schema.String,
+			planId: text,
 			versionPrMerge: Schema.optional(versionPrMerge),
 			start: Schema.optional(Schema.Boolean),
 			force: Schema.optional(Schema.Boolean),
@@ -344,7 +346,7 @@ export const routes = {
 		path: '/api/executions/backfill',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ ...executionRef.fields, operation: text }),
+		request: mutableStruct({ ...executionRef.fields, operation: operationName }),
 		response: executionView,
 	}),
 	executionsRecover: route({
@@ -519,7 +521,7 @@ export const routes = {
 			permissions: Schema.optional(Schema.Unknown),
 			purpose: Schema.optional(Schema.Literals(tokenPurposes)),
 			identity: Schema.optional(Schema.Boolean),
-			executionId: Schema.optional(Schema.String),
+			executionId: Schema.optional(text),
 		}),
 		response: looseStruct({
 			token: Schema.String,
@@ -542,13 +544,11 @@ export const routes = {
 		path: '/api/workflow/begin',
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({
-			executionId: Schema.optional(Schema.String),
-			stream: Schema.optional(Schema.String),
-			operation: Schema.optional(Schema.String),
-			version: Schema.optional(Schema.String),
-		}),
-		response: executionView,
+		request: Schema.Union([
+			mutableStruct({ executionId: text }),
+			mutableStruct({ stream: text, operation: operationName, version: Schema.optional(text) }),
+		]),
+		response: workflowBeginView,
 	}),
 	workflowPrepared: route({
 		method: 'POST',

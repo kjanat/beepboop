@@ -24,6 +24,7 @@ import { outcomes } from '@/publication/publication.ts';
 import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
+import { executionViewOf } from '@/release/http/execution-view.ts';
 import { beginRelease, releasePlan } from '@/release/http/releases.ts';
 import type { EnrolledContext } from '@/server/handlers/kit.ts';
 import { workflow, workflowToken } from '@/server/handlers/kit.ts';
@@ -176,18 +177,13 @@ export const workflowEndpoints = {
 				version: bump ? { bump } : input.version,
 			}, context);
 			const actor = formatActor({ kind: 'action-start', repository: identity.repository, runId: identity.runId });
-			return yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor });
+			return executionViewOf(yield* beginRelease(service, planned, input.stream, actor, { via: 'action', actor }));
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>
 		Effect.gen(function*() {
-			const id = input.executionId || (yield* Effect.gen(function*() {
-				const stream = yield* decodeRequest(Schema.String.check(Schema.isMinLength(1)), input.stream);
-				const operation = yield* decodeRequest(Schema.String.check(Schema.isMinLength(1)), input.operation);
-				const version = input.version === undefined
-					? undefined
-					: yield* decodeRequest(Schema.String.check(Schema.isMinLength(1)), input.version);
-				return yield* observed(context, stream, operation, version);
-			}));
+			const id = 'executionId' in input
+				? input.executionId
+				: yield* observed(context, input.stream, input.operation, input.version);
 			const execution = yield* owned(context, id);
 			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
 			const registered = yield* context.service.coordinators.register(
@@ -197,19 +193,11 @@ export const workflowEndpoints = {
 			);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			return {
+				...executionViewOf(registered),
+				...plannedPublicationUrls(registered),
 				configurationWarnings: messages(
 					(repository?.diagnostics ?? []).filter(entry => entry.code === 'deprecated-key'),
 				),
-				...plannedPublicationUrls(registered),
-				id: registered.id,
-				repositoryId: registered.repositoryId,
-				repository: registered.repository,
-				stream: registered.stream,
-				operation: registered.operation,
-				state: registered.state,
-				version: registered.version,
-				sourceSha: registered.sourceSha,
-				updatedAt: registered.updatedAt,
 				plan: registered.preparation?.plan,
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,
@@ -305,12 +293,14 @@ export const workflowEndpoints = {
 			yield* bound(context, input.executionId);
 			const publications = yield* Effect.forEach(input.publications ?? [], publication);
 			const artifacts = yield* Effect.forEach(input.artifacts ?? [], raw => decodeRequest(artifact, raw));
-			return yield* context.service.coordinators.report(
-				context.identity.repositoryId,
-				input.executionId,
-				context.identity,
-				publications,
-				artifacts,
+			return executionViewOf(
+				yield* context.service.coordinators.report(
+					context.identity.repositoryId,
+					input.executionId,
+					context.identity,
+					publications,
+					artifacts,
+				),
 			);
 		})),
 	workflowPublishNext: workflow(

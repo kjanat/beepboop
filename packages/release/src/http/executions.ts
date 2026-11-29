@@ -9,6 +9,7 @@ import { requireReady } from '@/domain/repository.ts';
 import { gitRefSchema, releaseSchema } from '@/github/resources.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import { admin } from '@/server/handlers/kit.ts';
 
 const shortId = /^[0-9a-f]{8,63}$/;
@@ -37,11 +38,14 @@ export const executionEndpoints = {
 	executionsList: admin(
 		routes.executionsList,
 		(input, { service }) =>
-			Object.values(input).some(value => value !== undefined)
+			(Object.values(input).some(value => value !== undefined)
 				? service.store.filteredExecutions(input)
-				: service.store.executions(),
+				: service.store.executions()).pipe(Effect.map(executionViewsOf)),
 	),
-	executionsGet: admin(routes.executionsGet, (input, { service }) => execution(service, input.id, input.repositoryId)),
+	executionsGet: admin(
+		routes.executionsGet,
+		(input, { service }) => execution(service, input.id, input.repositoryId).pipe(Effect.map(executionViewOf)),
+	),
 	executionsBinaries: admin(
 		routes.executionsBinaries,
 		(input, { service }) =>
@@ -61,6 +65,7 @@ export const executionEndpoints = {
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found => service.coordinators.cancel(found.repositoryId, found.id, actor)),
+				Effect.map(executionViewOf),
 			),
 	),
 	executionsPublish: admin(
@@ -77,6 +82,7 @@ export const executionEndpoints = {
 						input.queue === true,
 					)
 				),
+				Effect.map(executionViewOf),
 			),
 	),
 	executionsChecks: admin(
@@ -84,6 +90,7 @@ export const executionEndpoints = {
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found => service.coordinators.resolveChecks(found.repositoryId, found.id, input.choice, actor)),
+				Effect.map(executionViewOf),
 			),
 	),
 	executionsBackfill: admin(routes.executionsBackfill, (input, { service, actor }) =>
@@ -118,13 +125,14 @@ export const executionEndpoints = {
 				upstreamRelease: release,
 			});
 			backfill.initiatedBy = actor;
-			return yield* service.enqueue(repository, backfill);
+			return executionViewOf(yield* service.enqueue(repository, backfill));
 		})),
 	executionsRecover: admin(
 		routes.executionsRecover,
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found => service.coordinators.recover(found.repositoryId, found.id, input.action, actor)),
+				Effect.map(executionViewOf),
 			),
 	),
 } as const;

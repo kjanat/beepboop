@@ -1,8 +1,11 @@
 import type { Api, Reply } from '@root/test/support/http.ts';
 import { field, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
+import { Schema } from 'effect';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
+import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 export interface ReleaseRequest {
@@ -27,10 +30,13 @@ export async function prepareRelease(
 	return { plan, prepared };
 }
 
+const storedDocuments = mutableStruct({ results: mutableArray(mutableStruct({ document: Schema.String })) });
+
 export async function executions(api: Api): Promise<Execution[]> {
 	const listed = await api('/api/executions');
-	if (!Array.isArray(listed.body)) throw new Error('Expected an execution list');
-	return listed.body.map(decodeExecutionV1);
+	if (listed.status !== 200) throw new Error(`Expected an execution list, got ${listed.status}`);
+	const stored = decodeSync(storedDocuments, await api.world.db.prepare('SELECT document FROM executions').all());
+	return stored.results.map(row => decodeExecutionV1(JSON.parse(row.document))).sort(newestActiveFirst);
 }
 
 export function releasesOf<T extends { operation: string }>(listed: T[]): T[] {

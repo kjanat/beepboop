@@ -20,6 +20,7 @@ const running = {
 	approvedBy: 'start',
 	updatedAt: 1,
 	publications: [{ id: 'pkg:npm/widget', name: 'widget', manager: 'npm', version: '1.0.1', outcome: 'pending' }],
+	requiredPublications: 1,
 };
 
 function follow(executions: unknown[], poll: Duration.Duration) {

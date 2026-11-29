@@ -1,5 +1,5 @@
 import type { State } from '@/cli/render/look.ts';
-import type { BinaryProgress, ExecutionStateView, PackageTagView, Tone } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionState, PackageTagView, Tone } from '@/contract/views.ts';
 import { executionTone, publicationTone } from '@/contract/views.ts';
 import type { GitHubJobKind } from '@/domain/github-run-state.ts';
 
@@ -48,7 +48,7 @@ const toneState = {
 	neutral: 'skipped',
 } as const satisfies Record<Tone, State>;
 
-export function executionLookState(state: ExecutionStateView): State {
+export function executionLookState(state: ExecutionState): State {
 	return toneState[executionTone[state]];
 }
 

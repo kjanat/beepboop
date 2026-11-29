@@ -12,6 +12,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/links.ts';
 import type { Publication } from '@/publication/publication.ts';
+import { releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
 import { currentWorkflowRedispatchable, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -52,20 +53,12 @@ function publicationHref(
 }
 
 function releaseLink(run: Execution): { tag: string; href: string } | undefined {
-	if (run.state !== 'succeeded') return undefined;
-	const parsed = safeDecode(semVer, run.version);
-	const tag = run.release?.tag
-		?? run.publications.find(publication =>
-			publication.manager === 'github-release' && publication.outcome === 'succeeded'
-		)?.version
-		?? (parsed.success && (run.workflow?.refs || run.operation === releaseOperation)
-			? tagFor(run.workflow?.refs ?? defaultTagPolicy, parsed.data)
-			: undefined);
+	const tag = run.state === 'succeeded' ? releaseTag(run) : undefined;
 	return tag ? { tag, href: githubHref(run.repository, 'releases', 'tag', tag) } : undefined;
 }
 
 export function executionCard(run: Execution, now: number) {
-	const required = run.releaseSet?.required ?? run.configuration.streams[run.stream]?.required ?? [];
+	const required = requiredPublications(run);
 	const approving = run.state === 'awaiting-approval';
 	const automatic = publishesAutomatically(run);
 	const missing = required.filter(id =>

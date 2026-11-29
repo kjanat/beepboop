@@ -27,6 +27,7 @@ import { planRelease, selectedReleasePackages } from '@/release/domain/planning/
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 import { conflictMessage, releaseCommit } from '@/release/domain/refs.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
+import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import type { AdminContext } from '@/server/handlers/kit.ts';
 import { admin, readyRepository } from '@/server/handlers/kit.ts';
 
@@ -370,7 +371,9 @@ export const releaseEndpoints = {
 			const started: ReleaseStarted | undefined = refusal || (input.start === false && !input.force)
 				? undefined
 				: { via: channel(request), actor, ...(input.force ? { force: true } : {}) };
-			return yield* beginRelease(service, planned, input.stream, actor, started, input.versionPrMerge);
+			return executionViewOf(
+				yield* beginRelease(service, planned, input.stream, actor, started, input.versionPrMerge),
+			);
 		})),
 	releasesPlanSet: admin(
 		routes.releasesPlanSet,
@@ -386,7 +389,7 @@ export const releaseEndpoints = {
 			const execution = yield* createReleasePreparation(repository, input.stream, plan);
 			execution.initiatedBy = context.actor;
 			yield* context.service.store.audit(context.actor, 'release.prepare-set', execution.id);
-			return yield* context.service.enqueue(repository, execution);
+			return executionViewOf(yield* context.service.enqueue(repository, execution));
 		})),
 	releasesStartSet: admin(routes.releasesStartSet, (input, { service, actor }) =>
 		Effect.gen(function*() {
@@ -398,7 +401,7 @@ export const releaseEndpoints = {
 				input.sourceSha,
 			);
 			yield* service.store.audit(actor, 'release.start-set', preparation.id);
-			return executions;
+			return executionViewsOf(executions);
 		})),
 	hooksUpdate: admin(routes.hooksUpdate, (input, { service, actor }) =>
 		Effect.gen(function*() {

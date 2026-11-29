@@ -135,7 +135,8 @@ test('runs list --json prints a summary, and --full prints the whole record', as
 		mutableArray(mutableRecord(Schema.String, Schema.Unknown)),
 		JSON.parse((await listed(['--full'], outside)).stdout.join('')),
 	);
-	expect(full).toHaveProperty('configuration');
+	expect(full).toHaveProperty('requiredPublications');
+	expect(full).not.toHaveProperty('configuration');
 	expect(full).toHaveProperty('id', run.id);
 });
 
@@ -153,24 +154,21 @@ test('runs list matches a renamed repository by identity, whatever name its old 
 });
 
 test('slimRun keeps only publication ids and outcomes', () => {
-	const run = (id: string, repository: string, state: ExecutionView['state'], extra: object = {}): ExecutionView => ({
-		id,
+	const run: ExecutionView = {
+		id: 'd',
 		repositoryId: 1,
-		repository,
+		repository: 'octo/tool',
 		stream: 'main',
 		operation: 'release',
-		state,
+		state: 'succeeded',
 		version: '1.0.0',
 		sourceSha: 'a'.repeat(40),
 		updatedAt: 1,
-		...extra,
-	});
-	expect(
-		slimRun(run('d', 'octo/tool', 'succeeded', {
-			configuration: { secret: 1 },
-			publications: [{ id: 'pkg:npm/tool', outcome: 'succeeded', digest: 'x', url: 'y' }],
-		})),
-	).toEqual({
+		runId: 7,
+		publications: [{ id: 'pkg:npm/tool', name: 'tool', manager: 'npm', version: '1.0.0', outcome: 'succeeded' }],
+		requiredPublications: 1,
+	};
+	expect(slimRun(run)).toEqual({
 		id: 'd',
 		repository: 'octo/tool',
 		stream: 'main',

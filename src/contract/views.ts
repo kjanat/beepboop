@@ -1,11 +1,15 @@
 import { Schema } from 'effect';
+import { managerNames } from '@/domain/catalog.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
-import { releaseGate } from '@/domain/release-gates.ts';
+import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
+import { operationName } from '@/domain/release-operation.ts';
+import { startChannel } from '@/domain/release-start.ts';
+import { preparationResultFields } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { outcomes } from '@/publication/publication.ts';
 import type { ExecutionState } from '@/release/domain/execution/states.ts';
-import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
+import { approvalRequest, executionStates, retiredStates } from '@/release/domain/execution/states.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
@@ -50,23 +54,59 @@ export interface Status {
 	detail?: string;
 }
 
-export { approvalRequest, executionStates };
-export type ExecutionStateView = ExecutionState;
+export { approvalRequest, executionStates, retiredStates };
+export type { ExecutionState };
+export const undispatchedStates: readonly ExecutionState[] = ['pending', 'ready', 'dispatching'];
 
-export const executionView = looseStruct({
+export const executionApprovers = ['merge', 'start'] as const;
+export type ExecutionApprover = (typeof executionApprovers)[number];
+
+export const executionPublicationView = mutableStruct({
+	id: Schema.String,
+	name: Schema.String,
+	manager: Schema.Literals(managerNames),
+	version: Schema.String,
+	outcome: Schema.Literals(publicationOutcomes),
+});
+export type ExecutionPublicationView = Decoded<typeof executionPublicationView>;
+
+export const executionView = mutableStruct({
 	id: Schema.String,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
 	stream: Schema.String,
-	operation: Schema.String,
+	operation: operationName,
 	state: Schema.Literals(executionStates),
 	version: Schema.optional(Schema.String),
 	sourceSha: Schema.String,
 	updatedAt: Schema.Finite,
 	reason: Schema.optional(Schema.String),
 	approvalRequest: Schema.optional(approvalRequest),
+	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
+	started: Schema.optional(mutableStruct({ via: startChannel, force: Schema.optional(Schema.Literal(true)) })),
+	gateFindings: Schema.optional(gateFindings),
+	runId: Schema.optional(Schema.Finite),
+	runUrl: Schema.optional(Schema.String),
+	releaseUrl: Schema.optional(Schema.String),
+	workflowFile: Schema.optional(Schema.String),
+	preparationResult: Schema.optional(mutableStruct(preparationResultFields)),
+	publications: mutableArray(executionPublicationView),
+	requiredPublications: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 });
 export type ExecutionView = Decoded<typeof executionView>;
+
+export const workflowBeginView = mutableStruct({
+	...executionView.fields,
+	configurationWarnings: mutableArray(Schema.String),
+	publicationUrls: mutableRecord(Schema.String, Schema.String),
+	publicationUrl: Schema.optional(Schema.String),
+	plan: Schema.optional(Schema.Unknown),
+	resolvedInputs: Schema.optional(Schema.Unknown),
+	package: Schema.optional(mutableStruct({ id: Schema.String, manager: Schema.Literals(managerNames) })),
+	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
+	upstreamRelease: Schema.optional(Schema.Unknown),
+	force: Schema.Boolean,
+});
 
 export const binaryProgress = mutableStruct({
 	legs: mutableArray(mutableStruct({

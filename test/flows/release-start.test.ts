@@ -2,7 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId } from '@root/test/support/github.ts';
-import type { Reply } from '@root/test/support/http.ts';
+import type { Api, Reply } from '@root/test/support/http.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { executions, releaseExecutions } from '@root/test/support/releases.ts';
 import {
@@ -33,8 +33,6 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-
-type Api = (path: string, body?: unknown) => Promise<Reply>;
 
 let world: World;
 eachWorld(created => {

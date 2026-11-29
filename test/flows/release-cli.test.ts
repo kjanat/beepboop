@@ -1161,7 +1161,9 @@ test('release follows a started release through the bump, checks, dispatch and p
 	expect(output).toContain(
 		'package  registry  version  state      \n-------  --------  -------  -----------\nwidget   npm       1.0.1    ✔ succeeded\n',
 	);
-	expect(output).toContain(`Run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`);
+	expect(output).toContain(
+		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`,
+	);
 	const dispatched = repository.runs.at(-1);
 	const commit = world.github.resolve(repository, repository.defaultBranch).sha.slice(0, 12);
 	const activity = started.activity.map(event =>
@@ -1174,7 +1176,7 @@ test('release follows a started release through the bump, checks, dispatch and p
 		['spinner:start', 'Starting the release'],
 		['spinner:start', 'Applying the 1.0.1 version bump'],
 		['spinner:update', `Version commit ${commit} is on main. Waiting for Beepboop to see it`],
-		['spinner:succeed', `Release run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
+		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
 		['progress:start', 'Publishing'],
 	]));
 	expect(started.activity).toContainEqual(expect.objectContaining({ type: 'progress:done' }));
@@ -1705,7 +1707,7 @@ test('release reports a failed release run with its link', async () => {
 	]);
 	expect(result.stderr.join('')).toBe('GitHub workflow failed\n');
 	expect(result.stdout.join('')).toContain(
-		`Run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
+		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
 	);
 });
 

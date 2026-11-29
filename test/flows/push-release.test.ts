@@ -824,7 +824,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 	const current = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id)[1];
 	expect(followed.activity).toEqual(expect.arrayContaining([
 		{ type: 'spinner:start', text: `Dispatching ${releaseExecution.id.slice(0, 12)}` },
-		{ type: 'spinner:succeed', text: `Release run https://github.com/octo/widget/actions/runs/${current?.id}` },
+		{ type: 'spinner:succeed', text: `GitHub workflow run https://github.com/octo/widget/actions/runs/${current?.id}` },
 	]));
 }, 60_000);
 

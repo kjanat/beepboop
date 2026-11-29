@@ -8,7 +8,7 @@ import { followInterval, followRelease } from '@/cli/render/follow.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
 import { executionTable, executionView } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
-import type { ExecutionStateView, ExecutionView } from '@/contract/views.ts';
+import type { ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { executionStates, recoveryActions } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
@@ -26,7 +26,7 @@ interface RunFilters {
 	all: boolean;
 	stream?: string | undefined;
 	operation?: string | undefined;
-	state: readonly ExecutionStateView[];
+	state: readonly ExecutionState[];
 	version?: string | undefined;
 	limit?: number | undefined;
 }
@@ -47,12 +47,6 @@ function listedRepository(
 }
 
 export function slimRun(run: ExecutionView) {
-	const publications = Array.isArray(run.publications)
-		? run.publications.flatMap((entry: unknown) => {
-			if (typeof entry !== 'object' || entry === null || !('id' in entry) || !('outcome' in entry)) return [];
-			return [{ id: entry.id, outcome: entry.outcome }];
-		})
-		: [];
 	return {
 		id: run.id,
 		repository: run.repository,
@@ -62,7 +56,7 @@ export function slimRun(run: ExecutionView) {
 		version: run.version,
 		sourceSha: run.sourceSha,
 		updatedAt: run.updatedAt,
-		publications,
+		publications: run.publications.map(({ id, outcome }) => ({ id, outcome })),
 	};
 }
 

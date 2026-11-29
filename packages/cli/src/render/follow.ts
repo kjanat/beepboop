@@ -1,54 +1,16 @@
 import type { Ask, CLIError, Out, ProgressHandle } from '@kjanat/dreamcli';
-import { Clock, Duration, Effect, Schema } from 'effect';
+import { Clock, Duration, Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { Look, State } from '@/cli/render/look.ts';
 import { lookOf, registryOf, table } from '@/cli/render/look.ts';
-import { failure, prompted, unprompted } from '@/cli/render/output.ts';
+import { prompted, unprompted } from '@/cli/render/output.ts';
 import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
-import type { BinaryProgress } from '@/contract/views.ts';
-import { publicationOutcomes } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionView } from '@/contract/views.ts';
+import { retiredStates, undispatchedStates } from '@/contract/views.ts';
 import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
-import { gateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { preparationResultFields } from '@/domain/setup-terms.ts';
-import type { Decoded } from '@/kernel/schema/structs.ts';
-import { decodeSync, looseStruct, mutableArray, mutableRecord } from '@/kernel/schema/structs.ts';
-
-const result = looseStruct({
-	...preparationResultFields,
-});
-const tracked = looseStruct({
-	id: Schema.String,
-	repositoryId: Schema.Finite,
-	repository: Schema.String,
-	stream: Schema.String,
-	operation: Schema.String,
-	state: Schema.String,
-	version: Schema.optional(Schema.String),
-	sourceSha: Schema.String,
-	reason: Schema.optional(Schema.String),
-	gateFindings: Schema.optional(gateFindings),
-	runId: Schema.optional(Schema.Finite),
-	approvedBy: Schema.optional(Schema.String),
-	release: Schema.optional(looseStruct({ tag: Schema.optional(Schema.String) })),
-	draftRelease: Schema.optional(looseStruct({ tag: Schema.String })),
-	workflow: Schema.optional(looseStruct({ file: Schema.String })),
-	preparation: Schema.optional(looseStruct({ result: Schema.optional(result) })),
-	publications: mutableArray(
-		looseStruct({
-			id: Schema.String,
-			name: Schema.String,
-			manager: Schema.String,
-			version: Schema.String,
-			outcome: Schema.Literals(publicationOutcomes),
-		}),
-	).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-	configuration: Schema.optional(looseStruct({
-		streams: mutableRecord(Schema.String, looseStruct({ required: Schema.optional(mutableArray(Schema.String)) })),
-	})),
-});
-type Tracked = Decoded<typeof tracked>;
 
 export const followInterval = 5_000;
 export const followLimit = Duration.minutes(60);
@@ -64,20 +26,12 @@ export interface Followed {
 	releaseExecution?: string;
 }
 
-function runUrl(execution: Tracked): string | undefined {
-	return execution.runId ? `https://github.com/${execution.repository}/actions/runs/${execution.runId}` : undefined;
+function links(out: Out, look: Look, execution: ExecutionView): void {
+	if (execution.runUrl) out.log(`GitHub workflow run: ${look.link(execution.runUrl)}`);
+	if (execution.releaseUrl) out.log(`GitHub release: ${look.link(execution.releaseUrl)}`);
 }
 
-function links(out: Out, look: Look, execution: Tracked): void {
-	const run = runUrl(execution);
-	const tag = execution.release?.tag ?? execution.draftRelease?.tag;
-	if (run) out.log(`Run: ${look.link(run)}`);
-	if (tag && execution.state === 'succeeded') {
-		out.log(`GitHub release: ${look.link(`https://github.com/${execution.repository}/releases/tag/${tag}`)}`);
-	}
-}
-
-function publicationRows(look: Look, execution: Tracked) {
+function publicationRows(look: Look, execution: ExecutionView) {
 	return execution.publications.map(publication => {
 		const state = publicationLookState(publication.outcome);
 		return {
@@ -89,7 +43,7 @@ function publicationRows(look: Look, execution: Tracked) {
 	});
 }
 
-interface Stage {
+interface Phase {
 	label: string;
 	total: number;
 	done: number;
@@ -98,12 +52,11 @@ interface Stage {
 	summary: string;
 }
 
-function stages(releaseExecution: Tracked, binaries: BinaryProgress, finished: boolean): Stage[] {
+function phases(releaseExecution: ExecutionView, binaries: BinaryProgress, finished: boolean): Phase[] {
 	const legs = binaries.legs;
 	const ended = legs.filter(leg => leg.status === 'completed' || buildState(leg) !== 'waiting').length;
 	const broken = legs.filter(leg => buildState(leg) === 'failed').length;
-	const total = releaseExecution.configuration?.streams[releaseExecution.stream]?.required?.length
-		|| releaseExecution.publications.length;
+	const total = releaseExecution.requiredPublications || releaseExecution.publications.length;
 	const published = releaseExecution.publications.filter(publication => publication.outcome === 'succeeded').length;
 	const uploaded = binaries.assets.filter(asset => asset.uploaded).length;
 	return [
@@ -154,20 +107,14 @@ function binaryRows(look: Look, binaries: BinaryProgress) {
 	});
 }
 
-function snapshot(client: Client, followed: Followed): Effect.Effect<Tracked[], CLIError> {
+function snapshot(client: Client, followed: Followed): Effect.Effect<ExecutionView[], CLIError> {
 	return client.call(routes.executionsList, {
 		repository: followed.repository,
 		stream: followed.stream,
 		version: followed.version,
 	}).pipe(
-		Effect.flatMap(rows =>
-			Effect.try({
-				try: () =>
-					decodeSync(mutableArray(tracked), rows).filter(row =>
-						row.repositoryId === followed.repositoryId && row.stream === followed.stream
-					),
-				catch: () => failure('Server returned an invalid execution list', 'INVALID_RESPONSE'),
-			})
+		Effect.map(rows =>
+			rows.filter(row => row.repositoryId === followed.repositoryId && row.stream === followed.stream)
 		),
 	);
 }
@@ -230,20 +177,20 @@ export function followRelease(
 		);
 		const bars = new Map<string, { handle: ProgressHandle; done: number }>();
 		const open = () => [...bars.values()].filter(bar => bar.done >= 0);
-		const advance = (phases: readonly Stage[]) => {
-			for (const stage of phases) {
-				const bar = bars.get(stage.label)
-					?? { handle: out.progress({ total: stage.total, label: stage.label, concurrent: true }), done: 0 };
+		const advance = (current: readonly Phase[]) => {
+			for (const phase of current) {
+				const bar = bars.get(phase.label)
+					?? { handle: out.progress({ total: phase.total, label: phase.label, concurrent: true }), done: 0 };
 				if (bar.done < 0) continue;
-				if (!bars.has(stage.label)) {
-					bars.set(stage.label, bar);
-					bar.handle.update(stage.done);
-				} else if (bar.done !== stage.done) bar.handle.update(stage.done);
-				bar.done = stage.done;
-				if (!stage.complete) continue;
+				if (!bars.has(phase.label)) {
+					bars.set(phase.label, bar);
+					bar.handle.update(phase.done);
+				} else if (bar.done !== phase.done) bar.handle.update(phase.done);
+				bar.done = phase.done;
+				if (!phase.complete) continue;
 				bar.done = -1;
-				if (stage.failed) bar.handle.fail(stage.summary);
-				else bar.handle.done(stage.summary);
+				if (phase.failed) bar.handle.fail(phase.summary);
+				else bar.handle.done(phase.summary);
 			}
 		};
 		let started = false;
@@ -254,21 +201,21 @@ export function followRelease(
 		while (Duration.isLessThan(Duration.nanos((yield* Clock.monotonicTimeNanos) - start), followLimit)) {
 			yield* client.pause(followInterval);
 			const rows = yield* snapshot(client, followed);
-			const preparation = rows.find(row => row.id === followed.execution.id);
+			const execution = rows.find(row => row.id === followed.execution.id);
 			const releaseExecution = rows.find(row =>
 				releaseExecutionId === undefined
 					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === 'start'
 					: row.id === releaseExecutionId
 			);
-			if (!announced && preparation) {
-				const prepared = preparation.preparation?.result;
-				if (preparation.state === 'failed' || preparation.state === 'cancelled') {
+			if (!announced && execution) {
+				const prepared = execution.preparationResult;
+				if (retiredStates.includes(execution.state)) {
 					spinner.fail();
-					out.error(`The version bump stopped: ${preparation.reason ?? preparation.state}`);
+					out.error(`The version bump stopped: ${execution.reason ?? execution.state}`);
 					out.setExitCode(1);
 					return;
 				}
-				if (preparation.state === 'succeeded' && prepared) {
+				if (execution.state === 'succeeded' && prepared) {
 					announced = true;
 					if (prepared.kind === 'pull-request') {
 						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
@@ -286,8 +233,8 @@ export function followRelease(
 				spinner.update(releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`);
 				continue;
 			}
-			if (['pending', 'ready', 'dispatching'].includes(releaseExecution.state)) {
-				spinner.update(`Dispatching ${releaseExecution.workflow?.file ?? 'the release workflow'} for ${sha}`);
+			if (undispatchedStates.includes(releaseExecution.state)) {
+				spinner.update(`Dispatching ${releaseExecution.workflowFile ?? 'the release workflow'} for ${sha}`);
 				continue;
 			}
 			const binaries = yield* client.call(routes.executionsBinaries, {
@@ -300,10 +247,10 @@ export function followRelease(
 				if (binaries.legs.length) table(out, binaryRows(look, binaries));
 				links(out, look, releaseExecution);
 			};
-			if (releaseExecution.state === 'failed' || releaseExecution.state === 'cancelled') {
+			if (retiredStates.includes(releaseExecution.state)) {
 				const reason = releaseExecution.reason ?? `The release stopped: ${releaseExecution.state}`;
 				if (started) {
-					advance(stages(releaseExecution, binaries, false).filter(stage => bars.has(stage.label)));
+					advance(phases(releaseExecution, binaries, false).filter(phase => bars.has(phase.label)));
 					for (const bar of open()) bar.handle.fail();
 				} else spinner.fail();
 				out.error(reason);
@@ -343,10 +290,13 @@ export function followRelease(
 			}
 			if (!started) {
 				started = true;
-				const run = runUrl(releaseExecution);
-				spinner.succeed(run ? `Release run ${look.link(run)}` : `Release of ${sha} started`);
+				spinner.succeed(
+					releaseExecution.runUrl
+						? `GitHub workflow run ${look.link(releaseExecution.runUrl)}`
+						: `Release of ${sha} started`,
+				);
 			}
-			advance(stages(releaseExecution, binaries, finished));
+			advance(phases(releaseExecution, binaries, finished));
 			if (finished) {
 				out.log(
 					`${look.mark('published')} Released ${look.version(followed.version)} of ${look.pkg(followed.repository)}`,

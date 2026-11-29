@@ -4,13 +4,13 @@ import type { Look } from '@/cli/render/look.ts';
 import { lookOf, registryOf, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
 import { executionLookState, stateOf } from '@/cli/render/states.ts';
-import type { CredentialsView, ExecutionStateView, ExecutionView } from '@/contract/views.ts';
+import type { CredentialsView, ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { planReview } from '@/contract/views.ts';
 import type { RepositoryView } from '@/discovery/contract.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 import type { NotificationsView } from '@/notifications/contract.ts';
 
-function executionState(look: Look, state: ExecutionStateView): string {
+function executionState(look: Look, state: ExecutionState): string {
 	const kind = executionLookState(state);
 	return `${look.mark(kind)} ${look.state(kind, state)}`;
 }

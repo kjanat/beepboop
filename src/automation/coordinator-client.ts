@@ -1,12 +1,6 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type {
-	BinaryProgress,
-	ExecutionStateView,
-	PackageTagPage,
-	RecoveryAction,
-	StreamGates,
-} from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionState, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
 import { approvalReadiness, binaryProgress, executionStates, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
@@ -270,7 +264,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		preparationId: string,
 		workflowId: string,
 		id: string,
-	) => Effect.Effect<ExecutionStateView, DomainError>;
+	) => Effect.Effect<ExecutionState, DomainError>;
 	readonly releaseWorkflowInterrupted: (
 		repositoryId: number,
 		preparationId: string,
