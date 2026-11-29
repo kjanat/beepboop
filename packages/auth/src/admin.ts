@@ -14,9 +14,9 @@ const administratorClaims = Schema.Struct({
 });
 const decodeAdministratorClaims = Schema.decodeUnknownEffect(administratorClaims);
 
-export type AdminChannel = Exclude<StartOrigin, 'action'>;
+export type AdminOrigin = Exclude<StartOrigin, 'action'>;
 
-export function adminChannel(request: Request): AdminChannel {
+export function adminOrigin(request: Request): AdminOrigin {
 	return request.headers.has('authorization') ? 'cli' : 'dashboard';
 }
 
@@ -28,7 +28,7 @@ export function administrator(
 	dependencies: AuthenticationDependencies,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		if (adminChannel(request) === 'cli') return yield* cliSubject(request, env, dependencies.cliSessions);
+		if (adminOrigin(request) === 'cli') return yield* cliSubject(request, env, dependencies.cliSessions);
 		const token = cookie(request, accessCookie);
 		if (!withinTokenLength(token)) return yield* unauthenticated('Administrator login required');
 		const now = yield* Clock.currentTimeMillis;

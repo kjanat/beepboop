@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
-import type { AdminChannel } from '@/auth/admin.ts';
-import { adminChannel, administrator } from '@/auth/admin.ts';
+import type { AdminOrigin } from '@/auth/admin.ts';
+import { administrator, adminOrigin } from '@/auth/admin.ts';
 import type { AutomationService, ParsedAutomationBindings } from '@/automation/service.ts';
 import type { AnyRoute, Known, Route } from '@/contract/routes.ts';
 import type { AdminActor } from '@/domain/audit.ts';
@@ -23,7 +23,7 @@ export interface Context {
 export interface AdminContext extends Context {
 	actor: string;
 	adminActor: AdminActor;
-	channel: AdminChannel;
+	origin: AdminOrigin;
 }
 export interface WorkflowContext extends Context {
 	identity: RunIdentity;
@@ -94,10 +94,10 @@ export function adminWithRequestDecoder<Q extends Contract, I extends Contract, 
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const input = yield* read.pipe(Effect.flatMap(raw => decodeRequest(requestDecoder, raw)));
-				const channel = adminChannel(context.request);
+				const origin = adminOrigin(context.request);
 				return yield* respond(
 					route.response,
-					handle(input, { ...context, actor, adminActor: { kind: 'admin', subject: actor }, channel }),
+					handle(input, { ...context, actor, adminActor: { kind: 'admin', subject: actor }, origin }),
 				);
 			}),
 	};
@@ -115,12 +115,12 @@ export function elevated<Q extends ProvenContract, S extends Contract>(
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
 				const input = yield* parsed(route, read);
-				const channel = adminChannel(context.request);
+				const origin = adminOrigin(context.request);
 				const { commit } = yield* precheck(input, {
 					...context,
 					actor,
 					adminActor: { kind: 'admin', subject: actor },
-					channel,
+					origin,
 				});
 				if (input.proof === undefined) return yield* securityKeyRequired();
 				yield* context.service.authentication.authenticators.consume(actor, input.proof);

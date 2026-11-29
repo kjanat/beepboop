@@ -292,7 +292,7 @@ export const releaseEndpoints = {
 		Effect.gen(function*() {
 			const planned = yield* releasePlan(input, context);
 			const { selection, selected, plan, planId } = planned;
-			const { service, adminActor, channel } = context;
+			const { service, adminActor, origin } = context;
 			if (input.sourceSha !== plan.sourceSha || input.planId !== planId) {
 				return yield* conflict('stale-plan', 'Release plan changed; preview it again');
 			}
@@ -301,7 +301,7 @@ export const releaseEndpoints = {
 			if (refusal && asked) return yield* precondition(startRefusalMessage(input.stream, refusal));
 			const started: ReleaseStarted | undefined = refusal || (input.start === false && !input.force)
 				? undefined
-				: { via: channel, actor: adminActor, ...(input.force ? { force: true } : {}) };
+				: { via: origin, actor: adminActor, ...(input.force ? { force: true } : {}) };
 			return executionViewOf(
 				yield* beginRelease(service, planned, input.stream, adminActor, started, input.versionPrMerge),
 			);
