@@ -35,8 +35,10 @@ const stored = (stream: unknown) => ({ extends: [], managers: ['npm'], streams: 
 
 test('a stored stream with the earlier field names decodes under the current names and stores them', () => {
 	const decoded = decodeSync(storedConfiguration, stored(storedStream));
-	expect(decoded.streams[defaultStreamName]).toEqual(readableStream);
-	expect(encodeSync(storedConfiguration, decoded)).toEqual(stored(readableStream));
+	const stream: unknown = decoded.streams[defaultStreamName];
+	const encoded: unknown = encodeSync(storedConfiguration, decoded);
+	expect(stream).toEqual(readableStream);
+	expect(encoded).toEqual(stored(readableStream));
 	expect(decodeSync(storedConfiguration, stored(readableStream))).toEqual(decoded);
 });
 
