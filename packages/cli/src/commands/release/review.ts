@@ -26,7 +26,7 @@ export const streamSchema = looseStruct({
 	versionScope: versionScopeSchema,
 	packages: Schema.optional(mutableArray(Schema.String)),
 	packageTags: Schema.optional(mutableArray(Schema.String)),
-	start: Schema.optional(storedReleaseStarts),
+	startFrom: Schema.optional(storedReleaseStarts),
 	versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags') })),
 	versionFiles: Schema.optional(mutableArray(Schema.Unknown)),
 	prepare: looseStruct({

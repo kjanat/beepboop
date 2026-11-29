@@ -63,7 +63,7 @@ const shownRepository = looseStruct({
 });
 
 function startWorkflow(stream: Decoded<typeof streamSchema>): string | undefined {
-	const start = startsFrom(stream.start, 'action');
+	const start = startsFrom(stream.startFrom, 'action');
 	return start?.via === 'action' ? start.workflow : undefined;
 }
 

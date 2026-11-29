@@ -18,6 +18,7 @@ const storedStream = {
 	needs: { 'pkg:npm/widget': ['pkg:npm/core'] },
 	credentials: [],
 	channels: { stable: 'stable', prerelease: 'beta' },
+	start: [{ via: 'action', workflow: 'start-release.yml' }],
 };
 const readableStream = {
 	packages: ['pkg:npm/widget', 'pkg:npm/core'],
@@ -30,6 +31,7 @@ const readableStream = {
 	publicationNeeds: { 'pkg:npm/widget': ['pkg:npm/core'] },
 	credentials: [],
 	distTags: { stable: 'stable', prerelease: 'beta' },
+	startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
 };
 const stored = (stream: unknown) => ({ extends: [], managers: ['npm'], streams: { main: stream }, subscriptions: [] });
 

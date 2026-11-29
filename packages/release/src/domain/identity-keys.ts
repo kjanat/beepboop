@@ -89,6 +89,7 @@ const legacyStreamKeys: Readonly<Record<string, string>> = {
 	mustPublish: 'required',
 	publicationNeeds: 'needs',
 	distTags: 'channels',
+	startFrom: 'start',
 };
 
 function identifiedStream(stream: unknown): unknown {

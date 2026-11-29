@@ -333,6 +333,18 @@ test('stored repositories keep their plan identity and decode under the configur
 	expect(await Effect.runPromise(planIdentity(plan, decodeRepositoryV1(legacyStreams)))).toBe(
 		'4c60229d6f7df5e1f3511c3f22c0febde17a26b5dab80e89d617ef645f1e1b17',
 	);
+	const actionStart = { via: 'action', workflow: 'start-release.yml' } as const;
+	const startedStreams = (start: Record<string, unknown>) => ({
+		...renamed,
+		configuration: { ...renamed.configuration, streams: { main: { ...legacyMain, ...start } } },
+	});
+	for (const started of [startedStreams({ start: [actionStart] }), startedStreams({ startFrom: [actionStart] })]) {
+		const decoded = decodeRepositoryV1(started);
+		expect(decoded.configuration?.streams[defaultStreamName]?.startFrom).toEqual([actionStart]);
+		expect(await Effect.runPromise(planIdentity(plan, decoded))).toBe(
+			'7b248084915426834a555e547156b1b7ffd7b3692ae6252876c220a2a5a47b6d',
+		);
+	}
 
 	const { configuration } = storedRepository;
 	const legacy = {
@@ -1051,6 +1063,6 @@ test('deprecated keys name the file or preset that uses them', async () => {
 test('a stream keeps only its action start, and stored dashboard and CLI starts decode away', () => {
 	const action: ReleaseStart = { via: 'action', workflow: 'start-release.yml' };
 	const decoded = decodeSync(configurationSchema, { streams: { main: { startFrom: [{ via: 'dashboard' }, action] } } });
-	expect(decoded.streams[defaultStreamName]?.start).toEqual([action]);
+	expect(decoded.streams[defaultStreamName]?.startFrom).toEqual([action]);
 	expect(decodeSync(storedReleaseStarts, [{ via: 'cli' }, action, { via: 'dashboard' }])).toEqual([action]);
 });

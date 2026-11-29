@@ -32,7 +32,7 @@ export function workflowRunReleaseStartRefusal(
 	const branch = `refs/heads/${defaultBranch}`;
 	if (run.ref !== branch) return `Start the release from ${defaultBranch}`;
 	const file = startingWorkflowFile(run, defaultBranch);
-	const start = startsFrom(stream?.start, 'action');
+	const start = startsFrom(stream?.startFrom, 'action');
 	const permitted = start?.via === 'action' && start.workflow === file
 		&& run.workflowRef === workflowRef(run.repository, start.workflow, branch);
 	return permitted ? undefined : `${file ?? run.workflowRef} cannot start releases of ${streamName}`;

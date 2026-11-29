@@ -120,7 +120,7 @@ const streamValue = mutableStruct({
 	concurrency: Schema.Literals(['queue', 'supersede-pending']),
 	prepare: mutableStruct(streamPrepareFields),
 	release: mutableStruct(streamReleaseFields),
-	start: Schema.optional(storedReleaseStarts),
+	startFrom: Schema.optional(storedReleaseStarts),
 	workflows: mutableRecord(Schema.String, bindingValue),
 	mustPublish: strings,
 	publicationNeeds: Schema.optional(mutableRecord(Schema.String, strings)),
@@ -425,7 +425,7 @@ function streamSchema() {
 				...(release.workflow ? { workflow: release.workflow } : {}),
 			},
 			...(stream.startFrom ?? stream.start
-				? { start: configurableStartsOnly(stream.startFrom ?? stream.start ?? []) }
+				? { startFrom: configurableStartsOnly(stream.startFrom ?? stream.start ?? []) }
 				: {}),
 			workflows: stream.workflows,
 			mustPublish: stream.mustPublish ?? stream.required ?? [],
