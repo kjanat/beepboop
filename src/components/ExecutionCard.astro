@@ -9,7 +9,6 @@ import { routes } from '@/contract/routes.ts';
 import { executionTone, publicationTone } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/links.ts';
-import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { runStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
@@ -42,19 +41,7 @@ const card = executionCard(execution, now);
 			label={runStateLabel(execution)}
 		/>
 	</div>
-	<p title={card.wait?.detail}>
-		{card.wait
-			? card.wait.fact
-			: card.approving
-			? 'Waiting for you to publish it.'
-			: ((execution.state !== 'succeeded' || execution.reason === runFailedNote)
-				&& card.reason)
-				|| (execution.state === 'verifying'
-					? 'The workflow finished. Beepboop is waiting for the registries to show every publication.'
-					: execution.state === 'succeeded'
-					? 'This execution completed.'
-					: 'Follow the workflow and publication results below.')}
-	</p>
+	<p title={card.wait?.detail}>{card.note}</p>
 	{card.autoMerge && <p class="notice">{card.autoMerge}</p>}
 	{card.until && (
 		<p class="notice">

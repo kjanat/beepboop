@@ -1158,6 +1158,29 @@ test('the release progress gives each summary one state, and the badge reads it'
 	]);
 });
 
+test('the execution card note follows the wait, the approval, the failure and the state', async () => {
+	const { finished } = await finishedRelease('pending');
+	const now = Date.now();
+	const note = (execution: Execution) => executionCard(execution, now).note;
+	expect([
+		note({ ...inState(finished, 'awaiting-approval'), approvedBy: 'start', reason: 'publish running' }),
+		note(inState(finished, 'awaiting-approval')),
+		note({ ...inState(finished, 'failed'), reason: 'workflow failed' }),
+		note({ ...inState(finished, 'succeeded'), reason: 'ignored' }),
+		note({ ...inState(finished, 'succeeded'), reason: runFailedNote }),
+		note(inState(finished, 'verifying')),
+		note(inState(finished, 'running')),
+	]).toEqual([
+		'publish running',
+		'Waiting for you to publish it.',
+		'workflow failed',
+		'This execution completed.',
+		runFailedNote,
+		'The workflow finished. Beepboop is waiting for the registries to show every publication.',
+		'Follow the workflow and publication results below.',
+	]);
+});
+
 test('runs created in the same millisecond have one order whatever the input order', async () => {
 	const { finished } = await finishedRelease('pending');
 	const failed = { ...inState(finished, 'failed'), id: 'a-failed', createdAt: 5 };

@@ -53,6 +53,17 @@ function releaseLink(run: Execution): { tag: string; href: string } | undefined 
 	return tag ? { tag, href: githubHref(run.repository, 'releases', 'tag', tag) } : undefined;
 }
 
+function stateNote(run: Execution): string {
+	switch (run.state) {
+		case 'verifying':
+			return 'The workflow finished. Beepboop is waiting for the registries to show every publication.';
+		case 'succeeded':
+			return 'This execution completed.';
+		default:
+			return 'Follow the workflow and publication results below.';
+	}
+}
+
 export function executionCard(run: Execution, now: number) {
 	const approving = run.state === 'awaiting-approval';
 	const automatic = publishesAutomatically(run);
@@ -63,6 +74,10 @@ export function executionCard(run: Execution, now: number) {
 		: run.approvedBy === 'merge'
 		? ['You merged the version PR.']
 		: [];
+	const wait = automatic
+		? { fact: reason ?? runStateLabel(run), detail: [...origin, `${checksPolicy}.`].join(' ') }
+		: undefined;
+	const shownFailure = run.state !== 'succeeded' || run.reason === runFailedNote ? reason : undefined;
 	return {
 		name: [run.repository, run.stream, run.operation, run.version].filter(Boolean).join(' '),
 		until: waitingUntil(run, now),
@@ -70,9 +85,8 @@ export function executionCard(run: Execution, now: number) {
 		automatic,
 		missing: missingPublications(run),
 		reason,
-		wait: automatic
-			? { fact: reason ?? runStateLabel(run), detail: [...origin, `${checksPolicy}.`].join(' ') }
-			: undefined,
+		wait,
+		note: wait?.fact ?? (approving ? 'Waiting for you to publish it.' : shownFailure || stateNote(run)),
 		workflowCommit: run.workflowSha
 			? undefined
 			: run.trigger.kind === 'observed'
