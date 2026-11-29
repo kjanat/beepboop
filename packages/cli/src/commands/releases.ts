@@ -6,10 +6,11 @@ import { base, connected, enrolled, repository, runCommand } from '@/cli/command
 import { releaseVersion } from '@/cli/commands/release/index.ts';
 import { readJson } from '@/cli/json-file.ts';
 import { lookOf, step } from '@/cli/render/look.ts';
-import { emit, failure } from '@/cli/render/output.ts';
+import { failure } from '@/cli/render/output.ts';
 import { executionTable, executionView, planView } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
-import { executionView as executionViewSchema, releaseSetRequest } from '@/contract/views.ts';
+import type { ExecutionView, PlanReview } from '@/contract/views.ts';
+import { releaseSetRequest } from '@/contract/views.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
@@ -34,11 +35,11 @@ interface ReleaseReview<I> {
 	repository: string;
 	input: Effect.Effect<I, CLIError>;
 	selection: string;
-	plan(client: Client, request: ReleaseRequest<I>): Effect.Effect<unknown, CLIError>;
+	plan(client: Client, request: ReleaseRequest<I>): Effect.Effect<PlanReview, CLIError>;
 	prepare(
 		client: Client,
 		request: ReleaseRequest<I> & { sourceSha: string; planId: string },
-	): Effect.Effect<unknown, CLIError>;
+	): Effect.Effect<ExecutionView, CLIError>;
 }
 function releaseSetPlanFile(path: string, raw: unknown) {
 	const plan = safeDecode(releaseSetRequest, raw);
@@ -105,8 +106,7 @@ function reviewRelease<I extends object>(
 				prepare(client, { ...request, sourceSha: flags.sourceSha, planId: flags.planId }),
 				() => 'Preparation is queued',
 			);
-			const view = safeDecode(executionViewSchema, prepared);
-			yield* view.success ? executionView(out, view.data) : emit(out, prepared);
+			yield* executionView(out, prepared);
 		}
 	}));
 }

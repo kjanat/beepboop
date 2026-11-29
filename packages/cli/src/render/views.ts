@@ -5,8 +5,7 @@ import type { Look } from '@/cli/render/look.ts';
 import { lookOf, registryOf, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
-import type { CredentialsView, ExecutionState, ExecutionView } from '@/contract/views.ts';
-import { planReview } from '@/contract/views.ts';
+import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
 import type { RepositoryView } from '@/discovery/domain/contract.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
@@ -193,12 +192,10 @@ export function notificationTable(out: Out, view: NotificationsView) {
 		})), 'No notification destinations yet.');
 }
 
-export function planView(out: Out, plan: unknown, prepare: (sourceSha: string, planId: string) => string) {
-	const parsed = safeDecode(planReview, plan);
-	if (out.jsonMode || !parsed.success) return emit(out, plan);
+export function planView(out: Out, reviewed: PlanReview, prepare: (sourceSha: string, planId: string) => string) {
+	if (out.jsonMode) return emit(out, reviewed);
 	return Effect.sync(() => {
 		const look = lookOf(out);
-		const reviewed = parsed.data;
 		out.log(
 			look.heading(
 				`${reviewed.version ? `Version ${look.version(reviewed.version)}` : 'Release set'} from ${
