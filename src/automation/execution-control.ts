@@ -23,8 +23,9 @@ import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { deriveExecution, inState, recoverable, reopened } from '@/release/domain/execution/execution.ts';
+import { deriveExecution, inState, neverDispatched, recoverable, reopened } from '@/release/domain/execution/execution.ts';
 import { retiredStates } from '@/release/domain/execution/states.ts';
+import { cancelledBy, readyForFreshRun, reopenedForApproval, restartedRelease } from '@/release/domain/execution/transitions.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
@@ -33,20 +34,6 @@ import { Background } from '@/release/services/coordinator/background.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
 import { binaryLegs } from '@/setup/workflows/binaries.ts';
 
-function freshRun(execution: Execution, workflow: Execution['workflow']): Execution {
-	return inState({
-		...execution,
-
-		supersededRuns: [...(execution.supersededRuns ?? []), ...(execution.runId ? [execution.runId] : [])],
-		runId: undefined,
-		runAttempt: undefined,
-		github: undefined,
-		workflowSha: undefined,
-		artifacts: execution.artifacts.filter(artifact => artifact.runId !== execution.runId),
-		...(workflow ? { workflow } : {}),
-		publications: reopened(execution.publications),
-	}, 'ready');
-}
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
 	const upgraded: Execution = { ...prior, started };
 	if (upgraded.preparation?._tag === 'Managed') {
@@ -210,46 +197,26 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				return yield* executions.get(upgraded.id);
 			});
 			const restartRelease = Effect.fnUntraced(function*(prior: Execution, request: Execution) {
-				const force = request.started?.force === true;
-				if (!['failed', 'cancelled', 'awaiting-approval'].includes(prior.state)) return prior;
-				if (prior.state === 'awaiting-approval' && !force) return prior;
-				const started: Execution = {
-					...prior,
-					approvedBy: 'start',
-					...(request.started ? { started: request.started } : {}),
-					...(request.initiatedBy ? { initiatedBy: request.initiatedBy } : {}),
-				};
-				delete started.approvalRequest;
-				if (prior.state !== 'awaiting-approval' && (prior.attempts > 0 || prior.approvedAt !== undefined)) {
-					if (!force) return prior;
-					if (!prior.workflow) {
-						yield* dispatcher.redispatch(started, reopened(prior.publications), 'Forced restart');
+				const restart = restartedRelease(prior, request);
+				switch (restart.kind) {
+					case 'unchanged':
+						return prior;
+					case 'redispatch':
+						yield* dispatcher.redispatch(restart.execution, restart.publications, 'Forced restart');
 						return yield* executions.get(prior.id);
-					}
-					const rerun: Execution = {
-						...freshRun(started, prior.workflow),
-						reason: `Dispatching ${prior.workflow.file} again for ${prior.sourceSha.slice(0, 12)}`,
-					};
-					yield* executions.put(rerun);
-					yield* wake;
-					return rerun;
+					case 'fresh-run':
+					case 'awaiting-approval':
+						yield* executions.put(restart.execution);
+						yield* wake;
+						return restart.execution;
 				}
-				const waiting: Execution = inState({
-					...started,
-
-					publications: reopened(prior.publications),
-				}, 'awaiting-approval');
-				delete waiting.reason;
-				yield* executions.put(waiting);
-				yield* wake;
-				return waiting;
 			});
 			const dispatchCurrentWorkflow = Effect.fnUntraced(function*(execution: Execution) {
 				const clock = yield* Clock.Clock;
 				if (execution.operation !== releaseOperation || !retiredStates.includes(execution.state)) {
 					return yield* precondition('Only a failed or cancelled release can run the current workflow');
 				}
-				if (execution.attempts === 0 && execution.approvedAt === undefined) {
+				if (neverDispatched(execution)) {
 					return yield* precondition('Publish this release first; it never ran');
 				}
 				const record = yield* store.repositories.get(execution.repositoryId);
@@ -266,7 +233,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					);
 				}
 				yield* executions.put({
-					...freshRun(execution, workflow),
+					...readyForFreshRun(execution, workflow),
 					currentWorkflow: true,
 					reason: `Dispatching the current ${execution.workflow?.file ?? 'workflow'} for ${
 						execution.sourceSha.slice(0, 12)
@@ -470,15 +437,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (execution.artifacts.some((a) => !expiresAfter(a.expiresAt, clock.currentTimeMillisUnsafe()))) {
 							return yield* precondition('Artifacts expired; use the configured preparation/recovery producer');
 						}
-						const publications = reopened(execution.publications);
-						if (
-							execution.operation === releaseOperation && execution.attempts === 0 && execution.approvedAt === undefined
-						) {
-							const next: Execution = inState({ ...execution, publications }, 'awaiting-approval');
-							delete next.reason;
-							yield* executions.put(next);
+						if (execution.operation === releaseOperation && neverDispatched(execution)) {
+							yield* executions.put(reopenedForApproval(execution));
 							yield* wake;
-						} else yield* dispatcher.redispatch(execution, publications, 'Retry requested');
+						} else yield* dispatcher.redispatch(execution, reopened(execution.publications), 'Retry requested');
 					} else {
 						const published = yield* releases.published(execution);
 						if (published.state === 'succeeded') yield* storeReleasePlan(published, true);
@@ -516,8 +478,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
 						}
 					}
-					const next: Execution = { ...inState(execution, 'cancelled'), reason: `Cancelled by ${actor}` };
-					if (next.state === 'cancelled') next.cancelledBy = actor;
+					const next = cancelledBy(execution, actor);
 					yield* executions.put(next);
 					yield* store.audit(actor, 'execution.cancel', id);
 					return next;

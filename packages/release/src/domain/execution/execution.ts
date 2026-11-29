@@ -289,6 +289,9 @@ export function withoutReason(execution: Execution): Execution {
 	const { reason: _reason, ...rest } = execution;
 	return rest;
 }
+export function neverDispatched(execution: Execution): boolean {
+	return execution.attempts === 0 && execution.approvedAt === undefined;
+}
 export function reopened(publications: Publication[]): Publication[] {
 	return publications.map(publication =>
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }
@@ -296,7 +299,7 @@ export function reopened(publications: Publication[]): Publication[] {
 }
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
 	return execution.operation === releaseOperation && retiredStates.includes(execution.state)
-		&& !(execution.attempts === 0 && execution.approvedAt === undefined);
+		&& !neverDispatched(execution);
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);

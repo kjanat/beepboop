@@ -34,6 +34,7 @@ import {
 import { resolveInputs } from '@/release/domain/execution/outputs.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import { runningStates } from '@/release/domain/execution/states.ts';
+import { redispatched } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -103,28 +104,14 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						token,
 						'POST',
 					);
-					yield* executions.put(inState({
-						...execution,
-
-						github: undefined,
-						cancelledBy: undefined,
-						runAttempt: run.run_attempt,
-						reason: `${requested}; re-running the failed jobs`,
-						publications,
-					}, 'uncertain'));
+					yield* executions.put(
+						redispatched(execution, publications, requested, {
+							kind: 'rerun-failed-jobs',
+							runAttempt: run.run_attempt,
+						}),
+					);
 				} else {
-					yield* executions.put(inState({
-						...execution,
-
-						cancelledBy: undefined,
-						supersededRuns: [...(execution.supersededRuns ?? []), ...(execution.runId ? [execution.runId] : [])],
-						runId: undefined,
-						runAttempt: undefined,
-						github: undefined,
-						workflowSha: undefined,
-						reason: `${requested}; dispatching a new run`,
-						publications,
-					}, 'ready'));
+					yield* executions.put(redispatched(execution, publications, requested, { kind: 'new-run' }));
 				}
 				yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
 			});

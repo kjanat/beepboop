@@ -16,7 +16,7 @@ import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys, wakeDue } from '@/release/adapters/do/keys.ts';
-import { inState } from '@/release/domain/execution/execution.ts';
+import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
 import { compileReleaseSet } from '@/release/domain/release-set.ts';
@@ -284,19 +284,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				rateLimited: Effect.fnUntraced(function*(execution: Execution, runId: number, limited: readonly number[]) {
 					const until = Math.max(yield* Clock.currentTimeMillis, ...limited);
 					yield* pacing.defer(execution.package?.manager, until);
-					yield* executions.put(inState({
-						...execution,
-						supersededRuns: [...(execution.supersededRuns ?? []), runId],
-						runId: undefined,
-						runAttempt: undefined,
-						github: undefined,
-						workflowSha: undefined,
-						notBefore: until,
-						reason: `Registry rate limit until ${new Date(until).toISOString()}`,
-						publications: execution.publications.map(publication =>
-							publication.outcome === 'rate-limited' ? { ...publication, outcome: 'pending' } : publication
-						),
-					}, 'ready'));
+					yield* executions.put(deferredForRateLimit(execution, runId, until));
 				}),
 			});
 		}),

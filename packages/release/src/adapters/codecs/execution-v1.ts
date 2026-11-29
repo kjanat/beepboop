@@ -17,7 +17,7 @@ import { storedBinding, storedConfiguration } from '@/persistence/codecs/configu
 import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
-import { completion, inState } from '@/release/domain/execution/execution.ts';
+import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -357,7 +357,7 @@ export function currentState(execution: Execution): Execution {
 		return { ...execution, cancelledBy: actor };
 	}
 	if (execution.state !== 'blocked' || execution.github?.kind === 'action-required') return execution;
-	if (execution.operation === releaseOperation && execution.attempts === 0 && execution.approvedAt === undefined) {
+	if (execution.operation === releaseOperation && neverDispatched(execution)) {
 		return inState(execution, 'awaiting-approval');
 	}
 	if (execution.runId !== undefined && completion(execution, true) === 'verifying') {
