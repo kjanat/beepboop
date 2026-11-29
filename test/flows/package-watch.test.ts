@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { call, cliTransport } from '@root/test/support/client.ts';
 import { testNotifications } from '@root/test/support/notifications.ts';
+import { FakeQueueMessage } from '@root/test/support/queues.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -79,6 +80,36 @@ test('a manual watch subscribes new-package destinations and announces the first
 		{ action: 'package.unwatch', target: 'npm:engine' },
 	]));
 	expect(audit.results).toHaveLength(2);
+});
+
+test('a queue failure after staging leaves the watch unadvanced and the next poll queues the pending delivery', async () => {
+	const transport = cliTransport(world, await world.cliSession());
+	await world.sealCredential('hook');
+	const { notifications, poll, store } = watcher();
+	await world.run(
+		notifications.saveDestination(
+			{ name: 'Releases', kind: 'http', credential: 'hook', enabled: true, subscribeNew: true },
+			{ kind: 'admin', subject: 'admin' },
+		),
+	);
+	world.npm.publish('engine', '1.0.0');
+	await call(routes.watchedPackagesAdd, { registry: 'npm', name: 'engine' }, transport);
+	await poll();
+	world.npm.publish('engine', '1.1.0');
+	spyOn(world.notificationQueue, 'sendBatch').mockRejectedValueOnce(new Error('Queue unavailable'));
+	await expect(poll()).rejects.toThrow();
+	expect(world.notificationQueue.take()).toEqual([]);
+	expect(await world.run(watchedPackages(store, []))).toMatchObject([{ release: { kind: 'seen', version: '1.0.0' } }]);
+
+	await poll();
+	const queued = world.notificationQueue.take();
+	const [pending] = await world.run(notifications.recent());
+	if (!pending) throw new Error('Expected a pending delivery');
+	expect(queued).toEqual([{ deliveryId: pending.id }]);
+	expect(await world.run(watchedPackages(store, []))).toMatchObject([{ release: { kind: 'seen', version: '1.1.0' } }]);
+	world.network.serve('example.test', () => new Response(null, { status: 204 }));
+	await world.run(notifications.deliver(new FakeQueueMessage(queued[0])));
+	expect((await world.run(notifications.recent())).map(delivery => delivery.state)).toEqual(['delivered']);
 });
 
 test('a manual add marks an existing watch manual and a new version emits one event', async () => {

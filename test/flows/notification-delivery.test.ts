@@ -58,10 +58,14 @@ async function latest(notifications: Notifications, id: string) {
 	return (await world.run(notifications.recent())).find(row => row.id === id);
 }
 
-test('staging queues one message per destination row it inserts and nothing for a repeated event', async () => {
-	const { notifications, id } = await staged(delivered);
+test('staging queues every pending row of the event again and nothing once the row is delivered', async () => {
+	const { notifications, id, body } = await staged(delivered);
 	expect(id).toEndWith(':' + (await latest(notifications, id))?.destinationId);
-	await world.run(notifications.stage(versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0')));
+	const event = versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0');
+	await world.run(notifications.stage(event));
+	expect(world.notificationQueue.take()).toEqual([{ deliveryId: id }]);
+	await world.run(notifications.deliver(new FakeQueueMessage(body)));
+	await world.run(notifications.stage(event));
 	expect(world.notificationQueue.take()).toEqual([]);
 });
 

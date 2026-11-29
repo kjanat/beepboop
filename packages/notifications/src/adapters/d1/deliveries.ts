@@ -25,7 +25,7 @@ const delivery = Schema.Union([
 	mutableStruct({ ...fields, state: Schema.Literal(failed), problem: storedProblem }),
 ]);
 type DeliveryRow = Decoded<typeof delivery>;
-const insertedDelivery = mutableStruct({ id: Schema.String });
+const pendingDelivery = mutableStruct({ id: Schema.String });
 
 function notificationDelivery(row: DeliveryRow): NotificationDelivery {
 	const decoded = Result.try((): unknown => JSON.parse(row.document)).pipe(
@@ -67,8 +67,8 @@ export class NotificationDeliveryStore {
 
 	stage(payload: VersionChangedPayload): Effect.Effect<string[], DomainError> {
 		return Effect.clockWith(clock =>
-			this.sql.all(
-				"INSERT OR IGNORE INTO notification_deliveries (id, event_id, destination_id, document, state, attempts, updated_at) SELECT ? || ':' || d.id, ?, d.id, ?, 'pending', 0, ? FROM notification_destinations d JOIN notification_subscriptions s ON s.destination_id = d.id WHERE d.enabled=1 AND s.registry=? AND s.name=? RETURNING id",
+			this.sql.run(
+				"INSERT OR IGNORE INTO notification_deliveries (id, event_id, destination_id, document, state, attempts, updated_at) SELECT ? || ':' || d.id, ?, d.id, ?, 'pending', 0, ? FROM notification_destinations d JOIN notification_subscriptions s ON s.destination_id = d.id WHERE d.enabled=1 AND s.registry=? AND s.name=?",
 				payload.id,
 				payload.id,
 				JSON.stringify(payload),
@@ -76,7 +76,13 @@ export class NotificationDeliveryStore {
 				payload.package.registry,
 				payload.package.name,
 			).pipe(
-				Effect.flatMap(rows => parse(mutableArray(insertedDelivery), rows)),
+				Effect.andThen(
+					this.sql.all(
+						"SELECT id FROM notification_deliveries WHERE event_id=? AND state='pending' ORDER BY id",
+						payload.id,
+					),
+				),
+				Effect.flatMap(rows => parse(mutableArray(pendingDelivery), rows)),
 				Effect.map(rows => rows.map(row => row.id)),
 			)
 		);
