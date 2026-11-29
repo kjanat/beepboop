@@ -337,7 +337,7 @@ export function integrateWorkflow(
 function workflowName(stream: string, operation: string): string {
 	const named = stream === 'main' ? '' : ` ${stream}`;
 	if (operation === prepareOperation) return `Prepare${named} release`;
-	if (operation === releaseOperation) return named ? `Publish${named}` : 'Publish packages';
+	if (operation === releaseOperation) return `Release${named}`;
 	return `Publish${named} ${operation}`;
 }
 interface Integration {
@@ -569,7 +569,7 @@ function integrate(
 	const job = object(jobs[jobName]);
 	const binaries = choice.binaries;
 	if (binaries && operation !== releaseOperation) {
-		fail('binary builds belong to the publication workflow');
+		fail('binary builds belong to the release workflow');
 		return { content: original ?? '', blockers, notes };
 	}
 	const jobsNode = document.get('jobs', true), jobsMap = isMap(jobsNode) ? jobsNode : undefined;

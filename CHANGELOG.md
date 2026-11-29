@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A release workflow that `beepboop adopt` generates is named `Release`, or `Release <stream>` outside the `main` stream, instead of `Publish packages` or `Publish <stream>`, and a setup that adds binary builds to another workflow says they belong to the release workflow.
 - `schemas/v1.json` marks the earlier configuration keys `versioning`, `start`, `required`, `bump`, `approval`, `triggers` and `promote` deprecated, so an editor flags them next to `versionScope`, `startFrom`, `mustPublish`, `versionLands`, `publishWhen`, `existingTriggers` and `release`.
 - **Breaking:** an API request that fails because GitHub refused Beepboop's credentials or permissions answers 403 `forbidden`, and one that fails because GitHub rate-limited Beepboop answers 502 `upstream`. Both answered 422 `precondition` before. Other GitHub refusals still answer 422 `precondition`.
 - **Breaking:** a `422 precondition` API error without a more specific diagnostic carries the diagnostic code `unclassified-precondition` instead of `legacy`. Diagnostics stored before they had codes keep `legacy`.

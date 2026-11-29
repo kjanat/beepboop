@@ -500,7 +500,7 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 	};
 }
 
-test('a publication workflow builds each binary in a platform matrix and releases the assets', async () => {
+test('a release workflow builds each binary in a platform matrix and releases the assets', async () => {
 	const repository = binaryRepository();
 	const api = bearer(world, await world.cliSession());
 	const choices = binaryChoices();
@@ -510,6 +510,7 @@ test('a publication workflow builds each binary in a platform matrix and release
 	expect(plan.blockers).toEqual([]);
 	const edit = plan.edits.find(edit => edit.path === '.github/workflows/release.yml');
 	const { jobs } = decodeSync(binaryWorkflowSchema, parse(edit?.after ?? ''));
+	expect(edit?.after).toMatch(/^name: Release$/m);
 	expect(Object.keys(jobs)).toEqual(['begin', 'build-signer', 'build-tool', 'publish']);
 	expect(edit?.after).toMatch(/^jobs:\n {2}begin:\n {4}name: /m);
 	expect(edit?.after).toMatch(/^ {2}publish:\n/m);
@@ -1335,7 +1336,7 @@ test('binary builds upload their files before an existing ref publication', asyn
 	expect(at(step => step.id === 'beepboop_binaries')).toBeGreaterThan(at(step => step.run === 'npm publish'));
 });
 
-test('binary builds belong to the publication job alone', async () => {
+test('binary builds belong to the release job alone', async () => {
 	const repository = binaryRepository();
 	const api = bearer(world, await world.cliSession());
 	const choices = binaryChoices({ job: 'build-signer' });
@@ -1358,7 +1359,7 @@ test('binary builds belong to the publication job alone', async () => {
 	};
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name, choices });
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
-	expect(plan.blockers).toContain('prepare.yml: binary builds belong to the publication workflow');
+	expect(plan.blockers).toContain('prepare.yml: binary builds belong to the release workflow');
 	expect(plan.blockers).toContain('release.yml: job build-signer conflicts with a binary build job');
 });
 
