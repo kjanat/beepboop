@@ -8,6 +8,7 @@ import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { readiness } from '@/domain/repository.ts';
+import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
 import { formatTime } from '@/kernel/time.ts';
 import {
 	capabilitySentence,
@@ -88,7 +89,7 @@ const [groups, recommended, bumps] = await Effect.runPromise(
 	]),
 	{ signal: Astro.request.signal },
 );
-const bump = (kind: 'patch' | 'minor' | 'major') => {
+const bump = (kind: SemanticVersionIncrement) => {
 	const version = bumps[kind];
 	return version ? ` (${version})` : '';
 };

@@ -124,7 +124,7 @@ export function setupMerge(
 		if (pull.merged !== true || pull.head.repo.id !== id || !setupBranches.includes(pull.head.ref)) {
 			return undefined;
 		}
-		const sha = yield* gateway.mergeCommit(name, String(number), token);
+		const sha = yield* gateway.mergeCommit(name, number, token);
 		return sha === undefined ? undefined : { sha, body: typeof pull.body === 'string' ? pull.body : '' };
 	});
 }

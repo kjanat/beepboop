@@ -29,7 +29,7 @@ export function ensureIssue(
 export function mergeCommit(
 	github: GitHubRequests,
 	repository: string,
-	number: string,
+	number: number,
 	token: string,
 ): Effect.Effect<string | undefined, DomainError> {
 	return Effect.gen(function*() {

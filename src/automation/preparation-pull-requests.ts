@@ -36,7 +36,7 @@ const autoMergeSchema = mutableStruct({
 		mutableArray(mutableStruct({ type: Schema.optional(Schema.String), message: Schema.String })),
 	),
 });
-function preparationPullNumber(repository: string, url: string): Effect.Effect<string, DomainError> {
+function preparationPullNumber(repository: string, url: string): Effect.Effect<number, DomainError> {
 	return Effect.gen(function*() {
 		const parsed = URL.parse(url);
 		const prefix = `/${repository}/pull/`;
@@ -44,7 +44,7 @@ function preparationPullNumber(repository: string, url: string): Effect.Effect<s
 			parsed?.origin !== 'https://github.com' || !parsed.pathname.startsWith(prefix)
 			|| !/^[1-9][0-9]*$/.test(parsed.pathname.slice(prefix.length))
 		) return yield* precondition('Invalid preparation PR identity');
-		return parsed.pathname.slice(prefix.length);
+		return Number(parsed.pathname.slice(prefix.length));
 	});
 }
 export interface PullRequestDraft<R = never> {

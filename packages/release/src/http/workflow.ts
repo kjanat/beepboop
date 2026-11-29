@@ -16,6 +16,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { startsFrom } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
@@ -183,7 +184,7 @@ export const workflowEndpoints = {
 			if (!permitted(repository)) {
 				return yield* forbidden(`${file ?? identity.workflowRef} cannot start releases of ${input.stream}`);
 			}
-			const bump = (['patch', 'minor', 'major'] as const).find(kind => kind === input.version);
+			const bump = semanticVersionIncrements.find(kind => kind === input.version);
 			const planned = yield* releasePlan({
 				repositoryId: repository.id,
 				stream: input.stream,

@@ -173,7 +173,7 @@ export class RepositoryGateway {
 	}
 	mergeCommit(
 		repository: string,
-		number: string,
+		number: number,
 		token: string,
 	): Effect.Effect<string | undefined, DomainError> {
 		return mergeCommit(this, repository, number, token);
