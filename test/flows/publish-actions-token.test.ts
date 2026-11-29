@@ -179,7 +179,7 @@ test('an older run gets the publication token while only code outside the publis
 	world.github.push(repository, {
 		'README.md': '# widget\n\nMoved on.\n',
 		'src/automation/service.ts': 'export {};\n',
-		'packages/persistence/src/index.ts': 'export {};\n',
+		'packages/cli/src/index.ts': 'export {};\n',
 	}, 'Change server code');
 	expect(await publicationToken(repository, run)).toBe(200);
 });

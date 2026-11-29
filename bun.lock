@@ -51,6 +51,7 @@
       "name": "@beepboopbot/actions",
       "version": "0.0.0",
       "dependencies": {
+        "@beepboopbot/contract": "workspace:*",
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/host": "workspace:*",

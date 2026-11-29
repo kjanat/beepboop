@@ -7,7 +7,7 @@ import { adminSubject, eachWorld, epoch, issuer, origin } from '@root/test/suppo
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Logger, Result, Schema } from 'effect';
 import { TestClock } from 'effect/testing';
 import { decodeJwt } from 'jose';
-import { exchange, failureOf } from '@/actions/protocol.ts';
+import { exchange, failureOf, modeRoutes } from '@/actions/protocol.ts';
 import { pullRequestGitHub } from '@/actions/pull-request.ts';
 import { workflowIdentity } from '@/auth/actions-oidc.ts';
 import { administrator } from '@/auth/admin.ts';
@@ -107,7 +107,7 @@ test('Action response readers cancel and release their locks on interruption', a
 				headers: { 'Content-Type': 'application/json' },
 			});
 			const read = path === 'success'
-				? exchange('begin', Effect.succeed(response))
+				? exchange(modeRoutes.begin, Effect.succeed(response))
 				: path === 'failure'
 				? failureOf(response)
 				: pullRequestGitHub('token', () => Promise.resolve(response)).send('GET', '/test', undefined);

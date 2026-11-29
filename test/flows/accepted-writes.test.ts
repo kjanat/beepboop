@@ -126,7 +126,16 @@ test('large begin contexts travel through a file and the packed prepare process 
 			operation: 'prepare',
 			sourceSha: checkout.sha,
 			version: '1.1.0',
-			plan: { edits: [{ path: 'package.json', before, after }], lockfiles: [] },
+			plan: {
+				_tag: 'Release',
+				version: '1.1.0',
+				sourceSha: checkout.sha,
+				edits: [{ path: 'package.json', before, after }],
+				lockfiles: [],
+				packages: [],
+				diagnostics: [],
+				requiresPreparation: true,
+			},
 			preparation: {
 				_tag: 'Delegated',
 				edits: [{ path: 'Cargo.lock', before: 'x'.repeat(300_000), after: 'y'.repeat(300_000) }],

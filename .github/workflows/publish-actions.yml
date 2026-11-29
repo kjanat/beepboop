@@ -36,9 +36,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_CODE: >-
-            .github bun.lock bunfig.toml mise.toml package.json tsconfig.json packages/actions packages/discovery
-            packages/domain packages/github packages/host packages/kernel packages/publication src/contract/http.ts
-            src/tooling/actions src/tooling/runtime.ts
+            .github bun.lock bunfig.toml mise.toml package.json tsconfig.json packages/actions packages/auth
+            packages/contract packages/credentials packages/discovery packages/domain packages/github packages/host
+            packages/kernel packages/notifications packages/persistence packages/publication packages/release
+            packages/setup src/tooling/actions src/tooling/runtime.ts
         run: |
           head=$(gh api "repos/${GITHUB_REPOSITORY}/branches/${GITHUB_REF_NAME}" --jq .commit.sha)
           changed=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${head}" --paginate --jq '.files[].filename')

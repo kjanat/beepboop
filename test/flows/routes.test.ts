@@ -466,7 +466,7 @@ test('an active vault key missing from the keyring fails the Worker configuratio
 });
 
 test('the Actions request builders produce bodies the server parses', async () => {
-	const { endpoints, modes, requestBody } = await import('@/actions/protocol.ts');
+	const { modeRoutes, modes, requestBody } = await import('@/actions/protocol.ts');
 	const ids = {
 		start: 'workflowStart',
 		begin: 'workflowBegin',
@@ -504,8 +504,7 @@ test('the Actions request builders produce bodies the server parses', async () =
 	try {
 		for (const mode of modes) {
 			const route = routes[ids[mode]];
-			const mirrored: { path: string; idempotent: boolean } = endpoints[mode];
-			expect({ mode, ...mirrored }).toEqual({ mode, path: route.path, idempotent: route.idempotent });
+			expect({ mode, route: modeRoutes[mode] }).toEqual({ mode, route });
 			const parsed = safeDecode(
 				route.request,
 				Result.getOrThrow(requestBody(mode, environment, Date.parse('2026-11-04T09:00:00Z'))),

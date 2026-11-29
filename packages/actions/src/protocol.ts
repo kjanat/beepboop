@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Data, Effect, Result, Schema } from 'effect';
+import type { AnyRoute } from '@/contract/routes.ts';
+import { routes } from '@/contract/routes.ts';
 import { validDistributionArtifact, validDistributionPath } from '@/domain/distribution-validation.ts';
 import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
@@ -16,6 +18,7 @@ import { responseJson } from '@/kernel/http/body.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import { isJson } from '@/kernel/http/json-requests.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 export const modes = [
@@ -32,18 +35,18 @@ export const modes = [
 ] as const;
 export type Mode = (typeof modes)[number];
 
-export const endpoints = {
-	start: { path: '/api/workflow/start', idempotent: true },
-	begin: { path: '/api/workflow/begin', idempotent: true },
-	prepared: { path: '/api/workflow/prepared', idempotent: true },
-	report: { path: '/api/workflow/report', idempotent: true },
-	credentials: { path: '/api/workflow/credentials', idempotent: true },
-	triage: { path: '/api/workflow/triage', idempotent: true },
-	'refs-plan': { path: '/api/workflow/refs-plan', idempotent: true },
-	'refs-complete': { path: '/api/workflow/refs-complete', idempotent: true },
-	release: { path: '/api/workflow/release', idempotent: true },
-	token: { path: '/api/workflow/token', idempotent: false },
-} as const satisfies Record<Mode, { path: `/api/workflow/${string}`; idempotent: boolean }>;
+export const modeRoutes = {
+	start: routes.workflowStart,
+	begin: routes.workflowBegin,
+	prepared: routes.workflowPrepared,
+	report: routes.workflowReport,
+	credentials: routes.workflowCredentials,
+	triage: routes.workflowTriage,
+	'refs-plan': routes.workflowRefsPlan,
+	'refs-complete': routes.workflowRefsComplete,
+	release: routes.workflowPublishRelease,
+	token: routes.workflowToken,
+} as const satisfies Record<Mode, AnyRoute>;
 
 export class ActionFailure extends Data.TaggedError('ActionFailure')<{
 	readonly message: string;
@@ -280,12 +283,19 @@ export function retried<E>(
 	);
 }
 
-export function exchange<E>(
-	mode: Mode,
+export interface Exchanged<R extends AnyRoute> {
+	readonly response: Decoded<R['response']>;
+	readonly body: unknown;
+}
+
+export function exchange<R extends AnyRoute, E>(
+	route: R,
 	send: Effect.Effect<Response, E>,
 	attempts = 3,
-): Effect.Effect<Record<string, unknown>, E | Invalid> {
-	return retried(send, endpoints[mode].idempotent, attempts).pipe(
-		Effect.flatMap(body => Effect.fromResult(record(body))),
+): Effect.Effect<Exchanged<R>, E | Invalid> {
+	return retried(send, route.idempotent, attempts).pipe(
+		Effect.flatMap(body =>
+			Effect.fromResult(decode(route.response, body)).pipe(Effect.map(response => ({ response, body })))
+		),
 	);
 }
