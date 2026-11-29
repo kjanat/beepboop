@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { SecretGrant } from '@/credentials/grant.ts';
 import type { SecretWriter } from '@/credentials/vault.ts';
+import type { SecretGrant } from '@/domain/credential-grants.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { SecretTarget } from '@/github/secrets.ts';

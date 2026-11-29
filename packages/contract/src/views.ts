@@ -1,7 +1,6 @@
 import { Schema } from 'effect';
-import { Grant } from '@/credentials/grant.ts';
-import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { managerNames } from '@/domain/catalog.ts';
+import { Grant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';

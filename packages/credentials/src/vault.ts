@@ -4,9 +4,9 @@ import type { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { Cipher } from '@/credentials/cipher.ts';
-import type { Grant, SecretGrant } from '@/credentials/grant.ts';
 import { allowsRun, isRuntimeGrant } from '@/credentials/grant.ts';
 import { runActor } from '@/domain/audit.ts';
+import type { Grant, SecretDeliveryState, SecretGrant } from '@/domain/credential-grants.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid, notFound } from '@/domain/problems/domain-error.ts';
@@ -21,8 +21,6 @@ export interface CredentialStores {
 export interface SecretWriter {
 	write(grant: SecretGrant, value: string): Effect.Effect<void, DomainError>;
 }
-export const secretDeliveryStates = ['succeeded', 'failed'] as const;
-export type SecretDeliveryState = (typeof secretDeliveryStates)[number];
 export interface SecretDeliveryOutcome {
 	readonly id: string;
 	readonly state: SecretDeliveryState;

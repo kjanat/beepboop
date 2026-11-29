@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import type { Grant, GrantSelection } from '@/credentials/grant.ts';
 import { requestGrant } from '@/credentials/grant.ts';
 import { operations } from '@/domain/configuration/schema.ts';
+import type { Grant, GrantSelection } from '@/domain/credential-grants.ts';
 import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';

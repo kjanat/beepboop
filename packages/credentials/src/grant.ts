@@ -1,57 +1,13 @@
 import type { Effect } from 'effect';
-import { Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { workflowFilePattern } from '@/domain/catalog.ts';
-import { credentialAlias, githubSecretNamePattern } from '@/domain/credential-names.ts';
-import { textSchema } from '@/domain/parsing/schema-result.ts';
+import type { RuntimeGrant } from '@/domain/credential-grants.ts';
+import { Grant } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
-import { operationName } from '@/domain/release-operation.ts';
-import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
-import { decodeSync, encodeSync, matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
-
-export const grantDeliveries = ['runtime', 'repository', 'environment'] as const;
-export type GrantDelivery = (typeof grantDeliveries)[number];
-
-const grantFields = {
-	id: textSchema,
-	alias: credentialAlias,
-	repositoryId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
-	repository: Schema.String.check(matchesPattern(repositoryNamePattern)),
-	operation: operationName,
-	workflow: Schema.String.check(matchesPattern(workflowFilePattern)),
-	ref: Schema.String.check(Schema.isStartingWith('refs/')),
-};
-const secretName = Schema.String.check(matchesPattern(githubSecretNamePattern, { message: 'Secret name required' }))
-	.annotateKey({ messageMissingKey: 'Secret name required' });
-const environment = Schema.String.check(Schema.isMinLength(1, { message: 'Environment required' }));
-
-export const Grant = Schema.Union([
-	mutableStruct({ ...grantFields, delivery: Schema.Literal('runtime'), environment: Schema.optional(textSchema) }),
-	mutableStruct({
-		...grantFields,
-		delivery: Schema.Literal('repository'),
-		environment: Schema.optional(textSchema),
-		secretName,
-	}),
-	mutableStruct({ ...grantFields, delivery: Schema.Literal('environment'), environment, secretName }),
-]);
-export type Grant = typeof Grant.Type;
-export type RuntimeGrant = Extract<Grant, { readonly delivery: 'runtime' }>;
-export type SecretGrant = Exclude<Grant, RuntimeGrant>;
-
-export const GrantSelection = mutableStruct({
-	stream: textSchema,
-	operation: operationName,
-	alias: credentialAlias,
-	delivery: Schema.Literals(grantDeliveries),
-	environment: Schema.optional(Schema.String),
-	secretName: Schema.optional(Schema.String),
-});
-export type GrantSelection = typeof GrantSelection.Type;
+import { decodeSync, encodeSync } from '@/kernel/schema/structs.ts';
 
 export function parseGrant(value: unknown): Effect.Effect<Grant, DomainError> {
 	return fromSync(() => decodeSync(Grant, value));

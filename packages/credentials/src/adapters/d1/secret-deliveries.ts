@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
-import type { SecretDeliveryState } from '@/credentials/vault.ts';
-import { secretDeliveryStates } from '@/credentials/vault.ts';
+import type { SecretDeliveryState } from '@/domain/credential-grants.ts';
+import { secretDeliveryStates } from '@/domain/credential-grants.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';

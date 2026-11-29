@@ -16,10 +16,9 @@ import {
 	streamGates,
 	workflowBeginView,
 } from '@/contract/views.ts';
-import { GrantSelection } from '@/credentials/grant.ts';
-import { secretDeliveryStates } from '@/credentials/vault.ts';
 import { repositoryView } from '@/discovery/domain/contract.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
+import { GrantSelection, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';

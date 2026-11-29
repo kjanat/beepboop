@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { Grant } from '@/credentials/grant.ts';
+import type { Grant } from '@/domain/credential-grants.ts';
 import { secretsPage } from '@/server/views/secrets.ts';
 
 test('the secrets view shows the first copy state of each grant for the active secret version', () => {

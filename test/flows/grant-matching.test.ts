@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { Grant } from '@/credentials/grant.ts';
 import { allowsRun, coversBinding, secretAliases } from '@/credentials/grant.ts';
+import type { Grant } from '@/domain/credential-grants.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 
 const runtime: Grant = {

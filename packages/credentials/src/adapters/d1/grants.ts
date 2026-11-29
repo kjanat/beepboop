@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { Grant } from '@/credentials/grant.ts';
 import { encodeGrant, parseGrant } from '@/credentials/grant.ts';
+import type { Grant } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';

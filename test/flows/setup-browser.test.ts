@@ -9,7 +9,7 @@ import { Effect, Schema, Struct } from 'effect';
 import type { Element, HTMLElement, HTMLFormElement, HTMLInputElement, HTMLSelectElement } from 'happy-dom';
 import { Window } from 'happy-dom';
 import { routes } from '@/contract/routes.ts';
-import type { GrantDelivery } from '@/credentials/grant.ts';
+import type { GrantDelivery } from '@/domain/credential-grants.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import {
