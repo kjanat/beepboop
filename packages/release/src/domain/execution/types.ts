@@ -194,7 +194,7 @@ export type Execution = ExecutionIn<ExecutionState>;
 
 export interface ActivityEntry {
 	id: string;
-	actor: string;
+	actor: Actor;
 	action: string;
 	target: string;
 	createdAt: number;

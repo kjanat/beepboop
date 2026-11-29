@@ -1,5 +1,6 @@
 import { Clock, Effect, Schema } from 'effect';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { wingetActor } from '@/domain/audit.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { countSchema, decode, looseSchema, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
 import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
@@ -392,7 +393,7 @@ export class WinGetService {
 				yield* self.submissions.save(result, lease).pipe(
 					logRecovered('winget.save-failed', { submissionId: plan.id, url: result.url }),
 				);
-				yield* self.audit.record('winget', 'winget.submit', result.url).pipe(
+				yield* self.audit.record(wingetActor, 'winget.submit', result.url).pipe(
 					logRecovered('winget.audit-failed', { submissionId: plan.id }),
 				);
 				return result;
@@ -497,7 +498,7 @@ export class WinGetService {
 				if (!existing || winGetSubmissionRetryable(existing)) {
 					yield* self.plan(repo, release.id).pipe(
 						Effect.flatMap(plan => self.submit(repo, release.id, plan.digest)),
-						recover(error => self.audit.record('winget', 'winget.failed', `${repo.name}: ${decodeError(error)}`)),
+						recover(error => self.audit.record(wingetActor, 'winget.failed', `${repo.name}: ${decodeError(error)}`)),
 					);
 				}
 			}

@@ -1,6 +1,5 @@
 import { Effect } from 'effect';
 import type { CredentialReader } from '@/credentials/vault.ts';
-import { formatActor } from '@/domain/audit.ts';
 import type { VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
 import type { NotificationKind } from '@/domain/notification-kinds.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -42,7 +41,7 @@ export const send = Effect.fnUntraced(function*(
 	if (!destination?.enabled) return { state: 'failed', problem: { kind: 'destination-unavailable' } };
 	const credential = yield* sender.credentials.reveal(
 		destination.credential,
-		formatActor({ kind: 'notification', destination: destination.id }),
+		{ kind: 'notification', destination: destination.id },
 	).pipe(Effect.catch(() => Effect.undefined));
 	if (credential === undefined) return { state: 'retryable', problem: { kind: 'credential-unavailable' } };
 	const url = target(destination.kind, credential);

@@ -32,27 +32,27 @@ export const credentialEndpoints = {
 	credentialsList: admin(routes.credentialsList, (_, { service }) => listCredentials(endpoints(service))),
 	credentialsReplace: elevated(
 		routes.credentialsReplace,
-		(input, { service, actor }) => replaceCredential(endpoints(service), input, actor),
+		(input, { service, adminActor }) => replaceCredential(endpoints(service), input, adminActor),
 	),
 	credentialsReveal: elevated(
 		routes.credentialsReveal,
-		(input, { service, actor }) => revealCredential(endpoints(service), input.alias, actor),
+		(input, { service, adminActor }) => revealCredential(endpoints(service), input.alias, adminActor),
 	),
 	credentialsDeliverSecrets: elevated(
 		routes.credentialsDeliverSecrets,
-		(input, { service, actor }) => deliverCredentialSecrets(endpoints(service), input.alias, actor),
+		(input, { service, adminActor }) => deliverCredentialSecrets(endpoints(service), input.alias, adminActor),
 	),
 	credentialsSync: elevated(
 		routes.credentialsSync,
-		(input, { service, actor }) => deliverCredentialSecrets(endpoints(service), input.alias, actor),
+		(input, { service, adminActor }) => deliverCredentialSecrets(endpoints(service), input.alias, adminActor),
 	),
 	credentialsGrant: elevated(
 		routes.credentialsGrant,
-		(input, { service, actor }) => grantCredential(endpoints(service), input.selection, actor),
+		(input, { service, adminActor }) => grantCredential(endpoints(service), input.selection, adminActor),
 	),
 	credentialsRevoke: elevated(
 		routes.credentialsRevoke,
-		(input, { service, actor }) => revokeGrant(endpoints(service), input.grantId, actor),
+		(input, { service, adminActor }) => revokeGrant(endpoints(service), input.grantId, adminActor),
 	),
 	workflowTriage: workflow(routes.workflowTriage, (_, { service, enrollment, identity }) =>
 		Effect.gen(function*() {

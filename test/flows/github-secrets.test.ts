@@ -113,11 +113,14 @@ test('delivering secrets writes each secret grant with its scope and records the
 		token: (_name, _id, permissions) => Effect.sync(() => (tokens.push(permissions), 'token-1')),
 	});
 	const outcomes = await Effect.runPromise(Effect.gen(function*() {
-		yield* vault.replace('npm-token', 'hunter2', 'admin');
-		yield* vault.grant(yield* grant({ id: 'repository', delivery: 'repository' }), 'admin');
-		yield* vault.grant(yield* grant({ id: 'environment', delivery: 'environment', environment: 'release' }), 'admin');
-		yield* vault.grant(yield* grant({ id: 'runtime', delivery: 'runtime' }), 'admin');
-		return yield* vault.deliverSecrets('npm-token', writer, 'admin');
+		yield* vault.replace('npm-token', 'hunter2', { kind: 'admin', subject: 'admin' });
+		yield* vault.grant(yield* grant({ id: 'repository', delivery: 'repository' }), { kind: 'admin', subject: 'admin' });
+		yield* vault.grant(yield* grant({ id: 'environment', delivery: 'environment', environment: 'release' }), {
+			kind: 'admin',
+			subject: 'admin',
+		});
+		yield* vault.grant(yield* grant({ id: 'runtime', delivery: 'runtime' }), { kind: 'admin', subject: 'admin' });
+		return yield* vault.deliverSecrets('npm-token', writer, { kind: 'admin', subject: 'admin' });
 	}));
 	expect(outcomes).toEqual([{ id: 'repository', state: 'succeeded' }, { id: 'environment', state: 'succeeded' }]);
 	expect(tokens).toEqual([{ secrets: 'write', contents: 'read' }, { environments: 'write', contents: 'read' }]);

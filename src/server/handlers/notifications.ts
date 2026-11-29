@@ -23,22 +23,22 @@ export const notificationEndpoints = {
 	notificationsList: admin(routes.notificationsList, (_, { service }) => listNotifications(service.notifications())),
 	notificationsSave: admin(
 		routes.notificationsSave,
-		(input, { service, actor }) => saveDestination(service.notifications(), input.destination, actor),
+		(input, { service, adminActor }) => saveDestination(service.notifications(), input.destination, adminActor),
 	),
 	notificationsRemove: admin(
 		routes.notificationsRemove,
-		(input, { service, actor }) => removeDestination(service.notifications(), input.id, actor),
+		(input, { service, adminActor }) => removeDestination(service.notifications(), input.id, adminActor),
 	),
 	watchAdd: admin(
 		routes.watchAdd,
-		(input, { service, actor }) => watchPackage(watchEndpoints(service), input, actor),
+		(input, { service, adminActor }) => watchPackage(watchEndpoints(service), input, adminActor),
 	),
 	watchRemove: admin(
 		routes.watchRemove,
-		(input, { service, actor }) => clearManualPackageWatch(watchEndpoints(service), input, actor),
+		(input, { service, adminActor }) => clearManualPackageWatch(watchEndpoints(service), input, adminActor),
 	),
 	notificationSubscription: admin(
 		routes.notificationSubscription,
-		(input, { service, actor }) => setSubscription(service.notifications(), input, actor),
+		(input, { service, adminActor }) => setSubscription(service.notifications(), input, adminActor),
 	),
 } as const;

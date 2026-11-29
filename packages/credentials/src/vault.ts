@@ -5,7 +5,8 @@ import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { Cipher } from '@/credentials/cipher.ts';
 import { allowsRun, isRuntimeGrant } from '@/credentials/grant.ts';
-import { runActor } from '@/domain/audit.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { runAttemptActor } from '@/domain/audit.ts';
 import type { Grant, SecretDeliveryState, SecretGrant } from '@/domain/credential-grants.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -39,7 +40,7 @@ export class Vault {
 		private stores: CredentialStores,
 		private cipher: Cipher,
 	) {}
-	replace(alias: string, value: string, actor: string): Effect.Effect<number, DomainError> {
+	replace(alias: string, value: string, actor: Actor): Effect.Effect<number, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			yield* validCredential(alias, value);
 			const version = yield* this.stores.credentials.nextVersion(alias);
@@ -50,7 +51,7 @@ export class Vault {
 			return version;
 		});
 	}
-	reveal(alias: string, actor: string): Effect.Effect<{ value: string; version: number }, DomainError> {
+	reveal(alias: string, actor: Actor): Effect.Effect<{ value: string; version: number }, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const sealed = yield* this.stores.credentials.sealed(alias);
 			if (!sealed) return yield* notFound('credential', 'No stored value under this credential alias', alias);
@@ -59,12 +60,12 @@ export class Vault {
 			return { value, version: sealed.version };
 		});
 	}
-	grant(grant: Grant, actor: string): Effect.Effect<void, DomainError> {
+	grant(grant: Grant, actor: Actor): Effect.Effect<void, DomainError> {
 		return this.stores.grants.put(grant).pipe(
 			Effect.andThen(this.audit.record(actor, 'credential.grant', grant.id)),
 		);
 	}
-	revoke(id: string, actor: string): Effect.Effect<void, DomainError> {
+	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
 		return this.stores.grants.delete(id).pipe(Effect.andThen(this.audit.record(actor, 'grant.revoke', id)));
 	}
 	runtime(alias: string, operation: string, identity: RunIdentity): Effect.Effect<string, DomainError> {
@@ -73,13 +74,13 @@ export class Vault {
 				allowsRun(grant, operation, identity)
 			);
 			if (!allowed) return yield* forbidden('Credential grant denied');
-			return (yield* this.reveal(alias, runActor(identity))).value;
+			return (yield* this.reveal(alias, runAttemptActor(identity))).value;
 		});
 	}
 	deliverSecrets(
 		alias: string,
 		writer: SecretWriter,
-		actor: string,
+		actor: Actor,
 	): Effect.Effect<SecretDeliveryOutcome[], DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const grants = yield* this.stores.grants.list({ alias });
@@ -97,7 +98,7 @@ export class Vault {
 }
 
 export class CredentialReader extends Context.Service<CredentialReader, {
-	readonly reveal: (alias: string, actor: string) => Effect.Effect<string, DomainError>;
+	readonly reveal: (alias: string, actor: Actor) => Effect.Effect<string, DomainError>;
 }>()('beepboopbot/credentials/CredentialReader') {}
 
 export function credentialReader(vault: Pick<Vault, 'reveal'>): CredentialReader['Service'] {

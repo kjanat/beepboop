@@ -6,6 +6,7 @@ import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
+import type { Actor } from '@/domain/audit.ts';
 import type { GrantSelection } from '@/domain/credential-grants.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, notFound, precondition } from '@/domain/problems/domain-error.ts';
@@ -42,7 +43,7 @@ export function listCredentials(endpoints: CredentialEndpoints) {
 export const replaceCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
 	input: { readonly alias: string; readonly value: string; readonly expectedVersion?: number | null | undefined },
-	actor: string,
+	actor: Actor,
 ) {
 	yield* validCredential(input.alias, input.value);
 	if (input.expectedVersion !== undefined) {
@@ -56,11 +57,11 @@ export const replaceCredential = Effect.fnUntraced(function*(
 	};
 });
 
-export function revealCredential(endpoints: CredentialEndpoints, alias: string, actor: string) {
+export function revealCredential(endpoints: CredentialEndpoints, alias: string, actor: Actor) {
 	return stored(endpoints.credentials, alias).pipe(Effect.as({ commit: endpoints.vault.reveal(alias, actor) }));
 }
 
-export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: string, actor: string) {
+export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: string, actor: Actor) {
 	return stored(endpoints.credentials, alias).pipe(
 		Effect.as({ commit: endpoints.vault.deliverSecrets(alias, endpoints.writer, actor) }),
 	);
@@ -69,7 +70,7 @@ export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: 
 export const grantCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
 	selection: GrantSelection & { readonly repositoryId: number },
-	actor: string,
+	actor: Actor,
 ) {
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	const grant = yield* configuredGrant(ready, selection);
@@ -84,7 +85,7 @@ export const grantCredential = Effect.fnUntraced(function*(
 	};
 });
 
-export const revokeGrant = Effect.fnUntraced(function*(endpoints: CredentialEndpoints, grantId: string, actor: string) {
+export const revokeGrant = Effect.fnUntraced(function*(endpoints: CredentialEndpoints, grantId: string, actor: Actor) {
 	if (!(yield* endpoints.grants.has(grantId))) {
 		return yield* notFound('grant', 'Unknown grant', grantId);
 	}

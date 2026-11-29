@@ -11,7 +11,7 @@ import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Layer, Schema } from 'effect';
 import { parse as parseToml } from 'smol-toml';
 import { routes } from '@/contract/routes.ts';
-import { parseActor } from '@/domain/audit.ts';
+import type { Actor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { notificationQueueMaxRetries, versionChanged } from '@/notifications/notification.ts';
@@ -32,21 +32,21 @@ const delivered = async () => new Response(null, { status: 204 });
 
 async function staged(
 	request: Fetcher,
-	reveal: (alias: string, actor: string) => Effect.Effect<string> = () => Effect.succeed('https://example.test/hook'),
+	reveal: (alias: string, actor: Actor) => Effect.Effect<string> = () => Effect.succeed('https://example.test/hook'),
 ) {
 	const notifications = testNotifications(world, { request, reveal });
 	await world.sealCredential('notification-url');
 	const destination = await world.run(
-		notifications.saveDestination({
-			name: 'Releases',
-			kind: 'http',
-			credential: 'notification-url',
-			enabled: true,
-			subscribeNew: false,
-		}, 'admin'),
+		notifications.saveDestination(
+			{ name: 'Releases', kind: 'http', credential: 'notification-url', enabled: true, subscribeNew: false },
+			{ kind: 'admin', subject: 'admin' },
+		),
 	);
 	await world.run(
-		notifications.setSubscription({ destinationId: destination, registry: 'npm', name: 'widget' }, true, 'admin'),
+		notifications.setSubscription({ destinationId: destination, registry: 'npm', name: 'widget' }, true, {
+			kind: 'admin',
+			subject: 'admin',
+		}),
 	);
 	await world.run(notifications.stage(versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0')));
 	const [message] = world.notificationQueue.take();
@@ -79,13 +79,13 @@ test('a queued delivery posts once, records it delivered and acknowledges the me
 });
 
 test('a delivery reads its destination credential as that notification destination', async () => {
-	const readers: string[] = [];
+	const readers: Actor[] = [];
 	const { notifications, destination, body } = await staged(delivered, (_, actor) => {
 		readers.push(actor);
 		return Effect.succeed('https://example.test/hook');
 	});
 	await world.run(notifications.deliver(new FakeQueueMessage(body)));
-	expect(readers.map(parseActor)).toEqual([{ kind: 'notification', destination }]);
+	expect(readers).toEqual([{ kind: 'notification', destination }]);
 });
 
 test('a retryable response keeps the row pending and retries the message with a growing delay', async () => {
@@ -142,7 +142,7 @@ test('a message for a row already delivered or removed is acknowledged without s
 
 	await world.run(notifications.stage(versionChanged('second', { registry: 'npm', name: 'widget' }, '1.1.0', '1.2.0')));
 	const [second] = world.notificationQueue.take();
-	await world.run(notifications.removeDestination(destination, 'admin'));
+	await world.run(notifications.removeDestination(destination, { kind: 'admin', subject: 'admin' }));
 	const removed = new FakeQueueMessage(second);
 	await world.run(notifications.deliver(removed));
 	expect([sends, removed.decision]).toEqual([1, { kind: 'acked' }]);
@@ -207,14 +207,19 @@ for (const change of ['disable', 'retarget'] as const) {
 		const pending = world.run(notifications.deliver(message));
 		await entered.promise;
 		try {
-			await world.run(notifications.saveDestination({
-				id: destination,
-				name: 'Releases',
-				kind: 'http',
-				credential: change === 'retarget' ? 'replacement-url' : 'notification-url',
-				enabled: change === 'retarget',
-				subscribeNew: false,
-			}, 'admin'));
+			await world.run(
+				notifications.saveDestination(
+					{
+						id: destination,
+						name: 'Releases',
+						kind: 'http',
+						credential: change === 'retarget' ? 'replacement-url' : 'notification-url',
+						enabled: change === 'retarget',
+						subscribeNew: false,
+					},
+					{ kind: 'admin', subject: 'admin' },
+				),
+			);
 		} finally {
 			resume.resolve();
 		}

@@ -4,7 +4,7 @@ import { TestD1 } from '@root/test/support/d1.ts';
 import { origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
-import type { Actor } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
@@ -127,11 +127,11 @@ test('a run actor carries its repository and attempt together or not at all', ()
 test('the audit table stores the parsed actor and the activity table renders it', async () => {
 	const db = new TestD1();
 	const store = new AuditStore(db);
-	const records = [
-		['run:12:7:2', 'credential.reveal', 'octo/widget'],
-		['run:9007199254740993', 'credential.reveal', 'octo/widget'],
-		['setup:exec-1', 'credential.reveal', 'octo/widget'],
-	] as const;
+	const records: readonly (readonly [Actor, AuditAction, string])[] = [
+		[{ kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 }, 'credential.reveal', 'octo/widget'],
+		[{ kind: 'admin', subject: 'run:9007199254740993' }, 'credential.reveal', 'octo/widget'],
+		[{ kind: 'setup', execution: 'exec-1' }, 'credential.reveal', 'octo/widget'],
+	];
 	for (const [actor, action, target] of records) await Effect.runPromise(store.record(actor, action, target));
 
 	const stored = db.sqlite.query('SELECT actor, actor_json FROM audit ORDER BY rowid').all();
@@ -158,6 +158,31 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	expect(html).not.toContain('Infinity');
 	expect(html).toContain('Administrator');
 	expect(html).toContain('<td>Credential revealed</td>');
+});
+
+test('recent activity prefers the stored actor JSON and parses the actor text of rows stored without it', async () => {
+	const db = new TestD1();
+	const insert = 'INSERT INTO audit(id,actor,actor_json,action,target,created_at) VALUES(?,?,?,?,?,?)';
+	const runAttempt = '{"kind":"run","runId":7,"repositoryId":12,"runAttempt":2}';
+	db.sqlite.run(insert, ['typed', 'run:7', runAttempt, 'credential.reveal', 'octo/widget', 2]);
+	db.sqlite.run(insert, ['untyped', 'merge:octo', null, 'credential.grant', 'grant-1', 1]);
+
+	expect(await Effect.runPromise(new AuditStore(db).recent())).toEqual([
+		{
+			id: 'typed',
+			actor: { kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 },
+			action: 'credential.reveal',
+			target: 'octo/widget',
+			createdAt: 2,
+		},
+		{
+			id: 'untyped',
+			actor: { kind: 'merge', login: 'octo' },
+			action: 'credential.grant',
+			target: 'grant-1',
+			createdAt: 1,
+		},
+	]);
 });
 
 test('an activity entry shows the label of its action, and an unknown stored action as stored', () => {

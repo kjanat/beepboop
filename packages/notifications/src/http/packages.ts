@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import type { Actor } from '@/domain/audit.ts';
 import type { WatchedPackageReference } from '@/domain/watched-registries.ts';
 import { formatWatchedPackage } from '@/domain/watched-registries.ts';
 import type { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
@@ -14,7 +15,7 @@ export interface WatchEndpoints {
 export const watchPackage = Effect.fnUntraced(function*(
 	endpoints: WatchEndpoints,
 	reference: WatchedPackageReference,
-	actor: string,
+	actor: Actor,
 ) {
 	yield* addWatch(endpoints.watches, endpoints.notifications, reference, true);
 	yield* endpoints.audit.record(actor, 'package.watch', formatWatchedPackage(reference));
@@ -24,7 +25,7 @@ export const watchPackage = Effect.fnUntraced(function*(
 export const clearManualPackageWatch = Effect.fnUntraced(function*(
 	endpoints: WatchEndpoints,
 	reference: WatchedPackageReference,
-	actor: string,
+	actor: Actor,
 ) {
 	yield* clearManualWatch(endpoints.watches, reference);
 	yield* endpoints.audit.record(actor, 'package.unwatch', formatWatchedPackage(reference));

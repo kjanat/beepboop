@@ -1,6 +1,6 @@
 import { Clock, Effect } from 'effect';
 import type { CredentialReader } from '@/credentials/vault.ts';
-import type { AuditAction } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
 import type { DeliveryProblem, VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
 import type { DestinationInput } from '@/domain/notification-request-and-view-schemas.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
@@ -58,7 +58,7 @@ export interface DeliveryStore {
 }
 
 export interface NotificationAudit {
-	record(actor: string, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
+	record(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
 }
 
 export interface NotificationPorts {
@@ -82,7 +82,7 @@ export class Notifications {
 	recent(): Effect.Effect<NotificationDelivery[], DomainError> {
 		return this.ports.deliveries.recent;
 	}
-	saveDestination(input: DestinationInput, actor: string): Effect.Effect<string, DomainError> {
+	saveDestination(input: DestinationInput, actor: Actor): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			if (!(yield* this.ports.credentialStored(input.credential))) {
 				return yield* precondition('Store the webhook URL under this credential alias before using it');
@@ -98,7 +98,7 @@ export class Notifications {
 			return id;
 		});
 	}
-	removeDestination(id: string, actor: string): Effect.Effect<void, DomainError> {
+	removeDestination(id: string, actor: Actor): Effect.Effect<void, DomainError> {
 		return this.ports.destinations.remove(id).pipe(
 			Effect.andThen(this.ports.audit.record(actor, 'notification.remove', id)),
 		);
@@ -106,7 +106,7 @@ export class Notifications {
 	setSubscription(
 		subscription: NotificationSubscription,
 		subscribed: boolean,
-		actor: string,
+		actor: Actor,
 	): Effect.Effect<void, DomainError> {
 		return this.ports.destinations.setSubscription(subscription, subscribed).pipe(Effect.andThen(
 			this.ports.audit.record(

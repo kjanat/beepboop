@@ -25,7 +25,7 @@ import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.t
 import { discover } from '@/discovery/domain/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import { beepboopActor, formatActor } from '@/domain/audit.ts';
+import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
@@ -309,7 +309,7 @@ export class AutomationService {
 				])];
 				for (const alias of aliases) {
 					if (yield* this.credentials.activeVersion(alias)) {
-						return (yield* this.vault().reveal(alias, formatActor({ kind: 'setup-publishing' }))).value;
+						return (yield* this.vault().reveal(alias, { kind: 'setup-publishing' })).value;
 					}
 				}
 				return undefined;
@@ -464,7 +464,7 @@ export class AutomationService {
 			...(execution.workflow?.publications ?? []),
 			...(execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.required ?? []),
 		];
-		return setUpJsrPackages(ids, execution.repository, `setup:${execution.id}`).pipe(
+		return setUpJsrPackages(ids, execution.repository, { kind: 'setup', execution: execution.id }).pipe(
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),
 		);
 	}
@@ -946,7 +946,7 @@ export class AutomationService {
 					});
 					const grant = yield* configuredGrant(ready, selection);
 					if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
-					yield* this.vault().grant(grant, formatActor({ kind: 'merge', login: pull.merged_by.login }));
+					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
 					granted.push(grant);
 				}
 			}

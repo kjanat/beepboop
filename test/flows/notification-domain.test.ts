@@ -130,14 +130,12 @@ test('saving a destination that changed meanwhile is a stale-revision conflict',
 		poster: { post: () => Effect.succeed({ kind: 'unreachable' }) },
 		queue: { sendBatch: () => Promise.resolve() },
 	});
-	const exit = await Effect.runPromiseExit(notifications.saveDestination({
-		id: 'destination',
-		name: 'Releases',
-		kind: 'http',
-		credential: 'hook',
-		subscribeNew: false,
-		enabled: false,
-	}, 'admin'));
+	const exit = await Effect.runPromiseExit(
+		notifications.saveDestination(
+			{ id: 'destination', name: 'Releases', kind: 'http', credential: 'hook', subscribeNew: false, enabled: false },
+			{ kind: 'admin', subject: 'admin' },
+		),
+	);
 	expect(Exit.isFailure(exit) && String(exit.cause)).toContain('The destination changed while saving');
 });
 

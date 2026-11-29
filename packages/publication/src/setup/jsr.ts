@@ -1,6 +1,7 @@
 import { Effect } from 'effect';
 import { CredentialReader } from '@/credentials/vault.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { Actor } from '@/domain/audit.ts';
 import { jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -74,7 +75,7 @@ export function jsrTokenRefused(names: string[]): DomainError {
 export function setUpJsrPackages(
 	ids: Iterable<string>,
 	repository: string,
-	actor: string,
+	actor: Actor,
 ): Effect.Effect<void, DomainError, Registry | CredentialReader> {
 	const names = [...new Set(ids)].flatMap(id => id.startsWith('pkg:jsr/') ? [decodeURIComponent(id.slice(8))] : []);
 	if (!names.length) return Effect.void;

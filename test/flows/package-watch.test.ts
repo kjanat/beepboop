@@ -37,13 +37,12 @@ test('a manual watch subscribes new-package destinations and announces the first
 	const transport = cliTransport(world, await world.cliSession());
 	await world.sealCredential('hook');
 	const { notifications, events, poll, store } = watcher();
-	const destination = await world.run(notifications.saveDestination({
-		name: 'Releases',
-		kind: 'http',
-		credential: 'hook',
-		enabled: true,
-		subscribeNew: true,
-	}, 'admin'));
+	const destination = await world.run(
+		notifications.saveDestination(
+			{ name: 'Releases', kind: 'http', credential: 'hook', enabled: true, subscribeNew: true },
+			{ kind: 'admin', subject: 'admin' },
+		),
+	);
 	await call(routes.watchAdd, { registry: 'npm', name: 'engine' }, transport);
 	expect(await world.run(notifications.subscriptions())).toEqual([
 		{ destinationId: destination, registry: 'npm', name: 'engine' },

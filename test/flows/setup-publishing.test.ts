@@ -60,7 +60,7 @@ jobs:
 		const api = bearer(world, await world.cliSession());
 		await world.run(Effect.gen(function*() {
 			const service = yield* Automation;
-			yield* service.vault().replace(alias, 'fixture-owner-token', 'test');
+			yield* service.vault().replace(alias, 'fixture-owner-token', { kind: 'admin', subject: 'test' });
 			if (alias !== 'crates-io') {
 				yield* service.vault().grant(
 					yield* requestGrant({
@@ -75,7 +75,7 @@ jobs:
 						environment: 'release',
 						secretName,
 					}),
-					'test',
+					{ kind: 'admin', subject: 'test' },
 				);
 			}
 		}));

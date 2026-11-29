@@ -118,7 +118,13 @@ test('the deployed Worker keeps writing after every migration, and this version 
 	});
 	expect(await Effect.runPromise(sessions.take('cli-approval', 'cli-approval:1'))).toEqual(JSON.parse(approval));
 	expect(await Effect.runPromise(new AuditStore(db).recent())).toEqual([
-		{ id: 'audit-1', actor: 'admin', action: 'release.prepare', target: 'execution-1', createdAt: now },
+		{
+			id: 'audit-1',
+			actor: { kind: 'admin', subject: 'admin' },
+			action: 'release.prepare',
+			target: 'execution-1',
+			createdAt: now,
+		},
 	]);
 });
 
