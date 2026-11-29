@@ -115,7 +115,7 @@ test('putting an execution stamps it, asks for a reconcile within fifteen second
 test('putting a release set member wakes its release workflow once per change and keeps its member list', async () => {
 	const memory = new MemoryStorage();
 	await memory.put('release-wake:p', { members: ['b'], due: 5 });
-	const releaseSet = { preparationId: executionIdOf('p'), group: 'g', required: [], workflowId: 'w' };
+	const releaseSet = { preparationId: executionIdOf('p'), group: 'g', mustPublish: [], workflowId: 'w' };
 	const exit = await run(
 		memory,
 		[],

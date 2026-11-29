@@ -315,7 +315,7 @@ test('stored repositories keep their plan identity and decode under the configur
 		configurationSha: repository.sha,
 		sourceSha: '89abcdef0123456789abcdef0123456789abcdef',
 		version: '1.1.0',
-		releaseSet: { preparationId: executionIdOf('p1'), group: 'g1', required: [] },
+		releaseSet: { preparationId: executionIdOf('p1'), group: 'g1', mustPublish: [] },
 	})).toBe(
 		'release:42:main:0123456789abcdef0123456789abcdef01234567:89abcdef0123456789abcdef0123456789abcdef:1.1.0:p1:g1',
 	);

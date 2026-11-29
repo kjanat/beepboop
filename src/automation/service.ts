@@ -463,7 +463,7 @@ export class AutomationService {
 	prepareJsr(execution: Execution): Effect.Effect<void, DomainError> {
 		const ids = [
 			...(execution.workflow?.publications ?? []),
-			...(execution.releaseSet?.required ?? execution.configuration.streams[execution.stream]?.mustPublish ?? []),
+			...(execution.releaseSet?.mustPublish ?? execution.configuration.streams[execution.stream]?.mustPublish ?? []),
 		];
 		return setUpJsrPackages(ids, execution.repository, { kind: 'setup', execution: execution.id }).pipe(
 			Effect.provide(Layer.mergeAll(registryLayer(this.dependencies.transport), credentialReaderLayer(this.vault()))),

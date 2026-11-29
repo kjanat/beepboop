@@ -168,7 +168,7 @@ export function releaseSummaries(
 	return [...groups.values()].map(group => {
 		const executions = group.sort(byAge);
 		const latest = executions[executions.length - 1] ?? executions[0];
-		const required = latest.releaseSet?.required ?? latest.configuration.streams[latest.stream]?.mustPublish ?? [];
+		const required = latest.releaseSet?.mustPublish ?? latest.configuration.streams[latest.stream]?.mustPublish ?? [];
 		const publications = required.map(id => {
 			const reports = executions.flatMap(execution =>
 				execution.publications.filter(publication => matchesPublication(id, publication))

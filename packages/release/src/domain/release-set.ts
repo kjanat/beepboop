@@ -171,7 +171,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 				name => executionId(preparation.repositoryId, preparation.stream, name, trigger),
 				{ concurrency: 'unbounded' },
 			);
-			execution.releaseSet = { preparationId: preparation.id, group: operation.group, required: [] };
+			execution.releaseSet = { preparationId: preparation.id, group: operation.group, mustPublish: [] };
 			operations.push(execution);
 		}
 		const bindings = new Map<string, Execution['workflow']>(operations.map(op => [op.operation, op.workflow]));
@@ -203,7 +203,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 				assigned.add(id);
 			}
 			for (const member of members) {
-				if (member.releaseSet) member.releaseSet.required = required;
+				if (member.releaseSet) member.releaseSet.mustPublish = required;
 				if (member.workflow?.each === 'package') {
 					const selected = member.workflow.publications;
 					const targets = selected

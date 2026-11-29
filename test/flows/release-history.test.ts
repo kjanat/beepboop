@@ -117,7 +117,7 @@ test('completion identity isolates source, configuration, stream and release-set
 		{ ...member, configurationSha: 'other' },
 		{ ...member, stream: streamName('other') },
 		{ ...member, version: '2.0.0' },
-		{ ...member, releaseSet: { preparationId: executionIdOf('other'), group: 'other', required: [] } },
+		{ ...member, releaseSet: { preparationId: executionIdOf('other'), group: 'other', mustPublish: [] } },
 	]) expect(history.completed(other, ['pkg:npm/widget'])).toBeUndefined();
 	expect(history.completed(member, ['pkg:npm/widget'])?.map(entry => entry.id)).toEqual<string[]>(['published']);
 	expect(history.completed(member, ['pkg:npm/missing'])).toBeUndefined();

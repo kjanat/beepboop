@@ -104,7 +104,7 @@ export interface ExecutionCommonFields {
 	releaseSet?: {
 		preparationId: ExecutionId;
 		group: string;
-		required: string[];
+		mustPublish: string[];
 		workflowId?: string;
 		operationCount?: number;
 		workflowError?: string;

@@ -654,7 +654,7 @@ test('the executions page filters by repository and folds a settled release', as
 	expect([...needingUser(unpublished)]).toEqual(['old-b']);
 	const hotfix = readable.map(run => run.version === '1.0.0' ? { ...run, version: '2.0.0' } : run);
 	expect([...needingUser(hotfix, completed)]).toEqual(['old-b']);
-	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, required: [] });
+	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, mustPublish: [] });
 	const groups = readable.map(run => ({ ...run, releaseSet: set(run.version === '1.0.0' ? 'widget' : 'gadget') }));
 	expect([...needingUser(groups, completed)]).toEqual(['old-b']);
 	const prepared = {
@@ -1053,7 +1053,7 @@ test('a later execution replaces a failed execution only for the same release ta
 		updatedAt: at,
 		...changes,
 	});
-	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, required: [] });
+	const set = (group: string) => ({ preparationId: executionIdOf('set'), group, mustPublish: [] });
 	const plan = (id: string) => ({
 		_tag: 'ReleaseSet' as const,
 		lockfiles: [],
@@ -1233,7 +1233,7 @@ test('an execution whose workflow run finished and whose publication cannot be r
 	const releaseSet = {
 		preparationId: executionIdOf('preparation'),
 		group: 'main',
-		required: [],
+		mustPublish: [],
 		workflowId: 'set',
 		operationCount: 2,
 	};

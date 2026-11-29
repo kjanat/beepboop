@@ -208,16 +208,21 @@ const legacyPreparationFields = {
 export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
 	mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String }),
 );
+const releaseSetFields = {
+	preparationId: executionIdentifier,
+	group: Schema.String,
+	workflowId: Schema.optional(Schema.String),
+	operationCount: Schema.optional(Schema.Finite),
+	workflowError: Schema.optional(Schema.String),
+};
+const storedReleaseSet = mutableStruct({
+	...releaseSetFields,
+	mustPublish: Schema.optional(strings),
+	required: Schema.optional(strings),
+});
 const executionFields = {
 	preparation: Schema.optional(preparationSchema),
-	releaseSet: Schema.optional(mutableStruct({
-		preparationId: executionIdentifier,
-		group: Schema.String,
-		required: strings,
-		workflowId: Schema.optional(Schema.String),
-		operationCount: Schema.optional(Schema.Finite),
-		workflowError: Schema.optional(Schema.String),
-	})),
+	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),
 	refPlan: Schema.optional(refPlanSchema),
 	confirmedTagOid: Schema.optional(Schema.String),
@@ -294,6 +299,7 @@ export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
 const storedExecutionSchema = mutableStruct({
 	...executionFields,
 	...legacyPreparationFields,
+	releaseSet: Schema.optional(storedReleaseSet),
 	trigger: Schema.optional(executionTriggerSchema),
 	eventId: Schema.optional(Schema.String),
 	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
@@ -303,6 +309,7 @@ const storedExecutionSchema = mutableStruct({
 	dispatchedAt: Schema.optional(Schema.Finite),
 });
 type StoredExecution = Decoded<typeof storedExecutionSchema>;
+type StoredReleaseSet = Decoded<typeof storedReleaseSet>;
 type LegacyPreparationResult = Decoded<typeof legacyPreparationResult>;
 type LegacyPlan = Decoded<typeof legacyPlan>;
 export const automationEventSchema: Schema.Codec<AutomationEvent, unknown> = mutableStruct({
@@ -374,6 +381,11 @@ function storedPreparation({ prepared, managed, plan }: StoredExecution): Prepar
 		...(prepared?.result ? { result: currentResult(prepared.result) } : {}),
 	};
 }
+function currentReleaseSet({ required, mustPublish, ...set }: StoredReleaseSet): NonNullable<Execution['releaseSet']> {
+	const current = mustPublish ?? required;
+	if (!current) throw invalid('Stored release set has no mustPublish', ['releaseSet', 'mustPublish']);
+	return { ...set, mustPublish: current };
+}
 function currentShape(stored: StoredExecution): Execution {
 	const {
 		prepared: _prepared,
@@ -385,13 +397,20 @@ function currentShape(stored: StoredExecution): Execution {
 		dispatchedAt,
 		trigger: storedTrigger,
 		eventId,
+		releaseSet: storedSet,
 		reservation,
 		...storedCommon
 	} = stored;
 	const trigger = storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
 	if (!trigger) throw invalid('Stored execution has no trigger', ['trigger']);
 	const publishKind = storedCommon.publishKind ?? reservation;
-	const common = { ...storedCommon, trigger, ...(publishKind === undefined ? {} : { publishKind }) };
+	const releaseSet = storedSet === undefined ? undefined : currentReleaseSet(storedSet);
+	const common = {
+		...storedCommon,
+		trigger,
+		...(publishKind === undefined ? {} : { publishKind }),
+		...(releaseSet === undefined ? {} : { releaseSet }),
+	};
 	const preparation = common.preparation ?? storedPreparation(stored);
 	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
 	const fields = {
