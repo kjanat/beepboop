@@ -24,6 +24,10 @@ No waste my time and CI on shit.
 
 Please if you see that tests can be faster, proactively clean them up so they run way, way faster thx.
 
+## Vocabulary
+
+Name things with the terms in `docs/ubiquitous-language.md`.
+
 ## Libraries
 
 Use effect. You think, sleep, breathe effect. If it isn't effect, you faint.
