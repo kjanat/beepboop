@@ -26,7 +26,6 @@ import {
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
-export { streamVersioning as streamVersionings } from '@/domain/setup-terms.ts';
 
 const observed = strictStruct(
 	mutableStruct({

@@ -13,7 +13,6 @@ export type SetupOperation = NonNullable<SetupChoices['streams'][number]['operat
 
 import type { TriggerHandover, Versioning } from '@/domain/setup-terms.ts';
 
-export { workflowTriggers as triggerHandovers } from '@/domain/workflow-setup.ts';
 export type { TriggerHandover, Versioning };
 export type SetupOption =
 	| { kind: 'package'; stream: string; package: string }
