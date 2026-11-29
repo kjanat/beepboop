@@ -279,7 +279,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 			decodeSync(mutableStruct({ name: Schema.String }), parse(source(file))).name
 		),
 	)
-		.toEqual(['Publish lint', 'Publish lint crates']);
+		.toEqual(['Release lint', 'Publish lint crates']);
 	expect(source('publish-crates.yml')).toContain(
 		`        uses: kjanat/beepboop/actions/publish@v1\n        with:\n          execution-id: \${{ steps.beepboop.outputs.execution-id }}\n          credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'\n`,
 	);
