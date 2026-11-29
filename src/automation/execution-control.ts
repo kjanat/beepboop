@@ -25,7 +25,6 @@ import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
-import { Keys } from '@/release/adapters/do/keys.ts';
 import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
@@ -49,6 +48,7 @@ import { downstreamOperations } from '@/release/domain/planning/downstream-opera
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
+import { SubscriptionIssues } from '@/release/services/coordinator/subscription-issues.ts';
 
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
 	const upgraded: Execution = { ...prior, started };
@@ -96,6 +96,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const storage = yield* DurableStorage;
 			const journal = yield* Journal;
 			const executions = yield* Executions;
+			const subscriptionIssues = yield* SubscriptionIssues;
 			const revisions = yield* RepositoryRevisions;
 			const planner = yield* AlarmPlanner;
 			const background = yield* Background;
@@ -300,9 +301,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					id: string,
 					issue: { title: string; body: string },
 				) {
-					if ((yield* storage.find(Keys.subscriptionIssue, id))?.kind === 'readable') return;
+					if (yield* subscriptionIssues.opened(id)) return;
 					yield* gateway.ensureIssue(repository, repositoryId, issue);
-					yield* storage.put(Keys.subscriptionIssue, id, true);
+					yield* subscriptionIssues.markOpened(id);
 				}),
 				enqueue: Effect.fnUntraced(function*(execution: Execution) {
 					if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
@@ -428,7 +429,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				}),
 				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor) {
 					const clock = yield* Clock.Clock;
-					if (action === 'reconcile') yield* storage.remove(Keys.quarantine, id);
+					if (action === 'reconcile') yield* executions.releaseQuarantine(id);
 					const execution = yield* executions.get(id);
 					const takeover = action === 'reconcile' || execution.operation !== releaseOperation
 						? undefined

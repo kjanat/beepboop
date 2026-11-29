@@ -9,13 +9,10 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
-import type { Write } from '@/persistence/durable/keyspace.ts';
-import { Keyspace } from '@/persistence/durable/keyspace.ts';
-import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
-import { Keys, wakeDue } from '@/release/adapters/do/keys.ts';
+import { wakeDue } from '@/release/adapters/do/keys.ts';
 import { executionIdentifier } from '@/release/domain/execution/execution-id.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -23,6 +20,7 @@ import type { ReleaseOperation } from '@/release/domain/release-set.ts';
 import { compileReleaseSet, releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 import { reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
+import { ReleaseSetStore } from '@/release/services/coordinator/release-set-store.ts';
 
 const interruption = 'Release coordination interrupted. Check coordination to resume.';
 
@@ -53,13 +51,13 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 		ReleaseSets,
 		Effect.gen(function*() {
 			const automation = yield* Automation;
-			const storage = yield* DurableStorage;
+			const sets = yield* ReleaseSetStore;
 			const executions = yield* Executions;
 			const ledger = yield* PublicationLedger;
 			const pacing = yield* PublishPacing;
 			const launcher = yield* ReleaseWorkflowLauncher;
 
-			const record = (preparationId: string) => storage.get(Keys.releaseSet, preparationId);
+			const record = sets.get;
 			const put = Effect.fnUntraced(function*(preparationId: string, value: ReleaseSetRecord) {
 				const preparation = yield* executions.get(preparationId);
 				yield* executions.commit([
@@ -185,12 +183,13 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						repositoryId: execution.repositoryId,
 						value: execution,
 					}));
-					yield* executions.commit(
+					yield* sets.commitWithWake(
 						[
 							{ entity: 'release-set', id: preparationId, repositoryId: preparation.repositoryId, value },
 							...committedMembers,
 						],
-						[Keyspace.write(Keys.releaseWake, preparationId, { due: now })],
+						preparationId,
+						now,
 					);
 					return compiled;
 				}),
@@ -241,33 +240,29 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				}),
 				wake: Effect.gen(function*() {
 					const now = yield* Clock.currentTimeMillis;
-					const wakes: Write[] = [];
-					for (const { id, value: release } of yield* storage.list(Keys.releaseSet)) {
-						if (!release.workflowId || release.completed) continue;
-						wakes.push(Keyspace.write(Keys.releaseWake, id, { due: now }));
-					}
-					if (wakes.length) yield* storage.writeAll(wakes);
+					const active = (yield* sets.all).filter(({ record: release }) => release.workflowId && !release.completed);
+					yield* sets.wakeAll(active.map(({ preparationId }) => preparationId), now);
 				}),
 				deliver: Effect.fnUntraced(function*(now: number) {
-					for (const entry of yield* storage.entries(Keys.releaseWake)) {
-						const preparationId = entry.id;
+					for (const entry of yield* sets.wakes) {
+						const preparationId = entry.preparationId;
 						if (entry.kind === 'unreadable') {
-							yield* storage.remove(Keys.releaseWake, preparationId);
+							yield* sets.clearWake(preparationId);
 							continue;
 						}
-						const wake = entry.value;
+						const wake = entry.wake;
 						if (wakeDue(wake) > now) continue;
 						const release = yield* record(preparationId);
 						const workflowId = release?.workflowId;
 						if (!release || !workflowId || release.completed) {
-							yield* storage.remove(Keys.releaseWake, preparationId);
+							yield* sets.clearWake(preparationId);
 							continue;
 						}
 						yield* deliverWake(preparationId, { ...release, workflowId }, wake).pipe(
-							Effect.andThen(storage.remove(Keys.releaseWake, preparationId)),
+							Effect.andThen(sets.clearWake(preparationId)),
 							recover(error =>
 								Effect.gen(function*() {
-									yield* storage.put(Keys.releaseWake, preparationId, {
+									yield* sets.deferWake(preparationId, {
 										...(wake === true ? {} : wake),
 										due: now + reconcileInterval,
 									});

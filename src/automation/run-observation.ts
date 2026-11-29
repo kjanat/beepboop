@@ -25,12 +25,10 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { gitRefSchema, releaseSchema, workflowRunSchema } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
-import { DurableStorage } from '@/persistence/durable/storage.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { canVerifyPublication, verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
-import { Keys } from '@/release/adapters/do/keys.ts';
 import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -39,6 +37,7 @@ import { refShape, taggedVersion } from '@/release/domain/observation/classify.t
 import { observedVersion, placeholderVersion } from '@/release/domain/planning/managers.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
+import { ObserveQueue, TrackQueue } from '@/release/services/coordinator/retry-queue.ts';
 
 const observedEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
 
@@ -53,7 +52,8 @@ export class RunObservation extends Context.Service<RunObservation, {
 		Effect.gen(function*() {
 			const automation = yield* Automation;
 			const { gateway, store } = automation;
-			const storage = yield* DurableStorage;
+			const observeQueue = yield* ObserveQueue;
+			const trackQueue = yield* TrackQueue;
 			const executions = yield* Executions;
 			const sets = yield* ReleaseSets;
 			const planner = yield* AlarmPlanner;
@@ -165,7 +165,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
 						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
 						const id = yield* executionId(repository.id, streamName, operation, trigger);
-						if (yield* storage.has(Keys.execution, id)) {
+						if (yield* executions.exists(id)) {
 							const previous = yield* executions.get(id);
 							if (previous.state === 'succeeded' || (previous.runAttempt ?? 0) >= run.run_attempt) continue;
 						}
@@ -286,13 +286,11 @@ export class RunObservation extends Context.Service<RunObservation, {
 
 			return RunObservation.of({
 				observeRun: Effect.fnUntraced(function*(repositoryId: number, runId: number) {
-					yield* storage.put(Keys.observe, String(runId), { repositoryId, runId });
+					yield* observeQueue.add(String(runId), { repositoryId, runId });
 					yield* wakeUp(sets, planner);
 				}),
 				trackRun: Effect.fnUntraced(function*(repositoryId: number, runId: number) {
-					if (!(yield* storage.has(Keys.track, String(runId)))) {
-						yield* storage.put(Keys.track, String(runId), { repositoryId, runId });
-					}
+					if (!(yield* trackQueue.has(String(runId)))) yield* trackQueue.add(String(runId), { repositoryId, runId });
 					yield* wakeUp(sets, planner);
 				}),
 				observe: Effect.fnUntraced(function*(event: Observation) {

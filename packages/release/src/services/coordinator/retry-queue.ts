@@ -32,6 +32,8 @@ export interface RetryPolicy<A> {
 }
 
 export interface RetryQueue<A> {
+	readonly add: (id: string, entry: A) => Effect.Effect<void, DomainError>;
+	readonly has: (id: string) => Effect.Effect<boolean, DomainError>;
 	readonly drain: <R>(
 		now: number,
 		handle: (entry: A) => Effect.Effect<A | undefined, DomainError, R>,
@@ -57,6 +59,8 @@ export const RetryQueue = {
 			);
 		});
 		const queue: RetryQueue<A> = {
+			add: (id, entry) => storage.put(policy.space, id, entry),
+			has: id => storage.has(policy.space, id),
 			drain: Effect.fnUntraced(function*<R>(
 				now: number,
 				handle: (entry: A) => Effect.Effect<A | undefined, DomainError, R>,

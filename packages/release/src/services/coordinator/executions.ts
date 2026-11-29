@@ -52,6 +52,7 @@ export class Executions extends Context.Service<Executions, {
 	readonly read: Effect.Effect<Journaled, DomainError>;
 	readonly all: Effect.Effect<Execution[], DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
+	readonly exists: (id: string) => Effect.Effect<boolean, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly commit: (
@@ -62,6 +63,8 @@ export class Executions extends Context.Service<Executions, {
 	readonly continuations: (observed: Execution) => Effect.Effect<Execution[], DomainError>;
 	readonly quarantine: (id: string, error: string) => Effect.Effect<void, DomainError>;
 	readonly isolate: (id: string, error: DomainError) => Effect.Effect<void, DomainError>;
+	readonly quarantined: Effect.Effect<string[], DomainError>;
+	readonly releaseQuarantine: (id: string) => Effect.Effect<void, DomainError>;
 	readonly onCommitted: (
 		listener: (committed: ExecutionCommitted) => Effect.Effect<void, DomainError>,
 	) => Effect.Effect<void>;
@@ -182,6 +185,7 @@ export class Executions extends Context.Service<Executions, {
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
 				stored,
+				exists: id => storage.has(Keys.execution, id),
 				get,
 				put,
 				commit,
@@ -189,6 +193,8 @@ export class Executions extends Context.Service<Executions, {
 				continuations,
 				quarantine,
 				isolate,
+				quarantined: storage.ids(Keys.quarantine),
+				releaseQuarantine: id => storage.remove(Keys.quarantine, id),
 				onCommitted: listener => Ref.update(listeners, registered => [...registered, listener]),
 			});
 		}),

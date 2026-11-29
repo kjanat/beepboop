@@ -8,9 +8,7 @@ import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
 import { Automation } from '@/automation/service.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { PublicationLedger } from '@/publication/ledger/service.ts';
-import { Keys } from '@/release/adapters/do/keys.ts';
 import { publishedAfterFailure } from '@/release/domain/execution/execution.ts';
 import { runningStates, settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -26,7 +24,6 @@ export class Reconciler extends Context.Service<Reconciler, {
 		Reconciler,
 		Effect.gen(function*() {
 			const automation = yield* Automation;
-			const storage = yield* DurableStorage;
 			const planner = yield* AlarmPlanner;
 			const executions = yield* Executions;
 			const history = yield* ReconcileHistory;
@@ -75,7 +72,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 						const started = clock.currentTimeMillisUnsafe();
 						if (!onlyExecution) yield* planner.holdReconcile(started + reconcileInterval);
 						const journal = yield* executions.read;
-						const quarantined = new Set(yield* storage.ids(Keys.quarantine));
+						const quarantined = new Set(yield* executions.quarantined);
 						for (const entry of journal.unreadable) {
 							if (!quarantined.has(entry.id)) yield* executions.quarantine(entry.id, entry.error);
 						}
