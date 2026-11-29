@@ -4,28 +4,37 @@ import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { planHookUpdates } from '@/discovery/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import type { Inventory, Snapshot } from '@/domain/inventory.ts';
-import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
+import type { Snapshot } from '@/domain/inventory.ts';
+import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import { semver } from '@/domain/semver.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { releaseTagPrefix } from '@/domain/start-refusal.ts';
-import { nextVersion, parseVersionRequest } from '@/domain/version-request.ts';
-import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
+import { parseVersionRequest } from '@/domain/version-request.ts';
 import { capabilitySentence, releasable, releaseCapability, startRefusal } from '@/release/domain/capability.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleasePlan, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
-import { planVersionFiles } from '@/release/domain/planning/editors.ts';
-import { planRelease, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
+import { selectedReleasePackages } from '@/release/domain/planning/managers.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
-import { conflictMessage, releaseCommit } from '@/release/domain/refs.ts';
+import {
+	carriedReleasePlan,
+	mayCarryReleaseFromEarlierRevision,
+	releaseBeginning,
+	releaseOpensVersionPullRequest,
+	releasePlannerAtRevision,
+	restartIncludesWholeReleaseStream,
+	selectedPackagesForReleaseStream,
+	stoppedReleaseOwningTag,
+	taggedReleaseTarget,
+	taggedRestartPlan,
+} from '@/release/domain/planning/release-request.ts';
+import { conflictMessage } from '@/release/domain/refs.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 import { executionViewOf, executionViewsOf } from '@/release/http/execution-view.ts';
 import type { AdminContext } from '@/server/handlers/kit.ts';
@@ -104,19 +113,13 @@ function taggedRestart(
 ): Effect.Effect<PlannedRelease, DomainError> {
 	return Effect.gen(function*() {
 		const { repository, stream } = selection;
-		const packages = publishablePackages(repository.inventory.packages, selected);
-		if (packages.length !== publishablePackages(repository.inventory.packages, stream.packages).length) {
+		if (!restartIncludesWholeReleaseStream(stream, repository.inventory, selected)) {
 			return yield* precondition('A restart must include the original release stream');
 		}
 		const releaseExecutions = yield* service.coordinators.releaseExecutions(repository.id, name, version);
-		const stopped = releaseExecutions.filter(execution =>
-			(execution.state === 'failed' || execution.state === 'cancelled')
-			&& execution.trigger.kind === 'release' && execution.trigger.version === version
-			&& execution.trigger.sourceSha === execution.sourceSha && releaseCommit(execution) === tag.commit
-		);
-		const [restart] = stopped;
+		const restart = stoppedReleaseOwningTag(releaseExecutions, version, tag);
 		if (
-			!restart || stopped.length !== 1 || !(yield* service.coordinators.reclaimable(
+			!restart || !(yield* service.coordinators.reclaimable(
 				repository.id,
 				name,
 				version,
@@ -127,47 +130,8 @@ function taggedRestart(
 		) {
 			return yield* precondition(`Tag ${tag.name} is not owned by a stopped, unpublished release`);
 		}
-		const plan: ReleasePlan = {
-			_tag: 'Release',
-			version,
-			sourceSha: restart.sourceSha,
-			edits: [],
-			packages,
-			requiresPreparation: false,
-			diagnostics: [`Restart stopped release ${restart.id} on its original commit`],
-		};
+		const plan = taggedRestartPlan(restart, version, repository.inventory, selected);
 		return { selection, selected, plan, planId: yield* planIdentity(plan, repository), restart };
-	});
-}
-
-export function delegatedPlan(
-	snapshot: Snapshot,
-	inventory: Inventory,
-	stream: Stream,
-	target: unknown,
-	selected: string[] | undefined,
-): Effect.Effect<ReleasePlan, DomainError> {
-	return Effect.gen(function*() {
-		const version = (yield* Effect.fromResult(semver(target))).replace(/^v/, '');
-		const packages = publishablePackages(inventory.packages, selected);
-		const carried = packages.length > 0
-			&& packages.every(pkg => tagPrefix(pkg.versionSource) === undefined && pkg.version === version);
-		if (carried) {
-			yield* resolvePackageVersion(yield* selectedReleasePackages(inventory, selected), { version });
-			const prepared = yield* planRelease(snapshot, inventory, version, selected, undefined, stream.versionFiles).pipe(
-				Effect.orElseSucceed(() => undefined),
-			);
-			if (prepared && !prepared.edits.length && !prepared.requiresPreparation) return prepared;
-		}
-		return {
-			_tag: 'Release',
-			version,
-			sourceSha: snapshot.sha,
-			packages,
-			edits: [],
-			diagnostics: stream.prepare.workflow ? ['Preparation is delegated to the configured repository workflow'] : [],
-			requiresPreparation: stream.prepare.workflow !== undefined,
-		};
 	});
 }
 
@@ -183,8 +147,7 @@ function carriedPlan(
 		const packages = publishablePackages(repository.inventory.packages, selected);
 		const { snapshot } = yield* service.releaseSource(repository, name, stream, head.version, packages);
 		if (snapshot.sha === head.sourceSha) return head;
-		const held = yield* planAt(snapshot);
-		return held.edits.length || held.requiresPreparation ? head : held;
+		return carriedReleasePlan(head, yield* planAt(snapshot));
 	});
 }
 
@@ -196,36 +159,17 @@ export function releasePlan(
 		const selection = yield* configured(service, input.repositoryId, input.stream);
 		const { repository, stream } = selection;
 		const snapshot = yield* current(service, selection, 'Refresh discovery before preparing this revision');
-		if (stream.versioning === 'independent' && !stream.packages && input.packages === undefined) {
-			return yield* precondition('Select packages for an independent release');
-		}
-		const selected = input.packages ?? stream.packages;
-		if (
-			stream.packages
-			&& selected?.some(name =>
-				!repository.inventory.packages.some(pkg =>
-					matchesPackage(name, pkg) && stream.packages?.some(reference => matchesPackage(reference, pkg))
-				)
-			)
-		) {
-			return yield* precondition('Package is outside this release stream');
-		}
+		const selected = yield* selectedPackagesForReleaseStream(stream, repository.inventory, input.packages);
 		let target: unknown = input.version;
 		const prefix = releaseTagPrefix(stream, repository.inventory);
 		if (prefix !== undefined) {
 			const tags = yield* service.gateway.tagRefs(repository.name, repository.id);
-			const latest = latestReleaseTag(tags.map(tag => tag.name), prefix);
 			const request = yield* parseVersionRequest(input.version);
-			if (input.force && 'version' in request && request.version === latest) {
-				const tag = tags.find(ref => ref.name === `${prefix}${request.version}`);
-				if (tag) return yield* taggedRestart(service, selection, input.stream, request.version, tag, selected);
+			const tagged = yield* taggedReleaseTarget(tags, prefix, request, input.force === true);
+			if (tagged.kind === 'restart-tagged-release') {
+				return yield* taggedRestart(service, selection, input.stream, tagged.version, tagged.tag, selected);
 			}
-			if (!latest && !('version' in request)) {
-				return yield* precondition('Select an explicit version for the first release');
-			}
-			target = latest
-				? yield* nextVersion(latest, request)
-				: ('version' in request ? request.version : undefined);
+			target = tagged.version;
 			if (typeof target === 'string' && publishablePackages(repository.inventory.packages, selected).length) {
 				yield* resolvePackageVersion(yield* selectedReleasePackages(repository.inventory, selected), {
 					version: target,
@@ -237,17 +181,11 @@ export function releasePlan(
 				? request.version
 				: yield* resolvePackageVersion(yield* selectedReleasePackages(repository.inventory, selected), request);
 		}
-		const manifests = versionsInFiles(repository.inventory) && (prefix === undefined || stream.packages?.length !== 0);
-		const planAt = (at: Snapshot): Effect.Effect<ReleasePlan, DomainError> =>
-			stream.prepare.strategy !== 'workflow' && manifests
-				? planRelease(at, repository.inventory, target, selected, undefined, stream.versionFiles)
-				: stream.prepare.strategy !== 'workflow' && stream.versionFiles?.length
-				? planVersionFiles(at, target, stream.versionFiles)
-				: delegatedPlan(at, repository.inventory, stream, target, selected);
+		const planAt = releasePlannerAtRevision(stream, repository.inventory, target, selected, prefix);
 		const head = yield* planAt(snapshot);
-		const plan = stream.versionSource?.kind === 'tags' || head.edits.length || head.requiresPreparation
-			? head
-			: yield* carriedPlan(service, selection, input.stream, head, selected, planAt);
+		const plan = mayCarryReleaseFromEarlierRevision(stream, head)
+			? yield* carriedPlan(service, selection, input.stream, head, selected, planAt)
+			: head;
 		const planId = yield* planIdentity(plan, repository);
 		return { selection, selected, plan, planId };
 	});
@@ -270,12 +208,6 @@ function setPlan(input: { repositoryId: number; stream: string; plan: unknown },
 	});
 }
 
-function opensVersionPr(stream: Stream, plan: ReleasePlan): boolean {
-	return (plan.edits.length > 0 || plan.requiresPreparation === true)
-		&& stream.prepare.bump !== 'commit'
-		&& !(stream.prepare.workflow && stream.prepare.strategy === 'workflow');
-}
-
 export function beginRelease(
 	service: AutomationService,
 	{ selection, selected, plan, planId, restart }: PlannedRelease,
@@ -288,20 +220,21 @@ export function beginRelease(
 		const { repository, stream } = selection;
 		const refusal = started && startRefusal(name, stream, plan, repository.inventory, selected);
 		if (refusal) return yield* precondition(refusal);
-		if (versionPrMerge && !opensVersionPr(stream, plan)) {
+		if (versionPrMerge && !releaseOpensVersionPullRequest(stream, plan)) {
 			return yield* precondition(`${plan.version} of ${name} opens no version PR to merge`);
 		}
-		if (restart && started?.force) {
+		const beginning = releaseBeginning(stream, plan, restart, started);
+		if (beginning.kind === 'restart-stopped-release') {
 			const queued = yield* service.enqueue(repository, {
-				...restart,
+				...beginning.restart,
 				approvedBy: 'start',
 				initiatedBy: actor,
-				started,
+				started: beginning.started,
 			});
 			yield* service.store.audit(actor, 'release.start', queued.id);
 			return queued;
 		}
-		if (!plan.edits.length && !plan.requiresPreparation) {
+		if (beginning.kind === 'release-without-preparation') {
 			const claim = yield* service.tagClaims(repository, name, stream, plan.version, plan.sourceSha);
 			if (claim.conflict) return yield* precondition(`${conflictMessage(claim.conflict)}. Release a new version.`);
 			const releaseExecution = yield* createExecution(repository, {
@@ -322,7 +255,7 @@ export function beginRelease(
 			return queued;
 		}
 		const execution = yield* (
-			stream.prepare.workflow && stream.prepare.strategy === 'workflow'
+			beginning.kind === 'delegated-preparation'
 				? createExecution(repository, {
 					stream: name,
 					operation: prepareOperation,

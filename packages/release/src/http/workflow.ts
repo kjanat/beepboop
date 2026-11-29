@@ -5,7 +5,7 @@ import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { formatActor } from '@/domain/audit.ts';
-import { isLockfile, reportableManagerNames } from '@/domain/catalog.ts';
+import { reportableManagerNames } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -13,17 +13,19 @@ import { conflict, decodeRequest, forbidden, precondition } from '@/domain/probl
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-policy.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { startsFrom } from '@/domain/release-start.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
-import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import type { Publication } from '@/publication/publication.ts';
 import { outcomes } from '@/publication/publication.ts';
 import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import {
+	preparedFilesMatchingPlan,
+	workflowRunReleaseStartRefusal,
+} from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import { executionViewOf } from '@/release/http/execution-view.ts';
 import { beginRelease, releasePlan } from '@/release/http/releases.ts';
@@ -157,33 +159,25 @@ export const workflowEndpoints = {
 	workflowStart: workflow(routes.workflowStart, (input, context) =>
 		Effect.gen(function*() {
 			const { identity, service } = context;
-			if (identity.event !== 'workflow_dispatch') {
-				return yield* forbidden('A release starts only from a workflow_dispatch run');
-			}
-			let repository = yield* requireReady(context.enrollment);
-			const branch = `refs/heads/${repository.defaultBranch}`;
-			if (identity.ref !== branch) return yield* forbidden(`Start the release from ${repository.defaultBranch}`);
-			const file = identity.workflowRef.startsWith(`${identity.repository}/${workflowDirectory}`)
-				? identity.workflowRef.slice(`${identity.repository}/${workflowDirectory}`.length, -`@${branch}`.length)
-				: undefined;
-			const permitted = (candidate: ReadyRepository) => {
-				const start = startsFrom(candidate.configuration.streams[input.stream]?.start, 'action');
-				return start?.via === 'action' && start.workflow === file
-					&& identity.workflowRef === workflowRef(identity.repository, start.workflow, branch);
-			};
-			if (!permitted(repository)) {
-				return yield* forbidden(`${file ?? identity.workflowRef} cannot start releases of ${input.stream}`);
-			}
-			repository = yield* requireReady(yield* service.catalog.refresh(repository.name, repository.id));
+			const startRefusal = (candidate: ReadyRepository) =>
+				workflowRunReleaseStartRefusal(
+					identity,
+					candidate.defaultBranch,
+					input.stream,
+					candidate.configuration.streams[input.stream],
+				);
+			const enrolled = yield* requireReady(context.enrollment);
+			const enrolledRefusal = startRefusal(enrolled);
+			if (enrolledRefusal) return yield* forbidden(enrolledRefusal);
+			const repository = yield* requireReady(yield* service.catalog.refresh(enrolled.name, enrolled.id));
 			if (repository.sha !== identity.sha) {
 				return yield* conflict(
 					'stale-revision',
 					`${repository.defaultBranch} moved after this run started. Run the workflow again.`,
 				);
 			}
-			if (!permitted(repository)) {
-				return yield* forbidden(`${file ?? identity.workflowRef} cannot start releases of ${input.stream}`);
-			}
+			const refreshedRefusal = startRefusal(repository);
+			if (refreshedRefusal) return yield* forbidden(refreshedRefusal);
 			const bump = semanticVersionIncrements.find(kind => kind === input.version);
 			const planned = yield* releasePlan({
 				repositoryId: repository.id,
@@ -267,31 +261,18 @@ export const workflowEndpoints = {
 				execution.sourceSha,
 				plan.edits.map(edit => edit.path),
 			);
-			const proposed = input.files.map(file => ({ path: file.path, after: file.content }));
-			if (new Set(proposed.map(file => file.path)).size !== proposed.length) {
-				return yield* precondition('Duplicate prepared path');
-			}
-			const allowedLocks = new Set(Object.keys(source.files).filter(isLockfile));
-			if ([...allowedLocks].some(path => !proposed.some(file => file.path === path))) {
-				return yield* precondition('Prepared release is missing a lockfile');
-			}
+			const prepared = yield* preparedFilesMatchingPlan(
+				plan,
+				input.files.map(file => ({ path: file.path, after: file.content })),
+				Object.keys(source.files),
+			);
+			if (!prepared.length) return { unchanged: true };
 			const token = yield* gateway.token(execution.repository, execution.repositoryId);
 			const edits: Edit[] = [];
-			for (const file of proposed) {
-				const planned = plan.edits.find(edit => edit.path === file.path);
-				if (!planned && !allowedLocks.has(file.path)) {
-					return yield* precondition('Prepared file is outside the release plan');
-				}
-				if (planned && file.after !== planned.after) {
-					return yield* precondition('Prepared manifest differs from the reviewed plan');
-				}
+			for (const file of prepared) {
 				const before = (yield* gateway.file(execution.repository, file.path, execution.sourceSha, token)) ?? '';
 				edits.push({ path: file.path, before, after: file.after });
 			}
-			if (plan.edits.some(edit => !proposed.some(file => file.path === edit.path))) {
-				return yield* precondition('Prepared release is missing a planned edit');
-			}
-			if (!edits.length) return { unchanged: true };
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,
