@@ -3,13 +3,14 @@ import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import type { DiscoveredWorkflow, Inventory, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import { identityOf, selectorKey } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import { storedPresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { blocking, legacyDiagnostic, messages } from '@/domain/problems/diagnostics.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { StoredPackage } from '@/persistence/codecs/stored.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
-import { channel, channelOutcome, shas, storedDiagnostic, storedPackage } from '@/persistence/codecs/v1.ts';
+import { channel, channelOutcome, storedDiagnostic, storedPackage } from '@/persistence/codecs/v1.ts';
 
 export type StoredInventory = Omit<Inventory, 'packages' | 'diagnostics'> & {
 	packages: StoredPackage[];
@@ -98,7 +99,7 @@ const repositorySchema: Schema.Codec<StoredRepository, unknown> = mutableStruct(
 	defaultBranch: Schema.String,
 	sha: Schema.String,
 	configuration: Schema.optional(storedConfiguration),
-	presetShas: shas,
+	presetShas: storedPresetRevisions,
 	inventory,
 	diagnostics: strings,
 	findings: Schema.optional(mutableArray(storedDiagnostic)),

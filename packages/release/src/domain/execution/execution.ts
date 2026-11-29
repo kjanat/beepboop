@@ -11,6 +11,7 @@ import {
 	publishablePackages,
 } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -56,7 +57,7 @@ interface ExecutionSource {
 	defaultBranch: string;
 	configuration: Configuration;
 	configurationSha: string;
-	presetShas: Record<string, string>;
+	presetShas: PresetRevisions;
 	workflows: readonly DiscoveredWorkflow[];
 	packages: readonly Package[];
 }

@@ -9,6 +9,8 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { invalid, record, strings } from '@/domain/parsing/schema-result.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import { parsePresetReference, presetFile } from '@/domain/preset.ts';
+import type { PresetRevision, PresetRevisions } from '@/domain/preset-revision.ts';
+import { commitPresetRevision, contentDigestPresetRevision } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -68,7 +70,7 @@ export interface DeprecatedKeyUse extends DeprecatedKey {
 }
 export interface ResolvedConfiguration {
 	configuration: Configuration;
-	presetShas: Record<string, string>;
+	presetShas: PresetRevisions;
 	deprecatedKeys: DeprecatedKeyUse[];
 }
 export function deprecatedKeyDiagnostics(uses: readonly DeprecatedKeyUse[]): Diagnostic[] {
@@ -88,8 +90,8 @@ export function resolveConfiguration(
 	value: unknown,
 	load: PresetLoader,
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
-	const presetShas: Record<string, string> = {};
-	const cache = new Map<string, LoadedPreset>();
+	const presetShas: PresetRevisions = {};
+	const cache = new Map<string, { readonly value: unknown; readonly revision: PresetRevision }>();
 	const published = (file: PublicRepositoryJsonFile) =>
 		load(file).pipe(
 			Effect.filterOrFail(
@@ -114,11 +116,18 @@ export function resolveConfiguration(
 				if (stack.includes(reference)) {
 					return yield* precondition(`Preset cycle: ${[...stack, reference].join(' -> ')}`);
 				}
-				const loaded = cache.get(reference)
-					?? (yield* parsed.kind === 'builtin' ? builtinPreset(parsed.preset) : published(presetFile(parsed)));
+				const loaded = cache.get(reference) ?? (parsed.kind === 'builtin'
+					? yield* builtinPreset(parsed.preset).pipe(
+						Effect.map(({ value, digest }) => ({ value, revision: contentDigestPresetRevision(digest) })),
+					)
+					: yield* published(presetFile(parsed)).pipe(
+						Effect.map(({ value, sha }) => ({ value, revision: commitPresetRevision(sha) })),
+					));
 				cache.set(reference, loaded);
-				if (!shaPattern.test(loaded.sha)) return yield* precondition('Preset must resolve to a commit');
-				presetShas[reference] = loaded.sha;
+				if (loaded.revision.kind === 'commit' && !shaPattern.test(loaded.revision.sha)) {
+					return yield* precondition('Preset must resolve to a commit');
+				}
+				presetShas[reference] = loaded.revision;
 				const nested = yield* visit(loaded.value, [...stack, reference]);
 				resolved = yield* Effect.fromResult(mergeConfiguration(resolved, nested));
 			}

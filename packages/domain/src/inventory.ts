@@ -2,6 +2,7 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import type { Channel, ChannelOutcome, RegistryOutcome, RegistryState } from '@/domain/destinations.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
+import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import type { Access } from '@/domain/repository.ts';
@@ -73,7 +74,7 @@ export interface RepositoryRecord {
 	defaultBranch: string;
 	sha: string;
 	configuration?: Configuration;
-	presetShas: Record<string, string>;
+	presetShas: PresetRevisions;
 	inventory: Inventory;
 	diagnostics: Diagnostic[];
 	updatedAt: number;

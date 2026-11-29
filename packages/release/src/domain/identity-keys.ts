@@ -3,6 +3,7 @@ import { Struct } from 'effect';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { adoptedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -115,7 +116,7 @@ export function planIdentity(
 		sha256Hex(JSON.stringify({
 			plan: fields,
 			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
-			presetShas: provenance?.presetShas,
+			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
 		}))
 	);
 }

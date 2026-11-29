@@ -21,6 +21,8 @@ import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
 import { defaultPreset } from '@/domain/preset.ts';
+import type { PresetRevisions } from '@/domain/preset-revision.ts';
+import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise, fromSync, toDomainError } from '@/domain/problems/classify.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -80,7 +82,7 @@ export interface SetupBaseline {
 	workflowAccess?: WorkflowAccess;
 	branchConflict?: boolean;
 	prior?: { url: string; content?: string; sourceSha?: string };
-	presetShas?: Record<string, string>;
+	presetShas?: PresetRevisions;
 	saved?: SetupChoices;
 }
 export function previewSetup(
@@ -93,7 +95,7 @@ export function previewSetup(
 	return Effect.gen(function*() {
 		const plan = yield* draftSetup(snapshot, inventory, input, baseline, resolved);
 		const planId = yield* fromPromise(() =>
-			sha256Hex(JSON.stringify({ ...plan, presetShas: baseline.presetShas ?? {} }))
+			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(baseline.presetShas ?? {}) }))
 		);
 		return { ...plan, planId };
 	});

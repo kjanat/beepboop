@@ -7,6 +7,7 @@ import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
@@ -123,7 +124,7 @@ export interface ExecutionCommonFields {
 	trigger: ExecutionTrigger;
 	configuration: Configuration;
 	configurationSha: string;
-	presetShas: Record<string, string>;
+	presetShas: PresetRevisions;
 	sourceSha: string;
 	workflowSha?: string;
 	helperShas?: string[];

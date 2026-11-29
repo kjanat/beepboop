@@ -12,6 +12,7 @@ import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { autoMergeSchema, preparationResultSchema } from '@/domain/preparation-result.ts';
+import { storedPresetRevisions } from '@/domain/preset-revision.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RefState } from '@/domain/refs.ts';
@@ -26,7 +27,7 @@ import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
-import { identity, pkg, shas } from '@/persistence/codecs/v1.ts';
+import { identity, pkg } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
@@ -238,7 +239,7 @@ const executionFields = {
 	trigger: executionTriggerSchema,
 	configuration: storedConfiguration,
 	configurationSha: Schema.String,
-	presetShas: shas,
+	presetShas: storedPresetRevisions,
 	sourceSha: Schema.String,
 	workflowSha: Schema.optional(Schema.String),
 	helperShas: Schema.optional(strings),

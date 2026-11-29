@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `POST /api/releases/prepare` takes `"start"`. `"start": false` prepares the release, which then follows `release.publishWhen`, and `beepboop releases prepare` sends it. `beepboop release` and the dashboard send the preview's `"starts"` answer. `"start": true` on a stream that cannot start is refused. `"start": true` for a version that was prepared without a start starts that preparation and rewrites the publication sentence in its open version PR.
 - A Beepboop action leaves `service` empty by default and the runtime uses `https://beepboop.kjanat.dev`. The actions are named Beepboop begin, credentials, publish, report and start.
 - The dashboard calls a stored value a credential, a workflow's permission to use it a grant, and a security key an authenticator. The Secrets page is titled Credentials and the Security keys page is titled Authenticators; their paths stay `/secrets` and `/security`.
+- **Breaking:** stored repository and execution records keep each preset revision as `{ kind: "commit", sha }` for a GitHub preset or `{ kind: "content-digest", algorithm: "SHA-1", digest }` for a built-in `beepboop:` preset, instead of a bare SHA string. Records stored with the bare strings still load. An earlier Beepboop version cannot read the records this version writes.
 
 ### Deprecated
 

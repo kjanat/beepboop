@@ -17,9 +17,9 @@ export const builtinPresets: Readonly<Record<BuiltinPresetName, unknown>> = {
 	'rust-workspace': rustWorkspacePreset,
 };
 
-export function builtinPreset(name: BuiltinPresetName): Effect.Effect<{ value: unknown; sha: string }, DomainError> {
+export function builtinPreset(name: BuiltinPresetName): Effect.Effect<{ value: unknown; digest: string }, DomainError> {
 	const value = builtinPresets[name];
 	return fromPromise(() => digestHex('SHA-1', JSON.stringify(value))).pipe(
-		Effect.map(sha => ({ value: structuredClone(value), sha })),
+		Effect.map(digest => ({ value: structuredClone(value), digest })),
 	);
 }

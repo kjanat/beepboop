@@ -10,7 +10,6 @@ import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { mapped, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
 
-export const shas = mutableRecord(Schema.String, Schema.String);
 export const storedDiagnostic = mutableStruct({
 	...diagnostic.fields,
 	...{
