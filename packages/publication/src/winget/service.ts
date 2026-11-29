@@ -1,7 +1,15 @@
 import { Clock, Effect, Schema } from 'effect';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { countSchema, decode, looseSchema, record, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
+import {
+	countSchema,
+	decode,
+	looseSchema,
+	record,
+	shaSchema,
+	text,
+	textSchema,
+} from '@/domain/parsing/schema-result.ts';
 import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';

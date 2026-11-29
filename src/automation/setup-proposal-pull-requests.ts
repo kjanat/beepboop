@@ -30,9 +30,7 @@ function generatedComparison(gateway: RepositoryGateway, name: string, head: str
 			return undefined;
 		}
 		const bot = yield* gateway.botIdentity;
-		const generated = commits.every(commit =>
-			commit.author?.id === bot.id && commit.commit.verification.verified
-		);
+		const generated = commits.every(commit => commit.author?.id === bot.id && commit.commit.verification.verified);
 		return generated ? comparison : undefined;
 	});
 }
