@@ -11,6 +11,8 @@ import {
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { GateFinding } from '@/domain/release-gates.ts';
+import { currentGateFindings } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { Publication } from '@/publication/publication.ts';
@@ -169,16 +171,26 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		return execution;
 	});
 }
+function withCurrentGateFindings<F extends { reason?: string }>(
+	fields: F,
+	gateFindings: GateFinding[] | undefined,
+): F & { gateFindings?: GateFinding[] } {
+	return gateFindings && currentGateFindings({ reason: fields.reason, gateFindings }).length
+		? { ...fields, gateFindings }
+		: fields;
+}
 export type UndispatchedState = Exclude<ExecutionState, 'dispatching'>;
 export function inState<S extends UndispatchedState>(execution: Execution, state: S): ExecutionIn<S>;
 export function inState(execution: Execution, state: UndispatchedState): Execution {
-	const { approvalRequest, cancelledBy, dispatchedAt: _dispatchedAt, ...fields } = execution;
+	const { approvalRequest, cancelledBy, dispatchedAt: _dispatchedAt, gateFindings, ...rest } = execution;
+	const fields = withCurrentGateFindings(rest, gateFindings);
 	if (state === 'awaiting-approval') return { ...fields, state, ...(approvalRequest ? { approvalRequest } : {}) };
 	if (state === 'cancelled') return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
 	return { ...fields, state };
 }
 export function dispatchingSince(execution: Execution, dispatchedAt: number): ExecutionIn<'dispatching'> {
-	const { approvalRequest: _approvalRequest, cancelledBy: _cancelledBy, ...fields } = execution;
+	const { approvalRequest: _approvalRequest, cancelledBy: _cancelledBy, gateFindings, ...rest } = execution;
+	const fields = withCurrentGateFindings(rest, gateFindings);
 	return { ...fields, state: 'dispatching', dispatchedAt };
 }
 export function runTitle(execution: Execution): string {

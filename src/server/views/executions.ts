@@ -109,10 +109,10 @@ export function executionCard(run: Execution, now: number) {
 		release: releaseLink(run),
 		retryable: Boolean(run.workflow) && retiredStates.includes(run.state)
 			&& !(run.operation === prepareOperation && !run.preparation),
-		checksStop: run.operation === releaseOperation && stoppedByGates(run.reason)
+		checksStop: run.operation === releaseOperation && stoppedByGates(run)
 			&& (run.state === 'awaiting-approval'
 				|| (run.state === 'failed' && run.attempts === 0 && run.approvedAt === undefined)),
-		rerunnable: rerunnable(run.reason),
+		rerunnable: rerunnable(run),
 		redispatchable: currentWorkflowRedispatchable(run),
 		reconcilable: run.state === 'uncertain',
 		cancellable: !settledStates.includes(run.state),

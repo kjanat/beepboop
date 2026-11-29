@@ -3,7 +3,7 @@ import type { Configuration, WorkflowBinding } from '@/domain/configuration/sche
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
-import type { GateSkip } from '@/domain/release-gates.ts';
+import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { Publication } from '@/publication/publication.ts';
@@ -146,6 +146,7 @@ export interface ExecutionCommonFields {
 	approvedBy?: 'merge' | 'start';
 	started?: ReleaseStarted;
 	skippedGates?: GateSkip[];
+	gateFindings?: GateFinding[];
 	reruns?: { id: number; attempt: number }[];
 	versionPrMerge?: VersionPrMerge;
 	approvedAt?: number;

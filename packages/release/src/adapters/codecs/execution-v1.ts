@@ -6,7 +6,7 @@ import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
-import { gateSkip } from '@/domain/release-gates.ts';
+import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startChannel } from '@/domain/release-start.ts';
 import { autoMergeMethods, versionPrMerge } from '@/domain/setup-terms.ts';
@@ -273,6 +273,7 @@ const executionFields = {
 	approvedBy: Schema.optional(Schema.Literals(['merge', 'start'])),
 	started: Schema.optional(releaseStarted),
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
+	gateFindings: Schema.optional(gateFindings),
 	reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),
 	versionPrMerge: Schema.optional(versionPrMerge),
 	approvedAt: Schema.optional(Schema.Finite),
@@ -292,7 +293,11 @@ export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
 		state: Schema.Literal('awaiting-approval'),
 		approvalRequest: Schema.optional(approvalRequest),
 	}),
-	mutableStruct({ ...executionFields, state: Schema.Literal('cancelled'), cancelledBy: Schema.optional(Schema.String) }),
+	mutableStruct({
+		...executionFields,
+		state: Schema.Literal('cancelled'),
+		cancelledBy: Schema.optional(Schema.String),
+	}),
 	mutableStruct({ ...executionFields, state: Schema.Literal('dispatching'), dispatchedAt: Schema.Finite }),
 	mutableStruct({ ...executionFields, state: Schema.Literals(statesWithoutStateFields) }),
 ]);
@@ -388,7 +393,12 @@ function currentShape(stored: StoredExecution): Execution {
 		...common
 	} = stored;
 	const preparation = common.preparation ?? storedPreparation(stored);
-	const fields = preparation ? { ...common, preparation } : common;
+	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
+	const fields = {
+		...common,
+		...(preparation ? { preparation } : {}),
+		...(findings.length ? { gateFindings: findings } : {}),
+	};
 	switch (state) {
 		case 'awaiting-approval':
 			return { ...fields, state, ...(storedApprovalRequest ? { approvalRequest: storedApprovalRequest } : {}) };

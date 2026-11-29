@@ -9,7 +9,8 @@ import { eachWorld, origin, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
 import { streamGates } from '@/contract/views.ts';
-import { stoppedByGates } from '@/domain/release-gates.ts';
+import type { GateFinding } from '@/domain/release-gates.ts';
+import { gateFindingsReason, legacyGateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { executionCard } from '@/server/views/executions.ts';
 
@@ -147,6 +148,7 @@ test('a started release that stopped on its checks waits again after a choice', 
 	await world.wait(16_000);
 	const [failed] = await releaseExecutions(api);
 	expect([failed?.state, failed?.reason]).toEqual(['failed', 'checks failed: test']);
+	expect(failed?.gateFindings).toEqual([{ kind: 'checks-failed', checks: ['test'] }]);
 	if (!failed) throw new Error('Expected a release');
 	expect([
 		executionCard(failed, Date.now()).checksStop,
@@ -249,8 +251,29 @@ test.each(
 		['test running', false],
 		[undefined, false],
 	] as const,
-)('the reason %p is a check stop: %p', (reason, expected) => {
-	expect(stoppedByGates(reason)).toBe(expected);
+)('a stored reason %p migrates into gate findings that stop on checks: %p', (reason, expected) => {
+	const gateFindings = legacyGateFindings(reason);
+	expect(stoppedByGates({ reason, gateFindings })).toBe(expected);
+	if (reason !== undefined && gateFindings.length) expect(gateFindingsReason(gateFindings)).toBe(reason);
+});
+
+test('gate findings stop a release only while its reason still shows them', () => {
+	const gateFindings: GateFinding[] = [
+		{ kind: 'checks-failed', checks: ['test', 'lint (cancelled)'] },
+		{ kind: 'commit-status', state: 'pending', waiting: true },
+	];
+	const reason = gateFindingsReason(gateFindings);
+	expect(reason).toBe('checks failed: test, lint (cancelled); commit status pending');
+	expect([stoppedByGates({ reason, gateFindings }), rerunnable({ reason, gateFindings })]).toEqual([true, true]);
+	expect([stoppedByGates({ reason: 'Superseded', gateFindings }), rerunnable({ reason: 'Superseded', gateFindings })])
+		.toEqual([false, false]);
+	expect(stoppedByGates({ reason: 'no checks yet', gateFindings: [{ kind: 'no-checks-yet' }] })).toBe(false);
+	expect(legacyGateFindings('Superseded by x')).toEqual([]);
+	expect(legacyGateFindings('widget lacks a version; signature unverified; lint running')).toEqual([
+		{ kind: 'manifest-problem', problem: 'widget lacks a version' },
+		{ kind: 'signature-unverified' },
+		{ kind: 'checks-running', checks: ['lint'] },
+	]);
 });
 
 test('rerun reruns every workflow run whose check failed, and refuses a run that still runs', async () => {

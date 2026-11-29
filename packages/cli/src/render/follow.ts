@@ -8,8 +8,8 @@ import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
 import type { BinaryProgress } from '@/contract/views.ts';
 import { publicationOutcomes } from '@/contract/views.ts';
-import type { CheckChoice } from '@/domain/release-gates.ts';
-import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
+import { gateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -28,6 +28,7 @@ const tracked = looseStruct({
 	version: Schema.optional(Schema.String),
 	sourceSha: Schema.String,
 	reason: Schema.optional(Schema.String),
+	gateFindings: Schema.optional(gateFindings),
 	runId: Schema.optional(Schema.Finite),
 	approvedBy: Schema.optional(Schema.String),
 	release: Schema.optional(looseStruct({ tag: Schema.optional(Schema.String) })),
@@ -194,17 +195,17 @@ const chosenNote: Record<CheckChoice, string> = {
 function checkChoice(
 	answers: CheckAnswers,
 	reran: boolean,
-	reason: string | undefined,
+	stop: GateStop,
 ): Effect.Effect<CheckChoice | 'stop' | 'unanswered', CLIError> {
 	const ask = answers.ask;
-	if (answers.yes) return Effect.succeed(reran || !rerunnable(reason) ? 'unanswered' : 'rerun');
+	if (answers.yes) return Effect.succeed(reran || !rerunnable(stop) ? 'unanswered' : 'rerun');
 	if (!ask) return Effect.succeed('unanswered');
 	return unprompted(
 		prompted(() =>
 			ask({
 				kind: 'select',
 				message: 'The checks stopped the release. What next?',
-				choices: rerunnable(reason) ? [rerunOption, ...laterOptions] : [...laterOptions],
+				choices: rerunnable(stop) ? [rerunOption, ...laterOptions] : [...laterOptions],
 			})
 		),
 		() => Effect.succeed('unanswered'),
@@ -307,11 +308,11 @@ export function followRelease(
 				} else spinner.fail();
 				out.error(reason);
 				report();
-				if (releaseExecution.state === 'failed' && stoppedByGates(releaseExecution.reason) && !out.jsonMode) {
+				if (releaseExecution.state === 'failed' && stoppedByGates(releaseExecution) && !out.jsonMode) {
 					const choice: CheckChoice | 'stop' | 'unanswered' = yield* checkChoice(
 						answers,
 						reran,
-						releaseExecution.reason,
+						releaseExecution,
 					);
 					const hint = `Choose with beepboop executions checks ${releaseExecution.id} --choice rerun, skip or always`;
 					if (choice === 'unanswered') {
