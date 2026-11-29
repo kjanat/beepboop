@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { onboardingBranch } from '@/domain/setup-branches.ts';
 import { setupBody } from '@/setup/body.ts';
 import { previewSetup } from '@/setup/draft.ts';
 import { parseSetupPlan } from '@/setup/plan.ts';
@@ -41,7 +42,7 @@ test('observed release publishing is described without inventing tag triggers or
 	expect(summary).toContain('publishes example to npm');
 	expect(summary).not.toContain('Tags matching');
 	expect(summary).not.toContain('opens the version PR');
-	const body = setupBody(plan, { branch: 'automation/onboarding', defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' });
 	expect(body).toContain('observes the existing publishing workflows');
 	expect(body).toContain('Publication: observes `publish.yml`');
 	expect(body).not.toContain('has no publishing workflow');
@@ -140,7 +141,7 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 	expect(summary).toContain('observation filter for publish.yml is refs/tags/v*');
 	expect(summary).toContain('crates.io returned 404 for tool-core');
 	expect(summary).toContain('Publish its first version with a crates.io API token before using Trusted Publishing');
-	const body = setupBody(plan, { branch: 'automation/onboarding', defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' });
 	expect(body).toContain(summary.split('\n')[0] ?? 'missing summary');
 	expect(body).toContain('crates.io returned 404 for tool-core');
 	expect(body).not.toContain('unverified');
@@ -563,7 +564,7 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 	);
 	expect(plan.adoption).toBeUndefined();
 	expect(plan.notes.some(note => note.includes('crates.io returned 404 for tool-core'))).toBe(true);
-	const body = setupBody(plan, { branch: 'automation/onboarding', defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' });
 	expect(body).toContain('crates.io returned 404 for tool-core');
 	expect(body).toContain('Publish its first version with a crates.io API token');
 });

@@ -17,6 +17,7 @@ import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { binaryTargets, defaultBinaryTargets, supportedTargets } from '@/domain/binary-platforms.ts';
+import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import {
 	publishWhenQuestion,
 	startFromQuestion,
@@ -158,7 +159,7 @@ test('interactive adoption gives a release group added after the proposal its ow
 	});
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
 	const streams =
-		JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding'))).streams;
+		JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', onboardingBranch))).streams;
 	expect(streams.main.release.workflow.refs.prefix).toBe('v');
 	expect(streams.beta.release.workflow.refs.prefix).toBe('beta-v');
 });
@@ -217,7 +218,7 @@ test('interactive distribution adoption preserves reviewed assets and new comman
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
 	const prompt = session.prompts.find(prompt => prompt.message.startsWith('Distribution files,'));
 	expect(prompt?.kind).toBe('input');
-	const config = JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', 'automation/setup-update')));
+	const config = JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', updateBranch)));
 	expect(config.streams.main.release.workflow.refs.distribution.files).toEqual(files);
 	expect(config.streams.main.release.workflow.setup.commands).toContain('bun run build');
 });
@@ -242,11 +243,11 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	expect(accepted.exitCode).toBe(0);
 	expect(repository.pulls).toHaveLength(1);
 	expect(world.github.head(repository)).toBe(original);
-	expect(world.github.file(repository, '.github/workflows/release-widget.yml', 'automation/onboarding')).toContain(
+	expect(world.github.file(repository, '.github/workflows/release-widget.yml', onboardingBranch)).toContain(
 		'uses: kjanat/beepboop/actions/publish@v1',
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
-	expect(world.github.resolve(repository, 'automation/onboarding').message).toContain(
+	expect(world.github.resolve(repository, onboardingBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
 	world.github.merge(repository, 1);
@@ -293,24 +294,24 @@ test('Cargo adoption generates one workflow and advanced renaming keeps the shar
 	);
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.join('')).toContain('Cargo.lock must be updated');
-	const source = world.github.file(repository, '.github/workflows/my-release.yml', 'automation/onboarding') ?? '';
+	const source = world.github.file(repository, '.github/workflows/my-release.yml', onboardingBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).toContain(`credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'`);
 	expect(source).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(source).toContain("inputs.beepboop_operation == 'release'");
-	expect(world.github.file(repository, '.github/workflows/release-my-crate.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/release-my-crate.yml', onboardingBranch))
 		.toBeUndefined();
 	const binding = mutableStruct({ workflow: mutableStruct({ file: Schema.String }) });
 	const config = decodeSync(
 		mutableStruct({ streams: mutableStruct({ main: mutableStruct({ prepare: binding, release: binding }) }) }),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(config.streams.main.prepare.workflow.file).toBe('my-release.yml');
 	expect(config.streams.main.release.workflow.file).toBe('my-release.yml');
 	const refreshed = await run(['adopt', repository.name], [false, 'new', '', 'same', '', false, true]);
 	expect(refreshed.exitCode).toBe(0);
 	expect(repository.pulls).toHaveLength(1);
-	expect(world.github.file(repository, '.github/workflows/my-release.yml', 'automation/onboarding')).toBe(source);
+	expect(world.github.file(repository, '.github/workflows/my-release.yml', onboardingBranch)).toBe(source);
 });
 
 test('existing steps are explicitly mapped per package and new commands cover only unmapped packages', async () => {
@@ -354,7 +355,7 @@ jobs:
 				}),
 			}),
 		}),
-		parse(world.github.file(repository, '.github/workflows/ship.yml', 'automation/onboarding') ?? ''),
+		parse(world.github.file(repository, '.github/workflows/ship.yml', onboardingBranch) ?? ''),
 	);
 	const steps = workflow.jobs.ship.steps;
 	expect(steps.find(step => step.id === 'beepboop_publish')?.uses).toBe('kjanat/beepboop/actions/publish@v1');
@@ -394,7 +395,7 @@ for (const mixed of ['pypi', 'npm'] as const) {
 					}),
 				}),
 			}),
-			parse(world.github.file(repository, '.github/workflows/release-mixed.yml', 'automation/onboarding') ?? ''),
+			parse(world.github.file(repository, '.github/workflows/release-mixed.yml', onboardingBranch) ?? ''),
 		);
 		const steps = workflow.jobs.publish.steps;
 		expect(steps.find(step => step.id === 'beepboop_publish')).toEqual({
@@ -439,7 +440,7 @@ test('generated npm targets require explicit commands instead of an npm publish 
 		[true, 'new', './scripts/generate-and-publish.sh', '', 'managed', 'none', 'pr', 'required', false, true],
 	);
 	expect(result.exitCode).toBe(0);
-	const workflow = world.github.file(repository, '.github/workflows/release-generated.yml', 'automation/onboarding')
+	const workflow = world.github.file(repository, '.github/workflows/release-generated.yml', onboardingBranch)
 		?? '';
 	expect(workflow).toContain('./scripts/generate-and-publish.sh');
 	expect(workflow).not.toContain('npm publish');
@@ -832,13 +833,13 @@ for (const scripted of [true, false]) {
 			}],
 		});
 		const before = structuredClone(repository.pulls);
-		const head = world.github.resolve(repository, 'automation/onboarding').sha;
+		const head = world.github.resolve(repository, onboardingBranch).sha;
 		world.github.push(repository, { 'README.md': '# Updated default branch\n' }, 'Change source after opening setup');
 		const result = scripted
 			? await run(['adopt', repository.name, '--choices', file, '--json'])
 			: await run(['adopt', repository.name], [false, 'new', '', 'managed', 'none', 'pr', 'required', false, false]);
 		expect(result.exitCode).toBe(0);
-		expect(world.github.resolve(repository, 'automation/onboarding').sha).toBe(head);
+		expect(world.github.resolve(repository, onboardingBranch).sha).toBe(head);
 		expect(repository.pulls).toEqual(before);
 	});
 }
@@ -869,7 +870,7 @@ test('saved Cargo commands are kept for the same packages and regenerated after 
 		[false, false, ['pkg:cargo/crate-b'], 'new', '', 'managed', 'none', 'pr', 'required', false, true],
 	);
 	expect(changed.exitCode).toBe(0);
-	const source = world.github.file(repository, '.github/workflows/release.yml', 'automation/onboarding') ?? '';
+	const source = world.github.file(repository, '.github/workflows/release.yml', onboardingBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).not.toContain("'crate-a'");
 	const configured = decodeSync(
@@ -880,7 +881,7 @@ test('saved Cargo commands are kept for the same packages and regenerated after 
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(configured.streams.main.release.workflow.publications).toEqual([
 		'pkg:cargo/crate-b',
@@ -914,7 +915,7 @@ test('changing publishing-step mappings regenerates commands for the newly unmap
 		[false, true, 'ship.yml', '', 'publish_existing', '', 'managed', 'none', 'pr', 'required', false, true],
 	);
 	expect(changed.exitCode).toBe(0);
-	const source = world.github.file(repository, '.github/workflows/ship.yml', 'automation/onboarding') ?? '';
+	const source = world.github.file(repository, '.github/workflows/ship.yml', onboardingBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).not.toContain('cd packages/b');
 	expect(source).toContain('"name": "package-b"');
@@ -1025,16 +1026,16 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(Object.values(config.streams.main.workflows)).toEqual([
 		expect.objectContaining({ mode: 'observe', file: 'release.yml', needs: ['release'] }),
 	]);
 	expect(config.streams.main.release.workflow.file).toBe('release-main.yml');
-	expect(world.github.file(repository, '.github/workflows/release-main.yml', 'automation/onboarding')).toContain(
+	expect(world.github.file(repository, '.github/workflows/release-main.yml', onboardingBranch)).toContain(
 		'kjanat/beepboop/actions/publish-refs@v1',
 	);
-	expect(world.github.file(repository, '.github/workflows/release.yml', 'automation/onboarding')).toBe(
+	expect(world.github.file(repository, '.github/workflows/release.yml', onboardingBranch)).toBe(
 		world.github.file(repository, '.github/workflows/release.yml'),
 	);
 });
@@ -1099,12 +1100,12 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 	}
 	expect(messages).toContain('main: release credentials as JSON (empty leaves it out)');
 	expect(result.stdout.join('')).toContain('tool leaves out Windows: tool depends on nix, which build only for Unix.');
-	const workflow = world.github.file(repository, '.github/workflows/release-tool.yml', 'automation/onboarding') ?? '';
+	const workflow = world.github.file(repository, '.github/workflows/release-tool.yml', onboardingBranch) ?? '';
 	expect(workflow).toContain('build-tool:');
 	expect(workflow).toContain('aarch64-apple-darwin');
 	expect(workflow).not.toContain('windows');
 	const configuration = JSON.parse(
-		world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}',
+		world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}',
 	);
 	expect(
 		decodeSync(

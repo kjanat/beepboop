@@ -7,6 +7,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { parse } from 'yaml';
 import { binaries, defaultBinaryTargets } from '@/domain/binary-platforms.ts';
+import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import { alwaysStarted, startFromEffect, startFromQuestion, versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
@@ -75,7 +76,7 @@ test('the setup PR writes each workflow setup input into its binding in beepboop
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, toolChoices());
-	const proposed = configuration(repository, 'automation/onboarding');
+	const proposed = configuration(repository, onboardingBranch);
 	expect(proposed.actionsRevision).toBe('v1');
 	expect(proposed.streams.main.release.workflow.setup).toEqual(decodeSync(workflowSetup, {
 		job: 'publish',
@@ -147,7 +148,7 @@ test('a release workflow from the previous generator gets auditable builds and a
 	expect(plan.edits.map(edit => edit.path)).toEqual(['.github/workflows/release.yml']);
 	expect(plan.edits[0]?.after).toBe(current);
 	await applyChoices(api, repository.name, plan.choices);
-	const updated = world.github.file(repository, '.github/workflows/release.yml', 'automation/setup-update') ?? '';
+	const updated = world.github.file(repository, '.github/workflows/release.yml', updateBranch) ?? '';
 	expect(updated).toBe(current);
 	const parsed = decodeSync(workflow, parse(updated));
 	expect(parsed.jobs['build-tool']?.steps).toContainEqual(install);
@@ -184,12 +185,12 @@ test('a repository whose stored choices are not in beepboop.json gets one setup 
 	await world.wait(16_000);
 	const update = repository.pulls.filter(pull => pull.state === 'open');
 	expect(update.map(pull => [pull.head.ref, pull.title])).toEqual([
-		['automation/setup-update', 'chore: update release setup'],
+		[updateBranch, 'chore: update release setup'],
 	]);
-	const migrated = configuration(repository, 'automation/setup-update');
+	const migrated = configuration(repository, updateBranch);
 	expect(migrated.actionsRevision).toBe('v1');
 	expect(migrated.streams.main.release.workflow.setup.binaries).toEqual(toolChoices().streams[0]?.release?.binaries);
-	expect(world.github.file(repository, '.github/workflows/release.yml', 'automation/setup-update')).toBe(
+	expect(world.github.file(repository, '.github/workflows/release.yml', updateBranch)).toBe(
 		world.github.file(repository, '.github/workflows/release.yml'),
 	);
 
@@ -255,7 +256,7 @@ test('the migration PR proposes each Cargo binary with the targets its dependenc
 		'engine leaves out Windows: engine-cli depends on uzers and rustix (fs, process), which build only for Unix.',
 	);
 	expect(pull.body).toContain('- [ ] <!-- beepboop:release-after-merge --> Release after merge');
-	expect(configuration(repository, 'automation/setup-update').streams.main.release.workflow.setup.binaries).toEqual({
+	expect(configuration(repository, updateBranch).streams.main.release.workflow.setup.binaries).toEqual({
 		builds: [{
 			toolchain: 'cargo',
 			name: 'engine',
@@ -264,7 +265,7 @@ test('the migration PR proposes each Cargo binary with the targets its dependenc
 		}],
 		targets: unixTargets,
 	});
-	const workflow = world.github.file(repository, '.github/workflows/release.yml', 'automation/setup-update') ?? '';
+	const workflow = world.github.file(repository, '.github/workflows/release.yml', updateBranch) ?? '';
 	expect(workflow).toContain('build-engine:');
 	expect(workflow).not.toContain('windows');
 
@@ -279,7 +280,7 @@ test('the migration PR proposes each Cargo binary with the targets its dependenc
 	);
 	await world.wait(16_000);
 	expect(pull.body).toContain('- [ ] <!-- beepboop:choice:binary:main:engine -->');
-	expect(configuration(repository, 'automation/setup-update').streams.main.release.workflow.setup.binaries)
+	expect(configuration(repository, updateBranch).streams.main.release.workflow.setup.binaries)
 		.toBeUndefined();
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	await world.wait(16_000);
@@ -419,12 +420,12 @@ test('a fresh setup ticks no approval, start or bump and writes none of them', a
 	expect(plan.choices.streams[0]).not.toHaveProperty('approval');
 	expect(plan.choices.streams[0]).not.toHaveProperty('start');
 	expect(plan.choices.streams[0]).not.toHaveProperty('bump');
-	expect(modeOf(repository, 'automation/onboarding')).toEqual({
+	expect(modeOf(repository, onboardingBranch)).toEqual({
 		publishWhen: undefined,
 		versionLands: undefined,
 		startFrom: undefined,
 	});
-	expect(world.github.file(repository, '.github/workflows/start-release.yml', 'automation/onboarding')).toBeUndefined();
+	expect(world.github.file(repository, '.github/workflows/start-release.yml', onboardingBranch)).toBeUndefined();
 	const body = repository.pulls[0]?.body ?? '';
 	expect(body).toContain(`  - \`startFrom\`: ${startFromQuestion}. ${startFromEffect} ${alwaysStarted}\n`);
 	for (const id of ['start:main:action', 'bump:main:commit', 'bump:main:pr']) {
@@ -458,7 +459,7 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 		['approval:main:push', 'start:main:action', 'bump:main:commit'].reduce(tick, pull.body),
 	);
 	await world.wait(16_000);
-	expect(modeOf(repository, 'automation/onboarding')).toEqual({
+	expect(modeOf(repository, onboardingBranch)).toEqual({
 		publishWhen: 'version-commit-pushed',
 		versionLands: 'via-direct-commit',
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
@@ -482,7 +483,7 @@ test('each choice ticked in the setup PR body is written as ticked, and push sta
 				}),
 			}),
 		}),
-		parse(world.github.file(repository, '.github/workflows/start-release.yml', 'automation/onboarding') ?? ''),
+		parse(world.github.file(repository, '.github/workflows/start-release.yml', onboardingBranch) ?? ''),
 	);
 	expect(dispatch.on.workflow_dispatch.inputs).toEqual({
 		stream: { description: 'Release stream', type: 'choice', options: ['main'], default: 'main' },
@@ -519,10 +520,10 @@ test('the setup PR ticks versionPrMerge manual by default and writes the method 
 	expect(pull.body).toContain('  - `versionPrMerge`: Who merges the version PR. Tick one.');
 	expect(pull.body).toContain(box('manual', true));
 	for (const value of ['squash', 'merge', 'rebase'] as const) expect(pull.body).toContain(box(value, false));
-	expect(prepared('automation/onboarding') ?? {}).not.toHaveProperty('versionPrMerge');
+	expect(prepared(onboardingBranch) ?? {}).not.toHaveProperty('versionPrMerge');
 	await editPull(world, repository, pull, tick(pull.body, 'versionPrMerge:main:squash'));
 	await world.wait(16_000);
-	expect(prepared('automation/onboarding')).toEqual({ versionPrMerge: 'squash' });
+	expect(prepared(onboardingBranch)).toEqual({ versionPrMerge: 'squash' });
 	expect(pull.body).toContain(box('squash', true));
 	expect(pull.body).toContain(box('manual', false));
 	world.github.merge(repository, pull.number);
@@ -535,7 +536,7 @@ test('unticking the start workflow writes an empty startFrom, and setup reads it
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, crateChoices({ approval: 'required', bump: 'pr', start: [] }));
-	expect(modeOf(repository, 'automation/onboarding')).toEqual({
+	expect(modeOf(repository, onboardingBranch)).toEqual({
 		publishWhen: 'approved-in-beepboop',
 		versionLands: 'via-version-pr',
 		startFrom: [],
@@ -563,11 +564,11 @@ test('a maintenance rebuild keeps the approval, starts and bump the default bran
 		versionLands: 'via-version-pr',
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
 	};
-	expect(modeOf(repository, 'automation/setup-update')).toEqual(kept);
+	expect(modeOf(repository, updateBranch)).toEqual(kept);
 	world.github.push(repository, { 'README.md': '# tool\n' }, 'Document the tool');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	await world.wait(16_000);
-	expect(modeOf(repository, 'automation/setup-update')).toEqual(kept);
+	expect(modeOf(repository, updateBranch)).toEqual(kept);
 	expect(repository.pulls.find(pull => pull.state === 'open')?.body).toContain(
 		'- [x] <!-- beepboop:choice:approval:main:required -->',
 	);
@@ -596,7 +597,7 @@ test('a rebuild keeps the needs and the GitHub release publication of an observe
 	const binding = (ref?: string) =>
 		decodeSync(workflows, JSON.parse(world.github.file(repository, '.github/beepboop.json', ref) ?? '{}')).streams.main
 			.workflows['observe-release'];
-	expect(binding('automation/onboarding')).toMatchObject({
+	expect(binding(onboardingBranch)).toMatchObject({
 		publications: ['pkg:github/octo/tool'],
 		needs: ['release'],
 	});
@@ -605,8 +606,8 @@ test('a rebuild keeps the needs and the GitHub release publication of an observe
 	if (!pull) throw new Error('Missing setup PR');
 	await editPull(world, repository, pull, tick(pull.body, 'approval:main:required'));
 	await world.wait(16_000);
-	expect(modeOf(repository, 'automation/onboarding').publishWhen).toBe('approved-in-beepboop');
-	expect(binding('automation/onboarding')).toMatchObject({
+	expect(modeOf(repository, onboardingBranch).publishWhen).toBe('approved-in-beepboop');
+	expect(binding(onboardingBranch)).toMatchObject({
 		publications: ['pkg:github/octo/tool'],
 		needs: ['release'],
 	});
@@ -778,7 +779,7 @@ test('unticking a package drops it from the observed workflow that publishes it'
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(stored.streams.main.packages).toEqual(['pkg:cargo/tool']);
 	expect(stored.streams.main.workflows['observe-release']).toMatchObject({ publications: ['pkg:github/octo/tool'] });

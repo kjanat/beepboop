@@ -12,6 +12,7 @@ import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { legacyConfiguration } from '@/domain/configuration/names.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { registry } from '@/domain/package-publication.ts';
+import { updateBranch } from '@/domain/setup-branches.ts';
 import { decodeSync, looseStruct, mutableStruct } from '@/kernel/schema/structs.ts';
 
 let world: World;
@@ -21,7 +22,6 @@ eachWorld(created => {
 
 const configurationPath = '.github/beepboop.json';
 const releaseBox = '<!-- beepboop:release-after-merge --> Release after merge';
-const updateBranch = 'automation/setup-update';
 
 async function managed(): Promise<{ repository: Repository; canonical: string }> {
 	const repository = world.github.create('octo/tool', {

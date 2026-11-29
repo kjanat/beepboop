@@ -22,6 +22,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { parse } from 'yaml';
+import { onboardingBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -559,7 +560,7 @@ test('a released Go module that tracks the stream tags is proposed as a companio
 	);
 });
 
-async function mergedSetup(tamper: boolean, login = 'octo', headRef = 'automation/onboarding') {
+async function mergedSetup(tamper: boolean, login = 'octo', headRef = onboardingBranch) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
 	const plan = await discoverSetup(api, repository.name);
@@ -590,7 +591,7 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = 'automatio
 				'.github/workflows/publish-crates.yml': 'on: workflow_dispatch\njobs: {}\n',
 			},
 			'Change the crates workflow',
-			'automation/onboarding',
+			onboardingBranch,
 		);
 	}
 	const merged = world.github.merge(repository, 1);
@@ -646,7 +647,7 @@ test('an uncustomized setup PR follows the current proposal when the default bra
 	await world.wait(5_000);
 	const configured = decodeSync(
 		mutableStruct({ streams: mutableRecord(Schema.String, mutableStruct({ packages: mutableArray(Schema.String) })) }),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(configured.streams.lint?.packages).toContain('pkg:golang/github.com/octo/lint/sdk');
 	expect(repository.pulls).toHaveLength(1);

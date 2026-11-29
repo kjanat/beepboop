@@ -18,6 +18,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { ApprovalPolicy, ReleaseStart, VersionBump } from '@/domain/release-start.ts';
+import type { Versioning } from '@/domain/setup-terms.ts';
 import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -46,7 +47,7 @@ async function configured(
 	start: ReleaseStart[],
 	bump?: VersionBump,
 	approval: ApprovalPolicy = 'required',
-	versioning: 'workspace' | 'independent' = 'workspace',
+	versioning: Exclude<Versioning, 'none'> = 'workspace',
 ) {
 	const repository = widget(world.github);
 	world.npm.publish('widget', '1.0.0');

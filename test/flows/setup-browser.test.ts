@@ -11,6 +11,7 @@ import { Window } from 'happy-dom';
 import { routes } from '@/contract/routes.ts';
 import type { GrantDelivery } from '@/credentials/grant.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { onboardingBranch, updateBranch } from '@/domain/setup-branches.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,
@@ -163,7 +164,7 @@ test('distribution commands stay editable and are read from an existing reportin
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
-	expect(world.github.file(repository, '.github/workflows/publish.yml', 'automation/setup-update')).toContain(
+	expect(world.github.file(repository, '.github/workflows/publish.yml', updateBranch)).toContain(
 		'bun run build --custom',
 	);
 });
@@ -353,12 +354,12 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
 	expect(repository.pulls).toHaveLength(1);
-	const head = world.github.resolve(repository, 'automation/onboarding');
+	const head = world.github.resolve(repository, onboardingBranch);
 	const tree = repository.trees.get(head.tree);
 	expect([...tree?.keys() ?? []].filter(path => path.startsWith('.github/workflows/'))).toEqual([
 		'.github/workflows/release-my-crate.yml',
 	]);
-	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', 'automation/onboarding')
+	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', onboardingBranch)
 		?? '';
 	expect(workflow).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(workflow).toContain("inputs.beepboop_operation == 'release'");
@@ -373,7 +374,7 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', onboardingBranch) ?? '{}'),
 	);
 	expect(configuration.streams.main.prepare.workflow.inputs.beepboop_operation).toBe('prepare');
 	expect(configuration.streams.main.release.workflow.inputs.beepboop_operation).toBe('release');
@@ -459,11 +460,11 @@ test('generated npm targets require explicit commands, including alongside ordin
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', onboardingBranch))
 		.toContain('./scripts/generate-npm.sh\n');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', onboardingBranch))
 		.toContain('./scripts/publish-npm.sh');
-	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', onboardingBranch))
 		.toContain('./scripts/prepare-npm.sh');
 });
 

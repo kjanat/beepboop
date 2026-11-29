@@ -7,6 +7,7 @@ import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/tes
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import { updateBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -946,7 +947,7 @@ test('editing an adopted stream clears publications and leaves observation', asy
 					}).pipe(preserveUnknown),
 				),
 			}),
-			JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/setup-update') ?? '{}'),
+			JSON.parse(world.github.file(repository, '.github/beepboop.json', updateBranch) ?? '{}'),
 		);
 	const apply = async (choices: SetupChoices) => {
 		await applyChoices(api, repository.name, choices);

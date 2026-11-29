@@ -13,7 +13,7 @@ import { executions, only, prepareRelease } from '@root/test/support/releases.ts
 import { editableConfiguration, passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import type { VersionPrMerge } from '@/domain/setup-terms.ts';
+import type { Versioning, VersionPrMerge } from '@/domain/setup-terms.ts';
 import { versionPrMergeSentences, versionScopeNames } from '@/domain/setup-terms.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -48,7 +48,7 @@ async function requested(
 	prepare: Record<string, unknown>,
 	override?: VersionPrMerge,
 	manifest = '1.0.0',
-	versioning: 'workspace' | 'independent' = 'workspace',
+	versioning: Exclude<Versioning, 'none'> = 'workspace',
 ) {
 	const repository = widget(world.github, { version: manifest });
 	repository.allowAutoMerge = allowAutoMerge;

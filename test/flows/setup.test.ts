@@ -718,7 +718,7 @@ test('a configured binary takes its problems only from the candidate that builds
 	const withCrate = { ...plan, choices: { streams: [{ ...stream, packages: ['pkg:cargo/a'] }] } };
 	expect([
 		failsOn(plan.binaryCandidates, tool, 'windows-amd64'),
-		setupBody(plan, { branch: 'automation/onboarding', defaultBranch: 'main' }).includes('tool expected to fail'),
+		setupBody(plan, { branch: onboardingBranch, defaultBranch: 'main' }).includes('tool expected to fail'),
 		setupOptions(withCrate).flatMap(option =>
 			option.kind === 'binary' && option.build.name === 'tool' ? option.targets : []
 		)
@@ -2416,14 +2416,14 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 	expect(pull.body).not.toContain('Beepboop is rebuilding the proposal from your edit.');
 	expect(framed(pull.body)).toBe(true);
 	const untickedBox = /- \[ \] <!-- beepboop:choice:package:main:pkg%3Acargo%2Fsql%2Dparser -->/;
-	expect(configured(repository, 'automation/onboarding')).toEqual(['pkg:cargo/sql']);
+	expect(configured(repository, onboardingBranch)).toEqual(['pkg:cargo/sql']);
 	expect(pull.body).toMatch(untickedBox);
 	expect(pull.body).toContain(
 		'main: a selected package depends on `sql-parser` on crates.io, and its registry does not have this version. Publish it first.',
 	);
 	world.github.push(repository, { 'README.md': '# sql\n' }, 'Add a readme');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-	expect(configured(repository, 'automation/onboarding')).toEqual(['pkg:cargo/sql']);
+	expect(configured(repository, onboardingBranch)).toEqual(['pkg:cargo/sql']);
 	expect(pull.body).toMatch(untickedBox);
 	expect(framed(pull.body)).toBe(true);
 	world.github.push(repository, { 'README.md': '# sql\n\nUsage.\n' }, 'Document usage');
@@ -2537,7 +2537,7 @@ test('a body edit ticks a package that the saved options from an older discovery
 	expect(ticked).not.toBe(pull.body);
 	await editPull(world, repository, pull, ticked);
 	await world.wait(8_000);
-	expect(configured(repository, 'automation/onboarding')).toEqual(['pkg:npm/widget', 'pkg:npm/gadget']);
+	expect(configured(repository, onboardingBranch)).toEqual(['pkg:npm/widget', 'pkg:npm/gadget']);
 });
 
 test('the rebuilding status replaces the settled line once', () => {
@@ -2591,12 +2591,12 @@ test('a setup update describes each changed file', () => {
 		},
 		{ path: '.github/workflows/prepare.yml', changes: [{ text: 'adds the file' }] },
 	]);
-	expect(setupTitle('automation/setup-update', edits)).toBe('chore: update release setup');
-	expect(setupTitle('automation/setup-update', edits.slice(0, 1))).toBe(
+	expect(setupTitle(updateBranch, edits)).toBe('chore: update release setup');
+	expect(setupTitle(updateBranch, edits.slice(0, 1))).toBe(
 		'chore: update release setup (job timeouts, git identity fallback)',
 	);
-	expect(setupTitle('automation/setup-update', edits.slice(2))).toBe('chore: update release setup');
-	expect(setupTitle('automation/onboarding', edits)).toBe('chore: configure release automation');
+	expect(setupTitle(updateBranch, edits.slice(2))).toBe('chore: update release setup');
+	expect(setupTitle(onboardingBranch, edits)).toBe('chore: configure release automation');
 	const uses = describeEdits([{
 		path: '.github/workflows/x.yml',
 		before: 'jobs:\n  a:\n    steps:\n      - id: s\n        uses: o/a@v1\n',
@@ -2848,7 +2848,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 
 test('a setup update gets its own branch, a title naming its changes and a change list', async () => {
 	const { repository, api, pull } = await gadgetSetup();
-	expect([pull.head.ref, pull.title]).toEqual(['automation/onboarding', 'chore: configure release automation']);
+	expect([pull.head.ref, pull.title]).toEqual([onboardingBranch, 'chore: configure release automation']);
 	const merged = world.github.merge(repository, pull.number);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const file = '.github/workflows/release.yml';
@@ -2874,7 +2874,7 @@ test('a setup update gets its own branch, a title naming its changes and a chang
 				publishMinutes(1)
 			}, which stops a hung run\n\n</details>\n`;
 		expect([update.head.ref, update.title, update.body.slice(0, opening.length)]).toEqual([
-			'automation/setup-update',
+			updateBranch,
 			'chore: update release setup (job timeouts)',
 			opening,
 		]);
@@ -2915,7 +2915,7 @@ test('a refresh that started before a newer setup edit neither pushes nor rewrit
 	});
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.head.sha).toBe(head);
-	expect(world.github.resolve(repository, 'automation/onboarding').sha).toBe(head);
+	expect(world.github.resolve(repository, onboardingBranch).sha).toBe(head);
 	expect(pull.body).toBe(body);
 	const audits = await world.db.prepare('SELECT action FROM audit WHERE action LIKE ?').bind('repository.setup.%')
 		.all();
@@ -3167,6 +3167,6 @@ test('a saved setup preview stores the readable choice names, and an earlier sav
 	world.github.push(repository, { 'README.md': '# widget\n' }, 'Add a readme');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(await savedChoices()).toEqual(readable);
-	expect(configured(repository, 'automation/onboarding')).toEqual(['pkg:npm/widget']);
+	expect(configured(repository, onboardingBranch)).toEqual(['pkg:npm/widget']);
 	expect(pull.body).toMatch(/- \[x\] <!-- beepboop:choice:package:main:pkg%3Anpm%2Fwidget -->/);
 });

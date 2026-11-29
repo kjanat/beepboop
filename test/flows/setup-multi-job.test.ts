@@ -10,6 +10,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import { onboardingBranch } from '@/domain/setup-branches.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { SetupChoices } from '@/setup/contract.ts';
 import { integrateWorkflow, workflowActions, workflowCredentials } from '@/setup/workflows/integrate.ts';
@@ -64,7 +65,7 @@ async function mergedGrants(repository: Repository) {
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login: 'octo' },
-			head: { ref: 'automation/onboarding', repo: { id: repository.id } },
+			head: { ref: onboardingBranch, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
@@ -953,7 +954,7 @@ test('merging skips an alias that the merged workflow adds without the configura
 			),
 		},
 		'Request another token',
-		'automation/onboarding',
+		onboardingBranch,
 	);
 	for (const alias of ['crates-io', 'npm-token', 'extra-token']) await world.sealCredential(alias);
 	expect(await mergedGrants(repository)).toEqual([
