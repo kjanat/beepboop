@@ -68,9 +68,7 @@ function respond<S extends Contract>(schema: S, reply: Reply<S>): Reply<S> {
 }
 
 function parsed<Q extends Contract>(route: Route<Q, Contract>, read: Effect.Effect<unknown, DomainError>) {
-	return read.pipe(
-		Effect.flatMap(raw => decodeRequest(route.request, raw).pipe(Effect.map(input => ({ raw, input })))),
-	);
+	return read.pipe(Effect.flatMap(raw => decodeRequest(route.request, raw)));
 }
 
 export function admin<Q extends Contract, S extends Contract>(
@@ -82,14 +80,16 @@ export function admin<Q extends Contract, S extends Contract>(
 		run: (context, read) =>
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
-				const { input } = yield* parsed(route, read);
+				const input = yield* parsed(route, read);
 				const channel = adminChannel(context.request);
 				return yield* respond(route.response, handle(input, { ...context, actor, channel }));
 			}),
 	};
 }
 
-export function elevated<Q extends Contract, S extends Contract>(
+type ProvenContract = Contract & { readonly Type: { readonly proof?: string | undefined } };
+
+export function elevated<Q extends ProvenContract, S extends Contract>(
 	route: Route<Q, S>,
 	precheck: (input: Decoded<Q>, context: AdminContext) => Effect.Effect<Elevated<S>, DomainError>,
 ): Endpoint<Route<Q, S>> {
@@ -98,12 +98,11 @@ export function elevated<Q extends Contract, S extends Contract>(
 		run: (context, read) =>
 			Effect.gen(function*() {
 				const actor = yield* administrator(context.request, context.env, context.service.authentication);
-				const { raw, input } = yield* parsed(route, read);
-				const proof = typeof raw === 'object' && raw !== null && 'proof' in raw ? raw.proof : undefined;
+				const input = yield* parsed(route, read);
 				const channel = adminChannel(context.request);
 				const { commit } = yield* precheck(input, { ...context, actor, channel });
-				if (typeof proof !== 'string') return yield* forbidden(securityKeyRequired);
-				yield* context.service.authentication.authenticators.consume(actor, proof);
+				if (input.proof === undefined) return yield* forbidden(securityKeyRequired);
+				yield* context.service.authentication.authenticators.consume(actor, input.proof);
 				return yield* respond(route.response, commit);
 			}),
 	};
@@ -128,7 +127,7 @@ export function workflowToken<Q extends Contract, S extends Contract>(
 		run: (context, read) =>
 			Effect.gen(function*() {
 				const identity = yield* identify(context);
-				const { input } = yield* parsed(route, read);
+				const input = yield* parsed(route, read);
 				return yield* respond(route.response, handle(input, { ...context, identity }));
 			}),
 	};
@@ -148,7 +147,7 @@ export function workflow<Q extends Contract, S extends Contract>(
 				if (!enrollment || readiness(enrollment).kind === 'suspended') {
 					return yield* forbidden('Repository is not enrolled or has been suspended');
 				}
-				const { input } = yield* parsed(route, read);
+				const input = yield* parsed(route, read);
 				return yield* respond(route.response, handle(input, { ...context, identity, enrollment }));
 			}),
 	};
