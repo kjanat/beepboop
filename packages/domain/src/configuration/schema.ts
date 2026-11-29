@@ -1,7 +1,11 @@
 import type { CronExpression } from 'cron-parser';
 import { CronExpressionParser } from 'cron-parser';
 import { Effect, Result, Schema } from 'effect';
-import { automationEventKinds, packageVersionChangedEvent } from '@/domain/automation-events.ts';
+import {
+	automationEventKinds,
+	packageVersionChangedEvent,
+	releaseAutomationEvent,
+} from '@/domain/automation-events.ts';
 import {
 	defaultWinGetTagPrefix,
 	jobKeyPattern,
@@ -440,7 +444,7 @@ const subscriptionCommon = { id: identifier, source: nonempty, stream: streamNam
 function subscriptionSchema() {
 	const release = strictStruct({
 		...subscriptionCommon,
-		event: Schema.Literal('release'),
+		event: Schema.Literal(releaseAutomationEvent),
 		sourceStream: Schema.optional(streamNameSchema),
 		sourceGroup: Schema.optional(nonempty),
 		publication: Schema.optional(nonempty),
@@ -468,8 +472,8 @@ function subscriptionSchema() {
 		value =>
 			value.event === 'workflow_run'
 				? { ...value, event: 'workflow_run' as const, workflow: value.workflow ?? '' }
-				: value.event === 'release'
-				? { ...value, event: 'release' as const }
+				: value.event === releaseAutomationEvent
+				? { ...value, event: releaseAutomationEvent }
 				: { ...value, event: 'package.version.changed' as const },
 	).annotate({ identifier: 'subscription' });
 }

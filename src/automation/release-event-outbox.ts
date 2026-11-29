@@ -1,5 +1,6 @@
 import { Clock, Context, Effect, Layer, Predicate } from 'effect';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
+import { releaseAutomationEvent } from '@/domain/automation-events.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { mergePublications } from '@/release/domain/execution/execution.ts';
@@ -63,7 +64,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 					occurredAt: (yield* Clock.Clock).currentTimeMillisUnsafe(),
 					id,
 					source: execution.repository,
-					event: 'release',
+					event: releaseAutomationEvent,
 					version: execution.version,
 					release,
 				};

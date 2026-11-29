@@ -1,17 +1,31 @@
+import { Schema } from 'effect';
 import { repositoryNameText } from '@/domain/repository-name.ts';
+import { mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const systemComponents = ['beepboop', 'winget'] as const;
 export type SystemComponent = (typeof systemComponents)[number];
-export type Actor =
-	| { kind: 'admin'; subject: string }
-	| { kind: 'run'; runId: number; repositoryId?: never; runAttempt?: never }
-	| { kind: 'run'; runId: number; repositoryId: number; runAttempt: number }
-	| { kind: 'system'; component: SystemComponent }
-	| { kind: 'setup'; execution: string }
-	| { kind: 'setup-publishing' }
-	| { kind: 'merge'; login: string }
-	| { kind: 'notification'; destination: string }
-	| { kind: 'action-start'; repository: string; runId: number };
+export const actorSchema = Schema.Union([
+	mutableStruct({ kind: Schema.Literal('admin'), subject: Schema.String }),
+	mutableStruct({
+		kind: Schema.Literal('run'),
+		runId: Schema.Finite,
+		repositoryId: Schema.Finite,
+		runAttempt: Schema.Finite,
+	}),
+	mutableStruct({
+		kind: Schema.Literal('run'),
+		runId: Schema.Finite,
+		repositoryId: Schema.optional(Schema.Never),
+		runAttempt: Schema.optional(Schema.Never),
+	}),
+	mutableStruct({ kind: Schema.Literal('system'), component: Schema.Literals(systemComponents) }),
+	mutableStruct({ kind: Schema.Literal('setup'), execution: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('setup-publishing') }),
+	mutableStruct({ kind: Schema.Literal('merge'), login: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('notification'), destination: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('action-start'), repository: Schema.String, runId: Schema.Finite }),
+]);
+export type Actor = typeof actorSchema.Type;
 
 export const auditActions = [
 	'admin.reindex',

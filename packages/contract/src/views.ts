@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 import { approvalReadinessFields } from '@/domain/approval-readiness.ts';
+import { actorSchema } from '@/domain/audit.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { Grant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
@@ -9,12 +10,13 @@ import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
+import type { RecoveryAction } from '@/domain/recovery-actions.ts';
+import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
-import { actorSchema } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import {
 	workflowBeginPlannedEditView,
@@ -25,16 +27,11 @@ import {
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
-export type RecoveryAction = (typeof recoveryActions)[number];
 export const recoveryActionLabels: Record<RecoveryAction, string> = {
 	retry: 'Retry',
 	reconcile: 'Reconcile with GitHub',
 	redispatch: 'Release with the current workflow',
 };
-export function parseRecoveryAction(value: string | undefined): RecoveryAction | undefined {
-	return recoveryActions.find(action => action === value);
-}
 
 export const tones = ['ok', 'active', 'waiting', 'warn', 'error', 'neutral'] as const;
 export type Tone = (typeof tones)[number];
@@ -73,8 +70,16 @@ export interface Status {
 	detail?: string;
 }
 
-export type { ExecutionState };
-export { approvalRequest, executionStates, releaseSetRequest, retiredStates, undispatchedStates };
+export type { ExecutionState, RecoveryAction };
+export {
+	approvalRequest,
+	executionStates,
+	parseRecoveryAction,
+	recoveryActions,
+	releaseSetRequest,
+	retiredStates,
+	undispatchedStates,
+};
 
 export const executionPublicationView = mutableStruct({
 	id: Schema.String,

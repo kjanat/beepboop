@@ -5,6 +5,7 @@ import { routes } from '@/contract/routes.ts';
 import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/domain/managers/precommit.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { releaseAutomationEvent } from '@/domain/automation-events.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
@@ -341,7 +342,7 @@ export const releaseEndpoints = {
 				return yield* precondition('Hook manager is not enabled');
 			}
 			const event = yield* service.releaseEvents().event(input.releaseEventId);
-			if (event?.event !== 'release' || !event.release) {
+			if (event?.event !== releaseAutomationEvent || !event.release) {
 				return yield* notFound('release-event', 'Verified upstream release event required', input.releaseEventId);
 			}
 			const release = event.release;

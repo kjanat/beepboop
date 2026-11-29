@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { packageVersionChangedEvent } from '@/domain/automation-events.ts';
+import { packageVersionChangedEvent, releaseAutomationEvent } from '@/domain/automation-events.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -46,7 +46,7 @@ export const deliverPending = Effect.fnUntraced(function*(delivery: EventDeliver
 
 export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery, event: AutomationEvent) {
 	if (
-		event.event === 'release'
+		event.event === releaseAutomationEvent
 		&& (!event.release || event.release.repository.name !== event.source
 			|| event.release.version !== event.version)
 	) {

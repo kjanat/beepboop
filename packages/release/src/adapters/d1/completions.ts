@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { releaseAutomationEvent } from '@/domain/automation-events.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { isDecodingFailure } from '@/domain/problems/decoding.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
@@ -17,7 +18,9 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 export function completionMetadata(document: string, repositoryId: number): CompletionMetadata | undefined {
 	try {
 		const event = decodeEventV1(JSON.parse(document));
-		if (event.event !== 'release' || !event.release || event.release.repository.id !== repositoryId) return undefined;
+		if (event.event !== releaseAutomationEvent || !event.release || event.release.repository.id !== repositoryId) {
+			return undefined;
+		}
 		const sort = precedenceKey(event.release.version);
 		if (!sort) return undefined;
 		return {

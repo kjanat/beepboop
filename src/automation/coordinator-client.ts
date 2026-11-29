@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import type { BinaryProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
 import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
@@ -15,6 +15,7 @@ import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
 import { claimStep, nextStep, reportStep } from '@/domain/publication-ledger-protocol.ts';
+import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import type { StreamName } from '@/domain/stream-name.ts';

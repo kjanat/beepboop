@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
-import { auditActions, formatActor } from '@/domain/audit.ts';
+import { actorSchema, auditActions, formatActor } from '@/domain/audit.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { actorSchema, actorText } from '@/domain/stored-actor.ts';
+import { actorText } from '@/domain/stored-actor.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';
