@@ -6,6 +6,13 @@ import type { InboxEntry } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { InboxQueue } from '@/release/services/coordinator/retry-queue.ts';
 
+function deprecatedKindWarning({ delivery, event }: InboxEntry): Effect.Effect<void> {
+	if (!('deprecatedKind' in event)) return Effect.void;
+	return Effect.logWarning('inbox.deprecated').pipe(
+		Effect.annotateLogs({ delivery, kind: event.deprecatedKind, replacement: event.kind }),
+	);
+}
+
 export class InboxRouter extends Context.Service<InboxRouter, {
 	readonly route: (entry: InboxEntry) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/InboxRouter') {
@@ -14,7 +21,12 @@ export class InboxRouter extends Context.Service<InboxRouter, {
 		Effect.map(
 			Automation,
 			automation =>
-				InboxRouter.of({ route: entry => automation.receive(entry.delivery, entry.repositoryId, entry.event) }),
+				InboxRouter.of({
+					route: entry =>
+						deprecatedKindWarning(entry).pipe(
+							Effect.andThen(automation.receive(entry.delivery, entry.repositoryId, entry.event)),
+						),
+				}),
 		),
 	);
 }

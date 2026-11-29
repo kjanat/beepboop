@@ -62,16 +62,28 @@ export const pullRequestMerged = mutableStruct({
 export type PullRequestMerged = Decoded<typeof pullRequestMerged>;
 
 const mergedPullRequestEvent = mutableStruct({ kind: Schema.Literal('pull_request_merged'), merge: pullRequestMerged });
-type MergedPullRequestEvent = Decoded<typeof mergedPullRequestEvent>;
-const queuedSetupMergeEvent = mutableStruct({ kind: Schema.Literal('setup_merged'), merge: pullRequestMerged });
+export const deprecatedSetupMergeKind = 'setup_merged';
+const queuedSetupMergeEvent = mutableStruct({
+	kind: Schema.Literal(deprecatedSetupMergeKind),
+	merge: pullRequestMerged,
+});
 type QueuedSetupMergeEvent = Decoded<typeof queuedSetupMergeEvent>;
+const deprecatedMergedPullRequestEvent = mutableStruct({
+	...mergedPullRequestEvent.fields,
+	deprecatedKind: Schema.Literal(deprecatedSetupMergeKind),
+});
+type DeprecatedMergedPullRequestEvent = Decoded<typeof deprecatedMergedPullRequestEvent>;
 const legacySetupMergeEvent = queuedSetupMergeEvent.pipe(
-	Schema.decodeTo(mergedPullRequestEvent, {
-		decode: SchemaGetter.transform((event): MergedPullRequestEvent => ({
+	Schema.decodeTo(deprecatedMergedPullRequestEvent, {
+		decode: SchemaGetter.transform((event): DeprecatedMergedPullRequestEvent => ({
 			kind: 'pull_request_merged',
 			merge: event.merge,
+			deprecatedKind: deprecatedSetupMergeKind,
 		})),
-		encode: SchemaGetter.transform((event): QueuedSetupMergeEvent => ({ kind: 'setup_merged', merge: event.merge })),
+		encode: SchemaGetter.transform((event): QueuedSetupMergeEvent => ({
+			kind: deprecatedSetupMergeKind,
+			merge: event.merge,
+		})),
 	}),
 );
 

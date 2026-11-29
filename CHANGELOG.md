@@ -104,6 +104,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `identity` field of `POST /api/workflow/token` is now `includeBotIdentity`. A request with `identity` still returns the bot identity and logs `route.deprecated` with the field and its replacement.
 - The `register` field of `POST /api/authenticators/options` is now `kind`. A request with `register` still answers and logs `route.deprecated` with the field and its replacement.
 - The publication field `channel` of `POST /api/workflow/report` is now `distTag`. A report with `channel` still sets the dist tag and logs `route.deprecated` with the field and its replacement.
+- A queued webhook event stored under the earlier kind `setup_merged` still runs as a merged pull request, and the coordinator logs `inbox.deprecated` with the kind and its replacement `pull_request_merged`.
 - The `channel` field of a package that the publication ledger hands to `actions/publish` is now `distTag`. The publish runtime still reads a dist tag sent as `channel` and warns.
 - The `gitId` output of `actions/token` is now `git-identity`. Both carry the same JSON. `actions/token` warns that `gitId` is deprecated and names `git-identity`. Setup writes `git-identity` into the workflows it generates, and moves a `publish-refs` step that reads `gitId` to `git-identity`.
 - The `credentials` input of `actions/publish` is now `credential-env`. The old input still maps environment variables to aliases and warns.
