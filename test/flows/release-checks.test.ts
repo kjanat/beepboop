@@ -208,10 +208,10 @@ test(
 		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
 		const container = await experimental_AstroContainer.create();
 		const buttons = async () => {
-			const [run] = await releaseExecutions(api);
+			const [execution] = await releaseExecutions(api);
 			const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-				props: { run, now: Date.now() },
-				request: new Request(`${origin}/runs`),
+				props: { execution, now: Date.now() },
+				request: new Request(`${origin}/executions`),
 			});
 			return [...html.matchAll(/name="choice" value="(\w+)"/g)].map(match => match[1]);
 		};
