@@ -11,7 +11,15 @@ import {
 	widget,
 	widgetConfiguration,
 } from '@root/test/support/repositories.ts';
-import { applySetup, discoverSetup, editPull, previewSetup, withDefaultPreset } from '@root/test/support/setup.ts';
+import {
+	applySetup,
+	discoverSetup,
+	editPull,
+	previewSetup,
+	saveSetupDocument,
+	storedSetupDocument,
+	withDefaultPreset,
+} from '@root/test/support/setup.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -2663,21 +2671,14 @@ const configured = (repository: Parameters<typeof world.github.file>[0], ref: st
 
 test('a body edit ticks a package that the saved options from an older discovery did not offer', async () => {
 	const { repository, pull } = await gadgetSetup();
-	const row = decodeSync(
-		mutableStruct({ document: Schema.String }),
-		await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id).first(),
-	);
 	const saved = decodeSync(
 		looseStruct({
 			options: mutableArray(looseStruct({ kind: Schema.String, package: Schema.optional(Schema.String) })),
 		}),
-		JSON.parse(row.document),
+		await storedSetupDocument(world, repository.id),
 	);
 	saved.options = saved.options.filter(option => option.package !== 'pkg:npm/gadget');
-	await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
-		JSON.stringify(saved),
-		repository.id,
-	).run();
+	await saveSetupDocument(world, repository.id, saved);
 	const ticked = pull.body.replace(
 		/- \[ \] (<!-- beepboop:choice:package:main:pkg%3Anpm%2Fgadget -->)/,
 		'- [x] $1',
@@ -3059,10 +3060,8 @@ test('a refresh that started before a newer setup edit neither pushes nor rewrit
 	world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the default branch');
 	world.network.serve('api.github.com', async request => {
 		if (new URL(request.url).pathname.includes('/rules/branches/')) {
-			await world.db.prepare(
-				"UPDATE setup_documents SET document=json_set(document, '$.edit', 1) WHERE repository_id=?",
-			)
-				.bind(repository.id).run();
+			const saved = decodeSync(looseStruct({}), await storedSetupDocument(world, repository.id));
+			await saveSetupDocument(world, repository.id, { ...saved, edit: 1 });
 		}
 		return world.github.handle(request);
 	});
@@ -3277,14 +3276,7 @@ for (const observed of [false, true]) {
 
 test('a saved setup preview stores the readable choice names, and an earlier saved preview still loads', async () => {
 	const { repository, api, pull } = await gadgetSetup();
-	const stored = async () =>
-		JSON.parse(
-			decodeSync(
-				mutableStruct({ document: Schema.String }),
-				await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id)
-					.first(),
-			).document,
-		);
+	const stored = async () => decodeSync(looseStruct({}), await storedSetupDocument(world, repository.id));
 	const savedChoices = async () =>
 		decodeSync(looseStruct({ choices: looseStruct({ streams: mutableArray(Schema.Unknown) }) }), await stored())
 			.choices;
@@ -3297,27 +3289,24 @@ test('a saved setup preview stores the readable choice names, and an earlier sav
 	expect(JSON.stringify(readable)).not.toMatch(/"(?:versioning|required|triggers)"/);
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name });
 	expect(JSON.stringify(preview.body)).toContain('"versionScope":"one-for-stream"');
-	await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
-		JSON.stringify({
-			...await stored(),
-			choices: {
-				streams: [{
-					name: 'main',
-					packages: ['pkg:npm/widget'],
-					required: ['pkg:npm/widget'],
-					versioning: 'workspace',
-					release: {
-						file: 'release.yml',
-						job: 'release',
-						triggers: 'review',
-						commands: 'npm publish',
-						publicationSteps: {},
-					},
-				}],
-			},
-		}),
-		repository.id,
-	).run();
+	await saveSetupDocument(world, repository.id, {
+		...await stored(),
+		choices: {
+			streams: [{
+				name: 'main',
+				packages: ['pkg:npm/widget'],
+				required: ['pkg:npm/widget'],
+				versioning: 'workspace',
+				release: {
+					file: 'release.yml',
+					job: 'release',
+					triggers: 'review',
+					commands: 'npm publish',
+					publicationSteps: {},
+				},
+			}],
+		},
+	});
 	world.github.push(repository, { 'README.md': '# widget\n' }, 'Add a readme');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(await savedChoices()).toEqual(readable);

@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { applyChoices, editPull, previewSetup, withDefaultPreset } from '@root/test/support/setup.ts';
+import {
+	applyChoices,
+	editPull,
+	previewSetup,
+	saveSetupDocument,
+	storedSetupDocument,
+	withDefaultPreset,
+} from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
@@ -674,19 +681,12 @@ test('a setup update whose saved choices lost observed needs and publications ge
 		}),
 	});
 	const lose = async () => {
-		const row = decodeSync(
-			mutableStruct({ document: Schema.String }),
-			await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id).first(),
-		);
-		const { observationsKept: _kept, ...saved } = decodeSync(document, JSON.parse(row.document));
+		const { observationsKept: _kept, ...saved } = decodeSync(document, await storedSetupDocument(world, repository.id));
 		saved.inferred = false;
 		for (const stream of saved.choices.streams) {
 			stream.observe = stream.observe?.map(({ needs: _needs, ...entry }) => ({ ...entry, publications: [] }));
 		}
-		await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
-			JSON.stringify(saved),
-			repository.id,
-		).run();
+		await saveSetupDocument(world, repository.id, saved);
 	};
 	const workflows = mutableStruct({
 		streams: mutableStruct({ main: mutableStruct({ workflows: mutableRecord(Schema.String, looseStruct({})) }) }),

@@ -16,6 +16,7 @@ import { setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.t
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
+import { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 
 export function withDefaultPreset(file: string): unknown {
 	const value: unknown = JSON.parse(file);
@@ -25,6 +26,18 @@ export function withDefaultPreset(file: string): unknown {
 		|| !Predicate.isObject(base)
 	) return value;
 	return Result.getOrThrow(mergeConfiguration({ ...base }, { ...value }));
+}
+
+export function storedSetupDocument(world: World, repositoryId: number): Promise<unknown> {
+	return Effect.runPromise(
+		new SetupDocumentStore(world.db).document(repositoryId).pipe(
+			Effect.flatMap(document => document === undefined ? Effect.undefined : fromJson(document)),
+		),
+	);
+}
+
+export function saveSetupDocument(world: World, repositoryId: number, document: unknown): Promise<void> {
+	return Effect.runPromise(new SetupDocumentStore(world.db).save(repositoryId, document));
 }
 
 export function resolvedRepositoryConfiguration(snapshot: Snapshot): Promise<Configuration> {

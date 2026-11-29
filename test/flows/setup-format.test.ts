@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { licenseText, npmManifest } from '@root/test/support/repositories.ts';
-import { applyChoices, previewSetup } from '@root/test/support/setup.ts';
+import { applyChoices, previewSetup, saveSetupDocument, storedSetupDocument } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
@@ -352,11 +352,7 @@ const savedDocument = looseStruct({
 	formatOnly: Schema.optional(Schema.Boolean),
 });
 async function savedSetupDocument(repository: Repository) {
-	const row = decodeSync(
-		mutableStruct({ document: Schema.String }),
-		await world.db.prepare('SELECT document FROM setup_documents WHERE repository_id=?').bind(repository.id).first(),
-	);
-	return decodeSync(savedDocument, JSON.parse(row.document));
+	return decodeSync(savedDocument, await storedSetupDocument(world, repository.id));
 }
 test('an outdated configuration without saved choices gets one format PR with auto-merge', async () => {
 	const { repository, canonical } = await handConfigured();
@@ -378,10 +374,10 @@ test('an outdated configuration without saved choices gets one format PR with au
 test('a setup document without choices gets a format PR', async () => {
 	const { repository, canonical } = await managed();
 	repository.allowAutoMerge = true;
-	await world.db.prepare('UPDATE setup_documents SET document=? WHERE repository_id=?').bind(
-		JSON.stringify({ url: `https://github.com/${repository.name}/pull/1`, content: canonical }),
-		repository.id,
-	).run();
+	await saveSetupDocument(world, repository.id, {
+		url: `https://github.com/${repository.name}/pull/1`,
+		content: canonical,
+	});
 	rewrite(repository, legacyConfiguration);
 	await tick();
 	expect(setupPulls(repository).map(pull => [pull.state, pull.autoMerge])).toEqual([['open', 'SQUASH']]);
