@@ -649,7 +649,7 @@ function drafted(
 				const previousAlias = object(object(current.workflows).aliases), aliasRefs = object(previousAlias.refs);
 				const ownedAlias = previousAlias.file === file && aliasRefs.phase === 'aliases'
 					&& Array.isArray(previousAlias.needs) && previousAlias.needs.length === 1
-					&& previousAlias.needs[0] === 'release'
+					&& previousAlias.needs[0] === releaseOperation
 					&& Array.isArray(aliasRefs.aliases) && aliasRefs.aliases.length === 2 && aliasRefs.aliases.includes('major')
 					&& aliasRefs.aliases.includes('minor');
 				if (
@@ -671,7 +671,7 @@ function drafted(
 					bindings.aliases = {
 						file,
 						ref: snapshot.repository.defaultBranch,
-						needs: ['release'],
+						needs: [releaseOperation],
 						publications: [],
 						refs: { phase: 'aliases', prefix: alias.tagPrefix, aliases: ['major', 'minor'] },
 					};

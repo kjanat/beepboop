@@ -6,6 +6,7 @@ import { literalPrefix } from '@/discovery/release-graph/workflows.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import { reservedOperations } from '@/domain/release-operation.ts';
 import { latestTag, tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
@@ -36,7 +37,9 @@ function list(values: string[]): string {
 }
 function bindingName(file: string, taken: Set<string>): string {
 	const stem = slug(file.replace(/\.ya?ml$/, ''));
-	let name = identifierPattern.test(stem) && stem !== 'prepare' && stem !== 'release' ? stem : `observe-${stem}`;
+	let name = identifierPattern.test(stem) && !reservedOperations.some(operation => operation === stem)
+		? stem
+		: `observe-${stem}`;
 	name = name.slice(0, 64);
 	const candidate = unusedName(name, index => `${name.slice(0, 60)}-${index}`, used => taken.has(used));
 	taken.add(candidate);

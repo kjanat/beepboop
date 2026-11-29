@@ -8,7 +8,7 @@ import {
 } from '@/domain/binary-platforms.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Operation } from '@/domain/release-operation.ts';
-import { reservedOperations } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { approvalPolicies, configurableStarts, versionBumps } from '@/domain/release-start.ts';
 import { versionPrMerges } from '@/domain/setup-terms.ts';
 import { bumpable, startable } from '@/setup/contract.ts';
@@ -174,8 +174,8 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 				const { binaries: _binaries, ...rest } = chosen;
 				return builds.length && targets.length ? { ...rest, binaries: { builds, targets } } : rest;
 			};
-			const prepare = handover('prepare', binding('prepare')),
-				releaseWorkflow = built(handover('release', binding('release')));
+			const prepare = handover(prepareOperation, binding(prepareOperation)),
+				releaseWorkflow = built(handover(releaseOperation, binding(releaseOperation)));
 			const versions = own.flatMap(option => option.kind === 'versioning' && state(option) ? [option.value] : []);
 			const policies = own.flatMap(option => option.kind === 'approval' && state(option) ? [option.value] : []);
 			const approval = policies.find(value => value !== stream.approval) ?? policies[0];

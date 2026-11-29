@@ -15,6 +15,7 @@ import { publishable } from '@/domain/package-publication.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Operation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -212,9 +213,9 @@ export function suggested(
 			required: Array.isArray(current.required)
 				? current.required.map(value => selectorKey(String(value), inventory.packages))
 				: selected.filter(id => requirablePackage(inventory.packages.find(pkg => packageId(pkg) === id))),
-			prepare: choose('prepare'),
+			prepare: choose(prepareOperation),
 			release: proposeBinaries(
-				choose('release'),
+				choose(releaseOperation),
 				safeDecode(workflowSetup, object(object(current.release).workflow).setup).success
 					|| observe.some(entry =>
 						entry.publications.includes(selectorKey(`pkg:github/${snapshot.repository.name}`, inventory.packages))

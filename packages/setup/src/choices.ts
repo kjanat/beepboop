@@ -99,9 +99,9 @@ export function completeChoices(
 			};
 			const operations = stream.operations?.map(entry => {
 				const scope = { name: stream.name, packages: chosen.filter(pkg => entry.publications.includes(pkg.id)) };
-				const commands = refreshedCommands('release', entry.commands, scope, candidates, context);
+				const commands = refreshedCommands(releaseOperation, entry.commands, scope, candidates, context);
 				const generated = commands !== ''
-					&& (commands === suggestedCommands('release', scope, context) || crateScript(commands));
+					&& (commands === suggestedCommands(releaseOperation, scope, context) || crateScript(commands));
 				return {
 					...entry,
 					commands,
@@ -121,9 +121,9 @@ export function completeChoices(
 			const bump = stream.bump ?? (bumped.success ? bumped.data : undefined);
 			const merged = safeDecode(versionPrMerge, object(stored.prepare).versionPrMerge);
 			const merge = stream.versionPrMerge ?? (merged.success ? merged.data : undefined);
-			const prepare = complete('prepare', stream.prepare),
+			const prepare = complete(prepareOperation, stream.prepare),
 				releaseWorkflow = complete(
-					'release',
+					releaseOperation,
 					stream.release ?? (stream.actionRelease
 						? {
 							file: 'release.yml',

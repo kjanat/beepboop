@@ -377,7 +377,7 @@ export function integrateReleaseWorkflow(
 		const built = Object.keys(jobs).filter(name => ownedBinaryJob(name, object(jobs[name])));
 		if (
 			existing && (Object.keys(jobs).length - built.length !== 2
-				|| !guards(jobs[prepareJob], 'prepare') || !guards(jobs[publishJob], releaseOperation)
+				|| !guards(jobs[prepareJob], prepareOperation) || !guards(jobs[publishJob], releaseOperation)
 				|| Object.keys(object(raw.on)).some(event => event !== 'workflow_dispatch'))
 		) {
 			return fail('shared workflows need separate preparation and publication jobs guarded by beepboop_operation');

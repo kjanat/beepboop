@@ -5,6 +5,7 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { observedTagPrefix, tagRefPrefix } from '@/domain/ref-policy.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
@@ -172,7 +173,11 @@ function completeTaggedStream(
 		...rest,
 		...(version === undefined && versionSource ? { versionSource } : {}),
 		...(starter
-			? { observe: (stream.observe ?? []).map(entry => entry === starter ? { ...entry, needs: ['release'] } : entry) }
+			? {
+				observe: (stream.observe ?? []).map(entry =>
+					entry === starter ? { ...entry, needs: [releaseOperation] } : entry
+				),
+			}
 			: {}),
 		...(Object.keys(needs).length ? { needs } : {}),
 		packages: [...stream.packages, ...added],
