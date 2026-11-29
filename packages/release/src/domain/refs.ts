@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import type { Stream } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
@@ -22,7 +23,7 @@ function moduleTags(packages: readonly Package[], references: string[]): ModuleT
 }
 export function streamModuleTags(
 	packages: readonly Package[],
-	stream: { packages?: string[]; companionModules?: string[] } | undefined,
+	stream: Pick<Stream, 'packages' | 'companionModules'> | undefined,
 ): ModuleTag[] {
 	return moduleTags(packages, [...stream?.packages ?? [], ...stream?.companionModules ?? []]);
 }
@@ -31,7 +32,7 @@ export function tagPrefixes(tags: readonly ModuleTag[]): string[] {
 }
 export function streamModuleTagPrefixes(
 	packages: readonly Package[],
-	stream: { packages?: string[]; companionModules?: string[] } | undefined,
+	stream: Pick<Stream, 'packages' | 'companionModules'> | undefined,
 ): string[] {
 	return tagPrefixes(streamModuleTags(packages, stream));
 }
