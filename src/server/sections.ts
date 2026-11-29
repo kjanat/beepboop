@@ -3,7 +3,7 @@ export const sections = [
 	'repositories',
 	'packages',
 	'notifications',
-	'prepare',
+	'releases',
 	'executions',
 	'winget',
 	'secrets',
@@ -44,7 +44,7 @@ export const sectionPages = {
 		title: 'Notifications',
 		description: 'Choose where package releases are announced.',
 	},
-	prepare: {
+	releases: {
 		path: '/releases',
 		nav: 'Prepare a release',
 		title: 'Prepare a release',

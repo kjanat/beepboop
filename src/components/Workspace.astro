@@ -53,7 +53,7 @@ const [view, outage] = await Effect.runPromise(
 	{view.section === 'repositories' && <Repositories data={view} />}
 	{view.section === 'packages' && <Packages data={view} />}
 	{view.section === 'notifications' && <Notifications data={view} />}
-	{view.section === 'prepare' && <Releases data={view} />}
+	{view.section === 'releases' && <Releases data={view} />}
 	{view.section === 'executions' && <Executions data={view} />}
 	{view.section === 'winget' && <WinGet data={view} />}
 	{view.section === 'secrets' && <Secrets data={view} />}

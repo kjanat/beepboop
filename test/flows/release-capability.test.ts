@@ -113,7 +113,7 @@ async function rendered(component: 'Releases' | 'Repositories', query: string) {
 	const section = component === 'Releases' ? 'prepare' : 'repositories';
 	const context = { env: world.env, actor: adminSubject, query: Object.fromEntries(new URLSearchParams(query)) };
 	const data = component === 'Releases'
-		? await world.run(loaders.prepare(context))
+		? await world.run(loaders.releases(context))
 		: await world.run(loaders.repositories(context));
 	const loaded: unknown = await import(join(import.meta.dir, `../../src/components/${component}.astro`));
 	const container = await experimental_AstroContainer.create();

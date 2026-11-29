@@ -25,7 +25,7 @@ import { workflowChoices } from '@/server/views/workflows.ts';
 import { primaryStatus } from '@/ui/destinations.ts';
 
 interface Props {
-	data: ViewOf<'prepare'>;
+	data: ViewOf<'releases'>;
 }
 const { data } = Astro.props;
 const available = data.repositories.flatMap(r => {
@@ -117,7 +117,7 @@ const preparations = data.executions.filter(e =>
 	</article>
 ) : (
 	 <>
-		 <form class="selection" method="get" action={sectionPages.prepare.path}>
+		 <form class="selection" method="get" action={sectionPages.releases.path}>
 			 <label>
 				 Repository
 				 <select name="repository">
