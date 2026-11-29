@@ -12,7 +12,14 @@ import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { LedgerEntry, LedgerPackage } from '@/publication/contract.ts';
-import { claimStep, nextStep, publishWaitMinutes, releasedState, settledStep } from '@/publication/contract.ts';
+import {
+	claimStep,
+	nextStep,
+	publishRunnerPaths,
+	publishWaitMinutes,
+	releasedState,
+	settledStep,
+} from '@/publication/contract.ts';
 import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
 export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}
@@ -282,11 +289,11 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 				)
 			),
 		);
-	const next = () => step('/api/workflow/publish/next', nextStep, {});
+	const next = () => step(publishRunnerPaths.next, nextStep, {});
 	const claim = (pkg: LedgerPackage, digest: string) =>
-		step('/api/workflow/publish/claim', claimStep, { purl: pkg.purl, digest });
+		step(publishRunnerPaths.claim, claimStep, { purl: pkg.purl, digest });
 	const report = (pkg: LedgerPackage, outcome: Report) =>
-		step('/api/workflow/publish/report', settledStep, {
+		step(publishRunnerPaths.report, settledStep, {
 			purl: pkg.purl,
 			...outcome,
 			...(outcome.outcome === 'published' ? { moveOn: true } : {}),
@@ -297,7 +304,7 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 		if (secrets) return secrets;
 		const aliases = [...new Set(Object.values(runner.credentials))];
 		const granted = aliases.length
-			? yield* runner.call('/api/workflow/credentials', { executionId: runner.executionId, aliases })
+			? yield* runner.call(publishRunnerPaths.credentials, { executionId: runner.executionId, aliases })
 			: {};
 		const values = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
 		for (const value of Object.values(values)) yield* mask(value);

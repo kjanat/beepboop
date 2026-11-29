@@ -55,6 +55,13 @@ export const settledStep = settled;
 export const reportStep = Schema.Union([wait, settled]);
 export type ReportStep = Decoded<typeof reportStep>;
 
+export const publishRunnerPaths = {
+	next: '/api/workflow/publish/next',
+	claim: '/api/workflow/publish/claim',
+	report: '/api/workflow/publish/report',
+	credentials: '/api/workflow/credentials',
+} as const;
+
 export const publishNextRequest = mutableStruct({ executionId: text });
 export const publishClaimRequest = mutableStruct({ executionId: text, purl: text, digest: text });
 export const publishReportRequest = Schema.Union([

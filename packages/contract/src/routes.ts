@@ -45,6 +45,7 @@ import {
 	publishClaimRequest,
 	publishNextRequest,
 	publishReportRequest,
+	publishRunnerPaths,
 	reportStep,
 } from '@/publication/contract.ts';
 import { preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
@@ -623,7 +624,7 @@ export const routes = {
 	}),
 	workflowCredentials: route({
 		method: 'POST',
-		path: '/api/workflow/credentials',
+		path: publishRunnerPaths.credentials,
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({ executionId: text, aliases: mutableArray(text) }),
@@ -676,7 +677,7 @@ export const routes = {
 	}),
 	workflowPublishNext: route({
 		method: 'POST',
-		path: '/api/workflow/publish/next',
+		path: publishRunnerPaths.next,
 		auth: 'workflow',
 		idempotent: true,
 		request: publishNextRequest,
@@ -684,7 +685,7 @@ export const routes = {
 	}),
 	workflowPublishClaim: route({
 		method: 'POST',
-		path: '/api/workflow/publish/claim',
+		path: publishRunnerPaths.claim,
 		auth: 'workflow',
 		idempotent: true,
 		request: publishClaimRequest,
@@ -692,7 +693,7 @@ export const routes = {
 	}),
 	workflowPublishReport: route({
 		method: 'POST',
-		path: '/api/workflow/publish/report',
+		path: publishRunnerPaths.report,
 		auth: 'workflow',
 		idempotent: true,
 		request: publishReportRequest,
