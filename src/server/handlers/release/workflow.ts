@@ -1,5 +1,4 @@
 import { Effect } from 'effect';
-import type { DispatchedExecution } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
@@ -20,7 +19,8 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
+import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
+import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import {
 	preparedFilesMatchingPlan,
@@ -32,15 +32,6 @@ import { deprecatedField, workflow, workflowToken } from '@/server/handlers/kit.
 import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
 import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
 
-export function dispatchedExecution(execution: Execution): DispatchedExecution {
-	return {
-		repositoryId: execution.repositoryId,
-		state: execution.state,
-		...(execution.runId === undefined ? {} : { runId: execution.runId }),
-		...(execution.workflow ? { workflow: { file: execution.workflow.file, ref: execution.workflow.ref } } : {}),
-		runTitle: expectedRunTitle(execution),
-	};
-}
 function publication({ required, channel, ...reported }: ReportedPublication): Publication {
 	const distTag = reported.distTag ?? channel;
 	return { ...reported, ...(distTag === undefined ? {} : { distTag }), required: required !== false };

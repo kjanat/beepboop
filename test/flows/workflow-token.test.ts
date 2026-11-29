@@ -2,14 +2,15 @@ import { expect, test } from 'bun:test';
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { Effect, Option, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { DispatchedExecution, TokenIssuer } from '@/auth/workflow-token.ts';
+import type { TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken, tokenPermissions } from '@/auth/workflow-token.ts';
+import type { DispatchedExecution } from '@/domain/dispatched-execution.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
-import { dispatchedExecution } from '@/server/handlers/release/workflow.ts';
 
 const identity: RunIdentity = {
 	repositoryId: 1,

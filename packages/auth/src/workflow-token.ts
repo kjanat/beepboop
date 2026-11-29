@@ -3,9 +3,9 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
+import type { DispatchedExecution } from '@/domain/dispatched-execution.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates } from '@/domain/execution-state-groups.ts';
-import type { ExecutionState } from '@/domain/execution-states.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
 import { array, record } from '@/domain/parsing/schema-result.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
@@ -105,14 +105,6 @@ const sameDefinition = Effect.fnUntraced(function*(
 	const paths = yield* definitionPaths(current);
 	return Option.isSome(paths) && definition(current, paths.value) === definition(run, paths.value);
 });
-
-export interface DispatchedExecution {
-	readonly repositoryId: number;
-	readonly state: ExecutionState;
-	readonly runId?: number;
-	readonly workflow?: { readonly file: string; readonly ref: string };
-	readonly runTitle: string;
-}
 
 export interface TokenAudit {
 	audit(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
