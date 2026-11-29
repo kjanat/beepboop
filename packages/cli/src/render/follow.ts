@@ -223,7 +223,9 @@ export function followRelease(
 						return;
 					}
 					spinner.update(
-						`Version commit ${look.sha(prepared.head)} is on ${followed.defaultBranch ?? 'the default branch'}. Waiting for Beepboop to see it`,
+						`Version commit ${look.sha(prepared.head)} is on ${
+							followed.defaultBranch ?? 'the default branch'
+						}. Waiting for Beepboop to see it`,
 					);
 				}
 			}

@@ -176,7 +176,11 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 							execution.releaseSet.operationCount = compiled.length;
 						}
 					}
-					const value: ReleaseSetRecord = { target, ids: compiled.map(execution => executionIdentifier.make(execution.id)), workflowId };
+					const value: ReleaseSetRecord = {
+						target,
+						ids: compiled.map(execution => executionIdentifier.make(execution.id)),
+						workflowId,
+					};
 					const members = compiled.map((execution): Committed => ({
 						entity: 'execution',
 						id: execution.id,

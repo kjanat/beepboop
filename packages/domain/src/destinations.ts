@@ -39,7 +39,12 @@ export type RegistryState =
 	| { state: 'missing' }
 	| { state: 'failed'; reason: string }
 	| { state: 'unchecked' };
-export const registryStateNames = ['published', 'missing', 'failed', 'unchecked'] as const satisfies readonly RegistryState[
+export const registryStateNames = [
+	'published',
+	'missing',
+	'failed',
+	'unchecked',
+] as const satisfies readonly RegistryState[
 	'state'
 ][];
 export type RegistryStateName = (typeof registryStateNames)[number];

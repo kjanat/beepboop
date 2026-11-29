@@ -32,7 +32,9 @@ export function missingPublications(execution: Execution): readonly string[] {
 		|| execution.operation === prepareOperation
 	) return [];
 	return requiredPublications(execution).filter(id =>
-		!execution.publications.some(publication => matchesPublication(id, publication) && publication.outcome === 'succeeded')
+		!execution.publications.some(publication =>
+			matchesPublication(id, publication) && publication.outcome === 'succeeded'
+		)
 	);
 }
 
