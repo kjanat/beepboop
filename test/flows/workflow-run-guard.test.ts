@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
-import type { RunBinding, RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
-import { WorkflowRunGuard } from '@/auth/actions-oidc.ts';
+import type { RunExpectation, RunIdentity } from '@/auth/actions-oidc.ts';
 import { decodeError } from '@/kernel/errors/decoding.ts';
+import type { RunBinding } from '@/release/services/coordinator/workflow-run-guard.ts';
+import { WorkflowRunGuard } from '@/release/services/coordinator/workflow-run-guard.ts';
 
 const identity: RunIdentity = {
 	repositoryId: 41,
@@ -27,7 +28,7 @@ const bound: RunBinding = {
 };
 
 const changes: Record<string, Partial<RunBinding>> = {
-	state: { state: 'queued' },
+	state: { state: 'dispatching' },
 	repositoryId: { repositoryId: 42 },
 	runId: { runId: 901 },
 	unboundRun: { runId: undefined },
