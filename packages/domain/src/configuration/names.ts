@@ -250,11 +250,12 @@ function renamedKeysAt(
 	value: unknown,
 	renames: readonly Rename[],
 	path: string,
+	replacementPath: string = path,
 ): DeprecatedKey[] {
 	if (!isRecord(value)) return [];
 	return renames.flatMap(rename =>
 		Object.hasOwn(value, rename.from)
-			? [{ kind: 'renamed' as const, key: `${path}.${rename.from}`, replacement: `${path}.${rename.to}` }]
+			? [{ kind: 'renamed' as const, key: `${path}.${rename.from}`, replacement: `${replacementPath}.${rename.to}` }]
 			: []
 	);
 }
@@ -264,14 +265,23 @@ function removedKeysAt(value: unknown, removed: readonly string[], path: string)
 	return removed.flatMap(key => Object.hasOwn(value, key) ? [{ kind: 'removed' as const, key: `${path}.${key}` }] : []);
 }
 
-function bindingDeprecations(value: unknown, path: string): DeprecatedKey[] {
-	return isRecord(value) ? renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`) : [];
+function bindingDeprecations(value: unknown, path: string, replacementPath: string = path): DeprecatedKey[] {
+	return isRecord(value)
+		? renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`)
+		: [];
 }
 
-function roleDeprecations(value: unknown, renames: readonly Rename[], path: string): DeprecatedKey[] {
+function roleDeprecations(
+	value: unknown,
+	renames: readonly Rename[],
+	path: string,
+	replacementPath: string = path,
+): DeprecatedKey[] {
 	return [
-		...renamedKeysAt(value, renames, path),
-		...(isRecord(value) ? bindingDeprecations(value.workflow, `${path}.workflow`) : []),
+		...renamedKeysAt(value, renames, path, replacementPath),
+		...(isRecord(value)
+			? bindingDeprecations(value.workflow, `${path}.workflow`, `${replacementPath}.workflow`)
+			: []),
 	];
 }
 
@@ -297,7 +307,7 @@ function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
 		...renamedKeysAt(value, toReadable.stream, path),
 		...roleDeprecations(value.prepare, toReadable.prepare, `${path}.prepare`),
 		...removedKeysAt(value.prepare, removedPrepareKeys, `${path}.prepare`),
-		...roleDeprecations(value[stage], toReadable.release, `${path}.${stage}`),
+		...roleDeprecations(value[stage], toReadable.release, `${path}.${stage}`, `${path}.${releaseOperation}`),
 		...Object.entries(workflows).flatMap(([name, binding]) =>
 			bindingDeprecations(binding, `${path}.workflows.${name}`)
 		),

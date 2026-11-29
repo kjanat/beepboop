@@ -105,6 +105,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The warning for a deprecated key under `streams.<s>.promote`, such as `promote.approval` or `promote.workflow.setup.triggers`, names its replacement under `streams.<s>.release`. It named a replacement under the deprecated `promote` key.
 - The CLI marks a cancelled run or publication as failed and a run that waits for you, is blocked or is uncertain with ▲, the tones the dashboard shows. It marked a cancelled run as skipped and the others as waiting. The run card offers **Release with the current workflow** for a failed or cancelled release that ran, as `beepboop executions recover ID --action redispatch` does. A recover button that names an unknown action is refused instead of checking the workflow outcome.
 - The activity log names a credential grant by the merge of a setup PR as "Setup PR merged by" and the login, a credential read during setup publishing as "Beepboop setup", a notification delivery as "Notification delivery", and a release started by the Start release workflow as "Workflow run" with a link to the run. It named each of them "Administrator".
 - Discovery counts a workflow named after promoting as a publishing workflow again, and a step or script command that promotes a release to an alias tag as an alias. The release form offers **Promote prerelease to stable** again.

@@ -1023,7 +1023,10 @@ test('deprecated keys name the file or preset that uses them', async () => {
 	const file = {
 		extends: ['github>octo/presets:release#' + 'a'.repeat(40)],
 		streams: {
-			main: { promote: { approval: 'merge' }, workflows: { release: { file: 'release.yml', mode: 'observe' } } },
+			main: {
+				promote: { approval: 'merge', workflow: { file: 'release.yml', setup: { triggers: 'preserve' } } },
+				workflows: { release: { file: 'release.yml', mode: 'observe' } },
+			},
 		},
 	};
 	const resolved = await Effect.runPromise(
@@ -1033,7 +1036,8 @@ test('deprecated keys name the file or preset that uses them', async () => {
 	expect(deprecatedKeyDiagnostics(resolved.deprecatedKeys).map(entry => entry.message)).toEqual([
 		'.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.',
 		'.github/beepboop.json: streams.main.workflows.release is deprecated. Use streams.main.workflows.observe-release.',
-		'.github/beepboop.json: streams.main.promote.approval is deprecated. Use streams.main.promote.publishWhen.',
+		'.github/beepboop.json: streams.main.promote.approval is deprecated. Use streams.main.release.publishWhen.',
+		'.github/beepboop.json: streams.main.promote.workflow.setup.triggers is deprecated. Use streams.main.release.workflow.setup.existingTriggers.',
 		'Preset github>octo/presets:release#' + 'a'.repeat(40)
 		+ ': streams.main.versioning is deprecated. Use streams.main.versionScope.',
 		'Preset github>octo/presets:release#' + 'a'.repeat(40)
