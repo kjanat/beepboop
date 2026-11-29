@@ -384,7 +384,7 @@ export function adoptionMarkdown(graph: ReleaseGraph, snapshot: Snapshot): strin
 	}
 	if (graph.omissions.length) {
 		lines.push('### Left out', '');
-		for (const omission of graph.omissions) lines.push(`- ${omission.subject}: ${omission.reason}.`);
+		for (const omission of graph.omissions) lines.push(`- ${code(omission.subject)}: ${omission.reason}.`);
 		lines.push('');
 	}
 	if (graph.notes.length) {

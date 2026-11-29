@@ -1110,7 +1110,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 	for (const workflow of workflows) {
 		if (workflow.truncated) {
 			omissions.push({
-				subject: code(workflow.file),
+				subject: workflow.file,
 				reason: 'reaches more reusable workflow calls than inference follows, so some publications may be missing',
 			});
 		}
@@ -1118,7 +1118,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		const previews = effects.filter(({ effect }) => effect.kind === 'preview');
 		if (previews.length && workflow.events.every(event => /^pull_request/.test(event) || event === 'push')) {
 			omissions.push({
-				subject: code(workflow.file),
+				subject: workflow.file,
 				reason: 'publishes pull-request preview packages, which are not releases',
 			});
 			continue;
@@ -1130,7 +1130,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			if (dispatches.length || (tags && workflow.events.some(event => event !== 'pull_request'))) {
 				initiators.push({ workflow, dispatches, tags });
 			} else if (effects.some(({ effect }) => effect.kind === 'publish' && effect.destination === 'docs')) {
-				omissions.push({ subject: code(workflow.file), reason: 'deploys documentation outside a release' });
+				omissions.push({ subject: workflow.file, reason: 'deploys documentation outside a release' });
 			}
 			continue;
 		}
@@ -1149,7 +1149,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			shared && !own.some(effect => effect.kind === 'publish' || effect.kind === 'release' || effect.kind === 'alias')
 		) {
 			omissions.push({
-				subject: code(workflow.file),
+				subject: workflow.file,
 				reason: 'runs the shared build of a tagged release without publishing anything itself',
 			});
 			continue;
@@ -1531,7 +1531,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					downstream: false,
 				});
 			}
-			const index = omissions.findIndex(omission => omission.subject === code(follower.file));
+			const index = omissions.findIndex(omission => omission.subject === follower.file);
 			if (index >= 0) omissions.splice(index, 1);
 		}
 	}
@@ -1551,7 +1551,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		}
 		if (!publishable(pkg)) {
 			omissions.push({
-				subject: code(pkg.name),
+				subject: pkg.name,
 				reason: `${exclusionLabel(pkg.publication) ?? 'excluded'} (${code(pkg.manifest)})`,
 			});
 		} else if (!targeted.has(packageId(pkg)) && pkg.manager !== 'github-release' && pkg.manager !== 'goreleaser') {
@@ -1565,7 +1565,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 				? 'PyPI'
 				: pkg.manager;
 			omissions.push({
-				subject: code(pkg.name),
+				subject: pkg.name,
 				reason: `${code(pkg.manifest)} is publishable, but no release workflow publishes it to ${destination}`,
 			});
 		}
@@ -1575,7 +1575,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		for (const binary of cargoBinaries(snapshot)) {
 			if (shipped.includes(binary.name)) continue;
 			omissions.push({
-				subject: code(binary.name),
+				subject: binary.name,
 				reason: `${code(binary.manifest)} builds a binary, but GitHub releases ship only ${
 					[...new Set(shipped)].map(code).join(', ')
 				}`,
@@ -1584,7 +1584,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 	}
 	for (const [manifest, packages] of untargeted) {
 		omissions.push({
-			subject: code(manifest),
+			subject: manifest,
 			reason: `describes ${packages.length} generated npm packages, but no release workflow publishes them`,
 		});
 	}

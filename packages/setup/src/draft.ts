@@ -4,7 +4,7 @@ import { companionProposals } from '@/discovery/analysis/companions.ts';
 import { discover } from '@/discovery/discover.ts';
 import { object } from '@/discovery/managers/manifest-editing.ts';
 import type { ReleaseGraph } from '@/discovery/release-graph/graph.ts';
-import { inferReleaseGraph } from '@/discovery/release-graph/graph.ts';
+import { code, inferReleaseGraph } from '@/discovery/release-graph/graph.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import type { WorkflowEvidence } from '@/discovery/workflow-analysis/workflow-evidence.ts';
 import { candidateOf, leftOut, unbuildable } from '@/domain/binary-platforms.ts';
@@ -307,12 +307,17 @@ function proposalMarkdown(
 		plan.choices.streams.flatMap(stream => stream.packages).flatMap(id => {
 			const index = plan.packageIds.indexOf(id);
 			const pkg = index < 0 ? undefined : plan.inventory.packages[index];
-			return pkg ? [`\`${pkg.name}\``] : [];
+			return pkg ? [pkg.name] : [];
 		}),
 	);
 	const omissions = graph.omissions.filter(omission => !proposed.has(omission.subject));
 	if (omissions.length) {
-		lines.push('### Left out', '', ...omissions.map(omission => `- ${omission.subject}: ${omission.reason}.`), '');
+		lines.push(
+			'### Left out',
+			'',
+			...omissions.map(omission => `- ${code(omission.subject)}: ${omission.reason}.`),
+			'',
+		);
 	}
 	if (graph.notes.length) lines.push('### Notes', '', ...graph.notes.map(note => `- ${note}`), '');
 	if (graph.unresolved.length) lines.push('### Decisions needed', '', ...graph.unresolved.map(item => `- ${item}`), '');

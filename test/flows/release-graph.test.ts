@@ -120,7 +120,7 @@ function omitted(graph: ReleaseGraph, subject: string): string | undefined {
 	return omissions(graph, subject)[0];
 }
 function omissions(graph: ReleaseGraph, subject: string): string[] {
-	return graph.omissions.filter(omission => omission.subject === `\`${subject}\``).map(omission => omission.reason);
+	return graph.omissions.filter(omission => omission.subject === subject).map(omission => omission.reason);
 }
 function roleOf(proposal: StreamProposal, file: string): string | undefined {
 	return proposal.workflows.find(entry => entry.file === file)?.role;
@@ -650,7 +650,7 @@ describe('release streams', () => {
 		const { graph } = plan(snapshot);
 		expect(target(stream(graph, 'a'), 'npm').names).toEqual(['a']);
 		expect(destinations(stream(graph, 'jsr'))).toEqual(['jsr']);
-		expect(graph.omissions.map(omission => omission.subject)).not.toContain('`manual.yml`');
+		expect(graph.omissions.map(omission => omission.subject)).not.toContain('manual.yml');
 		expect(graph.streams.flatMap(proposal => proposal.workflows.map(entry => entry.file))).toContain('manual.yml');
 	});
 
@@ -3063,7 +3063,7 @@ describe('release streams', () => {
 				expect(first.markdown).toContain(`### Stream \`${proposal.id}\``);
 			}
 			for (const omission of first.graph.omissions) {
-				expect(first.markdown).toContain(`- ${omission.subject}: ${omission.reason}.`);
+				expect(first.markdown).toContain(`- \`${omission.subject}\`: ${omission.reason}.`);
 			}
 			for (const choice of first.choices) {
 				const bindings = choice.observe ?? [];
