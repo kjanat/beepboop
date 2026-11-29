@@ -54,7 +54,8 @@
 								"workspace",
 								"independent",
 								"none"
-							]
+							],
+							"deprecated": true
 						},
 						"versionFiles": {
 							"type": "array",
@@ -961,7 +962,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -1030,7 +1032,8 @@
 									"description": "How a new version reaches the default branch. via-version-pr: Beepboop opens a version PR, and merging it puts the new version on the default branch. via-direct-commit: Beepboop pushes a signed commit with the new version straight to the default branch."
 								},
 								"bump": {
-									"$ref": "#/$defs/versionBump"
+									"$ref": "#/$defs/versionBump",
+									"deprecated": true
 								},
 								"versionPrMerge": {
 									"type": "string",
@@ -1078,7 +1081,8 @@
 										"required",
 										"merge",
 										"push"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -1649,7 +1653,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -1735,7 +1740,8 @@
 										"required",
 										"merge",
 										"push"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -2306,7 +2312,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -2372,7 +2379,8 @@
 									"approval",
 									"workflow"
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"startFrom": {
 							"type": "array",
@@ -2548,7 +2556,8 @@
 										}
 									}
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"workflows": {
 							"type": "object",
@@ -3122,7 +3131,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -3200,7 +3210,8 @@
 							"items": {
 								"type": "string",
 								"minLength": 1
-							}
+							},
+							"deprecated": true
 						},
 						"needs": {
 							"type": "object",

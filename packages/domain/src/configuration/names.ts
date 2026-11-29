@@ -206,6 +206,18 @@ function convert(value: unknown, names: Names): unknown {
 	};
 }
 
+export interface RenamedConfigurationKey {
+	readonly key: string;
+	readonly replacement: string;
+}
+export const renamedConfigurationKeys: readonly RenamedConfigurationKey[] = [
+	...toReadable.stream,
+	...toReadable.prepare,
+	...toReadable.release,
+	...toReadable.setup,
+	{ from: previousReleaseStageName, to: releaseOperation, values: unchanged },
+].map(rename => ({ key: rename.from, replacement: rename.to }));
+
 export function legacyConfiguration(value: unknown): unknown {
 	return convert(value, toLegacy);
 }

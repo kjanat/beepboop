@@ -1,7 +1,9 @@
 import { Effect, Schema, SchemaRepresentation } from 'effect';
 import { targetsSchema } from '@/discovery/managers/targets.ts';
+import { renamedConfigurationKeys } from '@/domain/configuration/names.ts';
 import { configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attempt, format, readText, refuse } from '@/tooling/runtime.ts';
 
@@ -9,7 +11,8 @@ export const schemaPath = new URL('../../../schemas/v1.json', import.meta.url).p
 
 export const renderedConfigurationSchema: Effect.Effect<string, ToolFailure> = Effect.gen(function*() {
 	const { $schema, ...rest } = yield* attempt(() => jsonSchema(configurationSchema));
-	const source = `${JSON.stringify({ $schema, $id: configurationSchemaUrl, ...rest }, null, '\t')}\n`;
+	const document = { $schema, $id: configurationSchemaUrl, ...rest };
+	const source = `${JSON.stringify(withDeprecatedKeys(document), null, '\t')}\n`;
 	return yield* format(schemaPath, source).pipe(
 		Effect.catch(() => refuse('Cannot format the generated configuration schema')),
 	);
@@ -37,6 +40,21 @@ export const assertTargetsCurrent: Effect.Effect<void, ToolFailure> = Effect.gen
 		return yield* refuse('The targets schema is stale; run schema:generate');
 	}
 });
+
+function withDeprecatedKeys(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(withDeprecatedKeys);
+	if (!isRecord(node)) return node;
+	const visited = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withDeprecatedKeys(value)]));
+	const properties = visited.properties;
+	if (!isRecord(properties)) return visited;
+	const marked = Object.fromEntries(Object.entries(properties).map(([name, property]) => {
+		const renamed = renamedConfigurationKeys.find(entry =>
+			entry.key === name && Object.hasOwn(properties, entry.replacement)
+		);
+		return [name, renamed && isRecord(property) ? { ...property, deprecated: true } : property];
+	}));
+	return { ...visited, properties: marked };
+}
 
 function jsonSchema(schema: Schema.Constraint) {
 	const representation = SchemaRepresentation.toRepresentation(Schema.toEncoded(schema).ast);

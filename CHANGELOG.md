@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `schemas/v1.json` marks the earlier configuration keys `versioning`, `start`, `required`, `bump`, `approval`, `triggers` and `promote` deprecated, so an editor flags them next to `versionScope`, `startFrom`, `mustPublish`, `versionLands`, `publishWhen`, `existingTriggers` and `release`.
 - **Breaking:** an API request that fails because GitHub refused Beepboop's credentials or permissions answers 403 `forbidden`, and one that fails because GitHub rate-limited Beepboop answers 502 `upstream`. Both answered 422 `precondition` before. Other GitHub refusals still answer 422 `precondition`.
 - **Breaking:** a `422 precondition` API error without a more specific diagnostic carries the diagnostic code `unclassified-precondition` instead of `legacy`. Diagnostics stored before they had codes keep `legacy`.
 - **Breaking:** a WinGet submission in `GET /api/winget` and `POST /api/winget/submit` stores its review outcome in `reviews` as `changes-requested` or `awaiting-review` instead of the text `Changes requested` or `Awaiting review`. A pending submission carries no `number`, `url`, `head`, `checks`, `reviews` or `reason`. An open, merged or closed submission always carries `number`, `url` and `head`, and no `reason`. A failed submission carries `reason`, and `number`, `url` and `head` only when its pull request exists. The database migration rewrites stored review values, and stored submissions drop the fields that their state does not carry when they load.
