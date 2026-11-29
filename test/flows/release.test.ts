@@ -1274,7 +1274,10 @@ test('a definite registry failure replaces a cancelled publication', async () =>
 
 test('an operator cancellation stays cancelled when the registry later shows the version', async () => {
 	const { api, repository, releaseExecution } = await finishedRelease('cancelled');
-	const cancelled = await world.coordinator(repository).cancel(releaseExecution.id, String(ownerId));
+	const cancelled = await world.coordinator(repository).cancel(releaseExecution.id, {
+		kind: 'admin',
+		subject: String(ownerId),
+	});
 	expect(cancelled.cancelledBy).toBe(String(ownerId));
 	world.npm.publish('widget', '1.1.0');
 	await world.coordinator(repository).packagePublished('npm', 'widget', '1.1.0');

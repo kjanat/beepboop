@@ -108,8 +108,8 @@ test('an old release creates its missing continuation only on targeted recovery'
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
 	await world.wait(20_000);
 	expect(await executions(repository)).toHaveLength(2);
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	const repaired = await executions(repository);
 	expect(repaired).toHaveLength(3);
 	expect(repaired.find(run => run.id === npm.id)?.state).toBe('succeeded');
@@ -184,7 +184,7 @@ test('a new release supersedes pending members but recovering an older plan pres
 	if (!missing) throw new Error('Expected older npm execution');
 	await storage.delete(`execution:${missing.id}`);
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	const recovered = await executions(repository);
 	expect(recovered.some(run => run.id === missing.id)).toBe(true);
 	expect(

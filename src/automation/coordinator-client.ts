@@ -3,7 +3,6 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
 import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { formatActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
@@ -60,13 +59,13 @@ export interface CoordinatorRpc {
 	publishNext(id: string, identity: RunIdentity): Promise<unknown>;
 	publishClaim(id: string, identity: RunIdentity, purl: string, digest: string): Promise<unknown>;
 	publishReport(id: string, identity: RunIdentity, report: PublishReport): Promise<unknown>;
-	approve(id: string, commitSha: string, actor: string, mode: ApprovalMode): Promise<unknown>;
+	approve(id: string, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
 	binaryProgress(id: string): Promise<unknown>;
 	approvalReadiness(id: string): Promise<unknown>;
 	gates(repositoryId: number, stream: string): Promise<unknown>;
-	resolveChecks(id: string, choice: CheckChoice, actor: string): Promise<unknown>;
-	recover(id: string, action: RecoveryAction, actor: string): Promise<unknown>;
-	cancel(id: string, actor: string): Promise<unknown>;
+	resolveChecks(id: string, choice: CheckChoice, actor: Actor): Promise<unknown>;
+	recover(id: string, action: RecoveryAction, actor: Actor): Promise<unknown>;
+	cancel(id: string, actor: Actor): Promise<unknown>;
 	wake(): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
 	observeRun(repositoryId: number, runId: number): Promise<unknown>;
@@ -94,7 +93,7 @@ export interface CoordinatorRpc {
 		stream: string,
 		apply: boolean,
 		after: string | undefined,
-		actor: string,
+		actor: Actor,
 	): Promise<unknown>;
 	reindex(repositoryId: number): Promise<unknown>;
 	releaseEvents(): Promise<unknown>;
@@ -316,17 +315,16 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			publishReport: (repositoryId, id, identity, report) =>
 				call(reportStep, repositoryId, rpc => rpc.publishReport(id, identity, report)),
 			approve: (repositoryId, id, commitSha, actor, mode) =>
-				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, formatActor(actor), mode)),
+				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
 			approvalReadiness: (repositoryId, id) =>
 				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
 			resolveChecks: (repositoryId, id, choice, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, formatActor(actor))),
+				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),
 			recover: (repositoryId, id, action, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, formatActor(actor))),
-			cancel: (repositoryId, id, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.cancel(id, formatActor(actor))),
+				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor)),
+			cancel: (repositoryId, id, actor) => call(executionSchema, repositoryId, rpc => rpc.cancel(id, actor)),
 			wake: repositoryId => send(repositoryId, rpc => rpc.wake()),
 			receive: (repositoryId, delivery, event) => send(repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),
 			observeRun: (repositoryId, runId) => send(repositoryId, rpc => rpc.observeRun(repositoryId, runId)),
@@ -351,7 +349,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(
 					packageTagPage,
 					repositoryId,
-					rpc => rpc.packageTags(repositoryId, stream, apply, after, formatActor(actor)),
+					rpc => rpc.packageTags(repositoryId, stream, apply, after, actor),
 				),
 			reindex: repositoryId => call(Schema.Finite, repositoryId, rpc => rpc.reindex(repositoryId)),
 			releaseEvents: repositoryId =>

@@ -396,7 +396,7 @@ test('a failed run counts as succeeded once every required publication is on the
 	const [first] = await complete(repository, failure);
 	expect([first?.state, first?.reason]).toEqual(['failed', 'GitHub workflow failed']);
 	world.npm.publish('widget', '1.2.0');
-	await world.coordinator(repository).recover(first?.id ?? '', 'reconcile', 'test');
+	await world.coordinator(repository).recover(first?.id ?? '', 'reconcile', { kind: 'admin', subject: 'test' });
 	await world.wait(2_000);
 	const journal = await world.coordinator(repository).exportJournal();
 	const late = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => decodeExecutionV1(entry.value));

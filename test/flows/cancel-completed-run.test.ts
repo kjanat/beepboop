@@ -65,7 +65,9 @@ for (const state of ['running', 'blocked', 'verifying', 'failed'] as const) {
 		const { coordinator, execution, run, cancellations } = await fixture(state);
 		run.status = 'completed';
 		run.conclusion = 'success';
-		await expect(coordinator.cancel(execution.id, String(ownerId))).rejects.toThrow('already completed successfully');
+		await expect(coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) })).rejects.toThrow(
+			'already completed successfully',
+		);
 		expect((await coordinator.execution(execution.id))?.state).toBe(state);
 		expect(cancellations).toEqual([]);
 		expect(run.conclusion).toBe('success');
@@ -74,7 +76,7 @@ for (const state of ['running', 'blocked', 'verifying', 'failed'] as const) {
 
 test('cancellation still stops an active bound workflow', async () => {
 	const { coordinator, execution, run, cancellations } = await fixture();
-	const cancelled = await coordinator.cancel(execution.id, String(ownerId));
+	const cancelled = await coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) });
 	expect(cancelled.state).toBe('cancelled');
 	expect(run.conclusion).toBe('cancelled');
 	expect(cancellations).toHaveLength(1);
@@ -84,7 +86,7 @@ test('a completed failed workflow can still be cancelled to stop release recover
 	const { coordinator, execution, run, cancellations } = await fixture();
 	run.status = 'completed';
 	run.conclusion = 'failure';
-	const cancelled = await coordinator.cancel(execution.id, String(ownerId));
+	const cancelled = await coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) });
 	expect(cancelled.state).toBe('cancelled');
 	expect(cancellations).toEqual([]);
 	expect(run.conclusion).toBe('failure');
@@ -94,10 +96,12 @@ test('a GitHub-cancelled run can be cancelled to stop recovery, and an operator 
 	const { coordinator, execution, run, cancellations } = await fixture('cancelled');
 	run.status = 'completed';
 	run.conclusion = 'cancelled';
-	const cancelled = await coordinator.cancel(execution.id, String(ownerId));
+	const cancelled = await coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) });
 	expect([cancelled.state, cancelled.cancelledBy]).toEqual(['cancelled', String(ownerId)]);
 	expect(cancellations).toEqual([]);
-	await expect(coordinator.cancel(execution.id, String(ownerId))).rejects.toThrow('Execution has already finished');
+	await expect(coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) })).rejects.toThrow(
+		'Execution has already finished',
+	);
 });
 
 test('an accepted cancellation survives failure to reread the workflow run', async () => {
@@ -114,7 +118,7 @@ test('an accepted cancellation survives failure to reread the workflow run', asy
 		}
 		return world.github.handle(request);
 	});
-	const cancelled = await coordinator.cancel(execution.id, String(ownerId));
+	const cancelled = await coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) });
 	expect(cancelled.state).toBe('cancelled');
 	expect(run.conclusion).toBe('cancelled');
 });
@@ -130,7 +134,9 @@ for (const status of [202, 409]) {
 			}
 			return world.github.handle(request);
 		});
-		await expect(coordinator.cancel(execution.id, String(ownerId))).rejects.toThrow('already completed successfully');
+		await expect(coordinator.cancel(execution.id, { kind: 'admin', subject: String(ownerId) })).rejects.toThrow(
+			'already completed successfully',
+		);
 		expect((await coordinator.execution(execution.id))?.state).toBe('running');
 		expect(run.conclusion).toBe('success');
 	});

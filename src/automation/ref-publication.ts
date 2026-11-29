@@ -4,6 +4,8 @@ import { requireImmutableReleases } from '@/automation/immutable-release.ts';
 import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -88,7 +90,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 		stream: string,
 		apply: boolean,
 		after: string | undefined,
-		actor: string,
+		actor: Actor,
 	) => Effect.Effect<PackageTagPage, DomainError>;
 	readonly tagPackagesLater: (committed: ExecutionCommitted) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/RefPublication') {
@@ -610,7 +612,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					stream: string,
 					apply: boolean,
 					after: string | undefined,
-					actor: string,
+					actor: Actor,
 				) {
 					const record = yield* automation.store.repositories.get(repositoryId);
 					if (!record?.configuration) return yield* precondition('Repository not configured');
@@ -633,7 +635,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					if (apply) {
 						const created = page.results.filter(result => result.outcome === 'created').map(result => result.tag);
 						yield* automation.store.audit(
-							actor,
+							formatActor(actor),
 							'repository.package-tags',
 							`${record.name}: ${created.length ? created.join(', ') : 'none created'}`,
 						);

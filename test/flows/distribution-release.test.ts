@@ -298,7 +298,10 @@ test('native publication reconciliation finds ancestry beyond the first 250 comp
 		longComparison: true,
 	});
 	const mark = world.network.mark();
-	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'release-maintainer');
+	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+		kind: 'admin',
+		subject: 'release-maintainer',
+	});
 	expect(completed.state).toBe('succeeded');
 	expect(completed.release?.commit).toBe(distribution.sha);
 	expect(completed.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
@@ -314,7 +317,10 @@ test('explicit reconciliation repairs a cancelled native publication without can
 		cancelled: true,
 	});
 	const mark = world.network.mark();
-	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'release-maintainer');
+	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+		kind: 'admin',
+		subject: 'release-maintainer',
+	});
 	expect(completed.state).toBe('succeeded');
 	expect(completed.reason).toBeUndefined();
 	expect(completed.release?.commit).toBe(distribution.sha);
@@ -744,8 +750,11 @@ for (const receipt of [false, true]) {
 				body: '',
 			});
 		}
-		await coordinator.cancel(releaseExecution.execution.id, 'maintainer');
-		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'maintainer');
+		await coordinator.cancel(releaseExecution.execution.id, { kind: 'admin', subject: 'maintainer' });
+		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+			kind: 'admin',
+			subject: 'maintainer',
+		});
 		expect(completed.state).toBe('succeeded');
 		expect(completed.reason).toBeUndefined();
 		expect(completed.release?.commit).toBe(plan.distribution.commit);

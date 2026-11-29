@@ -107,7 +107,7 @@ for (const children of [1, 70]) {
 		const recovered = await executions(repository);
 		expect(recovered.find(item => item.id === execution.id)?.state).toBe('succeeded');
 		expect(recovered.filter(item => item.operation.startsWith('follow'))).toHaveLength(children);
-		await coordinator.recover(execution.id, 'reconcile', 'admin');
+		await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 		await world.wait(2_000);
 		expect(await executions(repository)).toHaveLength(children + 1);
 	});
@@ -116,10 +116,10 @@ for (const children of [1, 70]) {
 test('reconciliation repairs a legacy success with missing continuations', async () => {
 	const { repository, execution, coordinator, storage } = await observed();
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	expect((await executions(repository)).filter(item => item.operation === 'follow0')).toHaveLength(1);
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	expect(await executions(repository)).toHaveLength(2);
 });
@@ -134,7 +134,7 @@ test('reconciliation restores a missing sibling while preserving a completed chi
 	const completed = { ...progressed, state: 'succeeded', runId: 9010, runAttempt: 3 };
 	await storage.put(`execution:${progressed.id}`, completed);
 	await storage.delete(`execution:${missing.id}`);
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	const recovered = await executions(repository);
 	expect(recovered.find(child => child.id === missing.id)).toMatchObject({ operation: 'follow1' });
@@ -231,14 +231,14 @@ test('legacy continuation repair requires current inventory and can recover afte
 			},
 		}),
 	);
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	expect(await executions(repository)).toHaveLength(1);
 	expect(await storage.get(`quarantine:${execution.id}`)).toMatchObject({
 		error: expect.stringContaining('Workflow needs workflow_dispatch'),
 	});
 	await world.run(app.store.repositories.saveDiscovery(record));
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	expect((await executions(repository)).find(item => item.operation === 'follow0')).toMatchObject({
 		sourceSha: execution.sourceSha,

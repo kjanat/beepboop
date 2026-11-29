@@ -9,6 +9,8 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress, RecoveryAction } from '@/contract/views.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -78,13 +80,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly approve: (
 		id: string,
 		commitSha: string,
-		actor: string,
+		actor: Actor,
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly approvalReadiness: (id: string) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
-	readonly recover: (id: string, action: RecoveryAction, actor: string) => Effect.Effect<Execution, DomainError>;
-	readonly cancel: (id: string, actor: string) => Effect.Effect<Execution, DomainError>;
+	readonly recover: (id: string, action: RecoveryAction, actor: Actor) => Effect.Effect<Execution, DomainError>;
+	readonly cancel: (id: string, actor: Actor) => Effect.Effect<Execution, DomainError>;
 	readonly wake: Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/ExecutionControl') {
 	static readonly layer = Layer.effect(
@@ -349,7 +351,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return execution;
 				}),
 				approve: Effect.fnUntraced(
-					function*(id: string, commitSha: string, actor: string, mode: ApprovalMode) {
+					function*(id: string, commitSha: string, actor: Actor, mode: ApprovalMode) {
 						const execution = yield* executions.get(id);
 						const reference = yield* Effect.fromResult(matches(commitSha, approvalShaPattern));
 						const commit = yield* Effect.fromResult(sha(execution.sourceSha));
@@ -424,7 +426,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						})),
 					} satisfies BinaryProgress;
 				}),
-				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: string) {
+				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor) {
 					const clock = yield* Clock.Clock;
 					if (action === 'reconcile') yield* storage.remove(Keys.quarantine, id);
 					const execution = yield* executions.get(id);
@@ -464,10 +466,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						yield* wake;
 					}
 					yield* sets.resume(execution);
-					yield* store.audit(actor, `execution.${action}`, id);
+					yield* store.audit(formatActor(actor), `execution.${action}`, id);
 					return yield* executions.get(id);
 				}),
-				cancel: Effect.fnUntraced(function*(id: string, actor: string) {
+				cancel: Effect.fnUntraced(function*(id: string, actor: Actor) {
 					const execution = yield* executions.get(id);
 					if (execution.state === 'succeeded' || (execution.state === 'cancelled' && !recoverable(execution))) {
 						return yield* precondition('Execution has already finished');
@@ -494,9 +496,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
 						}
 					}
-					const next = cancelledBy(execution, actor);
+					const next = cancelledBy(execution, formatActor(actor));
 					yield* executions.put(next);
-					yield* store.audit(actor, 'execution.cancel', id);
+					yield* store.audit(formatActor(actor), 'execution.cancel', id);
 					return next;
 				}),
 				wake,

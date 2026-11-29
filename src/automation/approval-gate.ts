@@ -9,6 +9,8 @@ import { coversBinding } from '@/credentials/grant.ts';
 import { metadataProblems } from '@/discovery/analysis/package-metadata.ts';
 import type { CheckJob } from '@/discovery/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/workflow-analysis/deployment-jobs.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor, parseActor } from '@/domain/audit.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -56,7 +58,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 	readonly forced: (id: string, pkg: LedgerPackage) => Effect.Effect<LedgerPackage, DomainError>;
 	readonly approve: (
 		execution: Execution,
-		actor: string,
+		actor: Actor,
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly review: (
@@ -64,7 +66,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 		executions: Execution[],
 	) => Effect.Effect<ReconcileStep, DomainError>;
 	readonly gates: (repositoryId: number, stream: string) => Effect.Effect<StreamGates, DomainError>;
-	readonly resolveChecks: (id: string, choice: CheckChoice, actor: string) => Effect.Effect<Execution, DomainError>;
+	readonly resolveChecks: (id: string, choice: CheckChoice, actor: Actor) => Effect.Effect<Execution, DomainError>;
 }>()('beepboop/automation/ApprovalGate') {
 	static readonly layer = Layer.effect(
 		ApprovalGate,
@@ -215,9 +217,9 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					}
 				}
 			});
-			const admit = Effect.fnUntraced(function*(execution: Execution, actor: string, target: string) {
+			const admit = Effect.fnUntraced(function*(execution: Execution, actor: Actor, target: string) {
 				const clock = yield* Clock.Clock;
-				yield* store.audit(actor, 'execution.publish', target);
+				yield* store.audit(formatActor(actor), 'execution.publish', target);
 				const next = admittedToPublish(execution, clock.currentTimeMillisUnsafe());
 				yield* supersedeVersion(next);
 				yield* executions.put(next);
@@ -225,7 +227,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 			const approve = Effect.fnUntraced(function*(
 				execution: Execution,
-				actor: string,
+				actor: Actor,
 				mode: ApprovalMode,
 			) {
 				const token = yield* gateway.token(execution.repository, execution.repositoryId);
@@ -251,7 +253,9 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					if (mode !== 'queue' || failed.length) return yield* precondition(reason);
 					const prior = execution.approvalRequest;
 					if (prior?.sourceSha === execution.sourceSha && execution.reason === reason) return execution;
-					const request = prior?.sourceSha === execution.sourceSha ? prior : { actor, sourceSha: execution.sourceSha };
+					const request = prior?.sourceSha === execution.sourceSha
+						? prior
+						: { actor: formatActor(actor), sourceSha: execution.sourceSha };
 					const stopped = stoppedByGateFindings(execution, problems);
 					const next: Execution = stopped.state === 'awaiting-approval'
 						? { ...stopped, approvalRequest: request }
@@ -353,7 +357,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				}
 				yield* admit(
 					execution,
-					'beepboop',
+					{ kind: 'system', component: 'beepboop' },
 					`${execution.id}:${execution.sourceSha}:${execution.approvedBy ?? 'push'}${forced ? ':forced' : ''}${
 						skipped.length ? ` skipping: ${skipped.join('; ')}` : ''
 					}`,
@@ -378,7 +382,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const request = execution.approvalRequest;
 					if (request) {
 						const attempt = request.sourceSha === execution.sourceSha
-							? approve(execution, request.actor, 'queue')
+							? approve(execution, parseActor(request.actor), 'queue')
 							: Effect.fail(precondition('The approved source commit changed'));
 						const result = yield* Effect.result(attempt);
 						if (Result.isFailure(result)) {
@@ -473,8 +477,9 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						gates,
 					};
 				}),
-				resolveChecks: Effect.fnUntraced(function*(id: string, choice: CheckChoice, actor: string) {
+				resolveChecks: Effect.fnUntraced(function*(id: string, choice: CheckChoice, actor: Actor) {
 					const clock = yield* Clock.Clock;
+					const label = formatActor(actor);
 					const execution = yield* executions.get(id);
 					if (execution.operation !== releaseOperation || !['failed', 'awaiting-approval'].includes(execution.state)) {
 						return yield* precondition('Only a release that waits on its checks or stopped on them takes this choice');
@@ -526,18 +531,18 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 								reruns: [...(next.reruns ?? []).filter(rerun => rerun.id !== run), { id: run, attempt }],
 							};
 							yield* executions.put(next);
-							yield* store.audit(actor, 'execution.checks.rerun', `${id}: ${run}`);
+							yield* store.audit(label, 'execution.checks.rerun', `${id}: ${run}`);
 						}
 					} else if (choice === 'skip') {
 						next = {
 							...next,
 							skippedGates: [
 								...(execution.skippedGates ?? []),
-								...stopping.map(outcome => ({ gate: outcome.gate, actor, at })),
+								...stopping.map(outcome => ({ gate: outcome.gate, actor: label, at })),
 							],
 						};
 						yield* store.audit(
-							actor,
+							label,
 							'execution.checks.skip',
 							`${id}: ${stopping.map(outcome => gateLabel(outcome.gate)).join(', ')}`,
 						);
@@ -545,9 +550,9 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						const failing = stopping.filter(outcome => outcome.state === 'failed');
 						if (!failing.length) return yield* precondition('No failed check to switch off');
 						for (const outcome of failing) {
-							yield* store.gateSkips.skip(execution.repositoryId, execution.stream, outcome.gate, actor);
+							yield* store.gateSkips.skip(execution.repositoryId, execution.stream, outcome.gate, label);
 							yield* store.audit(
-								actor,
+								label,
 								'stream.gate.skip',
 								`${execution.repository}:${execution.stream}:${gateLabel(outcome.gate)}`,
 							);

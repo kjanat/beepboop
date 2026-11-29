@@ -24,6 +24,7 @@ import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/s
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import type { Actor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -234,7 +235,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		stream: string,
 		apply: boolean,
 		after: string | undefined,
-		actor: string,
+		actor: Actor,
 	): Promise<PackageTagPage> {
 		return this.run(
 			RefPublication.use(publication => publication.packageTags(repositoryId, stream, apply, after, actor)),
@@ -448,7 +449,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
-	approve(id: string, commitSha: string, actor: string, mode: ApprovalMode): Promise<Execution> {
+	approve(id: string, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<Execution> {
 		return this.serial(
 			ExecutionControl.use(control => control.approve(id, commitSha, actor, mode)),
 			'coordinator.approve',
@@ -473,7 +474,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			stream,
 		});
 	}
-	resolveChecks(id: string, choice: CheckChoice, actor: string): Promise<Execution> {
+	resolveChecks(id: string, choice: CheckChoice, actor: Actor): Promise<Execution> {
 		return this.serial(ApprovalGate.use(gate => gate.resolveChecks(id, choice, actor)), 'coordinator.resolveChecks', {
 			executionId: id,
 		});
@@ -495,12 +496,12 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		);
 	}
 
-	recover(id: string, action: RecoveryAction, actor: string): Promise<Execution> {
+	recover(id: string, action: RecoveryAction, actor: Actor): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.recover(id, action, actor)), 'coordinator.recover', {
 			executionId: id,
 		});
 	}
-	cancel(id: string, actor: string): Promise<Execution> {
+	cancel(id: string, actor: Actor): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.cancel(id, actor)), 'coordinator.cancel', {
 			executionId: id,
 		});
