@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
+import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -14,7 +15,6 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
-import { statesClearingAnUnchangedReason } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';

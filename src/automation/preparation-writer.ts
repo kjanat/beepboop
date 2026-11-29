@@ -6,11 +6,12 @@ import {
 	resumePreparation,
 } from '@/automation/preparation-pull-requests.ts';
 import { Automation } from '@/automation/service.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { preparationCheckpoint, preparationFinished } from '@/release/domain/execution/execution.ts';
-import type { Execution, PreparationResult } from '@/release/domain/execution/types.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 import type { PreparationRequest } from '@/release/domain/preparation-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';

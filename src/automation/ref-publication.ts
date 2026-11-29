@@ -6,7 +6,9 @@ import { TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
+import { retiredStates } from '@/domain/execution-state-groups.ts';
 import { packageId, publicationIdentity, publishablePackages } from '@/domain/package-identity.ts';
+import type { PackageTagView } from '@/domain/package-tag-page.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -27,9 +29,7 @@ import { verifyPublication, verifySecondaryPublications } from '@/publication/re
 import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
 import { createDistribution, readDistributionFile, readDistributionMode } from '@/release/distribution/validation.ts';
 import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
-import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import type { PackageTagView } from '@/release/domain/package-tag-page.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,

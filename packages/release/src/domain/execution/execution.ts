@@ -1,6 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
+import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -9,6 +10,7 @@ import {
 	parseIdentity,
 	publishablePackages,
 } from '@/domain/package-identity.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -22,7 +24,6 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
-import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Configuration,
@@ -30,7 +31,6 @@ import type {
 	ExecutionIn,
 	ExecutionState,
 	PreparationPlan,
-	PreparationResult,
 	ReleaseReference,
 	ReleaseStarted,
 	WorkflowBinding,

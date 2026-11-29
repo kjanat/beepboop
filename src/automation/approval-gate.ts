@@ -12,6 +12,7 @@ import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deploym
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
+import { settledStates } from '@/domain/execution-state-groups.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -33,7 +34,6 @@ import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit
 import { listWorkflowRunsForCommit, rerunFailedWorkflowRunJobs } from '@/github/workflow-run-resources.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
-import { settledStates } from '@/release/domain/execution/states.ts';
 import {
 	admittedToPublish,
 	reopenedForApproval,

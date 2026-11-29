@@ -3,12 +3,12 @@ import { canVerifyPublication } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publicationIdentity } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import type { PackageTagPage, PackageTagView } from '@/domain/package-tag-page.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { parseTag } from '@/domain/version.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import type { PackageTagPage, PackageTagView } from '@/release/domain/package-tag-page.ts';
 
 export interface PackageTagGroup {
 	prefix: string;

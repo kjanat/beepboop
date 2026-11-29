@@ -6,6 +6,7 @@ import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -28,7 +29,7 @@ import {
 	validatePublicationIdentity,
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
-import type { Artifact, Execution, PreparationResult } from '@/release/domain/execution/types.ts';
+import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';

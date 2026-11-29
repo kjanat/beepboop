@@ -1,6 +1,6 @@
+import { activeStates } from '@/domain/execution-state-groups.ts';
 import { readiness } from '@/domain/repository.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
-import { activeStates } from '@/release/domain/execution/states.ts';
 import { needingUser, releaseSummaries } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 

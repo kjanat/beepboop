@@ -6,10 +6,11 @@ import type { ExecutionApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { StartChannel } from '@/domain/release-start.ts';
-import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
+import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
@@ -67,12 +68,6 @@ export type SubscriptionDelivery = {
 	eventId: string;
 	repositoryId: number;
 } & ({ execution: Execution } | { issue: { title: string; body: string } });
-export type AutoMerge =
-	| { method: AutoMergeMethod; state: 'enabled' }
-	| { method: AutoMergeMethod; state: 'refused'; note: string };
-export type PreparationResult =
-	| { kind: 'pull-request'; url: string; head: string; autoMerge?: AutoMerge }
-	| { kind: 'commit'; url: string; head: string };
 export interface PreparationOutcome {
 	result: PreparationResult;
 	started?: ReleaseStarted;

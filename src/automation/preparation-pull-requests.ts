@@ -3,6 +3,7 @@ import { previousRender } from '@/automation/previous-pull-request-render.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
+import type { AutoMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -23,7 +24,6 @@ import {
 import { rateLimited } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { AutoMerge, PreparationResult } from '@/release/domain/execution/types.ts';
 import { placeBlock, setupBlock } from '@/setup/blocks.ts';
 
 const autoMergeSchema = mutableStruct({

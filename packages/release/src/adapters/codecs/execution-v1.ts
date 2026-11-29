@@ -3,12 +3,15 @@ import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
+import { approvalRequest } from '@/domain/execution-state-groups.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
+import { autoMergeSchema, preparationResultSchema } from '@/domain/preparation-result.ts';
 import { invalid } from '@/domain/problems/domain-error.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RefState } from '@/domain/refs.ts';
@@ -25,10 +28,8 @@ import { storedBinding, storedConfiguration } from '@/persistence/codecs/configu
 import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, pkg, shas } from '@/persistence/codecs/v1.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { autoMergeSchema, preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
-import { approvalRequest } from '@/release/domain/execution/states.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
@@ -39,7 +40,6 @@ import type {
 	Preparation,
 	PreparationOutcome,
 	PreparationPlan,
-	PreparationResult,
 	ReleasePlan,
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';

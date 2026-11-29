@@ -1,13 +1,16 @@
 import { Schema } from 'effect';
+import { approvalReadinessFields } from '@/domain/approval-readiness.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import { Grant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
+import { approvalRequest, retiredStates } from '@/domain/execution-state-groups.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
+import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startChannel } from '@/domain/release-start.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import {
@@ -18,9 +21,6 @@ import {
 } from '@/domain/workflow-begin-views.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { approvalReadinessFields } from '@/release/domain/approval-readiness.ts';
-import { approvalRequest, retiredStates } from '@/release/domain/execution/states.ts';
-import { plannedGroup, releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 
 export const recoveryActions = ['retry', 'reconcile', 'redispatch'] as const;
 export type RecoveryAction = (typeof recoveryActions)[number];
@@ -148,8 +148,8 @@ export const binaryProgress = mutableStruct({
 });
 export type BinaryProgress = Decoded<typeof binaryProgress>;
 
-export type { PackageTagPage, PackageTagView } from '@/release/domain/package-tag-page.ts';
-export { packageTagOutcomes, packageTagPage, packageTagView } from '@/release/domain/package-tag-page.ts';
+export type { PackageTagPage, PackageTagView } from '@/domain/package-tag-page.ts';
+export { packageTagOutcomes, packageTagPage, packageTagView } from '@/domain/package-tag-page.ts';
 
 export const planReview = looseStruct({
 	sourceSha: Schema.String,

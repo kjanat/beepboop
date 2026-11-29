@@ -6,6 +6,7 @@ import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
+import { runningStates } from '@/domain/execution-state-groups.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -39,7 +40,6 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { resolveInputs } from '@/release/domain/execution/outputs.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
-import { runningStates } from '@/release/domain/execution/states.ts';
 import type { RedispatchCause } from '@/release/domain/execution/transitions.ts';
 import { redispatched } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';

@@ -1,10 +1,10 @@
+import { retiredStates, settledStates } from '@/domain/execution-state-groups.ts';
 import { matchesPublication } from '@/domain/package-identity.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { currentWorkflowRedispatchable } from '@/release/domain/execution/execution.ts';
-import { retiredStates, settledStates } from '@/release/domain/execution/states.ts';
 import type { Execution, ReleaseReference } from '@/release/domain/execution/types.ts';
 
 type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;

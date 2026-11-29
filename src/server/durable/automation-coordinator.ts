@@ -24,10 +24,12 @@ import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/s
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import type { BinaryProgress, PackageTagPage, RecoveryAction, StreamGates } from '@/contract/views.ts';
+import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Edit } from '@/domain/inventory.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
@@ -49,16 +51,9 @@ import { PublishPacing } from '@/publication/publish-pace.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
-import type {
-	Artifact,
-	AutomationEvent,
-	Execution,
-	PreparationOutcome,
-	PreparationResult,
-} from '@/release/domain/execution/types.ts';
+import type { Artifact, AutomationEvent, Execution, PreparationOutcome } from '@/release/domain/execution/types.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 import type { ReleaseOperation } from '@/release/domain/release-set.ts';
 import { Background } from '@/release/services/coordinator/background.ts';

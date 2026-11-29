@@ -27,6 +27,7 @@ import {
 	watchInput,
 } from '@/domain/notification-request-and-view-schemas.ts';
 import { shaSchema as sha, textSchema as text } from '@/domain/parsing/schema-result.ts';
+import { preparationResultSchema } from '@/domain/preparation-result.ts';
 import {
 	claimStep,
 	nextStep,
@@ -53,7 +54,6 @@ import {
 	numberFromInput,
 	refined,
 } from '@/kernel/schema/structs.ts';
-import { preparationResultSchema } from '@/release/adapters/codecs/workflow-replies-v1.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/setup/contract.ts';
 import { setupPlan } from '@/setup/plan.ts';
 

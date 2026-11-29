@@ -1,4 +1,11 @@
 import { operations } from '@/domain/configuration/schema.ts';
+import {
+	activeStates,
+	settledStates,
+	statesNeedingAttention,
+	statesShowingTheGitHubRunLabel,
+	unfinishedStates,
+} from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, selectorKey } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -8,13 +15,6 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { listOrder } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
-import {
-	activeStates,
-	settledStates,
-	statesNeedingAttention,
-	statesShowingTheGitHubRunLabel,
-	unfinishedStates,
-} from '@/release/domain/execution/states.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 export function publishesAutomatically(run: Execution): boolean {

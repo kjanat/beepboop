@@ -1,4 +1,4 @@
-import { unfinishedStates } from '@/release/domain/execution/states.ts';
+import { unfinishedStates } from '@/domain/execution-state-groups.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 export interface Listed {

@@ -1,7 +1,14 @@
 import { Schema } from 'effect';
+import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
-import type { PreparationResult } from '@/release/domain/execution/types.ts';
+
+export type AutoMerge =
+	| { method: AutoMergeMethod; state: 'enabled' }
+	| { method: AutoMergeMethod; state: 'refused'; note: string };
+export type PreparationResult =
+	| { kind: 'pull-request'; url: string; head: string; autoMerge?: AutoMerge }
+	| { kind: 'commit'; url: string; head: string };
 
 const autoMergeMethod = Schema.Literals(autoMergeMethods);
 export const autoMergeSchema = Schema.Union([

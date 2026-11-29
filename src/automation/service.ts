@@ -28,6 +28,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
+import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -92,7 +93,6 @@ import {
 	deriveExecution,
 	reclaiming,
 } from '@/release/domain/execution/execution.ts';
-import { retiredStates } from '@/release/domain/execution/states.ts';
 import type { AutomationEvent, Execution, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';

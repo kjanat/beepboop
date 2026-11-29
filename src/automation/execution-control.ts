@@ -9,9 +9,11 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { BinaryProgress, RecoveryAction } from '@/contract/views.ts';
+import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
+import { retiredStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -26,7 +28,6 @@ import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
-import type { ApprovalReadiness } from '@/release/domain/approval-readiness.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
 	deriveExecution,
@@ -35,7 +36,6 @@ import {
 	recoverable,
 	reopened,
 } from '@/release/domain/execution/execution.ts';
-import { retiredStates, statesWaitingForDispatch } from '@/release/domain/execution/states.ts';
 import {
 	cancelledBy,
 	readyForFreshRun,

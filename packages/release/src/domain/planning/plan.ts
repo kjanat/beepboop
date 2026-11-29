@@ -7,14 +7,14 @@ import { invalid } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
+import type { PlannedGroup, plannedOperation } from '@/domain/release-set-request.ts';
+import { releaseSetRequest } from '@/domain/release-set-request.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
-import type { PlannedGroup, plannedOperation } from '@/release/domain/planning/release-set-request.ts';
-import { releaseSetRequest } from '@/release/domain/planning/release-set-request.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export type PlannedOperation = Decoded<typeof plannedOperation> & { version: string };
