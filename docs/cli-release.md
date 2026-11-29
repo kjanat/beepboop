@@ -64,7 +64,7 @@ files. The dashboard flow below remains available.
 5. npm publishes with provenance and its trusted-publisher transport. Stable
    versions use `latest`; prereleases use `next`. JSR publishes via OIDC. Both
    results are reported even if one publisher fails. Beepboop independently
-   checks npm's exact version/integrity/channel and JSR's exact unyanked version
+   checks npm's exact version, integrity and dist tag, and JSR's exact unyanked version
    and immutable file metadata. Both are required for release completion.
 
 The workflow uses Bun for the CLI, build and tests. Only npm's supported

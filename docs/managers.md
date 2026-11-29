@@ -13,7 +13,7 @@ A manager implements discovery and can supply these capabilities:
 - `ownsVersionSource` and `editVersion`: select and edit a version carrier.
 - `updateDependencies`: update consumers of selected packages, including
   unpublished consumers.
-- `verifyPublication`: confirm registry identity, version, digest, and channel.
+- `verifyPublication`: confirm registry identity, version, digest, and dist tag.
 - `latest` and `secondaryLatest`: read the latest published version from the
   manager's primary and secondary destinations.
 

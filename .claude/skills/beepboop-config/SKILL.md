@@ -1,6 +1,6 @@
 ---
 name: beepboop-config
-description: Write or review Beepboop release configuration, meaning a repository's `.github/beepboop.json` and the choices JSON for `beepboop repositories adopt --choices`. Use when onboarding a repository to Beepboop, adding a stream, package, workflow, credential or signed tag, wiring an existing release workflow into Beepboop, or debugging a setup preview blocker or a "Configuration invalid" plan error.
+description: Write or review Beepboop release configuration, meaning a repository's `.github/beepboop.json` and the choices JSON for `beepboop repositories adopt --choices`. Use when setting up a repository in Beepboop, adding a stream, package, workflow, credential or signed tag, wiring an existing release workflow into Beepboop, or debugging a setup preview blocker or a "Configuration invalid" plan error.
 ---
 
 # Beepboop configuration
@@ -12,7 +12,7 @@ for.
 
 These files in this repository define the behaviour:
 
-- `packages/domain/src/configuration/schema.ts` holds the zod schema for `.github/beepboop.json`.
+- `packages/domain/src/configuration/schema.ts` holds the Effect Schema for `.github/beepboop.json`.
   `schemas/v1.json` is generated from it and is served at
   `https://beepboop.kjanat.dev/schema/v1.json`.
 - `packages/domain/src/setup-choices-and-requests.ts` holds `setupChoicesSchema` for the choices file.
@@ -22,7 +22,7 @@ These files in this repository define the behaviour:
 Read the schema file when a field here looks stale. The code wins over this
 skill. Read config files through `envctl redact`.
 
-## Onboarding flow
+## Setup flow
 
 1. The Beepboop GitHub App must be installed on the repository.
 2. `beepboop repositories discover owner/repo` inspects the default branch.
@@ -167,15 +167,15 @@ trusted publishing on crates.io for the workflow file.
   "streams": {
     "main": {
       "packages": ["pkg:cargo/example"],
-      "versioning": "workspace",
-      "required": ["pkg:cargo/example"],
+      "versionScope": "one-for-stream",
+      "mustPublish": ["pkg:cargo/example"],
       "credentials": ["crates-io"],
       "prepare": {
         "strategy": "workflow",
         "workflow": { "file": "prepare-release.yml", "ref": "main" }
       },
       "release": {
-        "approval": "required",
+        "publishWhen": "approved-in-beepboop",
         "workflow": {
           "file": "publish-crates.yml",
           "ref": "main",
@@ -203,22 +203,26 @@ Top-level fields:
 
 Stream fields:
 
-- `versioning`, `versionSource`, `versionFiles`, `packages` and `required`
-  match the choices file.
+- `versionScope`, `versionSource`, `versionFiles`, `packages` and
+  `mustPublish` match the choices file.
 - `prepare.strategy` is `managed` or `workflow`. `workflow` needs
   `prepare.workflow`.
-- `release.approval` is `required`, `merge` or `push`. `required` waits for
-  the user's approval. `merge` releases the verified merge commit of a
-  Beepboop preparation PR after its checks pass. `push` releases any
-  default-branch commit whose manifest version is unpublished.
+- `prepare.versionLands` is `via-version-pr` or `via-direct-commit`.
+  `prepare.versionPrMerge` is `manual`, `squash`, `merge` or `rebase`.
+- `release.publishWhen` is `approved-in-beepboop`, `version-pr-merged` or
+  `version-commit-pushed`. `packages/domain/src/setup-terms.ts` describes each
+  value in `publishWhenSentences`.
+- `startFrom` lists the places besides the dashboard and the CLI that may
+  start a release. Only an `action` entry, such as
+  `{ "via": "action", "workflow": "start-release.yml" }`, is configurable.
 - `workflows` maps extra operation names to workflow bindings. The names
   `prepare` and `release` are reserved.
 - `credentials` lists secret aliases that the stream may request.
-- `needs` maps a publication to the publications that must finish first. Setup
-  derives it from Cargo dependencies, from the order of the generated publish
-  and tag steps, and from the job order of an observed workflow. The setup PR
-  body and the CLI summary show it as numbered stages.
-- `channels` names the stable and prerelease channels, `latest` and `next` by
+- `publicationNeeds` maps a publication to the publications that must finish
+  first. Setup derives it from Cargo dependencies, from the order of the
+  generated publish and tag steps, and from the job order of an observed
+  workflow. The setup PR body and the CLI summary show it as numbered stages.
+- `distTags` names the stable and prerelease dist tags, `latest` and `next` by
   default.
 - `concurrency` is `queue` or `supersede-pending`.
 

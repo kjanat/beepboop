@@ -3,11 +3,11 @@
 The dashboard's Releases tab offers release-set preview, preparation, and start
 controls. Paste a plan containing `groups` and `operations`, review the returned
 edits, and prepare that reviewed plan. Changing the request requires another
-preview. Once the preparation PR is merged, enter its merge revision to start.
+preview. Once the version PR is merged, enter its merge revision to start.
 
 `POST /api/releases/plan-set` previews multiple version groups against one repository
 revision. It uses the administrator authentication required by the release API.
-Select a stream configured with `versioning: "independent"`.
+Select a stream configured with `versionScope: "per-package"`.
 
 ```json
 {
@@ -102,7 +102,7 @@ workflow dependencies are combined with the plan's dependencies; the plan cannot
 remove a release gate. Include every configured dependency in the plan, including
 `release` where required. Release stays blocked until `publishWhen` publishes it.
 
-Beepboop verifies the preparation PR's merged status, head, target branch, and
+Beepboop verifies the version PR's merged status, head, target branch, and
 merge commit. The target must contain every planned file edit and package version.
 It then journals the complete operation graph atomically before dispatch. Repeating
 `start-set` returns the same execution IDs; a different target is rejected.

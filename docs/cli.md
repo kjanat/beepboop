@@ -30,7 +30,7 @@ Every command accepts `--server https://beepboop.kjanat.dev` and reads
 `BEEPBOOP_SERVER`. Plain HTTP works only for localhost. The CLI refuses
 redirects on requests that carry credentials.
 
-Repository and run lists print tables. Add `--json` to get the full API records.
+Repository and execution lists print tables. Add `--json` to get the full API records.
 Plans and other structured responses print as JSON. Every command has `--help`.
 When stdin is a terminal the CLI prompts for a missing repository, stream,
 version, plan or confirmation. Arguments you pass skip their prompts, and scripts
@@ -159,7 +159,7 @@ beepboop tags backfill
 repository. `--repository NAME` or `BEEPBOOP_REPOSITORY` picks one, and `--all`
 shows every repository whatever the checkout says. `--stream`, `--operation`,
 `--releaseVersion` and `--limit` (1 to 200) narrow the list, and `--state` can repeat. `--json`
-prints a summary per run (id, repository, stream, operation, state, version,
+prints a summary per execution (id, repository, stream, operation, state, version,
 source commit, update time and each publication's id and outcome); add `--full`
 for the whole record.
 
@@ -379,10 +379,11 @@ preview. The dashboard goes through the same API and validation.
 
 A choices file holds `streams` and an optional `actionsRevision`, which is a
 release tag or a full commit of the published Actions. The choices file is the
-setup API and uses the names and values of `.github/beepboop.json`. The earlier
-names `versioning`, `required`, `start`, `bump`, `approval` and a workflow's
-`triggers` still load with their earlier values, and `beepboop adopt` warns for
-each one in a `--choices` or `--plan` file. Each stream has these fields:
+setup API and uses the names and values of `.github/beepboop.json`. The names
+`versioning`, `required`, `start`, `bump`, `approval` and a workflow's
+`triggers` are deprecated. They still load with their earlier values, and
+`beepboop adopt` warns for each one in a `--choices` or `--plan` file. Each
+stream has these fields:
 
 - `name`, `packages` (PURLs), `versionScope` (`one-for-stream`, `per-package`
   or `none`) and `mustPublish` (PURLs).
@@ -405,11 +406,17 @@ each one in a `--choices` or `--plan` file. Each stream has these fields:
 A workflow choice has these fields:
 
 - `file` and an optional `job`.
-- `triggers`: `review` keeps the existing triggers and reports conflicts.
-  `dispatchOnly` replaces them with Beepboop dispatch. `preserve` keeps them
-  and blocks any integration that conflicts with them. An existing workflow
-  with push or tag triggers needs `dispatchOnly`, and when it has several jobs
-  you first move the release job into its own workflow.
+- `existingTriggers`: what happens to the existing triggers of a workflow
+  Beepboop runs. `keep-and-report`: The workflow keeps its existing triggers.
+  Beepboop reports a trigger that conflicts with its dispatch.
+  `replace-with-dispatch`: Beepboop replaces the workflow's existing triggers
+  with its own dispatch. `keep-and-block-conflicts`: The workflow keeps its
+  existing triggers. Beepboop blocks the setup when a trigger cannot work with
+  its dispatch. These sentences come from
+  [`packages/domain/src/setup-terms.ts`](../packages/domain/src/setup-terms.ts).
+  An existing workflow with push or tag triggers needs `replace-with-dispatch`,
+  and when it has several jobs you first move the release job into its own
+  workflow.
 - `commands`, the Bash commands for the generated step.
 - `publicationSteps`, which maps PURLs to the IDs of the steps that publish
   them. A workflow that already reports through Beepboop needs no new mappings.
@@ -419,4 +426,4 @@ A workflow choice has these fields:
 - `binaries`, Go or Cargo builds for the release assets.
 
 A preview with unresolved trigger conflicts stays blocked until you choose
-`triggers` for that workflow.
+`existingTriggers` for that workflow.

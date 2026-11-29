@@ -122,7 +122,7 @@ distribution commit SHA. When the repository contains
 `actions/<name>/action.yml`, setup references that action as `$/actions/<name>`.
 
 A setup PR publishes nothing. npm trusted-publisher setup is a separate step.
-When the `begin` step of a executions, Beepboop creates each JSR package the
+When the `begin` step of a release execution runs, Beepboop creates each JSR package the
 release publishes and links it to the repository. It refuses a package that
 is already linked to a different repository. It then turns off the JSR scope's
 GitHub Actions actor verification, and runs that Beepboop starts can publish to
@@ -136,7 +136,7 @@ branch. The dashboard also links earlier proposals. That list includes
 proposals that the configuration on the default branch has replaced. Merge the
 setup PR yourself, then refresh inspection.
 
-The first setup PR uses the branch `automation/onboarding` and the title
+The first setup PR uses the branch `automation/setup` and the title
 `chore: configure release automation`. Once `.github/beepboop.json` exists on
 the default branch, a setup PR uses `automation/setup-update`. Its title names
 the kinds of change, such as `chore: update release setup (job timeouts)`, and
@@ -186,8 +186,8 @@ that file with a single `release` job:
     {
       "name": "main",
       "packages": ["pkg:cargo/example-core", "pkg:cargo/example"],
-      "versioning": "workspace",
-      "required": ["pkg:cargo/example-core", "pkg:cargo/example"],
+      "versionScope": "one-for-stream",
+      "mustPublish": ["pkg:cargo/example-core", "pkg:cargo/example"],
       "observe": [
         {
           "name": "release",
@@ -244,8 +244,8 @@ crate in that run. Each crate claims a slot from the crates.io budget. Bash
 `commands` claim no slots. A Bash run that publishes more than five new crates
 can hit the crates.io burst limit.
 `each` applies only to operations of a release set, which
-`beepboop releases plan-set`, `prepare-set` and `start` run. Use it for an
-`independent` stream whose crates release separately. Each run then publishes
+`beepboop releases plan-set`, `prepare-set` and `start` run. Use it for a
+`per-package` stream whose crates release separately. Each run then publishes
 one crate after the crates it depends on. For that case, add
 `"each": "package"` to the binding in `.github/beepboop.json` by hand and add
 the `package` input from [Paced publishing](#paced-publishing).
@@ -262,7 +262,6 @@ and releases through branch workflows and observes publication from a tag:
     "main": {
       "versionScope": "one-for-stream",
       "prepare": {
-        "version": "manual",
         "workflow": { "file": "prepare.yml", "ref": "master" }
       },
       "release": {
@@ -270,7 +269,7 @@ and releases through branch workflows and observes publication from a tag:
         "workflow": { "file": "release.yml", "ref": "master" }
       },
       "workflows": {
-        "publish": {
+        "observe-release": {
           "file": "release.yml",
           "mode": "observe",
           "ref": "refs/tags/v*",
@@ -279,30 +278,49 @@ and releases through branch workflows and observes publication from a tag:
       },
       "mustPublish": ["pkg:npm/example-package"],
       "credentials": ["npm-bootstrap"],
-      "channels": { "stable": "latest", "prerelease": "next" }
+      "distTags": { "stable": "latest", "prerelease": "next" }
     }
   }
 }
 ```
 
-| Setting                  | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `versionScope`           | Which packages share a version. `one-for-stream`: every package in the release stream gets the same version. `per-package`: each package gets its own version. `none`: the release stream carries no version, for maintenance operations.                                                                                                                                                                                                                                      |
-| `packages`               | Package IDs to select, such as `pkg:cargo/example-core` or `pkg:npm/%40example/cli`. Independent streams can also select packages in the preparation request.                                                                                                                                                                                                                                                                                                                  |
-| `prepare.strategy`       | `managed` lets Beepboop edit the versions. `workflow` runs your own preparation script.                                                                                                                                                                                                                                                                                                                                                                                        |
-| `companionModules`       | Go modules whose version tag the stream also pushes on the release commit, such as `go/v1.2.3` beside `tool-v1.2.3`. See [Version selection and release refs](#version-selection-and-release-refs).                                                                                                                                                                                                                                                                            |
-| `packageTags`            | Packages that get their own tag, such as `svg-data-v1.2.3` beside `v1.2.3`, once the release published them. See [Package tags](#package-tags).                                                                                                                                                                                                                                                                                                                                |
-| `needs`                  | Operation names that must complete before this workflow starts.                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `publications`           | Report IDs that this operation needs to complete.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `mustPublish`            | Packages that must publish for the release to count as successful. An operation named `publish` uses this list by default.                                                                                                                                                                                                                                                                                                                                                     |
-| `credentials`            | Credential aliases that the stream requests. Access also needs an administrator grant.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `concurrency`            | `queue`, or `supersede-pending` to cancel older undispatched operations.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `release.publishWhen`    | When a version on the default branch publishes. `approved-in-beepboop`: you publish it with the Publish button in Beepboop or `beepboop executions publish`; approving or merging the version PR on GitHub does not publish. `version-pr-merged`: merging the version PR publishes it once the checks pass. `version-commit-pushed`: a signed commit that raises the version publishes it once the checks pass, with no review. Without a value, it is `approved-in-beepboop`. |
-| `startFrom`              | `[{ "via": "action", "workflow": "start-release.yml" }]` lets the Start release workflow start releases. `beepboop release` and the dashboard start releases without it. Entries for `dashboard` and `cli` are ignored. See [Start a release](#start-a-release).                                                                                                                                                                                                               |
-| `prepare.versionLands`   | How a new version reaches the default branch. `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch. `via-direct-commit`: Beepboop pushes a signed commit with the new version straight to the default branch. Without a value, it is `via-version-pr`.                                                                                                                                                                     |
-| `prepare.versionPrMerge` | Who merges the version PR. `manual`: you merge it yourself. `squash`, `merge` or `rebase`: Beepboop turns on GitHub auto-merge with that method, and GitHub merges the version PR once its checks pass. With `publishWhen: version-pr-merged`, the release then publishes with nobody touching it. Without a value, it is `manual`.                                                                                                                                            |
+| Setting                  | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `versionScope`           | Which packages share a version. `one-for-stream`: Every package in the release stream gets the same version. `per-package`: Each package gets its own version. `none`: The release stream carries no version.                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages`               | Package IDs to select, such as `pkg:cargo/example-core` or `pkg:npm/%40example/cli`. Streams with `versionScope: per-package` can also select packages in the preparation request.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `prepare.strategy`       | `managed` lets Beepboop edit the versions. `workflow` runs your own preparation script.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `companionModules`       | Go modules whose version tag is pushed on the release commit together with the stream tag, such as `go/v1.2.3` beside `cli-v1.2.3`. Each module keeps its own stream. See [Version selection and release refs](#version-selection-and-release-refs).                                                                                                                                                                                                                                                                                                                                |
+| `packageTags`            | Packages that get their own tag, such as `svg-data-v1.2.3` beside `v1.2.3`, on the release commit once the package is published at that version. An npm scope joins the name with a hyphen, as in `kjanat-svg-toolkit-v1.2.3`. See [Package tags](#package-tags).                                                                                                                                                                                                                                                                                                                   |
+| `needs`                  | Operation names that must complete before this workflow starts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `publications`           | Report IDs that this operation needs to complete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `mustPublish`            | Packages that must publish for the release to count as successful. The `release` operation uses this list when its workflow sets no `publications`.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `credentials`            | Credential aliases that the stream requests. Access also needs an administrator grant.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `concurrency`            | `queue`, or `supersede-pending` to cancel older undispatched operations.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `release.publishWhen`    | When a version on the default branch publishes. `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. `version-pr-merged`: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. `version-commit-pushed`: A signed commit that raises the version publishes it once the checks pass, with no review. Without a value, it is `approved-in-beepboop`.                                                                         |
+| `startFrom`              | Whether a GitHub Actions workflow may start releases. `[{ "via": "action", "workflow": "start-release.yml" }]`: The Start release workflow in GitHub Actions (`start-release.yml`) starts the release. Starting a release also publishes it, and nothing asks again. `beepboop release` and the dashboard always start releases. Entries for `dashboard` and `cli` are ignored. See [Start a release](#start-a-release).                                                                                                                                                            |
+| `prepare.versionLands`   | How a new version reaches the default branch. `via-version-pr`: Beepboop opens a version PR, and merging it puts the new version on the default branch. `via-direct-commit`: Beepboop pushes a signed commit with the new version straight to the default branch. Without a value, it is `via-version-pr`.                                                                                                                                                                                                                                                                          |
+| `prepare.versionPrMerge` | Who merges the version PR. `manual`: You merge the version PR yourself. `squash`: Beepboop turns on GitHub auto-merge, and GitHub squashes the version PR into one commit once its checks pass. `merge`: Beepboop turns on GitHub auto-merge, and GitHub merges the version PR with a merge commit once its checks pass. `rebase`: Beepboop turns on GitHub auto-merge, and GitHub rebases the version PR onto the default branch once its checks pass. With `publishWhen: version-pr-merged`, the release then publishes with nobody touching it. Without a value, it is `manual`. |
 
-Files written before these names keep working: `versioning`, `required`, `start`, `prepare.bump` and `release.approval` read as `versionScope`, `mustPublish`, `startFrom`, `prepare.versionLands` and `release.publishWhen`, with the values `workspace`, `independent`, `commit`, `pr`, `required`, `merge` and `push`. In a workflow's `setup`, `triggers` reads as `existingTriggers`. The next setup PR writes the current names.
+The descriptions of `versionScope`, `companionModules`, `packageTags`,
+`mustPublish`, `release.publishWhen`, `startFrom`, `prepare.versionLands` and
+`prepare.versionPrMerge` come from
+[`packages/domain/src/setup-terms.ts`](../packages/domain/src/setup-terms.ts).
+`schemas/v1.json` carries the same descriptions for each of these settings
+except `startFrom`.
+
+These keys are deprecated. Beepboop reads each one under its replacement and
+warns: `versioning` as `versionScope`, `required` as `mustPublish`, `start` as
+`startFrom`, stream `needs` as `publicationNeeds`, `channels` as `distTags`,
+`prepare.bump` as `prepare.versionLands`, `release.approval` as
+`release.publishWhen`, and `triggers` in a workflow's `setup` as
+`existingTriggers`. Their deprecated values read as the current values:
+`workspace` as `one-for-stream`, `independent` as `per-package`, `pr` as
+`via-version-pr`, `commit` as `via-direct-commit`, `required` as
+`approved-in-beepboop`, `merge` as `version-pr-merged`, `push` as
+`version-commit-pushed`, `review` as `keep-and-report`, `dispatchOnly` as
+`replace-with-dispatch` and `preserve` as `keep-and-block-conflicts`.
+`prepare.version` is deprecated, has no effect and warns. The next setup PR
+writes the current names.
 
 You select versions manually, and they follow SemVer. Select packages that
 share a version source together. Dependencies name operations in the same
@@ -525,7 +543,7 @@ For each package the action:
 3. claims the package with the artifact's digest,
 4. runs `cargo publish --locked --no-verify`,
    `uv publish --check-url https://pypi.org/simple/` or
-   `npm publish --access public --tag <channel>`,
+   `npm publish --access public --tag <dist-tag>`,
 5. reports the outcome.
 
 The contents check needs these items in each package:
@@ -564,8 +582,8 @@ the checkout has a `rust-toolchain.toml` or `rust-toolchain` file. It reads
 `cargo metadata` and `npm pack --json` from standard output only.
 
 npm publishes with `--provenance` when the workflow event names a public
-repository. The channel is the stream's `channels.stable`, or
-`channels.prerelease` for a prerelease version.
+repository. The dist tag is the stream's `distTags.stable`, or
+`distTags.prerelease` for a prerelease version.
 
 Beepboop checks the registry before each claim. It compares the crates.io
 checksum, the PyPI sha256 or the npm integrity with the claimed digest. A 404
@@ -754,12 +772,9 @@ app push to the branch, or set `"versionLands": "via-version-pr"`. Then
 Beepboop opens the version PR, and merging it publishes the release, and
 nothing asks again.
 
-`prepare.versionPrMerge` says who merges the version PR. With `manual`, the
-default, you merge it. With `squash`, `merge` or `rebase`, Beepboop turns on
-GitHub auto-merge with that method after it opens the version PR, and GitHub
-merges it once its required checks pass. With
-`"publishWhen": "version-pr-merged"`, the release then publishes with nobody
-touching it. Auto-merge needs **Allow auto-merge** in the repository settings
+`prepare.versionPrMerge` says who merges the version PR, as
+[Configure release streams](#configure-release-streams) describes. Beepboop
+turns on GitHub auto-merge after it opens the version PR. Auto-merge needs **Allow auto-merge** in the repository settings
 and a branch rule that the PR has to satisfy. When GitHub refuses it, the PR
 stays open, and Beepboop comments GitHub's reason on it and shows that note on
 the executions page. `beepboop release --auto`, `--no-auto` or `--merge` sets the
@@ -789,12 +804,12 @@ one of two ways:
 [Release a shared version with lockfiles](#release-a-shared-version-with-lockfiles)
 follows a managed preparation from the CLI command to the signed tag.
 
-The dashboard can create the preparation PR directly when the plan needs no
+The dashboard can create the version PR directly when the plan needs no
 lockfile regeneration. When Beepboop updates an existing preparation branch, it
 checks the branch head and the generated file contents. Manual edits produce a
 conflict for review.
 
-Merge the preparation PR. With `approved-in-beepboop`, publish the release
+Merge the version PR. With `approved-in-beepboop`, publish the release
 commit in the dashboard. Repeating an operation for the same release attaches
 to its existing execution. You can retry failed jobs from the execution page.
 An ambiguous workflow dispatch offers reconciliation. If a release was
@@ -1013,8 +1028,8 @@ and attempt.
 | Manager          | Result fields and checks                                                                                                           |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `cargo`          | Crate name, version, optional expected archive checksum.                                                                           |
-| `npm`            | Package name, version, integrity, optional distribution channel.                                                                   |
-| `oci`            | `ghcr.io/owner/image` or `docker.io/owner/image`, version tag, required `sha256:` digest, optional channel.                        |
+| `npm`            | Package name, version, integrity, optional dist tag.                                                                               |
+| `oci`            | `ghcr.io/owner/image` or `docker.io/owner/image`, version tag, required `sha256:` digest, optional dist tag.                       |
 | `github-release` | `owner/repository`, tag as version, release commit matching the source SHA.                                                        |
 | `manifest`       | Public `owner/repository/path.json` or `.rb`, version, required `sha256:` content digest. Beepboop checks the default-branch file. |
 | `go`             | Module path, version without `v`, optional expected origin commit. Beepboop checks `proxy.golang.org`.                             |
@@ -1042,7 +1057,7 @@ Set `"each": "package"` on a workflow binding to run it once per package in a
 release set. [Add crates.io publishing next to a tag-triggered
 workflow](#add-cratesio-publishing-next-to-a-tag-triggered-workflow) compares it
 with a single publishing run. Beepboop dispatches one run for every required
-package of the release group. When the binding sets `publications`, Beepboop
+package of its planned group. When the binding sets `publications`, Beepboop
 dispatches runs only for those packages:
 
 ```json
@@ -1486,9 +1501,12 @@ HTTP destinations receive this JSON with an `Idempotency-Key` header equal to
 }
 ```
 
-Beepboop retries a failed delivery on each scheduled pass, up to five attempts.
-It retries network failures and responses with status 408, 425, 429 or 5xx. Any
-other unsuccessful response fails immediately.
+Beepboop sends each delivery through a Cloudflare Queue. A failed delivery
+retries up to four times, after 30 seconds, 1 minute, 2 minutes and 4 minutes.
+It retries network failures and responses with status 408, 425, 429 or 5xx. It
+also retries when Beepboop cannot read the destination credential, or when an
+administrator edits or disables the destination during the send. Any other unsuccessful response fails immediately.
+After the last retry, the delivery fails.
 
 ## Version selection and release refs
 
