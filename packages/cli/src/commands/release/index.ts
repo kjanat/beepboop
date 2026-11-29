@@ -20,10 +20,11 @@ import { packageLabel } from '@/domain/package-label';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { semverPattern } from '@/domain/semver.ts';
 import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';
+import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
+import { semanticVersionIncrements } from '@/domain/version-request.ts';
 
-const bumps = ['patch', 'minor', 'major'] as const;
-export function releaseVersion(value: string): Effect.Effect<string | { bump: typeof bumps[number] }, CLIError> {
-	const bump = bumps.find(bump => bump === value);
+export function releaseVersion(value: string): Effect.Effect<string | { bump: SemanticVersionIncrement }, CLIError> {
+	const bump = semanticVersionIncrements.find(increment => increment === value);
 	return bump ? Effect.succeed({ bump }) : semverPattern.test(value)
 		? Effect.succeed(value)
 		: Effect.fail(failure('Choose patch, minor, major or an explicit semantic version', 'INVALID_VERSION'));

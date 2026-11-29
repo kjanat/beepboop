@@ -6,10 +6,14 @@ import { precondition } from '@/kernel/errors/domain-error.ts';
 import { invalid, record, text } from '@/kernel/schema/result.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
+export const semanticVersionIncrements = ['patch', 'minor', 'major'] as const;
+export type SemanticVersionIncrement = (typeof semanticVersionIncrements)[number];
+const plainBumps = [...semanticVersionIncrements, 'next', 'stable'] as const;
+
 export type VersionRequest =
 	| { version: string }
-	| { bump: 'patch' | 'minor' | 'major' }
-	| { bump: 'prerelease'; base: 'patch' | 'minor' | 'major'; identifier: string }
+	| { bump: SemanticVersionIncrement }
+	| { bump: 'prerelease'; base: SemanticVersionIncrement; identifier: string }
 	| { bump: 'next' | 'stable' };
 
 function release(value: unknown): Effect.Effect<string, DomainError> {
@@ -32,9 +36,9 @@ export function parseVersionRequest(value: unknown): Effect.Effect<VersionReques
 			: ['bump'];
 		if (Object.keys(input).some(key => !allowed.includes(key))) return yield* precondition('Ambiguous version request');
 		if (input.version !== undefined) return { version: yield* release(input.version) };
-		const bump = (['patch', 'minor', 'major', 'next', 'stable'] as const).find(kind => kind === input.bump);
+		const bump = plainBumps.find(kind => kind === input.bump);
 		if (bump) return { bump };
-		const base = (['patch', 'minor', 'major'] as const).find(kind => kind === input.base);
+		const base = semanticVersionIncrements.find(kind => kind === input.base);
 		if (input.bump === 'prerelease' && base) {
 			const identifier = yield* Effect.fromResult(text(input.identifier));
 			if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(identifier)) return yield* precondition('Invalid prerelease identifier');

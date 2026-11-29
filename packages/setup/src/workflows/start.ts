@@ -1,6 +1,7 @@
 import { Document } from 'yaml';
 import { beepboopActionReference } from '@/discovery/workflow-analysis/beepboop-action.ts';
 import { hostedRunners } from '@/domain/runners.ts';
+import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { renderWorkflow } from '@/setup/workflows/actions.ts';
 import { expression } from '@/setup/workflows/binaries.ts';
 
@@ -19,7 +20,7 @@ export function startWorkflow(
 						bump: {
 							description: 'Version bump',
 							type: 'choice',
-							options: ['patch', 'minor', 'major'],
+							options: [...semanticVersionIncrements],
 							default: 'patch',
 						},
 						version: { description: 'Semantic version; replaces the bump when set', type: 'string' },
