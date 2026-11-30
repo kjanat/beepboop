@@ -501,8 +501,9 @@ function offered(shell: (typeof shells)[number], flag: string): string[] {
 		return new RegExp(String.raw`'--${flag}\[[^\]]*\]:value:\(([^)]*)\)'`).exec(script)?.[1]?.split(' ') ?? [];
 	}
 	if (shell === 'bash') {
-		return new RegExp(String.raw`--${flag}\)\n\t+COMPREPLY=\(\$\(compgen -W '([^']*)'`).exec(script)?.[1]?.split(' ')
-			?? [];
+		const words = new RegExp(String.raw`--${flag}\)\n\t+COMPREPLY=\(\$\(compgen -W '([^']*)'`).exec(script)?.[1]
+			?? new RegExp(String.raw`--${flag}\)\n\t+local candidate\n\t+for candidate in ([^\n;]+); do`).exec(script)?.[1];
+		return words?.split(' ') ?? [];
 	}
 	return [
 		...new Set(
