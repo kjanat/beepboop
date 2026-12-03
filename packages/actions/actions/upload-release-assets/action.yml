@@ -19,8 +19,7 @@ inputs:
   execution-id:
     description: Beepboop execution ID from the workflow dispatch or begin step
   service:
-    description: Beepboop service origin
-    default: https://beepboop.kjanat.dev
+    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
 runs:
   using: composite
   steps:
@@ -28,7 +27,7 @@ runs:
       id: begin
       uses: $/packages/actions/actions/begin
       with:
-        execution-id: ${{ inputs.execution-id || env.BEEPBOOP_EXECUTION_ID }}
+        execution-id: ${{ inputs.execution-id }}
         service: ${{ inputs.service }}
     - name: Get repository token
       id: token
@@ -41,9 +40,9 @@ runs:
     - name: Upload draft assets
       shell: bash
       env:
-        DRAFT_ID: ${{ fromJSON(steps.begin.outputs.context).draftRelease.id }}
-        DRAFT_TAG: ${{ fromJSON(steps.begin.outputs.context).draftRelease.tag }}
-        RELEASE_ID: ${{ inputs.release-id }}
+        DRAFT_RELEASE_ID: ${{ fromJSON(steps.begin.outputs.context).draftRelease.id }}
+        DRAFT_RELEASE_TAG: ${{ fromJSON(steps.begin.outputs.context).draftRelease.tag }}
+        REQUESTED_RELEASE_ID: ${{ inputs.release-id }}
         ASSETS: ${{ inputs.assets }}
         MANIFEST_FILE: ${{ inputs.manifest-file }}
         MANIFEST_FORMAT: ${{ inputs.format }}

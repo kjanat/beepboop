@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
-import { applyVersionFiles } from '@/discovery/editing/version-files.ts';
+import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
-import { semver } from '@/domain/semver.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { parseSemVer } from '@/domain/version.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 
 export function fileEdits(
@@ -28,7 +28,7 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 	target: unknown,
 	rules: VersionFile[],
 ): Effect.fn.Return<ReleasePlan, DomainError> {
-	const version = (yield* Effect.fromResult(semver(target))).replace(/^v/, '');
+	const version = yield* Effect.fromResult(parseSemVer(target));
 	const files = { ...snapshot.files };
 	yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));
@@ -43,13 +43,14 @@ function planned(
 	requiresPreparation: boolean,
 ): ReleasePlan {
 	return {
+		_tag: 'Release',
 		lockfiles: Object.keys(snapshot.files).filter(isLockfile),
 		version,
 		sourceSha: snapshot.sha,
 		packages: [],
 		requiresPreparation,
 		diagnostics: requiresPreparation
-			? ['Preparation workflow must regenerate lockfiles before promotion']
+			? ['Preparation workflow must regenerate lockfiles before the release']
 			: edits.length
 			? []
 			: [alreadyPrepared(version, snapshot.sha)],
@@ -59,5 +60,5 @@ function planned(
 export function alreadyPrepared(version: string, commit: string): string {
 	return `Commit ${
 		commit.slice(0, 12)
-	} already carries ${version}. Preparing creates its promotion without a pull request.`;
+	} already carries ${version}. Preparing creates its release without a pull request.`;
 }
