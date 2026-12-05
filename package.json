@@ -87,7 +87,7 @@
 	"devDependencies": {
 		"@astrojs/ts-content-mapper": "0.2.0",
 		"@biomejs/biome": "2.6.9",
-		"@effect/tsgo": "0.73.7",
+		"@effect/tsgo": "0.74.1",
 		"@kjanat/fmt": "0.65.0",
 		"@playwright/test": "1.65.2",
 		"@types/bun": "1.4.5",
