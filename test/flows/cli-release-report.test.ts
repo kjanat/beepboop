@@ -24,7 +24,7 @@ async function report(environment: Record<string, string>) {
 				HOME: process.env.HOME ?? root,
 				GITHUB_SHA: head,
 				GITHUB_OUTPUT: output,
-				RELEASE_CONTEXT: JSON.stringify({
+				EXECUTION_CONTEXT: JSON.stringify({
 					sourceSha: head,
 					operation: 'release',
 					stream: 'cli',

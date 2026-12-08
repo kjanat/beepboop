@@ -1,21 +1,26 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { migrationFiles, TestD1 } from '@root/test/support/d1.ts';
+import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
 import { durableObjectState, MemoryStorage } from '@root/test/support/do-storage.ts';
+import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { storedDocumentWithReleaseStageName } from '@/persistence/codecs/release-stage-name.ts';
 import {
 	migrateStoredExecutionsToReleaseStageName,
 	releaseStageNameMigrationMarkerKey,
+	releaseStageNameNeedsJobsRepairMarkerKey,
+	repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename,
 } from '@/persistence/durable/release-stage-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 
@@ -99,7 +104,7 @@ function storedExecution(stage: 'before' | 'after') {
 		version: '1.0.0',
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: 'release:1',
+		trigger: parseExecutionTrigger('release:1'),
 		configuration: storedConfiguration(before ? storedStreamBeforeRename() : storedStreamAfterRename(), operation),
 		operation,
 		presetShas: {},
@@ -196,7 +201,7 @@ test('the D1 migration renames the release stage in stored documents and audit a
 	expect(document('onboarding')).toEqual(storedSetup('after'));
 	expect(document('subscription_deliveries')).toEqual({ id: 'delivery', execution: storedExecution('after') });
 	expect(db.sqlite.query('SELECT action FROM audit ORDER BY id').all()).toEqual([
-		{ action: 'release.approve' },
+		{ action: 'release.publish' },
 		{ action: 'release.push' },
 		{ action: 'release.checks.skip' },
 	]);
@@ -231,14 +236,48 @@ test('the coordinator rewrites stored executions once before it reads them', asy
 	);
 	try {
 		while (await coordinated.get(releaseStageNameMigrationMarkerKey) !== true) await Bun.sleep(0);
-		expect((await coordinator.execution('stage-execution'))?.operation).toBe('release');
+		expect((await coordinator.execution(executionIdOf('stage-execution')))?.operation).toBe('release');
 	} finally {
 		await AutomationCoordinator.dispose(coordinator);
 	}
 });
 
-test('execution and plan identities of the release stage keep the hashes of stored runs', async () => {
-	const hashed = (operation: string) => Effect.runPromise(executionId(1, 'main', operation, 'release:1'));
+test('stored strings named like Object.prototype members migrate unchanged and the coordinator starts', async () => {
+	const prototypeNames = ['constructor', 'toString', '__proto__'];
+	const withPrototypeNames = (stage: 'before' | 'after') => {
+		const execution = storedExecution(stage);
+		return {
+			...execution,
+			reason: 'constructor',
+			workflow: {
+				...execution.workflow,
+				inputs: { ...execution.workflow.inputs, label: 'toString' },
+				needs: prototypeNames,
+				needsJobs: Object.fromEntries(prototypeNames.map(name => [name, [name]])),
+			},
+		};
+	};
+	expect(storedDocumentWithReleaseStageName(withPrototypeNames('before'))).toEqual(withPrototypeNames('after'));
+
+	const coordinated = world.storage('AutomationCoordinator:prototype-names');
+	await coordinated.put(Keys.execution.prefix + 'stage-execution', withPrototypeNames('before'));
+	const coordinator = new AutomationCoordinator(
+		durableObjectState('prototype-names', coordinated),
+		world.env,
+		world.application,
+	);
+	try {
+		while (await coordinated.get(releaseStageNameMigrationMarkerKey) !== true) await Bun.sleep(0);
+		expect(await coordinated.get(Keys.execution.prefix + 'stage-execution')).toEqual(withPrototypeNames('after'));
+		expect((await coordinator.execution(executionIdOf('stage-execution')))?.reason).toBe('constructor');
+	} finally {
+		await AutomationCoordinator.dispose(coordinator);
+	}
+});
+
+test('execution and plan identities of the release stage keep the hashes of stored executions', async () => {
+	const hashed = (operation: string): Promise<string> =>
+		Effect.runPromise(executionId(1, defaultStreamName, operation, parseExecutionTrigger('release:1')));
 	const stored = (operation: string) => sha256Hex(JSON.stringify([1, 'main', operation, 'release:1']));
 	expect(await hashed('release')).toBe(await stored('promote'));
 	expect(await hashed('observe-release')).toBe(await stored('release'));
@@ -266,8 +305,8 @@ test('a configuration file or pinned preset with the previous release stage name
 	const { configuration } = await Effect.runPromise(
 		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
 	);
-	const stream = configuration.streams.main;
-	expect([stream?.release.approval, stream?.release.workflow?.file]).toEqual(['merge', 'publish.yml']);
+	const stream = configuration.streams[defaultStreamName];
+	expect([stream?.release.publishWhen, stream?.release.workflow?.file]).toEqual(['version-pr-merged', 'publish.yml']);
 	expect(Object.keys(stream?.workflows ?? {})).toEqual(['observe-release', 'mirror']);
 	expect([stream?.workflows['observe-release']?.needs, stream?.workflows.mirror?.needs]).toEqual([
 		['release'],
@@ -282,4 +321,219 @@ test('a configuration file or pinned preset with the previous release stage name
 	expect(canonicalConfiguration(userWorkflowNamedPromote, [])).toEqual(userWorkflowNamedPromote);
 	expect(canonicalConfiguration({ streams: { main: { promote: { publishWhen: 'version-pr-merged' } } } }, []))
 		.toEqual({ streams: { main: { release: { publishWhen: 'version-pr-merged' } } } });
+});
+
+const jobGatedMigration = '0036_release_stage_name_needs_jobs.sql';
+
+function jobGatedDependent(needs: string[], needsJobs: Record<string, string[]>) {
+	return { file: 'crates.yml', inputs: {}, required: true, needs, needsJobs };
+}
+
+const jobGatedDependentBeforeRename = jobGatedDependent(['release'], { release: ['plan'] });
+const jobGatedDependentLeftBehindBy0022 = jobGatedDependent(['observe-release'], { release: ['plan'] });
+const jobGatedDependentAfterRename = jobGatedDependent(['observe-release'], { 'observe-release': ['plan'] });
+
+function storedStreamWithJobGatedDependent(stage: 'before' | 'after', crates: Record<string, unknown>) {
+	const stream = stage === 'before' ? storedStreamBeforeRename() : storedStreamAfterRename();
+	return { ...stream, workflows: { ...stream.workflows, crates } };
+}
+
+function storedExecutionWithJobGatedDependent(stage: 'before' | 'after', crates: Record<string, unknown>) {
+	return {
+		...storedExecution(stage),
+		configuration: storedConfiguration(
+			storedStreamWithJobGatedDependent(stage, crates),
+			stage === 'before' ? 'promote' : 'release',
+		),
+	};
+}
+
+function storedRepositoryWithJobGatedDependent(stage: 'before' | 'after', crates: Record<string, unknown>) {
+	return {
+		...storedRepository(stage),
+		configuration: storedExecutionWithJobGatedDependent(stage, crates).configuration,
+	};
+}
+
+function storedSetupWithJobGatedDependent(needs: string[], needsJobs: Record<string, string[]>) {
+	const setup = storedSetup('after');
+	return {
+		...setup,
+		choices: {
+			streams: setup.choices.streams.map(stream => ({
+				...stream,
+				operations: [...stream.operations, { name: 'crates', file: 'crates.yml', needs, needsJobs }],
+			})),
+		},
+	};
+}
+
+test('a configuration whose observed release workflow gates a dependent on its jobs resolves after the rename', async () => {
+	const file = {
+		streams: {
+			main: {
+				packages: ['pkg:npm/widget'],
+				workflows: {
+					release: { file: 'release.yml', mode: 'observe', needs: ['promote'] },
+					crates: { file: 'crates.yml', needs: ['release'], needsJobs: { release: ['plan'] } },
+				},
+			},
+		},
+	};
+	const preset = { streams: { main: { promote: { workflow: { file: 'publish.yml' } } } } };
+	const { configuration } = await Effect.runPromise(
+		resolveConfiguration(
+			{ ...file, extends: ['github>octo/presets:release#' + 'a'.repeat(40)] },
+			() => Effect.succeed({ value: preset, sha: 'b'.repeat(40) }),
+		),
+	);
+	const crates = configuration.streams[defaultStreamName]?.workflows.crates;
+	expect([crates?.needs, crates?.needsJobs]).toEqual([['observe-release'], { 'observe-release': ['plan'] }]);
+});
+
+test('the durable object rewrite renames the needsJobs keys of a dependent with its needs', async () => {
+	expect(
+		storedDocumentWithReleaseStageName(storedExecutionWithJobGatedDependent('before', jobGatedDependentBeforeRename)),
+	)
+		.toEqual(storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename));
+	const storage = new MemoryStorage();
+	await storage.put(
+		Keys.execution.prefix + 'stage-execution',
+		storedExecutionWithJobGatedDependent('before', jobGatedDependentBeforeRename),
+	);
+	await migrateStoredExecutionsToReleaseStageName(storage, Keys.execution.prefix);
+	expect(await storage.get(Keys.execution.prefix + 'stage-execution')).toEqual(
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename),
+	);
+});
+
+test('the coordinator repairs needsJobs keys that an earlier release stage rewrite left behind', async () => {
+	const releaseStageGated = jobGatedDependent(['release'], { release: ['plan'] });
+	const storage = new MemoryStorage();
+	await repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(storage, Keys.execution.prefix);
+	expect(await storage.get(releaseStageNameNeedsJobsRepairMarkerKey)).toBeUndefined();
+	await storage.put(releaseStageNameMigrationMarkerKey, true);
+	await storage.put(
+		Keys.execution.prefix + 'left-behind',
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022),
+	);
+	await storage.put(
+		Keys.execution.prefix + 'gated-on-release',
+		storedExecutionWithJobGatedDependent('after', releaseStageGated),
+	);
+	await repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(storage, Keys.execution.prefix);
+	expect(await storage.get(Keys.execution.prefix + 'left-behind')).toEqual(
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename),
+	);
+	expect(await storage.get(Keys.execution.prefix + 'gated-on-release')).toEqual(
+		storedExecutionWithJobGatedDependent('after', releaseStageGated),
+	);
+	expect(await storage.get(releaseStageNameNeedsJobsRepairMarkerKey)).toBe(true);
+	await storage.put(
+		Keys.execution.prefix + 'later',
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022),
+	);
+	await repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(storage, Keys.execution.prefix);
+	expect(await storage.get(Keys.execution.prefix + 'later')).toEqual(
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022),
+	);
+
+	const coordinated = world.storage('AutomationCoordinator:needs-jobs');
+	await coordinated.put(releaseStageNameMigrationMarkerKey, true);
+	await coordinated.put(
+		Keys.execution.prefix + 'stage-execution',
+		storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022),
+	);
+	const coordinator = new AutomationCoordinator(
+		durableObjectState('needs-jobs', coordinated),
+		world.env,
+		world.application,
+	);
+	try {
+		while (await coordinated.get(releaseStageNameNeedsJobsRepairMarkerKey) !== true) await Bun.sleep(0);
+		expect(await coordinated.get(Keys.execution.prefix + 'stage-execution')).toEqual(
+			storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename),
+		);
+	} finally {
+		await AutomationCoordinator.dispose(coordinator);
+	}
+});
+
+test('migration 0022 leaves needsJobs keys behind and the next migration renames them', async () => {
+	const before = new TestD1(migrationsBeforeReleaseStageMigration);
+	await before.batch([
+		before.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)').bind(
+			'stage-execution',
+			'succeeded',
+			JSON.stringify(storedExecutionWithJobGatedDependent('before', jobGatedDependentBeforeRename)),
+		),
+	]);
+	before.sqlite.run(readFileSync(join(migrationsDirectory, releaseStageMigration), 'utf8'));
+	expect(
+		JSON.parse(
+			String(before.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get()?.document),
+		),
+	).toEqual(storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022));
+
+	const db = new TestD1(migrationFiles().filter(file => file < jobGatedMigration));
+	const releaseStageGated = jobGatedDependent(['release'], { release: ['plan'] });
+	const previousStageGated = jobGatedDependent(['release'], { promote: ['plan'] });
+	const bothLeftBehind = jobGatedDependent(['release', 'observe-release'], { promote: ['plan'], release: ['build'] });
+	const bothRenamed = jobGatedDependent(['release', 'observe-release'], {
+		release: ['plan'],
+		'observe-release': ['build'],
+	});
+	const executionCases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+		['both-left-behind', bothLeftBehind, bothRenamed],
+		['gated-on-promote', previousStageGated, jobGatedDependent(['release'], { release: ['plan'] })],
+		['gated-on-release', releaseStageGated, releaseStageGated],
+		['left-behind', jobGatedDependentLeftBehindBy0022, jobGatedDependentAfterRename],
+	];
+	await db.batch([
+		db.prepare("INSERT INTO release_events(id,document,created_at) VALUES('release:1','{}',1)"),
+		db.prepare('INSERT INTO repositories(id,name,document,updated_at) VALUES(1,?,?,1)').bind(
+			'octo/widget',
+			JSON.stringify(storedRepositoryWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022)),
+		),
+		...executionCases.map(([id, crates]) =>
+			db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)').bind(
+				id,
+				'succeeded',
+				JSON.stringify(storedExecutionWithJobGatedDependent('after', crates)),
+			)
+		),
+		db.prepare('INSERT INTO setup_documents(repository_id,document) VALUES(1,?)').bind(
+			JSON.stringify(storedSetupWithJobGatedDependent(['observe-release'], { release: ['plan'] })),
+		),
+		db.prepare(
+			"INSERT INTO subscription_deliveries(id,event_id,repository_id,document,state,updated_at) VALUES('delivery',?,1,?,'pending',1)",
+		).bind(
+			'release:1',
+			JSON.stringify({
+				id: 'delivery',
+				execution: storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022),
+			}),
+		),
+	]);
+	db.sqlite.run(readFileSync(join(migrationsDirectory, jobGatedMigration), 'utf8'));
+
+	const document = (sql: string) => JSON.parse(String(db.sqlite.query<{ document: string }, []>(sql).get()?.document));
+	expect(document('SELECT document FROM repositories')).toEqual(
+		storedRepositoryWithJobGatedDependent('after', jobGatedDependentAfterRename),
+	);
+	expect(
+		db.sqlite.query<{ id: string; document: string }, []>('SELECT id, document FROM executions ORDER BY id').all()
+			.map(row => [row.id, JSON.parse(row.document)]),
+	).toEqual(executionCases.map(([id, , crates]) => [id, storedExecutionWithJobGatedDependent('after', crates)]));
+	expect(document('SELECT document FROM setup_documents')).toEqual(
+		storedSetupWithJobGatedDependent(['observe-release'], { 'observe-release': ['plan'] }),
+	);
+	expect(document('SELECT document FROM subscription_deliveries')).toEqual({
+		id: 'delivery',
+		execution: storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename),
+	});
+	expect(
+		decodeExecutionV1(document("SELECT document FROM executions WHERE id = 'left-behind'")).configuration
+			.streams[defaultStreamName]?.workflows.crates?.needsJobs,
+	).toEqual({ 'observe-release': ['plan'] });
 });

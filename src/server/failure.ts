@@ -1,6 +1,6 @@
 import { Cause, Effect } from 'effect';
-import { classify } from '@/kernel/errors/classify.ts';
-import { envelope, messageOf, statusOf } from '@/kernel/errors/domain-error.ts';
+import { classify } from '@/domain/problems/classify.ts';
+import { envelope, messageOf, statusOf } from '@/domain/problems/domain-error.ts';
 
 function escapeHtml(value: string): string {
 	return value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);

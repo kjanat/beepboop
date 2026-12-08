@@ -1,9 +1,11 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
+import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { recover } from '@/kernel/errors/classify.ts';
-import { decodeError } from '@/kernel/errors/decoding.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { recover } from '@/domain/problems/classify.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
@@ -50,6 +52,7 @@ export class Executions extends Context.Service<Executions, {
 	readonly read: Effect.Effect<Journaled, DomainError>;
 	readonly all: Effect.Effect<Execution[], DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
+	readonly exists: (id: string) => Effect.Effect<boolean, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly commit: (
@@ -60,6 +63,8 @@ export class Executions extends Context.Service<Executions, {
 	readonly continuations: (observed: Execution) => Effect.Effect<Execution[], DomainError>;
 	readonly quarantine: (id: string, error: string) => Effect.Effect<void, DomainError>;
 	readonly isolate: (id: string, error: DomainError) => Effect.Effect<void, DomainError>;
+	readonly quarantined: Effect.Effect<string[], DomainError>;
+	readonly releaseQuarantine: (id: string) => Effect.Effect<void, DomainError>;
 	readonly onCommitted: (
 		listener: (committed: ExecutionCommitted) => Effect.Effect<void, DomainError>,
 	) => Effect.Effect<void>;
@@ -98,13 +103,13 @@ export class Executions extends Context.Service<Executions, {
 			const commit = (entries: readonly [Committed, ...Committed[]], extra?: readonly Write[]) =>
 				journal.commit(entries, extra).pipe(Effect.andThen(history.record(entries)));
 			const pendingContinuations = Effect.fnUntraced(function*(observed: Execution) {
-				if (observed.state !== 'succeeded' || !observed.eventId.startsWith('observed:')) return [];
+				if (observed.state !== 'succeeded' || observed.trigger.kind !== 'observed') return [];
 				const bindings = Object.entries(observed.configuration.streams[observed.stream]?.workflows ?? {}).filter((
 					[, binding],
 				) => binding.mode !== 'observe' && binding.needs?.includes(observed.operation));
 				const missing: string[] = [];
 				for (const [operation] of bindings) {
-					const id = yield* executionId(observed.repositoryId, observed.stream, operation, observed.eventId);
+					const id = yield* executionId(observed.repositoryId, observed.stream, operation, observed.trigger);
 					if (!(yield* stored(id))) missing.push(operation);
 				}
 				return missing;
@@ -113,13 +118,13 @@ export class Executions extends Context.Service<Executions, {
 				const missing = yield* pendingContinuations(observed);
 				if (!missing.length) return [];
 				const record = yield* revisions.get(observed.repositoryId);
-				if (!record) return yield* precondition('Repository unavailable while completing observed operation');
+				if (!record) return yield* precondition('Repository unavailable while completing observed execution');
 				const next: Execution[] = [];
 				for (const operation of missing) {
 					const execution = yield* deriveExecution(observed, record, {
 						stream: observed.stream,
 						operation,
-						eventId: observed.eventId,
+						trigger: observed.trigger,
 						sourceSha: observed.sourceSha,
 						...(observed.version ? { version: observed.version } : {}),
 					});
@@ -129,11 +134,10 @@ export class Executions extends Context.Service<Executions, {
 			});
 			const put = Effect.fnUntraced(function*(execution: Execution) {
 				Object.assign(execution, identifyExecution(execution));
-				if (execution.state !== 'awaiting-approval') delete execution.approvalRequest;
 				const previous = yield* stored(execution.id);
 				const following = yield* continuations(execution);
 				if (
-					previous && previous.state !== execution.state && ['running', 'succeeded'].includes(execution.state)
+					previous && previous.state !== execution.state && statesClearingAnUnchangedReason.includes(execution.state)
 					&& execution.reason === previous.reason
 				) {
 					delete execution.reason;
@@ -144,7 +148,7 @@ export class Executions extends Context.Service<Executions, {
 				const set = execution.releaseSet;
 				if (!set?.workflowId) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));
-				} else if (JSON.stringify({ ...previous, updatedAt: 0 }) !== JSON.stringify({ ...execution, updatedAt: 0 })) {
+				} else if (!structurallyEqual({ ...previous, updatedAt: 0 }, { ...execution, updatedAt: 0 })) {
 					const wake = yield* storage.find(Keys.releaseWake, set.preparationId);
 					const members = wakeMembers(wake?.kind === 'readable' ? wake.value : undefined, execution.id);
 					extra.push(
@@ -181,6 +185,7 @@ export class Executions extends Context.Service<Executions, {
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
 				stored,
+				exists: id => storage.has(Keys.execution, id),
 				get,
 				put,
 				commit,
@@ -188,6 +193,8 @@ export class Executions extends Context.Service<Executions, {
 				continuations,
 				quarantine,
 				isolate,
+				quarantined: storage.ids(Keys.quarantine),
+				releaseQuarantine: id => storage.remove(Keys.quarantine, id),
 				onCommitted: listener => Ref.update(listeners, registered => [...registered, listener]),
 			});
 		}),

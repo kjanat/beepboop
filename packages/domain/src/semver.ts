@@ -1,6 +1,4 @@
 import type { SemVer } from '@/domain/version.ts';
-import type { Parsed } from '@/kernel/schema/result.ts';
-import { matches } from '@/kernel/schema/result.ts';
 
 const numeric = '0|[1-9][0-9]*';
 const identifier = `${numeric}|[0-9]*[A-Za-z-][0-9A-Za-z-]*`;
@@ -23,7 +21,7 @@ export function aliasSeries(version: SemVer, alias: 'major' | 'minor'): string {
 export function isPrerelease(version: string): boolean {
 	return precedence(version).pre.length > 0;
 }
-export function compare(left: string, right: string): -1 | 0 | 1 {
+function precedenceOrder(left: string, right: string): -1 | 0 | 1 {
 	const a = precedence(left), b = precedence(right);
 	for (let i = 0; i < 3; i++) {
 		const x = a.core[i] ?? 0n, y = b.core[i] ?? 0n;
@@ -56,12 +54,9 @@ export function precedenceKey(version: string): string | undefined {
 		: '1';
 	return `${core}!${pre}`;
 }
-export function semver(value: unknown): Parsed<string> {
-	return matches(value, semverPattern);
-}
 /** Versions that are not semver order before every valid version. */
-export function compareVersions(left: string, right: string): number {
+export function compareVersions(left: string, right: string): -1 | 0 | 1 {
 	const a = semverPattern.test(left), b = semverPattern.test(right);
 	if (!a || !b) return a === b ? 0 : a ? 1 : -1;
-	return compare(left.replace(/^v/, ''), right.replace(/^v/, ''));
+	return precedenceOrder(left.replace(/^v/, ''), right.replace(/^v/, ''));
 }

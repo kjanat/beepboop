@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import { jsonFile, publishWorkflow } from '@root/test/support/repositories.ts';
 import { Effect, Schema, Struct } from 'effect';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -19,6 +22,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 import { compileReleaseSet } from '@/release/domain/release-set.ts';
@@ -33,7 +37,7 @@ function npm(
 		name,
 		version: '1.0.0',
 		manifest: `${name}/package.json`,
-		versionSource: `${name}/package.json`,
+		versionSource: fileSource(`${name}/package.json`, 'version'),
 		publication,
 		dependencies,
 	};
@@ -146,12 +150,12 @@ async function compile(
 		{ id: publishingOperation, group: 'widget', inputs: [{ operation: 'build', output: 'bin' }] },
 	]));
 	const preparation: Execution = {
-		id: 'preparation',
+		id: executionIdOf('preparation'),
 		repositoryId: 1,
 		repository: 'octo/widget',
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'prepare',
-		eventId: 'release-set',
+		trigger: parseExecutionTrigger('release-set'),
 		configuration,
 		configurationSha: 'c'.repeat(40),
 		presetShas: {},
@@ -163,13 +167,13 @@ async function compile(
 		artifacts: [],
 		createdAt: 0,
 		updatedAt: 0,
-		managed: {
-			kind: 'prepare',
+		preparation: {
+			_tag: 'Managed',
 			plan: prepared,
 			branch: 'beepboop/release',
 			title: 'Release',
 			body: '',
-			result: { url: 'https://github.com/octo/widget/pull/1', head: 'b'.repeat(40) },
+			result: { kind: 'pull-request', url: 'https://github.com/octo/widget/pull/1', head: 'b'.repeat(40) },
 		},
 	};
 	return compileReleaseSet(preparation, snapshot('1.1.0'));
@@ -178,8 +182,8 @@ async function compile(
 test('a compiled release set keeps producer order and refuses a cycle across plan and configuration', async () => {
 	const operations = await Effect.runPromise(await compile([]));
 	expect(operations.map(operation => [operation.operation, operation.workflow?.needs])).toEqual([
-		['build', []],
-		['publish', ['build']],
+		[operationOf('build'), []],
+		[operationOf('publish'), ['build']],
 	]);
 	expect(operations[1]?.dependencies).toEqual(operations.slice(0, 1).map(operation => operation.id));
 
@@ -189,7 +193,7 @@ test('a compiled release set keeps producer order and refuses a cycle across pla
 test('a compiled release set gives a release stage without publications the required publications', async () => {
 	const operations = await Effect.runPromise(await compile([], releaseOperation));
 	expect(operations.map(operation => [operation.operation, operation.workflow?.publications])).toEqual([
-		['build', undefined],
+		[operationOf('build'), undefined],
 		[releaseOperation, ['pkg:npm/widget']],
 	]);
 	const custom = await Effect.runPromise(await compile([]));

@@ -1,13 +1,14 @@
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { Client } from '@/cli/client/api';
-import { base, connected, runCommand } from '@/cli/command';
-import { lookOf, step } from '@/cli/render/look';
-import { emit, failure } from '@/cli/render/output';
-import { notificationTable } from '@/cli/render/views';
-import { routes } from '@/contract/routes';
-import { notificationKinds, parseWatchedPackage, watchedPackagePattern } from '@/domain/catalog.ts';
-import { credentialAliasPattern } from '@/kernel/schema/ids.ts';
+import { Client } from '@/cli/client/api.ts';
+import { base, connected, runCommand } from '@/cli/command.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
+import { emit, failure } from '@/cli/render/output.ts';
+import { notificationTable } from '@/cli/render/views.ts';
+import { routes } from '@/contract/routes.ts';
+import { credentialAliasPattern } from '@/domain/credential-names.ts';
+import { notificationKinds } from '@/domain/notification-kinds.ts';
+import { parseWatchedPackage, watchedPackagePattern } from '@/domain/watched-registries.ts';
 
 export const notifications = group('notifications').description('Send package releases to Slack and HTTPS webhooks')
 	.command(
@@ -84,7 +85,7 @@ export const notifications = group('notifications').description('Send package re
 					yield* step(
 						out,
 						`Subscribing ${look.id(args.destination)} to ${look.pkg(args.package)}`,
-						client.call(routes.packagesSubscription, {
+						client.call(routes.notificationsSubscription, {
 							destinationId: args.destination,
 							registry,
 							name,

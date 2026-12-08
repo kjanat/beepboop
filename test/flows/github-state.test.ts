@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, classifyRun } from '@/github/run-state.ts';
+import { parseGitHubRunConclusion, parseGitHubRunStatus } from '@/github/run-values.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import {
+	inState,
 	publishedAfterFailure,
 	rechecked,
 	recheckedPublication,
@@ -12,8 +15,9 @@ import {
 	unreported,
 } from '@/release/domain/execution/execution.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { runStateLabel } from '@/release/domain/summaries.ts';
+import { executionStateLabel } from '@/release/domain/summaries.ts';
 
 function execution(): Execution {
 	return decodeExecutionV1({
@@ -24,7 +28,7 @@ function execution(): Execution {
 		version: '1.0.0',
 		configurationSha: 'configuration',
 		sourceSha: 'source',
-		eventId: 'manual-run',
+		trigger: parseExecutionTrigger('manual-run'),
 		configuration: {
 			extends: [],
 			managers: ['npm'],
@@ -57,7 +61,12 @@ function execution(): Execution {
 	});
 }
 function job(conclusion: string | null, fields: Partial<RunJob> = {}): RunJob {
-	return { name: 'Publish', status: 'completed', conclusion, ...fields };
+	return {
+		name: 'Publish',
+		status: 'completed',
+		conclusion: conclusion === null ? null : parseGitHubRunConclusion(conclusion),
+		...fields,
+	};
 }
 const failed = { status: 'completed', conclusion: 'failure' };
 const succeeded = { status: 'completed', conclusion: 'success' };
@@ -72,7 +81,7 @@ const published = {
 
 for (const status of ['queued', 'requested', 'pending', 'waiting']) {
 	test(`${status} jobs and runs wait without appearing to execute`, () => {
-		expect(classifyJob(job(null, { status })).kind).toBe('waiting');
+		expect(classifyJob(job(null, { status: parseGitHubRunStatus(status) })).kind).toBe('waiting');
 		const result = classifyRun({ status, conclusion: null });
 		expect([result.observation.kind, result.observation.completed, result.retry]).toEqual([
 			'waiting',
@@ -81,7 +90,7 @@ for (const status of ['queued', 'requested', 'pending', 'waiting']) {
 		]);
 		const waiting = settleRun(execution(), result);
 		expect(waiting.state).toBe('running');
-		expect(runStateLabel(waiting)).toBe(`waiting on GitHub (${status})`);
+		expect(executionStateLabel(waiting)).toBe(`waiting on GitHub (${status})`);
 	});
 }
 
@@ -209,33 +218,39 @@ test('a registry recheck keeps a cancelled publication unless the registry gives
 	}
 	const pending = { ...published, outcome: 'pending' as const };
 	expect(recheckedPublication(pending, { ...published, outcome: 'uncertain' }).outcome).toBe('uncertain');
-	const source = { ...execution(), state: 'cancelled' as const };
+	const source = { ...inState(execution(), 'cancelled') };
 	expect(rechecked({ ...source, publications: [{ ...published, outcome: 'failed' }] }).state).toBe('failed');
 	expect(rechecked({ ...source, publications: [published] }).state).toBe('succeeded');
 	const waiting = { ...source, publications: [cancelled] };
 	expect(rechecked(waiting)).toBe(waiting);
-	const stopped = { ...source, cancelledBy: '42', publications: [{ ...published, outcome: 'failed' as const }] };
+	const stopped = {
+		...source,
+		cancelledBy: { kind: 'admin' as const, subject: '42' },
+		publications: [{ ...published, outcome: 'failed' as const }],
+	};
 	expect(rechecked(stopped)).toBe(stopped);
 });
 
 test('only failed runs and GitHub cancellations recover; an operator cancellation stays stopped', () => {
-	const cancelled = { ...execution(), state: 'cancelled' as const, publications: [published] };
-	expect(recoverable({ ...execution(), state: 'failed' })).toBe(true);
+	const cancelled = { ...inState(execution(), 'cancelled'), publications: [published] };
+	expect(recoverable(inState(execution(), 'failed'))).toBe(true);
 	expect(recoverable(cancelled)).toBe(true);
 	expect(publishedAfterFailure(cancelled)?.state).toBe('succeeded');
-	const stopped = { ...cancelled, cancelledBy: '42', reason: 'Cancelled by 42' };
+	const stopped = { ...cancelled, cancelledBy: { kind: 'admin' as const, subject: '42' }, reason: 'Cancelled by 42' };
 	expect(recoverable(stopped)).toBe(false);
 	expect(publishedAfterFailure(stopped)).toBeUndefined();
-	expect(recoverable({ ...execution(), state: 'succeeded' })).toBe(false);
+	expect(recoverable(inState(execution(), 'succeeded'))).toBe(false);
 });
 
 test('a stored operator cancellation decodes with the actor who cancelled it', () => {
 	const legacy = { ...execution(), state: 'cancelled', reason: 'Cancelled by 42' };
-	expect(decodeExecutionV1(JSON.parse(JSON.stringify(legacy))).cancelledBy).toBe('42');
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(legacy))).cancelledBy).toEqual({ kind: 'admin', subject: '42' });
 	const github = { ...legacy, reason: 'GitHub workflow cancelled: Publish (cancelled)' };
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(github))).cancelledBy).toBeUndefined();
 	const recorded = { ...legacy, cancelledBy: '7' };
-	expect(decodeExecutionV1(JSON.parse(JSON.stringify(recorded))).cancelledBy).toBe('7');
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(recorded))).cancelledBy).toEqual({ kind: 'admin', subject: '7' });
+	const typed = { ...legacy, cancelledBy: { kind: 'run' as const, runId: 9, repositoryId: 3, runAttempt: 2 } };
+	expect(decodeExecutionV1(JSON.parse(JSON.stringify(typed))).cancelledBy).toEqual(typed.cancelledBy);
 });
 
 test('a cancelled required publication cancels a successful run', () => {
@@ -294,10 +309,10 @@ test('persisting an action-required run with pending publications preserves its 
 
 test('a successful GitHub run does not hide a blocked or failed publication lifecycle', () => {
 	const blocked = settleRun(execution(), classifyRun(succeeded));
-	expect([blocked.state, runStateLabel(blocked)]).toEqual(['blocked', 'blocked']);
+	expect([blocked.state, executionStateLabel(blocked)]).toEqual(['blocked', 'blocked']);
 	const source = { ...execution(), publications: [{ ...published, outcome: 'failed' as const }] };
 	const broken = settleRun(source, classifyRun(succeeded));
-	expect([broken.state, runStateLabel(broken)]).toEqual(['failed', 'failed']);
+	expect([broken.state, executionStateLabel(broken)]).toEqual(['failed', 'failed']);
 });
 
 test('a release stage execution without declared publications requires the stream publications', () => {
@@ -312,5 +327,5 @@ test('a release stage execution without declared publications requires the strea
 		'The workflow run reported no outcome for pkg:npm/widget.',
 	]);
 	expect(settleRun({ ...releaseStage, publications: [published] }, classifyRun(succeeded)).state).toBe('succeeded');
-	expect(unreported({ ...releaseStage, operation: 'mirror' })).toEqual([]);
+	expect(unreported({ ...releaseStage, operation: operationOf('mirror') })).toEqual([]);
 });

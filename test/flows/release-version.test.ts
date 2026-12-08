@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { Effect, Exit } from 'effect';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
+import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion, unreleasedManifestVersion } from '@/release/domain/version.ts';
 
@@ -13,7 +14,7 @@ function manifest(version = '1.2.0'): Package {
 		published: '1.1.0',
 		publicationStatus: 'published',
 		manifest: 'package.json',
-		versionSource: 'package.json#version',
+		versionSource: fileSource('package.json', 'version'),
 		publication: { kind: 'registry' },
 		dependencies: [],
 	};
@@ -26,7 +27,7 @@ function module(version: string | undefined = '1.1.0'): Package {
 		name: 'github.com/octo/widget/go',
 		version,
 		manifest: 'go/go.mod',
-		versionSource: 'tags:go/v',
+		versionSource: tagSource('go/v'),
 	};
 }
 
@@ -58,7 +59,7 @@ const unanswered = (version: string): Package => ({
 	...manifest(version),
 	name: 'gadget',
 	manifest: 'packages/gadget/package.json',
-	versionSource: 'packages/gadget/package.json#version',
+	versionSource: fileSource('packages/gadget/package.json', 'version'),
 	published: undefined,
 	publicationStatus: 'failed',
 });
@@ -101,7 +102,9 @@ test.each([
 		};
 		const inventory = discover(snapshot);
 		expect(inventory.diagnostics.some(diagnostic => diagnostic.code === 'invalid-manifest')).toBe(false);
-		expect(inventory.packages.map(pkg => pkg.versionSource)).toEqual(['Cargo.toml#workspace.package.version']);
+		expect(inventory.packages.map(pkg => pkg.versionSource)).toEqual([
+			fileSource('Cargo.toml', 'workspace.package.version'),
+		]);
 		const [pkg] = inventory.packages;
 		if (!pkg) throw new Error('missing Cargo package');
 

@@ -17,8 +17,8 @@ import {
 	npmBuild,
 	npmVersion,
 } from '@/publication/registries/release-check.ts';
-import { packageManifest } from '@/tooling/cli/manifest';
-import { registry } from '@/tooling/cli/registry';
+import { packageManifest } from '@/tooling/cli/manifest.ts';
+import { registry } from '@/tooling/cli/registry.ts';
 import {
 	attempt,
 	attemptPromise,
@@ -29,7 +29,7 @@ import {
 	run,
 	ToolFailure,
 	temporaryDirectory,
-} from '@/tooling/runtime';
+} from '@/tooling/runtime.ts';
 
 const root = resolve(import.meta.dir, '../../..');
 const directory = join(root, 'packages/cli');
@@ -50,7 +50,7 @@ function checksum(path: string): Effect.Effect<string | undefined, ToolFailure> 
 	return attemptPromise(async () => {
 		const file = Bun.file(join(directory, path));
 		if (!await file.exists()) return undefined;
-		return `sha256-${sha256Hex(await file.bytes())}`;
+		return `sha256-${await sha256Hex(await file.bytes())}`;
 	});
 }
 
@@ -70,9 +70,11 @@ await main(Effect.gen(function*() {
 			stream: Schema.optional(Schema.String),
 			version: Schema.optional(Schema.String),
 		}),
-		yield* attempt((): unknown => JSON.parse(process.env.RELEASE_CONTEXT ?? '{}')),
+		yield* attempt((): unknown => JSON.parse(process.env.EXECUTION_CONTEXT ?? '{}')),
 	);
-	if (!checkoutAt(directory, context.sourceSha)) return yield* refuse('Checkout is not the planned release commit');
+	if (context.sourceSha === undefined || !checkoutAt(directory, context.sourceSha)) {
+		return yield* refuse('Checkout is not the planned release commit');
+	}
 	if (
 		context.operation !== releaseOperation || context.stream !== 'cli' || context.version !== npm.version
 		|| npm.version !== jsr.version || npm.name !== jsr.name
@@ -86,7 +88,7 @@ await main(Effect.gen(function*() {
 			'Workflow commit differs from the planned source; refresh and publish the current commit before publishing provenance',
 		);
 	}
-	const channel = npm.version.includes('-') ? 'next' : 'latest';
+	const distTag = npm.version.includes('-') ? 'next' : 'latest';
 	switch (process.argv[2]) {
 		case 'metadata':
 			return yield* output('version', npm.version);
@@ -129,7 +131,7 @@ await main(Effect.gen(function*() {
 					);
 				}
 				// npm is used only for its supported provenance publication transport.
-				yield* run(['bunx', 'npm@12.2.1', 'publish', tarball, '--access', 'public', '--provenance', '--tag', channel], {
+				yield* run(['bunx', 'npm@12.2.1', 'publish', tarball, '--access', 'public', '--provenance', '--tag', distTag], {
 					cwd: directory,
 					env: { ...process.env, ...(token ? { NPM_CONFIG_USERCONFIG: userconfig } : {}) },
 				});
@@ -185,7 +187,7 @@ await main(Effect.gen(function*() {
 					? 'cancelled'
 					: 'failed',
 				...(manager === 'npm'
-					? { channel, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
+					? { distTag, ...(process.env.NPM_INTEGRITY ? { digest: process.env.NPM_INTEGRITY } : {}) }
 					: {}),
 			}));
 			return yield* output('publications', JSON.stringify(publications));

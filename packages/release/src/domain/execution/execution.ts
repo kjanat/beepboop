@@ -1,5 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
+import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
+import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -8,25 +10,41 @@ import {
 	parseIdentity,
 	publishablePackages,
 } from '@/domain/package-identity.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import type { ReadyRepository } from '@/domain/repository';
-import { toDomainError } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
-import type { Publication } from '@/publication/publication.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PresetRevisions } from '@/domain/preset-revision.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import type { RefState } from '@/domain/refs.ts';
+import type { GateFinding } from '@/domain/release-gates.ts';
+import { currentGateFindings } from '@/domain/release-gates.ts';
+import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { ReadyRepository } from '@/domain/repository.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
-import { retiredStates } from '@/release/domain/execution/states.ts';
-import type { Configuration, Execution, ReleaseReference, WorkflowBinding } from '@/release/domain/execution/types.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import type {
+	Configuration,
+	Execution,
+	ExecutionIn,
+	ExecutionState,
+	PreparationPlan,
+	ReleaseReference,
+	ReleaseStarted,
+	WorkflowBinding,
+} from '@/release/domain/execution/types.ts';
 import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
 
 export interface ExecutionRequest {
-	stream: string;
+	stream: StreamName;
 	operation: string;
-	eventId: string;
+	trigger: ExecutionTrigger;
 	sourceSha: string;
 	version?: string | undefined;
 	observed?: boolean;
@@ -40,7 +58,7 @@ interface ExecutionSource {
 	defaultBranch: string;
 	configuration: Configuration;
 	configurationSha: string;
-	presetShas: Record<string, string>;
+	presetShas: PresetRevisions;
 	workflows: readonly DiscoveredWorkflow[];
 	packages: readonly Package[];
 }
@@ -86,7 +104,9 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
 
-		const { stream: streamName, operation, eventId, version, upstreamRelease } = request;
+		const { stream: streamName, trigger, version, upstreamRelease } = request;
+		const operation = parseOperation(request.operation);
+		if (!operation) return yield* precondition(`Unknown operation ${request.operation}`);
 		const observed = request.observed === true;
 		const stream = source.configuration.streams[streamName];
 		if (!stream) return yield* precondition('Unknown stream');
@@ -96,7 +116,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			? stream.release.workflow
 			: stream.workflows[operation];
 		if (!binding) return yield* precondition('Operation has no workflow binding');
-		if (binding.backfill && !eventId.startsWith('backfill:')) return yield* precondition('Start backfills in Beepboop');
+		if (binding.backfill && trigger.kind !== 'backfill') return yield* precondition('Start backfills in Beepboop');
 		if (binding.each === 'package' && request.perPackage !== true) {
 			return yield* precondition('Per-package operations run inside a release set');
 		}
@@ -104,10 +124,10 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		if (
 			!observed
 			&& (!workflow?.events.includes('workflow_dispatch')
-				|| !workflow.dispatchInputs.includes('beepboop_execution_id')
+				|| !workflow.dispatchInputs.includes(executionIdInput)
 				|| binding.mode === 'observe')
 		) {
-			return yield* precondition('Workflow needs workflow_dispatch and beepboop_execution_id');
+			return yield* precondition(`Workflow needs workflow_dispatch and ${executionIdInput}`);
 		}
 		const tagsModules = binding.refs?.phase === 'version';
 		const absent = tagsModules
@@ -118,10 +138,10 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 				`Companion module ${absent} of stream ${streamName} is missing from discovery; refresh discovery or remove it from companionModules`,
 			);
 		}
-		const id = yield* executionId(source.repositoryId, streamName, operation, eventId);
+		const id = yield* executionId(source.repositoryId, streamName, operation, trigger);
 		const dependencies = yield* Effect.forEach(
 			binding.needs ?? [],
-			need => executionId(source.repositoryId, streamName, need, eventId),
+			need => executionId(source.repositoryId, streamName, need, trigger),
 			{ concurrency: 'unbounded' },
 		);
 		const execution: Execution = {
@@ -131,7 +151,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			repository: source.repository,
 			stream: streamName,
 			operation,
-			eventId,
+			trigger,
 			configuration: structuredClone(source.configuration),
 			configurationSha: source.configurationSha,
 			presetShas: { ...source.presetShas },
@@ -152,7 +172,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 					),
 				}
 				: {}),
-			...(workflow?.dispatchInputs.includes('beepboop_title') ? { titled: true } : {}),
+			...(workflow?.dispatchInputs.includes(titleInput) ? { titled: true } : {}),
 			attempts: 0,
 			publications: [],
 			artifacts: [],
@@ -161,6 +181,28 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		};
 		return execution;
 	});
+}
+function withCurrentGateFindings<F extends { reason?: string }>(
+	fields: F,
+	gateFindings: GateFinding[] | undefined,
+): F & { gateFindings?: GateFinding[] } {
+	return gateFindings && currentGateFindings({ reason: fields.reason, gateFindings }).length
+		? { ...fields, gateFindings }
+		: fields;
+}
+export type UndispatchedState = Exclude<ExecutionState, 'dispatching'>;
+export function inState<S extends UndispatchedState>(execution: Execution, state: S): ExecutionIn<S>;
+export function inState(execution: Execution, state: UndispatchedState): Execution {
+	const { approvalRequest, cancelledBy, dispatchedAt: _dispatchedAt, gateFindings, ...rest } = execution;
+	const fields = withCurrentGateFindings(rest, gateFindings);
+	if (state === 'awaiting-approval') return { ...fields, state, ...(approvalRequest ? { approvalRequest } : {}) };
+	if (state === 'cancelled') return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
+	return { ...fields, state };
+}
+export function dispatchingSince(execution: Execution, dispatchedAt: number): ExecutionIn<'dispatching'> {
+	const { approvalRequest: _approvalRequest, cancelledBy: _cancelledBy, gateFindings, ...rest } = execution;
+	const fields = withCurrentGateFindings(rest, gateFindings);
+	return { ...fields, state: 'dispatching', dispatchedAt };
 }
 export function runTitle(execution: Execution): string {
 	const label = execution.operation === prepareOperation
@@ -178,7 +220,7 @@ export function expectedRunTitle(execution: Execution): string {
 function requiredIds(execution: Execution): readonly string[] {
 	return execution.workflow?.publications
 		?? (execution.operation === releaseOperation
-			? (execution.configuration.streams[execution.stream]?.required ?? [])
+			? (execution.configuration.streams[execution.stream]?.mustPublish ?? [])
 			: []);
 }
 export function unreported(execution: Execution): string[] {
@@ -188,14 +230,16 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
-export function completion(execution: Execution, runSucceeded: boolean): Execution['state'] {
+export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
+export function completion(execution: Execution, runSucceeded: boolean): CompletionState {
 	if (!runSucceeded) {
 		return requiredPublications(execution).length && completion(execution, true) === 'succeeded'
 			? 'succeeded'
 			: 'failed';
 	}
-	if (execution.managed) return execution.managed.result ? 'succeeded' : 'blocked';
-	if (execution.operation === prepareOperation && execution.plan && !execution.prepared?.result) return 'blocked';
+	const preparation = execution.preparation;
+	if (preparation?._tag === 'Managed') return preparation.result ? 'succeeded' : 'blocked';
+	if (preparation && !preparation.result) return 'blocked';
 	if (!outputsComplete(execution)) return 'blocked';
 	if (
 		execution.workflow?.refs
@@ -211,42 +255,73 @@ export function completion(execution: Execution, runSucceeded: boolean): Executi
 	return open.every(recheckable) ? 'verifying' : 'blocked';
 }
 export const runFailedNote = 'The workflow run failed after every required publication succeeded.';
-export function settle(execution: Execution, runSucceeded: boolean): Execution {
+export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn<CompletionState> {
 	const state = completion(execution, runSucceeded);
 	return !runSucceeded && state === 'succeeded'
-		? { ...execution, state, reason: runFailedNote }
-		: { ...execution, state };
+		? { ...inState(execution, state), reason: runFailedNote }
+		: inState(execution, state);
 }
 /** Settle the publication lifecycle without discarding the provider's outcome. */
 export function settleRun(execution: Execution, result: RunOutcome): Execution {
 	const prior = execution.github && githubRunLabel(execution.github);
-	const next: Execution = { ...execution, github: result.observation };
-	if (prior && next.reason?.startsWith(prior)) delete next.reason;
+	const { reason: priorReason, ...observed } = { ...execution, github: result.observation };
+	const kept = prior && priorReason?.startsWith(prior) ? undefined : priorReason;
+	const next: Execution = { ...observed, ...(kept === undefined ? {} : { reason: kept }) };
 	if (!result.observation.completed) {
-		next.state = result.observation.kind === 'unknown' ? 'uncertain' : 'running';
-		if (result.observation.kind !== 'running') next.reason = githubRunLabel(result.observation);
-		return next;
+		const running = inState(next, result.observation.kind === 'unknown' ? 'uncertain' : 'running');
+		return result.observation.kind === 'running'
+			? running
+			: { ...running, reason: githubRunLabel(result.observation) };
 	}
 	const succeeded = result.observation.kind === 'succeeded';
 	const settled = settle(next, succeeded);
 	const missing = unreported(settled);
 	if (settled.state === 'blocked' && succeeded && missing.length) {
-		settled.reason = `The workflow run reported no outcome for ${missing.join(', ')}.`;
-	} else if (settled.state === 'succeeded') {
-		if (succeeded) delete settled.reason;
-		else if (result.observation.kind !== 'failed') {
-			settled.reason = `${githubRunLabel(result.observation)} after every required publication succeeded.`;
-		}
-	} else if (!succeeded) {
-		if (result.observation.kind === 'action-required') settled.state = 'blocked';
-		else if (result.observation.kind === 'unknown') settled.state = 'uncertain';
-		else if (
-			result.observation.kind === 'cancelled'
-			&& !requiredPublications(next).some((p) => p.outcome === 'failed')
-		) settled.state = 'cancelled';
-		settled.reason = githubFailureReason(result);
+		return { ...settled, reason: `The workflow run reported no outcome for ${missing.join(', ')}.` };
 	}
-	return settled;
+	if (settled.state === 'succeeded') {
+		if (succeeded) return withoutReason(settled);
+		return result.observation.kind === 'failed'
+			? settled
+			: { ...settled, reason: `${githubRunLabel(result.observation)} after every required publication succeeded.` };
+	}
+	if (succeeded) return settled;
+	const state = result.observation.kind === 'action-required'
+		? 'blocked'
+		: result.observation.kind === 'unknown'
+		? 'uncertain'
+		: result.observation.kind === 'cancelled' && !requiredPublications(next).some((p) => p.outcome === 'failed')
+		? 'cancelled'
+		: settled.state;
+	return { ...inState(settled, state), reason: githubFailureReason(result) };
+}
+export function withoutReason(execution: Execution): Execution {
+	const { reason: _reason, ...rest } = execution;
+	return rest;
+}
+export function delegatedPreparation(execution: Execution, plan: PreparationPlan): Execution {
+	return { ...execution, preparation: { _tag: 'Delegated', plan } };
+}
+export function reclaiming(execution: Execution, reclaims: RefState[]): Execution {
+	return { ...execution, reclaims };
+}
+export function approvedByStart(execution: Execution, started: ReleaseStarted): Execution {
+	return { ...execution, approvedBy: startApprover, started };
+}
+export function approvedByMerge(execution: Execution): Execution {
+	return { ...execution, approvedBy: mergeApprover };
+}
+export function withPublications(execution: Execution, publications: Publication[]): Execution {
+	return { ...execution, publications };
+}
+export function preparationCheckpoint(execution: Execution, head: string): Execution {
+	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, head } } : execution;
+}
+export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
+	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;
+}
+export function neverDispatched(execution: Execution): boolean {
+	return execution.attempts === 0 && execution.approvedAt === undefined;
 }
 export function reopened(publications: Publication[]): Publication[] {
 	return publications.map(publication =>
@@ -255,7 +330,7 @@ export function reopened(publications: Publication[]): Publication[] {
 }
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
 	return execution.operation === releaseOperation && retiredStates.includes(execution.state)
-		&& !(execution.attempts === 0 && execution.approvedAt === undefined);
+		&& !neverDispatched(execution);
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);
@@ -272,7 +347,7 @@ export function rechecked(execution: Execution): Execution {
 	if (published) return published;
 	return execution.state === 'cancelled' && recoverable(execution)
 			&& requiredPublications(execution).some((p) => p.outcome === 'failed')
-		? { ...execution, state: 'failed' }
+		? inState(execution, 'failed')
 		: execution;
 }
 export function recheckable(publication: Publication): boolean {

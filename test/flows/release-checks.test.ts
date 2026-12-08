@@ -8,10 +8,11 @@ import { npmManifest, passChecks, widget } from '@root/test/support/repositories
 import { eachWorld, origin, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
-import { streamGates } from '@/contract/views';
-import { stoppedByGates } from '@/domain/release-gates.ts';
+import { streamGates } from '@/contract/views.ts';
+import type { GateFinding } from '@/domain/release-gates.ts';
+import { gateFindingsReason, legacyGateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import { runCard } from '@/server/views/runs';
+import { executionCard } from '@/server/views/executions.ts';
 
 let world: World;
 eachWorld(created => {
@@ -93,9 +94,9 @@ test('release without the check publishes this release and leaves the stream gat
 	expect(chosen.status).toBe(200);
 	await world.wait(16_000);
 	expect(dispatched()).toEqual([id]);
-	const [skip] = await audit('release.checks.skip');
+	const [skip] = await audit('execution.checks.skip');
 	expect(skip?.target).toBe(`${id}: check test`);
-	expect((await audit('release.approve')).map(row => row.target)).toEqual([
+	expect((await audit('execution.publish')).map(row => row.target)).toEqual([
 		`${id}:${sha}:push skipping: check test failure, skipped by ${skip?.actor}`,
 	]);
 	const gates = decodeSync(
@@ -124,7 +125,7 @@ test('rerun and wait reruns the failed jobs and publishes once the check passes'
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(200);
 	const run = repository.runs.find(entry => entry.id === 7);
 	expect([run?.attempt, run?.status]).toEqual([2, 'queued']);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
 	await world.wait(60_000);
 	expect((await releaseExecutions(api)).map(entry => [entry.state, entry.reason])).toEqual([
 		['awaiting-approval', 'test running'],
@@ -142,18 +143,19 @@ test('a started release that stopped on its checks waits again after a choice', 
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	const [failed] = await releaseExecutions(api);
 	expect([failed?.state, failed?.reason]).toEqual(['failed', 'checks failed: test']);
+	expect(failed?.gateFindings).toEqual([{ kind: 'checks-failed', checks: ['test'] }]);
 	if (!failed) throw new Error('Expected a release');
 	expect([
-		runCard(failed, Date.now()).checksStop,
-		runCard({ ...failed, attempts: 1 }, Date.now()).checksStop,
-		runCard({ ...failed, reason: 'The workflow run failed' }, Date.now()).checksStop,
-		runCard(failed, Date.now()).rerunnable,
-		runCard({ ...failed, reason: 'signature unverified' }, Date.now()).rerunnable,
+		executionCard(failed, Date.now()).checksStop,
+		executionCard({ ...failed, attempts: 1 }, Date.now()).checksStop,
+		executionCard({ ...failed, reason: 'The workflow run failed' }, Date.now()).checksStop,
+		executionCard(failed, Date.now()).rerunnable,
+		executionCard({ ...failed, reason: 'signature unverified' }, Date.now()).rerunnable,
 	]).toEqual([true, false, false, true, false]);
 	const chosen = await api('/api/executions/checks', { id, choice: 'skip' });
 	expect(text(chosen.body, 'state')).toBe('awaiting-approval');
@@ -203,13 +205,13 @@ test(
 	'the card of a release that the checks stop offers the choices, and the dashboard choice releases it',
 	async () => {
 		const { api, id } = await stopped();
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/RunCard.astro'));
+		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
 		const container = await experimental_AstroContainer.create();
 		const buttons = async () => {
-			const [run] = await releaseExecutions(api);
+			const [execution] = await releaseExecutions(api);
 			const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-				props: { run, now: Date.now() },
-				request: new Request(`${origin}/runs`),
+				props: { execution, now: Date.now() },
+				request: new Request(`${origin}/executions`),
 			});
 			return [...html.matchAll(/name="choice" value="(\w+)"/g)].map(match => match[1]);
 		};
@@ -249,8 +251,29 @@ test.each(
 		['test running', false],
 		[undefined, false],
 	] as const,
-)('the reason %p is a check stop: %p', (reason, expected) => {
-	expect(stoppedByGates(reason)).toBe(expected);
+)('a stored reason %p migrates into gate findings that stop on checks: %p', (reason, expected) => {
+	const gateFindings = legacyGateFindings(reason);
+	expect(stoppedByGates({ reason, gateFindings })).toBe(expected);
+	if (reason !== undefined && gateFindings.length) expect(gateFindingsReason(gateFindings)).toBe(reason);
+});
+
+test('gate findings stop a release only while its reason still shows them', () => {
+	const gateFindings: GateFinding[] = [
+		{ kind: 'checks-failed', checks: ['test', 'lint (cancelled)'] },
+		{ kind: 'commit-status', state: 'pending', waiting: true },
+	];
+	const reason = gateFindingsReason(gateFindings);
+	expect(reason).toBe('checks failed: test, lint (cancelled); commit status pending');
+	expect([stoppedByGates({ reason, gateFindings }), rerunnable({ reason, gateFindings })]).toEqual([true, true]);
+	expect([stoppedByGates({ reason: 'Superseded', gateFindings }), rerunnable({ reason: 'Superseded', gateFindings })])
+		.toEqual([false, false]);
+	expect(stoppedByGates({ reason: 'no checks yet', gateFindings: [{ kind: 'no-checks-yet' }] })).toBe(false);
+	expect(legacyGateFindings('Superseded by x')).toEqual([]);
+	expect(legacyGateFindings('widget lacks a version; signature unverified; lint running')).toEqual([
+		{ kind: 'manifest-problem', problem: 'widget lacks a version' },
+		{ kind: 'signature-unverified' },
+		{ kind: 'checks-running', checks: ['lint'] },
+	]);
 });
 
 test('rerun reruns every workflow run whose check failed, and refuses a run that still runs', async () => {
@@ -265,7 +288,7 @@ test('rerun reruns every workflow run whose check failed, and refuses a run that
 	});
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(200);
 	expect(repository.runs.map(run => [run.id, run.attempt])).toEqual([[7, 2], [8, 2], [9, 1]]);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`, `${id}: 8`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`, `${id}: 8`]);
 	const again = await api('/api/executions/checks', { id, choice: 'rerun' });
 	expect([again.status, text(again.body, 'error')]).toEqual([422, 'No finished check run failed, so none can rerun']);
 }, 60_000);
@@ -280,7 +303,7 @@ test('release without the check also skips running checks, and always switches o
 	};
 	const once = await stopped(running);
 	expect((await once.api('/api/executions/checks', { id: once.id, choice: 'skip' })).status).toBe(200);
-	expect((await audit('release.checks.skip')).map(row => row.target)).toEqual([`${once.id}: check test, check lint`]);
+	expect((await audit('execution.checks.skip')).map(row => row.target)).toEqual([`${once.id}: check test, check lint`]);
 	await world.dispose();
 	world = await World.create();
 	const always = await stopped(running);
@@ -322,14 +345,14 @@ test('a choice on a started release whose checks pass by now restarts it', async
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');
 	passChecks(repository, sha);
 	const chosen = await api('/api/executions/checks', { id, choice: 'skip' });
 	expect(text(chosen.body, 'state')).toBe('awaiting-approval');
-	expect(await audit('release.checks.skip')).toEqual([]);
+	expect(await audit('execution.checks.skip')).toEqual([]);
 	await world.wait(16_000);
 	expect(dispatched()).toEqual([id]);
 }, 60_000);
@@ -341,7 +364,7 @@ test('a started release keeps waiting while GitHub still shows the attempt befor
 	await world.coordinator(repository).enqueue({
 		...waiting,
 		approvedBy: 'start',
-		started: { via: 'cli', actor: 'owner' },
+		started: { via: 'cli', actor: { kind: 'admin', subject: 'owner' } },
 	});
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');
@@ -378,7 +401,7 @@ test('a rerun keeps the reruns GitHub accepted when a later rerun request fails'
 				: world.github.handle(request),
 	);
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).not.toBe(200);
-	expect((await audit('release.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
+	expect((await audit('execution.checks.rerun')).map(row => row.target)).toEqual([`${id}: 7`]);
 	const stored = decodeSync(
 		mutableStruct({
 			reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),

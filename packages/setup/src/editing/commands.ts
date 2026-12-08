@@ -1,16 +1,21 @@
-import type { Operation } from '@/domain/release-operation.ts';
+import type { ManagerName } from '@/domain/catalog.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { tagPrefix } from '@/domain/version-tags.ts';
+import type { actionRelease } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import type { VersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { crateScript, plainCrateNames } from '@/publication/crate-script.ts';
-import type { SetupPlan } from '@/setup/types.ts';
 
 export interface Selection {
 	name: string;
-	actionRelease?: 'source' | 'distribution';
-	packages: { id: string; name: string; manifest: string; versionSource?: string; manager?: string }[];
+	actionRelease?: Decoded<typeof actionRelease>['kind'];
+	packages: { id: string; name: string; manifest: string; versionSource?: VersionSource; manager?: ManagerName }[];
 }
 export function preparationReasons(plan: SetupPlan, selection: Selection): string[] {
 	const reasons: string[] = [];
@@ -22,7 +27,7 @@ export function preparationReasons(plan: SetupPlan, selection: Selection): strin
 	}
 	if (
 		selection.packages.length
-		&& selection.packages.every(pkg => pkg.versionSource !== undefined && tagPrefix(pkg.versionSource) !== undefined)
+		&& selection.packages.every(pkg => pkg.versionSource?.kind === 'tags')
 		&& !plan.preparation?.versionFileStreams.includes(selection.name)
 	) reasons.push('These packages take their versions from Git tags and need a preparation job.');
 	return reasons;
@@ -31,12 +36,12 @@ function fileSlug(value: string) {
 	return slug(value).slice(0, 70) || 'packages';
 }
 export function suggestedWorkflowFile(
-	role: Operation,
+	role: ReservedOperation,
 	selection: Selection,
 	plan: SetupPlan,
 	reserved: string[] = [],
 ): string {
-	const group = selection.name === 'main' ? '' : `-${fileSlug(selection.name)}`;
+	const group = selection.name === defaultStreamName ? '' : `-${fileSlug(selection.name)}`;
 	const base = `${role}-${
 		fileSlug(
 			selection.packages.length === 1
@@ -51,11 +56,11 @@ export function suggestedWorkflowFile(
 	);
 }
 export const ledgerCommand = 'beepboop publish';
-export function defaultTagPrefix(stream: string, streams: number): string {
-	return streams === 1 || stream === 'main' ? 'v' : `${stream}-v`;
+export function defaultTagPrefix(stream: StreamName, streams: number): string {
+	return streams === 1 || stream === defaultStreamName ? 'v' : `${stream}-v`;
 }
 type Context = Pick<SetupPlan, 'inventory' | 'preparation'>;
-export function suggestedCommands(role: Operation, selection: Selection, plan: Context): string {
+export function suggestedCommands(role: ReservedOperation, selection: Selection, plan: Context): string {
 	if (ungenerated(selection).length) return '';
 	if (role === releaseOperation) return selection.packages.length ? ledgerCommand : '';
 	const commands = managerCommands(selection, plan);
@@ -130,7 +135,7 @@ function managerCommands(selection: Selection, plan: Context): string {
 		.join('\n');
 }
 export function refreshedCommands(
-	role: Operation,
+	role: ReservedOperation,
 	commands: string,
 	selection: Selection,
 	candidates: Selection['packages'],

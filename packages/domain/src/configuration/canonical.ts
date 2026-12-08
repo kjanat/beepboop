@@ -3,6 +3,7 @@ import { readableConfiguration } from '@/domain/configuration/names.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, soleMatch } from '@/domain/package-identity.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 
 type Rewrite = (reference: string) => string;
 
@@ -44,7 +45,7 @@ function field(key: string, value: unknown, rewrite: Rewrite): unknown {
 		case 'packageTags':
 		case 'mustPublish':
 			return references(value, rewrite);
-		case 'needs':
+		case 'publicationNeeds':
 			return Predicate.isObject(value)
 				? Object.fromEntries(Object.entries(value).map(([id, needs]) => [rewrite(id), references(needs, rewrite)]))
 				: value;
@@ -81,5 +82,5 @@ export function canonicalConfiguration(value: unknown, packages: readonly Packag
 }
 
 export function outdatedConfiguration(value: unknown, packages: readonly Package[]): boolean {
-	return JSON.stringify(canonicalConfiguration(value, packages)) !== JSON.stringify(value);
+	return !structurallyEqual(canonicalConfiguration(value, packages), value);
 }

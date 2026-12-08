@@ -1,27 +1,43 @@
-import type { Effect } from 'effect';
-import { Struct } from 'effect';
+import { Effect, Struct } from 'effect';
+import {
+	legacyStreamKey,
+	previousObservedReleaseWorkflowName,
+	previousReleaseStageName,
+} from '@/domain/configuration/legacy-names.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { sha256Hex } from '@/kernel/schema/ids.ts';
+import { presetRevisionTexts } from '@/domain/preset-revision.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { observedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import {
+	legacyApprovalOfPublishWhen,
+	legacyBumpOfVersionLanding,
+	legacyTriggersOfExistingTriggers,
+	legacyVersioningOfVersionScope,
+} from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fields, ['actionsRevision']));
 
 // Stored execution and plan identities hash the release stage as promote and the adopted release.yml workflow as release.
-const releaseStageIdentityName = 'promote';
-const adoptedReleaseWorkflowIdentityName = 'release';
-const adoptedReleaseWorkflowName = 'observe-release';
+const releaseStageIdentityName = previousReleaseStageName;
+const observedReleaseWorkflowIdentityName = previousObservedReleaseWorkflowName;
 
 function identifiedOperationName(name: string): string {
 	if (name === releaseOperation) return releaseStageIdentityName;
 	if (name === releaseStageIdentityName) return `workflow:${name}`;
-	if (name === adoptedReleaseWorkflowName) return adoptedReleaseWorkflowIdentityName;
+	if (name === observedReleaseWorkflowName) return observedReleaseWorkflowIdentityName;
 	return name;
 }
 
@@ -34,12 +50,19 @@ function identifiedPublicationId(id: string): string {
 	return id.startsWith('refs:') ? `refs:${identifiedOperationName(id.slice('refs:'.length))}` : id;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function mappedStrings(value: unknown, map: (entry: string) => string): unknown {
 	return Array.isArray(value) ? value.map(entry => typeof entry === 'string' ? map(entry) : entry) : value;
+}
+
+function identifiedWorkflowSetup(setup: unknown): unknown {
+	if (!isRecord(setup)) return setup;
+	return Object.fromEntries(
+		Object.entries(setup).map(([key, value]) =>
+			key === 'existingTriggers'
+				? ['triggers', Object.entries(legacyTriggersOfExistingTriggers).find(([name]) => name === value)?.[1] ?? value]
+				: [key, value]
+		),
+	);
 }
 
 function identifiedBinding(binding: unknown): unknown {
@@ -47,6 +70,7 @@ function identifiedBinding(binding: unknown): unknown {
 	return Object.fromEntries(
 		Object.entries(binding).map(([key, value]) => {
 			if (key === 'needs') return [key, mappedStrings(value, identifiedOperationName)];
+			if (key === 'setup') return [key, identifiedWorkflowSetup(value)];
 			if (key === 'publications') return [key, mappedStrings(value, identifiedPublicationId)];
 			if (key === 'artifactInputs' && Array.isArray(value)) {
 				return [
@@ -63,15 +87,36 @@ function identifiedBinding(binding: unknown): unknown {
 	);
 }
 
+function identifiedRole(key: string, value: unknown): unknown {
+	if (!isRecord(value)) return value;
+	const { workflow, ...role } = value;
+	const bound = 'workflow' in value ? { workflow: identifiedBinding(workflow) } : {};
+	if (key === releaseOperation) {
+		const { publishWhen, ...rest } = role;
+		const approval = Object.entries(legacyApprovalOfPublishWhen).find(([name]) => name === publishWhen)?.[1];
+		return { ...(approval ? { approval } : {}), ...bound, ...rest };
+	}
+	const { strategy, versionLands, ...rest } = role;
+	const bump = Object.entries(legacyBumpOfVersionLanding).find(([name]) => name === versionLands)?.[1];
+	return {
+		...(strategy === undefined ? {} : { strategy }),
+		version: 'manual',
+		...bound,
+		...(bump ? { bump } : {}),
+		...rest,
+	};
+}
+
 function identifiedStream(stream: unknown): unknown {
 	if (!isRecord(stream)) return stream;
 	return Object.fromEntries(
-		Object.entries(stream).map(([key, value]) => {
+		Object.entries(stream).map(([field, value]) => {
+			const key = legacyStreamKey(field) ?? field;
 			if (key === prepareOperation || key === releaseOperation) {
-				const role = isRecord(value) && 'workflow' in value
-					? { ...value, workflow: identifiedBinding(value.workflow) }
-					: value;
-				return [identifiedOperationName(key), role];
+				return [identifiedOperationName(key), identifiedRole(key, value)];
+			}
+			if (key === 'versioning') {
+				return [key, Object.entries(legacyVersioningOfVersionScope).find(([name]) => name === value)?.[1] ?? value];
 			}
 			if (key === 'workflows' && isRecord(value)) {
 				return [
@@ -89,22 +134,37 @@ function identifiedStream(stream: unknown): unknown {
 
 export function executionId(
 	repositoryId: number,
-	stream: string,
+	stream: StreamName,
 	operation: string,
+	trigger: ExecutionTrigger,
+): Effect.Effect<ExecutionId, DomainError> {
+	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger)).pipe(
+		Effect.map(id => executionIdentifier.make(id)),
+	);
+}
+
+function identityHash(repositoryId: number, scope: string, operation: string, key: string) {
+	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, scope, operation, key])));
+}
+
+export function subscriptionIssueId(
+	repositoryId: number,
+	subscriptionId: string,
 	eventId: string,
 ): Effect.Effect<string, DomainError> {
-	return fromPromise(() => sha256Hex(JSON.stringify([repositoryId, stream, identifiedOperation(operation), eventId])));
+	return identityHash(repositoryId, subscriptionId, 'issue', `package:${eventId}`);
 }
 
 export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
 ): Effect.Effect<string, DomainError> {
+	const { _tag: _kind, ...fields } = plan;
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
-			plan,
+			plan: fields,
 			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
-			presetShas: provenance?.presetShas,
+			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
 		}))
 	);
 }
@@ -138,9 +198,9 @@ export function releaseEventId(
 }
 
 export function sameReleaseEvent(
-	left: Pick<Execution, 'repositoryId' | 'eventId' | 'sourceSha' | 'configurationSha'>,
-	right: Pick<Execution, 'repositoryId' | 'eventId' | 'sourceSha' | 'configurationSha'>,
+	left: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
+	right: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
 ): boolean {
-	return left.repositoryId === right.repositoryId && left.eventId === right.eventId
+	return left.repositoryId === right.repositoryId && sameExecutionTrigger(left.trigger, right.trigger)
 		&& left.sourceSha === right.sourceSha && left.configurationSha === right.configurationSha;
 }

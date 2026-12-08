@@ -1,39 +1,61 @@
-import { Schema } from 'effect';
+import { Schema, SchemaGetter } from 'effect';
+import { parseActor } from '@/domain/audit.ts';
+import { automationEventKinds } from '@/domain/automation-events.ts';
+import { managerNameSchema } from '@/domain/configuration/schema.ts';
+import { executionApprovers } from '@/domain/execution-approvers.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
+import { approvalRequest } from '@/domain/execution-state-groups.ts';
+import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { identityOf, packageId } from '@/domain/package-identity.ts';
-import type { RefPlan, RefState } from '@/domain/refs.ts';
-import { gateSkip } from '@/domain/release-gates.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
-import { startChannel } from '@/domain/release-start.ts';
-import { autoMergeMethods, preparationResultFields, versionPrMerge } from '@/domain/setup-terms.ts';
-import { stringsSchema as strings } from '@/kernel/schema/result.ts';
+import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
+import { autoMergeSchema, preparationResultSchema } from '@/domain/preparation-result.ts';
+import { storedPresetRevisions } from '@/domain/preset-revision.ts';
+import { invalid } from '@/domain/problems/domain-error.ts';
+import { outcomes } from '@/domain/publication-outcomes.ts';
+import type { RefState } from '@/domain/refs.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
+import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
+import { operationName, releaseOperation } from '@/domain/release-operation.ts';
+import { startOriginSchema } from '@/domain/release-start.ts';
+import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
+import { storedActor } from '@/domain/stored-actor.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
-import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration';
-import { identity, managerName, pkg, shas } from '@/persistence/codecs/v1';
-import type { Publication } from '@/publication/publication.ts';
-import { outcomes } from '@/publication/publication.ts';
-import { completion } from '@/release/domain/execution/execution.ts';
+import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
+import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
+import { identity, pkg } from '@/persistence/codecs/v1.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
+import { completion, inState, neverDispatched } from '@/release/domain/execution/execution.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
-import { approvalRequest, executionStates } from '@/release/domain/execution/states.ts';
+import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Artifact,
 	AutomationEvent,
 	Execution,
-	PreparedRelease,
+	ExecutionState,
+	Preparation,
+	PreparationOutcome,
+	PreparationPlan,
 	ReleasePlan,
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
+
+export { preparationResultSchema, refPlanSchema };
 
 const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	path: Schema.String,
 	before: Schema.String,
 	after: Schema.String,
 });
-const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
+const releasePlanFields = {
 	lockfiles: Schema.optional(strings),
 	version: Schema.String,
 	sourceSha: Schema.String,
@@ -41,8 +63,8 @@ const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
 	packages: mutableArray(pkg),
 	diagnostics: strings,
 	requiresPreparation: Schema.Boolean,
-});
-const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
+};
+const releaseSetPlanFields = {
 	lockfiles: strings,
 	sourceSha: Schema.String,
 	groups: mutableArray(mutableStruct({ id: Schema.String, packages: strings, version: Schema.String })),
@@ -59,18 +81,27 @@ const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
 	edits: mutableArray(edit),
 	diagnostics: strings,
 	requiresPreparation: Schema.Boolean,
+};
+const releasePlan: Schema.Codec<ReleasePlan, unknown> = mutableStruct({
+	_tag: Schema.Literal('Release'),
+	...releasePlanFields,
+});
+const releaseSetPlan: Schema.Codec<ReleaseSetPlan, unknown> = mutableStruct({
+	_tag: Schema.Literal('ReleaseSet'),
+	...releaseSetPlanFields,
 });
 const plan = Schema.Union([releasePlan, releaseSetPlan]);
+const legacyPlan = Schema.Union([mutableStruct(releasePlanFields), mutableStruct(releaseSetPlanFields)]);
 const outcome = Schema.Literals(outcomes);
 const publicationFields = mutableStruct({
 	identity: Schema.optional(identity),
 	id: Schema.String,
-	manager: managerName,
+	manager: managerNameSchema,
 	name: Schema.String,
 	version: Schema.String,
 	digest: Schema.optional(Schema.String),
 	url: Schema.optional(Schema.String),
-	channel: Schema.optional(Schema.String),
+	distTag: Schema.optional(Schema.String),
 	required: Schema.Boolean,
 });
 const packagePublication: Schema.Codec<Publication, unknown> = Schema.Union([
@@ -94,7 +125,7 @@ const releaseReference: Schema.Codec<ReleaseReference, unknown> = mutableStruct(
 	id: Schema.String,
 	group: Schema.optional(Schema.String),
 	repository: mutableStruct({ id: Schema.Finite, name: Schema.String }),
-	stream: Schema.String,
+	stream: streamNameSchema,
 	commit: Schema.String,
 	version: Schema.String,
 	tag: Schema.optional(Schema.String),
@@ -111,74 +142,87 @@ const resolvedInput: Schema.Codec<ResolvedInput, unknown> = mutableStruct({
 	kind: outputSchema.fields.kind,
 	artifact,
 });
-export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
-	distribution: Schema.optional(mutableStruct({
-		sourceSha: Schema.String,
-		commit: Schema.String,
-		tree: Schema.String,
-		ancestryCommit: Schema.String,
-		branch: Schema.String,
-		expected: Schema.String,
-	})),
-	repository: Schema.String,
-	executionId: Schema.String,
-	version: Schema.String,
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		annotated: Schema.Boolean,
-		signed: Schema.Boolean,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
-	publicKey: Schema.optional(Schema.String),
-});
-const autoMergeMethod = Schema.Literals(autoMergeMethods);
-export const preparationResultSchema = mutableStruct({
-	...preparationResultFields,
-	autoMerge: Schema.optional(Schema.Union([
-		mutableStruct({ method: autoMergeMethod, state: Schema.Literal('enabled') }),
-		mutableStruct({ method: autoMergeMethod, state: Schema.Literal('refused'), note: Schema.String }),
-	])),
-});
+const shaLike = Schema.String;
+export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = Schema.Union([
+	mutableStruct({ kind: Schema.Literal('plan'), planId: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('release'), version: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('observed'), runId: Schema.Finite }),
+	mutableStruct({ kind: Schema.Literal('backfill'), parentId: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('schedule'), tick: Schema.Finite }),
+	mutableStruct({ kind: Schema.Literal('release-set'), preparationId: Schema.String, sourceSha: shaLike }),
+	mutableStruct({ kind: Schema.Literal('subscription'), subscriptionId: Schema.String, eventId: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
+]);
 const releaseStarted = mutableStruct({
-	via: startChannel,
-	actor: Schema.String,
+	via: startOriginSchema,
+	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),
 });
-export const preparedReleaseSchema: Schema.Codec<PreparedRelease, unknown> = mutableStruct({
-	...preparationResultSchema.fields,
+export const preparationOutcomeSchema: Schema.Codec<PreparationOutcome, unknown> = mutableStruct({
+	result: preparationResultSchema,
 	started: Schema.optional(releaseStarted),
 });
-export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
-	mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String }),
-);
-export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
-	prepared: Schema.optional(
-		mutableStruct({
-			edits: mutableArray(edit),
-			head: Schema.optional(Schema.String),
-			result: Schema.optional(preparationResultSchema),
-		}),
-	),
-	releaseSet: Schema.optional(mutableStruct({
-		preparationId: Schema.String,
-		group: Schema.String,
-		required: strings,
-		workflowId: Schema.optional(Schema.String),
-		operationCount: Schema.optional(Schema.Finite),
-		workflowError: Schema.optional(Schema.String),
-	})),
-	managed: Schema.optional(mutableStruct({
-		kind: Schema.Literal('prepare'),
+const preparationProgress = {
+	head: Schema.optional(Schema.String),
+	result: Schema.optional(preparationResultSchema),
+};
+const preparationSchema: Schema.Codec<Preparation, unknown> = Schema.Union([
+	mutableStruct({
+		_tag: Schema.Literal('Managed'),
 		plan,
 		branch: Schema.String,
 		title: Schema.String,
 		body: Schema.String,
+		...preparationProgress,
+	}),
+	mutableStruct({
+		_tag: Schema.Literal('Delegated'),
+		plan,
+		edits: Schema.optional(mutableArray(edit)),
+		...preparationProgress,
+	}),
+]);
+const legacyPreparationResult = mutableStruct({
+	url: Schema.String,
+	head: Schema.String,
+	kind: Schema.optional(Schema.Literal('commit')),
+	autoMerge: Schema.optional(autoMergeSchema),
+});
+const legacyPreparationFields = {
+	prepared: Schema.optional(mutableStruct({
+		edits: mutableArray(edit),
 		head: Schema.optional(Schema.String),
-		result: Schema.optional(preparationResultSchema),
+		result: Schema.optional(legacyPreparationResult),
 	})),
+	managed: Schema.optional(mutableStruct({
+		kind: Schema.Literal('prepare'),
+		plan: legacyPlan,
+		branch: Schema.String,
+		title: Schema.String,
+		body: Schema.String,
+		head: Schema.optional(Schema.String),
+		result: Schema.optional(legacyPreparationResult),
+	})),
+	plan: Schema.optional(legacyPlan),
+};
+export const refStatesSchema: Schema.Codec<RefState[], unknown> = mutableArray(
+	mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String }),
+);
+const releaseSetFields = {
+	preparationId: executionIdentifier,
+	group: Schema.String,
+	workflowId: Schema.optional(Schema.String),
+	operationCount: Schema.optional(Schema.Finite),
+	workflowError: Schema.optional(Schema.String),
+};
+const storedReleaseSet = mutableStruct({
+	...releaseSetFields,
+	mustPublish: Schema.optional(strings),
+	required: Schema.optional(strings),
+});
+const executionFields = {
+	preparation: Schema.optional(preparationSchema),
+	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),
 	refPlan: Schema.optional(refPlanSchema),
 	confirmedTagOid: Schema.optional(Schema.String),
@@ -194,55 +238,85 @@ export const executionSchema: Schema.Codec<Execution, unknown> = mutableStruct({
 	refNamespace: Schema.optional(Schema.Literals(['heads', 'tags'])),
 	upstreamRelease: Schema.optional(releaseReference),
 	release: Schema.optional(releaseReference),
-	plan: Schema.optional(plan),
-	id: Schema.String,
+	id: executionIdentifier,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,
-	stream: Schema.String,
-	operation: Schema.String,
-	eventId: Schema.String,
+	stream: streamNameSchema,
+	operation: operationName,
+	trigger: executionTriggerSchema,
 	configuration: storedConfiguration,
 	configurationSha: Schema.String,
-	presetShas: shas,
+	presetShas: storedPresetRevisions,
 	sourceSha: Schema.String,
 	workflowSha: Schema.optional(Schema.String),
 	helperShas: Schema.optional(strings),
 	version: Schema.optional(Schema.String),
-	state: Schema.Literals(executionStates),
-	dependencies: strings,
+	dependencies: mutableArray(executionIdentifier),
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),
 	runId: Schema.optional(Schema.Finite),
 	runAttempt: Schema.optional(Schema.Finite),
 	github: Schema.optional(githubRunState),
 	attempts: Schema.Finite,
-	initiatedBy: Schema.optional(Schema.String),
-	cancelledBy: Schema.optional(Schema.String),
-	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerName })),
-	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
+	initiatedBy: Schema.optional(storedActor),
+	package: Schema.optional(mutableStruct({ id: Schema.String, manager: managerNameSchema })),
+	publishKind: Schema.optional(Schema.Literals(['new', 'update'])),
 	notBefore: Schema.optional(Schema.Finite),
 	supersededRuns: Schema.optional(mutableArray(Schema.Finite)),
 	currentWorkflow: Schema.optional(Schema.Boolean),
 	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
 	titled: Schema.optional(Schema.Boolean),
-	dispatchedAt: Schema.optional(Schema.Finite),
-	approvedBy: Schema.optional(Schema.Literals(['merge', 'start'])),
+	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
 	started: Schema.optional(releaseStarted),
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
+	gateFindings: Schema.optional(gateFindings),
 	reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),
-	versionPrMerge: Schema.optional(versionPrMerge),
+	versionPrMerge: Schema.optional(versionPrMergeSchema),
 	approvedAt: Schema.optional(Schema.Finite),
-	approvalRequest: Schema.optional(approvalRequest),
 	publications: mutableArray(packagePublication),
 	artifacts: mutableArray(artifact),
 	createdAt: Schema.Finite,
 	updatedAt: Schema.Finite,
 	reason: Schema.optional(Schema.String),
+};
+const statesWithoutStateFields = executionStates.filter(
+	(state): state is Exclude<ExecutionState, 'awaiting-approval' | 'cancelled' | 'dispatching'> =>
+		state !== 'awaiting-approval' && state !== 'cancelled' && state !== 'dispatching',
+);
+export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
+	mutableStruct({
+		...executionFields,
+		state: Schema.Literal('awaiting-approval'),
+		approvalRequest: Schema.optional(approvalRequest),
+	}),
+	mutableStruct({
+		...executionFields,
+		state: Schema.Literal('cancelled'),
+		cancelledBy: Schema.optional(storedActor),
+	}),
+	mutableStruct({ ...executionFields, state: Schema.Literal('dispatching'), dispatchedAt: Schema.Finite }),
+	mutableStruct({ ...executionFields, state: Schema.Literals(statesWithoutStateFields) }),
+]);
+const storedExecutionSchema = mutableStruct({
+	...executionFields,
+	...legacyPreparationFields,
+	releaseSet: Schema.optional(storedReleaseSet),
+	trigger: Schema.optional(executionTriggerSchema),
+	eventId: Schema.optional(Schema.String),
+	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
+	state: Schema.Literals(executionStates),
+	approvalRequest: Schema.optional(approvalRequest),
+	cancelledBy: Schema.optional(storedActor),
+	dispatchedAt: Schema.optional(Schema.Finite),
 });
+type StoredExecution = Decoded<typeof storedExecutionSchema>;
+type StoredReleaseSet = Decoded<typeof storedReleaseSet>;
+type LegacyPreparationResult = Decoded<typeof legacyPreparationResult>;
+type LegacyPlan = Decoded<typeof legacyPlan>;
 export const automationEventSchema: Schema.Codec<AutomationEvent, unknown> = mutableStruct({
 	occurredAt: Schema.optional(Schema.Finite),
 	id: Schema.String,
 	source: Schema.String,
-	event: Schema.Literals(['release', 'workflow_run', 'package.version.changed']),
+	event: Schema.Literals(automationEventKinds),
 	version: Schema.optional(Schema.String),
 	workflow: Schema.optional(Schema.String),
 	release: Schema.optional(releaseReference),
@@ -265,20 +339,111 @@ export function identifyExecution(execution: Execution): Execution {
 export function currentState(execution: Execution): Execution {
 	const actor = execution.reason?.match(/^Cancelled by (.+)$/)?.[1];
 	if (execution.state === 'cancelled' && execution.cancelledBy === undefined && actor !== undefined) {
-		return { ...execution, cancelledBy: actor };
+		return { ...execution, cancelledBy: parseActor(actor) };
 	}
 	if (execution.state !== 'blocked' || execution.github?.kind === 'action-required') return execution;
-	if (execution.operation === releaseOperation && execution.attempts === 0 && execution.approvedAt === undefined) {
-		return { ...execution, state: 'awaiting-approval' };
+	if (execution.operation === releaseOperation && neverDispatched(execution)) {
+		return inState(execution, 'awaiting-approval');
 	}
 	if (execution.runId !== undefined && completion(execution, true) === 'verifying') {
-		return { ...execution, state: 'verifying' };
+		return inState(execution, 'verifying');
 	}
 	return execution;
 }
+function currentResult({ kind, url, head, autoMerge }: LegacyPreparationResult): PreparationResult {
+	if (kind === 'commit') return { kind, url, head };
+	return { kind: 'pull-request', url, head, ...(autoMerge ? { autoMerge } : {}) };
+}
+function taggedPlan(plan: LegacyPlan): PreparationPlan {
+	return 'groups' in plan ? { _tag: 'ReleaseSet', ...plan } : { _tag: 'Release', ...plan };
+}
+function storedPreparation({ prepared, managed, plan }: StoredExecution): Preparation | undefined {
+	if (managed) {
+		return {
+			_tag: 'Managed',
+			plan: taggedPlan(managed.plan),
+			branch: managed.branch,
+			title: managed.title,
+			body: managed.body,
+			...(managed.head === undefined ? {} : { head: managed.head }),
+			...(managed.result ? { result: currentResult(managed.result) } : {}),
+		};
+	}
+	if (!plan) {
+		if (prepared) throw invalid('Stored preparation has no plan', ['plan']);
+		return undefined;
+	}
+	return {
+		_tag: 'Delegated',
+		plan: taggedPlan(plan),
+		...(prepared ? { edits: prepared.edits } : {}),
+		...(prepared?.head === undefined ? {} : { head: prepared.head }),
+		...(prepared?.result ? { result: currentResult(prepared.result) } : {}),
+	};
+}
+function currentReleaseSet({ required, mustPublish, ...set }: StoredReleaseSet): NonNullable<Execution['releaseSet']> {
+	const current = mustPublish ?? required;
+	if (!current) throw invalid('Stored release set has no mustPublish', ['releaseSet', 'mustPublish']);
+	return { ...set, mustPublish: current };
+}
+function currentShape(stored: StoredExecution): Execution {
+	const {
+		prepared: _prepared,
+		managed: _managed,
+		plan: _plan,
+		state,
+		approvalRequest: storedApprovalRequest,
+		cancelledBy,
+		dispatchedAt,
+		trigger: storedTrigger,
+		eventId,
+		releaseSet: storedSet,
+		reservation,
+		...storedCommon
+	} = stored;
+	const trigger = storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
+	if (!trigger) throw invalid('Stored execution has no trigger', ['trigger']);
+	const publishKind = storedCommon.publishKind ?? reservation;
+	const releaseSet = storedSet === undefined ? undefined : currentReleaseSet(storedSet);
+	const common = {
+		...storedCommon,
+		trigger,
+		...(publishKind === undefined ? {} : { publishKind }),
+		...(releaseSet === undefined ? {} : { releaseSet }),
+	};
+	const preparation = common.preparation ?? storedPreparation(stored);
+	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
+	const fields = {
+		...common,
+		...(preparation ? { preparation } : {}),
+		...(findings.length ? { gateFindings: findings } : {}),
+	};
+	switch (state) {
+		case 'awaiting-approval':
+			return { ...fields, state, ...(storedApprovalRequest ? { approvalRequest: storedApprovalRequest } : {}) };
+		case 'cancelled':
+			return { ...fields, state, ...(cancelledBy === undefined ? {} : { cancelledBy }) };
+		case 'dispatching':
+			return { ...fields, state, dispatchedAt: dispatchedAt ?? fields.updatedAt };
+		default:
+			return { ...fields, state };
+	}
+}
+const storedPublicationDistTags = Schema.Unknown.pipe(Schema.decodeTo(Schema.Unknown, {
+	decode: SchemaGetter.transform(storedWithDistTags),
+	encode: SchemaGetter.transform(value => value),
+}));
 export function decodeExecutionV1(value: unknown): Execution {
-	return currentState(identifyExecution(decodeSync(executionSchema, value)));
+	return currentState(
+		identifyExecution(currentShape(decodeSync(storedExecutionSchema, decodeSync(storedPublicationDistTags, value)))),
+	);
 }
 export function decodeEventV1(value: unknown): AutomationEvent {
-	return decodeSync(automationEventSchema, value);
+	return decodeSync(automationEventSchema, decodeSync(storedPublicationDistTags, value));
 }
+export {
+	edit as editSchema,
+	plan as preparationPlanSchema,
+	releaseReference as releaseReferenceSchema,
+	resolvedInput as resolvedInputSchema,
+};

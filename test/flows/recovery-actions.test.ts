@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { parseRecoveryAction, recoveryActions } from '@/contract/views';
+import { parseRecoveryAction, recoveryActions } from '@/contract/views.ts';
 
 test('a recover form sends each recovery action it names and nothing for any other value', () => {
 	expect(recoveryActions.map(parseRecoveryAction)).toEqual(['retry', 'reconcile', 'redispatch']);

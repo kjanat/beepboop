@@ -21,7 +21,8 @@ import { jsonFile, passChecks, widget, widgetConfiguration } from '@root/test/su
 import type { SigningKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { TagSigner } from '@/domain/refs.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
+import type { TagSignerBinding } from '@/domain/refs.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -65,12 +66,12 @@ export type PackedRefPlan = Decoded<typeof refPlan>;
 
 export interface PackedSigning {
 	key: SigningKey;
-	signer?: TagSigner;
+	signer?: TagSignerBinding;
 }
 
 export interface PackedRelease {
 	repository: Repository;
-	releaseExecutionId: string;
+	releaseExecutionId: ExecutionId;
 	plan: PackedRefPlan;
 	tags: Record<string, string>;
 	refsCompletion: Exchange[];
@@ -78,7 +79,7 @@ export interface PackedRelease {
 
 export async function packedRelease(
 	world: World,
-	beforeRefs?: (releaseExecutionId: string) => Promise<void>,
+	beforeRefs?: (releaseExecutionId: ExecutionId) => Promise<void>,
 	signing?: PackedSigning,
 	githubRelease = false,
 	companionModule?: string,
@@ -167,12 +168,12 @@ export async function packedRelease(
 		writeFileSync(environment, '');
 		mkdirSync(runner);
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: releaseContext,
+			EXECUTION_CONTEXT: releaseContext,
 			PREPARATION_MODE: 'apply',
 			GITHUB_WORKSPACE: checkout.dir,
 		});
 		await runRuntime('prepare', {
-			RELEASE_CONTEXT: releaseContext,
+			EXECUTION_CONTEXT: releaseContext,
 			PREPARATION_MODE: 'submit',
 			GITHUB_WORKSPACE: checkout.dir,
 			GITHUB_ENV: environment,
@@ -186,7 +187,7 @@ export async function packedRelease(
 		prepareRun.conclusion = 'success';
 		await world.workflowRun(repository, prepareRun, 'success', 'workflow_dispatch');
 		await world.wait(1_000);
-		const pull = one(repository.pulls, 'preparation pull request');
+		const pull = one(repository.pulls, 'version PR');
 		const released = commitAll(checkout.dir, 'Release 1.1.0');
 		const merged = world.github.merge(repository, pull.number);
 		world.github.relabel(repository, merged.sha, released);
@@ -246,7 +247,9 @@ export async function packedRelease(
 			VERSION_TAG: actionOutputs(output)['version-tag'] ?? '',
 		});
 		const refsCompletion = world.network.since(refsCompletionStart);
-		if (githubRelease) await runAction(world, 'release', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
+		if (githubRelease) {
+			await runAction(world, 'publish-release', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
+		}
 		world.npm.publish('widget', '1.1.0');
 		await runAction(world, 'report', releaseRunIdentity, {
 			EXECUTION_ID: releaseExecutionId,

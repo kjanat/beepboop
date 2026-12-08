@@ -1,17 +1,23 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import { applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Result, Schema } from 'effect';
-import { discover } from '@/discovery/discover.ts';
+import { discover } from '@/discovery/domain/discover.ts';
+import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
+import { initialSetupBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { SetupChoices } from '@/setup/types.ts';
+import { inferredJob } from '@/setup/editing/rules.ts';
 import { integrateWorkflow, workflowActions, workflowCredentials } from '@/setup/workflows/integrate.ts';
 
 let world: World;
@@ -33,11 +39,18 @@ function refsRepository(publish = workflow) {
 function choices(job = 'crates-io'): SetupChoices {
 	return {
 		streams: [{
-			name: 'git-remote-refs',
+			name: streamName('git-remote-refs'),
 			packages,
-			required: packages,
-			versioning: 'workspace',
-			release: { file: 'publish.yml', job, triggers: 'preserve', commands: '', publicationSteps: {}, tagPrefix: 'v' },
+			mustPublish: packages,
+			versionScope: 'one-for-stream',
+			release: {
+				file: 'publish.yml',
+				job,
+				existingTriggers: 'keep-and-block-conflicts',
+				commands: '',
+				publicationSteps: {},
+				tagPrefix: 'v',
+			},
 		}],
 	};
 }
@@ -64,7 +77,7 @@ async function mergedGrants(repository: Repository) {
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login: 'octo' },
-			head: { ref: 'automation/onboarding', repo: { id: repository.id } },
+			head: { ref: initialSetupBranch, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
@@ -191,11 +204,11 @@ function integration(
 	};
 	const result = integrateWorkflow(
 		snapshot,
-		'main',
+		defaultStreamName,
 		'release',
 		{
 			file: 'publish.yml',
-			triggers: 'review',
+			existingTriggers: 'keep-and-report',
 			commands: '',
 			publicationSteps: {},
 			...(options.tagPrefix ? { tagPrefix: options.tagPrefix } : {}),
@@ -754,14 +767,14 @@ test('merging a setup PR grants a credential once when the choice and the workfl
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release-widget.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 				credentials: { NODE_AUTH_TOKEN: 'npm-token' },
@@ -784,21 +797,21 @@ test('merging a shared workflow grants a publication credential to the publicati
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'release-widget.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm install',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release-widget.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 				credentials: { NODE_AUTH_TOKEN: 'npm-token' },
@@ -847,14 +860,14 @@ test('setup reads the credential aliases of the job it adds begin to', async () 
 	await discoverSetup(api, repository.name);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'ship.yml',
 				job: 'ship',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: { 'pkg:npm/widget': 'npm' },
 			},
@@ -916,9 +929,9 @@ test('an additional operation workflow gets its credential grant in its job envi
 	const [stream] = chosen.streams;
 	if (!stream) throw new Error('No stream');
 	stream.operations = [{
-		name: 'extra',
+		name: configuredOperationNamed('extra'),
 		file: 'extra.yml',
-		triggers: 'review',
+		existingTriggers: 'keep-and-report',
 		commands: '',
 		publicationSteps: {},
 		needs: ['release'],
@@ -953,11 +966,29 @@ test('merging skips an alias that the merged workflow adds without the configura
 			),
 		},
 		'Request another token',
-		'automation/onboarding',
+		initialSetupBranch,
 	);
 	for (const alias of ['crates-io', 'npm-token', 'extra-token']) await world.sealCredential(alias);
 	expect(await mergedGrants(repository)).toEqual([
 		['crates-io', 'release', 'publish.yml', 'crates-io'],
 		['npm-token', 'release', 'publish.yml', 'npm'],
 	]);
+});
+
+test('a workflow job is inferred from the begin role of the named stream only', () => {
+	const evidence: WorkflowEvidence = {
+		file: 'release.yml',
+		jobs: ['build', 'publish'],
+		steps: [],
+		events: ['workflow_dispatch'],
+		roles: [{ job: 'publish', stream: defaultStreamName, operation: 'release' }],
+		preparationJobs: [],
+		reportingJobs: ['publish'],
+		prepares: false,
+		reports: true,
+		publishes: true,
+	};
+	expect(inferredJob('release', defaultStreamName, 'release.yml', evidence, undefined)).toBe('publish');
+	expect(inferredJob('release', streamName('docs'), 'release.yml', evidence, undefined)).toBeUndefined();
+	expect(inferredJob('release', undefined, 'release.yml', evidence, undefined)).toBeUndefined();
 });

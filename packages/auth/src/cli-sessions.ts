@@ -1,20 +1,21 @@
 import { Effect } from 'effect';
-import type { CLISessionStore } from '@/auth/adapters/d1/cli-sessions.ts';
+import type { CliSessionStore } from '@/auth/adapters/d1/cli-sessions.ts';
 import type { AuthBindings } from '@/auth/service.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { unauthenticated } from '@/kernel/errors/domain-error.ts';
-import { cliTokenPattern, sha256Hex } from '@/kernel/schema/ids.ts';
+import { cliTokenPattern } from '@/auth/session-secrets.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { unauthenticated } from '@/domain/problems/domain-error.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 
-type CLIEnvironment = Pick<AuthBindings, 'ADMIN_SUBJECT'> & Partial<Pick<AuthBindings, 'DB'>>;
+type CliEnvironment = Pick<AuthBindings, 'ADMIN_SUBJECT'> & Partial<Pick<AuthBindings, 'DB'>>;
 export function cliBearer(request: Request): string | undefined {
 	const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
 	return token !== undefined && cliTokenPattern.test(token) ? token : undefined;
 }
 export function cliSubject(
 	request: Request,
-	env: CLIEnvironment,
-	sessions: CLISessionStore,
+	env: CliEnvironment,
+	sessions: CliSessionStore,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
 		const token = cliBearer(request);

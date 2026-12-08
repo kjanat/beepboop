@@ -8,7 +8,11 @@ import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { Element, HTMLElement, HTMLFormElement, HTMLInputElement, HTMLSelectElement } from 'happy-dom';
 import { Window } from 'happy-dom';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
+import type { GrantDelivery } from '@/domain/credential-grants.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
+import { initialSetupBranch, updateBranch } from '@/domain/setup-branches.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import {
 	alwaysStarted,
 	existingTriggersQuestion,
@@ -16,6 +20,7 @@ import {
 	versionPrMergeSentences,
 	versionPrMerges,
 } from '@/domain/setup-terms.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -31,7 +36,6 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
 
 // Browser modules are checked separately to keep DOM and Worker Element types apart.
 const browserModule = new URL('../../src/ui/browser/setup.ts', import.meta.url).href;
@@ -161,7 +165,7 @@ test('distribution commands stay editable and are read from an existing reportin
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
-	expect(world.github.file(repository, '.github/workflows/publish.yml', 'automation/setup-update')).toContain(
+	expect(world.github.file(repository, '.github/workflows/publish.yml', updateBranch)).toContain(
 		'bun run build --custom',
 	);
 });
@@ -179,9 +183,10 @@ test('the dashboard asks for the security key only for a grant the server accept
 		prompts++;
 		return 'proof';
 	});
+	const delivery: GrantDelivery = 'runtime';
 	const grant = (repositoryId: number) => (proof: string | undefined) => ({
 		proof,
-		selection: { alias: 'npm-token', repositoryId, stream: 'main', operation: 'release', delivery: 'runtime' },
+		selection: { alias: 'npm-token', repositoryId, stream: 'main', operation: releaseOperation, delivery },
 	});
 	const unconfigured = widget(world.github, { configured: false });
 	const session = bearer(world, await world.cliSession());
@@ -206,7 +211,7 @@ test('new publishing workflows get editable filenames, jobs and triggers automat
 	widget(world.github, { configured: false });
 	const form = await open('octo/widget');
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'new');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'new');
 	const filename = control(publishing, 'Workflow file (you can rename it)', window.HTMLInputElement);
 	expect(filename.value).toBe('release-widget.yml');
 	expect(control(publishing, 'Which job publishes these packages?', window.HTMLSelectElement).disabled).toBe(true);
@@ -237,13 +242,13 @@ test('managed preparation hides and disables all job and command inputs', async 
 	const preparing = role(form, 'prepare');
 	const mode = control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement);
 	change(mode, 'new');
-	change(mode, '');
+	change(mode, 'managed');
 	for (const input of preparing.querySelectorAll('input,textarea,select')) {
 		if (input === mode) continue;
 		expect(input.hasAttribute('disabled')).toBe(true);
 		expect(input.closest('[hidden]')).not.toBeNull();
 	}
-	expect(preparing.textContent).toContain('Only the publishing workflow is needed.');
+	expect(preparing.textContent).toContain('Only the release workflow is needed.');
 	const override = control(form, 'Actions revision override (optional)', window.HTMLInputElement);
 	expect(override.closest('details')?.hasAttribute('open')).toBe(false);
 	expect(form.textContent).not.toContain('Keep unchanged;');
@@ -269,7 +274,7 @@ jobs:
 	}, 'Add a workflow with two jobs');
 	const form = await open(repository.name);
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'other.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'other.yml');
 	const job = control(publishing, 'Which job publishes these packages?', window.HTMLSelectElement);
 	expect(job.disabled).toBe(false);
 	expect(publishing.textContent).toContain('A job is a named group of steps');
@@ -280,7 +285,7 @@ jobs:
 	expect(control(publishing, `existingTriggers: ${existingTriggersQuestion}`, window.HTMLSelectElement).disabled).toBe(
 		false,
 	);
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'publish.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'publish.yml');
 	expect(job.disabled).toBe(true);
 	expect(publishing.textContent).toContain('Using the publish job');
 });
@@ -302,7 +307,7 @@ jobs:
 	});
 	const form = await open(repository.name);
 	const publishing = role(form, 'release');
-	change(control(publishing, 'Publishing workflow', window.HTMLSelectElement), 'publish.yml');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'publish.yml');
 	const mapping = (name: string) => control(publishing, `Publishing step for ${name}`, window.HTMLSelectElement);
 	const commands = control(publishing, 'Shell commands that publish the selected packages', window.HTMLTextAreaElement);
 	expect(mapping('package-a').value).toBe('');
@@ -322,7 +327,7 @@ jobs:
 	expect(commands.required).toBe(true);
 	change(mapping('package-b'), 'publish_a');
 	expect(commands.disabled).toBe(true);
-	const group = control(form, 'Release group name', window.HTMLInputElement);
+	const group = control(form, 'Release stream name', window.HTMLInputElement);
 	group.dispatchEvent(new window.Event('input', { bubbles: true }));
 	expect(mapping('package-a').value).toBe('publish_a');
 	expect(mapping('package-b').value).toBe('publish_a');
@@ -350,12 +355,12 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
 	expect(repository.pulls).toHaveLength(1);
-	const head = world.github.resolve(repository, 'automation/onboarding');
+	const head = world.github.resolve(repository, initialSetupBranch);
 	const tree = repository.trees.get(head.tree);
 	expect([...tree?.keys() ?? []].filter(path => path.startsWith('.github/workflows/'))).toEqual([
 		'.github/workflows/release-my-crate.yml',
 	]);
-	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', 'automation/onboarding')
+	const workflow = world.github.file(repository, '.github/workflows/release-my-crate.yml', initialSetupBranch)
 		?? '';
 	expect(workflow).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(workflow).toContain("inputs.beepboop_operation == 'release'");
@@ -370,7 +375,7 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 				}),
 			}),
 		}),
-		JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/onboarding') ?? '{}'),
+		JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}'),
 	);
 	expect(configuration.streams.main.prepare.workflow.inputs.beepboop_operation).toBe('prepare');
 	expect(configuration.streams.main.release.workflow.inputs.beepboop_operation).toBe('release');
@@ -456,11 +461,11 @@ test('generated npm targets require explicit commands, including alongside ordin
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	await act(form, 'apply');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch))
 		.toContain('./scripts/generate-npm.sh\n');
-	expect(world.github.file(repository, '.github/workflows/release-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch))
 		.toContain('./scripts/publish-npm.sh');
-	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', 'automation/onboarding'))
+	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', initialSetupBranch))
 		.toContain('./scripts/prepare-npm.sh');
 });
 
@@ -499,13 +504,14 @@ test('existing shared Go workflows do not require replacement preparation comman
 	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
 });
 
-test('an accidentally added release group can be disabled without losing existing choices', async () => {
+test('an accidentally added release stream can be disabled without losing existing choices', async () => {
 	widget(world.github, { configured: false });
 	const form = await open('octo/widget');
-	const add = [...form.querySelectorAll('button')].find(button => button.textContent === 'Add another release group');
+	const add = [...form.querySelectorAll('button')].find(button => button.textContent === 'Add another release stream');
 	if (!add) throw new Error('Missing add group button');
 	add.click();
-	const enabled = control(form, 'Include this release group', window.HTMLInputElement);
+	expect([...form.querySelectorAll('legend')].map(legend => legend.textContent)).toContain('Release stream: release-2');
+	const enabled = control(form, 'Include this release stream', window.HTMLInputElement);
 	toggle(enabled, false);
 	// happy-dom does not propagate fieldset disabling to descendant validity checks.
 	expect(enabled.closest('fieldset')?.querySelector('.setup-group-body')?.hasAttribute('disabled')).toBe(true);
@@ -519,14 +525,14 @@ for (const locked of [false, true]) {
 		if (locked) world.github.push(repository, { 'package-lock.json': '{"lockfileVersion":3}\n' }, 'Add a lockfile');
 		const form = await open('octo/widget');
 		const publishing = role(form, 'release'), preparing = role(form, 'prepare');
-		const publication = control(publishing, 'Publishing workflow', window.HTMLSelectElement);
+		const publication = control(publishing, 'Release workflow', window.HTMLSelectElement);
 		const preparation = control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement);
 		change(publication, 'new');
 		change(preparation, 'same');
 		change(publication, 'publish.yml');
 		expect([...preparation.options].find(option => option.value === 'same')?.disabled).toBe(true);
-		expect(preparation.value).toBe(locked ? 'new' : '');
-		if (!locked) expect(preparing.textContent).toContain('Only the publishing workflow is needed.');
+		expect(preparation.value).toBe(locked ? 'new' : 'managed');
+		if (!locked) expect(preparing.textContent).toContain('Only the release workflow is needed.');
 		await act(form, 'preview');
 		expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	});
@@ -576,14 +582,14 @@ test('an observed workflow keeps its needs, its publications without a box and t
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool', 'pkg:cargo/extra'],
-			required: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --package 'tool' --locked\ncargo publish --package 'extra' --locked",
 				publicationSteps: {},
 			},
@@ -625,14 +631,14 @@ test('a package ticked for an observed stream with its own publishing workflow i
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release.yml',
 				job: 'publish',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: "cargo publish --package 'tool' --locked",
 				publicationSteps: {},
 			},
@@ -665,14 +671,14 @@ test('an observed stream with only a preparation workflow gets no publishing wor
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:cargo/tool'],
-			required: ['pkg:cargo/tool'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
 			prepare: {
 				file: 'prepare.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'cargo update --workspace',
 				publicationSteps: {},
 			},
@@ -806,32 +812,32 @@ test('the dashboard proposes the crate binary for Unix targets and writes edited
 	expect(result).toContain('build-tool:');
 });
 
-test('the dashboard asks for the start workflow, bump and approval without picking any, and writes the ticked ones', async () => {
+test('the dashboard asks for startFrom, versionLands and publishWhen without picking any, and writes the chosen ones', async () => {
 	const form = await open(toolRepository().name);
-	const bump = dom.find(form, '[data-field="bump"]', window.HTMLSelectElement);
-	const approval = dom.find(form, '[data-field="approval"]', window.HTMLSelectElement);
-	const starts = [...form.querySelectorAll('input[data-field="start"]')].filter(input =>
+	const versionLands = dom.find(form, '[data-field="versionLands"]', window.HTMLSelectElement);
+	const publishWhen = dom.find(form, '[data-field="publishWhen"]', window.HTMLSelectElement);
+	const starts = [...form.querySelectorAll('input[data-field="startFrom"]')].filter(input =>
 		input instanceof window.HTMLInputElement
 	);
-	if (!bump || !approval) throw new Error('Missing release mode controls');
-	expect([bump.value, approval.value]).toEqual(['', '']);
+	if (!versionLands || !publishWhen) throw new Error('Missing release mode controls');
+	expect([versionLands.value, publishWhen.value]).toEqual(['', '']);
 	expect(starts.map(input => [input.getAttribute('value'), input.checked])).toEqual([
 		['action', false],
 	]);
 	expect(form.textContent).toContain(`${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
 	await act(form, 'preview');
 	const asked = form.querySelector('.setup-result')?.textContent ?? '';
-	expect(asked).not.toContain('"approval"');
-	expect(asked).not.toContain('"bump"');
+	expect(asked).not.toContain('"publishWhen"');
+	expect(asked).not.toContain('"versionLands"');
 	for (const input of starts) input.checked = true;
-	bump.value = 'commit';
-	approval.value = 'push';
+	versionLands.value = 'via-direct-commit';
+	publishWhen.value = 'version-commit-pushed';
 	await act(form, 'preview');
 	const result = (form.querySelector('.setup-result')?.textContent ?? '').replace(/\s+/g, '');
 	expect(result).toContain('"publishWhen":"version-commit-pushed"');
 	expect(result).toContain('"versionLands":"via-direct-commit"');
 	expect(result).toContain('"startFrom":[{"via":"action","workflow":"start-release.yml"}]');
-	expect(result).toContain('kjanat/beepboop/actions/release@');
+	expect(result).toContain('kjanat/beepboop/actions/start@');
 });
 
 test('the dashboard selects versionPrMerge manual and writes the method chosen in its select', async () => {
@@ -882,7 +888,7 @@ jobs:
 	});
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const form = await open(repository.name);
-	change(control(form, 'Release group name', window.HTMLInputElement), 'custom');
+	change(control(form, 'Release stream name', window.HTMLInputElement), 'custom');
 	await act(form, 'preview');
 	expect(form.textContent).toContain('crates.io returned 404 for cargo-tool');
 	expect(form.textContent).toContain('Publish its first version with a crates.io API token');

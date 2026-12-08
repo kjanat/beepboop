@@ -46,7 +46,7 @@
 								"per-package",
 								"none"
 							],
-							"description": "Which packages share a version. one-for-stream: Every package in the release group gets the same version. per-package: Each package gets its own version. none: The release group carries no version."
+							"description": "Which packages share a version. one-for-stream: Every package in the release stream gets the same version. per-package: Each package gets its own version. none: The release stream carries no version."
 						},
 						"versioning": {
 							"type": "string",
@@ -54,7 +54,8 @@
 								"workspace",
 								"independent",
 								"none"
-							]
+							],
+							"deprecated": true
 						},
 						"versionFiles": {
 							"type": "array",
@@ -390,7 +391,8 @@
 									"type": "string",
 									"enum": [
 										"manual"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -961,7 +963,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -1030,7 +1033,8 @@
 									"description": "How a new version reaches the default branch. via-version-pr: Beepboop opens a version PR, and merging it puts the new version on the default branch. via-direct-commit: Beepboop pushes a signed commit with the new version straight to the default branch."
 								},
 								"bump": {
-									"$ref": "#/$defs/versionBump"
+									"$ref": "#/$defs/versionBump",
+									"deprecated": true
 								},
 								"versionPrMerge": {
 									"type": "string",
@@ -1070,7 +1074,7 @@
 										"version-pr-merged",
 										"version-commit-pushed"
 									],
-									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop runs publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
+									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
 								},
 								"approval": {
 									"type": "string",
@@ -1078,7 +1082,8 @@
 										"required",
 										"merge",
 										"push"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -1649,7 +1654,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -1727,7 +1733,7 @@
 										"version-pr-merged",
 										"version-commit-pushed"
 									],
-									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop runs publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
+									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
 								},
 								"approval": {
 									"type": "string",
@@ -1735,7 +1741,8 @@
 										"required",
 										"merge",
 										"push"
-									]
+									],
+									"deprecated": true
 								},
 								"workflow": {
 									"type": "object",
@@ -2306,7 +2313,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -2372,7 +2380,8 @@
 									"approval",
 									"workflow"
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"startFrom": {
 							"type": "array",
@@ -2548,7 +2557,8 @@
 										}
 									}
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"workflows": {
 							"type": "object",
@@ -3122,7 +3132,8 @@
 														"review",
 														"dispatchOnly",
 														"preserve"
-													]
+													],
+													"deprecated": true
 												}
 											},
 											"allOf": [
@@ -3200,9 +3211,10 @@
 							"items": {
 								"type": "string",
 								"minLength": 1
-							}
+							},
+							"deprecated": true
 						},
-						"needs": {
+						"publicationNeeds": {
 							"type": "object",
 							"description": "Publications that must finish before each listed publication, keyed by package reference",
 							"propertyNames": {
@@ -3210,11 +3222,44 @@
 								"minLength": 1
 							}
 						},
+						"needs": {
+							"type": "object",
+							"propertyNames": {
+								"type": "string",
+								"minLength": 1
+							},
+							"deprecated": true
+						},
 						"credentials": {
 							"type": "array",
 							"items": {
 								"type": "string",
 								"minLength": 1
+							}
+						},
+						"distTags": {
+							"type": "object",
+							"properties": {
+								"stable": {
+									"type": "string",
+									"minLength": 1
+								},
+								"prerelease": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"enum": [
+									"stable",
+									"prerelease"
+								]
 							}
 						},
 						"channels": {
@@ -3240,7 +3285,8 @@
 									"stable",
 									"prerelease"
 								]
-							}
+							},
+							"deprecated": true
 						},
 						"concurrency": {
 							"type": "string",
@@ -3273,8 +3319,10 @@
 							"workflows",
 							"mustPublish",
 							"required",
+							"publicationNeeds",
 							"needs",
 							"credentials",
+							"distTags",
 							"channels",
 							"concurrency"
 						]
@@ -3309,11 +3357,22 @@
 							},
 							"stream": {
 								"type": "string",
-								"minLength": 1
+								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",
@@ -3323,7 +3382,7 @@
 							},
 							"sourceStream": {
 								"type": "string",
-								"minLength": 1
+								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"sourceGroup": {
 								"type": "string",
@@ -3373,11 +3432,22 @@
 							},
 							"stream": {
 								"type": "string",
-								"minLength": 1
+								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",
@@ -3492,11 +3562,22 @@
 							},
 							"stream": {
 								"type": "string",
-								"minLength": 1
+								"pattern": "^[a-z][a-z0-9-]{0,63}$"
 							},
 							"operation": {
-								"type": "string",
-								"minLength": 1
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"prepare",
+											"release"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]{0,63}$"
+									}
+								]
 							},
 							"event": {
 								"type": "string",

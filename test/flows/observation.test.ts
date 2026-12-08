@@ -1,12 +1,18 @@
 import { expect, test } from 'bun:test';
-import { begin } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { runWorkflow } from '@root/test/support/repositories.ts';
 import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import { updateBranch } from '@/domain/setup-branches.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { parseSetupPlan } from '@/domain/setup-plan.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -24,9 +30,8 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { parseSetupPlan } from '@/setup/plan.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 let world: World;
 eachWorld(created => {
@@ -395,7 +400,7 @@ test('a failed run counts as succeeded once every required publication is on the
 	const [first] = await complete(repository, failure);
 	expect([first?.state, first?.reason]).toEqual(['failed', 'GitHub workflow failed']);
 	world.npm.publish('widget', '1.2.0');
-	await world.coordinator(repository).recover(first?.id ?? '', 'reconcile', 'test');
+	await world.coordinator(repository).recover(defined(first).id, 'reconcile', { kind: 'admin', subject: 'test' });
 	await world.wait(2_000);
 	const journal = await world.coordinator(repository).exportJournal();
 	const late = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => decodeExecutionV1(entry.value));
@@ -431,7 +436,7 @@ test('retrying a failed observed tag release by its short ID re-runs the failed 
 	});
 	if (!failed) throw new Error('Expected the failed release');
 	const api = bearer(world, await world.cliSession());
-	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 12), action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 12), recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'id'), field(retried.body, 'state')]).toEqual([
 		200,
 		failed.id,
@@ -457,7 +462,7 @@ async function failedTagRelease(conclusion: string, tag: string, ref?: string) {
 	const [failed] = await complete(repository, { id: 9001, event: 'push', branch: tag, conclusion, attempt: 1 });
 	if (failed?.state !== 'failed') throw new Error('Expected the failed release');
 	const api = bearer(world, await world.cliSession());
-	const retry = () => api('/api/executions/recover', { id: failed.id, action: 'retry' });
+	const retry = () => api('/api/executions/recover', { id: failed.id, recovery: 'retry' });
 	return { repository, failed, retry };
 }
 
@@ -526,7 +531,7 @@ test('a retry of a branch run under a shorthand pattern ignores a tag created wi
 	const later = world.github.push(repository, { 'README.md': '# widget\n' }, 'Document widget');
 	repository.refs.set('tags/widget-v1.2.0', later.sha);
 	const api = bearer(world, await world.cliSession());
-	const retried = await api('/api/executions/recover', { id: failed?.id ?? '', action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed?.id ?? '', recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'state')]).toEqual([200, 'uncertain']);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
 });
@@ -576,12 +581,12 @@ test('a run that registers itself records the namespace of the ref it ran on', a
 			ref: `refs/${namespace}/${name}`,
 			event: 'push',
 		};
-		await begin(world, identity, '', stream.name, operation);
+		await begin(world, identity, '', stream.name, configuredOperationNamed(operation));
 	}
 	const journal = await world.coordinator(repository).exportJournal();
 	for (const entry of journal.filter(candidate => candidate.key.startsWith('execution:'))) {
 		const execution = decodeExecutionV1(entry.value);
-		registered.push([execution.eventId, execution.refNamespace]);
+		registered.push([executionTriggerKey(execution.trigger), execution.refNamespace]);
 	}
 	expect(registered.sort()).toEqual([['observed:9001', 'tags'], ['observed:9002', 'heads']]);
 });
@@ -631,7 +636,7 @@ test('a retry refuses an observed release whose run succeeded', async () => {
 
 test('a short ID that matches no operation is unknown', async () => {
 	const api = bearer(world, await world.cliSession());
-	const missing = await api('/api/executions/recover', { id: 'abcdef012345', action: 'retry' });
+	const missing = await api('/api/executions/recover', { id: 'abcdef012345', recovery: 'retry' });
 	expect(missing.status).toBe(404);
 });
 
@@ -662,13 +667,13 @@ test('a short ID shared by two operations is refused before either changes', asy
 	const api = bearer(world, await world.cliSession());
 	for (
 		const refused of [
-			await api('/api/executions/recover', { id: prefix, action: 'retry' }),
+			await api('/api/executions/recover', { id: prefix, recovery: 'retry' }),
 			await api('/api/executions/cancel', { id: prefix }),
 		]
 	) {
 		expect([refused.status, field(refused.body, 'error')]).toEqual([
 			422,
-			`Several operations start with ${prefix}; give more of the ID`,
+			`Several executions start with ${prefix}; give more of the ID`,
 		]);
 	}
 	expect(await storedState(repository, failed.id)).toBe('failed');
@@ -680,10 +685,10 @@ test('a short ID shared by two operations is refused before either changes', asy
 test('a short ID needs eight characters', async () => {
 	const { repository, failed } = await failedTagRelease('failure', 'widget-v1.2.0');
 	const api = bearer(world, await world.cliSession());
-	const short = await api('/api/executions/recover', { id: failed.id.slice(0, 7), action: 'retry' });
+	const short = await api('/api/executions/recover', { id: failed.id.slice(0, 7), recovery: 'retry' });
 	expect(short.status).toBe(404);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
-	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 8), action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: failed.id.slice(0, 8), recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
 });
@@ -704,13 +709,13 @@ test('a full ID with its repository reaches an operation the index has no row fo
 	const { repository, failed } = await failedTagRelease('failure', 'widget-v1.2.0');
 	await world.db.prepare('DELETE FROM executions WHERE id=?').bind(failed.id).run();
 	const api = bearer(world, await world.cliSession());
-	const unknown = await api('/api/executions/recover', { id: failed.id, action: 'retry' });
+	const unknown = await api('/api/executions/recover', { id: failed.id, recovery: 'retry' });
 	expect(unknown.status).toBe(404);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
 	const retried = await api('/api/executions/recover', {
 		id: failed.id,
 		repositoryId: repository.id,
-		action: 'retry',
+		recovery: 'retry',
 	});
 	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
@@ -789,10 +794,10 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 	await complete(repository, { id: 9001, event: 'push', branch: 'widget-v1.2.0', conclusion: 'success', attempt: 1 });
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
-			versioning: 'workspace',
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
 			observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/widget-v*', publications: ['pkg:npm/widget'] }],
 		}],
 	};
@@ -810,7 +815,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 		path: '.github/workflows/publish.yml',
 	});
 	const followed = executions.find(execution => execution.runId === 9002);
-	expect(followed?.operation).toBe('publish');
+	expect(followed?.operation).toBe<string | undefined>('publish');
 	expect(followed?.version).toBe('1.2.0');
 	expect(followed?.publications.map(publication => [publication.id, publication.outcome])).toEqual([
 		['pkg:npm/widget', 'succeeded'],
@@ -851,11 +856,11 @@ test('reopening setup keeps an empty required set', async () => {
 	const suggested = await discoverSetup(api, repository.name);
 	const [stream] = suggested.choices.streams;
 	if (!stream?.observe) throw new Error('Expected an observed stream');
-	const choices: SetupChoices = { streams: [{ ...stream, required: [] }] };
+	const choices: SetupChoices = { streams: [{ ...stream, mustPublish: [] }] };
 	await applyChoices(api, repository.name, choices);
 	world.github.merge(repository, 1);
 	const reopened = await discoverSetup(api, repository.name);
-	expect(reopened.choices.streams[0]?.required).toEqual([]);
+	expect(reopened.choices.streams[0]?.mustPublish).toEqual([]);
 });
 
 test('a run without a head branch is ignored', async () => {
@@ -891,7 +896,7 @@ test("a tag glob on one workflow does not reclassify another workflow's branch r
 		'refs/tags/*',
 	]);
 	const [execution] = await observe(repository, 'push', 'main', '.github/workflows/snapshot.yml');
-	expect(execution?.operation).toBe('snapshot');
+	expect(execution?.operation).toBe<string | undefined>('snapshot');
 	expect(execution?.state).toBe('succeeded');
 	expect(execution?.version).toBeUndefined();
 });
@@ -945,7 +950,7 @@ test('editing an adopted stream clears publications and leaves observation', asy
 					}).pipe(preserveUnknown),
 				),
 			}),
-			JSON.parse(world.github.file(repository, '.github/beepboop.json', 'automation/setup-update') ?? '{}'),
+			JSON.parse(world.github.file(repository, '.github/beepboop.json', updateBranch) ?? '{}'),
 		);
 	const apply = async (choices: SetupChoices) => {
 		await applyChoices(api, repository.name, choices);
@@ -956,7 +961,7 @@ test('editing an adopted stream clears publications and leaves observation', asy
 		streams: [{
 			...stream,
 			packages: [],
-			required: [],
+			mustPublish: [],
 			observe: stream.observe.map(binding => ({ ...binding, publications: [] })),
 		}],
 	});
@@ -974,14 +979,14 @@ test('editing an adopted stream clears publications and leaves observation', asy
 			prepare: {
 				file: 'prepare.yml',
 				job: 'prepare',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm install',
 				publicationSteps: {},
 			},
 			release: {
 				file: 'publish.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -1026,13 +1031,13 @@ test('each adopted tag family gets its own release starter', async () => {
 		observe: stream.observe?.map(binding => ({ ref: binding.ref, needs: binding.needs })),
 	}))).toEqual([
 		{
-			name: 'alpha',
+			name: streamName('alpha'),
 			prepare: 'prepare-release.yml',
 			release: { file: 'release-alpha-2.yml', tagPrefix: 'alpha-v' },
 			observe: [{ ref: 'refs/tags/alpha-v*', needs: ['release'] }],
 		},
 		{
-			name: 'beta',
+			name: streamName('beta'),
 			prepare: 'prepare-release-2.yml',
 			release: { file: 'release-beta.yml', tagPrefix: 'beta-v' },
 			observe: [{ ref: 'refs/tags/beta-v*', needs: ['release'] }],
@@ -1063,10 +1068,10 @@ test('an observed run records only the publications its binding lists', async ()
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const choices: SetupChoices = {
 		streams: [{
-			name: 'pair',
+			name: streamName('pair'),
 			packages: ['pkg:npm/a', 'pkg:npm/b'],
-			required: ['pkg:npm/a', 'pkg:npm/b'],
-			versioning: 'independent',
+			mustPublish: ['pkg:npm/a', 'pkg:npm/b'],
+			versionScope: 'per-package',
 			observe: [{ name: 'observe-release', file: 'release.yml', publications: ['pkg:npm/a'] }],
 		}],
 	};

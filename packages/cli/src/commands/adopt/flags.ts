@@ -1,24 +1,28 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import { failure } from '@/cli/render/output';
-import type { BinaryBuild } from '@/domain/binary-platforms.ts';
-import { packageLabel } from '@/domain/package-label';
-import type { Operation } from '@/domain/release-operation.ts';
+import { failure } from '@/cli/render/output.ts';
+import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
+import { binaryTargets } from '@/domain/binary-platforms.ts';
+import { packageLabel } from '@/domain/package-label.ts';
+import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { emptySetupStream, setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
+import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
-	approvalOfPublishWhen,
-	bumpOfVersionLands,
-	triggersOfExistingTriggers,
-	versioningOfVersionScope,
+	existingTriggersOfLegacyTriggers,
+	publishWhenOfLegacyApproval,
+	versionLandingOfLegacyBump,
+	versionScopeOfLegacyVersioning,
 } from '@/domain/setup-terms.ts';
+import type { StreamName } from '@/domain/stream-name.ts';
+import { parseStreamName } from '@/domain/stream-name.ts';
 import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
-import { setupChoicesSchema, setupStream } from '@/setup/contract.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
 import type { ChoicesField, StreamField, WorkflowField } from '@/setup/editing/fields.ts';
-import { choicesFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
+import { choicesFields, preparationWorkflowFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
 import { binaryTargetDefaults, generatedJob, inferredJob, offeredBinaries } from '@/setup/editing/rules.ts';
-import type { SetupChoices, SetupPlan } from '@/setup/types.ts';
 
 type Stream = SetupChoices['streams'][number];
 type FlagKind = 'stream' | 'text' | 'list' | 'packages' | 'json' | 'workflow' | 'binaries';
@@ -30,18 +34,18 @@ export const choicesFlagKinds = { streams: 'stream', actionsRevision: 'text' } a
 export const streamFlagKinds = {
 	name: 'stream',
 	packages: 'packages',
-	required: 'packages',
-	versioning: 'text',
-	approval: 'text',
-	start: 'list',
-	bump: 'text',
+	mustPublish: 'packages',
+	versionScope: 'text',
+	publishWhen: 'text',
+	startFrom: 'list',
+	versionLands: 'text',
 	versionPrMerge: 'text',
 	actionRelease: 'json',
 	versionSource: 'json',
 	versionFiles: 'json',
 	companionModules: 'packages',
 	observe: 'json',
-	needs: 'json',
+	publicationNeeds: 'json',
 	prepare: 'workflow',
 	release: 'workflow',
 	operations: 'json',
@@ -49,7 +53,7 @@ export const streamFlagKinds = {
 export const workflowFlagKinds = {
 	file: 'text',
 	job: 'text',
-	triggers: 'text',
+	existingTriggers: 'text',
 	commands: 'text',
 	publicationSteps: 'json',
 	credentials: 'json',
@@ -57,18 +61,20 @@ export const workflowFlagKinds = {
 	binaries: 'json',
 } as const satisfies Record<WorkflowField, FlagKind>;
 
-const fixedNames: Readonly<Record<string, readonly string[]>> = {
+type SetupFlagPathName = ChoicesField | StreamField | `${StreamField}.${WorkflowField}`;
+const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>> = {
 	streams: ['stream'],
 	name: ['stream'],
 	packages: ['package'],
 	companionModules: ['companion-module'],
-	required: ['must-publish', 'required'],
-	versioning: ['version-scope', 'versioning'],
-	start: ['start-from', 'start'],
-	bump: ['version-lands', 'bump'],
-	approval: ['publish-when', 'approval'],
-	'prepare.triggers': ['prepare-existing-triggers', 'prepare-triggers'],
-	'release.triggers': ['release-existing-triggers'],
+	mustPublish: ['must-publish', 'required'],
+	versionScope: ['version-scope', 'versioning'],
+	startFrom: ['start-from', 'start'],
+	versionLands: ['version-lands', 'bump'],
+	publishWhen: ['publish-when', 'approval'],
+	publicationNeeds: ['publication-needs', 'needs'],
+	'prepare.existingTriggers': ['prepare-existing-triggers', 'prepare-triggers'],
+	'release.existingTriggers': ['release-existing-triggers', 'release-triggers'],
 	'release.binaries': ['binary', 'target'],
 };
 const deprecatedNames = new Set([
@@ -77,17 +83,21 @@ const deprecatedNames = new Set([
 	'start',
 	'bump',
 	'approval',
+	'needs',
 	'prepare-triggers',
+	'release-triggers',
 ]);
-const currentValues: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-	versioning: versioningOfVersionScope,
-	bump: bumpOfVersionLands,
-	approval: approvalOfPublishWhen,
-	triggers: triggersOfExistingTriggers,
-};
-function internal(field: string, value: unknown): unknown {
-	const values = currentValues[field];
-	return typeof value === 'string' && values && Object.hasOwn(values, value) ? values[value] : value;
+const currentValuesOfLegacyFlag = new Map<string, Readonly<Record<string, string>>>([
+	['versioning', versionScopeOfLegacyVersioning],
+	['bump', versionLandingOfLegacyBump],
+	['approval', publishWhenOfLegacyApproval],
+	['prepare-triggers', existingTriggersOfLegacyTriggers],
+	['release-triggers', existingTriggersOfLegacyTriggers],
+]);
+function currentValue(name: string, value: unknown): unknown {
+	const values = currentValuesOfLegacyFlag.get(name);
+	if (typeof value !== 'string' || !values || !Object.hasOwn(values, value)) return value;
+	return values[value];
 }
 const roles = reservedOperations;
 
@@ -97,7 +107,7 @@ export interface SetupFlagPath {
 	names: readonly string[];
 }
 
-function named(path: string, kind: FlagKind): SetupFlagPath {
+function named(path: SetupFlagPathName, kind: FlagKind): SetupFlagPath {
 	return {
 		path,
 		kind,
@@ -110,7 +120,7 @@ export const setupFlagPaths: readonly SetupFlagPath[] = [
 	...streamFields.flatMap(field => {
 		const kind = streamFlagKinds[field];
 		if (kind !== 'workflow') return [named(field, kind)];
-		return workflowFields.map(entry =>
+		return (field === releaseOperation ? workflowFields : preparationWorkflowFields).map(entry =>
 			named(
 				`${field}.${entry}`,
 				field === releaseOperation && entry === 'binaries' ? 'binaries' : workflowFlagKinds[entry],
@@ -192,8 +202,8 @@ function binaries(
 	stream: Stream,
 	packages: readonly string[],
 	builds: readonly string[] | undefined,
-	targets: readonly string[] | undefined,
-): Effect.Effect<{ builds: BinaryBuild[]; targets: string[] }, CLIError> {
+	targets: readonly BinaryTarget[] | undefined,
+): Effect.Effect<{ builds: BinaryBuild[]; targets: BinaryTarget[] }, CLIError> {
 	return Effect.gen(function*() {
 		const existing = stream.release?.binaries;
 		const candidates = (plan.binaryCandidates ?? []).filter(candidate => packages.includes(candidate.package));
@@ -233,8 +243,8 @@ function binaries(
 
 function generated(
 	plan: SetupPlan,
-	stream: string,
-	role: Operation,
+	stream: StreamName,
+	role: ReservedOperation,
 	packages: readonly string[],
 	given: Record<string, unknown>,
 ): Effect.Effect<Record<string, unknown>, CLIError> {
@@ -296,12 +306,22 @@ export function applySetupFlags(
 		const streamFlagged = streamPaths.some(entry =>
 			entry.kind !== 'stream' && entry.names.some(name => values.has(name))
 		);
-		const requested = safeDecode(text, value('stream'));
+		const given = safeDecode(text, value('stream'));
+		const requested = given.success ? parseStreamName(given.data) : undefined;
+		if (given.success && requested === undefined) {
+			return yield* Effect.fail(
+				failure(
+					`${given.data} is not a release stream name`,
+					'INVALID_STREAM',
+					'Use lowercase letters, numbers and hyphens, starting with a letter.',
+				),
+			);
+		}
 		let target: Stream | undefined;
-		if (requested.success) {
-			target = streams.find(stream => stream.name === requested.data);
+		if (requested) {
+			target = streams.find(stream => stream.name === requested);
 			if (!target) {
-				target = { name: requested.data, packages: [], required: [], versioning: 'workspace' };
+				target = emptySetupStream(requested);
 				streams.push(target);
 			}
 		} else if (streamFlagged) {
@@ -309,9 +329,9 @@ export function applySetupFlags(
 			if (!only || more.length) {
 				return yield* Effect.fail(
 					failure(
-						'Name the release group these flags change with --stream',
+						'Name the release stream these flags change with --stream',
 						'STREAM_REQUIRED',
-						`Release groups: ${streams.map(stream => stream.name).join(', ') || 'none'}`,
+						`Release streams: ${streams.map(stream => stream.name).join(', ') || 'none'}`,
 					),
 				);
 			}
@@ -332,7 +352,7 @@ export function applySetupFlags(
 				const role = roles.find(candidate => candidate === field);
 				const given = entry.kind === 'packages'
 					? yield* packageIds(plan, name, strings(name) ?? [])
-					: internal(nested ?? field ?? '', value(name));
+					: currentValue(name, value(name));
 				if (role && nested) {
 					roleEntries[role] = { ...roleEntries[role], [nested]: given };
 					continue;
@@ -341,9 +361,10 @@ export function applySetupFlags(
 			}
 			const packages = safeDecode(list, entered.packages).data ?? current.packages;
 			if (values.has('package') && !values.has('must-publish') && !values.has('required')) {
-				entered.required = [...packages];
+				entered.mustPublish = [...packages];
 			}
-			const builds = strings('binary'), targets = strings('target');
+			const builds = strings('binary');
+			const targets = safeDecode(mutableArray(Schema.Literals(binaryTargets)), value('target')).data;
 			if (builds || targets) {
 				if (!roleEntries.release) {
 					return yield* Effect.fail(

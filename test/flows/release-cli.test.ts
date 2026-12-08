@@ -7,6 +7,7 @@ import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
+import { ownerId, ownerLogin } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
@@ -22,13 +23,14 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { strip } from 'ansispeck';
 import { Effect, Schema, Struct } from 'effect';
-import type { Client } from '@/cli/client/api';
-import { saveSession } from '@/cli/client/session-store';
-import { checkoutRepository } from '@/cli/git-checkout';
-import { app } from '@/cli/main';
-import { routes } from '@/contract/routes';
-import { binaryProgress, planReview } from '@/contract/views';
-import { publishWhenNames, startFromEffect } from '@/domain/setup-terms.ts';
+import type { Client } from '@/cli/client/api.ts';
+import { saveSession } from '@/cli/client/session-store.ts';
+import { checkoutRepository } from '@/cli/git-checkout.ts';
+import { app } from '@/cli/main.ts';
+import { routes } from '@/contract/routes.ts';
+import { binaryProgress, planReview } from '@/contract/views.ts';
+import type { PublishWhen } from '@/domain/setup-terms.ts';
+import { startFromEffect } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -253,6 +255,14 @@ test('eligible streams are inferred and ambiguous stream choices describe their 
 	expect(headless.exitCode).not.toBe(0);
 	expect(headless.stderr.join('')).toContain('Choose a release stream: main, second');
 	expect(headless.stderr.join('')).toContain('Pass --stream NAME');
+	const invalid = await app.execute(
+		['release', 'patch', '--repository', repository.name, '--stream', 'Second Stream'],
+		{
+			isTTY: false,
+			env: {},
+		},
+	);
+	expect([invalid.exitCode === 0, invalid.stderr.join('')]).toEqual([false, expect.stringContaining('--stream')]);
 	const prompts: string[] = [];
 	const prompter: PromptEngine = {
 		async promptOne(config) {
@@ -287,7 +297,7 @@ test('omitted bumps prompt for a meaningful choice and semantic versions remain 
 		repository.name,
 		'--stream',
 		'main',
-		'--releaseVersion',
+		'--release-version',
 		'patch',
 		'--json',
 	]);
@@ -404,10 +414,10 @@ test('delegated manifest preparation can release when its prepared versions reac
 	]);
 });
 
-async function tagged(approval: 'required' | 'push' = 'required') {
+async function tagged(publishWhen: PublishWhen = 'approved-in-beepboop') {
 	const { repository, configuration } = await delegated();
 	configuration.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
-	configuration.streams.main.release.publishWhen = publishWhenNames[approval];
+	configuration.streams.main.release.publishWhen = publishWhen;
 	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Tag each release');
 	const before = world.github.head(repository);
 	const merged = world.github.push(repository, {
@@ -432,10 +442,10 @@ async function awaitingReleaseExecution() {
 test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audits its full SHA', async length => {
 	const { merged, releaseExecution } = await awaitingReleaseExecution();
 	const result = await run([
-		'runs',
+		'executions',
 		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, length),
 		'--json',
 	]);
@@ -445,7 +455,7 @@ test.each([7, 12, 40])('publish accepts a %i-character reviewed commit and audit
 		sourceSha: merged.sha,
 		state: 'ready',
 	});
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first();
 	expect(audit).toMatchObject({ target: `${releaseExecution.id}:${merged.sha}` });
 });
 
@@ -454,29 +464,29 @@ test('approval API rejects malformed commit references and audits a valid short 
 	const api = bearer(world, token);
 	const before = await releaseExecutions();
 	for (const sourceSha of [merged.sha.slice(0, 6), merged.sha + 'a', 'ABCDEF0', 'ggggggg']) {
-		const response = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha, force: true });
+		const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha, force: true });
 		expect(response.status).toBe(400);
 		expect(await releaseExecutions()).toEqual(before);
-		expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toBeNull();
+		expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toBeNull();
 	}
-	const response = await api('/api/executions/approve', { id: releaseExecution.id, sourceSha: merged.sha.slice(0, 7) });
+	const response = await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: merged.sha.slice(0, 7) });
 	expect(response.status).toBe(200);
 	expect(response.body).toMatchObject({ id: releaseExecution.id, sourceSha: merged.sha, state: 'ready' });
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toEqual({
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toEqual({
 		target: `${releaseExecution.id}:${merged.sha}`,
 	});
 });
 
 test.each([7, 12])('approve accepts table values with a %i-character prompted commit', async length => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
-	const listed = await run(['runs', 'list', '--repository', repository.name, '--operation', 'release']);
+	const listed = await run(['executions', 'list', '--repository', repository.name, '--operation', 'release']);
 	const row = listed.stdout.join('').split('\n').find(line =>
 		line.includes(repository.name) && line.includes('release')
 	);
 	const [id, , , , , commit] = row?.trim().split(/\s+/) ?? [];
 	if (!id || !commit) throw new Error('Missing run table row');
 	expect([id, commit]).toEqual([releaseExecution.id.slice(0, 12), merged.sha.slice(0, 12)]);
-	const approved = await run(['runs', 'approve', id], [commit.slice(0, length)]);
+	const approved = await run(['executions', 'publish', id], [commit.slice(0, length)]);
 	expect([approved.exitCode, approved.stderr.join('')]).toEqual([0, '']);
 	expect(await releaseExecutions()).toEqual([
 		expect.objectContaining({ id: releaseExecution.id, state: 'ready', sourceSha: merged.sha }),
@@ -510,10 +520,10 @@ test.each([
 	const cli = Bun.spawn([
 		process.execPath,
 		'packages/cli/src/main.ts',
-		'runs',
-		'approve',
+		'executions',
+		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, 12),
 		'--server',
 		server.url.origin,
@@ -521,7 +531,7 @@ test.each([
 	expect([await cli.exited, inputSent, strip(output)]).toEqual([
 		status,
 		true,
-		expect.stringContaining('Approval queued'),
+		expect.stringContaining('Publication queued'),
 	]);
 	const ref = { id: releaseExecution.id };
 	const saved = await Effect.runPromise(client.call(routes.executionsGet, ref));
@@ -533,7 +543,7 @@ test.each([
 	if (action !== 'force') passChecks(repository, merged.sha);
 	await world.wait(65_000);
 	expect(world.github.dispatches).toHaveLength(action === 'cancel' ? 0 : 1);
-	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'release.approve'").all();
+	const audit = await world.db.prepare("SELECT target FROM audit WHERE action = 'execution.publish'").all();
 	expect(audit.results).toEqual(
 		action === 'cancel'
 			? []
@@ -551,20 +561,28 @@ test('force acknowledges publication that started while the CLI waited', async (
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	const ref = { id: releaseExecution.id, sourceSha: merged.sha };
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
-	const queued = await Effect.runPromise(client.call(routes.executionsApprove, { ...ref, queue: true }));
+	const queued = await Effect.runPromise(client.call(routes.executionsPublish, { ...ref, queue: true }));
 	expect(queued.approvalRequest?.sourceSha).toBe(merged.sha);
 	passChecks(repository, merged.sha);
 	await world.wait(65_000);
 	const started = await Effect.runPromise(client.call(routes.executionsGet, { id: releaseExecution.id }));
 	expect(started.state).toBe('running');
-	expect(await Effect.runPromise(client.call(routes.executionsApprove, { ...ref, force: true }))).toEqual(started);
+	expect(await Effect.runPromise(client.call(routes.executionsPublish, { ...ref, force: true }))).toEqual(started);
 	expect(world.github.dispatches).toHaveLength(1);
 });
 
 test.each(['failed check', 'new version'] as const)('queued approval stops on %s', async blocker => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
-	const cli = await run(['runs', 'approve', releaseExecution.id, '--sourceSha', merged.sha, '--detach', '--json']);
+	const cli = await run([
+		'executions',
+		'publish',
+		releaseExecution.id,
+		'--source-sha',
+		merged.sha,
+		'--detach',
+		'--json',
+	]);
 	expect([cli.exitCode, cli.stderr.join('')]).toEqual([0, '']);
 	expect(JSON.parse(cli.stdout.join(''))).toMatchObject({
 		state: 'awaiting-approval',
@@ -597,10 +615,10 @@ test('approval refuses wrong or malformed commit references without changing the
 		'g'.repeat(7),
 	]) {
 		const refused = await run([
-			'runs',
-			'approve',
+			'executions',
+			'publish',
 			releaseExecution.id.slice(0, 12),
-			'--sourceSha',
+			'--source-sha',
 			reference,
 			'--force',
 		]);
@@ -608,17 +626,17 @@ test('approval refuses wrong or malformed commit references without changing the
 	}
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
 	expect(world.github.dispatches).toHaveLength(0);
-	expect(await world.db.prepare("SELECT target FROM audit WHERE action='release.approve'").first()).toBeNull();
+	expect(await world.db.prepare("SELECT target FROM audit WHERE action='execution.publish'").first()).toBeNull();
 });
 
 test('approval with a short commit still rejects a branch whose version changed since', async () => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
 	world.github.push(repository, { 'package.json': npmManifest('widget', '1.2.5') }, 'Raise the version again');
 	const refused = await run([
-		'runs',
-		'approve',
+		'executions',
+		'publish',
 		releaseExecution.id.slice(0, 12),
-		'--sourceSha',
+		'--source-sha',
 		merged.sha.slice(0, 7),
 	]);
 	expect(refused.exitCode).not.toBe(0);
@@ -636,9 +654,9 @@ test('a matching commit cannot disambiguate a shared run ID prefix', async () =>
 		'INSERT INTO executions(id,repository_id,state,document,updated_at) SELECT ?,repository_id,state,document,updated_at FROM executions WHERE id=?',
 	)
 		.bind(twin, releaseExecution.id).run();
-	const refused = await run(['runs', 'approve', prefix, '--sourceSha', merged.sha.slice(0, 7)]);
+	const refused = await run(['executions', 'publish', prefix, '--source-sha', merged.sha.slice(0, 7)]);
 	expect(refused.exitCode).not.toBe(0);
-	expect(refused.stderr.join('')).toContain(`Several operations start with ${prefix}`);
+	expect(refused.stderr.join('')).toContain(`Several executions start with ${prefix}`);
 	expect(world.github.dispatches).toHaveLength(0);
 });
 
@@ -799,6 +817,26 @@ test('releasing the version a delegated stream already carries creates its relea
 		expect.objectContaining({ version: '1.2.4', sourceSha: merged.sha, approvedBy: 'start' }),
 	]);
 	expect(world.github.dispatches.map(dispatch => dispatch.file)).not.toContain('prepare.yml');
+	const [started] = await releaseExecutions();
+	expect((await world.db.prepare('SELECT action FROM audit WHERE target=?').bind(started?.id).all()).results)
+		.toEqual([{ action: 'execution.start' }]);
+});
+
+test('releasing a carried version without a start audits the release execution it creates', async () => {
+	const { repository, merged } = await tagged();
+	passChecks(repository, merged.sha);
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 503 }));
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(1_000);
+	expect(await releaseExecutions()).toEqual([]);
+	const request = { repositoryId: repository.id, stream: 'main', version: '1.2.4' };
+	const plan = await Effect.runPromise(client.call(routes.releasesPlan, request));
+	const created = await Effect.runPromise(
+		client.call(routes.releasesPrepare, { ...request, sourceSha: plan.sourceSha, planId: plan.planId, start: false }),
+	);
+	expect([created.operation, created.version, created.started]).toEqual(['release', '1.2.4', undefined]);
+	expect((await world.db.prepare('SELECT action FROM audit WHERE target=?').bind(created.id).all()).results)
+		.toEqual([{ action: 'execution.release' }]);
 });
 
 test('releasing a carried version refuses a version tag on another commit', async () => {
@@ -840,27 +878,24 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 	expect(releaseExecution).toEqual(expect.objectContaining({ state: 'awaiting-approval', sourceSha: merged.sha }));
 	repository.refs.set('tags/v1.2.4', before);
 	const conflict = `Version tag v1.2.4 already targets ${before.slice(0, 12)}`;
-	expect(await Effect.runPromise(client.call(routes.executionsApproval, { id: releaseExecution.id }))).toEqual({
-		problems: [],
-		blocked: [`${conflict}. Release a new version.`],
-	});
-	for (const command of ['publish', 'approve']) {
-		const forced = await run(['runs', command, releaseExecution.id, '--sourceSha', merged.sha, '--force']);
-		expect([command, forced.exitCode === 0, forced.stderr.join('')]).toEqual([
-			command,
-			false,
-			expect.stringContaining(conflict),
-		]);
-	}
+	expect(await Effect.runPromise(client.call(routes.executionsApprovalReadiness, { id: releaseExecution.id }))).toEqual(
+		{
+			problems: [],
+			blocked: [`${conflict}. Release a new version.`],
+		},
+	);
+	const forced = await run(['executions', 'publish', releaseExecution.id, '--source-sha', merged.sha, '--force']);
+	expect([forced.exitCode === 0, forced.stderr.join('')]).toEqual([false, expect.stringContaining(conflict)]);
+	expect((await run(['executions', 'approve', releaseExecution.id, '--source-sha', merged.sha])).exitCode).not.toBe(0);
 	expect((await releaseExecutions())[0]?.state).toBe('awaiting-approval');
-	const cancelled = await run(['runs', 'cancel', releaseExecution.id, '--json']);
+	const cancelled = await run(['executions', 'cancel', releaseExecution.id, '--json']);
 	expect(cancelled.exitCode).toBe(0);
 	expect(await releaseExecutions()).toEqual([expect.objectContaining({ id: releaseExecution.id, state: 'cancelled' })]);
-	expect((await run(['runs', 'cancel', releaseExecution.id])).exitCode).not.toBe(0);
+	expect((await run(['executions', 'cancel', releaseExecution.id])).exitCode).not.toBe(0);
 });
 
 test('push approval cancels a release once its version tag targets another commit', async () => {
-	const { repository, before, merged } = await tagged('push');
+	const { repository, before, merged } = await tagged('version-commit-pushed');
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(1_000);
 	const [releaseExecution] = await releaseExecutions();
@@ -913,7 +948,7 @@ test('an acceptable grant asks for the security key once and stores the grant', 
 	expect(JSON.parse(again.stdout.join(''))).toHaveProperty('error.message', 'Unknown grant');
 });
 
-test('managed manifest plans with custom version files release after the preparation PR is merged', async () => {
+test('managed manifest plans with custom version files release after the version PR is merged', async () => {
 	const repository = await seed();
 	const configuration = decodeSync(
 		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
@@ -932,7 +967,7 @@ test('managed manifest plans with custom version files release after the prepara
 	expect(prepared.stdout.join('')).not.toContain('runs publish');
 	expect(plans.at(-1)?.edits.map(edit => edit.path).sort()).toEqual(['VERSION', 'package.json']);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	expect(world.github.file(repository, 'VERSION', pull.head.sha)).toBe('version=1.0.1\n');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
@@ -978,9 +1013,9 @@ test('a version-file-only preparation does not promise or create publication aft
 	expect(plans.at(-1)?.edits.map(edit => edit.path)).toEqual(['VERSION']);
 	await world.wait(20_000);
 	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No preparation pull request');
+	if (!pull) throw new Error('No version PR');
 	expect(world.github.resolve(repository, pull.head.sha).message).toContain(
-		'Co-authored-by: kjanat <6353477+kjanat@users.noreply.github.com>',
+		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
 	world.github.merge(repository, pull.number);
 	expect((await world.push(repository)).status).toBe(202);
@@ -1157,7 +1192,9 @@ test('release follows a started release through the bump, checks, dispatch and p
 	expect(output).toContain(
 		'package  registry  version  state      \n-------  --------  -------  -----------\nwidget   npm       1.0.1    ✔ succeeded\n',
 	);
-	expect(output).toContain(`Run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`);
+	expect(output).toContain(
+		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`,
+	);
 	const dispatched = repository.runs.at(-1);
 	const commit = world.github.resolve(repository, repository.defaultBranch).sha.slice(0, 12);
 	const activity = started.activity.map(event =>
@@ -1170,11 +1207,15 @@ test('release follows a started release through the bump, checks, dispatch and p
 		['spinner:start', 'Starting the release'],
 		['spinner:start', 'Applying the 1.0.1 version bump'],
 		['spinner:update', `Version commit ${commit} is on main. Waiting for Beepboop to see it`],
-		['spinner:succeed', `Release run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
+		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
 		['progress:start', 'Publishing'],
 	]));
 	expect(started.activity).toContainEqual(expect.objectContaining({ type: 'progress:done' }));
 	expect(prepareCalls()).toHaveLength(1);
+	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
+	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
+		{ kind: 'via-direct-commit', url: expect.any(String), head: expect.any(String) },
+	]);
 });
 
 test('activity output stays out of JSON output', async () => {
@@ -1577,7 +1618,7 @@ test('release --yes stops when the rerun checks fail again', async () => {
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nchecks failed: test\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nchecks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 	expect(repository.runs.find(entry => entry.id === 50)?.attempt).toBe(2);
 });
@@ -1593,7 +1634,7 @@ test('release --yes leaves a stop without a failed check to the owner', async ()
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`signature unverified\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`signature unverified\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 });
 
@@ -1604,7 +1645,7 @@ test('release prints the refusal of a rerun while the failed check still runs, a
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nNo finished check run failed, so none can rerun\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nNo finished check run failed, so none can rerun\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
 });
 
@@ -1615,9 +1656,9 @@ test('release without a terminal names the command that resolves the stopped che
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nChoose with beepboop runs checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`checks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
 	]);
-	const chosen = await run(['runs', 'checks', releaseExecution?.id ?? '', '--choice', 'always']);
+	const chosen = await run(['executions', 'checks', releaseExecution?.id ?? '', '--choice', 'always']);
 	expect(chosen.exitCode).toBe(0);
 	const short = releaseExecution?.id.slice(0, 12);
 	expect(chosen.activity).toEqual([
@@ -1640,6 +1681,14 @@ test('release links the version PR of a started release and stops following for 
 		text: `Version PR https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
 	});
 	expect(result.stdout.join('')).toContain('Merging the version PR publishes the release, and nothing asks again.');
+	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
+	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
+		{
+			kind: 'via-version-pr',
+			url: `https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
+			head: expect.any(String),
+		},
+	]);
 });
 
 test('release stops with the reason when the version bump fails', async () => {
@@ -1701,7 +1750,7 @@ test('release reports a failed release run with its link', async () => {
 	]);
 	expect(result.stderr.join('')).toBe('GitHub workflow failed\n');
 	expect(result.stdout.join('')).toContain(
-		`Run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
+		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
 	);
 });
 
@@ -1873,7 +1922,7 @@ test.each([false, true])('release follows each binary build leg and asset upload
 			if (!draft) throw new Error('The release has no draft');
 			draft.assets = [...assets];
 			world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), world.github.head(repository), true);
-			await runAction(world, 'release', runIdentity(repository, run, 'publish.yml'), {
+			await runAction(world, 'publish-release', runIdentity(repository, run, 'publish.yml'), {
 				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
 			});
 			run.status = 'completed';
@@ -2162,7 +2211,7 @@ test('a failed run stays failed and logs the release check when GitHub cannot li
 	const logged = loggedErrors();
 	expect((await publishedBeforeFailedRun(false))[0]).toBe('failed');
 	expect(logged.events()).toContainEqual(expect.objectContaining({
-		event: 'release.recheck-failed',
+		event: 'execution.recheck-failed',
 		executionId: expect.any(String),
 		error: expect.any(String),
 	}));

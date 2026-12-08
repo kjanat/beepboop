@@ -1,9 +1,9 @@
 import type { Effect } from 'effect';
 import { Schema } from 'effect';
+import { stringsSchema } from '@/domain/parsing/schema-result.ts';
+import { fromPromise } from '@/domain/problems/classify.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { digestHex } from '@/kernel/crypto/digest.ts';
-import { fromPromise } from '@/kernel/errors/classify.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { stringsSchema } from '@/kernel/schema/result.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
 
@@ -50,12 +50,36 @@ export interface RefPlan {
 	changes: RefChange[];
 	publicKey?: string;
 }
+export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
+	distribution: Schema.optional(mutableStruct({
+		sourceSha: Schema.String,
+		commit: Schema.String,
+		tree: Schema.String,
+		ancestryCommit: Schema.String,
+		branch: Schema.String,
+		expected: Schema.String,
+	})),
+	repository: Schema.String,
+	executionId: Schema.String,
+	version: Schema.String,
+	changes: mutableArray(mutableStruct({
+		name: Schema.String,
+		expected: Schema.NullOr(Schema.String),
+		commit: Schema.String,
+		annotated: Schema.Boolean,
+		signed: Schema.Boolean,
+		object: Schema.optional(Schema.String),
+		replaces: Schema.optional(Schema.Boolean),
+	})),
+	publicKey: Schema.optional(Schema.String),
+});
+export const refStateSchema = mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String });
 export interface SigningIdentity {
 	publicKey: string;
 	userId: string;
 }
 /** The `Signer` RPC entrypoint of gpg-signing-service. */
-export interface TagSigner {
+export interface TagSignerBinding {
 	identity(): Promise<SigningIdentity>;
 	sign(data: string, caller: string): Promise<string>;
 }

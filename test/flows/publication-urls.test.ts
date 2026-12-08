@@ -1,14 +1,18 @@
 import { expect, test } from 'bun:test';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect } from 'effect';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
@@ -19,7 +23,7 @@ const run: Target = {
 	version: '0.1.1',
 	configuration: decodeSync(configurationSchema, JSON.parse(widgetConfiguration())),
 	operation: 'release',
-	stream: 'main',
+	stream: defaultStreamName,
 	publications: [],
 };
 const workflow: NonNullable<Execution['workflow']> = { ref: 'master', file: 'release.yml', inputs: {}, required: true };
@@ -39,7 +43,7 @@ test('the selected publication owns the environment link even when the workflow 
 	const refs = { ...policy, aliases: [] };
 	const tagged = {
 		...run,
-		operation: 'github-release',
+		operation: operationOf('github-release'),
 		moduleTags: [{ id: go, prefix: 'go/v' }],
 		workflow: { ...workflow, refs, publications: [release] },
 	};
@@ -209,11 +213,11 @@ test('tag-triggered Cargo links use the crate version', () => {
 
 test('the release stage selects all stream packages even when only one is required', () => {
 	const configuration = structuredClone(run.configuration);
-	const stream = configuration.streams.main;
+	const stream = configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	stream.packages = [crate, 'pkg:npm/widget'];
-	stream.required = [crate];
-	const releaseStage = { ...run, operation: releaseOperation, configuration };
+	stream.mustPublish = [crate];
+	const releaseStage: Target = { ...run, operation: releaseOperation, configuration };
 	expect(plannedPublicationUrls(releaseStage)).toEqual({
 		publicationUrls: { [crate]: crateUrl, 'pkg:npm/widget': 'https://npm.im/package/widget/v/0.1.1' },
 	});
@@ -223,7 +227,7 @@ test('the release stage selects all stream packages even when only one is requir
 
 test('implicit release stage selection survives storage and uses reported versions without duplicating packages', async () => {
 	const configuration = structuredClone(run.configuration);
-	const stream = configuration.streams.main;
+	const stream = configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	delete stream.packages;
 	stream.release.workflow = { ...workflow };
@@ -231,7 +235,7 @@ test('implicit release stage selection survives storage and uses reported versio
 		manager: 'npm',
 		name: 'widget',
 		manifest: 'package.json',
-		versionSource: 'package.json',
+		versionSource: fileSource('package.json', 'version'),
 		dependencies: [],
 		publication: { kind: 'registry' },
 	};
@@ -255,10 +259,10 @@ test('implicit release stage selection survives storage and uses reported versio
 		updatedAt: 0,
 	}));
 	const created = await Effect.runPromise(createExecution(repository, {
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: releaseOperation,
 		observed: true,
-		eventId: 'test',
+		trigger: parseExecutionTrigger('test'),
 		sourceSha: sha,
 		version: '1.2.3',
 	}));
@@ -288,7 +292,7 @@ test('implicit release stage selection survives storage and uses reported versio
 	expect(
 		plannedPublicationUrls({
 			...execution,
-			configuration: { ...configuration, streams: { main: { ...stream, packages: [] } } },
+			configuration: { ...configuration, streams: { [defaultStreamName]: { ...stream, packages: [] } } },
 		}),
 	)
 		.toEqual({ publicationUrls: {} });

@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
-import type { RepositoryGateway } from '@/automation/gateway.ts';
-import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery/release-graph/calls.ts';
+import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery/domain/release-graph/calls.ts';
+import { sha } from '@/domain/parsing/schema-result.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
-import { comparisonSchema } from '@/github/resources.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { sha } from '@/kernel/schema/result.ts';
+import { compareCommits } from '@/github/commit-resources.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 
 export function unchangedSince(
 	gateway: RepositoryGateway,
@@ -17,11 +17,11 @@ export function unchangedSince(
 	return Effect.gen(function*() {
 		if (commit === target) return true;
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read' });
-		const comparison = yield* gateway.read(
-			comparisonSchema,
-			`/repos/${repository}/compare/${yield* Effect.fromResult(sha(commit))}...${yield* Effect.fromResult(
-				sha(target),
-			)}`,
+		const comparison = yield* compareCommits(
+			gateway,
+			repository,
+			yield* Effect.fromResult(sha(commit)),
+			yield* Effect.fromResult(sha(target)),
 			token,
 		);
 		if (comparison.status !== 'ahead' || comparison.files.length >= 300) return false;

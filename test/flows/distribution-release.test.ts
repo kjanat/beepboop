@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -10,12 +11,15 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { Store } from '@/automation/store';
+import { Store } from '@/automation/store.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { RefPlan } from '@/domain/refs.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
-import { createExecution, expectedRunTitle } from '@/release/domain/execution/execution.ts';
+import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
 let world: World, key: SigningKey | undefined;
 eachWorld(created => {
@@ -131,12 +135,12 @@ async function fixture(
 	if (!record) throw new Error('Repository missing');
 	const ready = await world.run(requireReady(record));
 	const coordinator = world.coordinator(repository);
-	const create = async (operation: 'release' | 'aliases', dependencies: string[] = [], register = false) => {
+	const create = async (operation: 'release' | 'aliases', dependencies: ExecutionId[] = [], register = false) => {
 		const execution = await world.run(
 			createExecution(ready, {
-				stream: 'main',
+				stream: defaultStreamName,
 				operation,
-				eventId: 'distribution',
+				trigger: parseExecutionTrigger('distribution'),
 				sourceSha: source,
 				version: '1.2.3',
 			}),
@@ -148,7 +152,7 @@ async function fixture(
 			ownerId,
 			actorId: ownerId,
 			runId: operation === 'release' ? 123 : 124,
-			attempt: 1,
+			runAttempt: 1,
 			sha: workflowSha,
 			workflowSha,
 			workflowRef: `${repository.name}/.github/workflows/${
@@ -156,6 +160,8 @@ async function fixture(
 			}@refs/heads/main`,
 			ref: 'refs/heads/main',
 			event: 'workflow_dispatch',
+			reusableWorkflowSha: null,
+			deploymentEnvironment: null,
 		};
 		repository.runs.push({
 			id: identity.runId,
@@ -170,15 +176,14 @@ async function fixture(
 			inputs: { beepboop_execution_id: execution.id },
 		});
 		await coordinator.enqueue({
-			...execution,
+			...inAnyState(execution, register ? 'dispatching' : options.cancelled ? 'cancelled' : 'running'),
 			...(options.companion ? { moduleTags: [{ id: 'pkg:golang/github.com/octo/widget/go', prefix: 'go/v' }] } : {}),
 			dependencies,
 			...(register
-				? { state: 'dispatching' as const, attempts: 1 }
+				? { attempts: 1 }
 				: {
-					state: options.cancelled ? 'cancelled' as const : 'running' as const,
 					runId: identity.runId,
-					runAttempt: identity.attempt,
+					runAttempt: identity.runAttempt,
 					workflowSha,
 					...(options.cancelled ? { reason: 'Cancelled by a stale client' } : {}),
 				}),
@@ -295,7 +300,10 @@ test('native publication reconciliation finds ancestry beyond the first 250 comp
 		longComparison: true,
 	});
 	const mark = world.network.mark();
-	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'release-maintainer');
+	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+		kind: 'admin',
+		subject: 'release-maintainer',
+	});
 	expect(completed.state).toBe('succeeded');
 	expect(completed.release?.commit).toBe(distribution.sha);
 	expect(completed.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
@@ -311,7 +319,10 @@ test('explicit reconciliation repairs a cancelled native publication without can
 		cancelled: true,
 	});
 	const mark = world.network.mark();
-	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'release-maintainer');
+	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+		kind: 'admin',
+		subject: 'release-maintainer',
+	});
 	expect(completed.state).toBe('succeeded');
 	expect(completed.reason).toBeUndefined();
 	expect(completed.release?.commit).toBe(distribution.sha);
@@ -741,8 +752,11 @@ for (const receipt of [false, true]) {
 				body: '',
 			});
 		}
-		await coordinator.cancel(releaseExecution.execution.id, 'maintainer');
-		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', 'maintainer');
+		await coordinator.cancel(releaseExecution.execution.id, { kind: 'admin', subject: 'maintainer' });
+		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
+			kind: 'admin',
+			subject: 'maintainer',
+		});
 		expect(completed.state).toBe('succeeded');
 		expect(completed.reason).toBeUndefined();
 		expect(completed.release?.commit).toBe(plan.distribution.commit);

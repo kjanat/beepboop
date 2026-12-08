@@ -1,9 +1,10 @@
 import type { GitHubJobKind, GitHubRunState } from '@/domain/github-run-state.ts';
+import type { GitHubRunConclusion, GitHubRunStatus } from '@/github/run-values.ts';
 
 export interface RunJob {
 	name: string;
-	status: string;
-	conclusion: string | null;
+	status: GitHubRunStatus;
+	conclusion: GitHubRunConclusion | null;
 	started_at?: string | null | undefined;
 	completed_at?: string | null | undefined;
 	runner_id?: number | null | undefined;
@@ -22,11 +23,13 @@ const conclusions: ReadonlyMap<unknown, GitHubJobKind> = new Map<unknown, GitHub
 	['stale', 'stale'],
 ]);
 
+const waitingStatuses: ReadonlySet<unknown> = new Set(['queued', 'requested', 'pending', 'waiting']);
+
 function kind(status: unknown, conclusion: unknown): GitHubJobKind {
 	if (status === 'completed') return conclusions.get(conclusion) ?? 'unknown';
 	if (conclusion !== null && conclusion !== undefined) return 'unknown';
 	if (status === 'in_progress') return 'running';
-	if (['queued', 'requested', 'pending', 'waiting'].includes(String(status))) return 'waiting';
+	if (waitingStatuses.has(status)) return 'waiting';
 	return 'unknown';
 }
 

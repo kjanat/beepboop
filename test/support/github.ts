@@ -1,4 +1,4 @@
-import { object } from '@/discovery/managers/manifest-editing.ts';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 
 export const ownerId = 6353477;
 export const ownerLogin = 'octo';
@@ -14,7 +14,7 @@ export interface Commit {
 	parents: string[];
 	message: string;
 	verified: boolean;
-	authorId: number;
+	authorId: number | null;
 }
 export interface Pull {
 	number: number;
@@ -158,7 +158,7 @@ export class FakeGitHub {
 		this.route(
 			'GET',
 			/^\/app\/installations$/,
-			() => json([{ id: installationId, account: { id: ownerId, login: ownerLogin } }]),
+			() => json([{ id: installationId, account: { id: ownerId, login: ownerLogin }, suspended_at: this.suspendedAt }]),
 		);
 		this.route(
 			'POST',
@@ -218,7 +218,7 @@ export class FakeGitHub {
 			return json({
 				sha: commit.sha,
 				commit: { message: commit.message, verification: { verified: commit.verified } },
-				author: { id: commit.authorId },
+				author: commit.authorId === null ? null : { id: commit.authorId },
 			});
 		});
 		this.route('GET', new RegExp(`^${repo}/git/trees/([0-9a-f]{40})$`), (match, url) => {
@@ -603,7 +603,7 @@ export class FakeGitHub {
 					const commit = this.resolve(repository, sha);
 					return {
 						sha,
-						author: { id: commit.authorId },
+						author: commit.authorId === null ? null : { id: commit.authorId },
 						parents: commit.parents.map(sha => ({ sha })),
 						commit: { tree: { sha: commit.tree }, verification: { verified: commit.verified } },
 					};

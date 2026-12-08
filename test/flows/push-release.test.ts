@@ -3,19 +3,24 @@ import { spawnSync } from 'node:child_process';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { CheckRun, Repository } from '@root/test/support/github.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer, field, text } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { releaseExecutions } from '@root/test/support/releases.ts';
 import { licenseText, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { applySetup, previewSetup } from '@root/test/support/setup.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
-import type { RunIdentity, World } from '@root/test/support/world.ts';
+import { streamName } from '@root/test/support/streams.ts';
+import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
-import { routes } from '@/contract/routes';
+import { routes } from '@/contract/routes.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 type Api = (path: string, body?: unknown) => Promise<Reply>;
@@ -53,21 +58,24 @@ async function finish(repository: Repository, releaseExecution: Execution, name:
 	await world.wait(2_000);
 }
 
-async function mergedSetup(release: boolean, approval: 'push' | 'required' = 'push') {
+async function mergedSetup(
+	release: boolean,
+	publishWhen: 'version-commit-pushed' | 'approved-in-beepboop' = 'version-commit-pushed',
+) {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const plan = await previewSetup(api, repository.name, {
 		streams: [{
-			name: 'main',
+			name: defaultStreamName,
 			packages: ['pkg:npm/widget'],
-			required: ['pkg:npm/widget'],
-			versioning: 'workspace',
-			approval,
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
+			publishWhen,
 			release: {
 				file: 'release.yml',
 				job: 'release',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: 'npm publish',
 				publicationSteps: {},
 			},
@@ -123,7 +131,7 @@ async function failedRelease(rerun = false) {
 	expect(failed?.state).toBe('failed');
 	if (!rerun) run.headSha = 'e'.repeat(40);
 	const retry = async () => {
-		expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+		expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 		await world.wait(16_000);
 		const [retried] = await releaseExecutions(api);
 		expect(repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).length)
@@ -150,7 +158,7 @@ function objectId(object: string | undefined): string {
 	});
 	return hashed.stdout.trim();
 }
-async function pushRefs(identity: RunIdentity, executionId: string, repository: Repository) {
+async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, repository: Repository) {
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: executionId });
 	const changes = decodeSync(signedPlan, JSON.parse(planned.outputs.result ?? '')).changes;
 	for (const change of changes) {
@@ -163,17 +171,17 @@ async function pushRefs(identity: RunIdentity, executionId: string, repository: 
 }
 
 async function taggedFailure(
-	approval: 'push' | 'required' = 'push',
+	publishWhen: 'version-commit-pushed' | 'approved-in-beepboop' = 'version-commit-pushed',
 	existing?: string,
-	beforeFailure?: (identity: RunIdentity, id: string) => Promise<void>,
+	beforeFailure?: (identity: FakeWorkflowRunIdentity, id: string) => Promise<void>,
 ) {
 	key = signingKey('Release Bot (CI) <release@example.com>');
 	world.env.SIGNER = fakeSigner(key);
-	const { repository, api, merged } = await mergedSetup(true, approval);
+	const { repository, api, merged } = await mergedSetup(true, publishWhen);
 	if (existing) world.github.recordTag(repository, 'v1.0.0', existing, merged.sha, true);
-	if (approval === 'required') {
+	if (publishWhen === 'approved-in-beepboop') {
 		const [waiting] = await releaseExecutions(api);
-		expect((await api('/api/executions/approve', { id: waiting?.id, sourceSha: merged.sha })).status).toBe(200);
+		expect((await api('/api/executions/publish', { id: waiting?.id, sourceSha: merged.sha })).status).toBe(200);
 		await world.wait(16_000);
 	}
 	const [first] = await releaseExecutions(api);
@@ -219,7 +227,7 @@ test('a release of the same version takes over the tag of a failed release that 
 	]);
 	const earlier = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.id === first.id);
 	expect([earlier?.state, earlier?.reason]).toEqual(['cancelled', `Superseded by ${second.id}`]);
-	const retried = await api('/api/executions/recover', { id: first.id, action: 'retry' });
+	const retried = await api('/api/executions/recover', { id: first.id, recovery: 'retry' });
 	expect([retried.status, field(retried.body, 'error')]).toEqual([
 		422,
 		`Release ${second.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -231,7 +239,7 @@ test('a release of the same version takes over the tag of a failed release that 
 			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.0', outcome: 'succeeded' },
 		]),
 	});
-	await runAction(world, 'release', identity, { EXECUTION_ID: second.id });
+	await runAction(world, 'publish-release', identity, { EXECUTION_ID: second.id });
 	run.status = 'completed';
 	run.conclusion = 'success';
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -268,7 +276,7 @@ test('a version already on its registry keeps its tag, and the new commit gets n
 }, 60_000);
 
 test('a tag that a failed release found and only checked never moves', async () => {
-	const { repository, api, merged } = await taggedFailure('push', 'a'.repeat(40));
+	const { repository, api, merged } = await taggedFailure('version-commit-pushed', 'a'.repeat(40));
 	await pushFix(repository);
 	expect((await releaseExecutions(api)).map(releaseExecution => releaseExecution.sourceSha)).toEqual([merged.sha]);
 	expect(repository.refs.get('tags/v1.0.0')).toBe('a'.repeat(40));
@@ -282,7 +290,8 @@ test('a run of the failed release that still runs keeps its tag', async () => {
 }, 60_000);
 
 test('a version on its registry under another dist-tag stops the takeover at its ref step', async () => {
-	const { repository, api, oid } = await taggedFailure('push', undefined, async (identity, id) => {
+	const { repository, api, oid } = await taggedFailure('version-commit-pushed', undefined, async (identity, id) => {
+		const logs = loggedErrors();
 		await runAction(world, 'report', identity, {
 			EXECUTION_ID: id,
 			PUBLICATIONS: JSON.stringify([
@@ -296,6 +305,12 @@ test('a version on its registry under another dist-tag stops the takeover at its
 				},
 			]),
 		});
+		expect(logs.events()).toContainEqual(expect.objectContaining({
+			event: 'route.deprecated',
+			path: '/api/workflow/report',
+			field: 'publications[].channel',
+			replacement: 'publications[].distTag',
+		}));
 	});
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
@@ -397,8 +412,10 @@ test('a takeover leaves retries of other operations of its version alone', async
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
 	if (!second) throw new Error('Expected the takeover release');
-	await world.coordinator(repository).enqueue({ ...second, id: 'downstream', operation: 'extra', state: 'failed' });
-	const retried = await api('/api/executions/recover', { id: 'downstream', action: 'retry' });
+	await world.coordinator(repository).enqueue(
+		inState({ ...second, id: executionIdOf('downstream'), operation: operationOf('extra') }, 'failed'),
+	);
+	const retried = await api('/api/executions/recover', { id: 'downstream', recovery: 'retry' });
 	expect(field(retried.body, 'error') ?? '').not.toContain('takes over the version tag');
 }, 60_000);
 
@@ -409,7 +426,7 @@ test('a takeover refuses a redispatch of the release it supersedes before the ta
 	if (!second) throw new Error('Expected the takeover release');
 	const superseded = (await releaseExecutions(api)).find(entry => entry.id === first.id);
 	expect(superseded?.state).toBe('cancelled');
-	const redispatched = await api('/api/executions/recover', { id: first.id, action: 'redispatch' });
+	const redispatched = await api('/api/executions/recover', { id: first.id, recovery: 'redispatch' });
 	expect([redispatched.status, field(redispatched.body, 'error')]).toEqual([
 		422,
 		`Release ${second.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -441,7 +458,7 @@ test('a takeover that a later takeover supersedes cannot be retried or redispatc
 	if (!third) throw new Error('Expected the second takeover');
 	expect(third.reclaims?.map(tag => [tag.name, tag.commit])).toEqual([['v1.0.0', fixed.sha]]);
 	for (const action of ['retry', 'redispatch']) {
-		const refused = await api('/api/executions/recover', { id: second.id, action });
+		const refused = await api('/api/executions/recover', { id: second.id, recovery: action });
 		expect([refused.status, field(refused.body, 'error')]).toEqual([
 			422,
 			`Release ${third.id} takes over the version tag of 1.0.0; retry that release instead`,
@@ -468,13 +485,13 @@ async function earlierRelease(change: (execution: Execution) => Execution, regis
 	const coordinator = world.coordinator(repository);
 	const failed = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.id === first.id);
 	if (!failed) throw new Error('Expected the failed release');
-	await coordinator.enqueue(change({ ...failed, id: 'earlier' }));
+	await coordinator.enqueue(change({ ...failed, id: executionIdOf('earlier') }));
 	const conflict = { name: 'v1.0.0', oid, commit: merged.sha };
-	const reclaim = () => coordinator.reclaimable(repository.id, 'main', '1.0.0', 'v1.0.0', [conflict]);
+	const reclaim = () => coordinator.reclaimable(repository.id, defaultStreamName, '1.0.0', 'v1.0.0', [conflict]);
 	return { repository, api, conflict, reclaim };
 }
 function withPackage(execution: Execution, reference: string): Execution {
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected the main stream');
 	return {
 		...execution,
@@ -482,7 +499,7 @@ function withPackage(execution: Execution, reference: string): Execution {
 			...execution.configuration,
 			streams: {
 				...execution.configuration.streams,
-				main: { ...stream, packages: [...stream.packages ?? [], reference] },
+				[defaultStreamName]: { ...stream, packages: [...stream.packages ?? [], reference] },
 			},
 		},
 	};
@@ -501,7 +518,7 @@ for (const published of [true, false]) {
 					manager: 'npm',
 					name: 'widget',
 					version: '1.0.0',
-					channel: 'next',
+					distTag: 'next',
 					outcome: 'pending',
 					required: true,
 				}],
@@ -595,18 +612,18 @@ test('a push-approved takeover checks the registries before it starts', async ()
 }, 60_000);
 
 test('a takeover waits while nothing of the version is public, and stops once something is', async () => {
-	const { repository, api, merged } = await taggedFailure('required');
+	const { repository, api, merged } = await taggedFailure('approved-in-beepboop');
 	const fixed = await pushFix(repository);
 	const second = (await releaseExecutions(api)).find(releaseExecution => releaseExecution.sourceSha === fixed.sha);
 	if (!second) throw new Error('Expected a release of the fixed commit');
 	expect([second.state, second.reclaims?.map(tag => tag.name)]).toEqual(['awaiting-approval', ['v1.0.0']]);
 	const readiness = async () => {
-		const reply = await api('/api/executions/approval', { id: second.id });
+		const reply = await api('/api/executions/approval-readiness', { id: second.id });
 		return decodeSync(mutableStruct({ blocked: mutableArray(Schema.String) }), reply.body).blocked;
 	};
 	expect(await readiness()).toEqual([]);
 	world.npm.publish('widget', '1.0.0');
-	const refused = await api('/api/executions/approve', { id: second.id, sourceSha: fixed.sha });
+	const refused = await api('/api/executions/publish', { id: second.id, sourceSha: fixed.sha });
 	const lost = `Version tag v1.0.0 already targets ${merged.sha.slice(0, 12)}, and that release published packages`;
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, lost]);
 	repository.releases.push({
@@ -640,7 +657,7 @@ test('a retry refuses to run once the workflow branch has moved past the release
 	const moved = changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
@@ -660,7 +677,7 @@ test('a retry re-runs the failed jobs of a tagged release after the workflow bra
 	changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(16_000);
 	const [retried] = await releaseExecutions(api);
 	expect([run.attempt, retried?.runId, retried?.draftRelease]).toEqual([2, run.id, draft]);
@@ -674,7 +691,7 @@ test('a retry refuses a tagged release whose run built another commit after the 
 	const moved = changeWorkflow(repository, merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
@@ -710,7 +727,7 @@ test('a retry of a tagged release refuses once its workflow branch no longer exi
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	repository.refs.set('tags/v1.0.0', merged.sha);
 	repository.refs.delete('heads/main');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref main no longer exists']);
 	const [kept] = await releaseExecutions(api);
 	expect([kept?.state, kept?.draftRelease, run.attempt]).toEqual(['failed', draft, 1]);
@@ -725,7 +742,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 	const moved = world.github.push(repository, { [file]: `${workflow}# fixed\n` }, 'Fix the release workflow');
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const dispatched = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const dispatched = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([dispatched.status, field(dispatched.body, 'state')]).toEqual([200, 'ready']);
 	await world.wait(16_000);
 	const runs = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id);
@@ -757,7 +774,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 			outcome: 'succeeded',
 		}]),
 	});
-	await runAction(world, 'release', identity, { EXECUTION_ID: releaseExecution.id });
+	await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseExecution.id });
 	current.status = 'completed';
 	current.conclusion = 'success';
 	await world.workflowRun(repository, current, 'success', 'workflow_dispatch');
@@ -769,7 +786,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 	]);
 }, 60_000);
 
-test('runs recover --action redispatch follows the release of the current workflow to its end', async () => {
+test('executions recover --action redispatch follows the release of the current workflow to its end', async () => {
 	const { client } = await savedClient(world, directory);
 	const { repository, merged } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
@@ -798,7 +815,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.0', outcome: 'succeeded' },
 				]),
 			});
-			await runAction(world, 'release', identity, { EXECUTION_ID: releaseExecution.id });
+			await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseExecution.id });
 			current.status = 'completed';
 			current.conclusion = 'success';
 			await world.workflowRun(repository, current, 'success', 'workflow_dispatch');
@@ -806,7 +823,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 		})
 	);
 	const calls = spyOn(client, 'call');
-	const followed = await runCli(['runs', 'recover', releaseExecution.id, '--action', 'redispatch']);
+	const followed = await runCli(['executions', 'recover', releaseExecution.id, '--action', 'redispatch']);
 	expect(calls.mock.calls.filter(([route]) => route === routes.executionsList).map(([, request]) => request))
 		.toContainEqual({ repository: 'octo/widget', stream: 'main', version: '1.0.0' });
 	expect(followed.exitCode).toBe(0);
@@ -823,7 +840,7 @@ test('runs recover --action redispatch follows the release of the current workfl
 	const current = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id)[1];
 	expect(followed.activity).toEqual(expect.arrayContaining([
 		{ type: 'spinner:start', text: `Dispatching ${releaseExecution.id.slice(0, 12)}` },
-		{ type: 'spinner:succeed', text: `Release run https://github.com/octo/widget/actions/runs/${current?.id}` },
+		{ type: 'spinner:succeed', text: `GitHub workflow run https://github.com/octo/widget/actions/runs/${current?.id}` },
 	]));
 }, 60_000);
 
@@ -853,7 +870,7 @@ test('a redispatch drops the outputs of the superseded run', async () => {
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	expect((await releaseExecutions(api))[0]?.artifacts).toEqual([]);
 }, 60_000);
 
@@ -871,7 +888,7 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	expect(
 		world.github.dispatches.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).map(entry =>
@@ -887,7 +904,7 @@ test('a redispatch refuses a release whose version tag targets another commit', 
 	repository.refs.set('tags/v1.0.0', moved.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		`The version tags of 1.0.0 do not all target ${merged.sha.slice(0, 12)}; retry the operation instead`,
@@ -905,7 +922,7 @@ test('a redispatch refuses a release that has not failed', async () => {
 	repository.refs.set('tags/v1.0.0', merged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected a dispatched release');
-	const refused = await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
 		'Only a failed or cancelled release can run the current workflow',
@@ -921,7 +938,7 @@ test('a redispatch refuses a branch that no longer contains the release commit',
 	repository.refs.set(`heads/${repository.defaultBranch}`, diverged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	const [stopped] = await releaseExecutions(api);
 	expect([stopped?.state, stopped?.reason]).toEqual([
@@ -947,7 +964,7 @@ test('a redispatch runs a cancelled release, and a retry then re-runs the failed
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	expect((await api('/api/executions/cancel', { id: releaseExecution.id })).status).toBe(200);
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'redispatch' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' })).status).toBe(200);
 	await world.wait(16_000);
 	const current = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id)[1];
 	if (!current) throw new Error('Expected a run of the current workflow');
@@ -956,7 +973,7 @@ test('a redispatch runs a cancelled release, and a retry then re-runs the failed
 	await world.workflowRun(repository, current, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
 	expect((await releaseExecutions(api))[0]?.state).toBe('failed');
-	expect((await api('/api/executions/recover', { id: releaseExecution.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(16_000);
 	const [retried] = await releaseExecutions(api);
 	expect([
@@ -979,18 +996,18 @@ test('a redispatch refuses a release that never ran', async () => {
 	expect(waiting.state).toBe('awaiting-approval');
 	world.github.recordTag(repository, 'v1.0.1', 'f'.repeat(40), next.sha, true);
 	expect((await api('/api/executions/cancel', { id: waiting.id })).status).toBe(200);
-	const refused = await api('/api/executions/recover', { id: waiting.id, action: 'redispatch' });
+	const refused = await api('/api/executions/recover', { id: waiting.id, recovery: 'redispatch' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Publish this release first; it never ran']);
 }, 60_000);
 
-test('runs recover --action redispatch --json prints the operation without following it', async () => {
+test('executions recover --action redispatch --json prints the operation without following it', async () => {
 	await savedClient(world, directory);
 	const { repository, merged } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
-	const printed = await runCli(['runs', 'recover', releaseExecution.id, '--action', 'redispatch', '--json']);
+	const printed = await runCli(['executions', 'recover', releaseExecution.id, '--action', 'redispatch', '--json']);
 	expect(printed.exitCode).toBe(0);
 	expect(JSON.parse(printed.stdout.join(''))).toEqual(
 		expect.objectContaining({ id: releaseExecution.id, state: 'ready' }),
@@ -1054,7 +1071,7 @@ async function grantNpmToken(api: Api, repository: Repository) {
 }
 
 test('a push release waits for its credential grant and dispatches once the grant exists', async () => {
-	const repository = widget(world.github, { approval: 'push' });
+	const repository = widget(world.github, { publishWhen: 'version-commit-pushed' });
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -1081,7 +1098,7 @@ test('a push release waits for its credential grant and dispatches once the gran
 test(
 	'a release of a package without a license waits with the reason, refuses approval and releases once the license lands',
 	async () => {
-		const repository = widget(world.github, { approval: 'push' });
+		const repository = widget(world.github, { publishWhen: 'version-commit-pushed' });
 		world.npm.publish('widget', '1.0.0');
 		const api = bearer(world, await world.cliSession());
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -1102,7 +1119,7 @@ test(
 			'metadata incomplete: widget (package.json) lacks license',
 		]);
 		expect(world.github.dispatches).toEqual([]);
-		expect((await api('/api/executions/approval', { id: blocked.id })).body).toEqual({
+		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
 			problems: [],
 			blocked: ['widget (package.json) lacks license'],
 		});
@@ -1110,12 +1127,12 @@ test(
 			new URL(request.url).pathname.endsWith('/status')
 				? new Response(null, { status: 500 })
 				: world.github.handle(request));
-		expect((await api('/api/executions/approval', { id: blocked.id })).body).toEqual({
+		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
 			problems: [],
 			blocked: ['widget (package.json) lacks license'],
 		});
 		world.network.serve('api.github.com', request => world.github.handle(request));
-		const forced = await api('/api/executions/approve', { id: blocked.id, sourceSha: unlicensed.sha, force: true });
+		const forced = await api('/api/executions/publish', { id: blocked.id, sourceSha: unlicensed.sha, force: true });
 		expect([forced.status, text(forced.body, 'error')]).toEqual([422, 'widget (package.json) lacks license']);
 
 		const licensed = world.github.push(
@@ -1169,7 +1186,7 @@ test('a release waits for the release of the same commit that publishes its depe
 	const byStream = async () =>
 		new Map((await releaseExecutions(api)).map(releaseExecution => [releaseExecution.stream, releaseExecution]));
 	const first = await byStream();
-	const main = first.get('main'), cli = first.get('cli');
+	const main = first.get(defaultStreamName), cli = first.get(streamName('cli'));
 	if (!main || !cli) throw new Error('Expected releases for both streams');
 	expect([cli.state, cli.reason]).toEqual([
 		'awaiting-approval',
@@ -1180,8 +1197,8 @@ test('a release waits for the release of the same commit that publishes its depe
 	await finish(repository, main, 'widget', '1.1.0');
 	await world.wait(16_000);
 	const second = await byStream();
-	expect(second.get('main')?.state).toBe('succeeded');
-	expect(second.get('cli')?.reason).toBeUndefined();
+	expect(second.get(defaultStreamName)?.state).toBe('succeeded');
+	expect(second.get(streamName('cli'))?.reason).toBeUndefined();
 	expect(world.github.dispatches.map(dispatch => dispatch.inputs.beepboop_execution_id)).toEqual([main.id, cli.id]);
 }, 60_000);
 
@@ -1225,8 +1242,11 @@ test('a release waits for the pending release of its dependency from an earlier 
 	const byStream = new Map(
 		(await releaseExecutions(api)).map(releaseExecution => [releaseExecution.stream, releaseExecution]),
 	);
-	expect([byStream.get('main')?.sourceSha, byStream.get('cli')?.sourceSha]).toEqual([raised.sha, gadget.sha]);
-	expect([byStream.get('cli')?.state, byStream.get('cli')?.reason]).toEqual([
+	expect([byStream.get(defaultStreamName)?.sourceSha, byStream.get(streamName('cli'))?.sourceSha]).toEqual([
+		raised.sha,
+		gadget.sha,
+	]);
+	expect([byStream.get(streamName('cli'))?.state, byStream.get(streamName('cli'))?.reason]).toEqual([
 		'awaiting-approval',
 		'waiting for main: pkg:npm/widget',
 	]);
@@ -1361,7 +1381,7 @@ test.each(
 	expect([releaseExecution?.sourceSha, releaseExecution?.reason]).toEqual([raised.sha, reason]);
 	expect(world.github.dispatches.filter(dispatch => dispatch.file === 'publish.yml')).toHaveLength(dispatched);
 	if (dispatched) return;
-	const forced = await api('/api/executions/approve', { id: releaseExecution?.id, sourceSha: raised.sha, force: true });
+	const forced = await api('/api/executions/publish', { id: releaseExecution?.id, sourceSha: raised.sha, force: true });
 	expect([forced.status, field(forced.body, 'state'), field(forced.body, 'reason')]).toEqual([200, 'ready', undefined]);
 }, 60_000);
 

@@ -1,15 +1,87 @@
+import { Schema } from 'effect';
+import { repositoryNameText } from '@/domain/repository-name.ts';
+import { mutableStruct } from '@/kernel/schema/structs.ts';
+
 export const systemComponents = ['beepboop', 'winget'] as const;
 export type SystemComponent = (typeof systemComponents)[number];
-export type Actor =
-	| { kind: 'admin'; subject: string }
-	| { kind: 'run'; runId: number; repositoryId?: never; attempt?: never }
-	| { kind: 'run'; runId: number; repositoryId: number; attempt: number }
-	| { kind: 'system'; component: SystemComponent }
-	| { kind: 'setup'; execution: string }
-	| { kind: 'setup-publishing' }
-	| { kind: 'merge'; login: string }
-	| { kind: 'notification'; destination: string }
-	| { kind: 'action-start'; repository: string; runId: number };
+export const actorSchema = Schema.Union([
+	mutableStruct({ kind: Schema.Literal('admin'), subject: Schema.String }),
+	mutableStruct({
+		kind: Schema.Literal('run'),
+		runId: Schema.Finite,
+		repositoryId: Schema.Finite,
+		runAttempt: Schema.Finite,
+	}),
+	mutableStruct({
+		kind: Schema.Literal('run'),
+		runId: Schema.Finite,
+		repositoryId: Schema.optional(Schema.Never),
+		runAttempt: Schema.optional(Schema.Never),
+	}),
+	mutableStruct({ kind: Schema.Literal('system'), component: Schema.Literals(systemComponents) }),
+	mutableStruct({ kind: Schema.Literal('setup'), execution: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('setup-publishing') }),
+	mutableStruct({ kind: Schema.Literal('merge'), login: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('notification'), destination: Schema.String }),
+	mutableStruct({ kind: Schema.Literal('action-start'), repository: Schema.String, runId: Schema.Finite }),
+]);
+export type Actor = typeof actorSchema.Type;
+
+export const auditActions = [
+	'admin.reindex',
+	'authenticator.remove',
+	'cli.revoke',
+	'cli.revoke-all',
+	'credential.grant',
+	'credential.replace',
+	'credential.reveal',
+	'execution.backfill',
+	'execution.cancel',
+	'execution.checks.rerun',
+	'execution.checks.skip',
+	'execution.prepare',
+	'execution.prepare-set',
+	'execution.prepared',
+	'execution.publish',
+	'execution.push',
+	'execution.push.failed',
+	'execution.quarantined',
+	'execution.reconcile',
+	'execution.redispatch',
+	'execution.release',
+	'execution.retry',
+	'execution.start',
+	'execution.start-set',
+	'grant.revoke',
+	'hooks.update',
+	'inbox.dead',
+	'notification.remove',
+	'notification.save',
+	'notification.subscribe',
+	'notification.unsubscribe',
+	'observe.dead',
+	'package.unwatch',
+	'package.watch',
+	'repository.package-tags',
+	'repository.setup',
+	'repository.setup.edited',
+	'repository.setup.failed',
+	'repository.setup.migrated',
+	'repository.setup.refreshed',
+	'stream.gate.restore',
+	'stream.gate.skip',
+	'token.issued',
+	'track.dead',
+	'winget.failed',
+	'winget.submit',
+] as const;
+export type AuditAction = (typeof auditActions)[number];
+
+export interface RunAttempt {
+	readonly repositoryId: number;
+	readonly runId: number;
+	readonly runAttempt: number;
+}
 
 const setupPublishingActor = 'beepboop:setup-publishing';
 
@@ -29,14 +101,16 @@ function parseRun(value: string): Actor | undefined {
 	if (runId === undefined) return undefined;
 	if (run?.[1] === undefined && run?.[3] === undefined) return { kind: 'run', runId };
 	const repositoryId = identifier(run?.[1]);
-	const attempt = identifier(run?.[3]);
-	return repositoryId === undefined || attempt === undefined
+	const runAttempt = identifier(run?.[3]);
+	return repositoryId === undefined || runAttempt === undefined
 		? undefined
-		: { kind: 'run', runId, repositoryId, attempt };
+		: { kind: 'run', runId, repositoryId, runAttempt };
 }
 
+const actionStartPattern = new RegExp(`^github-actions:(${repositoryNameText})#([1-9][0-9]*)$`);
+
 function parseActionStart(value: string): Actor | undefined {
-	const start = /^github-actions:([\w.-]+\/[\w.-]+)#([1-9][0-9]*)$/.exec(value);
+	const start = actionStartPattern.exec(value);
 	const runId = identifier(start?.[2]);
 	return start?.[1] === undefined || runId === undefined
 		? undefined
@@ -64,7 +138,7 @@ export function formatActor(actor: Actor): string {
 		case 'run':
 			return actor.repositoryId === undefined
 				? `run:${actor.runId}`
-				: `run:${actor.repositoryId}:${actor.runId}:${actor.attempt}`;
+				: `run:${actor.repositoryId}:${actor.runId}:${actor.runAttempt}`;
 		case 'system':
 			return actor.component;
 		case 'setup':
@@ -78,6 +152,18 @@ export function formatActor(actor: Actor): string {
 		case 'action-start':
 			return `github-actions:${actor.repository}#${actor.runId}`;
 	}
+}
+
+export type AdminActor = Extract<Actor, { kind: 'admin' }>;
+export const beepboopActor: Actor = { kind: 'system', component: 'beepboop' };
+export const wingetActor: Actor = { kind: 'system', component: 'winget' };
+
+export function runAttemptActor(run: RunAttempt): Actor {
+	return { kind: 'run', runId: run.runId, repositoryId: run.repositoryId, runAttempt: run.runAttempt };
+}
+
+export function runActor(run: RunAttempt): string {
+	return formatActor(runAttemptActor(run));
 }
 
 export function actorLabel(actor: Actor): string {
@@ -97,8 +183,4 @@ export function actorLabel(actor: Actor): string {
 		case 'admin':
 			return 'Administrator';
 	}
-}
-
-export function runRepository(target: string): string | undefined {
-	return /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)/.exec(target)?.[1];
 }

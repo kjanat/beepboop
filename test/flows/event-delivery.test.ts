@@ -3,12 +3,15 @@ import { jsonFile, widget, widgetConfiguration } from '@root/test/support/reposi
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Layer } from 'effect';
-import { Automation } from '@/automation/service';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import { Automation } from '@/automation/service.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import type { EventDelivery } from '@/notifications/event-delivery.ts';
 import { deliverEvent, deliverPending } from '@/notifications/event-delivery.ts';
-import { sql } from '@/persistence/d1/database';
+import { sql } from '@/persistence/d1/database.ts';
+import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { ScheduledSweep } from '@/server/scheduled/sweep.ts';
 
@@ -25,7 +28,7 @@ const release: AutomationEvent = {
 	release: {
 		id: 'tool-release',
 		repository: { id: 99, name: 'octo/tool' },
-		stream: 'main',
+		stream: defaultStreamName,
 		commit: 'a'.repeat(40),
 		version: '2.0.0',
 		artifacts: [],
@@ -56,7 +59,7 @@ async function follower(operation = 'rebuild') {
 	const enqueued: Execution[] = [];
 	let refuse = true;
 	const delivery: EventDelivery = {
-		events: new ReleaseEvents(sql(world.db)),
+		events: new ReleaseEvents(sql(world.db), releaseRecordDecodersV1),
 		repositories: Effect.succeed(repositories),
 		repository: id => Effect.succeed(repositories.find(repository => repository.id === id)),
 		packagePublished: () => Effect.die('No package event'),
@@ -84,7 +87,7 @@ test('a release event queues one execution for a subscribed repository and retri
 		repositoryId: repository.id,
 		stream: 'main',
 		operation: 'rebuild',
-		eventId: `follow-tool:${release.id}`,
+		trigger: { kind: 'subscription', subscriptionId: 'follow-tool', eventId: release.id },
 		version: '2.0.0',
 		upstreamRelease: release.release,
 	});
@@ -113,10 +116,19 @@ test('a delivery for a missing repository stays pending', async () => {
 });
 
 test('an invalid repository configuration receives no delivery', async () => {
-	const { delivery } = await follower('release');
+	const { delivery } = await follower('missing');
 	await world.run(deliverEvent(delivery, release));
 	expect(await deliveryRows()).toEqual([]);
 	expect(await world.run(delivery.events.event(release.id))).toEqual(release);
+});
+
+test('a subscription to the release operation of its stream delivers a release execution', async () => {
+	const { delivery, enqueued, accept } = await follower(releaseOperation);
+	accept();
+	await world.run(deliverEvent(delivery, release));
+	expect(enqueued.map(execution => [execution.stream, execution.operation])).toEqual([
+		[defaultStreamName, releaseOperation],
+	]);
 });
 
 test('the scheduled sweep delivers an outbox release event before it acknowledges it', async () => {
@@ -129,6 +141,18 @@ test('the scheduled sweep delivers an outbox release event before it acknowledge
 		),
 	);
 	expect(await coordinator.object.releaseEvents()).toEqual([]);
-	expect(await world.run(new ReleaseEvents(sql(world.db)).event(release.id))).toEqual(release);
+	expect(await world.run(new ReleaseEvents(sql(world.db), releaseRecordDecodersV1).event(release.id))).toEqual(release);
 	expect(await deliveryRows()).toMatchObject([{ state: 'delivered', error: null }]);
+});
+
+test('a pending issue delivery reads back with its issue', async () => {
+	const events = new ReleaseEvents(sql(world.db), releaseRecordDecodersV1);
+	const issue = {
+		id: 'issue-delivery',
+		eventId: release.id,
+		repositoryId: 7,
+		issue: { title: 'Tool 2.0.0', body: 'Released' },
+	};
+	await world.run(events.queue(release, [issue]));
+	expect(await world.run(events.pending())).toEqual([issue]);
 });

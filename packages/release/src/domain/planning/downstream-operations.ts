@@ -1,8 +1,8 @@
 import { Result } from 'effect';
 import type { Stream } from '@/domain/configuration/schema.ts';
+import { invalid } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
-import { invalid } from '@/kernel/schema/result.ts';
 
 /** Select downstream workflows and the prerequisites they share. */
 export function downstreamOperations(stream: Stream) {

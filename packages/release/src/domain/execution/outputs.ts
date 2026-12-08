@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { InputDeclaration, OutputDeclaration, Platform } from '@/domain/outputs.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
-import { precondition } from '@/kernel/errors/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';

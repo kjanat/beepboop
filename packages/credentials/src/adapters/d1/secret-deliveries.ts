@@ -1,22 +1,22 @@
 import { Effect, Schema } from 'effect';
-import type { SyncState } from '@/credentials/vault.ts';
-import { syncStates } from '@/credentials/vault.ts';
-import type { DomainError } from '@/kernel/errors/domain-error.ts';
+import type { SecretDeliveryState } from '@/domain/credential-grants.ts';
+import { secretDeliveryStates } from '@/domain/credential-grants.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database';
-import { parse, sql } from '@/persistence/d1/database';
+import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
+import { parse, sql } from '@/persistence/d1/database.ts';
 
 const deliveryRow = mutableStruct({
 	grant_id: Schema.String,
 	version: Schema.Finite,
-	state: Schema.Literals(syncStates),
+	state: Schema.Literals(secretDeliveryStates),
 	updated_at: Schema.Finite,
 });
 
 export interface SecretDelivery {
 	readonly grantId: string;
 	readonly version: number;
-	readonly state: SyncState;
+	readonly state: SecretDeliveryState;
 	readonly updatedAt: number;
 }
 
@@ -33,7 +33,7 @@ export class SecretDeliveryStore {
 			),
 		);
 	}
-	record(grantId: string, version: number, state: SyncState): Effect.Effect<void, DomainError> {
+	record(grantId: string, version: number, state: SecretDeliveryState): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock => {
 			return this.sql.run(
 				'INSERT INTO secret_deliveries(grant_id,version,state,updated_at) VALUES(?,?,?,?) ON CONFLICT(grant_id,version) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at',

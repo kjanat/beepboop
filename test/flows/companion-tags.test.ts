@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
-import { companionProposals } from '@/discovery/analysis/companions.ts';
+import { companionProposals } from '@/discovery/domain/analysis/companions.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { binaries } from '@/domain/binary-platforms.ts';
 import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
@@ -10,7 +11,10 @@ import type { Inventory, Package, RepositoryRecord, Snapshot } from '@/domain/in
 import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
-import { requireReady } from '@/domain/repository';
+import { requireReady } from '@/domain/repository.ts';
+import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -24,10 +28,10 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { storedConfiguration } from '@/persistence/codecs/configuration';
+import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { planRefs, refsLanded, streamModuleTagPrefixes } from '@/release/domain/refs.ts';
-import type { SetupChoices } from '@/setup/types.ts';
 
 const commit = 'a'.repeat(40);
 const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };
@@ -35,7 +39,7 @@ const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',
 	manifest: 'go/go.mod',
-	versionSource: 'tags:go/v',
+	versionSource: tagSource('go/v'),
 	publication: registry,
 	dependencies: [],
 };
@@ -44,7 +48,7 @@ const crate: Package = {
 	name: 'rshellcheck',
 	version: '1.0.0',
 	manifest: 'Cargo.toml',
-	versionSource: 'manifest:Cargo.toml',
+	versionSource: fileSource('Cargo.toml', 'package.version'),
 	publication: registry,
 	dependencies: [],
 };
@@ -92,10 +96,10 @@ test('companionModules reads the same through the schema, the parser and the sto
 	);
 	document.streams.main.companionModules = [module];
 	const parsed = decodeSync(configurationSchema, document);
-	expect(parsed.streams.main?.companionModules).toEqual([module]);
+	expect(parsed.streams[defaultStreamName]?.companionModules).toEqual([module]);
 	const configuration = parseRepositoryConfiguration(document);
 	if (Result.isFailure(configuration)) throw configuration.failure;
-	expect(configuration.success.streams.main?.companionModules).toEqual([module]);
+	expect(configuration.success.streams[defaultStreamName]?.companionModules).toEqual([module]);
 	const encoded = JSON.stringify(parsed);
 	expect(JSON.stringify(decodeSync(storedConfiguration, JSON.parse(encoded)))).toBe(encoded);
 	document.streams.main.companionModules = 'pkg:golang/github.com/octo/shellcheck/go';
@@ -143,13 +147,13 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
 const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): SetupChoices => ({
 	streams: [
 		{
-			name: 'main',
+			name: defaultStreamName,
 			packages: [cargo],
-			required: [cargo],
-			versioning: 'workspace',
+			mustPublish: [cargo],
+			versionScope: 'one-for-stream',
 			release: {
 				file: 'release-rshellcheck.yml',
-				triggers: 'review',
+				existingTriggers: 'keep-and-report',
 				commands: '',
 				publicationSteps: {},
 				tagPrefix: 'rshellcheck-v',
@@ -157,10 +161,10 @@ const choices = (overrides: Partial<SetupChoices['streams'][number]> = {}): Setu
 			...overrides,
 		},
 		{
-			name: 'go',
+			name: streamName('go'),
 			packages: [module],
-			required: [module],
-			versioning: 'workspace',
+			mustPublish: [module],
+			versionScope: 'one-for-stream',
 			versionSource: { kind: 'tags', prefix: 'go/v' },
 		},
 	],
@@ -239,7 +243,7 @@ test('a stream that only observes tags gets a note without the companionModules 
 test('the proposal names the prefix the release pushes, whatever prefix the stream observes', () => {
 	const releaseWorkflow = {
 		file: 'release-rshellcheck.yml',
-		triggers: 'review' as const,
+		existingTriggers: 'keep-and-report' as const,
 		commands: '',
 		publicationSteps: {},
 	};
@@ -305,9 +309,9 @@ function releaseExecution(packages: Package[], phase: 'version' | 'aliases' = 'v
 	return requireReady(record).pipe(
 		Effect.flatMap(repository =>
 			createExecution(repository, {
-				stream: 'main',
+				stream: defaultStreamName,
 				operation: 'release',
-				eventId: `release:1.1.0:${commit}`,
+				trigger: parseExecutionTrigger(`release:1.1.0:${commit}`),
 				sourceSha: commit,
 				version: '1.1.0',
 			})

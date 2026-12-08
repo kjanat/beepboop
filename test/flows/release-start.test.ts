@@ -2,7 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId } from '@root/test/support/github.ts';
-import type { Reply } from '@root/test/support/http.ts';
+import type { Api, Reply } from '@root/test/support/http.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { executions, releaseExecutions } from '@root/test/support/releases.ts';
 import {
@@ -17,8 +17,9 @@ import {
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
-import type { ApprovalPolicy, ReleaseStart, VersionBump } from '@/domain/release-start.ts';
-import { publishWhenNames, versionLandsNames, versionScopeNames } from '@/domain/setup-terms.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
+import type { releaseStarts } from '@/domain/release-start.ts';
+import type { PublishWhen, VersionLanding, VersionScope } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -34,21 +35,19 @@ import {
 } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
-type Api = (path: string, body?: unknown) => Promise<Reply>;
-
 let world: World;
 eachWorld(created => {
 	world = created;
 });
 
 const plan = looseStruct({ sourceSha: Schema.String, planId: Schema.String, starts: Schema.Boolean });
-const execution = looseStruct({ id: Schema.String, operation: Schema.String, state: Schema.String });
+const execution = looseStruct({ id: executionIdentifier, operation: Schema.String, state: Schema.String });
 
 async function configured(
-	start: ReleaseStart[],
-	bump?: VersionBump,
-	approval: ApprovalPolicy = 'required',
-	versioning: 'workspace' | 'independent' = 'workspace',
+	start: Decoded<typeof releaseStarts>,
+	versionLands?: VersionLanding,
+	publishWhen: PublishWhen = 'approved-in-beepboop',
+	versionScope: Exclude<VersionScope, 'none'> = 'one-for-stream',
 ) {
 	const repository = widget(world.github);
 	world.npm.publish('widget', '1.0.0');
@@ -57,9 +56,9 @@ async function configured(
 		...configuration.streams.main,
 		credentials: [],
 		startFrom: start.filter(entry => entry.via === 'action'),
-		versionScope: versionScopeNames[versioning],
-		prepare: { strategy: 'managed', ...(bump ? { versionLands: versionLandsNames[bump] } : {}) },
-		release: { ...configuration.streams.main.release, publishWhen: publishWhenNames[approval] },
+		versionScope,
+		prepare: { strategy: 'managed', ...(versionLands ? { versionLands } : {}) },
+		release: { ...configuration.streams.main.release, publishWhen },
 	};
 	const head = world.github.push(
 		repository,
@@ -149,7 +148,7 @@ async function publishedOnce(api: Api, repository: Repository, via: string) {
 }
 
 test('a start from the CLI commits the bump as the bot and publishes once without another approval', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const before = world.github.head(repository);
 	const started = await release(api, repository.id);
 	expect(started).toMatchObject({ operation: 'prepare' });
@@ -161,7 +160,7 @@ test('a start from the CLI commits the bump as the bot and publishes once withou
 });
 
 test('a start from the dashboard opens the version PR, and its merge publishes without another approval', async () => {
-	const { repository, api } = await configured([{ via: 'dashboard' }], 'pr');
+	const { repository, api } = await configured([{ via: 'dashboard' }], 'via-version-pr');
 	await release(fromDashboard, repository.id);
 	await world.wait(16_000);
 	const [pull] = repository.pulls;
@@ -178,7 +177,7 @@ test('a start from the dashboard opens the version PR, and its merge publishes w
 });
 
 test('a started version PR that gained another commit waits for approval when merged', async () => {
-	const { repository, api } = await configured([{ via: 'dashboard' }], 'pr');
+	const { repository, api } = await configured([{ via: 'dashboard' }], 'via-version-pr');
 	await release(fromDashboard, repository.id);
 	await world.wait(16_000);
 	const [pull] = repository.pulls;
@@ -246,7 +245,7 @@ test('merging a version PR releases a mixed manifest and already-tagged Go strea
 			sourceSha: merged.sha,
 			version: '1.1.0',
 			approvedBy: 'start',
-			started: { via: 'cli', actor: expect.any(String) },
+			started: { via: 'cli', actor: { kind: 'admin', subject: expect.any(String) } },
 		}),
 	]);
 	expect(repository.runs).toHaveLength(1);
@@ -263,11 +262,11 @@ const dashboardRelease: {
 
 test.each(
 	[
-		['workspace', { via: 'dashboard' }],
-		['independent', undefined],
+		['one-for-stream', { via: 'dashboard' }],
+		['per-package', undefined],
 	] as const,
-)('the dashboard asks a %s stream for a start only when its plan offers one', async (versioning, started) => {
-	const { repository } = await configured([], 'pr', 'required', versioning);
+)('the dashboard asks a %s stream for a start only when its plan offers one', async (versionScope, started) => {
+	const { repository } = await configured([], 'via-version-pr', 'approved-in-beepboop', versionScope);
 	const cookie = await world.adminCookie();
 	const fetched = spyOn(globalThis, 'fetch').mockImplementation(
 		Object.assign((input: string | URL | Request, init?: RequestInit) =>
@@ -286,7 +285,7 @@ test.each(
 });
 
 test('a request with start false prepares a startable stream, and its merged version PR waits for approval', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'pr');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 	const planned = await api('/api/releases/plan', request);
 	const { sourceSha, planId, starts } = decodeSync(plan, planned.body);
@@ -310,13 +309,13 @@ test('a request with start false prepares a startable stream, and its merged ver
 
 test.each(
 	[
-		['workspace', { via: 'cli' }],
-		['independent', undefined],
+		['one-for-stream', { via: 'cli' }],
+		['per-package', undefined],
 	] as const,
 )(
 	'a request without start, as an older CLI sends it, starts a %s stream only when it can',
-	async (versioning, started) => {
-		const { repository, api } = await configured([], 'pr', 'required', versioning);
+	async (versionScope, started) => {
+		const { repository, api } = await configured([], 'via-version-pr', 'approved-in-beepboop', versionScope);
 		const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 		const { sourceSha, planId } = decodeSync(plan, (await api('/api/releases/plan', request)).body);
 		const prepared = await api('/api/releases/prepare', { ...request, sourceSha, planId });
@@ -327,7 +326,7 @@ test.each(
 );
 
 test('force with start false still starts the release', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 	const { sourceSha, planId } = decodeSync(plan, (await api('/api/releases/plan', request)).body);
 	const forced = await api('/api/releases/prepare', { ...request, sourceSha, planId, start: false, force: true });
@@ -431,7 +430,7 @@ test('a request for only some packages of a shared-version stream cannot start a
 test('the release action starts a release from its workflow_dispatch run and refuses any other run', async () => {
 	const { repository, api } = await configured(
 		[{ via: 'action', workflow: 'start-release.yml' }],
-		'commit',
+		'via-direct-commit',
 	);
 	const sha = world.github.head(repository);
 	const run = (file: string, event = 'workflow_dispatch') => ({ repository, runId: 77, sha, file, event });
@@ -447,7 +446,7 @@ test('the release action starts a release from its workflow_dispatch run and ref
 	await refused(run('start-release.yml', 'push'), 'A release starts only from a workflow_dispatch run');
 	const result = await runAction(world, 'start', run('start-release.yml'), {
 		STREAM: 'main',
-		RELEASE_VERSION: 'patch',
+		VERSION: 'patch',
 	});
 	expect(decodeSync(execution, JSON.parse(result.outputs.result ?? '{}'))).toMatchObject({ operation: 'prepare' });
 	await landed(repository);
@@ -456,7 +455,10 @@ test('the release action starts a release from its workflow_dispatch run and ref
 
 for (const via of ['cli', 'dashboard'] as const) {
 	test(`a release from the ${via} starts and publishes once although startFrom lists only the action`, async () => {
-		const { repository, api } = await configured([{ via: 'action', workflow: 'start-release.yml' }], 'commit');
+		const { repository, api } = await configured(
+			[{ via: 'action', workflow: 'start-release.yml' }],
+			'via-direct-commit',
+		);
 		await release(via === 'cli' ? api : fromDashboard, repository.id);
 		await landed(repository);
 		await publishedOnce(api, repository, via);
@@ -464,7 +466,7 @@ for (const via of ['cli', 'dashboard'] as const) {
 }
 
 test('a protected default branch stops a commit bump with a reason and opens no PR', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	repository.protectedBranches.add(repository.defaultBranch);
 	const before = world.github.head(repository);
 	await release(api, repository.id);
@@ -483,7 +485,7 @@ test('a protected default branch stops a commit bump with a reason and opens no 
 });
 
 test('failing checks on the bump commit stop a started release with a reason', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const head = world.github.head(repository);
@@ -497,7 +499,7 @@ test('failing checks on the bump commit stop a started release with a reason', a
 });
 
 test('starting a release that stopped on checks again publishes it once its checks pass', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const head = world.github.head(repository);
@@ -514,7 +516,7 @@ test('starting a release that stopped on checks again publishes it once its chec
 });
 
 test('retrying a release that stopped on checks dispatches it without waiting for another event', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const head = world.github.head(repository);
@@ -523,13 +525,13 @@ test('retrying a release that stopped on checks dispatches it without waiting fo
 	await world.wait(16_000);
 	const [stopped] = await releaseExecutions(api);
 	passChecks(repository, head);
-	expect((await api('/api/executions/recover', { id: stopped?.id, action: 'retry' })).status).toBe(200);
+	expect((await api('/api/executions/recover', { id: stopped?.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(1_000);
 	expect(repository.runs.map(run => run.inputs.beepboop_execution_id)).toEqual([stopped?.id]);
 });
 
 test('a forced release publishes over failing checks and missing package metadata', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const stripped = world.github.push(repository, { 'README.md': null }, 'Remove the README');
 	passChecks(repository, stripped.sha);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -550,7 +552,7 @@ test('a forced release publishes over failing checks and missing package metadat
 });
 
 test('a stopped release starts again under force and dispatches over its failed check', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const head = world.github.head(repository);
@@ -565,7 +567,7 @@ test('a stopped release starts again under force and dispatches over its failed 
 });
 
 test('forcing a release whose workflow failed dispatches the workflow again', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	await release(api, repository.id);
 	const head = await landed(repository);
 	const [releaseExecution] = await releaseExecutions(api);
@@ -600,7 +602,7 @@ test('forcing a release whose workflow failed dispatches the workflow again', as
 });
 
 test('forcing a release whose version PR is open carries the force to its release', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'pr');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 	await release(api, repository.id);
 	await world.wait(16_000);
 	await release(api, repository.id, { force: true });
@@ -616,7 +618,7 @@ test('forcing a release whose version PR is open carries the force to its releas
 });
 
 test('force is refused for a stream that cannot start releases', async () => {
-	const { repository, api } = await configured([], 'commit', 'required', 'independent');
+	const { repository, api } = await configured([], 'via-direct-commit', 'approved-in-beepboop', 'per-package');
 	const refused = await prepared(api, repository.id, { force: true });
 	expect(refused.status).toBe(422);
 	expect(JSON.stringify(refused.body)).toContain('main cannot start releases: it needs one shared version');
@@ -624,7 +626,7 @@ test('force is refused for a stream that cannot start releases', async () => {
 });
 
 test('missing package metadata stops a started release with a reason', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const head = world.github.push(repository, { 'README.md': null }, 'Remove the README');
 	passChecks(repository, head.sha);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -639,9 +641,9 @@ test('missing package metadata stops a started release with a reason', async () 
 	expect(repository.runs).toEqual([]);
 });
 
-for (const approval of ['required', 'merge', 'push'] as const) {
-	test(`a version PR of a stream that cannot start follows ${approval} when merged`, async () => {
-		const { repository, api } = await configured([], 'pr', approval, 'independent');
+for (const publishWhen of ['approved-in-beepboop', 'version-pr-merged', 'version-commit-pushed'] as const) {
+	test(`a version PR of a stream that cannot start follows ${publishWhen} when merged`, async () => {
+		const { repository, api } = await configured([], 'via-version-pr', publishWhen, 'per-package');
 		expect(await release(api, repository.id)).not.toHaveProperty('started');
 		await world.wait(16_000);
 		const [pull] = repository.pulls;
@@ -654,26 +656,26 @@ for (const approval of ['required', 'merge', 'push'] as const) {
 		const [releaseExecution, ...more] = await releaseExecutions(api);
 		expect(more).toEqual([]);
 		expect(releaseExecution).not.toHaveProperty('started');
-		if (approval === 'required') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
+		if (publishWhen === 'approved-in-beepboop') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
 		else {
 			expect(releaseExecution?.state).not.toBe('awaiting-approval');
-			expect(releaseExecution?.approvedBy).toBe(approval === 'merge' ? 'merge' : undefined);
+			expect(releaseExecution?.approvedBy).toBe(publishWhen === 'version-pr-merged' ? 'merge' : undefined);
 		}
 	});
 }
 
 async function refusedBump() {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	repository.protectedBranches.add(repository.defaultBranch);
 	const source = world.github.head(repository);
 	await release(api, repository.id);
 	await world.wait(16_000);
 	const [prepared] = (await executions(api)).filter(entry => entry.operation === 'prepare');
-	const head = prepared?.managed?.head;
+	const head = prepared?.preparation?.head;
 	if (!prepared || !head) throw new Error('The refused bump recorded no commit');
 	expect(prepared.state).toBe('failed');
 	const retry = async () => {
-		expect((await api('/api/executions/recover', { id: prepared.id, action: 'retry' })).status).toBe(200);
+		expect((await api('/api/executions/recover', { id: prepared.id, recovery: 'retry' })).status).toBe(200);
 		await world.wait(16_000);
 		return (await executions(api)).find(entry => entry.id === prepared.id);
 	};
@@ -683,7 +685,7 @@ async function refusedBump() {
 test('retrying a refused commit bump after the protection lifts pushes the recorded commit', async () => {
 	const { repository, api, source, head, retry } = await refusedBump();
 	repository.protectedBranches.clear();
-	expect(await retry()).toMatchObject({ state: 'succeeded', managed: { result: { head, kind: 'commit' } } });
+	expect(await retry()).toMatchObject({ state: 'succeeded', preparation: { result: { head, kind: 'commit' } } });
 	expect(world.github.resolve(repository, repository.defaultBranch)).toMatchObject({ sha: head, parents: [source] });
 	passChecks(repository, head);
 	expect((await world.push(repository)).status).toBe(202);
@@ -696,7 +698,7 @@ test('a commit bump that reached the default branch below later commits counts a
 	repository.protectedBranches.clear();
 	repository.refs.set(`heads/${repository.defaultBranch}`, head);
 	const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the bump');
-	expect(await retry()).toMatchObject({ state: 'succeeded', managed: { result: { head } } });
+	expect(await retry()).toMatchObject({ state: 'succeeded', preparation: { result: { head } } });
 	expect(world.github.head(repository)).toBe(later.sha);
 	passChecks(repository, head);
 	passChecks(repository, later.sha);
@@ -718,7 +720,7 @@ test('a default branch that moved past the bump source stops the commit bump wit
 });
 
 test('a tag-based stream without a release that publishes the version tag only prepares and refuses force', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.streams.main.versionSource = { kind: 'tags', prefix: 'v' };
 	const head = world.github.push(
@@ -779,7 +781,7 @@ test.each([false, true])(
 			world,
 			'start',
 			{ repository, runId: 77, sha: head.sha, file: 'start-release.yml' },
-			{ STREAM: 'main', RELEASE_VERSION: 'patch' },
+			{ STREAM: 'main', VERSION: 'patch' },
 		);
 		expect(decodeSync(execution, JSON.parse(result.outputs.result ?? '{}'))).toMatchObject({ operation: 'prepare' });
 		await world.wait(16_000);
@@ -789,7 +791,7 @@ test.each([false, true])(
 		const merged = world.github.merge(repository, pull.number);
 		expect(world.github.file(repository, 'Cargo.toml')).toContain('version = "0.1.1"');
 		passChecks(repository, merged.sha);
-		const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the release PR');
+		const later = world.github.push(repository, { 'NOTES.md': 'Later work\n' }, 'Continue after the version PR');
 		passChecks(repository, later.sha);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(16_000);
@@ -850,13 +852,13 @@ test('a tag-based dashboard start releases the reviewed version after its versio
 			version: '2.3.5',
 			sourceSha: merged.sha,
 			approvedBy: 'start',
-			started: { via: 'dashboard', actor: expect.any(String) },
+			started: { via: 'dashboard', actor: { kind: 'admin', subject: expect.any(String) } },
 		}),
 	]);
 });
 
-async function taggedWithPolicy(approval: ApprovalPolicy, bump: VersionBump) {
-	const { repository, api } = await configured([], bump, approval);
+async function taggedWithPolicy(publishWhen: PublishWhen, versionLands: VersionLanding) {
+	const { repository, api } = await configured([], versionLands, publishWhen);
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.managers = ['workflow'];
 	const stream = configuration.streams.main;
@@ -882,9 +884,9 @@ async function taggedWithPolicy(approval: ApprovalPolicy, bump: VersionBump) {
 	return { repository, api };
 }
 
-for (const approval of ['required', 'merge'] as const) {
-	test(`a tag-based version PR prepared without a start follows ${approval} when merged`, async () => {
-		const { repository, api } = await taggedWithPolicy(approval, 'pr');
+for (const publishWhen of ['approved-in-beepboop', 'version-pr-merged'] as const) {
+	test(`a tag-based version PR prepared without a start follows ${publishWhen} when merged`, async () => {
+		const { repository, api } = await taggedWithPolicy(publishWhen, 'via-version-pr');
 		await world.wait(16_000);
 		const [pull] = repository.pulls;
 		if (!pull) throw new Error('No version PR');
@@ -896,7 +898,7 @@ for (const approval of ['required', 'merge'] as const) {
 		expect(more).toEqual([]);
 		expect(releaseExecution).toMatchObject({ version: '2.3.5', sourceSha: merged.sha });
 		expect(releaseExecution).not.toHaveProperty('started');
-		if (approval === 'required') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
+		if (publishWhen === 'approved-in-beepboop') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
 		else {
 			expect(releaseExecution?.approvedBy).toBe('merge');
 			expect(releaseExecution?.state).not.toBe('awaiting-approval');
@@ -907,7 +909,7 @@ for (const approval of ['required', 'merge'] as const) {
 test.each([false, true])(
 	'a tag-based version commit prepared without a start waits for approval, compare failing first: %p',
 	async failing => {
-		const { repository, api } = await taggedWithPolicy('merge', 'commit');
+		const { repository, api } = await taggedWithPolicy('version-pr-merged', 'via-direct-commit');
 		const refused: string[] = [];
 		let refusing = failing;
 		world.network.serve('api.github.com', request => {
@@ -942,7 +944,7 @@ test.each(
 		['failed', 'forced'],
 	] as const,
 )('a start for a %s %s preparation restarts it and publishes', async (stopped, first) => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 	const { sourceSha, planId } = decodeSync(plan, (await api('/api/releases/plan', request)).body);
 	if (stopped === 'failed') repository.protectedBranches.add(repository.defaultBranch);
@@ -973,7 +975,7 @@ test.each(
 });
 
 test('a start that restarts a superseded preparation supersedes the pending one', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.streams.main.concurrency = 'supersede-pending';
 	const head = world.github.push(
@@ -999,7 +1001,7 @@ test('a start that restarts a superseded preparation supersedes the pending one'
 });
 
 test('a refused restart of a superseded preparation leaves the pending one ready', async () => {
-	const { repository, api } = await configured([{ via: 'cli' }], 'commit');
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.streams.main.concurrency = 'supersede-pending';
 	const head = world.github.push(
@@ -1040,7 +1042,7 @@ test('a refused restart of a superseded preparation leaves the pending one ready
 test.each(['unopened', 'open', 'edited', 'refusing edits'] as const)(
 	'a start for a version prepared without one starts it, its PR %s',
 	async pr => {
-		const { repository, api } = await configured([{ via: 'cli' }], 'pr');
+		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 		const { sourceSha, planId } = decodeSync(plan, (await api('/api/releases/plan', request)).body);
 		const first = await api('/api/releases/prepare', { ...request, sourceSha, planId, start: false });
@@ -1162,7 +1164,7 @@ test('a stream whose own packages keep no manifest version only prepares and ref
 });
 
 test('the release action refreshes a stale branch head and refuses a run on another branch or an old commit', async () => {
-	const { repository, api } = await configured([{ via: 'action', workflow: 'start-release.yml' }], 'commit');
+	const { repository, api } = await configured([{ via: 'action', workflow: 'start-release.yml' }], 'via-direct-commit');
 	const old = world.github.head(repository);
 	const next = world.github.push(repository, { 'NOTES.md': 'Unseen\n' }, 'Push without a webhook');
 	passChecks(repository, next.sha);
@@ -1273,7 +1275,7 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	await begin(world, retried, id, 'main', 'release');
 	await runAction(world, 'refs-plan', retried, { EXECUTION_ID: id });
 	await runAction(world, 'refs-complete', retried, { EXECUTION_ID: id, VERSION_TAG: JSON.stringify(versionTag) });
-	await runAction(world, 'release', retried, { EXECUTION_ID: id });
+	await runAction(world, 'publish-release', retried, { EXECUTION_ID: id });
 	retry.status = 'completed';
 	retry.conclusion = 'success';
 	await world.workflowRun(repository, retry, 'success', 'workflow_dispatch');

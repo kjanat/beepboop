@@ -6,6 +6,7 @@ import { withEnvironment } from '@root/test/support/process.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { writeRendered } from '@/host/rendered-file.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -24,8 +25,8 @@ import type { HomebrewConfiguration } from '@/publication/distribution/homebrew.
 import { generateCask } from '@/publication/distribution/homebrew.ts';
 import type { ScoopConfiguration } from '@/publication/distribution/scoop.ts';
 import { generateManifest, scoopConfiguration } from '@/publication/distribution/scoop.ts';
-import { generateManifests, wingetConfiguration } from '@/publication/distribution/winget/generate.ts';
-import type { Publication } from '@/publication/publication.ts';
+import { generateManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import { managerRegistry } from '@/publication/registries/builtins.ts';
 import { cargoManager, crateIndexUrl } from '@/publication/registries/cargo.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
@@ -33,7 +34,7 @@ import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { vscodeManager } from '@/publication/registries/vscode.ts';
-import { ToolFailure } from '@/tooling/runtime';
+import { ToolFailure } from '@/tooling/runtime.ts';
 
 const digest = (character: string) => character.repeat(64);
 const checksums = [
@@ -384,7 +385,7 @@ test('WinGet rejects installer typos and maps malformed release URLs to CLI fail
 		installers: [{ architecture: 'x64', asset: 'kprint.exe', url: 'https://example.com/{asset}' }],
 	} as const;
 	expect(
-		safeDecode(wingetConfiguration, {
+		safeDecode(winGetConfiguration, {
 			...configuration,
 			installer: { ...configuration.installer, InstallerSwitchess: { Silent: '/S' } },
 		}).success,
@@ -532,7 +533,7 @@ test('registry checks return a verification outcome for each verdict', async () 
 	const imageUrl = 'https://ghcr.io/v2/octo/widget/manifests/1.0.0';
 	expect(
 		await check(verifyPublication(
-			{ ...publication('oci', 'ghcr.io/octo/widget'), digest, channel: 'latest' },
+			{ ...publication('oci', 'ghcr.io/octo/widget'), digest, distTag: 'latest' },
 			input =>
 				Promise.resolve(
 					String(input).endsWith('/1.0.0')
@@ -611,7 +612,7 @@ test('a crate whose latest version the crates.io API cannot answer is read from 
 		name: 'svg-data',
 		version: '0.5.0',
 		manifest: 'Cargo.toml',
-		versionSource: 'manifest:Cargo.toml',
+		versionSource: fileSource('Cargo.toml', 'package.version'),
 		publication: { kind: 'registry' },
 		dependencies: [],
 	};

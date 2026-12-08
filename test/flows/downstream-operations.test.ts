@@ -3,10 +3,12 @@ import type { Repository } from '@root/test/support/github.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Automation } from '@/automation/service';
-import { requireReady } from '@/domain/repository';
+import { Automation } from '@/automation/service.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 
 let world: World;
 eachWorld(created => {
@@ -35,9 +37,9 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
 	const ready = await world.run(requireReady(stored));
 	const execution = await world.run(
 		createExecution(ready, {
-			stream: 'main',
+			stream: defaultStreamName,
 			operation: 'release',
-			eventId: `release:1.0.0:${stored.sha}`,
+			trigger: parseExecutionTrigger(`release:1.0.0:${stored.sha}`),
 			sourceSha: stored.sha,
 			version: '1.0.0',
 		}),
@@ -79,7 +81,7 @@ test('a completed release dispatches its dependent workflow', async () => {
 	await world.wait(20_000);
 	const child = (await executions(repository)).find(run => run.operation === 'npm');
 	if (!child) throw new Error('Expected npm execution');
-	expect(child?.eventId).toBe(execution.eventId);
+	expect(child && executionTriggerKey(child.trigger)).toBe(executionTriggerKey(execution.trigger));
 	expect(child?.sourceSha).toBe(execution.sourceSha);
 	expect(child?.version).toBe(execution.version);
 	expect(repository.runs.some(run => run.path.endsWith('release.yml'))).toBe(false);
@@ -107,8 +109,8 @@ test('an old release creates its missing continuation only on targeted recovery'
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
 	await world.wait(20_000);
 	expect(await executions(repository)).toHaveLength(2);
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	const repaired = await executions(repository);
 	expect(repaired).toHaveLength(3);
 	expect(repaired.find(run => run.id === npm.id)?.state).toBe('succeeded');
@@ -127,13 +129,17 @@ test('an interrupted plan leaves no runnable operations and can be retried', asy
 	failure.mockRestore();
 	expect(await executions(repository)).toHaveLength(0);
 	await coordinator.enqueue(execution);
-	expect((await executions(repository)).map(run => run.operation).sort()).toEqual(['github-release', 'npm', 'release']);
+	expect((await executions(repository)).map(run => run.operation).sort()).toEqual<string[]>([
+		'github-release',
+		'npm',
+		'release',
+	]);
 });
 
 test('a shared prerequisite is planned once and unrelated workflows stay out of the release', async () => {
 	const { repository } = await releaseExecution(true, true);
 	const planned = await executions(repository);
-	expect(planned.map(run => run.operation).sort()).toEqual(['build', 'github-release', 'npm', 'release']);
+	expect(planned.map(run => run.operation).sort()).toEqual<string[]>(['build', 'github-release', 'npm', 'release']);
 	const build = planned.find(run => run.operation === 'build');
 	if (!build) throw new Error('Expected shared build');
 	for (const run of planned.filter(run => ['npm', 'github-release'].includes(run.operation))) {
@@ -143,7 +149,7 @@ test('a shared prerequisite is planned once and unrelated workflows stay out of 
 
 test('a held release uses workflow metadata from its frozen configuration commit', async () => {
 	const { execution, repository, coordinator } = await releaseExecution(false);
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	const npm = stream?.workflows.npm;
 	if (!npm) throw new Error('Expected npm workflow');
 	npm.file = 'new-publish.yml';
@@ -159,7 +165,7 @@ test('a held release uses workflow metadata from its frozen configuration commit
 
 test('a new release supersedes pending members but recovering an older plan preserves newer members', async () => {
 	const { execution, repository, coordinator, storage, app } = await releaseExecution(false);
-	const stream = execution.configuration.streams.main;
+	const stream = execution.configuration.streams[defaultStreamName];
 	if (!stream) throw new Error('Expected main stream');
 	stream.concurrency = 'supersede-pending';
 	await coordinator.enqueue(execution);
@@ -167,11 +173,11 @@ test('a new release supersedes pending members but recovering an older plan pres
 	const stored = await world.run(app.catalog.discover(repository.name, repository.id));
 	const ready = await world.run(requireReady(stored));
 	const next = await world.run(createExecution(ready, {
-		stream: 'main',
+		stream: defaultStreamName,
 		operation: 'release',
 		sourceSha: execution.sourceSha,
 		version: '1.0.1',
-		eventId: `release:1.0.1:${execution.sourceSha}`,
+		trigger: parseExecutionTrigger(`release:1.0.1:${execution.sourceSha}`),
 	}));
 	next.configuration = execution.configuration;
 	await coordinator.enqueue(next);
@@ -183,9 +189,13 @@ test('a new release supersedes pending members but recovering an older plan pres
 	if (!missing) throw new Error('Expected older npm execution');
 	await storage.delete(`execution:${missing.id}`);
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
-	await coordinator.recover(execution.id, 'reconcile', 'admin');
+	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	const recovered = await executions(repository);
 	expect(recovered.some(run => run.id === missing.id)).toBe(true);
-	expect(recovered.filter(run => run.eventId === next.eventId && run.operation !== 'release').map(run => run.state))
+	expect(
+		recovered.filter(run =>
+			executionTriggerKey(run.trigger) === executionTriggerKey(next.trigger) && run.operation !== 'release'
+		).map(run => run.state),
+	)
 		.toEqual(['ready', 'ready']);
 });

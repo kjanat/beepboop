@@ -1,5 +1,7 @@
 import {
+	storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename,
 	storedDocumentWithReleaseStageName,
+	storedWithNeedsJobsKeysLeftBehindByReleaseStageRename,
 	storedWithPreviousReleaseStageName,
 } from '@/persistence/codecs/release-stage-name.ts';
 
@@ -22,4 +24,24 @@ export async function migrateStoredExecutionsToReleaseStageName(
 		await storage.put(Object.fromEntries(rewritten.slice(start, start + durableObjectPutBatchLimit)));
 	}
 	await storage.put(releaseStageNameMigrationMarkerKey, true);
+}
+
+export const releaseStageNameNeedsJobsRepairMarkerKey = 'storage-migration:release-stage-name-needs-jobs';
+
+export async function repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(
+	storage: MigratedStorage,
+	storedExecutionKeyPrefix: string,
+): Promise<void> {
+	if (await storage.get(releaseStageNameNeedsJobsRepairMarkerKey) === true) return;
+	const executions = await storage.list<unknown>({ prefix: storedExecutionKeyPrefix });
+	if (!executions.size) return;
+	const repaired = [...executions].flatMap(([key, execution]) =>
+		storedWithNeedsJobsKeysLeftBehindByReleaseStageRename(execution)
+			? [[key, storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(execution)]]
+			: []
+	);
+	for (let start = 0; start < repaired.length; start += durableObjectPutBatchLimit) {
+		await storage.put(Object.fromEntries(repaired.slice(start, start + durableObjectPutBatchLimit)));
+	}
+	await storage.put(releaseStageNameNeedsJobsRepairMarkerKey, true);
 }
