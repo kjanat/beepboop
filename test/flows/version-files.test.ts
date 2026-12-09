@@ -244,12 +244,13 @@ test('one pnpm package with only version metadata edits gets a managed version P
 	expect(execution.managed?.plan).toEqual(plan);
 });
 
-test('dependency changes, workspaces, pnpm hooks and other lockfiles still need preparation', async () => {
+test('dependency changes, workspaces, pnpm hooks, npmrc files and other lockfiles still need preparation', async () => {
 	const cases: NonNullable<Parameters<typeof pnpmVersionPreparation>[0]>[] = [
 		{ dependencyEdit: true },
 		{ files: { 'pnpm-workspace.yaml': 'packages: [packages/*]\n' } },
 		{ paths: ['packages/member/package.json'] },
 		{ paths: ['.pnpmfile.cjs'] },
+		{ paths: ['.npmrc'] },
 		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
 		{ files: { 'package-lock.json': '' } },
 	];

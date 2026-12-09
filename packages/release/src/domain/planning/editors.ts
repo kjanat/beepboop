@@ -43,7 +43,7 @@ function preservesSinglePackagePnpmLockfile(snapshot: Snapshot, edits: readonly 
 	const paths = [...new Set([...snapshot.paths, ...Object.keys(snapshot.files), ...(snapshot.links ?? [])])];
 	if (
 		paths.some(path => isLockfile(path) && path !== 'pnpm-lock.yaml')
-		|| paths.some(path => /\/package\.json$|(?:^|\/)\.?pnpmfile(?:\.|$)/i.test(path))
+		|| paths.some(path => /\/package\.json$|(?:^|\/)\.?pnpmfile(?:\.|$)|(?:^|\/)\.npmrc$/i.test(path))
 		|| snapshot.files['package.json'] === undefined
 	) return false;
 	for (const path of paths.filter(path => /(?:^|\/)pnpm-workspace\.ya?ml$/.test(path))) {
