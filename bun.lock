@@ -254,7 +254,6 @@
     "workerd",
   ],
   "overrides": {
-    "@cloudflare/vite-plugin": "1.72.0",
     "wrangler": "4.171.1",
   },
   "packages": {

@@ -62,7 +62,6 @@
 		"winget": "bun packages/actions/src/generate-winget.ts"
 	},
 	"overrides": {
-		"@cloudflare/vite-plugin": "1.72.0",
 		"wrangler": "$wrangler"
 	},
 	"dependencies": {
