@@ -5,9 +5,12 @@ import { matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/sc
 
 export const maximumTextVersionPatternLength = 4096;
 
-const common = {
+const location = {
 	path: refined(Schema.String, repositoryRelativePath, 'Expected a repository-relative path'),
 	group: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
+};
+const common = {
+	...location,
 	template: Schema.String.check(Schema.isMaxLength(1000)).pipe(Schema.withDecodingDefault(Effect.succeed('{version}'))),
 };
 const manifestKey = mutableArray(
@@ -19,6 +22,7 @@ const manifestKey = mutableArray(
 
 export function versionFileRulesWithPattern<P extends Schema.Top>(pattern: P) {
 	return Schema.Union([
+		strictStruct({ ...location, format: Schema.Literal('keep-a-changelog') }),
 		strictStruct({ ...common, format: Schema.Literal('json'), key: manifestKey }),
 		strictStruct({ ...common, format: Schema.Literal('yaml'), key: manifestKey }),
 		strictStruct({
