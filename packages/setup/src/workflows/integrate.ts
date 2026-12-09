@@ -13,7 +13,13 @@ import { hostedRunners } from '@/domain/runners.ts';
 import { toDomainError } from '@/kernel/errors/classify.ts';
 import type { DomainError } from '@/kernel/errors/domain-error.ts';
 import { precondition } from '@/kernel/errors/domain-error.ts';
-import { githubActionsYaml, githubActionsYamlDocument, yamlData } from '@/kernel/parse/yaml.ts';
+import {
+	githubActionsYaml,
+	githubActionsYamlDocument,
+	isGithubActionsInsertDirectiveKeyText,
+	repeatsGithubActionsInsertDirectiveKeys,
+	yamlData,
+} from '@/kernel/parse/yaml.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/publication/contract.ts';
 import { crateOutcome, plainCrateNames } from '@/publication/crate-script.ts';
@@ -472,18 +478,26 @@ function aliasTargets(document: Document): Map<Alias, Node> {
 	});
 	return targets;
 }
+function containsGithubActionsInsertDirectiveKey(value: unknown): boolean {
+	if (Array.isArray(value)) return value.some(containsGithubActionsInsertDirectiveKey);
+	if (typeof value !== 'object' || value === null) return false;
+	return Object.entries(value).some(([key, entry]) =>
+		isGithubActionsInsertDirectiveKeyText(key) || containsGithubActionsInsertDirectiveKey(entry)
+	);
+}
+type StepsRewrite = 'rewritten' | 'refusedToDropRepeatedInsertDirectiveKeys';
 function setSteps(
 	document: Document,
 	jobName: string,
 	steps: Record<string, unknown>[],
 	previous: unknown,
 	targets: Map<Alias, Node>,
-): void {
+): StepsRewrite {
 	const path = ['jobs', jobName, 'steps'];
 	const sequence = document.getIn(path, true);
 	if (!isSeq(sequence) || !Array.isArray(previous)) {
 		document.setIn(path, steps);
-		return;
+		return 'rewritten';
 	}
 	const nodes = sequence.items, taken = new Set<number>();
 	const matches = steps.map(step => {
@@ -521,10 +535,18 @@ function setSteps(
 		for (const at of rebound) matches[at] = undefined;
 		settled = rebound.size === 0;
 	}
+	const keptIndexes = new Set(matches.flatMap(index => index === undefined ? [] : [index]));
+	const dropsRepeatedInsertDirectiveKeys =
+		nodes.some((node, index) =>
+			!keptIndexes.has(index) && isNode(node) && repeatsGithubActionsInsertDirectiveKeys(node)
+		)
+		&& steps.some((step, position) => matches[position] === undefined && containsGithubActionsInsertDirectiveKey(step));
+	if (dropsRepeatedInsertDirectiveKeys) return 'refusedToDropRepeatedInsertDirectiveKeys';
 	sequence.items = steps.map((step, position) => {
 		const index = matches[position];
 		return index === undefined ? document.createNode(step) : nodes[index];
 	});
+	return 'rewritten';
 }
 function integrate(
 	document: Document.Parsed,
@@ -1031,7 +1053,12 @@ function integrate(
 		}
 	}
 	// Only rewrite the steps sequence when integration changes it; existing steps keep comments.
-	if (!existingBegin || !isDeepStrictEqual(steps, job.steps)) setSteps(document, jobName, steps, job.steps, targets);
+	if (
+		(!existingBegin || !isDeepStrictEqual(steps, job.steps))
+		&& setSteps(document, jobName, steps, job.steps, targets) === 'refusedToDropRepeatedInsertDirectiveKeys'
+	) {
+		fail(`job ${jobName} repeats the \${{ insert }} key in a step that setup must change; change that step by hand`);
+	}
 	if (jobsMap && (!original || binaries)) jobsMap.flow = false;
 	if (binaries && jobsMap) {
 		const begin = { uses: action('begin'), id, with: { 'execution-id': executionInput, stream, operation } };

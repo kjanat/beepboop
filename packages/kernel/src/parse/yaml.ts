@@ -1,13 +1,27 @@
 import { Result } from 'effect';
-import type { Document, ParsedNode } from 'yaml';
-import { isScalar, parseDocument } from 'yaml';
+import type { Document, Node, ParsedNode } from 'yaml';
+import { isScalar, parseDocument, visit } from 'yaml';
 import { DomainError, precondition } from '@/kernel/errors/domain-error.ts';
 import { record } from '@/kernel/schema/result.ts';
 
 const githubActionsInsertDirectiveKeyPattern = /^\$\{\{\s*insert\s*\}\}$/;
 
-function isGithubActionsInsertDirectiveKey(key: ParsedNode): boolean {
-	return isScalar(key) && typeof key.value === 'string' && githubActionsInsertDirectiveKeyPattern.test(key.value);
+export function isGithubActionsInsertDirectiveKeyText(keyText: string): boolean {
+	return githubActionsInsertDirectiveKeyPattern.test(keyText);
+}
+function isGithubActionsInsertDirectiveKey(key: unknown): boolean {
+	return isScalar(key) && typeof key.value === 'string' && isGithubActionsInsertDirectiveKeyText(key.value);
+}
+export function repeatsGithubActionsInsertDirectiveKeys(node: Node): boolean {
+	let repeated = false;
+	visit(node, {
+		Map(_, map) {
+			if (map.items.filter(pair => isGithubActionsInsertDirectiveKey(pair.key)).length < 2) return undefined;
+			repeated = true;
+			return visit.BREAK;
+		},
+	});
+	return repeated;
 }
 export function githubActionsMappingKeysAreDuplicates(existingKey: ParsedNode, candidateKey: ParsedNode): boolean {
 	if (isGithubActionsInsertDirectiveKey(existingKey) && isGithubActionsInsertDirectiveKey(candidateKey)) return false;
