@@ -452,6 +452,8 @@ test('overview removes expired failures and intentional cancellations while keep
 	expect(view.releases.flatMap(release => release.executions).map(run => run.id).sort()).toEqual(
 		readable.map(run => run.id).sort(),
 	);
+	expect(view.releases.find(release => release.latest.id === 'expired-failure')?.attention).toBe(false);
+	expect(view.releases.find(release => release.latest.id === 'expired-failure')?.latest.state).toBe('failed');
 });
 
 test('an execution cancelled after a newer release started stays below the unfinished release', async () => {

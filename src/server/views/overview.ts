@@ -26,6 +26,7 @@ export function overview({ repositories, executions, completed }: ViewOf<'overvi
 		active,
 		setup,
 		unconnected: !repositories.readable.length && !repositories.unreadable.length,
-		releases: releaseSummaries(executions.readable, repositories.readable, needing).slice(0, 10),
+		releases: releaseSummaries(executions.readable, repositories.readable, new Set(waiting.map(run => run.id)))
+			.slice(0, 10),
 	};
 }
