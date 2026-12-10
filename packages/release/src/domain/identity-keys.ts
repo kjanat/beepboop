@@ -1,4 +1,4 @@
-import { Effect, Struct } from 'effect';
+import { Effect, Result, Struct } from 'effect';
 import {
 	legacyStreamKey,
 	previousObservedReleaseWorkflowName,
@@ -22,13 +22,14 @@ import {
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { versionSourceText } from '@/domain/version-tags.ts';
+import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
-import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
+import type { PlannedOperation, ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fields, ['actionsRevision']));
 
@@ -205,6 +206,34 @@ export function subscriptionIssueId(
 	return identityHash(repositoryId, subscriptionId, 'issue', `package:${eventId}`);
 }
 
+function identifiedReleaseSetOperations(operations: readonly PlannedOperation[]): PlannedOperation[] {
+	const identified = operations.map(operation => ({
+		...operation,
+		id: identifiedOperationName(operation.id),
+		needs: operation.needs.map(identifiedOperationName).sort(),
+		inputs: operation.inputs.map(input => ({ ...input, operation: identifiedOperationName(input.operation) })),
+	}));
+	if (identified.every((operation, index) => operation.id === operations[index]?.id)) return identified;
+
+	// Planning traverses sorted operation IDs and dependencies. Restore that order as well as the old names.
+	const byId = new Map(identified.map(operation => [operation.id, operation]));
+	const order = dependencyOrder(
+		[...byId.keys()].sort(),
+		id => {
+			const operation = byId.get(id);
+			return operation ? Result.succeed(operation.needs) : Result.fail(undefined);
+		},
+		() => Result.fail(undefined),
+	);
+	return Result.match(order, {
+		onFailure: () => identified,
+		onSuccess: ids => ids.flatMap(id => {
+			const operation = byId.get(id);
+			return operation ? [operation] : [];
+		}),
+	});
+}
+
 export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
@@ -215,7 +244,7 @@ export function planIdentity(
 			...fields,
 			packages: fields.packages.map(pkg => ({ ...pkg, versionSource: versionSourceText(pkg.versionSource) })),
 		}
-		: fields;
+		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations) };
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
 			plan: identifiedPlan,

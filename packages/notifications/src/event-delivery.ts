@@ -55,7 +55,16 @@ export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery,
 	const deliveries: SubscriptionDelivery[] = [];
 	const reference = event.event === packageVersionChangedEvent ? parseWatchedPackage(event.source) : undefined;
 	const published = reference && event.version ? { reference, version: event.version } : undefined;
-	for (const stored of yield* delivery.repositories) {
+	const repositories = yield* delivery.repositories;
+	const upstream = event.event === releaseAutomationEvent ? event.release : undefined;
+	const sourceStreams = upstream
+		&& repositories.find(repository =>
+			repository.id === upstream.repository.id && repository.name === upstream.repository.name
+		)?.configuration?.streams;
+	const sourceStream = upstream && sourceStreams && Object.hasOwn(sourceStreams, upstream.stream)
+		? sourceStreams[upstream.stream]
+		: undefined;
+	for (const stored of repositories) {
 		const state = readiness(stored);
 		if (state.kind !== 'ready') continue;
 		const repository = state.repository;
@@ -68,7 +77,7 @@ export const deliverEvent = Effect.fnUntraced(function*(delivery: EventDelivery,
 			yield* delivery.packagePublished(repository.id, published.reference, published.version);
 		}
 		for (const subscription of repository.configuration.subscriptions) {
-			if (!matchesSubscription(subscription, event)) continue;
+			if (!matchesSubscription(subscription, event, sourceStream)) continue;
 			if ('issue' in subscription) {
 				if (!event.version) continue;
 				const id = yield* subscriptionIssueId(repository.id, subscription.id, event.id);

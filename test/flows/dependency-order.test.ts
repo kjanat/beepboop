@@ -24,6 +24,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 import { compileReleaseSet } from '@/release/domain/release-set.ts';
 
@@ -118,6 +119,37 @@ test('a release set plan orders operations by needs and inputs and refuses broke
 			{ id: 'b', group: 'widget' },
 		])),
 	).toBe('Unknown output: b/bin');
+});
+
+test('a renamed release-set operation uses historical names and dependency order in the plan hash', async () => {
+	const files = { 'package.json': '{"name":"widget","version":"1.0.0"}\n' };
+	const source = { ...snapshot('1.0.0'), files, paths: Object.keys(files) };
+	const configuration = decodeSync(configurationSchema, {
+		managers: ['npm'],
+		streams: {
+			main: {
+				versionScope: 'per-package',
+				release: { workflow: { file: 'publish.yml' } },
+				workflows: { quality: { file: 'quality.yml' }, mirror: { file: 'mirror.yml' } },
+			},
+		},
+	});
+	const planned = await Effect.runPromise(planReleaseSet(source, discover(source, ['npm']), {
+		groups: [{ ...group, id: 'release' }],
+		operations: [
+			{ id: 'release', group: 'release', outputs: [{ id: 'release', kind: 'archive' }] },
+			{ id: 'quality', group: 'release' },
+			{ id: 'mirror', group: 'release', needs: ['quality'], inputs: [{ operation: 'release', output: 'release' }] },
+		],
+	}));
+	const expectedCurrentOperations = structuredClone(planned.operations);
+	expect(expectedCurrentOperations.map(operation => operation.id)).toEqual(['quality', 'release', 'mirror']);
+
+	// Captured from master with promote as the publishing operation and release as the group and output names.
+	expect(await Effect.runPromise(planIdentity(planned, { configuration, presetShas: {} }))).toBe(
+		'8c60effed287dadc21ef19516e6c85e6acfb1ff399f2f9615342af2945cc15ec',
+	);
+	expect(planned.operations).toEqual(expectedCurrentOperations);
 });
 
 async function compile(
