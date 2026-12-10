@@ -1251,7 +1251,7 @@ test('the execution card note follows the wait, the approval, the failure and th
 	]);
 });
 
-test('ordinary CI cards do not inherit stream publications or crowd the recent release list', async () => {
+test('completed ordinary CI stays in history without inheriting stream publications', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const now = Date.now();
 	const { version: _version, release: _release, workflow, ...standalone } = inState(finished, 'succeeded');
@@ -1298,7 +1298,15 @@ test('ordinary CI cards do not inherit stream publications or crowd the recent r
 		id: executionIdOf(`ci-${order}`),
 		createdAt: now + order,
 	}));
-	const data = { readable: [...readable, finished], unreadable: [] };
+	const earlierFailure = { ...inState(ci, 'failed'), id: executionIdOf('old-ci'), createdAt: now - 1 };
+	const currentFailure = {
+		...inState(ci, 'failed'),
+		id: executionIdOf('checks-failed'),
+		operation: operationOf('checks'),
+		createdAt: now + 13,
+	};
+	const active = { ...inState(ci, 'running'), id: executionIdOf('active-ci'), createdAt: now + 14 };
+	const data = { readable: [active, currentFailure, ...readable, earlierFailure, finished], unreadable: [] };
 	const view = overview({
 		section: 'overview',
 		completed: [],
@@ -1335,8 +1343,15 @@ test('ordinary CI cards do not inherit stream publications or crowd the recent r
 	});
 	const page = new Window();
 	page.document.body.innerHTML = html;
-	expect(page.document.getElementById('ci-0')?.textContent).toContain('ci execution');
-	expect(page.document.getElementById('ci-0')?.textContent).not.toContain('Still to publish');
+	const history = defined(page.document.querySelector('details.execution-history'));
+	expect(history.hasAttribute('open')).toBe(false);
+	expect(history.querySelectorAll('.execution-card')).toHaveLength(13);
+	expect(history.querySelector('#ci-0')?.textContent).toContain('ci execution');
+	expect(history.querySelector('#ci-0')?.textContent).not.toContain('Still to publish');
+	expect(history.querySelector('#old-ci')).not.toBeNull();
+	for (const id of [active.id, currentFailure.id, finished.id]) {
+		expect(page.document.getElementById(id)?.closest('details.execution-history')).toBeNull();
+	}
 	await page.happyDOM.close();
 });
 
