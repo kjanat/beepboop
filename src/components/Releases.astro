@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
+import RepositoryPicker from '@/components/RepositoryPicker.astro';
 import { routes } from '@/contract/routes.ts';
 import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
@@ -119,16 +120,12 @@ const preparations = data.executions.filter(e =>
 ) : (
 	 <>
 		 <form class="selection" method="get" action={sectionPages.releases.path}>
-			 <label>
-				 Repository
-				 <select name="repository">
-					 {available.map(r => (
-						 <option value={r.id} selected={r.id === repository.id}>
-							 {r.name}
-						 </option>
-					 ))}
-				 </select>
-			 </label>
+			 <RepositoryPicker
+				 id="prepare-repository"
+				 name="repository"
+				 repositories={available.map(r => ({ value: r.id, name: r.name }))}
+				 selected={repository.id}
+			 />
 			 <label>
 				 Release stream
 				 <select name="stream">

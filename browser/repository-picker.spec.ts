@@ -1,0 +1,46 @@
+import { expect, test } from '@playwright/test';
+
+test('filtering by name is immediate and only applying submits the selected repository', async ({ page }) => {
+	await page.goto('/repository-picker');
+	const filter = page.locator('form').first();
+	const picker = filter.getByRole('combobox', { name: 'Repository' });
+	await filter.evaluate(form => form.addEventListener('change', () => {
+		form.setAttribute('data-changes', String(Number(form.getAttribute('data-changes')) + 1));
+	}));
+	await picker.fill('CHECK');
+	await expect(filter.getByRole('option')).toHaveText('octo/shellcheck');
+	await picker.press('Enter');
+	await expect(picker).toHaveValue('octo/shellcheck');
+	await expect(page).toHaveURL(/\/repository-picker$/);
+	await picker.fill('missing');
+	await expect(filter.getByRole('status')).toHaveText('No matching repositories');
+	await picker.press('Escape');
+	await expect(picker).toHaveValue('octo/shellcheck');
+	await picker.fill('beep');
+	await picker.press('Tab');
+	await expect(filter).toHaveAttribute('data-changes', '1');
+	await filter.getByRole('button', { name: 'Apply' }).click();
+	await expect(page).toHaveURL(/repository=octo%2Fshellcheck$/);
+});
+
+test('Prepare loads repository IDs only after a choice is committed', async ({ page }) => {
+	await page.route('**/releases?*', route => route.fulfill({ body: 'Selected repository' }));
+	await page.goto('/repository-picker');
+	const picker = page.locator('.selection').getByRole('combobox', { name: 'Repository' });
+	await expect(picker).toHaveValue('octo/beepboop');
+	await picker.fill('actionlint');
+	await expect(page).toHaveURL(/\/repository-picker$/);
+	await page.getByRole('option', { name: 'octo/actionlint' }).click();
+	await expect(page).toHaveURL(/\/releases\?repository=1$/);
+});
+
+test.describe('native fallback', () => {
+	test.use({ javaScriptEnabled: false });
+	test('the repository filter submits without JavaScript', async ({ page }) => {
+		await page.goto('/repository-picker');
+		const filter = page.locator('form').first();
+		await filter.getByRole('combobox', { name: 'Repository' }).selectOption('octo/beepboop');
+		await filter.getByRole('button', { name: 'Apply' }).click();
+		await expect(page).toHaveURL(/repository=octo%2Fbeepboop$/);
+	});
+});

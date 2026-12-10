@@ -29,6 +29,8 @@ Bun.serve({
 				return new Response(html, { headers: { 'content-type': 'text/html' } });
 			case '/polling':
 				return new Response(polling, { headers: { 'content-type': 'text/html' } });
+			case '/repository-picker':
+				return new Response(Bun.file(new URL('browser/fixtures/repository-picker.html', root)));
 			case '/app.js':
 			case '/folds.js':
 				return new Response(scripts.get(new URL(request.url).pathname.slice(1)), {
