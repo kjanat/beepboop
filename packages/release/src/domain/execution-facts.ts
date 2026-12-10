@@ -34,10 +34,11 @@ export function missingPublications(execution: Execution): readonly string[] {
 		execution.state === 'awaiting-approval' || execution.state === 'verifying' || execution.state === 'cancelled'
 		|| execution.operation === prepareOperation
 	) return [];
-	const required = new Set([
-		...requiredExecutionPublicationIds(execution),
-		...execution.publications.filter(publication => publication.required).map(publication => publication.id),
-	]);
+	const expected = requiredExecutionPublicationIds(execution);
+	const unlisted = execution.publications
+		.filter(publication => publication.required && !expected.some(id => matchesPublication(id, publication)))
+		.map(publication => publication.id);
+	const required = new Set([...expected, ...unlisted]);
 	return [...required].filter(id =>
 		!execution.publications.some(publication =>
 			matchesPublication(id, publication) && publication.outcome === 'succeeded'

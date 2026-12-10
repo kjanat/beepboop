@@ -1275,6 +1275,15 @@ test('ordinary CI cards do not inherit stream publications or crowd the recent r
 			workflow: { ...workflow, publications: [required] },
 		}, now).missing,
 	).toEqual([required]);
+	const receipt = defined(finished.publications[0]);
+	expect(
+		executionCard({
+			...inState(ci, 'failed'),
+			operation: operationOf('publish'),
+			workflow: { ...workflow, publications: ['npm:widget'] },
+			publications: [{ ...receipt, outcome: 'failed', required: true }],
+		}, now).missing,
+	).toEqual(['npm:widget']);
 
 	const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
 	const readable = Array.from({ length: 12 }, (_, order) => ({
@@ -1290,6 +1299,24 @@ test('ordinary CI cards do not inherit stream publications or crowd the recent r
 		executions: data,
 	}, now);
 	expect(view.releases.map(release => release.latest.id)).toEqual([finished.id]);
+
+	const { publications: _explicitPublications, refs: _refs, ...inferredWorkflow } = workflow;
+	const failedTagRelease: Execution = {
+		...inState(ci, 'failed'),
+		id: executionIdOf('failed-tag-release'),
+		operation: operationOf('observe-release'),
+		version: '1.2.0',
+		refNamespace: 'tags',
+		workflow: inferredWorkflow,
+	};
+	expect(
+		overview({
+			section: 'overview',
+			completed: [],
+			repositories: { readable: [record], unreadable: [] },
+			executions: { readable: [failedTagRelease], unreadable: [] },
+		}, now).releases.map(release => release.latest.id),
+	).toEqual([failedTagRelease.id]);
 
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Executions.astro'));
 	const container = await experimental_AstroContainer.create();

@@ -31,7 +31,8 @@ export function overview({ repositories, executions, completed }: ViewOf<'overvi
 			.filter(({ executions }) =>
 				executions.some(run =>
 					run.operation === prepareOperation || run.operation === releaseOperation || run.releaseSet
-					|| run.release || run.publications.length || run.workflow?.publications?.length
+					|| run.release || run.publications.length || run.workflow?.refs || run.workflow?.publications?.length
+					|| (run.refNamespace === 'tags' && run.version !== undefined && run.workflow?.publications === undefined)
 				)
 			)
 			.slice(0, 10),
