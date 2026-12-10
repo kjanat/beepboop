@@ -23,6 +23,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
@@ -488,20 +489,24 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							contents: 'read',
 							actions: 'write',
 						});
+						const workflowRunCompletedSuccessfully = (run: GitHubWorkflowRun) =>
+							run.status === 'completed' && run.conclusion === 'success';
+						const executionIsVerifyingPublications = execution.state === 'verifying';
 						const run = yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token);
-						if (run.status === 'completed' && run.conclusion === 'success') {
+						if (workflowRunCompletedSuccessfully(run) && !executionIsVerifyingPublications) {
 							return yield* precondition('Workflow run has already completed successfully; reconcile this execution');
 						}
 						if (run.status !== 'completed') {
 							const cancelled = yield* Effect.result(cancelWorkflowRun(gateway, execution.repository, run.id, token));
 							const checked = yield* Effect.result(readWorkflowRunById(gateway, execution.repository, run.id, token));
-							if (
-								checked._tag === 'Success' && checked.success.status === 'completed'
-								&& checked.success.conclusion === 'success'
-							) {
+							const workflowRunSucceededDuringCancellation = checked._tag === 'Success'
+								&& workflowRunCompletedSuccessfully(checked.success);
+							if (workflowRunSucceededDuringCancellation && !executionIsVerifyingPublications) {
 								return yield* precondition('Workflow run has already completed successfully; reconcile this execution');
 							}
-							if (cancelled._tag === 'Failure') return yield* cancelled.failure;
+							if (cancelled._tag === 'Failure' && !workflowRunSucceededDuringCancellation) {
+								return yield* cancelled.failure;
+							}
 						}
 					}
 					const next = cancelledBy(execution, actor);
