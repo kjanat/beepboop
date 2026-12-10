@@ -37,6 +37,15 @@ export function isReleaseExecution(execution: Execution): boolean {
 			&& execution.workflow?.publications === undefined);
 }
 
+function byWorkflowRun(a: Execution, b: Execution): number {
+	if (a.runCreatedAt !== undefined && b.runCreatedAt !== undefined && a.runCreatedAt !== b.runCreatedAt) {
+		return a.runCreatedAt - b.runCreatedAt;
+	}
+	const aId = a.trigger.kind === 'observed' ? a.trigger.runId : a.runId;
+	const bId = b.trigger.kind === 'observed' ? b.trigger.runId : b.runId;
+	return aId !== undefined && bId !== undefined && aId !== bId ? aId - bId : byAge(a, b);
+}
+
 export function workflowHistory(executions: readonly Execution[], needing: ReadonlySet<string>) {
 	const latest = new Map<string, Execution>();
 	const observed = new Map<Execution, string>();
@@ -50,12 +59,13 @@ export function workflowHistory(executions: readonly Execution[], needing: Reado
 		]);
 		observed.set(execution, key);
 		const current = latest.get(key);
-		if (!current || byAge(current, execution) < 0) latest.set(key, execution);
+		if (!current || byWorkflowRun(current, execution) < 0) latest.set(key, execution);
 	}
 	return new Set(executions.filter(execution => {
 		if (!settledStates.includes(execution.state) || isReleaseExecution(execution)) return false;
 		const key = observed.get(execution);
-		return !needing.has(execution.id) || (key !== undefined && latest.get(key) !== execution);
+		if (key === undefined) return !needing.has(execution.id);
+		return execution.state === 'succeeded' || latest.get(key) !== execution;
 	}));
 }
 

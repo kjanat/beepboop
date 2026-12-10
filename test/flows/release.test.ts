@@ -1302,17 +1302,38 @@ test('completed ordinary CI stays in history without inheriting stream publicati
 	const readable = Array.from({ length: 12 }, (_, order) => ({
 		...ci,
 		id: executionIdOf(`ci-${order}`),
+		trigger: parseExecutionTrigger(`observed:${124 + order}`),
 		createdAt: now + order,
 	}));
-	const earlierFailure = { ...inState(ci, 'failed'), id: executionIdOf('old-ci'), createdAt: now - 1 };
+	const earlierFailure = { ...inState(ci, 'failed'), id: executionIdOf('old-ci'), createdAt: now + 50 };
 	const currentFailure = {
 		...inState(ci, 'failed'),
 		id: executionIdOf('checks-failed'),
 		operation: operationOf('checks'),
+		trigger: parseExecutionTrigger('observed:150'),
+		runCreatedAt: now - 25,
 		createdAt: now + 13,
 	};
-	const active = { ...inState(ci, 'running'), id: executionIdOf('active-ci'), createdAt: now + 14 };
-	const data = { readable: [active, currentFailure, ...readable, earlierFailure, finished], unreadable: [] };
+	const olderSuccessObservedLater = {
+		...ci,
+		id: executionIdOf('older-checks'),
+		operation: currentFailure.operation,
+		trigger: parseExecutionTrigger('observed:149'),
+		runCreatedAt: now - 50,
+		createdAt: now + 15,
+	};
+	const active = {
+		...inState(ci, 'running'),
+		id: executionIdOf('active-ci'),
+		trigger: parseExecutionTrigger('observed:136'),
+		createdAt: now + 14,
+	};
+	const data = {
+		readable: [active, currentFailure, olderSuccessObservedLater, ...readable, earlierFailure, finished],
+		unreadable: [],
+	};
+	const completed = [{ repositoryId: ci.repositoryId, stream: ci.stream, version: '2.0.0', completedAt: now + 100 }];
+	expect(needingUser(data.readable, completed).has(currentFailure.id)).toBe(false);
 	const view = overview({
 		section: 'overview',
 		completed: [],
@@ -1343,7 +1364,7 @@ test('completed ordinary CI stays in history without inheriting stream publicati
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
 		props: {
-			data: { section: 'executions', executions: data, completed: [], repositories: [], now },
+			data: { section: 'executions', executions: data, completed, repositories: [], now },
 		},
 		request: new Request(`${origin}/executions`),
 	});
@@ -1351,10 +1372,11 @@ test('completed ordinary CI stays in history without inheriting stream publicati
 	page.document.body.innerHTML = html;
 	const history = defined(page.document.querySelector('details.execution-history'));
 	expect(history.hasAttribute('open')).toBe(false);
-	expect(history.querySelectorAll('.execution-card')).toHaveLength(13);
+	expect(history.querySelectorAll('.execution-card')).toHaveLength(14);
 	expect(history.querySelector('#ci-0')?.textContent).toContain('ci execution');
 	expect(history.querySelector('#ci-0')?.textContent).not.toContain('Still to publish');
 	expect(history.querySelector('#old-ci')).not.toBeNull();
+	expect(history.querySelector('#older-checks')).not.toBeNull();
 	for (const id of [active.id, currentFailure.id, finished.id]) {
 		expect(page.document.getElementById(id)?.closest('details.execution-history')).toBeNull();
 	}
