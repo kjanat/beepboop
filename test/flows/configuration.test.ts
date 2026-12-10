@@ -328,6 +328,44 @@ test('shared-version plans hash package version sources as their original text',
 	);
 });
 
+test('plan identities hash job dependencies under their historical operation names', async () => {
+	const observer = { file: 'ci.yml', mode: 'observe' };
+	const { configuration } = await Effect.runPromise(resolveConfiguration({
+		streams: {
+			main: {
+				workflows: {
+					release: observer,
+					lint: { ...observer, file: 'lint.yml' },
+					publish: {
+						file: 'publish.yml',
+						needs: ['release', 'lint'],
+						needsJobs: { release: ['plan'], lint: ['check'] },
+						inputs: { operation: 'release' },
+					},
+				},
+			},
+		},
+	}, () => Effect.undefined));
+	expect(configuration.streams[defaultStreamName]?.workflows.publish?.needsJobs).toEqual({
+		'observe-release': ['plan'],
+		lint: ['check'],
+	});
+	const plan: ReleasePlan = {
+		_tag: 'Release',
+		version: '1.1.0',
+		sourceSha: storedRepository.sha,
+		edits: [],
+		packages: [],
+		diagnostics: [],
+		requiresPreparation: true,
+	};
+
+	// Produced by the historical encoder on master for the configuration above.
+	expect(await Effect.runPromise(planIdentity(plan, { configuration, presetShas: {} }))).toBe(
+		'1368d803661378ba926f8511edbe555aacd045da57fd42d07e50bcc91d83dc9a',
+	);
+});
+
 test('stored repositories keep their plan identity and decode under the configuration shape', async () => {
 	const repository = decodeRepositoryV1(structuredClone(storedRepository));
 	const plan = {

@@ -214,6 +214,101 @@ test('the durable object rewrite and the D1 migration rename stored documents th
 	}
 });
 
+test.each(['Managed', 'Delegated'] as const)(
+	'operation references in a legacy %s preparation plan migrate before it is read',
+	async kind => {
+		const plan = {
+			lockfiles: [],
+			sourceSha: 'source',
+			groups: [{ id: 'release', version: '1.0.0', packages: ['pkg:npm/widget'] }],
+			operations: [
+				{
+					id: 'promote',
+					group: 'release',
+					version: '1.0.0',
+					needs: [],
+					inputs: [],
+					outputs: [{ id: 'promote', kind: 'archive' }],
+				},
+				{
+					id: 'release',
+					group: 'release',
+					version: '1.0.0',
+					needs: ['promote'],
+					inputs: [{ operation: 'promote', output: 'promote' }],
+					outputs: [{ id: 'release', kind: 'archive' }],
+				},
+				{
+					id: 'mirror',
+					group: 'release',
+					version: '1.0.0',
+					needs: ['release', 'promote'],
+					inputs: [{ operation: 'release', output: 'release' }],
+					outputs: [],
+				},
+			],
+			publicationOrder: ['pkg:npm/widget'],
+			edits: [{ path: 'package.json', before: '{"operation":"promote"}', after: '{"operation":"release"}' }],
+			diagnostics: ['promote', 'release'],
+			requiresPreparation: true,
+		};
+		const [publish, observe, mirror] = plan.operations;
+		const expectedPlan = {
+			...plan,
+			operations: [
+				{ ...publish, id: 'release' },
+				{
+					...observe,
+					id: 'observe-release',
+					needs: ['release'],
+					inputs: [{ operation: 'release', output: 'promote' }],
+				},
+				{
+					...mirror,
+					needs: ['observe-release', 'release'],
+					inputs: [{ operation: 'observe-release', output: 'release' }],
+				},
+			],
+		};
+		const storePlan = (plan: unknown) =>
+			kind === 'Managed'
+				? { managed: { kind: 'prepare', plan, branch: 'release/main/promote', title: 'promote', body: 'release' } }
+				: { plan };
+		const before = storedExecution('before');
+		const after = storedExecution('after');
+		const dispatchInputs = { operation: 'promote', name: 'release', publication: 'refs:release' };
+		const makeExecution = (execution: typeof before, plan: unknown) => ({
+			...execution,
+			...storePlan(plan),
+			operation: 'prepare',
+			workflow: { ...execution.workflow, inputs: dispatchInputs },
+		});
+		const execution = makeExecution(before, plan);
+		const expected = makeExecution(after, expectedPlan);
+
+		const storage = new MemoryStorage();
+		const key = Keys.execution.prefix + execution.id;
+		await storage.put(key, execution);
+		await migrateStoredExecutionsToReleaseStageName(storage, Keys.execution.prefix);
+		const durable = await storage.get(key);
+		expect(durable).toEqual(expected);
+
+		const db = new TestD1(migrationsBeforeReleaseStageMigration);
+		await db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)')
+			.bind(execution.id, execution.state, JSON.stringify(execution)).run();
+		db.sqlite.run(readFileSync(join(migrationsDirectory, releaseStageMigration), 'utf8'));
+		const row = db.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get();
+		const migrated: unknown = JSON.parse(String(row?.document));
+		expect(migrated).toEqual(expected);
+		for (const document of [durable, migrated]) {
+			expect(decodeExecutionV1(document).preparation).toMatchObject({
+				_tag: kind,
+				plan: { _tag: 'ReleaseSet' },
+			});
+		}
+	},
+);
+
 test('a legacy release workflow uses the first free name and keeps existing workflows and dispatch inputs', async () => {
 	const inputs = {
 		operation: 'promote',

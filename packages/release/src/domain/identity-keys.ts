@@ -72,6 +72,14 @@ function identifiedBinding(binding: unknown): unknown {
 	return Object.fromEntries(
 		Object.entries(binding).map(([key, value]) => {
 			if (key === 'needs') return [key, mappedStrings(value, identifiedOperationName)];
+			if (key === 'needsJobs' && isRecord(value)) {
+				return [
+					key,
+					Object.fromEntries(
+						Object.entries(value).map(([operation, jobs]) => [identifiedOperationName(operation), jobs]),
+					),
+				];
+			}
 			if (key === 'setup') return [key, identifiedWorkflowSetup(value)];
 			if (key === 'publications') return [key, mappedStrings(value, identifiedPublicationId)];
 			if (key === 'artifactInputs' && Array.isArray(value)) {

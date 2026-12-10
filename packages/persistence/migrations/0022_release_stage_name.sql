@@ -28,6 +28,8 @@ shape(role, key, type, child) AS (VALUES
  ('execution', 'release', 'object', 'releaseReference'),
  ('execution', 'releaseSet', 'object', 'releaseSet'),
  ('execution', 'preparation', 'object', 'preparation'),
+ ('execution', 'managed', 'object', 'preparation'),
+ ('execution', 'plan', 'object', 'plan'),
  ('releaseReference', 'publications', 'array', 'publicationObjects'),
  ('releaseSet', 'required', 'array', 'publicationList'),
  ('releaseSet', 'mustPublish', 'array', 'publicationList'),

@@ -87,8 +87,11 @@ function renamedExecution(execution: Record<string, unknown>, operations: Rename
 							)
 							: value,
 					];
+				case 'managed':
 				case 'preparation':
 					return [field, isRecord(value) ? mapField(value, 'plan', plan => renamedPlan(plan, operations)) : value];
+				case 'plan':
+					return [field, renamedPlan(value, operations)];
 				default:
 					return [field, value];
 			}
