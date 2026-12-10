@@ -4,17 +4,27 @@ CREATE TABLE pypi_purl_renames (
  current TEXT NOT NULL
 );
 
+-- Group document sources to stay within D1's compound SELECT limit.
 WITH
-documents(value) AS (
+repository_documents(value) AS (
  SELECT document FROM repositories
  UNION ALL SELECT document FROM onboarding
  UNION ALL SELECT document FROM preparations
- UNION ALL SELECT document FROM executions
+),
+execution_documents(value) AS (
+ SELECT document FROM executions
  UNION ALL SELECT view FROM executions
  UNION ALL SELECT document FROM release_sets
- UNION ALL SELECT document FROM releases
+),
+release_documents(value) AS (
+ SELECT document FROM releases
  UNION ALL SELECT document FROM release_events
  UNION ALL SELECT document FROM subscription_deliveries
+),
+documents(value) AS (
+ SELECT value FROM repository_documents
+ UNION ALL SELECT value FROM execution_documents
+ UNION ALL SELECT value FROM release_documents
 ),
 legacy_fields AS MATERIALIZED (
  SELECT t.atom, t.key
