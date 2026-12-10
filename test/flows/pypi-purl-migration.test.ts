@@ -19,13 +19,19 @@ const discovered = {
 	version: '1.0.0',
 	identity: { type: 'pypi', name: 'lint-py', version: '1.0.0' },
 } as const;
+const qualifiedLegacy = 'pkg:generic/pypi/Lint_Py?file_name=Lint_Py.whl';
+const qualifiedCurrent = 'pkg:pypi/lint-py?file_name=Lint_Py.whl';
+const versionedLegacy = 'pkg:generic/pypi/Lint_Py@1.0.0RC1?file_name=Lint_Py-1.0.0RC1.whl#Wheel_Data/METADATA';
+const versionedCurrent = 'pkg:pypi/lint-py@1.0.0rc1?file_name=Lint_Py-1.0.0RC1.whl#Wheel_Data/METADATA';
+const subpathLegacy = 'pkg:generic/pypi/Lint_Py#Wheel_Data/METADATA';
+const subpathCurrent = 'pkg:pypi/lint-py#Wheel_Data/METADATA';
 
 const legacy = {
 	id: 'pkg:generic/pypi/Lint_Py',
 	release: 'pkg:generic/pypi/lint_py@1.0.0RC1',
 	other: 'pkg:generic/other/lint_py',
-	references: ['pkg:generic/pypi/lint_py', 'pkg:npm/widget'],
-	needs: { 'pkg:generic/pypi/lint_py': ['pkg:npm/widget'] },
+	references: ['pkg:generic/pypi/lint_py', 'pkg:npm/widget', qualifiedLegacy, versionedLegacy, subpathLegacy],
+	needs: { 'pkg:generic/pypi/lint_py': ['pkg:npm/widget'], [qualifiedLegacy]: [versionedLegacy] },
 	publicationSteps: { 'pkg:generic/pypi/Lint_Py': { job: 'publish', required: true, attempts: 1, steps: [2] } },
 	identity: { type: 'generic', namespace: 'pypi', name: 'Lint_Py', version: '1.0.0' },
 	unrelated: { type: 'generic', namespace: 'other', name: 'Lint_Py' },
@@ -34,8 +40,8 @@ const current = {
 	id: 'pkg:pypi/lint-py',
 	release: 'pkg:pypi/lint-py@1.0.0rc1',
 	other: 'pkg:generic/other/lint_py',
-	references: ['pkg:pypi/lint-py', 'pkg:npm/widget'],
-	needs: { 'pkg:pypi/lint-py': ['pkg:npm/widget'] },
+	references: ['pkg:pypi/lint-py', 'pkg:npm/widget', qualifiedCurrent, versionedCurrent, subpathCurrent],
+	needs: { 'pkg:pypi/lint-py': ['pkg:npm/widget'], [qualifiedCurrent]: [versionedCurrent] },
 	publicationSteps: { 'pkg:pypi/lint-py': { job: 'publish', required: true, attempts: 1, steps: [2] } },
 	identity: { type: 'pypi', name: 'lint-py', version: '1.0.0' },
 	unrelated: { type: 'generic', namespace: 'other', name: 'Lint_Py' },
