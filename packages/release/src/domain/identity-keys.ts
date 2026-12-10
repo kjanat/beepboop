@@ -29,6 +29,7 @@ import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
+import { alreadyPrepared } from '@/release/domain/planning/editors.ts';
 import type { PlannedOperation, ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 const identifiedConfiguration = mutableStruct(Struct.omit(configurationValue.fields, ['actionsRevision']));
@@ -234,17 +235,38 @@ function identifiedReleaseSetOperations(operations: readonly PlannedOperation[])
 	});
 }
 
+function identifiedPlanDiagnostics(plan: ReleasePlan | ReleaseSetPlan): string[] {
+	const alreadyPreparedDiagnostics = new Set(
+		('groups' in plan ? plan.groups.map(group => group.version) : [plan.version])
+			.map(version => alreadyPrepared(version, plan.sourceSha)),
+	);
+	return plan.diagnostics.map(diagnostic => {
+		switch (diagnostic) {
+			case 'Preparation workflow must regenerate lockfiles and generated version carriers before the release':
+				return 'Preparation workflow must regenerate lockfiles and generated version carriers before promotion';
+			case 'Preparation workflow must regenerate lockfiles before the release':
+				return 'Preparation workflow must regenerate lockfiles before promotion';
+			default:
+				return alreadyPreparedDiagnostics.has(diagnostic)
+					? diagnostic.replace('Preparing creates its release', 'Preparing creates its promotion')
+					: diagnostic;
+		}
+	});
+}
+
 export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
 ): Effect.Effect<string, DomainError> {
 	const { _tag: _kind, ...fields } = plan;
+	const diagnostics = identifiedPlanDiagnostics(plan);
 	const identifiedPlan = 'packages' in fields
 		? {
 			...fields,
 			packages: fields.packages.map(pkg => ({ ...pkg, versionSource: versionSourceText(pkg.versionSource) })),
+			diagnostics,
 		}
-		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations) };
+		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations), diagnostics };
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
 			plan: identifiedPlan,
