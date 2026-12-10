@@ -1,4 +1,4 @@
-import { Effect, Option, Result } from 'effect';
+import { Effect, Option, Result, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
@@ -7,10 +7,11 @@ import type { DispatchedExecution } from '@/domain/dispatched-execution.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates } from '@/domain/execution-state-groups.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
-import { array, record } from '@/domain/parsing/schema-result.ts';
+import { array, record, stringsSchema } from '@/domain/parsing/schema-result.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
+import { repositoryNameParts, validRepository } from '@/domain/repository-name.ts';
 import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
@@ -18,6 +19,8 @@ import type { Permissions } from '@/github/app.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
 import type { WorkflowEventName } from '@/github/events.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
+import { safeDecode } from '@/kernel/schema/structs.ts';
 
 export const issuablePermissions = ['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata'] as const;
 export type IssuablePermission = (typeof issuablePermissions)[number];
@@ -31,6 +34,17 @@ export interface TokenIssuer {
 	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError>;
 	freshInstallationToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
+}
+
+type InstallationTokenIssuer = Pick<TokenIssuer, 'botIdentity' | 'freshInstallationToken'>;
+
+export interface CrossRepositoryTokenIssuer extends InstallationTokenIssuer {
+	defaultRevision: TokenIssuer['defaultRevision'];
+	defaultBranchFile(
+		name: string,
+		path: string,
+	): Effect.Effect<{ repositoryId: number; source: string } | undefined, DomainError>;
+	readWorkflowRun(name: string, id: number, runId: number): Effect.Effect<GitHubWorkflowRun, DomainError>;
 }
 
 const publishWorkflowFile = 'publish-actions.yml';
@@ -197,10 +211,97 @@ export function issueWorkflowToken(
 		} else {
 			permissions = yield* tokenPermissions(body.permissions);
 		}
-		const bot = body.includeBotIdentity ? yield* issuer.botIdentity : undefined;
-		const token = yield* issuer.freshInstallationToken(identity.repository, identity.repositoryId, permissions);
+		return yield* mintWorkflowToken(
+			identity,
+			{ name: identity.repository, id: identity.repositoryId },
+			permissions,
+			body.includeBotIdentity,
+			issuer,
+			log,
+		);
+	});
+}
+
+const tokenReadersPath = '.github/beepboop-token-readers.json';
+const tokenReaders = Schema.fromJsonString(stringsSchema);
+
+function isCrossRepositoryCaller(
+	identity: RunIdentity,
+	ownerId: number,
+	issuer: CrossRepositoryTokenIssuer,
+): Effect.Effect<boolean, DomainError> {
+	return Effect.gen(function*() {
+		if (identity.event === 'pull_request') {
+			const run = yield* issuer.readWorkflowRun(identity.repository, identity.repositoryId, identity.runId);
+			// GitHub's OIDC repository claim identifies the base repository even for a fork PR.
+			return run.id === identity.runId && run.repository.id === identity.repositoryId
+				&& run.event === identity.event && run.run_attempt === identity.runAttempt
+				&& run.head_repository?.id === identity.repositoryId;
+		}
+		if (identity.event !== 'push' && !(identity.event === 'workflow_dispatch' && identity.actorId === ownerId)) {
+			return false;
+		}
+		const revision = yield* issuer.defaultRevision(identity.repository, identity.repositoryId);
+		return identity.ref === revision.ref;
+	});
+}
+
+export function issueCrossRepositoryToken(
+	identity: RunIdentity,
+	repository: string,
+	body: TokenRequest,
+	ownerId: number,
+	issuer: CrossRepositoryTokenIssuer,
+	log: Pick<TokenAudit, 'audit'>,
+): Effect.Effect<{ token: string; bot?: BotIdentity }, DomainError> {
+	return Effect.gen(function*() {
+		const target = repositoryNameParts(repository);
+		const caller = repositoryNameParts(identity.repository);
+		if (!target || !caller || target.owner.toLowerCase() !== caller.owner.toLowerCase()) {
+			return yield* forbidden('Cross-repository tokens require a repository from the same owner');
+		}
+		const permissions = body.permissions ?? { contents: 'read' };
+		if (body.purpose !== undefined || permissions.contents !== 'read' || Object.keys(permissions).length !== 1) {
+			return yield* forbidden('Cross-repository tokens allow only contents:read without a purpose');
+		}
+		if (!(yield* isCrossRepositoryCaller(identity, ownerId, issuer))) {
+			return yield* forbidden('Workflow run is not eligible for cross-repository tokens');
+		}
+		const policy = yield* issuer.defaultBranchFile(repository, tokenReadersPath);
+		const readers = safeDecode(tokenReaders, policy?.source);
+		if (
+			!policy || !readers.success || !readers.data.every(validRepository)
+			|| !readers.data.some(name => name.toLowerCase() === identity.repository.toLowerCase())
+		) {
+			return yield* forbidden(
+				'Calling repository is not authorized by the target repository for cross-repository tokens',
+			);
+		}
+		return yield* mintWorkflowToken(
+			identity,
+			{ name: repository, id: policy.repositoryId },
+			{ contents: 'read' },
+			body.includeBotIdentity,
+			issuer,
+			log,
+		);
+	});
+}
+
+function mintWorkflowToken(
+	identity: RunIdentity,
+	target: { name: string; id: number },
+	permissions: Permissions,
+	includeBotIdentity: boolean,
+	issuer: InstallationTokenIssuer,
+	log: Pick<TokenAudit, 'audit'>,
+): Effect.Effect<{ token: string; bot?: BotIdentity }, DomainError> {
+	return Effect.gen(function*() {
+		const bot = includeBotIdentity ? yield* issuer.botIdentity : undefined;
+		const token = yield* issuer.freshInstallationToken(target.name, target.id, permissions);
 		const granted = Object.entries(permissions).map(([name, level]) => `${name}:${level}`).join(',');
-		yield* log.audit(runAttemptActor(identity), 'token.issued', `${identity.repository} ${granted}`);
+		const scope = target.name === identity.repository ? target.name : `${identity.repository} -> ${target.name}`;
+		yield* log.audit(runAttemptActor(identity), 'token.issued', `${scope} ${granted}`);
 		return { token, ...(bot ? { bot } : {}) };
 	});
 }

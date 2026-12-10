@@ -42,6 +42,7 @@ import { refPlanSchema } from '@/domain/refs.ts';
 import { checkChoices, releaseGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
+import { validRepository } from '@/domain/repository-name.ts';
 import { repositoryView } from '@/domain/repository-release-view.ts';
 import { setupApplyRequest, setupApplyResponse, setupPreviewRequest } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
@@ -554,6 +555,7 @@ export const routes = {
 		idempotent: false,
 		request: mutableStruct({
 			permissions: Schema.optional(requestedPermissions),
+			repository: Schema.optional(refined(Schema.String, validRepository, 'Expected a repository in owner/name form')),
 			purpose: Schema.optional(Schema.Literals(tokenPurposes)),
 			includeBotIdentity: Schema.optional(Schema.Boolean),
 			identity: Schema.optional(Schema.Boolean),

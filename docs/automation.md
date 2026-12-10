@@ -1287,15 +1287,16 @@ pass a `target` input such as `owner/repo#123`.
 
 ## Repository token
 
-`actions/token` gives a workflow a Beepboop App installation token for its own
-repository. Pushes and pull requests that use this token start workflow runs.
+`actions/token` gives a workflow a Beepboop App installation token. It defaults
+to the workflow's repository. Pushes and pull requests that use a write token
+start workflow runs.
 Pushes and pull requests that use `GITHUB_TOKEN` start none.
 
 The job needs `id-token: write`. The repository must belong to the owner
-account. The owner account must have started the run, or a Beepboop operation
-must have dispatched it. Push runs and same-repository `pull_request` runs
-qualify. Beepboop refuses `pull_request_target` runs. Unenrolled repositories
-qualify too. Other bots, apps and users get no token.
+account. For a token scoped to the calling repository, the owner account must
+have started the run or a Beepboop operation must have dispatched it. Push runs
+and same-repository `pull_request` runs qualify. Unenrolled repositories qualify
+too. Beepboop refuses `pull_request_target` runs.
 
 ```yaml
 - uses: kjanat/beepboop/actions/token@v1
@@ -1312,9 +1313,9 @@ The action takes `permission-contents`, `permission-pull-requests`,
 `permission-metadata`, each `read` or `write`. It also takes the same
 permissions as one `permissions` JSON object, such as
 `{"contents":"write","pull_requests":"write"}`. The action refuses a step that
-sets both forms. Without either form, the token gets contents and pull requests
-write. Outside the `publish-actions` purpose, the token route refuses every
-other permission.
+sets both forms. For the workflow's own repository, the token gets contents and
+pull requests write by default. Outside the `publish-actions` purpose, the token
+route refuses every other permission.
 
 The action also outputs `bot-login`, `bot-id` and `bot-email`. Beepboop
 resolves them from the configured App and its GitHub bot user. Use those outputs
@@ -1355,6 +1356,34 @@ identity. PR runs, other workflow files and stale revisions cannot obtain this
 token. Deploy the service through Cloudflare Builds before you use the updated
 action. The App installation must have approved Contents and Workflows write
 access. The action leaves installation permissions unchanged.
+
+### Read another repository
+
+Set `repository` to `owner/name` to read another repository. Both repositories
+must belong to the same owner and the Beepboop App must have active access to
+the target. The target opts in by committing a regular file named
+`.github/beepboop-token-readers.json` on its default branch. The file contains a
+JSON array of repositories allowed to read it, for example `["owner/build"]`.
+Each entry authorizes eligible runs from the listed repository.
+
+The token is scoped to that target and defaults to `contents: read`. Any
+explicit permissions must consist of `contents: read` alone. Leave `purpose`
+unset. Beepboop allows pushes to the caller's default branch, pull requests
+whose head belongs to the calling repository, and owner-started manual runs on
+the caller's default branch. The token audit entry names both repositories.
+
+```yaml
+- uses: kjanat/beepboop/actions/token@v1
+  id: dependency-token
+  with:
+    repository: owner/private-dependency
+- uses: actions/checkout@v7
+  with:
+    repository: owner/private-dependency
+    token: ${{ steps.dependency-token.outputs.token }}
+    path: private-dependency
+    persist-credentials: false
+```
 
 ## Pull request from a workflow
 

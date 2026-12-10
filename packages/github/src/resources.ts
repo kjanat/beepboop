@@ -101,6 +101,7 @@ export const issueEventSchema = mutableStruct({ event: Schema.String, commit_id:
 export const workflowRunSchema = mutableStruct({
 	id: countSchema,
 	repository: identified,
+	head_repository: Schema.optional(Schema.NullOr(identified)),
 	display_title: textSchema,
 	path: textSchema,
 	event: githubRunEvent,

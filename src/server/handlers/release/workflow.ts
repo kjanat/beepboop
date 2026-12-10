@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
-import { issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import type { Actor } from '@/domain/audit.ts';
+import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
@@ -95,28 +95,29 @@ export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
 		(input, { env, identity, service }) =>
-			(input.identity === undefined
-				? Effect.void
-				: deprecatedField(routes.workflowToken, 'identity', 'includeBotIdentity')).pipe(
-					Effect.andThen(issueWorkflowToken(
-						identity,
-						{
-							permissions: input.permissions,
-							purpose: input.purpose,
-							includeBotIdentity: input.includeBotIdentity ?? input.identity ?? false,
-							executionId: input.executionId,
-						},
-						env.ownerId,
-						service.gateway,
-						{
-							audit: (actor, action, target) => service.store.audit(actor, action, target),
-							execution: id =>
-								service.coordinators.execution(identity.repositoryId, id).pipe(
-									Effect.map(execution => execution && dispatchedExecution(execution)),
-								),
-						},
-					)),
-				),
+			Effect.gen(function*() {
+				if (input.identity !== undefined) {
+					yield* deprecatedField(routes.workflowToken, 'identity', 'includeBotIdentity');
+				}
+				const body = {
+					permissions: input.permissions,
+					purpose: input.purpose,
+					includeBotIdentity: input.includeBotIdentity ?? input.identity ?? false,
+					executionId: input.executionId,
+				};
+				const log = {
+					audit: (actor: Actor, action: AuditAction, target: string) => service.store.audit(actor, action, target),
+					execution: (id: ExecutionId) =>
+						service.coordinators.execution(identity.repositoryId, id).pipe(
+							Effect.map(execution => execution && dispatchedExecution(execution)),
+						),
+				};
+				const target = input.repository;
+				if (target !== undefined && target.toLowerCase() !== identity.repository.toLowerCase()) {
+					return yield* issueCrossRepositoryToken(identity, target, body, env.ownerId, service.gateway, log);
+				}
+				return yield* issueWorkflowToken(identity, body, env.ownerId, service.gateway, log);
+			}),
 	),
 	workflowStart: workflow(routes.workflowStart, (input, context) =>
 		Effect.gen(function*() {

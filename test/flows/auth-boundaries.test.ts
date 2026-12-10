@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { defined } from '@root/test/support/defined.ts';
+import type { Repository } from '@root/test/support/github.ts';
+import { ownerId } from '@root/test/support/github.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -53,6 +56,161 @@ test('an issued workflow token is audited under the run attempt actor', async ()
 	const row = await world.db.prepare("SELECT actor_json FROM audit WHERE action='token.issued'").first();
 	const stored = Schema.decodeUnknownSync(Schema.Struct({ actor_json: Schema.fromJsonString(Schema.Unknown) }))(row);
 	expect(stored.actor_json).toEqual({ kind: 'run', runId: 7, repositoryId: expect.any(Number), runAttempt: 1 });
+});
+
+test('explicitly naming the calling repository preserves same-repository permissions', async () => {
+	expect((await workflowToken({ repository: 'octo/widget', permissions: { contents: 'write' } })).status).toBe(200);
+	expect(world.github.tokenPermissions.at(-1)).toEqual({ contents: 'write' });
+});
+
+const tokenReadersPath = '.github/beepboop-token-readers.json';
+const defaultBranchRef = 'refs/heads/main';
+const dependencyUpdateActorId = 42;
+
+function tokenRepositories(readers: string | null = '["octo/build"]') {
+	const caller = world.github.create('octo/build', { 'README.md': 'Build repository' });
+	const target = world.github.create('octo/dependency', {
+		'README.md': 'Private dependency',
+		...(readers === null ? {} : { [tokenReadersPath]: readers }),
+	});
+	target.private = true;
+	return { caller, target };
+}
+
+async function crossRepositoryToken(caller: Repository, target: Repository, options: {
+	event?: string;
+	ref?: string;
+	actorId?: number;
+	headRepositoryId?: number | null;
+	runEvent?: string;
+	runAttempt?: number;
+	body?: Record<string, unknown>;
+} = {}) {
+	const { event = 'push', ref = defaultBranchRef, actorId = ownerId, headRepositoryId, runEvent, runAttempt, body } =
+		options;
+	const sha = world.github.head(caller);
+	const runId = 700 + caller.runs.length;
+	caller.runs.push({
+		id: runId,
+		path: '.github/workflows/build.yml',
+		event: runEvent ?? event,
+		headSha: sha,
+		headBranch: ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : 'dependency-update',
+		...(headRepositoryId === undefined ? {} : { headRepositoryId }),
+		status: 'in_progress',
+		conclusion: null,
+		attempt: runAttempt ?? 1,
+		title: 'Build',
+		inputs: {},
+	});
+	const token = await world.runToken({ repository: caller, runId, sha, file: 'build.yml', ref, event, actorId });
+	const response = await world.handle(
+		new Request(`${origin}/api/workflow/token`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ repository: target.name, ...body }),
+		}),
+	);
+	const decoded = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.optional(Schema.String) }))(
+		await response.json(),
+	);
+	return { status: response.status, token: decoded.token };
+}
+
+function issuedTokenAuditTargets(): string[] {
+	return world.db.sqlite.query<{ target: string }, []>("SELECT target FROM audit WHERE action='token.issued'")
+		.all().map(row => row.target);
+}
+
+test.each(
+	[
+		['a merge push', 'push', defaultBranchRef, dependencyUpdateActorId],
+		['a same-repository dependency PR', 'pull_request', 'refs/pull/42/merge', dependencyUpdateActorId],
+		['an owner manual run', 'workflow_dispatch', defaultBranchRef, ownerId],
+	] as const,
+)('a cross-repository token scopes %s to the opted-in target', async (_, event, ref, actorId) => {
+	const { caller, target } = tokenRepositories();
+	const issued = await crossRepositoryToken(caller, target, { event, ref, actorId });
+	expect(issued.status).toBe(200);
+	expect(world.github.tokenPermissions.at(-1)).toEqual({ contents: 'read' });
+	const token = defined(issued.token);
+	const read = (repository: Repository) => world.github.handle(new Request(
+		`https://api.github.com/repos/${repository.name}/contents/README.md`,
+		{ headers: { Authorization: `Bearer ${token}` } },
+	));
+	expect((await read(target)).status).toBe(200);
+	expect((await read(caller)).status).toBe(404);
+	const audit = issuedTokenAuditTargets();
+	expect(audit).toHaveLength(1);
+	expect(audit[0]).toContain(caller.name);
+	expect(audit[0]).toContain(target.name);
+});
+
+test('a cross-repository token accepts only contents read and refuses an action purpose', async () => {
+	const { caller, target } = tokenRepositories();
+	const read = { contents: 'read' };
+	for (const body of [
+		{ permissions: { contents: 'write' } },
+		{ permissions: { contents: 'read', pull_requests: 'read' } },
+		{ permissions: {} },
+		{ permissions: read, purpose: 'publish-actions' },
+	]) {
+		expect(await crossRepositoryToken(caller, target, { body })).toEqual({ status: 403, token: undefined });
+	}
+	expect(issuedTokenAuditTargets()).toEqual([]);
+	expect((await crossRepositoryToken(caller, target, { body: { permissions: read } })).status).toBe(200);
+});
+
+test('cross-repository tokens require the target to opt in on its installed default branch', async () => {
+	const { caller, target } = tokenRepositories(null);
+	const validReaders = JSON.stringify([caller.name]);
+	target.refs.set('heads/opt-in', world.github.head(target));
+	world.github.push(target, { [tokenReadersPath]: validReaders }, 'Allow a reader on a branch', 'opt-in');
+	expect(await crossRepositoryToken(caller, target)).toEqual({ status: 403, token: undefined });
+	for (const readers of ['["octo/unrelated"]', '{"readers":["octo/build"]}', '["octo/build", 42]']) {
+		world.github.push(target, { [tokenReadersPath]: readers }, 'Set the reader list');
+		expect(await crossRepositoryToken(caller, target)).toEqual({ status: 403, token: undefined });
+	}
+	const policy = world.github.push(
+		target,
+		{ [tokenReadersPath]: validReaders },
+		'Allow the reader on the default branch',
+	);
+	const entry = defined(target.trees.get(policy.tree)?.get(tokenReadersPath));
+	entry.mode = '120000';
+	expect(await crossRepositoryToken(caller, target)).toEqual({ status: 403, token: undefined });
+	entry.mode = '100644';
+	world.github.uninstall(target);
+	expect(await crossRepositoryToken(caller, target)).toEqual({ status: 403, token: undefined });
+	expect(issuedTokenAuditTargets()).toEqual([]);
+});
+
+test('an installed target owned by another account cannot grant cross-repository access', async () => {
+	const { caller } = tokenRepositories();
+	const target = world.github.create('someone/dependency', { [tokenReadersPath]: JSON.stringify([caller.name]) });
+	target.owner = { id: 73942376, login: 'someone' };
+	expect(await crossRepositoryToken(caller, target)).toEqual({ status: 403, token: undefined });
+	expect(issuedTokenAuditTargets()).toEqual([]);
+});
+
+test('forked PRs, ineligible refs and mismatched GitHub run metadata receive no cross-repository token', async () => {
+	const { caller, target } = tokenRepositories();
+	const fork = world.github.create('someone/build', {});
+	const pr = { event: 'pull_request', ref: 'refs/pull/42/merge', actorId: dependencyUpdateActorId };
+	for (const options of [
+		{ ...pr, headRepositoryId: fork.id },
+		{ ...pr, headRepositoryId: null },
+		{ ...pr, event: 'pull_request_target' },
+		{ ...pr, runEvent: 'push' },
+		{ ...pr, runAttempt: 2 },
+		{ event: 'push', ref: 'refs/heads/feature' },
+		{ event: 'push', ref: 'refs/tags/v1.0.0' },
+		{ event: 'workflow_dispatch', ref: 'refs/heads/feature' },
+		{ event: 'workflow_dispatch', actorId: dependencyUpdateActorId },
+	]) {
+		expect(await crossRepositoryToken(caller, target, options)).toEqual({ status: 403, token: undefined });
+	}
+	expect(issuedTokenAuditTargets()).toEqual([]);
 });
 
 test('the token action always asks for the bot identity and parses its purpose', () => {

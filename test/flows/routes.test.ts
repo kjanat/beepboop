@@ -606,6 +606,38 @@ test('the token action reads permission-* inputs, the permissions JSON, or neith
 	expect(Result.isFailure(both) && both.failure.message).toBe('Set either permissions or the permission-* inputs');
 });
 
+test('the token action defaults to contents read for another repository and forwards explicit settings', async () => {
+	const { requestBody } = await import('@/actions/protocol.ts');
+	const request = (environment: Record<string, string>) =>
+		decodeSync(routes.workflowToken.request, Result.getOrThrow(requestBody('token', environment, 0)));
+	const caller = { GITHUB_REPOSITORY: 'octo/Widget' };
+	const target = { ...caller, TOKEN_REPOSITORY: 'octo/dependency' };
+	expect(request(target)).toEqual({
+		repository: 'octo/dependency',
+		permissions: { contents: 'read' },
+		includeBotIdentity: true,
+	});
+	expect(request({ ...caller, TOKEN_REPOSITORY: 'Octo/widget' })).toEqual({
+		repository: 'Octo/widget',
+		permissions: { contents: 'write', pull_requests: 'write' },
+		includeBotIdentity: true,
+	});
+	expect(request({ ...caller, TOKEN_REPOSITORY: '' })).toEqual({
+		permissions: { contents: 'write', pull_requests: 'write' },
+		includeBotIdentity: true,
+	});
+	expect(request({ ...target, INPUTS: '{"permission-contents":"write"}' }).permissions).toEqual({ contents: 'write' });
+	expect(request({ ...target, PERMISSIONS: '{"issues":"read"}', TOKEN_PURPOSE: 'publish-actions' })).toEqual({
+		repository: 'octo/dependency',
+		permissions: { issues: 'read' },
+		purpose: 'publish-actions',
+		includeBotIdentity: true,
+	});
+	for (const repository of ['dependency', '../dependency', 'octo/..', 'https://github.com/octo/dependency']) {
+		expect(safeDecode(routes.workflowToken.request, { repository }).success).toBe(false);
+	}
+});
+
 test('the public targets schema route serves the checked-in generated contract', async () => {
 	const response = await world.handle(new Request(`${origin}/schema/targets.v1.json`));
 	expect(response.status).toBe(200);

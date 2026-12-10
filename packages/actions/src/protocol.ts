@@ -105,7 +105,11 @@ function permissionInputs(environment: Environment): Result.Result<Record<string
 			return yield* refuse('Set either permissions or the permission-* inputs');
 		}
 		if (separate.length) return Object.fromEntries(separate);
-		return environment.PERMISSIONS ? yield* record(yield* json(environment.PERMISSIONS)) : defaultTokenPermissions;
+		if (environment.PERMISSIONS) return yield* record(yield* json(environment.PERMISSIONS));
+		const { TOKEN_REPOSITORY, GITHUB_REPOSITORY } = environment;
+		return TOKEN_REPOSITORY && TOKEN_REPOSITORY.toLowerCase() !== GITHUB_REPOSITORY?.toLowerCase()
+			? { contents: 'read' }
+			: defaultTokenPermissions;
 	});
 }
 
@@ -220,6 +224,7 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 			case 'token':
 				return {
 					permissions: yield* permissionInputs(environment),
+					...(environment.TOKEN_REPOSITORY ? { repository: environment.TOKEN_REPOSITORY } : {}),
 					...(environment.TOKEN_PURPOSE ? { purpose: yield* tokenPurpose(environment.TOKEN_PURPOSE) } : {}),
 					includeBotIdentity: true,
 					...(executionId ? { executionId } : {}),

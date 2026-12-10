@@ -12,14 +12,17 @@ import { downloadWorkflowArtifact } from '@/github/artifacts.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
 import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
-import type { GitObject } from '@/github/resources.ts';
+import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
+import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
 import { GitHubRejection, GitHubTransport, githubRequest, readGitHubResource } from '@/github/transport.ts';
+import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
@@ -112,6 +115,27 @@ export class RepositoryGateway {
 		return this.token(name, id, { actions: 'read' }).pipe(
 			Effect.flatMap(token => workflowRun(this, { name, id }, runId, token)),
 		);
+	}
+	readWorkflowRun(name: string, id: number, runId: number): Effect.Effect<GitHubWorkflowRun, DomainError> {
+		return this.token(name, id, { actions: 'read' }).pipe(
+			Effect.flatMap(token => readWorkflowRunById(this, name, runId, token)),
+		);
+	}
+	defaultBranchFile(
+		name: string,
+		path: string,
+	): Effect.Effect<{ repositoryId: number; source: string } | undefined, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			if ((yield* this.installation(name)) !== 'active') return undefined;
+			const token = yield* this.token(name, undefined, { contents: 'read' });
+			const repository = yield* this.read(repositorySchema, `/repos/${name}`, token);
+			const branch = yield* readGitRef(this, name, 'heads', repository.default_branch, token);
+			if (branch?.object.type !== 'commit') return undefined;
+			const files = yield* revisionFiles(this, name, branch.object.sha, token);
+			if (!/^100(?:644|755) /.test(files.entries.get(path) ?? '')) return undefined;
+			const source = yield* files.read(path);
+			return source === null ? undefined : { repositoryId: repository.id, source };
+		});
 	}
 	createTag(name: string, id: number, tag: TagRequest): Effect.Effect<void, DomainError> {
 		return this.token(name, id, { contents: 'write', workflows: 'write' }).pipe(
