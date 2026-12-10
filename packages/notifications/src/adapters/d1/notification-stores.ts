@@ -26,10 +26,11 @@ export function d1NotificationStores(db: SqlDatabase | Sql): {
 		},
 		deliveries: {
 			recent: deliveries.recent(),
-			find: id => deliveries.find(id),
+			claim: id => deliveries.claim(id),
 			stage: payload => deliveries.stage(payload),
-			record: (id, record) => deliveries.record(id, record),
-			settle: (id, record) => deliveries.settle(id, record),
+			remainingLease: (claim, revision) => deliveries.remainingLease(claim, revision),
+			record: (claim, record) => deliveries.record(claim, record),
+			exhaust: id => deliveries.exhaust(id),
 		},
 	};
 }

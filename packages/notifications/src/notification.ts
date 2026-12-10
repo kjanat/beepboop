@@ -84,6 +84,18 @@ export type NotificationDelivery =
 		| { state: 'failed'; problem: DeliveryProblem }
 	);
 
+export interface ClaimedDelivery {
+	readonly kind: 'claimed';
+	readonly delivery: NotificationDelivery;
+	readonly lease: string;
+	readonly leaseUntil: number;
+}
+
+export type DeliveryClaim =
+	| ClaimedDelivery
+	| { readonly kind: 'busy'; readonly delaySeconds: number }
+	| { readonly kind: 'settled' };
+
 export function versionChanged(
 	id: string,
 	reference: WatchedPackageReference,

@@ -8,13 +8,18 @@ import type { DeliveryOutcome, NotificationDelivery, RevisedDestination } from '
 export type PostResult = { readonly kind: 'responded'; readonly status: number } | { readonly kind: 'unreachable' };
 
 export interface NotificationPoster {
-	post(kind: NotificationKind, url: URL, payload: VersionChangedPayload): Effect.Effect<PostResult>;
+	post(
+		kind: NotificationKind,
+		url: URL,
+		payload: VersionChangedPayload,
+		remainingLease?: number,
+	): Effect.Effect<PostResult>;
 }
 
 export interface Sender {
 	readonly credentials: CredentialReader['Service'];
 	readonly poster: NotificationPoster;
-	readonly current: (id: string) => Effect.Effect<RevisedDestination | undefined, DomainError>;
+	readonly remainingLease: (revision: number) => Effect.Effect<number, DomainError>;
 }
 
 const slackWebhookHosts: ReadonlySet<string> = new Set(['hooks.slack.com', 'hooks.slack-gov.com']);
@@ -51,11 +56,11 @@ export const send = Effect.fnUntraced(function*(
 			problem: { kind: destination.kind === 'slack' ? 'credential-not-slack-webhook' : 'credential-not-https-url' },
 		};
 	}
-	const current = yield* sender.current(destination.id);
-	if (!current?.enabled || current.revision !== destination.revision) {
+	const remainingLease = yield* sender.remainingLease(destination.revision);
+	if (remainingLease <= 0) {
 		return { state: 'retryable', problem: { kind: 'destination-changed' } };
 	}
-	const result = yield* sender.poster.post(destination.kind, url, payload);
+	const result = yield* sender.poster.post(destination.kind, url, payload, remainingLease);
 	if (result.kind === 'unreachable') return { state: 'retryable', problem: { kind: 'request-failed' } };
 	if (result.status >= 200 && result.status < 300) return { state: 'delivered' };
 	return {

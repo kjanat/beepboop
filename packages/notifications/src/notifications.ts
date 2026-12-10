@@ -1,7 +1,7 @@
 import { Clock, Effect } from 'effect';
 import type { CredentialReader } from '@/credentials/vault.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
-import type { DeliveryProblem, VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
+import type { VersionChangedPayload } from '@/domain/notification-delivery-payloads.ts';
 import type { DestinationInput } from '@/domain/notification-request-and-view-schemas.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -10,6 +10,8 @@ import type { WatchedPackageReference } from '@/domain/watched-registries.ts';
 import { formatWatchedPackage } from '@/domain/watched-registries.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type {
+	ClaimedDelivery,
+	DeliveryClaim,
 	DeliveryRecord,
 	NotificationDelivery,
 	NotificationDeliveryMessage,
@@ -17,7 +19,12 @@ import type {
 	NotificationSubscription,
 	RevisedDestination,
 } from '@/notifications/notification.ts';
-import { changesDeliveryTarget, deliveryDecision, notificationDeliveryMessage } from '@/notifications/notification.ts';
+import {
+	changesDeliveryTarget,
+	deliveryDecision,
+	notificationDeliveryMessage,
+	notificationRetryDelaySeconds,
+} from '@/notifications/notification.ts';
 import type { NotificationPoster } from '@/notifications/send.ts';
 import { send } from '@/notifications/send.ts';
 
@@ -48,13 +55,11 @@ export interface DestinationStore {
 
 export interface DeliveryStore {
 	readonly recent: Effect.Effect<NotificationDelivery[], DomainError>;
-	find(id: string): Effect.Effect<NotificationDelivery | undefined, DomainError>;
+	claim(id: string): Effect.Effect<DeliveryClaim, DomainError>;
 	stage(payload: VersionChangedPayload): Effect.Effect<string[], DomainError>;
-	record(id: string, record: DeliveryRecord): Effect.Effect<void, DomainError>;
-	settle(id: string, record: { readonly state: 'failed'; readonly problem: DeliveryProblem }): Effect.Effect<
-		void,
-		DomainError
-	>;
+	remainingLease(claim: ClaimedDelivery, revision: number): Effect.Effect<number, DomainError>;
+	record(claim: ClaimedDelivery, record: DeliveryRecord): Effect.Effect<boolean, DomainError>;
+	exhaust(id: string): Effect.Effect<number | undefined, DomainError>;
 }
 
 export interface NotificationAudit {
@@ -136,20 +141,25 @@ export class Notifications {
 		return Effect.gen({ self: this }, function*() {
 			const parsed = safeDecode(notificationDeliveryMessage, message.body);
 			if (!parsed.success) return message.ack();
-			const delivery = yield* this.ports.deliveries.find(parsed.data.deliveryId);
-			if (delivery?.state !== 'pending') return message.ack();
+			const claim = yield* this.ports.deliveries.claim(parsed.data.deliveryId);
+			if (claim.kind === 'settled') return message.ack();
+			if (claim.kind === 'busy') return message.retry({ delaySeconds: claim.delaySeconds });
+			const { delivery } = claim;
 			const destination = yield* this.ports.destinations.current(delivery.destinationId);
 			const outcome = yield* send(
 				{
 					credentials: this.ports.credentials,
 					poster: this.ports.poster,
-					current: id => this.ports.destinations.current(id),
+					remainingLease: revision => this.ports.deliveries.remainingLease(claim, revision),
 				},
 				delivery,
 				destination,
 			);
-			const decision = deliveryDecision(outcome, message.attempts);
-			yield* this.ports.deliveries.record(delivery.id, decision.record);
+			const attempts = Math.max(message.attempts, delivery.attempts);
+			const decision = deliveryDecision(outcome, attempts);
+			if (!(yield* this.ports.deliveries.record(claim, decision.record))) {
+				return message.retry({ delaySeconds: notificationRetryDelaySeconds(attempts) });
+			}
 			return decision.kind === 'retry' ? message.retry({ delaySeconds: decision.delaySeconds }) : message.ack();
 		});
 	}
@@ -157,10 +167,12 @@ export class Notifications {
 		return Effect.gen({ self: this }, function*() {
 			const parsed = safeDecode(notificationDeliveryMessage, message.body);
 			if (parsed.success) {
-				yield* this.ports.deliveries.settle(parsed.data.deliveryId, {
-					state: 'failed',
-					problem: { kind: 'attempts-exhausted' },
-				});
+				const body = parsed.data;
+				const delaySeconds = yield* this.ports.deliveries.exhaust(body.deliveryId);
+				// A dead letter cannot retry on its own queue. Give an active lease time to settle on the primary queue.
+				if (delaySeconds !== undefined) {
+					yield* fromPromise(() => this.ports.queue.sendBatch([{ body, delaySeconds }]));
+				}
 			}
 			message.ack();
 		});

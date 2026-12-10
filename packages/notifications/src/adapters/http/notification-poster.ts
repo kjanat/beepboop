@@ -9,12 +9,12 @@ const notificationTimeout = 10_000;
 
 export function fetchNotificationPoster(request: Fetcher): NotificationPoster {
 	return {
-		post: (kind, url, payload) =>
+		post: (kind, url, payload, remainingLease = notificationTimeout) =>
 			fromPromise(signal =>
 				request(url, {
 					method: 'POST',
 					redirect: 'manual',
-					signal: AbortSignal.any([signal, AbortSignal.timeout(notificationTimeout)]),
+					signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(notificationTimeout, remainingLease))]),
 					headers: {
 						'Content-Type': 'application/json',
 						'Idempotency-Key': payload.id,

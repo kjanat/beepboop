@@ -92,7 +92,7 @@ export class NotificationDestinationStore {
 			return this.sql.batch([
 				this.sql.statement('DELETE FROM notification_subscriptions WHERE destination_id=?', id),
 				this.sql.statement(
-					"UPDATE notification_deliveries SET state='failed', problem='{\"kind\":\"destination-removed\"}', updated_at=? WHERE destination_id=? AND state='pending'",
+					"UPDATE notification_deliveries SET state='failed', problem='{\"kind\":\"destination-removed\"}', lease=NULL, lease_until=NULL, updated_at=? WHERE destination_id=? AND state='pending'",
 					clock.currentTimeMillisUnsafe(),
 					id,
 				),

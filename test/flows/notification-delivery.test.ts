@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { call, cliTransport } from '@root/test/support/client.ts';
@@ -82,6 +82,75 @@ test('a queued delivery posts once, records it delivered and acknowledges the me
 	expect(await latest(notifications, id)).not.toHaveProperty('problem');
 });
 
+test('overlapping copies of a queued delivery cannot post or settle while its lease is held', async () => {
+	const sending = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	let sends = 0;
+	const { notifications, id, body } = await staged(async () => {
+		if (++sends === 1) {
+			sending.resolve();
+			await finish.promise;
+		}
+		return new Response(null, { status: 204 });
+	});
+	const original = new FakeQueueMessage(body);
+	const active = world.run(notifications.deliver(original));
+	await sending.promise;
+	const duplicate = new FakeQueueMessage(body);
+	const queued = spyOn(world.notificationQueue, 'sendBatch');
+	try {
+		await world.run(notifications.deliver(duplicate));
+		expect([sends, duplicate.decision]).toEqual([1, { kind: 'retried', delaySeconds: 60 }]);
+		const dead = new FakeQueueMessage(body, notificationQueueMaxRetries + 1);
+		await world.run(notifications.exhausted(dead));
+		expect(dead.decision).toEqual({ kind: 'acked' });
+		expect(queued).toHaveBeenLastCalledWith([{ body, delaySeconds: 60 }]);
+		expect(await latest(notifications, id)).toMatchObject({ state: 'pending', attempts: 1 });
+	} finally {
+		finish.resolve();
+		await active;
+		queued.mockRestore();
+	}
+	expect(original.decision).toEqual({ kind: 'acked' });
+	await world.run(notifications.deliver(duplicate));
+	expect([sends, duplicate.decision]).toEqual([1, { kind: 'acked' }]);
+	expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 1 });
+});
+
+test('an expired claim cannot post or settle a delivery after a replacement claim', async () => {
+	const revealing = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	let sends = 0, reveals = 0;
+	const { notifications, id, body } = await staged(async () => {
+		sends++;
+		return new Response(null, { status: 503 });
+	}, () => Effect.promise(async () => {
+		if (++reveals === 1) {
+			revealing.resolve();
+			await finish.promise;
+		}
+		return 'https://example.test/hook';
+	}));
+	const expired = new FakeQueueMessage(body);
+	const active = world.run(notifications.deliver(expired));
+	await revealing.promise;
+	const replacement = new FakeQueueMessage(body);
+	try {
+		await world.db.prepare('UPDATE notification_deliveries SET lease_until=? WHERE id=?').bind(1, id).run();
+		await world.run(notifications.deliver(replacement));
+	} finally {
+		finish.resolve();
+		await active;
+	}
+	expect(sends).toBe(1);
+	expect(replacement.decision).toEqual({ kind: 'retried', delaySeconds: 60 });
+	expect(await latest(notifications, id)).toMatchObject({
+		state: 'pending',
+		attempts: 2,
+		problem: { kind: 'http-status', status: 503 },
+	});
+});
+
 test('a delivery reads its destination credential as that notification destination', async () => {
 	const readers: Actor[] = [];
 	const { notifications, destination, body } = await staged(delivered, (_, actor) => {
@@ -92,11 +161,11 @@ test('a delivery reads its destination credential as that notification destinati
 	expect(readers).toEqual([{ kind: 'notification', destination }]);
 });
 
-test('a retryable response keeps the row pending and retries the message with a growing delay', async () => {
+test('a retryable response keeps the row pending and shares the retry budget across queued copies', async () => {
 	const { notifications, id, body } = await staged(async () => new Response(null, { status: 503 }));
 	const first = new FakeQueueMessage(body, 1);
 	await world.run(notifications.deliver(first));
-	const second = new FakeQueueMessage(body, 2);
+	const second = new FakeQueueMessage(body, 1);
 	await world.run(notifications.deliver(second));
 	expect([first.decision, second.decision]).toEqual([
 		{ kind: 'retried', delaySeconds: 30 },
@@ -107,6 +176,13 @@ test('a retryable response keeps the row pending and retries the message with a 
 		attempts: 2,
 		problem: { kind: 'http-status', status: 503 },
 	});
+	for (let attempt = 3; attempt <= notificationQueueMaxRetries + 1; attempt++) {
+		await world.run(notifications.deliver(new FakeQueueMessage(body, 1)));
+	}
+	const repeated = new FakeQueueMessage(body);
+	await world.run(notifications.deliver(repeated));
+	expect(repeated.decision).toEqual({ kind: 'acked' });
+	expect(await latest(notifications, id)).toMatchObject({ state: 'failed', attempts: notificationQueueMaxRetries + 1 });
 });
 
 test('the final attempt of a retryable delivery records it failed and acknowledges the message', async () => {

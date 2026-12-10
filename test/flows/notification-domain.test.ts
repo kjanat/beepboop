@@ -34,13 +34,13 @@ const destination: RevisedDestination = {
 	revision: 0,
 };
 
-function sender(credential: string | undefined, result: PostResult, target = destination): Sender {
+function sender(credential: string | undefined, result: PostResult): Sender {
 	return {
 		credentials: {
 			reveal: () => credential === undefined ? Effect.fail(precondition('unavailable')) : Effect.succeed(credential),
 		},
 		poster: { post: () => Effect.succeed(result) },
-		current: () => Effect.succeed(target),
+		remainingLease: () => Effect.succeed(60_000),
 	};
 }
 
@@ -69,7 +69,7 @@ test('sending maps the credential, the destination and the response to one outco
 		problem: { kind: 'credential-not-https-url' },
 	});
 	const slack: RevisedDestination = { ...destination, kind: 'slack' };
-	expect(await outcome(sender('https://example.test/hook', responded(204), slack), slack)).toEqual({
+	expect(await outcome(sender('https://example.test/hook', responded(204)), slack)).toEqual({
 		state: 'failed',
 		problem: { kind: 'credential-not-slack-webhook' },
 	});
@@ -116,10 +116,11 @@ test('saving a destination that changed meanwhile is a stale-revision conflict',
 	};
 	const deliveries: DeliveryStore = {
 		recent: Effect.succeed([]),
-		find: () => Effect.undefined,
+		claim: () => Effect.succeed({ kind: 'settled' }),
 		stage: () => Effect.succeed([]),
-		record: () => Effect.void,
-		settle: () => Effect.void,
+		remainingLease: () => Effect.succeed(0),
+		record: () => Effect.succeed(false),
+		exhaust: () => Effect.undefined,
 	};
 	const notifications = new Notifications({
 		audit: { record: () => Effect.void },
