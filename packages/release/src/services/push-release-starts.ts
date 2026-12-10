@@ -31,7 +31,7 @@ import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
-import { executionId } from '@/release/domain/identity-keys.ts';
+import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
@@ -500,8 +500,14 @@ export class PushReleaseStarts {
 					)
 					.sort((left, right) => right.id - left.id)[0];
 				if (!run) continue;
-				const observed = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
-				if (!(yield* this.ports.execution(repository.id, observed))) {
+				const { existing } = yield* resolveObservedExecution(
+					id => this.ports.execution(repository.id, id),
+					repository.id,
+					streamName,
+					operation,
+					{ kind: 'observed', runId: run.id },
+				);
+				if (!existing) {
 					yield* this.ports.observeRun(repository.id, run.id);
 					yield* this.ports.audit(beepboopActor, 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
 				}

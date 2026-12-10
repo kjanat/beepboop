@@ -8,6 +8,7 @@ import type { WorkflowJobs } from '@/discovery/domain/workflow-analysis/job-gate
 import { gateState, resolvable, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import {
 	matchesPackage,
 	packageId,
@@ -37,7 +38,7 @@ import type { Observation } from '@/release/adapters/do/keys.ts';
 import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { executionId } from '@/release/domain/identity-keys.ts';
+import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
 import { observedVersion, placeholderVersion } from '@/release/domain/planning/managers.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
@@ -82,14 +83,20 @@ export class RunObservation extends Context.Service<RunObservation, {
 				let waiting = false;
 				let workflow: WorkflowJobs | null | undefined;
 				let jobs: RunJob[] | undefined;
-				const ready: { stream: StreamName; operation: string; needed: string }[] = [];
+				const ready: { stream: StreamName; operation: string; needed: string; id: ExecutionId }[] = [];
 				for (const [streamName, stream] of streamEntries(repository.configuration.streams)) {
 					for (const [operation, binding] of Object.entries(stream.workflows)) {
 						for (const [needed, required] of Object.entries(binding.needsJobs ?? {})) {
 							const neededBinding = stream.workflows[needed];
 							if (!neededBinding || run.path !== workflowPath(neededBinding.file)) continue;
-							const id = yield* executionId(repository.id, streamName, operation, { kind: 'observed', runId: run.id });
-							if (yield* executions.stored(id)) continue;
+							const { id, existing } = yield* resolveObservedExecution(
+								executions.stored,
+								repository.id,
+								streamName,
+								operation,
+								{ kind: 'observed', runId: run.id },
+							);
+							if (existing) continue;
 							if (workflow === undefined) {
 								const source = yield* gateway.file(repository.name, run.path, run.head_sha, token);
 								workflow = (source === null ? undefined : workflowJobs(source)) ?? null;
@@ -98,7 +105,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							jobs ??= yield* runJobs(gateway, repository.name, run, token);
 							const gate = gateState(workflow, required, jobs);
 							if (gate === 'waiting') waiting = true;
-							if (gate === 'ready') ready.push({ stream: streamName, operation, needed });
+							if (gate === 'ready') ready.push({ stream: streamName, operation, needed, id });
 						}
 					}
 				}
@@ -115,6 +122,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 						trigger: parent.trigger,
 						sourceSha: parent.sourceSha,
 						...(parent.version ? { version: parent.version } : {}),
+						observedIdentity: { id: gate.id, read: executions.stored },
 					});
 					yield* executions.put({ ...next, dependencies: next.dependencies.filter(id => id !== parent.id) });
 				}
@@ -161,10 +169,15 @@ export class RunObservation extends Context.Service<RunObservation, {
 						const manifestVersions = !tagged
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
 						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
-						const id = yield* executionId(repository.id, streamName, operation, trigger);
-						if (yield* executions.exists(id)) {
-							const previous = yield* executions.get(id);
-							if (previous.state === 'succeeded' || (previous.runAttempt ?? 0) >= run.run_attempt) continue;
+						const { id, existing } = yield* resolveObservedExecution(
+							executions.stored,
+							repository.id,
+							streamName,
+							operation,
+							trigger,
+						);
+						if (existing && (existing.state === 'succeeded' || (existing.runAttempt ?? 0) >= run.run_attempt)) {
+							continue;
 						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);
 						const created = yield* createExecution(repository, {
@@ -174,6 +187,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							sourceSha: snapshot.sha,
 							version,
 							observed: true,
+							observedIdentity: { id, read: executions.stored },
 						});
 						const dependencies = (yield* executions.all).filter(other =>
 							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'

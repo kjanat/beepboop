@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -16,7 +17,7 @@ import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { executionId } from '@/release/domain/identity-keys.ts';
+import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
 import { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
@@ -52,7 +53,6 @@ export class Executions extends Context.Service<Executions, {
 	readonly read: Effect.Effect<Journaled, DomainError>;
 	readonly all: Effect.Effect<Execution[], DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
-	readonly exists: (id: string) => Effect.Effect<boolean, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly commit: (
@@ -102,31 +102,38 @@ export class Executions extends Context.Service<Executions, {
 				);
 			const commit = (entries: readonly [Committed, ...Committed[]], extra?: readonly Write[]) =>
 				journal.commit(entries, extra).pipe(Effect.andThen(history.record(entries)));
-			const pendingContinuations = Effect.fnUntraced(function*(observed: Execution) {
+			const missingContinuations = Effect.fnUntraced(function*(observed: Execution) {
 				if (observed.state !== 'succeeded' || observed.trigger.kind !== 'observed') return [];
 				const bindings = Object.entries(observed.configuration.streams[observed.stream]?.workflows ?? {}).filter((
 					[, binding],
 				) => binding.mode !== 'observe' && binding.needs?.includes(observed.operation));
-				const missing: string[] = [];
+				const missing: { operation: string; id: ExecutionId }[] = [];
 				for (const [operation] of bindings) {
-					const id = yield* executionId(observed.repositoryId, observed.stream, operation, observed.trigger);
-					if (!(yield* stored(id))) missing.push(operation);
+					const { id, existing } = yield* resolveObservedExecution(
+						stored,
+						observed.repositoryId,
+						observed.stream,
+						operation,
+						observed.trigger,
+					);
+					if (!existing) missing.push({ operation, id });
 				}
 				return missing;
 			});
 			const continuations = Effect.fnUntraced(function*(observed: Execution) {
-				const missing = yield* pendingContinuations(observed);
+				const missing = yield* missingContinuations(observed);
 				if (!missing.length) return [];
 				const record = yield* revisions.get(observed.repositoryId);
 				if (!record) return yield* precondition('Repository unavailable while completing observed execution');
 				const next: Execution[] = [];
-				for (const operation of missing) {
+				for (const { operation, id } of missing) {
 					const execution = yield* deriveExecution(observed, record, {
 						stream: observed.stream,
 						operation,
 						trigger: observed.trigger,
 						sourceSha: observed.sourceSha,
 						...(observed.version ? { version: observed.version } : {}),
+						observedIdentity: { id, read: stored },
 					});
 					next.push(identifyExecution(execution));
 				}
@@ -185,11 +192,13 @@ export class Executions extends Context.Service<Executions, {
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
 				stored,
-				exists: id => storage.has(Keys.execution, id),
 				get,
 				put,
 				commit,
-				pendingContinuations,
+				pendingContinuations: observed =>
+					missingContinuations(observed).pipe(
+						Effect.map(missing => missing.map(({ operation }) => operation)),
+					),
 				continuations,
 				quarantine,
 				isolate,

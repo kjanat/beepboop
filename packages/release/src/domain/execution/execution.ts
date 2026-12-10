@@ -1,6 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
@@ -37,7 +38,8 @@ import type {
 	ReleaseStarted,
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
-import { executionId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import type { ReadStoredExecution } from '@/release/domain/identity-keys.ts';
+import { executionId, resolveObservedExecution, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
 
@@ -48,6 +50,7 @@ export interface ExecutionRequest {
 	sourceSha: string;
 	version?: string | undefined;
 	observed?: boolean;
+	observedIdentity?: { id: ExecutionId; read: ReadStoredExecution };
 	upstreamRelease?: ReleaseReference | undefined;
 	perPackage?: boolean;
 }
@@ -104,7 +107,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
 
-		const { stream: streamName, trigger, version, upstreamRelease } = request;
+		const { stream: streamName, trigger, version, upstreamRelease, observedIdentity } = request;
 		const operation = parseOperation(request.operation);
 		if (!operation) return yield* precondition(`Unknown operation ${request.operation}`);
 		const observed = request.observed === true;
@@ -138,10 +141,16 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 				`Companion module ${absent} of stream ${streamName} is missing from discovery; refresh discovery or remove it from companionModules`,
 			);
 		}
-		const id = yield* executionId(source.repositoryId, streamName, operation, trigger);
+		const id = observedIdentity?.id ?? (yield* executionId(source.repositoryId, streamName, operation, trigger));
+		const dependencyId = (name: string) =>
+			observedIdentity && trigger.kind === 'observed'
+				? resolveObservedExecution(observedIdentity.read, source.repositoryId, streamName, name, trigger).pipe(
+					Effect.map(identity => identity.id),
+				)
+				: executionId(source.repositoryId, streamName, name, trigger);
 		const dependencies = yield* Effect.forEach(
 			binding.needs ?? [],
-			need => executionId(source.repositoryId, streamName, need, trigger),
+			dependencyId,
 			{ concurrency: 'unbounded' },
 		);
 		const execution: Execution = {

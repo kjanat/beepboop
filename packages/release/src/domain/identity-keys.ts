@@ -12,6 +12,7 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { observedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	legacyApprovalOfPublishWhen,
@@ -142,6 +143,46 @@ export function executionId(
 	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger)).pipe(
 		Effect.map(id => executionIdentifier.make(id)),
 	);
+}
+
+const observedReleaseWorkflowWithSuffix = new RegExp(`^${observedReleaseWorkflowName}-[0-9]+$`);
+
+export type ReadStoredExecution = (id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
+
+export function resolveObservedExecution(
+	read: ReadStoredExecution,
+	repositoryId: number,
+	stream: StreamName,
+	operation: string,
+	trigger: Extract<ExecutionTrigger, { kind: 'observed' }>,
+): Effect.Effect<{ id: ExecutionId; existing?: Execution }, DomainError> {
+	return Effect.gen(function*() {
+		const preferred = identifiedOperation(operation);
+		// A migrated release workflow may have gained a suffix. Its sibling may own the literal
+		// observe-release hash, even though new identities normally hash that name as release.
+		const historical = operation === observedReleaseWorkflowName
+			? operation
+			: observedReleaseWorkflowWithSuffix.test(operation)
+			? observedReleaseWorkflowIdentityName
+			: undefined;
+		const candidates = historical === undefined ? [preferred] : [preferred, historical];
+		let available: ExecutionId | undefined;
+		for (const name of candidates) {
+			const hash = yield* identityHash(repositoryId, stream, name, executionTriggerKey(trigger));
+			const id = executionIdentifier.make(hash);
+			const existing = yield* read(id);
+			if (
+				existing?.repositoryId === repositoryId && existing.stream === stream
+				&& existing.operation === operation && sameExecutionTrigger(existing.trigger, trigger)
+			) return { id, existing };
+			// Only reuse the old release hash for a suffixed binding when its record already exists.
+			if (!existing && (name === preferred || operation === observedReleaseWorkflowName)) available ??= id;
+		}
+		if (available === undefined) {
+			return yield* precondition(`Execution ID already belongs to another operation: ${operation}`);
+		}
+		return { id: available };
+	});
 }
 
 function identityHash(repositoryId: number, scope: string, operation: string, key: string) {

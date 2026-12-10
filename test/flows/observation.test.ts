@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { runWorkflow } from '@root/test/support/repositories.ts';
@@ -9,10 +10,13 @@ import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import { Automation } from '@/automation/service.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
+import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -28,7 +32,9 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { migrateStoredExecutionsToReleaseStageName } from '@/persistence/durable/release-stage-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -368,6 +374,95 @@ async function complete(
 	const journal = await world.coordinator(repository).exportJournal();
 	return journal.filter(entry => entry.key.startsWith('execution:')).map(entry => decodeExecutionV1(entry.value));
 }
+
+test.each([
+	['both historical executions', true],
+	['only the historical release execution', false],
+])(
+	'replaying observed workflows after a release name collision with %s preserves execution IDs',
+	async (_, seedSibling) => {
+		const release = { file: 'release.yml', mode: 'observe', inputs: {}, required: true, publications: [] };
+		const configuration = {
+			extends: [],
+			managers: ['npm'],
+			subscriptions: [],
+			streams: {
+				main: {
+					prepare: { version: 'manual' },
+					promote: {},
+					concurrency: 'queue',
+					credentials: [],
+					workflows: { release, 'observe-release': release },
+				},
+			},
+		};
+		const repository = world.github.create('octo/widget', {
+			'package.json': '{"name":"widget","version":"1.0.0"}',
+			'.github/beepboop.json': JSON.stringify(configuration),
+			'.github/workflows/release.yml': workflow('{ workflow_dispatch: {} }', 'echo release'),
+		});
+		await world.run(
+			Automation.use(automation =>
+				automation.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+			),
+		);
+		const coordinator = world.coordinators.instance(String(repository.id));
+		await coordinator.startupFinished();
+		const sha = world.github.head(repository);
+		const runId = 9001;
+		const trigger = { kind: 'observed', runId } as const;
+		const expected = [];
+		for (
+			const [operation, renamed] of [['release', 'observe-release-2'], ['observe-release', 'observe-release']] as const
+		) {
+			const id = await sha256Hex(
+				JSON.stringify([repository.id, defaultStreamName, operation, executionTriggerKey(trigger)]),
+			);
+			expected.push({
+				id: executionIdOf(id),
+				operation: operationOf(renamed),
+				runId,
+				runAttempt: 2,
+				state: 'succeeded' as const,
+			});
+			if (operation === 'observe-release' && !seedSibling) continue;
+			await coordinator.storage.put(Keys.execution.prefix + id, {
+				id,
+				repositoryId: repository.id,
+				repository: repository.name,
+				stream: defaultStreamName,
+				operation,
+				trigger,
+				configuration,
+				configurationSha: sha,
+				sourceSha: sha,
+				presetShas: {},
+				dependencies: [],
+				workflow: { ...release, ref: repository.defaultBranch },
+				attempts: 0,
+				publications: [],
+				artifacts: [],
+				runId,
+				runAttempt: 1,
+				state: 'failed',
+				createdAt: Date.now(),
+				updatedAt: Date.now(),
+			});
+		}
+		await migrateStoredExecutionsToReleaseStageName(coordinator.storage, Keys.execution.prefix);
+		const executions = await complete(repository, {
+			id: runId,
+			event: 'workflow_dispatch',
+			branch: repository.defaultBranch,
+			conclusion: 'success',
+			attempt: 2,
+		});
+		expect(
+			executions.map(({ id, operation, runId, runAttempt, state }) => ({ id, operation, runId, runAttempt, state }))
+				.sort((left, right) => left.id.localeCompare(right.id)),
+		).toEqual(expected.sort((left, right) => left.id.localeCompare(right.id)));
+	},
+);
 
 test('a re-run attempt records its own outcome', async () => {
 	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");
