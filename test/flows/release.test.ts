@@ -759,7 +759,12 @@ test('the executions page filters by repository and folds a settled release', as
 		page.document.body.innerHTML = html;
 		const all = (selector: string) => [...page.document.querySelectorAll(selector)];
 		const view = {
-			filters: all('.filters a').map(link => [link.textContent.trim(), link.getAttribute('aria-current')]),
+			filter: page.document.querySelector('form.repository-filter')?.getAttribute('action'),
+			options: all('.repository-filter select[name="repository"] option').map(option => [
+				option.textContent.trim(),
+				option.getAttribute('value'),
+				option.hasAttribute('selected'),
+			]),
 			releases: all('.release-pipeline').map(card => [
 				card.querySelector('.eyebrow')?.textContent.trim(),
 				card.querySelector('.section-heading .badge')?.textContent.trim(),
@@ -774,10 +779,11 @@ test('the executions page filters by repository and folds a settled release', as
 	};
 	const everything = await render();
 	expect(everything.broken).toEqual(['widget record', 'gadget record']);
-	expect(everything.filters).toEqual([
-		['All repositories', 'page'],
-		['octo/gadget', null],
-		['octo/widget', null],
+	expect(everything.filter).toBe('/executions');
+	expect(everything.options).toEqual([
+		['All repositories', '', true],
+		['octo/gadget', 'octo/gadget', false],
+		['octo/widget', 'octo/widget', false],
 	]);
 	expect(everything.releases).toEqual([
 		['octo/widget / main', 'cancelled', false],
@@ -786,7 +792,7 @@ test('the executions page filters by repository and folds a settled release', as
 	]);
 	expect(everything.text).toContain('Started on GitHub');
 	const widget = await render('octo/widget');
-	expect(widget.filters.filter(([, current]) => current === 'page')).toEqual([['octo/widget', 'page']]);
+	expect(widget.options.filter(([, , current]) => current)).toEqual([['octo/widget', 'octo/widget', true]]);
 	expect([everything.polled, widget.polled]).toEqual([null, 'octo/widget']);
 });
 

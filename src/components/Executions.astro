@@ -58,22 +58,22 @@ const history = new Set(
 	hidden
 ></span>
 {repositories.length > 1 && (
-	<nav class="filters" aria-label="Repository">
-		<a
-			class="filter-link"
-			href={sectionPages.executions.path}
-			aria-current={selected ? undefined : 'page'}
-		>
-			All repositories
-		</a>
-		{repositories.map(name => (
-			<a
-				class="filter-link"
-				href={`${sectionPages.executions.path}?repository=${encodeURIComponent(name)}`}
-				aria-current={name === selected ? 'page' : undefined}
-			>{name}</a>
-		))}
-	</nav>
+	<form
+		class="repository-filter"
+		method="get"
+		action={sectionPages.executions.path}
+	>
+		<label>
+			Repository
+			<select name="repository">
+				<option value="" selected={!selected}>All repositories</option>
+				{repositories.map(name => (
+					<option value={name} selected={name === selected}>{name}</option>
+				))}
+			</select>
+		</label>
+		<button type="submit">Apply</button>
+	</form>
 )}
 {releaseSetSummaries(executions).map(release => (
 	<article class="execution-card">
