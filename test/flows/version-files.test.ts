@@ -11,6 +11,8 @@ import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
+import { planRelease } from '@/release/domain/planning/managers.ts';
+import { planReleaseSet } from '@/release/domain/planning/plan.ts';
 
 const literal = { path: 'README.md', format: 'text', prefix: 'version="', suffix: '"' };
 const pattern = { path: 'README.md', format: 'text', pattern: 'version="(?<version>[^"\\n]+)"' };
@@ -39,6 +41,16 @@ const changelog = [
 	'[1.0.0]: https://github.com/octo/tool/releases/tag/tool-v1.0.0',
 	'',
 ].join('\r\n');
+
+const rotatedChangelog = changelog
+	.replace('## [Unreleased]', '## [Unreleased]\r\n\r\n## [1.1.0] - 2026-06-14')
+	.replace(
+		`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
+		[
+			`[Unreleased]: ${comparison}tool-v1.1.0...HEAD`,
+			`[1.1.0]: ${comparison}tool-v1.0.0...tool-v1.1.0`,
+		].join('\r\n'),
+	);
 
 function planChangelog(content: string, version: string, currentVersion = '1.0.0') {
 	const files = {
@@ -70,18 +82,7 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 test('one version plan dates the changelog in UTC and updates source version files', async () => {
 	const result = await planChangelog(changelog, '1.1.0');
 	expect(Result.isSuccess(result) && result.success.edits.map(edit => [edit.path, edit.after])).toEqual([
-		[
-			'CHANGELOG.md',
-			changelog
-				.replace('## [Unreleased]', '## [Unreleased]\r\n\r\n## [1.1.0] - 2026-06-14')
-				.replace(
-					`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
-					[
-						`[Unreleased]: ${comparison}tool-v1.1.0...HEAD`,
-						`[1.1.0]: ${comparison}tool-v1.0.0...tool-v1.1.0`,
-					].join('\r\n'),
-				),
-		],
+		['CHANGELOG.md', rotatedChangelog],
 		['package.json', '{"version":"1.1.0"}\n'],
 		['README.md', 'Install version="1.1.0".\n'],
 	]);
@@ -121,6 +122,52 @@ test('version plans refuse an invalid or ambiguous changelog and older releases'
 	}
 	const older = await planChangelog(changelog, '0.9.0');
 	expect(Result.isFailure(older) && older.failure.problem.code).toBe('precondition');
+});
+
+test('version plans refuse to release an empty Unreleased section', async () => {
+	const unreleasedNotes = changelog.slice(
+		changelog.indexOf('## [Unreleased]') + '## [Unreleased]'.length,
+		changelog.indexOf('## [1.0.0]'),
+	);
+	for (const notes of ['\r\n\r\n', '\r\n \t\r\n\r\n']) {
+		const result = await planChangelog(changelog.replace(unreleasedNotes, notes), '1.1.0');
+		expect(Result.isFailure(result) && result.failure.message).toBe('The Unreleased section has no notes to release');
+	}
+});
+
+test('package and release set plans rotate the changelog with the manager version edits', async () => {
+	const files = {
+		'CHANGELOG.md': changelog,
+		'package.json': '{"name":"tool","version":"1.0.0"}\n',
+	};
+	const snapshot = {
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	};
+	const inventory = discover(snapshot, ['npm']);
+	const plans = await Effect.runPromise(
+		Effect.gen(function*() {
+			yield* TestClock.setTime(Date.parse('2026-06-15T00:30:00+02:00'));
+			return [
+				yield* planRelease(snapshot, inventory, { version: '1.1.0' }, undefined, undefined, [changelogRule]),
+				yield* planReleaseSet(
+					snapshot,
+					inventory,
+					{ groups: [{ id: 'tool', packages: ['pkg:npm/tool'], version: '1.1.0' }] },
+					undefined,
+					[changelogRule],
+				),
+			];
+		}).pipe(Effect.provide(TestClock.layer())),
+	);
+	for (const plan of plans) {
+		expect(Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after]))).toEqual({
+			'CHANGELOG.md': rotatedChangelog,
+			'package.json': '{"name":"tool","version":"1.1.0"}\n',
+		});
+	}
 });
 
 function pnpmVersionPreparation(options: {
@@ -196,14 +243,16 @@ test('one pnpm package with only version metadata edits gets a managed version P
 	expect(plan.lockfiles).toEqual(['pnpm-lock.yaml']);
 	expect(plan.edits.map(edit => edit.path)).toEqual(['package.json', 'README.md', 'CHANGELOG.md']);
 	expect(execution.preparation?._tag).toBe('Managed');
+	expect(execution.preparation?.plan).toEqual(plan);
 });
 
-test('dependency changes, workspaces, pnpm hooks and other lockfiles still need preparation', async () => {
+test('dependency changes, workspaces, pnpm hooks, npmrc files and other lockfiles still need preparation', async () => {
 	const cases: NonNullable<Parameters<typeof pnpmVersionPreparation>[0]>[] = [
 		{ dependencyEdit: true },
 		{ files: { 'pnpm-workspace.yaml': 'packages: [packages/*]\n' } },
 		{ paths: ['packages/member/package.json'] },
 		{ paths: ['.pnpmfile.cjs'] },
+		{ paths: ['.npmrc'] },
 		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
 		{ files: { 'package-lock.json': '' } },
 	];
@@ -216,6 +265,7 @@ test('dependency changes, workspaces, pnpm hooks and other lockfiles still need 
 	);
 	expect(plan.requiresPreparation).toBe(true);
 	expect(execution.preparation?._tag).toBe('Delegated');
+	expect(execution.preparation?.plan).toEqual(plan);
 });
 
 test('adversarial version patterns finish within an externally enforced deadline', () => {

@@ -1,7 +1,7 @@
 import { Result } from 'effect';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { rootPackageManifestFields } from '@/setup/workflows/root-package-manifest.ts';
 
@@ -11,7 +11,7 @@ export function actionReleaseOffer(snapshot: Snapshot): SetupPlan['actionRelease
 	if (!manifests.length) return undefined;
 	const files = new Set<string>();
 	for (const path of manifests) {
-		const parsed = yaml(snapshot.files[path] ?? '');
+		const parsed = githubActionsYaml(snapshot.files[path] ?? '');
 		if (Result.isFailure(parsed)) continue;
 		const runs = object(parsed.success.runs);
 		if (typeof runs.using !== 'string' || !/^node\d+$/.test(runs.using)) continue;

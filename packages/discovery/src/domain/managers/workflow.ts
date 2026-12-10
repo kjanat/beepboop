@@ -6,7 +6,7 @@ import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
 import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
 export const workflowDiscoverer: DiscovererOf<'workflow'> = {
@@ -18,7 +18,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 			if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) continue;
 			const parsed = Result.all({
 				evidence: workflowEvidence(path.slice(workflowDirectory.length), source),
-				workflow: yaml(source),
+				workflow: githubActionsYaml(source),
 			});
 			if (Result.isFailure(parsed)) {
 				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', parsed.failure.message));

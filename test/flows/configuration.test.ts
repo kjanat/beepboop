@@ -30,6 +30,7 @@ import {
 	parseIdentityUpgradingLegacyTypes,
 	releaseIdentity,
 } from '@/domain/package-identity.ts';
+import { registry } from '@/domain/package-publication.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
@@ -37,6 +38,7 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import type { ReleaseStart } from '@/domain/release-start.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
+import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -54,6 +56,7 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { executionId, planIdentity, releaseEventId } from '@/release/domain/identity-keys.ts';
 import { loaders } from '@/server/loaders.ts';
 import { assertCurrent, renderedConfigurationSchema, schemaPath } from '@/tooling/schema/render.ts';
@@ -292,6 +295,38 @@ const storedRepository = {
 	'diagnostics': [],
 	'updatedAt': 0,
 };
+
+test('shared-version plans hash package version sources as their original text', async () => {
+	const plan: ReleasePlan = {
+		_tag: 'Release',
+		version: '1.1.0',
+		sourceSha: storedRepository.sha,
+		edits: [],
+		packages: [
+			{
+				manager: 'npm',
+				name: 'widget',
+				manifest: 'package.json',
+				versionSource: fileSource('package.json', 'version'),
+				publication: registry,
+				dependencies: [],
+			},
+			{
+				manager: 'go',
+				name: 'cli',
+				manifest: 'cmd/cli/go.mod',
+				versionSource: tagSource('cmd/cli/'),
+				publication: registry,
+				dependencies: [],
+			},
+		],
+		diagnostics: [],
+		requiresPreparation: true,
+	};
+	expect(await Effect.runPromise(planIdentity(plan))).toBe(
+		'1ea2bd9ad6c9bbfb1e420a41a9574742dc16f6d753c08c2fe95f0802b8949334',
+	);
+});
 
 test('stored repositories keep their plan identity and decode under the configuration shape', async () => {
 	const repository = decodeRepositoryV1(structuredClone(storedRepository));

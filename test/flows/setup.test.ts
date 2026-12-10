@@ -1142,6 +1142,16 @@ test('a shared workflow from the previous generator migrates its publish guard a
 		"release.yml: the setup PR migrates the guard of job release from inputs.beepboop_operation == 'publish' to inputs.beepboop_operation == 'release' and its begin operation from promote to release.",
 	]);
 	expect(migrated.content).toBe(current);
+	const previousWithInserts = previous.replace(
+		'operation: promote } },',
+		'operation: promote }, env: { "${{ insert }}": "${{ vars.first_env }}", "${{ insert }}": "${{ vars.second_env }}" } },',
+	);
+	expect(previousWithInserts).not.toBe(previous);
+	const blocked = integrate(previousWithInserts, 'release');
+	expect(blocked.content).toBe(previousWithInserts);
+	expect(blocked.blockers).toEqual([
+		'release.yml: job release repeats the ${{ insert }} key in a step that setup must change; change that step by hand',
+	]);
 	const previousWithPublishJob = previous.replace('\n  release:\n', '\n  publish:\n');
 	const renamed = integrate(previousWithPublishJob, 'release');
 	expect(renamed.blockers).toEqual([]);

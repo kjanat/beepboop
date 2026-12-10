@@ -20,6 +20,7 @@ import {
 	legacyVersioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { versionSourceText } from '@/domain/version-tags.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -160,9 +161,15 @@ export function planIdentity(
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
 ): Effect.Effect<string, DomainError> {
 	const { _tag: _kind, ...fields } = plan;
+	const identifiedPlan = 'packages' in fields
+		? {
+			...fields,
+			packages: fields.packages.map(pkg => ({ ...pkg, versionSource: versionSourceText(pkg.versionSource) })),
+		}
+		: fields;
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
-			plan: fields,
+			plan: identifiedPlan,
 			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
 			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
 		}))

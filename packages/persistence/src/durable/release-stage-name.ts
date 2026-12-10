@@ -1,7 +1,6 @@
 import {
 	storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename,
 	storedDocumentWithReleaseStageName,
-	storedWithNeedsJobsKeysLeftBehindByReleaseStageRename,
 	storedWithPreviousReleaseStageName,
 } from '@/persistence/codecs/release-stage-name.ts';
 
@@ -35,11 +34,10 @@ export async function repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(
 	if (await storage.get(releaseStageNameNeedsJobsRepairMarkerKey) === true) return;
 	const executions = await storage.list<unknown>({ prefix: storedExecutionKeyPrefix });
 	if (!executions.size) return;
-	const repaired = [...executions].flatMap(([key, execution]) =>
-		storedWithNeedsJobsKeysLeftBehindByReleaseStageRename(execution)
-			? [[key, storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(execution)]]
-			: []
-	);
+	const repaired = [...executions].flatMap(([key, execution]) => {
+		const current = storedDocumentWithNeedsJobsKeysRepairedAfterReleaseStageRename(execution);
+		return current !== execution ? [[key, current]] : [];
+	});
 	for (let start = 0; start < repaired.length; start += durableObjectPutBatchLimit) {
 		await storage.put(Object.fromEntries(repaired.slice(start, start + durableObjectPutBatchLimit)));
 	}

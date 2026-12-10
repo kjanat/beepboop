@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect';
 import { parse } from 'yaml';
 import { publishRefs } from '@/actions/refs.ts';
 import { looseSchema } from '@/domain/parsing/schema-result.ts';
+import { githubActionsMappingKeysAreDuplicates } from '@/domain/parsing/yaml.ts';
 import type { RefChange } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -39,7 +40,10 @@ function contracts(cwd: string, revision: string): Effect.Effect<Map<string, Con
 		const entries = yield* Effect.forEach(files, path =>
 			Effect.gen(function*() {
 				const source = yield* git(cwd, 'show', `${revision}:${path}`);
-				const action = yield* decode(actionSchema, yield* attempt((): unknown => parse(source)));
+				const action = yield* decode(
+					actionSchema,
+					yield* attempt((): unknown => parse(source, { uniqueKeys: githubActionsMappingKeysAreDuplicates })),
+				);
 				const inputs = Object.entries(action.inputs ?? {}).map(([name, input]): [string, boolean] => [
 					name,
 					input.required === true && input.default === undefined,

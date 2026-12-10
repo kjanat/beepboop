@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse } from 'yaml';
+import { githubActionsMappingKeysAreDuplicates } from '@/domain/parsing/yaml.ts';
 
 interface Step {
 	if?: string;
@@ -20,7 +21,9 @@ const bunSetupAction = '$/packages/actions/actions/deps/bun';
 const bunReadyCondition = "env.BEEPBOOP_BUN_READY != 'true'";
 
 function action(path: string): Action {
-	return parse(readFileSync(join(actionsDirectory, path), 'utf8'));
+	return parse(readFileSync(join(actionsDirectory, path), 'utf8'), {
+		uniqueKeys: githubActionsMappingKeysAreDuplicates,
+	});
 }
 
 test('every composite that invokes Bun first checks the job marker', () => {

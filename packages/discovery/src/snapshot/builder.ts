@@ -17,7 +17,7 @@ import { literalPrefix } from '@/discovery/domain/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
@@ -66,7 +66,7 @@ function content(path: string): boolean {
 function workflowTagPrefixes(files: ReadonlyMap<string, string>): string[] {
 	return [...files].flatMap(([path, source]) => {
 		if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) return [];
-		const parsed = yaml(source);
+		const parsed = githubActionsYaml(source);
 		if (Result.isFailure(parsed)) return [];
 		const tags = object(object(parsed.success.on).push).tags;
 		const patterns: unknown[] = Array.isArray(tags) ? tags : [tags];

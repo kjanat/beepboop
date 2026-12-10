@@ -4,16 +4,27 @@ nodes AS (
  FROM repositories d, json_tree(d.document) t
  WHERE json_valid(d.document)
 ),
+bindings AS (
+ SELECT b.row_key, b.id
+ FROM nodes s
+ JOIN nodes stream ON stream.row_key = s.row_key AND stream.parent = s.id
+ JOIN nodes field ON field.row_key = s.row_key AND field.parent = stream.id
+ JOIN nodes b ON b.row_key = s.row_key AND b.parent = field.id
+ WHERE s.fullkey = '$.configuration.streams'
+  AND (field.key = 'workflows' OR (field.key IN ('prepare', 'release') AND b.key = 'workflow'))
+),
 listed AS (
  SELECT n.row_key, n.parent AS binding, e.value AS operation
  FROM nodes n, json_each(n.value) e
  WHERE n.key = 'needs' AND n.type = 'array' AND e.type = 'text'
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = n.row_key AND b.id = n.parent)
 ),
 stale AS (
  SELECT DISTINCT j.row_key, j.id
  FROM nodes j
  JOIN nodes m ON m.row_key = j.row_key AND m.parent = j.id
  WHERE j.key = 'needsJobs' AND j.type = 'object' AND m.key IN ('promote', 'release')
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = j.row_key AND b.id = j.parent)
   AND NOT EXISTS (SELECT 1 FROM listed l WHERE l.row_key = j.row_key AND l.binding = j.parent AND l.operation = m.key)
   AND EXISTS (
    SELECT 1 FROM listed l
@@ -48,16 +59,28 @@ nodes AS (
  FROM executions d, json_tree(d.document) t
  WHERE json_valid(d.document)
 ),
+bindings AS (
+ SELECT b.row_key, b.id
+ FROM nodes s
+ JOIN nodes stream ON stream.row_key = s.row_key AND stream.parent = s.id
+ JOIN nodes field ON field.row_key = s.row_key AND field.parent = stream.id
+ JOIN nodes b ON b.row_key = s.row_key AND b.parent = field.id
+ WHERE s.fullkey = '$.configuration.streams'
+  AND (field.key = 'workflows' OR (field.key IN ('prepare', 'release') AND b.key = 'workflow'))
+ UNION ALL SELECT row_key, id FROM nodes WHERE fullkey = '$.workflow'
+),
 listed AS (
  SELECT n.row_key, n.parent AS binding, e.value AS operation
  FROM nodes n, json_each(n.value) e
  WHERE n.key = 'needs' AND n.type = 'array' AND e.type = 'text'
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = n.row_key AND b.id = n.parent)
 ),
 stale AS (
  SELECT DISTINCT j.row_key, j.id
  FROM nodes j
  JOIN nodes m ON m.row_key = j.row_key AND m.parent = j.id
  WHERE j.key = 'needsJobs' AND j.type = 'object' AND m.key IN ('promote', 'release')
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = j.row_key AND b.id = j.parent)
   AND NOT EXISTS (SELECT 1 FROM listed l WHERE l.row_key = j.row_key AND l.binding = j.parent AND l.operation = m.key)
   AND EXISTS (
    SELECT 1 FROM listed l
@@ -92,16 +115,26 @@ nodes AS (
  FROM setup_documents d, json_tree(d.document) t
  WHERE json_valid(d.document)
 ),
+bindings AS (
+ SELECT b.row_key, b.id
+ FROM nodes s
+ JOIN nodes stream ON stream.row_key = s.row_key AND stream.parent = s.id
+ JOIN nodes field ON field.row_key = s.row_key AND field.parent = stream.id
+ JOIN nodes b ON b.row_key = s.row_key AND b.parent = field.id
+ WHERE s.fullkey = '$.choices.streams' AND field.key IN ('observe', 'operations')
+),
 listed AS (
  SELECT n.row_key, n.parent AS binding, e.value AS operation
  FROM nodes n, json_each(n.value) e
  WHERE n.key = 'needs' AND n.type = 'array' AND e.type = 'text'
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = n.row_key AND b.id = n.parent)
 ),
 stale AS (
  SELECT DISTINCT j.row_key, j.id
  FROM nodes j
  JOIN nodes m ON m.row_key = j.row_key AND m.parent = j.id
  WHERE j.key = 'needsJobs' AND j.type = 'object' AND m.key IN ('promote', 'release')
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = j.row_key AND b.id = j.parent)
   AND NOT EXISTS (SELECT 1 FROM listed l WHERE l.row_key = j.row_key AND l.binding = j.parent AND l.operation = m.key)
   AND EXISTS (
    SELECT 1 FROM listed l
@@ -136,16 +169,28 @@ nodes AS (
  FROM subscription_deliveries d, json_tree(d.document) t
  WHERE json_valid(d.document)
 ),
+bindings AS (
+ SELECT b.row_key, b.id
+ FROM nodes s
+ JOIN nodes stream ON stream.row_key = s.row_key AND stream.parent = s.id
+ JOIN nodes field ON field.row_key = s.row_key AND field.parent = stream.id
+ JOIN nodes b ON b.row_key = s.row_key AND b.parent = field.id
+ WHERE s.fullkey = '$.execution.configuration.streams'
+  AND (field.key = 'workflows' OR (field.key IN ('prepare', 'release') AND b.key = 'workflow'))
+ UNION ALL SELECT row_key, id FROM nodes WHERE fullkey = '$.execution.workflow'
+),
 listed AS (
  SELECT n.row_key, n.parent AS binding, e.value AS operation
  FROM nodes n, json_each(n.value) e
  WHERE n.key = 'needs' AND n.type = 'array' AND e.type = 'text'
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = n.row_key AND b.id = n.parent)
 ),
 stale AS (
  SELECT DISTINCT j.row_key, j.id
  FROM nodes j
  JOIN nodes m ON m.row_key = j.row_key AND m.parent = j.id
  WHERE j.key = 'needsJobs' AND j.type = 'object' AND m.key IN ('promote', 'release')
+  AND EXISTS (SELECT 1 FROM bindings b WHERE b.row_key = j.row_key AND b.id = j.parent)
   AND NOT EXISTS (SELECT 1 FROM listed l WHERE l.row_key = j.row_key AND l.binding = j.parent AND l.operation = m.key)
   AND EXISTS (
    SELECT 1 FROM listed l

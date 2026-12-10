@@ -89,8 +89,8 @@ import { bodyChoices } from '@/setup/options.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
 import {
+	deprecatedBeginOperationChanges,
 	streamsConfiguringAnOperationNamedPromote,
-	workflowsBeginningPromote,
 	workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics,
 } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
@@ -300,14 +300,17 @@ export class AutomationService {
 			setupPullOpen: (name, id) => openSetupPull(this.gateway, name, id).pipe(Effect.map(Boolean)),
 			deprecatedBeginOperationDiagnostics: (snapshot, configuration) =>
 				Effect.gen({ self: this }, function*() {
-					const workflows = workflowsBeginningPromote(
+					const { workflows, manualChanges } = deprecatedBeginOperationChanges(
 						snapshot.files,
 						streamsConfiguringAnOperationNamedPromote(configuration),
 					);
-					if (!workflows.length) return [];
+					if (!workflows.length) return manualChanges;
 					const { name, id } = snapshot.repository;
-					if (yield* this.gateway.canEditWorkflows(name, id)) return [];
-					return workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(workflows, yield* this.gateway.appPage);
+					if (yield* this.gateway.canEditWorkflows(name, id)) return manualChanges;
+					return [
+						...manualChanges,
+						...workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(workflows, yield* this.gateway.appPage),
+					];
 				}),
 			resolvePublished: (inventory, name, id) =>
 				resolvePublished(inventory, this.dependencies.transport, this.gateway.verification(name, id)),

@@ -1,12 +1,16 @@
 import { expect, test } from 'bun:test';
-import { TestD1 } from '@root/test/support/d1.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
 import { Cause, Effect, Exit } from 'effect';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
-import { encodeGrant, parseGrant, requestGrant } from '@/credentials/grant.ts';
+import { allowsRun, coversBinding, encodeGrant, parseGrant, requestGrant } from '@/credentials/grant.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
+import { unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
+import { workflowRef } from '@/domain/workflow-path.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 
 const fields = {
@@ -72,6 +76,100 @@ test('the grant store reads every row shape and writes the same documents back',
 	expect(grants.map(grant => grant.delivery)).toEqual(shapes.map(([, tag]) => tag));
 	await Effect.runPromise(Effect.forEach(grants, grant => store.put(grant)));
 	expect(stored()).toEqual(before);
+});
+
+test('release-stage migration preserves credential restrictions and retires ambiguous old release grants', async () => {
+	const migration = '0022_release_stage_name.sql';
+	const before = migrationFiles().filter(file => file < migration);
+	const db = new TestD1(before);
+	const observed = { file: 'observe.yml', ref: 'refs/tags/v*' };
+	const streams = {
+		main: {
+			promote: { workflow: { file: 'release.yml', ref: 'main' } },
+			workflows: { release: observed, 'observe-release': { file: 'other.yml' } },
+		},
+		other: {
+			promote: { workflow: { file: 'shared.yml', ref: 'main' } },
+			workflows: {
+				release: { file: 'shared.yml', ref: 'main' },
+				'observe-release-2': { file: 'observe.yml', ref: 'refs/tags/test-*' },
+			},
+		},
+		also: { workflows: { 'observe-release': { file: 'shared.yml' } } },
+		tagged: { workflows: { release: { file: 'tagged.yml', ref: 'refs/tags/v*' } } },
+		preexisting: { workflows: { 'observe-release': { file: 'tagged.yml', ref: 'v*' } } },
+	};
+	await db.prepare('INSERT INTO repositories(id,name,document,updated_at) VALUES(?,?,?,1)').bind(
+		fields.repositoryId,
+		fields.repository,
+		JSON.stringify({ defaultBranch: 'main', configuration: { streams } }),
+	).run();
+	const cases = [
+		...shapes.map(([name, , row]) => ({
+			row: { ...row, id: name, operation: 'promote' },
+			expected: releaseOperation,
+		})),
+		{
+			row: { ...rows.Runtime, id: 'existing', operation: 'prepare' },
+			expected: 'prepare',
+		},
+		{
+			row: { ...rows['Runtime with environment'], id: 'configured', workflow: observed.file, ref: observed.ref },
+			expected: 'observe-release-2',
+		},
+		{
+			row: { ...rows['Runtime with environment'], id: 'ambiguous', workflow: 'shared.yml' },
+			expected: unresolvedLegacyReleaseGrantOperation,
+		},
+		{
+			row: { ...rows.Runtime, id: 'orphan', workflow: 'removed.yml' },
+			expected: unresolvedLegacyReleaseGrantOperation,
+		},
+		{
+			row: { ...rows.Runtime, id: 'tag-conflict', workflow: 'tagged.yml', ref: 'refs/tags/v1' },
+			expected: unresolvedLegacyReleaseGrantOperation,
+		},
+	];
+	for (const { row } of cases) {
+		await db.prepare('INSERT INTO grants(id,alias,repository_id,document) VALUES(?,?,?,?)').bind(
+			row.id,
+			fields.alias,
+			fields.repositoryId,
+			JSON.stringify(row),
+		).run();
+	}
+	for (const file of migrationFiles().slice(before.length)) {
+		db.sqlite.run(readFileSync(join(migrationsDirectory, file), 'utf8'));
+	}
+	const store = new GrantStore(db);
+	const grants = await Effect.runPromise(store.list({ repositoryId: fields.repositoryId }));
+	expect(grants).toHaveLength(cases.length);
+	for (const { row, expected } of cases) {
+		expect(grants.find(grant => grant.id === row.id)).toEqual<unknown>({ ...row, operation: expected });
+	}
+
+	const run = {
+		repository: fields.repository,
+		ref: fields.ref,
+		workflowRef: workflowRef(fields.repository, fields.workflow, fields.ref),
+		deploymentEnvironment: 'release',
+	};
+	const migrated = grants.find(grant => grant.id === 'Runtime with environment');
+	const ambiguous = grants.find(grant => grant.id === 'ambiguous');
+	if (!migrated || !ambiguous) throw new Error('Expected both migrated grants');
+	expect(allowsRun(migrated, releaseOperation, run)).toBe(true);
+	expect(allowsRun(migrated, releaseOperation, { ...run, deploymentEnvironment: 'other' })).toBe(false);
+	for (const [file, ref] of [[fields.workflow, 'refs/heads/other'], ['other.yml', fields.ref]] as const) {
+		expect(allowsRun(migrated, releaseOperation, { ...run, ref, workflowRef: workflowRef(run.repository, file, ref) }))
+			.toBe(false);
+	}
+	const sharedRun = { ...run, workflowRef: workflowRef(run.repository, ambiguous.workflow, run.ref) };
+	for (const operation of [releaseOperation, 'observe-release', unresolvedLegacyReleaseGrantOperation]) {
+		expect(allowsRun(ambiguous, operation, sharedRun)).toBe(false);
+		expect(coversBinding([ambiguous], [{ operation, file: ambiguous.workflow, ref: run.ref }], run.repository))
+			.toBe(false);
+	}
+	expect(await Effect.runPromise(store.has(ambiguous.id))).toBe(true);
 });
 
 test('an encoded grant lists its keys in the stored order whatever order the request used', async () => {

@@ -214,6 +214,86 @@ test('the durable object rewrite and the D1 migration rename stored documents th
 	}
 });
 
+test('a legacy release workflow uses the first free name and keeps existing workflows and dispatch inputs', async () => {
+	const inputs = {
+		operation: 'promote',
+		observation: 'release',
+		publication: 'refs:release',
+		needs: 'refs:promote',
+	};
+	const before = storedExecution('before');
+	const main = storedStreamBeforeRename();
+	const workflows = {
+		...main.workflows,
+		'observe-release': { file: 'user-release.yml', mode: 'observe', inputs },
+		'observe-release-2': { file: 'user-release-2.yml', mode: 'observe', inputs },
+		mirror: {
+			...main.workflows.mirror,
+			inputs,
+			needs: ['release', 'promote', 'observe-release'],
+			needsJobs: { release: ['plan'], 'observe-release': ['lint'] },
+			publications: ['refs:release', 'refs:observe-release'],
+			artifactInputs: [{ operation: 'release', output: 'bin' }],
+		},
+	};
+	const configuration = storedConfiguration({
+		...main,
+		workflows,
+		needs: { 'refs:release': ['refs:promote', 'refs:observe-release'] },
+	}, 'release');
+	const execution = {
+		...before,
+		configuration,
+		operation: 'release',
+		workflow: { ...before.workflow, ...workflows.release, inputs },
+		reason: 'refs:release',
+	};
+	const after = storedStreamAfterRename();
+	const expectedWorkflows = {
+		...after.workflows,
+		'observe-release': workflows['observe-release'],
+		'observe-release-2': workflows['observe-release-2'],
+		'observe-release-3': after.workflows['observe-release'],
+		mirror: {
+			...workflows.mirror,
+			needs: ['observe-release-3', 'release', 'observe-release'],
+			needsJobs: { 'observe-release-3': ['plan'], 'observe-release': ['lint'] },
+			publications: ['refs:observe-release-3', 'refs:observe-release'],
+			artifactInputs: [{ operation: 'observe-release-3', output: 'bin' }],
+		},
+	};
+	const expected = {
+		...execution,
+		configuration: storedConfiguration({
+			...after,
+			workflows: expectedWorkflows,
+			needs: { 'refs:observe-release-3': ['refs:release', 'refs:observe-release'] },
+		}, 'observe-release-3'),
+		operation: 'observe-release-3',
+		workflow: { ...execution.workflow, needs: ['release'] },
+		publications: storedExecution('after').publications,
+	};
+	expect(storedDocumentWithReleaseStageName(execution)).toEqual(expected);
+
+	const db = new TestD1(migrationsBeforeReleaseStageMigration);
+	await db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)')
+		.bind(execution.id, execution.state, JSON.stringify(execution)).run();
+	db.sqlite.run(readFileSync(join(migrationsDirectory, releaseStageMigration), 'utf8'));
+	const row = db.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get();
+	expect(JSON.parse(String(row?.document))).toEqual(expected);
+
+	const normalized = canonicalConfiguration(configuration, []);
+	expect(normalized).toMatchObject({
+		subscriptions: expected.configuration.subscriptions,
+		streams: {
+			main: {
+				workflows: expectedWorkflows,
+				publicationNeeds: expected.configuration.streams.main.needs,
+			},
+		},
+	});
+});
+
 test('the coordinator rewrites stored executions once before it reads them', async () => {
 	const storage = new MemoryStorage();
 	await migrateStoredExecutionsToReleaseStageName(storage, Keys.execution.prefix);
@@ -323,6 +403,69 @@ test('a configuration file or pinned preset with the previous release stage name
 		.toEqual({ streams: { main: { release: { publishWhen: 'version-pr-merged' } } } });
 });
 
+test('the legacy observed workflow cannot overwrite a binding from another preset layer', async () => {
+	const reference = 'github>octo/presets:release#' + 'a'.repeat(40);
+	const file = {
+		extends: [reference],
+		streams: {
+			main: {
+				packages: ['pkg:npm/widget'],
+				workflows: {
+					'observe-release': { file: 'local-observer.yml', mode: 'observe' },
+					mirror: { file: 'mirror.yml', needs: ['release', 'observe-release'] },
+				},
+			},
+		},
+	};
+	const preset = {
+		streams: {
+			main: {
+				promote: { workflow: { file: 'publish.yml' } },
+				workflows: {
+					release: { file: 'legacy-observer.yml', mode: 'observe', needs: ['promote'] },
+					'observe-release-2': { file: 'preset-observer.yml', mode: 'observe' },
+				},
+			},
+		},
+	};
+	const resolved = await Effect.runPromise(
+		resolveConfiguration(file, () => Effect.succeed({ value: preset, sha: 'b'.repeat(40) })),
+	);
+	expect(resolved.configuration.streams[defaultStreamName]?.workflows).toMatchObject({
+		'observe-release': { file: 'local-observer.yml' },
+		'observe-release-2': { file: 'preset-observer.yml' },
+		'observe-release-3': { file: 'legacy-observer.yml', needs: ['release'] },
+		mirror: { needs: ['observe-release-3', 'observe-release'] },
+	});
+	expect(resolved.deprecatedKeys).toContainEqual({
+		kind: 'renamed',
+		key: 'streams.main.workflows.release',
+		replacement: 'streams.main.workflows.observe-release-3',
+		origin: { kind: 'preset', reference },
+	});
+	const raw = {
+		...file,
+		streams: {
+			main: {
+				...preset.streams.main,
+				workflows: { ...preset.streams.main.workflows, mirror: { file: 'mirror.yml', needs: ['release', 'promote'] } },
+			},
+		},
+	};
+	expect(canonicalConfiguration(raw, [])).toMatchObject({
+		streams: {
+			main: {
+				promote: { workflow: { file: 'publish.yml' } },
+				workflows: {
+					release: { file: 'legacy-observer.yml' },
+					'observe-release-2': { file: 'preset-observer.yml' },
+					mirror: { needs: ['release', 'promote'] },
+				},
+			},
+		},
+	});
+});
+
 const jobGatedMigration = '0036_release_stage_name_needs_jobs.sql';
 
 function jobGatedDependent(needs: string[], needsJobs: Record<string, string[]>) {
@@ -341,6 +484,7 @@ function storedStreamWithJobGatedDependent(stage: 'before' | 'after', crates: Re
 function storedExecutionWithJobGatedDependent(stage: 'before' | 'after', crates: Record<string, unknown>) {
 	return {
 		...storedExecution(stage),
+		metadata: { needs: ['observe-release'], needsJobs: { release: ['unrelated'] } },
 		configuration: storedConfiguration(
 			storedStreamWithJobGatedDependent(stage, crates),
 			stage === 'before' ? 'promote' : 'release',
@@ -459,7 +603,7 @@ test('the coordinator repairs needsJobs keys that an earlier release stage rewri
 	}
 });
 
-test('migration 0022 leaves needsJobs keys behind and the next migration renames them', async () => {
+test('migration 0022 renames needsJobs keys and migration 0036 repairs older rows', async () => {
 	const before = new TestD1(migrationsBeforeReleaseStageMigration);
 	await before.batch([
 		before.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)').bind(
@@ -473,7 +617,7 @@ test('migration 0022 leaves needsJobs keys behind and the next migration renames
 		JSON.parse(
 			String(before.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get()?.document),
 		),
-	).toEqual(storedExecutionWithJobGatedDependent('after', jobGatedDependentLeftBehindBy0022));
+	).toEqual(storedExecutionWithJobGatedDependent('after', jobGatedDependentAfterRename));
 
 	const db = new TestD1(migrationFiles().filter(file => file < jobGatedMigration));
 	const releaseStageGated = jobGatedDependent(['release'], { release: ['plan'] });

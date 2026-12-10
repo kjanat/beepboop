@@ -1,7 +1,7 @@
 import type { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { RuntimeGrant } from '@/domain/credential-grants.ts';
-import { Grant } from '@/domain/credential-grants.ts';
+import { Grant, unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest } from '@/domain/problems/domain-error.ts';
@@ -22,7 +22,8 @@ export function isRuntimeGrant(grant: Grant): grant is RuntimeGrant {
 	return grant.delivery === 'runtime';
 }
 export function runtimeGrantFor(grant: Grant, operation: string, repository: string, ref: string): boolean {
-	return isRuntimeGrant(grant) && grant.operation === operation && grant.repository === repository
+	return isRuntimeGrant(grant) && grant.operation !== unresolvedLegacyReleaseGrantOperation
+		&& grant.operation === operation && grant.repository === repository
 		&& matchesRef(grant.ref, ref);
 }
 export function sameRuntimeGrant(grant: Grant, other: Grant): boolean {

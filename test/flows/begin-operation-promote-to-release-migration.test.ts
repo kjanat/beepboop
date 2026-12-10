@@ -4,11 +4,11 @@ import {
 	handWrittenReleaseWorkflowBeginningRelease,
 } from '@root/test/support/begin-operation-workflows.ts';
 import {
+	deprecatedBeginOperationChanges,
 	editOnlyMigratesBeginOperationFromPromoteToRelease,
 	editsMigratingBeginOperationFromPromoteToRelease,
 	migrateBeginOperationFromPromoteToReleaseInSource,
 	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
-	workflowsBeginningPromote,
 	workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics,
 } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
@@ -49,6 +49,39 @@ test('every begin step of every job is migrated', () => {
 		beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }')
 	}  mirror:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo mirror\n      - uses: kjanat/beepboop/actions/begin@v1\n        with:\n          operation: promote\n`;
 	expect(migrated(source)).toBe(source.replaceAll('operation: promote', 'operation: release'));
+});
+
+test('a begin step with repeated inserts requires a manual change while ordinary steps migrate', () => {
+	const path = '.github/workflows/release.yml';
+	const repeated = [
+		beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }').trimEnd(),
+		'        env:',
+		'          ${{ insert }}: ${{ fromJSON(vars.first_env) }}',
+		'          ${{ insert }}: ${{ fromJSON(vars.second_env) }}',
+		'',
+	].join('\n');
+	const ordinary = '      - uses: kjanat/beepboop/actions/begin@v1\n        with: { operation: promote }\n';
+	const mixed = repeated + ordinary;
+	const expected = repeated + ordinary.replace('operation: promote', 'operation: release');
+	const message =
+		'actions/begin steps with repeated ${{ insert }} keys need a manual operation change from promote to release.';
+	expect(migrated(repeated)).toBeUndefined();
+	expect(migrated(mixed)).toBe(expected);
+	const edit = { path, before: mixed, after: expected };
+	expect(deprecatedBeginOperationChanges({ [path]: mixed }, noStreamConfiguresPromote)).toEqual({
+		workflows: [edit],
+		manualChanges: [{
+			code: 'deprecated-begin-operation',
+			severity: 'warning',
+			subject: { kind: 'file', path },
+			message: `${path}: ${message}`,
+		}],
+	});
+	expect(
+		setupEditsWithBeginOperationMigratedFromPromoteToRelease([], { [path]: mixed }, noStreamConfiguresPromote, {
+			kind: 'granted',
+		}).notes,
+	).toContain(`release.yml: ${message}`);
 });
 
 test.each([
@@ -253,7 +286,7 @@ test('each workflow that begins promote gets a warning naming it and the missing
 	const appPage = 'https://github.com/apps/beepboop';
 	expect(
 		workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(
-			workflowsBeginningPromote(files, noStreamConfiguresPromote),
+			deprecatedBeginOperationChanges(files, noStreamConfiguresPromote).workflows,
 			appPage,
 		),
 	).toEqual([
@@ -265,5 +298,5 @@ test('each workflow that begins promote gets a warning naming it and the missing
 				'.github/workflows/release.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission. Update permissions for https://github.com/apps/beepboop and approve the installation update.',
 		},
 	]);
-	expect(workflowsBeginningPromote(files, new Set(['main']))).toEqual([]);
+	expect(deprecatedBeginOperationChanges(files, new Set(['main']))).toEqual({ workflows: [], manualChanges: [] });
 });

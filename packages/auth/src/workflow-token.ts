@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates } from '@/domain/execution-state-groups.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
 import { array, record } from '@/domain/parsing/schema-result.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
 import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
@@ -47,7 +47,7 @@ function within(path: string, file: string): boolean {
 }
 
 function localUses(source: string): Option.Option<string[]> {
-	const parsed = yaml(source);
+	const parsed = githubActionsYaml(source);
 	if (Result.isFailure(parsed)) return Option.none();
 	const document = parsed.success;
 	const holders = [

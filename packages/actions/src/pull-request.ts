@@ -317,11 +317,26 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 		const assignees = missingMetadata(found, 'assignees', environment.PR_ASSIGNEES);
 		if (labels.length) yield* github.send('POST', `${repo}/issues/${number}/labels`, { labels });
 		if (assignees.length) yield* github.send('POST', `${repo}/issues/${number}/assignees`, { assignees });
-		const final = yield* github.read(pullSchema, 'GET', `${repo}/pulls/${number}`);
+		const readPull = github.read(pullSchema, 'GET', `${repo}/pulls/${number}`);
+		const readHead = github.read(gitRefSchema, 'GET', `${repo}/git/ref/${ref}`).pipe(
+			Effect.map(value => value.object.sha),
+		);
+		let final = yield* readPull;
+		// GitHub can serve the previous PR head after the branch ref has updated.
+		if (pushed) {
+			for (const delay of [250, 750]) {
+				if (
+					final.head.sha === head || final.state !== 'open' || final.base.ref !== base
+					|| (yield* readHead) !== head
+				) break;
+				yield* Effect.sleep(delay);
+				final = yield* readPull;
+			}
+		}
 		if (
 			final.state !== 'open' || final.title !== title || (final.body ?? '') !== body || final.head.sha !== head
 			|| final.base.ref !== base
-			|| (yield* github.read(gitRefSchema, 'GET', `${repo}/git/ref/${ref}`)).object.sha !== head
+			|| (yield* readHead) !== head
 		) return yield* fail('Pull request changed concurrently before outputs; inspect it and rerun');
 		const missingLabels = missingMetadata(final, 'labels', environment.PR_LABELS);
 		if (missingLabels.length) {

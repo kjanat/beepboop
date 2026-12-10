@@ -58,6 +58,9 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	if (releaseLinks.length || matchingHeadings.length || compareVersions(version, priorVersion) <= 0) {
 		return Result.fail(precondition('The changelog already contains this version or a newer release'));
 	}
+	if (source.slice(unreleased.end, previous.start).trim() === '') {
+		return Result.fail(precondition('The Unreleased section has no notes to release'));
+	}
 
 	const lineEnding = source.slice(unreleased.end).startsWith('\r\n') ? '\r\n' : '\n';
 	const tag = tagPrefix + version;

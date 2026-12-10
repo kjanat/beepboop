@@ -365,7 +365,10 @@ setup flags. These flags are deprecated: `--required` (use `--must-publish`),
 (`--version-lands`), `--approval` (`--publish-when`), `--needs`
 (`--publication-needs`), `--prepare-triggers` (`--prepare-existing-triggers`)
 and `--release-triggers` (`--release-existing-triggers`). They still work with
-their earlier values and print the current flag name.
+their earlier values and print the current flag name. The earlier `--promote-*`
+flags also warn and set the corresponding `--release-*` fields. Both
+`--promote-triggers` and `--promote-existing-triggers` point to
+`--release-existing-triggers`.
 
 For automation, pass a JSON choices file with `--choices choices.json` and save
 the preview with `--output setup-plan.json`. That command only previews. After

@@ -9,13 +9,14 @@ import { matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const grantDeliveries = ['runtime', 'repository', 'environment'] as const;
 export type GrantDelivery = (typeof grantDeliveries)[number];
+export const unresolvedLegacyReleaseGrantOperation = 'legacy:release';
 
 const grantFields = {
 	id: textSchema,
 	alias: credentialAlias,
 	repositoryId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
 	repository: Schema.String.check(matchesPattern(repositoryNamePattern)),
-	operation: operationName,
+	operation: Schema.Union([operationName, Schema.Literal(unresolvedLegacyReleaseGrantOperation)]),
 	workflow: Schema.String.check(matchesPattern(workflowFilePattern)),
 	ref: Schema.String.check(Schema.isStartingWith('refs/')),
 };

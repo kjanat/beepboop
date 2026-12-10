@@ -4,7 +4,7 @@ import { binaryBuildJobPrefix } from '@/discovery/domain/workflow-analysis/owned
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { SetupBranch } from '@/domain/setup-branches.ts';
 import {
@@ -48,9 +48,9 @@ type EditedDocuments =
 	| { readonly kind: 'unparseable'; readonly version: EditedVersion; readonly error: DomainError };
 
 function editedDocuments(edit: Edit): EditedDocuments {
-	const before = yaml(edit.before);
+	const before = githubActionsYaml(edit.before);
 	if (Result.isFailure(before)) return { kind: 'unparseable', version: 'before', error: before.failure };
-	const after = yaml(edit.after);
+	const after = githubActionsYaml(edit.after);
 	if (Result.isFailure(after)) return { kind: 'unparseable', version: 'after', error: after.failure };
 	return { kind: 'parsed', before: before.success, after: after.success };
 }

@@ -2,6 +2,7 @@ import { Predicate, Result } from 'effect';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, soleMatch } from '@/domain/package-identity.ts';
+import { parsePresetReference } from '@/domain/preset.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 
@@ -70,7 +71,12 @@ function stream(value: unknown, rewrite: Rewrite): unknown {
 }
 
 export function canonicalConfiguration(value: unknown, packages: readonly Package[]): unknown {
-	const readable = readableConfiguration(value);
+	// Preserve both operation names in raw documents until the external presets can resolve their references.
+	const hasExternalPresets = Predicate.isObject(value) && Array.isArray(value.extends)
+		&& value.extends.some(reference =>
+			typeof reference === 'string' && parsePresetReference(reference)?.kind === 'github'
+		);
+	const readable = readableConfiguration(value, hasExternalPresets ? null : undefined);
 	if (!Predicate.isObject(readable) || !Predicate.isObject(readable.streams)) return readable;
 	const rewrite = purlOf(packages);
 	return {

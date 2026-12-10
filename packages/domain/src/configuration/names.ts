@@ -2,8 +2,9 @@ import {
 	legacyStreamKeyOfStreamKey,
 	previousObservedReleaseWorkflowName,
 	previousReleaseStageName,
+	renamedObservedReleaseWorkflow,
 } from '@/domain/configuration/legacy-names.ts';
-import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import {
 	existingTriggersOfLegacyTriggers,
 	legacyApprovalOfPublishWhen,
@@ -111,7 +112,7 @@ function renamedKey(value: Record<string, unknown>, from: string, to: string): R
 	return Object.fromEntries(Object.entries(value).map(([key, field]) => [key === from ? to : key, field]));
 }
 
-function renamedReferences(value: unknown, references: Readonly<Record<string, string>>): unknown {
+export function renamedReferences(value: unknown, references: Readonly<Record<string, string>>): unknown {
 	return Array.isArray(value)
 		? value.map(entry => typeof entry === 'string' && Object.hasOwn(references, entry) ? references[entry] : entry)
 		: value;
@@ -125,7 +126,18 @@ function renamedReferenceKeys(value: unknown, references: Readonly<Record<string
 		: value;
 }
 
-function bindingWithRenamedReferences(
+export function renamedPublicationNeeds(value: unknown, publications: Readonly<Record<string, string>>): unknown {
+	return isRecord(value)
+		? Object.fromEntries(
+			Object.entries(value).map(([id, needs]) => [
+				Object.hasOwn(publications, id) ? publications[id] : id,
+				renamedReferences(needs, publications),
+			]),
+		)
+		: value;
+}
+
+export function bindingWithRenamedReferences(
 	value: unknown,
 	operations: Readonly<Record<string, string>>,
 	publications: Readonly<Record<string, string>>,
@@ -158,25 +170,33 @@ function roleWithRenamedReferences(
 		: value;
 }
 
-function operationRenamesOfStream(value: Record<string, unknown>): Record<string, string> {
+export function operationRenamesOfStream(
+	value: Record<string, unknown>,
+	observedName?: string | null,
+): Record<string, string> {
 	const workflows = isRecord(value.workflows) ? value.workflows : {};
+	const renamedObserved = observedName === undefined && Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
+		? renamedObservedReleaseWorkflow(name => Object.hasOwn(workflows, name))
+		: observedName;
 	return {
-		...(Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
-			? { [previousObservedReleaseWorkflowName]: observedReleaseWorkflowName }
-			: {}),
+		...(renamedObserved ? { [previousObservedReleaseWorkflowName]: renamedObserved } : {}),
 		...(Object.hasOwn(workflows, previousReleaseStageName) ? {} : { [previousReleaseStageName]: releaseOperation }),
 	};
 }
 
-function streamWithReleaseStageName(value: unknown): unknown {
-	if (!isRecord(value)) return value;
-	const operations = operationRenamesOfStream(value);
-	const publications = Object.fromEntries(
+export function publicationRenames(operations: Readonly<Record<string, string>>): Record<string, string> {
+	return Object.fromEntries(
 		Object.entries(operations).map(([from, to]) => [`refs:${from}`, `refs:${to}`]),
 	);
+}
+
+function streamWithReleaseStageName(value: unknown, operations: Readonly<Record<string, string>>): unknown {
+	if (!isRecord(value)) return value;
+	const publications = publicationRenames(operations);
 	const row = renamedKey(value, previousReleaseStageName, releaseOperation);
-	const workflows = isRecord(row.workflows)
-		? renamedKey(row.workflows, previousObservedReleaseWorkflowName, observedReleaseWorkflowName)
+	const observedName = operations[previousObservedReleaseWorkflowName];
+	const workflows = isRecord(row.workflows) && observedName
+		? renamedKey(row.workflows, previousObservedReleaseWorkflowName, observedName)
 		: row.workflows;
 	return {
 		...row,
@@ -195,31 +215,78 @@ function streamWithReleaseStageName(value: unknown): unknown {
 			: {}),
 		...('mustPublish' in row ? { mustPublish: renamedReferences(row.mustPublish, publications) } : {}),
 		...('required' in row ? { required: renamedReferences(row.required, publications) } : {}),
+		...('publicationNeeds' in row
+			? { publicationNeeds: renamedPublicationNeeds(row.publicationNeeds, publications) }
+			: {}),
+		...('needs' in row ? { needs: renamedPublicationNeeds(row.needs, publications) } : {}),
 	};
 }
 
-function subscriptionWithReleaseStageName(value: unknown, streams: Record<string, unknown>): unknown {
+type ObservedNames = ReadonlyMap<string, string>;
+type StreamOperationRenames = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
+function layerOperationRenames(stream: Record<string, unknown>, observedName?: string | null): Record<string, string> {
+	const hasLegacyWorkflow = isRecord(stream.workflows)
+		&& Object.hasOwn(stream.workflows, previousObservedReleaseWorkflowName);
+	const explicitlyUsesReleaseStage = Object.hasOwn(stream, releaseOperation) && !hasLegacyWorkflow;
+	return operationRenamesOfStream(stream, explicitlyUsesReleaseStage ? null : observedName);
+}
+
+function subscriptionWithReleaseStageName(
+	value: unknown,
+	renames: StreamOperationRenames,
+	observedNames?: ObservedNames,
+): unknown {
 	if (!isRecord(value) || typeof value.stream !== 'string' || typeof value.operation !== 'string') return value;
-	const stream = Object.hasOwn(streams, value.stream) ? streams[value.stream] : undefined;
-	const operations = isRecord(stream) ? operationRenamesOfStream(stream) : {};
+	const inherited = observedNames?.get(value.stream);
+	const operations = renames.get(value.stream) ?? (inherited ? operationRenamesOfStream({}, inherited) : {});
 	return Object.hasOwn(operations, value.operation) ? { ...value, operation: operations[value.operation] } : value;
 }
 
-function configurationWithReleaseStageName(value: Record<string, unknown>, streams: Record<string, unknown>) {
+export function configurationWithReleaseStageName(
+	value: Record<string, unknown>,
+	streams: Record<string, unknown>,
+	observedNames?: ObservedNames,
+) {
+	const renames: StreamOperationRenames = new Map(
+		Object.entries(streams).map(([name, stream]) => [
+			name,
+			isRecord(stream) ? layerOperationRenames(stream, observedNames?.get(name)) : {},
+		]),
+	);
 	return {
 		...value,
 		...(Array.isArray(value.subscriptions)
-			? { subscriptions: value.subscriptions.map(entry => subscriptionWithReleaseStageName(entry, streams)) }
+			? {
+				subscriptions: value.subscriptions.map(entry =>
+					subscriptionWithReleaseStageName(entry, renames, observedNames)
+				),
+			}
 			: {}),
 		streams: Object.fromEntries(
-			Object.entries(streams).map(([name, entry]) => [name, streamWithReleaseStageName(entry)]),
+			Object.entries(streams).map((
+				[name, entry],
+			) => [name, streamWithReleaseStageName(entry, renames.get(name) ?? {})]),
 		),
 	};
 }
 
-function convert(value: unknown, names: Names): unknown {
-	if (!isRecord(value) || !isRecord(value.streams)) return value;
-	const current = configurationWithReleaseStageName(value, value.streams);
+function convert(value: unknown, names: Names, observedNames?: ObservedNames | null): unknown {
+	if (!isRecord(value)) return value;
+	if (!isRecord(value.streams)) {
+		const noLocalRenames: StreamOperationRenames = new Map();
+		return observedNames && Array.isArray(value.subscriptions)
+			? {
+				...value,
+				subscriptions: value.subscriptions.map(entry =>
+					subscriptionWithReleaseStageName(entry, noLocalRenames, observedNames)
+				),
+			}
+			: value;
+	}
+	const current = observedNames === null
+		? { ...value, streams: value.streams }
+		: configurationWithReleaseStageName(value, value.streams, observedNames);
 	return {
 		...current,
 		streams: Object.fromEntries(Object.entries(current.streams).map(([name, entry]) => [name, stream(entry, names)])),
@@ -243,8 +310,8 @@ export function legacyConfiguration(value: unknown): unknown {
 	return convert(value, toLegacy);
 }
 
-export function readableConfiguration(value: unknown): unknown {
-	return convert(value, toReadable);
+export function readableConfiguration(value: unknown, observedNames?: ObservedNames | null): unknown {
+	return convert(value, toReadable, observedNames);
 }
 
 export type DeprecatedKey =
@@ -296,9 +363,12 @@ function roleDeprecations(
 	];
 }
 
-function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
+function streamDeprecations(value: unknown, path: string, observedName?: string): DeprecatedKey[] {
 	if (!isRecord(value)) return [];
 	const workflows = isRecord(value.workflows) ? value.workflows : {};
+	const renamedObservedWorkflow = Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
+		? operationRenamesOfStream(value, observedName)[previousObservedReleaseWorkflowName]
+		: undefined;
 	const stage = Object.hasOwn(value, releaseOperation) ? releaseOperation : previousReleaseStageName;
 	return [
 		...(Object.hasOwn(value, previousReleaseStageName)
@@ -308,11 +378,11 @@ function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
 				replacement: `${path}.${releaseOperation}`,
 			}]
 			: []),
-		...(Object.hasOwn(workflows, previousObservedReleaseWorkflowName)
+		...(renamedObservedWorkflow
 			? [{
 				kind: 'renamed' as const,
 				key: `${path}.workflows.${previousObservedReleaseWorkflowName}`,
-				replacement: `${path}.workflows.${observedReleaseWorkflowName}`,
+				replacement: `${path}.workflows.${renamedObservedWorkflow}`,
 			}]
 			: []),
 		...renamedKeysAt(value, toReadable.stream, path),
@@ -325,7 +395,9 @@ function streamDeprecations(value: unknown, path: string): DeprecatedKey[] {
 	];
 }
 
-export function deprecatedKeys(value: unknown): DeprecatedKey[] {
+export function deprecatedKeys(value: unknown, observedNames?: ReadonlyMap<string, string>): DeprecatedKey[] {
 	if (!isRecord(value) || !isRecord(value.streams)) return [];
-	return Object.entries(value.streams).flatMap(([name, stream]) => streamDeprecations(stream, `streams.${name}`));
+	return Object.entries(value.streams).flatMap(([name, stream]) =>
+		streamDeprecations(stream, `streams.${name}`, observedNames?.get(name))
+	);
 }

@@ -21,16 +21,37 @@
 			"rangeStrategy": "pin"
 		},
 		{
-			"matchPackageNames": ["typescript", "oxlint", "@effect/tsgo"],
-			"groupName": "TypeScript, oxlint and Effect tsgo",
+			"description": "Select versions of the patched tools from the Effect tsgo release",
+			"matchManagers": ["bun"],
+			"matchPackageNames": ["typescript", "oxlint", "oxlint-tsgolint"],
+			"enabled": false
+		},
+		{
+			"matchPackageNames": ["@effect/tsgo"],
 			"minimumReleaseAge": "7 days",
 			"rangeStrategy": "pin",
 			"internalChecksFilter": "strict",
 			"allowedVersions": "!/-dev\\./"
 		},
 		{
+			"matchManagers": ["bun"],
+			"matchPackageNames": ["astro", "@astrojs/cloudflare", "@cloudflare/vite-plugin", "wrangler"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"groupName": "Astro and Cloudflare tooling"
+		},
+		{
 			"matchPackageNames": ["python", "python/cpython"],
 			"versioning": "regex:^3\\.(?<major>\\d+)(\\.(?<patch>\\d+))?$"
+		},
+		{
+			"description": "Preserve the number of version components chosen in mise",
+			"matchManagers": [
+				"mise"
+			],
+			"matchJsonata": [
+				"$exists($match(currentValue, /^v?[0-9]+(\\.[0-9]+){0,2}$/)) and $exists($match(newValue, /^v?[0-9]+(\\.[0-9]+){0,2}$/)) and $count($split(currentValue, '.')) != $count($split(newValue, '.'))"
+			],
+			"enabled": false
 		}
 	]
 }

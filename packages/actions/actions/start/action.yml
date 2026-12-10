@@ -17,6 +17,7 @@ runs:
   using: composite
   steps:
     - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
       id: bun
       uses: $/packages/actions/actions/deps/bun
     - name: Start release

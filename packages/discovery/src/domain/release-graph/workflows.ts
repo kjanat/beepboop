@@ -25,7 +25,7 @@ import {
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/domain/release-graph/shell.ts';
 import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
@@ -674,7 +674,7 @@ function actionEffects(
 	for (const file of [`${path}/action.yml`, `${path}/action.yaml`]) {
 		const text = snapshot.files[file];
 		if (text !== undefined) {
-			const parsed = yaml(text);
+			const parsed = githubActionsYaml(text);
 			const definition = object(Result.isSuccess(parsed) ? parsed.success.runs : undefined);
 			const steps = Array.isArray(definition.steps)
 				? definition.steps.filter(step =>

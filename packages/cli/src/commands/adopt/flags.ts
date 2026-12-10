@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect';
 import { failure } from '@/cli/render/output.ts';
 import type { BinaryBuild, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryTargets } from '@/domain/binary-platforms.ts';
+import { previousReleaseStageName } from '@/domain/configuration/legacy-names.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
@@ -87,12 +88,15 @@ const deprecatedNames = new Set([
 	'prepare-triggers',
 	'release-triggers',
 ]);
+const previousReleaseFlagPrefix = `${previousReleaseStageName}-`;
+const releaseFlagPrefix = `${releaseOperation}-`;
 const currentValuesOfLegacyFlag = new Map<string, Readonly<Record<string, string>>>([
 	['versioning', versionScopeOfLegacyVersioning],
 	['bump', versionLandingOfLegacyBump],
 	['approval', publishWhenOfLegacyApproval],
 	['prepare-triggers', existingTriggersOfLegacyTriggers],
 	['release-triggers', existingTriggersOfLegacyTriggers],
+	['promote-triggers', existingTriggersOfLegacyTriggers],
 ]);
 function currentValue(name: string, value: unknown): unknown {
 	const values = currentValuesOfLegacyFlag.get(name);
@@ -108,11 +112,11 @@ export interface SetupFlagPath {
 }
 
 function named(path: SetupFlagPathName, kind: FlagKind): SetupFlagPath {
-	return {
-		path,
-		kind,
-		names: fixedNames[path] ?? [path.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`).replaceAll('.', '-')],
-	};
+	const names = fixedNames[path] ?? [path.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`).replaceAll('.', '-')];
+	const previousNames = names.flatMap(name =>
+		name.startsWith(releaseFlagPrefix) ? [`${previousReleaseFlagPrefix}${name.slice(releaseFlagPrefix.length)}`] : []
+	);
+	return { path, kind, names: [...names, ...previousNames] };
 }
 
 export const setupFlagPaths: readonly SetupFlagPath[] = [
@@ -193,7 +197,8 @@ function flagOf(path: readonly PropertyKey[]): string {
 		: field ?? '';
 	const found = setupFlagPaths.find(candidate => candidate.path === nested);
 	return found
-		? found.names.filter(name => !deprecatedNames.has(name)).map(name => `--${name}`).join(' and ')
+		? found.names.filter(name => !deprecatedNames.has(name) && !name.startsWith(previousReleaseFlagPrefix))
+			.map(name => `--${name}`).join(' and ')
 		: nested;
 }
 

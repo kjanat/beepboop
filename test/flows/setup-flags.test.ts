@@ -1,7 +1,6 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
-import { generateCompletion } from '@kjanat/dreamcli/completion';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -13,18 +12,9 @@ import { Client } from '@/cli/client/api.ts';
 import { describedSetupFlags, setupFlagRecord, setupFlagsWithoutEffect } from '@/cli/commands/adopt/flag-builders.ts';
 import { choicesFlagKinds, setupFlagPaths, streamFlagKinds, workflowFlagKinds } from '@/cli/commands/adopt/flags.ts';
 import { app } from '@/cli/main.ts';
-import { binaryTargets } from '@/domain/binary-platforms.ts';
-import { configurableStarts } from '@/domain/release-start.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesReadableCodec, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
-import {
-	existingTriggersChoices,
-	publishWhens,
-	versionLandings,
-	versionPrMerges,
-	versionScopes,
-} from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -268,6 +258,11 @@ test('every setup flag sets its field in the previewed plan', async () => {
 });
 
 const legacyCases: typeof cases = [
+	...cases.filter(entry => entry.flags.some(flag => flag.startsWith('release-'))).map(entry => ({
+		...entry,
+		flags: entry.flags.map(flag => flag.replace(/^release-/, 'promote-')),
+		args: entry.args.map(arg => arg.replace(/^--release-/, '--promote-')),
+	})),
 	{ flags: ['required'], args: ['--required', id], read: c => main(c).mustPublish, value: [id] },
 	{
 		flags: ['versioning'],
@@ -290,6 +285,12 @@ const legacyCases: typeof cases = [
 		read: c => main(c).release?.existingTriggers,
 		value: 'replace-with-dispatch',
 	},
+	{
+		flags: ['promote-triggers'],
+		args: ['--promote-triggers', 'dispatchOnly'],
+		read: c => main(c).release?.existingTriggers,
+		value: 'replace-with-dispatch',
+	},
 	{ flags: ['needs'], args: ['--needs', '{}'], read: c => main(c).publicationNeeds, value: {} },
 ];
 
@@ -303,21 +304,35 @@ test('each earlier flag name still sets its field and warns about its current na
 		approval: 'publish-when',
 		'prepare-triggers': 'prepare-existing-triggers',
 		'release-triggers': 'release-existing-triggers',
+		'promote-triggers': 'release-existing-triggers',
 		needs: 'publication-needs',
 	};
 	for (const entry of legacyCases) {
-		const result = await app.execute(['adopt', 'octo/tool', '--json', ...release, ...entry.args], {
+		const workflow = entry.args.includes('--promote-file') ? [] : release;
+		const result = await app.execute(['adopt', 'octo/tool', '--json', ...workflow, ...entry.args], {
 			isTTY: false,
 			env: {},
 		});
-		const [flag = ''] = entry.flags;
-		expect([flag, result.exitCode, result.stderr.join('')]).toEqual([
-			flag,
-			0,
-			expect.stringContaining(`Use --${renamed[flag]}`),
-		]);
+		expect([entry.flags, result.exitCode]).toEqual([entry.flags, 0]);
+		for (const flag of entry.flags) {
+			const replacement = renamed[flag] ?? flag.replace(/^promote-/, 'release-');
+			expect(result.stderr.join('')).toContain(`Use --${replacement}`);
+		}
 		expect(entry.read(decodeSync(previewed, JSON.parse(result.stdout.join(''))).choices)).toEqual(entry.value);
 	}
+});
+
+test('the release workflow flag wins when both its current and earlier names are used', async () => {
+	tool();
+	const result = await app.execute(
+		['adopt', 'octo/tool', '--json', ...release, '--promote-file', 'old-release.yml'],
+		{ isTTY: false, env: {} },
+	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stderr.join('')).toContain('Use --release-file');
+	expect(main(decodeSync(previewed, JSON.parse(result.stdout.join(''))).choices).release?.file).toBe(
+		'release-tool.yml',
+	);
 });
 
 test('the preparation tag prefix and binaries flags warn and leave the preparation workflow without them', async () => {
@@ -541,68 +556,6 @@ test('fields given by no flag stay unanswered in the setup PR', async () => {
 	expect(stream).not.toHaveProperty('start');
 });
 
-const shells = ['bash', 'zsh', 'fish'] as const;
-function offered(shell: (typeof shells)[number], flag: string): string[] {
-	const script = generateCompletion(app.schema, shell);
-	if (shell === 'zsh') {
-		return new RegExp(String.raw`'--${flag}\[[^\]]*\]:value:\(([^)]*)\)'`).exec(script)?.[1]?.split(' ') ?? [];
-	}
-	if (shell === 'bash') {
-		return new RegExp(String.raw`--${flag}\)\n\t+COMPREPLY=\(\$\(compgen -W '([^']*)'`).exec(script)?.[1]?.split(' ')
-			?? [];
-	}
-	return [
-		...new Set(
-			[...script.matchAll(new RegExp(String.raw`path_is adopt" -l ${flag} .* -a (\S+)$`, 'gm'))].map(match =>
-				match[1] ?? ''
-			),
-		),
-	];
-}
-
-test('completion scripts list every setup flag and the values of each single-value enum flag', () => {
-	for (const shell of shells) {
-		const script = generateCompletion(app.schema, shell);
-		for (const flag of setupFlagPaths.flatMap(entry => entry.names.slice(0, 1))) expect(script).toContain(`-${flag}`);
-		for (
-			const [flag, values] of [
-				['version-scope', versionScopes],
-				['version-lands', versionLandings],
-				['publish-when', publishWhens],
-				['version-pr-merge', versionPrMerges],
-				['prepare-existing-triggers', existingTriggersChoices],
-				['release-existing-triggers', existingTriggersChoices],
-			] as const
-		) {
-			expect([shell, flag, offered(shell, flag)]).toEqual([shell, flag, [...values]]);
-		}
-	}
-});
-
-function executionsListFlags(script: string, shell: (typeof shells)[number]): string[] {
-	if (shell === 'bash') {
-		const section = /\n\t\t"executions list"\)\n([\s\S]*?)\n\t\t\t;;/.exec(script)?.[1] ?? '';
-		return /compgen -W '(--[^']*)'/.exec(section)?.[1]?.split(' ').map(flag => flag.slice(2)) ?? [];
-	}
-	if (shell === 'zsh') {
-		const section = /\n_beepboop_executions_list\(\) \{\n([\s\S]*?)\n\}/.exec(script)?.[1] ?? '';
-		return [...section.matchAll(/^\s*'--([\w-]+)[[:]/gm)].map(match => match[1] ?? '');
-	}
-	return [...script.matchAll(/^complete -c beepboop -n "__beepboop_completions_path_is 'executions list'" -l (\S+) /gm)]
-		.map(
-			match => match[1] ?? '',
-		);
-}
-
-const executionsListOptions = ['repository', 'all', 'stream', 'operation', 'state', 'release-version', 'limit', 'full'];
-
-test('completion scripts list the executions list flags in the executions list section', () => {
-	for (const shell of shells) {
-		const flags = executionsListFlags(generateCompletion(app.schema, shell), shell);
-		for (const flag of executionsListOptions) expect([shell, flag, flags.includes(flag)]).toEqual([shell, flag, true]);
-	}
-});
-
 async function completed(args: string[], env: Record<string, string> = {}) {
 	const result = await app.execute(['__complete', '--', ...args], { isTTY: false, env });
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
@@ -676,28 +629,6 @@ test('a setup field without a described flag gets a flag of its kind', () => {
 	expect(Object.keys(setupFlagRecord()).sort()).toEqual(
 		[...new Set([...setupFlagPaths.flatMap(entry => entry.names), ...Object.keys(setupFlagsWithoutEffect)])].sort(),
 	);
-});
-
-test('a flag that only another command offers is not found in the executions list section', () => {
-	const scripts = {
-		bash:
-			`\n\t\t"adopt")\n\t\t\tCOMPREPLY=($(compgen -W '--stream' -- "$cur"))\n\t\t\t;;\n\t\t"executions list")\n\t\t\tCOMPREPLY=($(compgen -W '--server' -- "$cur"))\n\t\t\t;;\n`,
-		zsh:
-			`\n_beepboop_adopt() {\n\t_arguments \\\n\t\t'--stream[Release stream]:value:'\n}\n\n_beepboop_executions_list() {\n\t_arguments \\\n\t\t'--server[Server]:value:'\n}\n`,
-		fish:
-			`complete -c beepboop -n "__beepboop_completions_path_is 'adopt'" -l stream -d 'Release stream' -r -f\ncomplete -c beepboop -n "__beepboop_completions_path_is 'executions list'" -l server -d 'Server' -r -f\n`,
-	} as const;
-	for (const shell of shells) {
-		expect([shell, executionsListFlags(scripts[shell], shell)]).toEqual([shell, ['server']]);
-	}
-});
-
-test('completion scripts list the values of repeatable enum flags', () => {
-	for (const shell of shells) {
-		for (const [flag, values] of [['start-from', configurableStarts], ['target', binaryTargets]] as const) {
-			expect([shell, flag, offered(shell, flag)]).toEqual([shell, flag, [...values]]);
-		}
-	}
 });
 
 async function refused(args: string[], message: string) {

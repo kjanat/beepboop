@@ -1,6 +1,10 @@
 import type { Schema } from 'effect';
 import { Effect, Result } from 'effect';
 import { builtinPreset } from '@/domain/configuration/builtin-presets.ts';
+import {
+	previousObservedReleaseWorkflowName,
+	renamedObservedReleaseWorkflow,
+} from '@/domain/configuration/legacy-names.ts';
 import type { DeprecatedKey } from '@/domain/configuration/names.ts';
 import { deprecatedKeyMessage, deprecatedKeys, readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
@@ -15,6 +19,7 @@ import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { operationInput } from '@/domain/workflow-inputs.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 
@@ -71,6 +76,21 @@ export interface ResolvedConfiguration {
 	presetShas: PresetRevisions;
 	deprecatedKeys: DeprecatedKeyUse[];
 }
+interface ConfigurationLayer {
+	readonly data: Record<string, unknown>;
+	readonly origin: ConfigurationOrigin;
+	readonly presets: readonly ConfigurationLayer[];
+}
+
+function collectWorkflowNames(data: Record<string, unknown>, namesByStream: Map<string, Set<string>>) {
+	if (!isRecord(data.streams)) return;
+	for (const [stream, value] of Object.entries(data.streams)) {
+		if (!isRecord(value) || !isRecord(value.workflows)) continue;
+		const names = namesByStream.get(stream) ?? new Set<string>();
+		for (const name of Object.keys(value.workflows)) names.add(name);
+		namesByStream.set(stream, names);
+	}
+}
 export function deprecatedKeyDiagnostics(uses: readonly DeprecatedKeyUse[]): Diagnostic[] {
 	return uses.map(use => {
 		const path = use.origin.kind === 'repository' ? configurationPath : use.origin.reference;
@@ -97,42 +117,61 @@ export function resolveConfiguration(
 				() => precondition('Preset missing'),
 			),
 		);
-	const deprecated: DeprecatedKeyUse[] = [];
-	const visit = (raw: unknown, stack: string[]): Effect.Effect<Record<string, unknown>, DomainError> =>
-		Effect.gen(function*() {
-			if (stack.length > 16) return yield* precondition('Preset nesting limit exceeded');
-			const reference = stack.at(-1);
-			const origin: ConfigurationOrigin = reference === undefined
-				? { kind: 'repository' }
-				: { kind: 'preset', reference };
-			deprecated.push(...deprecatedKeys(raw).map(key => ({ ...key, origin })));
-			const data = yield* Effect.fromResult(record(readableConfiguration(raw)));
-			let resolved: Record<string, unknown> = {};
-			for (const reference of yield* Effect.fromResult(strings(data.extends ?? []))) {
-				const parsed = parsePresetReference(reference);
-				if (!parsed) return yield* precondition('Invalid preset reference');
-				if (stack.includes(reference)) {
-					return yield* precondition(`Preset cycle: ${[...stack, reference].join(' -> ')}`);
-				}
-				const loaded = cache.get(reference) ?? (parsed.kind === 'builtin'
-					? yield* builtinPreset(parsed.preset).pipe(
-						Effect.map(({ value, digest }) => ({ value, revision: contentDigestPresetRevision(digest) })),
-					)
-					: yield* published(presetFile(parsed)).pipe(
-						Effect.map(({ value, sha }) => ({ value, revision: commitPresetRevision(sha) })),
-					));
-				cache.set(reference, loaded);
-				if (loaded.revision.kind === 'commit' && !shaPattern.test(loaded.revision.sha)) {
-					return yield* precondition('Preset must resolve to a commit');
-				}
-				presetShas[reference] = loaded.revision;
-				const nested = yield* visit(loaded.value, [...stack, reference]);
-				resolved = yield* Effect.fromResult(mergeConfiguration(resolved, nested));
-			}
-			return yield* Effect.fromResult(mergeConfiguration(resolved, data));
-		});
 	return Effect.gen(function*() {
-		const merged = yield* visit(value, []);
+		const namesByStream = new Map<string, Set<string>>();
+		const visit = Effect.fnUntraced(
+			function*(raw: unknown, stack: string[]): Effect.fn.Return<ConfigurationLayer, DomainError> {
+				if (stack.length > 16) return yield* precondition('Preset nesting limit exceeded');
+				const reference = stack.at(-1);
+				const origin: ConfigurationOrigin = reference === undefined
+					? { kind: 'repository' }
+					: { kind: 'preset', reference };
+				const data = yield* Effect.fromResult(record(raw));
+				collectWorkflowNames(data, namesByStream);
+				const presets: ConfigurationLayer[] = [];
+				for (const reference of yield* Effect.fromResult(strings(data.extends ?? []))) {
+					const parsed = parsePresetReference(reference);
+					if (!parsed) return yield* precondition('Invalid preset reference');
+					if (stack.includes(reference)) {
+						return yield* precondition(`Preset cycle: ${[...stack, reference].join(' -> ')}`);
+					}
+					const loaded = cache.get(reference) ?? (parsed.kind === 'builtin'
+						? yield* builtinPreset(parsed.preset).pipe(
+							Effect.map(({ value, digest }) => ({ value, revision: contentDigestPresetRevision(digest) })),
+						)
+						: yield* published(presetFile(parsed)).pipe(
+							Effect.map(({ value, sha }) => ({ value, revision: commitPresetRevision(sha) })),
+						));
+					cache.set(reference, loaded);
+					if (loaded.revision.kind === 'commit' && !shaPattern.test(loaded.revision.sha)) {
+						return yield* precondition('Preset must resolve to a commit');
+					}
+					presetShas[reference] = loaded.revision;
+					presets.push(yield* visit(loaded.value, [...stack, reference]));
+				}
+				return { data, origin, presets };
+			},
+		);
+
+		const layers = yield* visit(value, []);
+		const observedNames = new Map<string, string>();
+		for (const [stream, workflows] of namesByStream) {
+			if (workflows.has(previousObservedReleaseWorkflowName)) {
+				observedNames.set(stream, renamedObservedReleaseWorkflow(name => workflows.has(name)));
+			}
+		}
+		const deprecated: DeprecatedKeyUse[] = [];
+		const resolveLayer = (
+			{ data, origin, presets }: ConfigurationLayer,
+		): Result.Result<Record<string, unknown>, DomainError> =>
+			Result.gen(function*() {
+				deprecated.push(...deprecatedKeys(data, observedNames).map(key => ({ ...key, origin })));
+				let resolved: Record<string, unknown> = {};
+				for (const preset of presets) resolved = yield* mergeConfiguration(resolved, yield* resolveLayer(preset));
+				const readable = yield* record(readableConfiguration(data, observedNames));
+				return yield* mergeConfiguration(resolved, readable);
+			});
+		const merged = yield* Effect.fromResult(resolveLayer(layers));
 		const configuration = yield* Effect.fromResult(parseRepositoryConfiguration(merged));
 		return { configuration, presetShas, deprecatedKeys: deprecated };
 	});

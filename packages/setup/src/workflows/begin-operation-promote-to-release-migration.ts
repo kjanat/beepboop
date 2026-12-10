@@ -1,8 +1,9 @@
 import type { Document, Scalar } from 'yaml';
-import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
+import { isMap, isScalar, isSeq } from 'yaml';
 import { previousReleaseStageName } from '@/domain/configuration/legacy-names.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import type { Edit } from '@/domain/inventory.ts';
+import { githubActionsYamlDocument, repeatsGithubActionsInsertDirectiveKeys } from '@/domain/parsing/yaml.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -56,12 +57,12 @@ function stepSequences(document: Document, kind: FileKindWithBeginSteps): unknow
 	return jobs.items.flatMap(job => isMap(job.value) ? [job.value.get('steps', true)] : []);
 }
 
-function promoteOperationScalarsOfBeginSteps(
+function beginStepsWithDeprecatedOperation(
 	kind: FileKindWithBeginSteps,
 	source: string,
 	streamsWithOperationNamedPromote: ReadonlySet<string>,
-): Scalar[] {
-	const document = parseDocument(source);
+): { operation: Scalar; manualChangeRequired: boolean }[] {
+	const document = githubActionsYamlDocument(source);
 	if (document.errors.length) return [];
 	return stepSequences(document, kind).flatMap(steps => {
 		if (!isSeq(steps)) return [];
@@ -77,7 +78,9 @@ function promoteOperationScalarsOfBeginSteps(
 			const beginsConfiguredOperationNamedPromote = typeof stream === 'string' && !stream.includes('${{')
 				? streamsWithOperationNamedPromote.has(stream)
 				: streamsWithOperationNamedPromote.size > 0;
-			return beginsConfiguredOperationNamedPromote ? [] : [operation];
+			return beginsConfiguredOperationNamedPromote
+				? []
+				: [{ operation, manualChangeRequired: repeatsGithubActionsInsertDirectiveKeys(step) }];
 		});
 	});
 }
@@ -87,9 +90,18 @@ export function migrateBeginOperationFromPromoteToReleaseInSource(
 	source: string,
 	streamsWithOperationNamedPromote: ReadonlySet<string>,
 ): BeginOperationMigrationOfSource {
-	const replacements = promoteOperationScalarsOfBeginSteps(kind, source, streamsWithOperationNamedPromote).flatMap(
-		scalar => {
-			const [start, end] = scalar.range ?? [0, 0];
+	const steps = beginStepsWithDeprecatedOperation(kind, source, streamsWithOperationNamedPromote);
+	return migrateBeginSteps(source, steps);
+}
+
+function migrateBeginSteps(
+	source: string,
+	steps: ReturnType<typeof beginStepsWithDeprecatedOperation>,
+): BeginOperationMigrationOfSource {
+	const replacements = steps.flatMap(
+		({ operation, manualChangeRequired }) => {
+			if (manualChangeRequired) return [];
+			const [start, end] = operation.range ?? [0, 0];
 			const replacement = releaseOperationSpellingOfPromoteOperationSpelling.get(source.slice(start, end));
 			return replacement === undefined ? [] : [{ start, end, replacement }];
 		},
@@ -119,21 +131,33 @@ export function editsMigratingBeginOperationFromPromoteToRelease(
 	files: Readonly<Record<string, string>>,
 	streamsWithOperationNamedPromote: ReadonlySet<string>,
 ): Edit[] {
+	return beginOperationChanges(edits, files, streamsWithOperationNamedPromote).flatMap(({ edit }) =>
+		edit ? [edit] : []
+	);
+}
+
+function beginOperationChanges(
+	edits: readonly Edit[],
+	files: Readonly<Record<string, string>>,
+	streamsWithOperationNamedPromote: ReadonlySet<string>,
+) {
 	return Object.entries(files)
 		.sort(([left], [right]) => left.localeCompare(right))
 		.flatMap(([path, before]) => {
 			const kind = fileKindWithBeginSteps(path);
 			if (kind === undefined) return [];
 			const proposed = edits.find(edit => edit.path === path)?.after ?? before;
-			const migration = migrateBeginOperationFromPromoteToReleaseInSource(
-				kind,
-				proposed,
-				streamsWithOperationNamedPromote,
-			);
-			return migration.kind === 'begin-operation-renamed-from-promote-to-release'
-				? [{ path, before, after: migration.migratedSource }]
-				: [];
+			const steps = beginStepsWithDeprecatedOperation(kind, proposed, streamsWithOperationNamedPromote);
+			const migration = migrateBeginSteps(proposed, steps);
+			const edit = migration.kind === 'begin-operation-renamed-from-promote-to-release'
+				? { path, before, after: migration.migratedSource }
+				: undefined;
+			return [{ path, edit, manualChangeRequired: steps.some(step => step.manualChangeRequired) }];
 		});
+}
+
+function manualChangeMessage(path: string): string {
+	return `${path}: actions/begin steps with repeated \${{ insert }} keys need a manual operation change from ${previousReleaseStageName} to ${releaseOperation}.`;
 }
 
 function withheldWorkflowsNote(workflowEdits: readonly Edit[], appPage: string): string {
@@ -148,7 +172,8 @@ export function setupEditsWithBeginOperationMigratedFromPromoteToRelease(
 	streamsWithOperationNamedPromote: ReadonlySet<string>,
 	access: WorkflowAccess,
 ): SetupEditsWithBeginOperationMigratedFromPromoteToRelease {
-	const migrations = editsMigratingBeginOperationFromPromoteToRelease(edits, files, streamsWithOperationNamedPromote);
+	const changes = beginOperationChanges(edits, files, streamsWithOperationNamedPromote);
+	const migrations = changes.flatMap(({ edit }) => edit ? [edit] : []);
 	const withheld = access.kind === 'missing'
 		? migrations.filter(edit => fileKindWithBeginSteps(edit.path) === 'workflow')
 		: [];
@@ -166,17 +191,28 @@ export function setupEditsWithBeginOperationMigratedFromPromoteToRelease(
 				}: the setup PR renames the operation of actions/begin from ${previousReleaseStageName} to ${releaseOperation}.`
 			),
 			...(access.kind === 'missing' && withheld.length ? [withheldWorkflowsNote(withheld, access.appPage)] : []),
+			...changes.filter(change => change.manualChangeRequired).map(change =>
+				manualChangeMessage(displayedPath(change.path))
+			),
 		],
 		migratedEdits: migrated,
 	};
 }
 
-export function workflowsBeginningPromote(
+export function deprecatedBeginOperationChanges(
 	files: Readonly<Record<string, string>>,
 	streamsWithOperationNamedPromote: ReadonlySet<string>,
-): Edit[] {
-	return editsMigratingBeginOperationFromPromoteToRelease([], files, streamsWithOperationNamedPromote)
-		.filter(edit => fileKindWithBeginSteps(edit.path) === 'workflow');
+): { workflows: Edit[]; manualChanges: Diagnostic[] } {
+	const changes = beginOperationChanges([], files, streamsWithOperationNamedPromote);
+	return {
+		workflows: changes.flatMap(({ path, edit }) => edit && fileKindWithBeginSteps(path) === 'workflow' ? [edit] : []),
+		manualChanges: changes.filter(change => change.manualChangeRequired).map(({ path }) => ({
+			code: 'deprecated-begin-operation',
+			severity: 'warning',
+			subject: { kind: 'file', path },
+			message: manualChangeMessage(path),
+		})),
+	};
 }
 
 export function workflowsBeginningPromoteWithoutWorkflowAccessDiagnostics(
