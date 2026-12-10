@@ -64,11 +64,17 @@ jobs:
         id: publish
         if: steps.bot.outcome == 'success'
         env:
-          "${{ insert }}": ${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}
+          GIT_AUTHOR_NAME: ${{ steps.bot.outputs.bot-login }}
+          GIT_AUTHOR_EMAIL: ${{ steps.bot.outputs.bot-email }}
+          GIT_COMMITTER_NAME: ${{ steps.bot.outputs.bot-login }}
+          GIT_COMMITTER_EMAIL: ${{ steps.bot.outputs.bot-email }}
         run: bun src/tooling/actions/distribute.ts
       - name: Tag Actions release
         if: steps.bot.outcome == 'success'
         env:
           DISTRIBUTION_COMMIT: ${{ steps.publish.outputs.commit }}
-          "${{ insert }}": ${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}
+          GIT_AUTHOR_NAME: ${{ steps.bot.outputs.bot-login }}
+          GIT_AUTHOR_EMAIL: ${{ steps.bot.outputs.bot-email }}
+          GIT_COMMITTER_NAME: ${{ steps.bot.outputs.bot-login }}
+          GIT_COMMITTER_EMAIL: ${{ steps.bot.outputs.bot-email }}
         run: bun src/tooling/actions/release.ts
