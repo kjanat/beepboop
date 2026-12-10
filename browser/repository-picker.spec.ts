@@ -34,6 +34,28 @@ test('Prepare loads repository IDs only after a choice is committed', async ({ p
 	await expect(page).toHaveURL(/\/releases\?repository=1$/);
 });
 
+test('committing a repository with the keyboard clears its validation error', async ({ page }) => {
+	await page.goto('/repository-picker');
+	const form = page.locator('#required-picker');
+	const picker = form.getByRole('combobox', { name: 'Repository' });
+	await expect(picker).toHaveAttribute('role', 'combobox');
+	await picker.evaluate(input => input.setAttribute('aria-describedby', 'repository-help'));
+	const select = form.locator('select');
+	await select.evaluate(element => element.addEventListener('change', () => {
+		element.setAttribute('data-committed', 'true');
+	}));
+	await form.getByRole('button', { name: 'Continue' }).click();
+	await expect(picker).toHaveAttribute('aria-invalid', 'true');
+	await expect(picker).toHaveAttribute('aria-describedby', /^repository-help /);
+	await picker.press('ArrowDown');
+	await picker.press('Enter');
+	await expect(picker).toHaveValue('octo/actionlint');
+	await expect(picker).not.toHaveAttribute('aria-invalid');
+	await expect(picker).toHaveAttribute('aria-describedby', 'repository-help');
+	await expect(select).toHaveValue('1');
+	await expect(select).toHaveAttribute('data-committed', 'true');
+});
+
 test.describe('native fallback', () => {
 	test.use({ javaScriptEnabled: false });
 	test('the repository filter submits without JavaScript', async ({ page }) => {

@@ -24,6 +24,17 @@
 		</div>
 		<button type="submit">Choose</button>
 	</form>
+	<form id="required-picker" data-action="repository-picker-fixture">
+		<div data-repository-picker>
+			<label for="required-repository">Repository</label>
+			<select id="required-repository" name="repositoryId" required>
+				<option value="" disabled selected>Choose a repository</option>
+				<option value="1">octo/actionlint</option>
+			</select>
+		</div>
+		<p id="repository-help">Choose a repository to continue.</p>
+		<button type="submit">Continue</button>
+	</form>
 	<script type="module">
 		import '/app.js';
 	</script>

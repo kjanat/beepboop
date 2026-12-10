@@ -116,6 +116,10 @@ function describe(field: Element, id: string, invalid: boolean): void {
 	else field.removeAttribute('aria-invalid');
 }
 
+export function clearFieldError(field: Element, form: HTMLFormElement): void {
+	if (field.getAttribute('aria-invalid') === 'true') describe(field, feedbackFor(form).id, false);
+}
+
 export function watchValidity(form: HTMLFormElement): void {
 	feedbackFor(form);
 	form.addEventListener('invalid', event => {
@@ -127,9 +131,7 @@ export function watchValidity(form: HTMLFormElement): void {
 		show(field.validationMessage, form, 'error');
 	}, true);
 	const clear = (event: Event) => {
-		if (event.target instanceof Element && event.target.getAttribute('aria-invalid') === 'true') {
-			describe(event.target, feedbackFor(form).id, false);
-		}
+		if (event.target instanceof Element) clearFieldError(event.target, form);
 	};
 	form.addEventListener('input', clear);
 	form.addEventListener('change', clear);
