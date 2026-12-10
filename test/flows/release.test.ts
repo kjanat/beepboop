@@ -1284,6 +1284,13 @@ test('ordinary CI cards do not inherit stream publications or crowd the recent r
 			publications: [{ ...receipt, outcome: 'failed', required: true }],
 		}, now).missing,
 	).toEqual(['npm:widget']);
+	expect(
+		executionCard({
+			...ci,
+			operation: operationOf('publish'),
+			workflow: { ...workflow, publications: ['npm:widget', required, `${required}@1.0.0`, `${required}@2.0.0`] },
+		}, now).missing,
+	).toEqual(['npm:widget', `${required}@1.0.0`, `${required}@2.0.0`]);
 
 	const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
 	const readable = Array.from({ length: 12 }, (_, order) => ({
