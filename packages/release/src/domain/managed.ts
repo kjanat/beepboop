@@ -33,7 +33,7 @@ export function createReleasePreparation(
 			return yield* createManagedPreparation(repository, stream, plan, started);
 		}
 		if (plan.sourceSha !== repository.sha) return yield* precondition('Preparation source is not available');
-		const identity = yield* planIdentity(plan, repository);
+		const identity = yield* planIdentity(plan, repository, stream);
 		const execution = yield* createExecution(repository, {
 			stream,
 			operation: prepareOperation,
@@ -65,7 +65,7 @@ function createManagedPreparation(
 			);
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');
-		const identity = yield* planIdentity(plan, repository);
+		const identity = yield* planIdentity(plan, repository, stream);
 		const trigger: ExecutionTrigger = { kind: 'plan', planId: identity };
 		const id = yield* executionId(repository.id, stream, prepareOperation, trigger);
 		const versions = plan._tag === 'Release'

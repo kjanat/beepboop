@@ -3,11 +3,12 @@ import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts'
 import { jsonFile, publishWorkflow } from '@root/test/support/repositories.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { publicationOrder } from '@/domain/publication-order.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { defaultStreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName, streamNameSchema } from '@/domain/stream-name.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -150,6 +151,51 @@ test('a renamed release-set operation uses historical names and dependency order
 		'8c60effed287dadc21ef19516e6c85e6acfb1ff399f2f9615342af2945cc15ec',
 	);
 	expect(planned.operations).toEqual(expectedCurrentOperations);
+});
+
+test('release-set hashes restore collision-renamed workflows only in their original stream', async () => {
+	const observer = { mode: 'observe' as const };
+	const { configuration } = await Effect.runPromise(resolveConfiguration({
+		streams: {
+			main: {
+				workflows: {
+					release: { ...observer, file: 'old-release.yml' },
+					'observe-release': { ...observer, file: 'observe-release.yml' },
+					'observe-release-2': { ...observer, file: 'observe-release-2.yml' },
+					publish: {
+						file: 'publish.yml',
+						needs: ['release', 'observe-release', 'observe-release-2'],
+						needsJobs: { release: ['plan'], 'observe-release': ['observe'] },
+						publications: ['refs:release', 'refs:observe-release'],
+						inputs: { operation: 'release' },
+					},
+				},
+				needs: { 'refs:release': ['refs:observe-release'], 'refs:promote': ['refs:release'] },
+			},
+			other: { workflows: { 'observe-release': { ...observer, file: 'other.yml' } } },
+		},
+		subscriptions: [
+			{ id: 'legacy', event: 'release', source: 'octo/widget', stream: 'main', operation: 'release' },
+			{ id: 'literal', event: 'release', source: 'octo/widget', stream: 'other', operation: 'observe-release' },
+		],
+	}, () => Effect.undefined));
+	expect(configuration.streams[defaultStreamName]?.workflows['observe-release-3']?.file).toBe('old-release.yml');
+	expect(configuration.streams[streamNameSchema.make('other')]?.workflows['observe-release']?.file).toBe('other.yml');
+	const files = { 'package.json': '{"name":"widget","version":"1.0.0"}\n' };
+	const source = { ...snapshot('1.0.0'), files, paths: Object.keys(files) };
+	const planned = await Effect.runPromise(planReleaseSet(source, discover(source, ['npm']), {
+		groups: [group],
+		operations: [
+			{ id: 'observe-release-3', group: 'widget', outputs: [{ id: 'bin', kind: 'archive' }] },
+			{ id: 'observe-release', group: 'widget', inputs: [{ operation: 'observe-release-3', output: 'bin' }] },
+			{ id: 'observe-release-2', group: 'widget' },
+		],
+	}));
+
+	// Captured on master with the original release workflow name in configuration and plan operations.
+	expect(await Effect.runPromise(planIdentity(planned, { configuration, presetShas: {} }))).toBe(
+		'e404fc4ed1fd59c2a3b94ee5f87dfda4e478debd3fe904424823bed485eb4dac',
+	);
 });
 
 async function compile(

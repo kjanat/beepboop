@@ -135,19 +135,21 @@ subjects AS MATERIALIZED (
  WHERE w.role IN ('execution', 'subscription') AND stream.key = json_extract(n.value, '$.stream')
 ),
 changes AS (
- SELECT w.kind, w.row_key, n.id, n.fullkey, n.path, w.depth,
+ SELECT w.kind, w.row_key, n.id, n.fullkey, n.path, n.key AS old_key, w.depth,
   CASE WHEN w.role = 'stage' AND n.key = 'promote' THEN 'release'
    WHEN w.role = 'publicationDependency' THEN 'refs:' || names.new
    WHEN w.role IN ('workflow', 'operationJobs') THEN names.new END AS new_key,
   CASE WHEN w.role = 'stageName' AND n.atom = 'promote' THEN 'release'
    WHEN w.role = 'publicationName' THEN 'refs:' || names.new
-   WHEN w.role IN ('operationName', 'setupWorkflowName') THEN names.new END AS new_atom
+   WHEN w.role IN ('operationName', 'setupWorkflowName') THEN names.new END AS new_atom,
+  CASE WHEN w.role = 'configuredStream' THEN names.new END AS legacy_workflow
  FROM walk w
  JOIN nodes n USING (kind, row_key, id)
  LEFT JOIN subjects s ON s.kind = w.kind AND s.row_key = w.row_key AND s.id = w.subject_id
  LEFT JOIN names ON names.kind = w.kind AND names.row_key = w.row_key AND names.stream_id = coalesce(w.stream_id, s.stream_id)
   AND (
-   (w.role = 'workflow' AND n.key = 'release' AND names.old = n.key)
+   (w.role = 'configuredStream' AND names.old = 'release')
+   OR (w.role = 'workflow' AND n.key = 'release' AND names.old = n.key)
    OR (w.role = 'operationJobs' AND names.old = n.key)
    OR (w.role = 'publicationDependency' AND 'refs:' || names.old = n.key)
    OR (w.role IN ('operationName', 'setupWorkflowName') AND names.old = n.atom)
@@ -156,18 +158,24 @@ changes AS (
 ),
 edits AS (
  SELECT *, row_number() OVER (PARTITION BY kind, row_key ORDER BY depth DESC, new_key = 'release' OR new_key = 'refs:release', id) AS step
- FROM changes WHERE new_key IS NOT NULL OR new_atom IS NOT NULL
+ FROM changes WHERE new_key IS NOT NULL OR new_atom IS NOT NULL OR legacy_workflow IS NOT NULL
 ),
 folded(kind, row_key, step, document) AS (
  SELECT d.kind, d.row_key, 0, d.document FROM documents d
  WHERE EXISTS (SELECT 1 FROM edits e WHERE e.kind = d.kind AND e.row_key = d.row_key)
  UNION ALL
  SELECT f.kind, f.row_key, f.step + 1,
-  CASE WHEN e.new_key IS NULL THEN json_replace(f.document, e.fullkey, e.new_atom)
-   ELSE json_remove(
-    json_set(f.document, e.path || '."' || e.new_key || '"', json(json_extract(f.document, e.fullkey))),
-    e.fullkey
-   ) END
+  CASE WHEN e.legacy_workflow IS NOT NULL THEN json_set(f.document, e.fullkey || '.legacyReleaseWorkflow', e.legacy_workflow)
+   WHEN e.new_key IS NULL THEN json_replace(f.document, e.fullkey, e.new_atom)
+   -- Plan identities depend on the order of workflow and dependency keys.
+   ELSE json_replace(f.document, e.path, json((
+    SELECT json_group_object(
+     CASE WHEN field.key = e.old_key THEN e.new_key ELSE field.key END,
+     json(f.document -> field.fullkey)
+    )
+    FROM (SELECT key, fullkey FROM json_each(f.document, e.path) ORDER BY id) field
+    WHERE field.key <> e.new_key OR field.key = e.old_key
+   ))) END
  FROM folded f JOIN edits e ON e.kind = f.kind AND e.row_key = f.row_key AND e.step = f.step + 1
 )
 INSERT INTO release_stage_name_documents

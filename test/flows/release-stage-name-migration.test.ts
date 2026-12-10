@@ -11,6 +11,11 @@ import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
+import {
+	encodeConfigurationV1,
+	storedConfiguration as storedConfigurationCodec,
+} from '@/persistence/codecs/configuration.ts';
 import { storedDocumentWithReleaseStageName } from '@/persistence/codecs/release-stage-name.ts';
 import {
 	migrateStoredExecutionsToReleaseStageName,
@@ -81,6 +86,7 @@ function storedStreamAfterRename() {
 		},
 		credentials: [],
 		channels: { stable: 'latest', prerelease: 'next' },
+		legacyReleaseWorkflow: 'observe-release',
 	};
 }
 
@@ -334,7 +340,11 @@ test('a legacy release workflow uses the first free name and keeps existing work
 	const configuration = storedConfiguration({
 		...main,
 		workflows,
-		needs: { 'refs:release': ['refs:promote', 'refs:observe-release'] },
+		needs: {
+			'pkg:npm/widget': ['refs:release'],
+			'refs:release': ['refs:promote', 'refs:observe-release'],
+			'refs:observe-release': [],
+		},
 	}, 'release');
 	const execution = {
 		...before,
@@ -345,9 +355,6 @@ test('a legacy release workflow uses the first free name and keeps existing work
 	};
 	const after = storedStreamAfterRename();
 	const expectedWorkflows = {
-		...after.workflows,
-		'observe-release': workflows['observe-release'],
-		'observe-release-2': workflows['observe-release-2'],
 		'observe-release-3': after.workflows['observe-release'],
 		mirror: {
 			...workflows.mirror,
@@ -356,26 +363,46 @@ test('a legacy release workflow uses the first free name and keeps existing work
 			publications: ['refs:observe-release-3', 'refs:observe-release'],
 			artifactInputs: [{ operation: 'observe-release-3', output: 'bin' }],
 		},
+		'observe-release': workflows['observe-release'],
+		'observe-release-2': workflows['observe-release-2'],
+	};
+	const expectedPublicationNeeds = {
+		'pkg:npm/widget': ['refs:observe-release-3'],
+		'refs:observe-release-3': ['refs:release', 'refs:observe-release'],
+		'refs:observe-release': [],
 	};
 	const expected = {
 		...execution,
 		configuration: storedConfiguration({
 			...after,
 			workflows: expectedWorkflows,
-			needs: { 'refs:observe-release-3': ['refs:release', 'refs:observe-release'] },
+			needs: expectedPublicationNeeds,
+			legacyReleaseWorkflow: 'observe-release-3',
 		}, 'observe-release-3'),
 		operation: 'observe-release-3',
 		workflow: { ...execution.workflow, needs: ['release'] },
 		publications: storedExecution('after').publications,
 	};
-	expect(storedDocumentWithReleaseStageName(execution)).toEqual(expected);
+	const durable = storedDocumentWithReleaseStageName(execution);
+	expect(durable).toEqual(expected);
 
 	const db = new TestD1(migrationsBeforeReleaseStageMigration);
 	await db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)')
 		.bind(execution.id, execution.state, JSON.stringify(execution)).run();
 	db.sqlite.run(readFileSync(join(migrationsDirectory, releaseStageMigration), 'utf8'));
 	const row = db.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get();
-	expect(JSON.parse(String(row?.document))).toEqual(expected);
+	const migrated: unknown = JSON.parse(String(row?.document));
+	expect(migrated).toEqual(expected);
+
+	for (const document of [durable, migrated]) {
+		const { configuration } = decodeExecutionV1(document);
+		const roundTrip = decodeSync(storedConfigurationCodec, encodeConfigurationV1(configuration));
+		const stream = roundTrip.streams[defaultStreamName];
+		expect(stream?.legacyReleaseWorkflow).toBe('observe-release-3');
+		expect(Object.keys(stream?.workflows ?? {})).toEqual(Object.keys(expectedWorkflows));
+		expect(Object.keys(stream?.workflows.mirror?.needsJobs ?? {})).toEqual(['observe-release-3', 'observe-release']);
+		expect(Object.keys(stream?.publicationNeeds ?? {})).toEqual(Object.keys(expectedPublicationNeeds));
+	}
 
 	const normalized = canonicalConfiguration(configuration, []);
 	expect(normalized).toMatchObject({
@@ -383,10 +410,25 @@ test('a legacy release workflow uses the first free name and keeps existing work
 		streams: {
 			main: {
 				workflows: expectedWorkflows,
-				publicationNeeds: expected.configuration.streams.main.needs,
+				publicationNeeds: expectedPublicationNeeds,
 			},
 		},
 	});
+});
+
+test('a configured observe-release workflow with no legacy release binding acquires no stored provenance', async () => {
+	const old = storedStreamBeforeRename();
+	const stream = { ...old, workflows: { 'observe-release': old.workflows.release } };
+	const execution = { ...storedExecution('before'), configuration: storedConfiguration(stream, 'promote') };
+	const migrated = storedDocumentWithReleaseStageName(execution);
+	expect(decodeExecutionV1(migrated).configuration.streams[defaultStreamName]?.legacyReleaseWorkflow).toBeUndefined();
+
+	const db = new TestD1(migrationsBeforeReleaseStageMigration);
+	await db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,1,?,?,1)')
+		.bind(execution.id, execution.state, JSON.stringify(execution)).run();
+	db.sqlite.run(readFileSync(join(migrationsDirectory, releaseStageMigration), 'utf8'));
+	const row = db.sqlite.query<{ document: string }, []>('SELECT document FROM executions').get();
+	expect(JSON.parse(String(row?.document))).toEqual(migrated);
 });
 
 test('the coordinator rewrites stored executions once before it reads them', async () => {

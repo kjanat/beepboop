@@ -126,6 +126,7 @@ const streamValue = mutableStruct({
 	release: mutableStruct(streamReleaseFields),
 	startFrom: Schema.optional(storedReleaseStarts),
 	workflows: mutableRecord(Schema.String, bindingValue),
+	legacyReleaseWorkflow: Schema.optional(Schema.String),
 	mustPublish: strings,
 	publicationNeeds: Schema.optional(mutableRecord(Schema.String, strings)),
 	credentials: strings,

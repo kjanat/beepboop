@@ -4,6 +4,12 @@ import {
 	previousObservedReleaseWorkflowName,
 	previousReleaseStageName,
 } from '@/domain/configuration/legacy-names.ts';
+import {
+	bindingWithRenamedReferences,
+	publicationRenames,
+	renamedPublicationNeeds,
+	renamedReferences,
+} from '@/domain/configuration/names.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationValue } from '@/domain/configuration/schema.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
@@ -21,6 +27,7 @@ import {
 	legacyVersioningOfVersionScope,
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { versionSourceText } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -50,12 +57,18 @@ function identifiedOperation(operation: string): string {
 	return [identifiedOperationName(name), ...packageTarget].join('#');
 }
 
-function identifiedPublicationId(id: string): string {
-	return id.startsWith('refs:') ? `refs:${identifiedOperationName(id.slice('refs:'.length))}` : id;
+type OperationNames = Readonly<Record<string, string>>;
+
+function historicalOperationNames(legacyReleaseWorkflow?: string): OperationNames {
+	return {
+		[releaseOperation]: releaseStageIdentityName,
+		[releaseStageIdentityName]: `workflow:${releaseStageIdentityName}`,
+		...(legacyReleaseWorkflow ? { [legacyReleaseWorkflow]: observedReleaseWorkflowIdentityName } : {}),
+	};
 }
 
-function mappedStrings(value: unknown, map: (entry: string) => string): unknown {
-	return Array.isArray(value) ? value.map(entry => typeof entry === 'string' ? map(entry) : entry) : value;
+function historicalName(name: string, names: OperationNames): string {
+	return Object.hasOwn(names, name) ? names[name] ?? name : name;
 }
 
 function identifiedWorkflowSetup(setup: unknown): unknown {
@@ -69,40 +82,22 @@ function identifiedWorkflowSetup(setup: unknown): unknown {
 	);
 }
 
-function identifiedBinding(binding: unknown): unknown {
-	if (!isRecord(binding)) return binding;
-	return Object.fromEntries(
-		Object.entries(binding).map(([key, value]) => {
-			if (key === 'needs') return [key, mappedStrings(value, identifiedOperationName)];
-			if (key === 'needsJobs' && isRecord(value)) {
-				return [
-					key,
-					Object.fromEntries(
-						Object.entries(value).map(([operation, jobs]) => [identifiedOperationName(operation), jobs]),
-					),
-				];
-			}
-			if (key === 'setup') return [key, identifiedWorkflowSetup(value)];
-			if (key === 'publications') return [key, mappedStrings(value, identifiedPublicationId)];
-			if (key === 'artifactInputs' && Array.isArray(value)) {
-				return [
-					key,
-					value.map(input =>
-						isRecord(input) && typeof input.operation === 'string'
-							? { ...input, operation: identifiedOperationName(input.operation) }
-							: input
-					),
-				];
-			}
-			return [key, value];
-		}),
-	);
+function identifiedBinding(binding: unknown, operations: OperationNames, publications: OperationNames): unknown {
+	const renamed = bindingWithRenamedReferences(binding, operations, publications);
+	return isRecord(renamed) && 'setup' in renamed
+		? { ...renamed, setup: identifiedWorkflowSetup(renamed.setup) }
+		: renamed;
 }
 
-function identifiedRole(key: string, value: unknown): unknown {
+function identifiedRole(
+	key: string,
+	value: unknown,
+	operations: OperationNames,
+	publications: OperationNames,
+): unknown {
 	if (!isRecord(value)) return value;
 	const { workflow, ...role } = value;
-	const bound = 'workflow' in value ? { workflow: identifiedBinding(workflow) } : {};
+	const bound = 'workflow' in value ? { workflow: identifiedBinding(workflow, operations, publications) } : {};
 	if (key === releaseOperation) {
 		const { publishWhen, ...rest } = role;
 		const approval = Object.entries(legacyApprovalOfPublishWhen).find(([name]) => name === publishWhen)?.[1];
@@ -119,13 +114,13 @@ function identifiedRole(key: string, value: unknown): unknown {
 	};
 }
 
-function identifiedStream(stream: unknown): unknown {
-	if (!isRecord(stream)) return stream;
+function identifiedStream(stream: Record<string, unknown>, operations: OperationNames): unknown {
+	const publications = publicationRenames(operations);
 	return Object.fromEntries(
-		Object.entries(stream).map(([field, value]) => {
+		Object.entries(stream).filter(([field]) => field !== 'legacyReleaseWorkflow').map(([field, value]) => {
 			const key = legacyStreamKey(field) ?? field;
 			if (key === prepareOperation || key === releaseOperation) {
-				return [identifiedOperationName(key), identifiedRole(key, value)];
+				return [historicalName(key, operations), identifiedRole(key, value, operations, publications)];
 			}
 			if (key === 'versioning') {
 				return [key, Object.entries(legacyVersioningOfVersionScope).find(([name]) => name === value)?.[1] ?? value];
@@ -134,22 +129,15 @@ function identifiedStream(stream: unknown): unknown {
 				return [
 					key,
 					Object.fromEntries(
-						Object.entries(value).map(([name, binding]) => [identifiedOperationName(name), identifiedBinding(binding)]),
-					),
-				];
-			}
-			if (key === 'required') return [key, mappedStrings(value, identifiedPublicationId)];
-			if (key === 'needs' && isRecord(value)) {
-				return [
-					key,
-					Object.fromEntries(
-						Object.entries(value).map(([publication, needs]) => [
-							identifiedPublicationId(publication),
-							mappedStrings(needs, identifiedPublicationId),
+						Object.entries(value).map(([name, binding]) => [
+							historicalName(name, operations),
+							identifiedBinding(binding, operations, publications),
 						]),
 					),
 				];
 			}
+			if (key === 'required') return [key, renamedReferences(value, publications)];
+			if (key === 'needs') return [key, renamedPublicationNeeds(value, publications)];
 			return [key, value];
 		}),
 	);
@@ -218,12 +206,15 @@ export function subscriptionIssueId(
 	return identityHash(repositoryId, subscriptionId, 'issue', `package:${eventId}`);
 }
 
-function identifiedReleaseSetOperations(operations: readonly PlannedOperation[]): PlannedOperation[] {
+function identifiedReleaseSetOperations(
+	operations: readonly PlannedOperation[],
+	names: OperationNames,
+): PlannedOperation[] {
 	const identified = operations.map(operation => ({
 		...operation,
-		id: identifiedOperationName(operation.id),
-		needs: operation.needs.map(identifiedOperationName).sort(),
-		inputs: operation.inputs.map(input => ({ ...input, operation: identifiedOperationName(input.operation) })),
+		id: historicalName(operation.id, names),
+		needs: operation.needs.map(needed => historicalName(needed, names)).sort(),
+		inputs: operation.inputs.map(input => ({ ...input, operation: historicalName(input.operation, names) })),
 	}));
 	if (identified.every((operation, index) => operation.id === operations[index]?.id)) return identified;
 
@@ -268,20 +259,23 @@ function identifiedPlanDiagnostics(plan: ReleasePlan | ReleaseSetPlan): string[]
 export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
+	stream: StreamName = defaultStreamName,
 ): Effect.Effect<string, DomainError> {
 	const { _tag: _kind, ...fields } = plan;
 	const diagnostics = identifiedPlanDiagnostics(plan);
+	const configuration = provenance?.configuration;
+	const operations = historicalOperationNames(configuration?.streams[stream]?.legacyReleaseWorkflow);
 	const identifiedPlan = 'packages' in fields
 		? {
 			...fields,
 			packages: fields.packages.map(pkg => ({ ...pkg, versionSource: versionSourceText(pkg.versionSource) })),
 			diagnostics,
 		}
-		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations), diagnostics };
+		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations, operations), diagnostics };
 	return fromPromise(() =>
 		sha256Hex(JSON.stringify({
 			plan: identifiedPlan,
-			configuration: provenance?.configuration && identifiedConfigurationEncoding(provenance.configuration),
+			configuration: configuration && identifiedConfigurationEncoding(configuration),
 			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
 		}))
 	);
@@ -290,11 +284,20 @@ export function planIdentity(
 function identifiedConfigurationEncoding(configuration: Configuration): unknown {
 	const encoded = encodeSync(identifiedConfiguration, configuration);
 	const streams = Object.fromEntries(
-		Object.entries(encoded.streams).map(([name, stream]) => [name, identifiedStream(stream)]),
+		Object.entries(encoded.streams).map(([name, stream]) => [
+			name,
+			identifiedStream(stream, historicalOperationNames(stream.legacyReleaseWorkflow)),
+		]),
 	);
 	const subscriptions = encoded.subscriptions.map(subscription =>
 		'operation' in subscription
-			? { ...subscription, operation: identifiedOperationName(subscription.operation) }
+			? {
+				...subscription,
+				operation: historicalName(
+					subscription.operation,
+					historicalOperationNames(encoded.streams[subscription.stream]?.legacyReleaseWorkflow),
+				),
+			}
 			: subscription
 	);
 	return Object.fromEntries(

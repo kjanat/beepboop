@@ -83,6 +83,7 @@ const storedStream = mapped(
 			},
 			...(startFrom === undefined ? {} : { startFrom }),
 			workflows: stream.workflows,
+			...(stream.legacyReleaseWorkflow === undefined ? {} : { legacyReleaseWorkflow: stream.legacyReleaseWorkflow }),
 			mustPublish: stream.mustPublish ?? stream.required ?? [],
 			...(publicationNeeds === undefined ? {} : { publicationNeeds }),
 			credentials: stream.credentials,

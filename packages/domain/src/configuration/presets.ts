@@ -173,6 +173,13 @@ export function resolveConfiguration(
 			});
 		const merged = yield* Effect.fromResult(resolveLayer(layers));
 		const configuration = yield* Effect.fromResult(parseRepositoryConfiguration(merged));
+		// Record which binding came from workflows.release without exposing the marker in repository config.
+		for (const [name, stream] of Object.entries(configuration.streams)) {
+			const legacyReleaseWorkflow = observedNames.get(name);
+			if (legacyReleaseWorkflow && Object.hasOwn(stream.workflows, legacyReleaseWorkflow)) {
+				stream.legacyReleaseWorkflow = legacyReleaseWorkflow;
+			}
+		}
 		return { configuration, presetShas, deprecatedKeys: deprecated };
 	});
 }

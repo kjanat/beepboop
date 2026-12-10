@@ -166,7 +166,7 @@ export function storedDocumentWithReleaseStageName(document: unknown): unknown {
 		? streams[document.stream]
 		: undefined;
 	const converted = isRecord(stream) ? renamedExecution(document, operationRenamesOfStream(stream)) : document;
-	return { ...converted, configuration: configurationWithReleaseStageName(configuration, streams) };
+	return { ...converted, configuration: configurationWithReleaseStageName(configuration, streams, undefined, true) };
 }
 
 function needsJobsKeysLeftBehindByReleaseStageRename(binding: Record<string, unknown>): boolean {

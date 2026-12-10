@@ -190,7 +190,11 @@ export function publicationRenames(operations: Readonly<Record<string, string>>)
 	);
 }
 
-function streamWithReleaseStageName(value: unknown, operations: Readonly<Record<string, string>>): unknown {
+function streamWithReleaseStageName(
+	value: unknown,
+	operations: Readonly<Record<string, string>>,
+	retainLegacyReleaseWorkflow: boolean,
+): unknown {
 	if (!isRecord(value)) return value;
 	const publications = publicationRenames(operations);
 	const row = renamedKey(value, previousReleaseStageName, releaseOperation);
@@ -219,6 +223,9 @@ function streamWithReleaseStageName(value: unknown, operations: Readonly<Record<
 			? { publicationNeeds: renamedPublicationNeeds(row.publicationNeeds, publications) }
 			: {}),
 		...('needs' in row ? { needs: renamedPublicationNeeds(row.needs, publications) } : {}),
+		...(retainLegacyReleaseWorkflow && workflows !== row.workflows && observedName
+			? { legacyReleaseWorkflow: observedName }
+			: {}),
 	};
 }
 
@@ -247,6 +254,7 @@ export function configurationWithReleaseStageName(
 	value: Record<string, unknown>,
 	streams: Record<string, unknown>,
 	observedNames?: ObservedNames,
+	retainLegacyReleaseWorkflow = false,
 ) {
 	const renames: StreamOperationRenames = new Map(
 		Object.entries(streams).map(([name, stream]) => [
@@ -266,7 +274,7 @@ export function configurationWithReleaseStageName(
 		streams: Object.fromEntries(
 			Object.entries(streams).map((
 				[name, entry],
-			) => [name, streamWithReleaseStageName(entry, renames.get(name) ?? {})]),
+			) => [name, streamWithReleaseStageName(entry, renames.get(name) ?? {}, retainLegacyReleaseWorkflow)]),
 		),
 	};
 }
