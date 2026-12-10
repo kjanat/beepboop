@@ -4,7 +4,10 @@ import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import { currentWorkflowRedispatchable } from '@/release/domain/execution/execution.ts';
+import {
+	currentWorkflowRedispatchable,
+	requiredExecutionPublicationIds,
+} from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleaseReference } from '@/release/domain/execution/types.ts';
 
 type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;
@@ -31,7 +34,11 @@ export function missingPublications(execution: Execution): readonly string[] {
 		execution.state === 'awaiting-approval' || execution.state === 'verifying' || execution.state === 'cancelled'
 		|| execution.operation === prepareOperation
 	) return [];
-	return requiredPublications(execution).filter(id =>
+	const required = new Set([
+		...requiredExecutionPublicationIds(execution),
+		...execution.publications.filter(publication => publication.required).map(publication => publication.id),
+	]);
+	return [...required].filter(id =>
 		!execution.publications.some(publication =>
 			matchesPublication(id, publication) && publication.outcome === 'succeeded'
 		)
