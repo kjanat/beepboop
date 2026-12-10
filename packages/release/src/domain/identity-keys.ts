@@ -139,6 +139,17 @@ function identifiedStream(stream: unknown): unknown {
 				];
 			}
 			if (key === 'required') return [key, mappedStrings(value, identifiedPublicationId)];
+			if (key === 'needs' && isRecord(value)) {
+				return [
+					key,
+					Object.fromEntries(
+						Object.entries(value).map(([publication, needs]) => [
+							identifiedPublicationId(publication),
+							mappedStrings(needs, identifiedPublicationId),
+						]),
+					),
+				];
+			}
 			return [key, value];
 		}),
 	);

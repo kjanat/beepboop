@@ -366,6 +366,38 @@ test('plan identities hash job dependencies under their historical operation nam
 	);
 });
 
+test('plan identities hash publication dependencies under their historical reference names', async () => {
+	const { configuration } = await Effect.runPromise(resolveConfiguration({
+		streams: {
+			main: {
+				workflows: { release: { file: 'ci.yml', mode: 'observe' } },
+				needs: {
+					'refs:promote': ['pkg:npm/widget'],
+					'pkg:npm/widget': ['refs:release', 'pkg:npm/core'],
+				},
+			},
+		},
+	}, () => Effect.undefined));
+	expect(configuration.streams[defaultStreamName]?.publicationNeeds).toEqual({
+		'refs:release': ['pkg:npm/widget'],
+		'pkg:npm/widget': ['refs:observe-release', 'pkg:npm/core'],
+	});
+	const plan: ReleasePlan = {
+		_tag: 'Release',
+		version: '1.1.0',
+		sourceSha: storedRepository.sha,
+		edits: [],
+		packages: [],
+		diagnostics: [],
+		requiresPreparation: true,
+	};
+
+	// Produced by the historical encoder on master for the configuration above.
+	expect(await Effect.runPromise(planIdentity(plan, { configuration, presetShas: {} }))).toBe(
+		'9997fa5be6c6ab742c346b29c2754488feb27418fbfbf959402d6e6ff8a26a75',
+	);
+});
+
 test('stored repositories keep their plan identity and decode under the configuration shape', async () => {
 	const repository = decodeRepositoryV1(structuredClone(storedRepository));
 	const plan = {
