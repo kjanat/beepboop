@@ -1042,6 +1042,22 @@ test.each(['one ledger', 'two ledgers'])('the publisher reports a hard dependenc
 	expect(result._tag === 'Failure' && result.failure.message).toContain('Publication dependency cycle at');
 }, 60_000);
 
+test('a failed npm publication reports provenance errors and the dependent package separately', () => {
+	const cause = 'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error cause (502) Bad Gateway';
+	const result = Effect.runSync(Effect.result(requireAll([
+		{ purl: 'pkg:npm/core@1', required: true, state: 'failed-retryable', error: `npm notice total files: 6\n${cause}` },
+		{ purl: 'pkg:npm/cli@1', required: true, state: 'failed-retryable', error: 'pkg:npm/core did not publish' },
+	])));
+	expect(result._tag === 'Failure' && result.failure.message).toBe([
+		'2 required publications did not publish:',
+		'pkg:npm/core@1 [failed-retryable]',
+		cause,
+		'pkg:npm/cli@1 [failed-retryable]',
+		'pkg:npm/core did not publish',
+		'npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.',
+	].join('\n'));
+});
+
 test('npm and PyPI packages publish through npm and uv and verify their integrity and sha256', async () => {
 	servePypi();
 	world.npm.publish(npm, '1.0.0');
@@ -1104,7 +1120,7 @@ test('npm and PyPI versions the registries already have are reused or refused by
 	]);
 	const required = Effect.runSync(Effect.result(requireAll(result.success)));
 	expect(required._tag === 'Failure' && required.failure.message).toBe(
-		'1 required publication did not publish: pkg:pypi/lint-py@1.1.0',
+		'1 required publication did not publish:\npkg:pypi/lint-py@1.1.0 [failed-permanent]\nPyPI has a different lint-py 1.1.0',
 	);
 }, 60_000);
 
@@ -2223,7 +2239,7 @@ test('the publish runtime spawns the native tools and fails when a required publ
 		})
 	);
 	expect(result._tag === 'Failure' && result.failure.message).toBe(
-		'1 required publication did not publish: pkg:cargo/lint-core@1.1.0',
+		'1 required publication did not publish:\npkg:cargo/lint-core@1.1.0 [failed-retryable]\nerror: crates.io rejected lint-core',
 	);
 	const [record] = (await ledgerOf(repository, execution.id)).records;
 	expect([record?.digest, record?.status]).toEqual([
@@ -2269,7 +2285,7 @@ echo "info: downloading 8 components" >&2
 		})
 	).finally(() => process.chdir(cwd));
 	expect(result._tag === 'Failure' && result.failure.message).toBe(
-		'1 required publication did not publish: pkg:cargo/lint-core@1.1.0',
+		'1 required publication did not publish:\npkg:cargo/lint-core@1.1.0 [failed-retryable]\nerror: crates.io rejected lint-core',
 	);
 	expect(readFileSync(calls, 'utf8')).toBe(
 		'rustup toolchain install\ncargo metadata --format-version\ncargo package --list\ncargo package --manifest-path\ncargo publish --manifest-path\n',

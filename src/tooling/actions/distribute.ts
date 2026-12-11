@@ -64,10 +64,14 @@ export const distributionTree = Effect.fn('distributionTree')(function*(
 	yield* git(root, ['read-tree', source], env);
 	yield* git(root, ['read-tree', '--prefix=actions/', `${source}:${actionsSource}`], env);
 	yield* publishedActions(root, env);
-	for (const name of (yield* attempt(() => readdirSync(bundles))).filter(name => name.endsWith('.ts')).sort()) {
+	for (
+		const name of (yield* attempt(() => readdirSync(bundles))).filter(name =>
+			name.endsWith('.ts') || name.endsWith('.ts.map')
+		).sort()
+	) {
 		const path = join(bundles, name);
 		const blob = yield* git(root, ['hash-object', '-w', '--', path]);
-		const executable = (yield* attempt(() => readFileSync(path, 'utf8'))).startsWith('#!');
+		const executable = name.endsWith('.ts') && (yield* attempt(() => readFileSync(path, 'utf8'))).startsWith('#!');
 		yield* git(root, [
 			'update-index',
 			'--add',
