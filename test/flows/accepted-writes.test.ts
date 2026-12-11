@@ -10,7 +10,9 @@ import { only } from '@root/test/support/releases.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
-import { Effect, Schema, Struct } from 'effect';
+import { Clock, Effect, Fiber, Result, Schema, Struct } from 'effect';
+import { TestClock } from 'effect/testing';
+import { exchange, modeRoutes } from '@/actions/protocol.ts';
 import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
@@ -90,6 +92,48 @@ function begunExecution(repository: { id: number; name: string }, fields: Record
 		...fields,
 	};
 }
+
+test('begin waits for the parent release to finish and stops on failure or timeout', async () => {
+	const repository = widget(world.github);
+	const begun = begunExecution(repository, { id: 'release' });
+	const waiting = () =>
+		Response.json(
+			{ problem: { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' } },
+			{ status: 502 },
+		);
+	const registration = (reply: (attempt: number) => Response) =>
+		Effect.runPromise(
+			Effect.gen(function*() {
+				const times: number[] = [];
+				const send = Effect.gen(function*() {
+					times.push(yield* Clock.currentTimeMillis);
+					return reply(times.length);
+				});
+				const fiber = yield* Effect.forkChild(Effect.result(exchange(modeRoutes.begin, send)));
+				yield* TestClock.adjust('3 minutes');
+				return { result: yield* Fiber.join(fiber), times };
+			}).pipe(Effect.provide(TestClock.layer())),
+		);
+
+	const success = await registration(attempt => attempt <= 4 ? waiting() : Response.json(begun));
+	expect(success.times).toEqual([0, 5000, 10000, 15000, 20000]);
+	expect(success.result).toMatchObject({ _tag: 'Success', success: { response: { id: 'release' } } });
+	const failed = await registration(attempt =>
+		attempt === 1
+			? waiting()
+			: Response.json(
+				{ error: 'Execution dependencies have not succeeded', problem: { code: 'precondition' } },
+				{ status: 422 },
+			)
+	);
+	expect(failed.times).toEqual([0, 5000]);
+	expect(Result.isFailure(failed.result) && failed.result.failure.message).toContain('dependencies have not succeeded');
+	const timeout = await registration(waiting);
+	expect(timeout.times.at(-1)).toBe(120_000);
+	expect(Result.isFailure(timeout.result) && timeout.result.failure.message).toContain('Re-run this job');
+	const outage = await registration(() => Response.json({ problem: { code: 'upstream' } }, { status: 502 }));
+	expect(outage.times).toEqual([0, 1000, 3000]);
+});
 
 test('the packed begin action exposes publication URLs by ID and the optional single destination', async () => {
 	const repository = widget(world.github);

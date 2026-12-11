@@ -2,6 +2,12 @@ import { validRef } from '@/domain/catalog.ts';
 
 export const tagRefPrefix = 'refs/tags/';
 
+export function refNamespace(ref: string): 'tags' | 'heads' | undefined {
+	if (ref.startsWith(tagRefPrefix)) return 'tags';
+	if (ref.startsWith('refs/heads/')) return 'heads';
+	return undefined;
+}
+
 export function observedTagPrefix(ref: string | undefined): string | undefined {
 	return ref?.startsWith(tagRefPrefix) && ref.endsWith('*') ? ref.slice(tagRefPrefix.length, -1) : undefined;
 }

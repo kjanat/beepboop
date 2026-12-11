@@ -386,10 +386,6 @@ jobs:
     steps:
       - uses: kjanat/beepboop/actions/begin@v1
         id: release
-        with:
-          stream: main
-          operation: publish
-          version: ${{ github.ref_name }}
       # Build and publish here. Generate the report JSON from those results.
       - uses: kjanat/beepboop/actions/report@v1
         with:
@@ -400,7 +396,19 @@ jobs:
             "outcome":"succeeded","required":true}]
 ```
 
-Replace the sample report with your publisher's version and digest.
+Beepboop identifies the operation from the workflow file and Git ref in the
+`main` stream and reads the version from the tag. Set `stream` if you use
+another stream. Set `operation` if several operations match the same file
+and ref. Replace the sample report with your publisher's version and digest.
+
+Deploy the Worker that accepts an omitted operation before releasing the
+updated Actions client. Older pinned clients send `publish` when you omit
+the input. If several operations match, workflows that relied on that default
+can set `operation: publish` before updating the client.
+
+When a tag depends on a managed release that is still running or retrying,
+the updated client waits up to two minutes. If it times out, rerun the tag job
+after the managed release succeeds. Beepboop reuses the original execution.
 
 For dashboard dispatch, set the binding to `mode: "dispatch"` with an exact ref.
 Add these workflow inputs and the run name, and pass `beepboop_execution_id` to

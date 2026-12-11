@@ -58,6 +58,7 @@ function decoder<S extends Schema.ConstraintDecoder<unknown>>(schema: S): (value
 
 export const Keys = {
 	execution: Keyspace.make('execution:', decodeExecutionV1),
+	workflowRegistration: Keyspace.make('workflow-registration:', decoder(executionIdentifier)),
 	releaseSet: Keyspace.make('release-set:', decoder(releaseSetRecord)),
 	releaseEventJournal: Keyspace.make('release:', decodeEventV1),
 	outbox: Keyspace.make('outbox:', decoder(outboxEntry)),

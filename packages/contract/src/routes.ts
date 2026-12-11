@@ -584,7 +584,11 @@ export const routes = {
 		idempotent: true,
 		request: Schema.Union([
 			mutableStruct({ executionId: executionIdentifier }),
-			mutableStruct({ stream: streamNameSchema, operation: operationName, version: Schema.optional(text) }),
+			mutableStruct({
+				stream: streamNameSchema,
+				operation: Schema.optional(operationName),
+				version: Schema.optional(text),
+			}),
 		]),
 		response: workflowBeginView,
 	}),

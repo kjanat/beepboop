@@ -54,7 +54,7 @@ export class Executions extends Context.Service<Executions, {
 	readonly all: Effect.Effect<Execution[], DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
-	readonly put: (execution: Execution) => Effect.Effect<void, DomainError>;
+	readonly put: (execution: Execution, writes?: readonly Write[]) => Effect.Effect<void, DomainError>;
 	readonly commit: (
 		entries: readonly [Committed, ...Committed[]],
 		extra?: readonly Write[],
@@ -139,7 +139,7 @@ export class Executions extends Context.Service<Executions, {
 				}
 				return next;
 			});
-			const put = Effect.fnUntraced(function*(execution: Execution) {
+			const put = Effect.fnUntraced(function*(execution: Execution, writes: readonly Write[] = []) {
 				Object.assign(execution, identifyExecution(execution));
 				const previous = yield* stored(execution.id);
 				const following = yield* continuations(execution);
@@ -151,7 +151,7 @@ export class Executions extends Context.Service<Executions, {
 				}
 				const now = yield* Clock.currentTimeMillis;
 				execution.updatedAt = now;
-				const extra: Write[] = [];
+				const extra = [...writes];
 				const set = execution.releaseSet;
 				if (!set?.workflowId) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));

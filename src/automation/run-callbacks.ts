@@ -11,8 +11,8 @@ import { parseIdentity } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition, upstream } from '@/domain/problems/domain-error.ts';
-import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { domainError, precondition } from '@/domain/problems/domain-error.ts';
+import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { classifyRun } from '@/github/run-state.ts';
@@ -44,6 +44,10 @@ import { preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
+function awaitingParentRun(parent: Execution): boolean {
+	return parent.runId !== undefined && (parent.state === 'running' || (parent.state === 'uncertain' && !parent.github));
+}
+
 export class RunCallbacks extends Context.Service<RunCallbacks, {
 	readonly register: (id: string, identity: RunIdentity) => Effect.Effect<Execution, DomainError>;
 	readonly prepared: (
@@ -68,10 +72,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const { bind: bindRun } = yield* RunBinder;
 			const reconciler = yield* Reconciler;
 			const bindTagDependency = Effect.fnUntraced(function*(execution: Execution, identity: RunIdentity) {
-				if (!observedTagNeedsRelease(execution)) return execution;
+				if (execution.trigger.kind !== 'observed') return execution;
+				const namespace = refNamespace(identity.ref);
+				if (execution.refNamespace !== undefined && namespace !== execution.refNamespace) {
+					return yield* precondition('Workflow ref namespace mismatch');
+				}
+				const bound = { ...execution, refNamespace: namespace };
+				if (!observedTagNeedsRelease(bound)) return bound;
 				const stream = execution.configuration.streams[execution.stream];
 				const workflow = execution.workflow;
-				if (!stream || !workflow || execution.trigger.kind !== 'observed' || !identity.ref.startsWith(tagRefPrefix)) {
+				if (!stream || !workflow || !identity.ref.startsWith(tagRefPrefix)) {
 					return yield* precondition('Expected an observed tag workflow');
 				}
 				const tag = identity.ref.slice(tagRefPrefix.length);
@@ -82,7 +92,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 				) {
 					return yield* precondition('Observed tag does not match the release version and source commit');
 				}
-				const tagged = { ...execution, version };
+				const tagged = { ...bound, version };
 				const candidates = (yield* executions.all).filter(parent => managedReleaseForObservedTag(tagged, parent));
 				const linked = candidates.filter(parent => execution.dependencies.includes(parent.id));
 				const succeeded = candidates.filter(parent => parent.state === 'succeeded');
@@ -91,13 +101,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					return yield* precondition('Expected one matching release execution for the observed tag');
 				}
 				let parent = matches[0];
-				if (parent.runId && parent.state === 'running') {
+				if (awaitingParentRun(parent)) {
 					yield* reconciler.reconcile(parent.id);
 					parent = yield* executions.get(parent.id);
 				}
-				if (parent.state === 'running' && parent.runId) {
-					return yield* upstream(
-						'github',
+				if (awaitingParentRun(parent)) {
+					return yield* domainError(
+						{ code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' },
 						'Waiting for the release workflow to finish before registering its tag workflow',
 					);
 				}

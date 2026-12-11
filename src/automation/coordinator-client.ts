@@ -39,7 +39,7 @@ import type { SetupEdit } from '@/setup/types.ts';
 
 export interface CoordinatorRpc {
 	execution(id: ExecutionId): Promise<unknown>;
-	enqueue(execution: Execution): Promise<unknown>;
+	enqueue(execution: Execution, inferredFromRef?: string): Promise<unknown>;
 	register(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
 	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
@@ -111,7 +111,11 @@ const executions = mutableArray(executionSchema);
 
 export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly execution: (repositoryId: number, id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
-	readonly enqueue: (repositoryId: number, execution: Execution) => Effect.Effect<Execution, DomainError>;
+	readonly enqueue: (
+		repositoryId: number,
+		execution: Execution,
+		inferredFromRef?: string,
+	) => Effect.Effect<Execution, DomainError>;
 	readonly register: (
 		repositoryId: number,
 		id: ExecutionId,
@@ -294,7 +298,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		return Layer.succeed(CoordinatorClient, {
 			execution: (repositoryId, id) =>
 				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
-			enqueue: (repositoryId, execution) => call(executionSchema, repositoryId, rpc => rpc.enqueue(execution)),
+			enqueue: (repositoryId, execution, inferredFromRef) =>
+				call(executionSchema, repositoryId, rpc => rpc.enqueue(execution, inferredFromRef)),
 			register: (repositoryId, id, identity) => call(executionSchema, repositoryId, rpc => rpc.register(id, identity)),
 			prepared: (repositoryId, id, identity, edits) =>
 				call(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Data, Effect, Result, Schema } from 'effect';
+import { Data, Effect, Result, Schedule, Schema } from 'effect';
 import type { AnyRoute } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import { validDistributionArtifact, validDistributionPath } from '@/domain/distribution-validation.ts';
@@ -9,10 +9,8 @@ import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { refStateSchema } from '@/domain/refs.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
-import { runWarning } from '@/host/workflow-commands.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
@@ -51,6 +49,7 @@ export const modeRoutes = {
 export class ActionFailure extends Data.TaggedError('ActionFailure')<{
 	readonly message: string;
 	readonly retryable?: boolean;
+	readonly waitingForRelease?: true;
 }> {}
 export type Invalid = ActionFailure | DomainError;
 
@@ -124,16 +123,6 @@ function publication(value: unknown, now: number): Result.Result<unknown, Invali
 	});
 }
 
-export const deprecatedBeginOperation = 'publish';
-
-function beginOperation(environment: Environment): string {
-	if (environment.OPERATION) return environment.OPERATION;
-	Effect.runSync(runWarning(
-		`Set the operation input of actions/begin; it falls back to ${deprecatedBeginOperation}, a default that a later version drops. The ${releaseOperation} operation runs the release stage.`,
-	));
-	return deprecatedBeginOperation;
-}
-
 export function requestBody(mode: Mode, environment: Environment, now: number): Result.Result<unknown, Invalid> {
 	const executionId = executionIdFrom(environment);
 	return Result.gen(function*() {
@@ -148,7 +137,7 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					? { executionId }
 					: {
 						stream: environment.STREAM,
-						operation: beginOperation(environment),
+						...(environment.OPERATION ? { operation: environment.OPERATION } : {}),
 						...(environment.VERSION ? { version: environment.VERSION } : {}),
 					};
 			case 'prepared': {
@@ -236,11 +225,14 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 export interface Failure {
 	message: string;
 	retryable: boolean;
+	waitingForRelease?: true;
 }
 
 const failureEnvelope = looseStruct({
 	error: Schema.optional(Schema.String),
-	problem: Schema.optional(looseStruct({ code: Schema.optional(Schema.String) })),
+	problem: Schema.optional(
+		looseStruct({ code: Schema.optional(Schema.String), reason: Schema.optional(Schema.Unknown) }),
+	),
 });
 
 export function failureOf(response: Response): Effect.Effect<Failure> {
@@ -256,6 +248,9 @@ export function failureOf(response: Response): Effect.Effect<Failure> {
 			return {
 				message: `${prefix}${code ? ` ${code}` : ''}${error ? `: ${error}` : ''}`,
 				retryable: code === 'upstream',
+				...(code === 'upstream' && envelope.data.problem?.reason === 'release-workflow-running'
+					? { waitingForRelease: true }
+					: {}),
 			};
 		}),
 	);
@@ -283,7 +278,8 @@ export function retried<E>(
 		retryTransient({
 			attempts,
 			delay: 1000,
-			while: (error: E | ActionFailure) => error instanceof ActionFailure && error.retryable === true && idempotent,
+			while: (error: E | ActionFailure) =>
+				idempotent && error instanceof ActionFailure && error.retryable === true && !error.waitingForRelease,
 		}),
 	);
 }
@@ -298,7 +294,21 @@ export function exchange<R extends AnyRoute, E>(
 	send: Effect.Effect<Response, E>,
 	attempts = 3,
 ): Effect.Effect<Exchanged<R>, E | Invalid> {
-	return retried(send, route.idempotent, attempts).pipe(
+	const request = retried(send, route.idempotent, attempts);
+	const response = route.path === modeRoutes.begin.path
+		? request.pipe(
+			Effect.retry({
+				schedule: Schedule.spaced('5 seconds').pipe(Schedule.upTo({ times: 24, duration: '2 minutes' })),
+				while: (error: E | ActionFailure) => error instanceof ActionFailure && error.waitingForRelease === true,
+			}),
+			Effect.mapError(error =>
+				error instanceof ActionFailure && error.waitingForRelease
+					? actionFailure('The release workflow is still running after two minutes. Re-run this job once it finishes.')
+					: error
+			),
+		)
+		: request;
+	return response.pipe(
 		Effect.flatMap(body =>
 			Effect.fromResult(decode(route.response, body)).pipe(Effect.map(response => ({ response, body })))
 		),

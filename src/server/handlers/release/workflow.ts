@@ -12,18 +12,13 @@ import { configurationWarningCodes } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
-import {
-	observedReleaseWorkflowName,
-	observedReleaseWorkflowWithSuffix,
-	prepareOperation,
-	releaseOperation,
-} from '@/domain/release-operation.ts';
+import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
-import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
+import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
@@ -71,28 +66,34 @@ function bound(context: EnrolledContext, id: ExecutionId): Effect.Effect<Executi
 	});
 }
 
-function observed(context: EnrolledContext, stream: StreamName, operation: string, version?: string) {
+function observed(context: EnrolledContext, stream: StreamName, operation?: string, version?: string) {
 	const { identity, service } = context;
 	return Effect.gen(function*() {
 		const enrollment = yield* requireReady(context.enrollment);
 		const configured = enrollment.configuration.streams[stream];
-		let registeredOperation = operation;
+		let registeredOperation: string;
 		if (!configured) return yield* precondition('Unknown stream');
-		if (operation === releaseOperation) {
+		if (operation === undefined || operation === releaseOperation) {
 			const [match, ...others] = Object.entries(configured.workflows).filter(([name, binding]) =>
-				(name === observedReleaseWorkflowName || observedReleaseWorkflowWithSuffix.test(name))
+				(operation === undefined || isLegacyReleaseWorkflow(name))
 				&& binding.mode === 'observe'
 				&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
 				&& matchesRef(binding.ref ?? enrollment.defaultBranch, identity.ref)
 			);
-			if (!match) return yield* precondition('The release must be published in Beepboop before registration');
+			if (!match) {
+				return yield* precondition(
+					operation === releaseOperation
+						? 'The release must be published in Beepboop before registration'
+						: 'No configured workflow matches this file and ref in the selected stream',
+				);
+			}
 			if (others.length) {
 				return yield* precondition(
-					'Several observed release operations match this workflow; name the configured operation in actions/begin',
+					'Several operations match this workflow file and ref. Set the operation input of actions/begin.',
 				);
 			}
 			registeredOperation = match[0];
-		}
+		} else registeredOperation = operation;
 		const trigger = { kind: 'observed' as const, runId: identity.runId };
 		const read = (id: ExecutionId) => service.coordinators.execution(identity.repositoryId, id);
 		const { id } = yield* resolveObservedExecution(read, identity.repositoryId, stream, registeredOperation, trigger);
@@ -113,9 +114,12 @@ function observed(context: EnrolledContext, stream: StreamName, operation: strin
 		if (!matchesRef(execution.workflow.ref, identity.ref)) {
 			return yield* precondition('Observed run does not match configured ref');
 		}
-		if (identity.ref.startsWith('refs/tags/')) execution.refNamespace = 'tags';
-		else if (identity.ref.startsWith('refs/heads/')) execution.refNamespace = 'heads';
-		yield* service.coordinators.enqueue(identity.repositoryId, execution);
+		execution.refNamespace = refNamespace(identity.ref);
+		yield* service.coordinators.enqueue(
+			identity.repositoryId,
+			execution,
+			operation === undefined || operation === releaseOperation ? identity.ref : undefined,
+		);
 		return execution.id;
 	});
 }
@@ -201,15 +205,6 @@ export const workflowEndpoints = {
 					: configurationPath,
 				message: entry.message,
 			}));
-			if (
-				'operation' in input && input.operation === releaseOperation && registered.workflow
-				&& registered.operation !== releaseOperation
-			) {
-				annotations.push({
-					file: workflowPath(registered.workflow.file),
-					message: `Use operation ${registered.operation} in actions/begin for this observed workflow.`,
-				});
-			}
 			return {
 				...executionViewOf(registered),
 				...plannedPublicationUrls(registered),

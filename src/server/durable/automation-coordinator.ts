@@ -363,11 +363,15 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			preparationId,
 		});
 	}
-	enqueue(execution: Execution): Promise<Execution> {
-		return this.serial(ExecutionControl.use(control => control.enqueue(execution)), 'coordinator.enqueue', {
-			executionId: execution.id,
-			repositoryId: execution.repositoryId,
-		});
+	enqueue(execution: Execution, inferredFromRef?: string): Promise<Execution> {
+		return this.serial(
+			ExecutionControl.use(control => control.enqueue(execution, inferredFromRef)),
+			'coordinator.enqueue',
+			{
+				executionId: execution.id,
+				repositoryId: execution.repositoryId,
+			},
+		);
 	}
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<PreparationResult> {
 		return this.serial(RunCallbacks.use(callbacks => callbacks.prepared(id, identity, edits)), 'coordinator.prepared', {
