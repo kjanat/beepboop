@@ -1222,6 +1222,36 @@ for (const [file, content] of [['mise.toml', '[tools]\nnode = "24"\n'], ['.tool-
 	});
 }
 
+test('adopting a custom publish action checks its credential mappings against the proposed job setup', async () => {
+	const repository = widget(world.github, { configured: false });
+	const api = bearer(world, await world.cliSession());
+	const path = '.github/workflows/publish.yml';
+	const source = world.github.file(repository, path);
+	if (!source) throw new Error('missing workflow');
+	const credentials = { NODE_AUTH_TOKEN: 'existing-alias' };
+	world.github.push(repository, {
+		[path]: source.replace(
+			'      - run: npm publish',
+			[
+				'      - uses: kjanat/beepboop/actions/publish@v1',
+				'        with:',
+				'          execution-id: ${{ steps.begin.outputs.execution-id }}',
+				`          credentials: '${JSON.stringify(credentials)}'`,
+			].join('\n'),
+		),
+	}, 'Use a custom publish step');
+	const choices = credentialChoices('publish.yml', '');
+	const release = choices.streams[0]?.release;
+	if (!release) throw new Error('missing release');
+	release.credentials = credentials;
+	expect((await previewSetup(api, repository.name, choices)).blockers).toEqual([]);
+	release.credentials = { NODE_AUTH_TOKEN: 'new-alias' };
+	const plan = await previewSetup(api, repository.name, choices);
+	expect(plan.blockers).toContain(
+		'publish.yml: update the credential mappings in job publish to match the selected environment variables and aliases before adopting this workflow.',
+	);
+});
+
 test('setup refuses credentials that no setup command receives', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
@@ -2375,6 +2405,19 @@ test('the adoption text uses the publishWhen a preset supplies', async () => {
 	const text = await releaseText({ stream: widgetStream({}, 'version-pr-merged'), preset: true });
 	expect(text).toContain('without a start follows `publishWhen: version-pr-merged`');
 	expect(text).not.toContain('approved-in-beepboop');
+});
+
+test('a preset with direct commits and PR-triggered publication describes approval for unstarted releases', async () => {
+	const text = await releaseText({
+		stream: widgetStream({ versionLands: 'via-direct-commit' }, 'version-pr-merged'),
+		preset: true,
+	});
+	expect(text).toContain('Beepboop pushes the version commit itself.');
+	expect(text).toContain(
+		'A direct version commit made outside a release start waits for you to publish it in Beepboop.',
+	);
+	expect(text).not.toContain('Merging the version PR publishes it');
+	expect(text).not.toContain('Beepboop opens the version PR');
 });
 
 test('the adoption text describes a direct-commit release without a version PR', async () => {

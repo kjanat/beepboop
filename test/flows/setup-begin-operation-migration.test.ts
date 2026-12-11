@@ -174,6 +174,41 @@ test('preview migrates a standalone tag job while keeping publications on the ob
 	expect(detached.blockers).toContain(
 		'release-main.yml: job promote reports no publications for tool. Keep the workflow that publishes it or choose its publishing job.',
 	);
+
+	for (const pin of ['v1.15.1', '8cebba667c69f024e16e13f2e9a37430f9775b7b']) {
+		const pinned = legacy.replace('actions/token@v1', `actions/token@${pin}`);
+		push(repository, { [path]: pinned });
+		const preview = await previewSetup(api, repository.name);
+		expect(preview.blockers).toEqual([]);
+		expect(preview.edits).toEqual([{
+			path,
+			before: pinned,
+			after: pinned.replace('operation: promote', 'operation: release'),
+		}]);
+	}
+	const pinned = legacy.replace('actions/token@v1', 'actions/token@v1.15.1');
+	const missingIdentity = pinned.replace(/^[ \t]+env:\n[ \t]+\$\{\{ insert \}\}:[^\n]*\n/m, '');
+	expect(missingIdentity).not.toContain('outputs.gitId');
+	push(repository, { [path]: missingIdentity });
+	const added = await previewSetup(api, repository.name);
+	expect(added.blockers).toEqual([]);
+	expect(added.edits.find(edit => edit.path === path)?.after).toContain(
+		"fromJSON(steps.beepboop_token.outputs.git-identity || steps.beepboop_token.outputs.gitId || '{}')",
+	);
+
+	const separateIdentity = legacy.replace('steps.beepboop_token.outputs.gitId', 'steps.commit_author.outputs.gitId')
+		.replace(
+			'      - id: beepboop_refs',
+			'      - id: commit_author\n        run: ./scripts/commit-author.sh\n      - id: beepboop_refs',
+		);
+	push(repository, { [path]: separateIdentity });
+	const kept = await previewSetup(api, repository.name);
+	expect(kept.blockers).toEqual([]);
+	expect(kept.edits).toEqual([{
+		path,
+		before: separateIdentity,
+		after: separateIdentity.replace('operation: promote', 'operation: release'),
+	}]);
 });
 
 test('a repository whose configuration is current gets a format PR for a begin step beginning promote alone', async () => {

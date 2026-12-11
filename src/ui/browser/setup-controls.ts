@@ -95,8 +95,8 @@ export function credentialEditor(parent: HTMLElement, initial?: Readonly<Record<
 	const mappings = rowList(parent, {
 		field: 'credentials',
 		title: 'Workflow credentials',
-		add: 'Add credential',
-		remove: 'Remove credential',
+		add: 'Map a credential',
+		remove: 'Remove mapping',
 		values: initial && Object.entries(initial),
 	}, (row, mapping) => {
 		const variable = text(row, 'Environment variable', mapping?.[0]);
@@ -115,6 +115,12 @@ export function credentialEditor(parent: HTMLElement, initial?: Readonly<Record<
 			return Result.succeed([name, stored] as const);
 		};
 	});
+	if (initial && Object.keys(initial).length) {
+		const access = hint(mappings.box, 'Removing a mapping stops passing that variable to the workflow. ');
+		const grants = element('a', 'Revoke workflow access on the Credentials page');
+		grants.href = '/secrets';
+		access.append(grants, '.');
+	}
 	return {
 		box: mappings.box,
 		read: () => Result.gen(function*() {

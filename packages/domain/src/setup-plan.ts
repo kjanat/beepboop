@@ -6,7 +6,9 @@ import { publicationSchema } from '@/domain/package-publication.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { configurableStarts } from '@/domain/release-start.ts';
 import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import { publishWhenSchema, versionLandingSchema, versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionSourceWrittenAsTextSchema } from '@/domain/version-tags.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -49,6 +51,15 @@ export const setupPlan = mutableStruct({
 	planId: Schema.String,
 	setupHead: Schema.NullOr(Schema.String),
 	choices: setupChoicesReadableCodec,
+	repositoryPolicies: Schema.optional(Schema.Record(
+		Schema.String,
+		mutableStruct({
+			versionLands: versionLandingSchema,
+			versionPrMerge: versionPrMergeSchema,
+			startFrom: mutableArray(Schema.Literals(configurableStarts)),
+			publishWhen: publishWhenSchema,
+		}),
+	)),
 	inventory: mutableStruct({
 		packages: mutableArray(mutableStruct({
 			name: Schema.String,

@@ -250,7 +250,7 @@ test('credential rows are reviewed, reopened and removed from the release workfl
 	await act(form, 'preview');
 	expect(button(form, 'Open setup PR').disabled).toBe(false);
 
-	button(release, 'Add credential').click();
+	button(release, 'Map a credential').click();
 	expect(button(form, 'Open setup PR').disabled).toBe(true);
 	change(control(release, 'Environment variable', window.HTMLInputElement), 'NODE_AUTH_TOKEN');
 	change(control(release, 'Stored credential name', window.HTMLInputElement), 'registry-token');
@@ -266,7 +266,7 @@ test('credential rows are reviewed, reopened and removed from the release workfl
 	expect(control(configured, 'Stored credential name', window.HTMLInputElement).value).toBe('registry-token');
 	await act(reopened, 'preview');
 	expect(reopened.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
-	button(configured, 'Remove credential').click();
+	button(configured, 'Remove mapping').click();
 	await act(reopened, 'preview');
 	const updated = proposedFile(reopened, path);
 	expect(updated).toBeDefined();
@@ -297,7 +297,7 @@ test('stored credential changes reach preparation and publishing shell commands 
 	const form = await open(repository.name);
 	const preparation = role(form, 'prepare');
 	change(control(preparation, 'Stored credential name', window.HTMLInputElement), 'new-token');
-	button(role(form, 'release'), 'Remove credential').click();
+	button(role(form, 'release'), 'Remove mapping').click();
 	await act(form, 'preview');
 	expect(button(form, 'Open setup PR').disabled).toBe(false);
 	const path = '.github/workflows/ship.yml';
@@ -1012,6 +1012,73 @@ test('the dashboard selects versionPrMerge manual and writes the method chosen i
 	expect((form.querySelector('.setup-result')?.textContent ?? '').replace(/\s+/g, '')).toContain(
 		'"prepare":{"versionPrMerge":"rebase"}',
 	);
+});
+
+test('preset policies control the form without creating repository overrides', async () => {
+	const repository = toolRepository();
+	const api = bearer(world, await world.cliSession());
+	await applyChoices(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			packages: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
+			release: {
+				file: 'release.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: 'cargo publish',
+				publicationSteps: {},
+			},
+		}],
+	});
+	world.github.merge(repository, 1);
+	world.github.create('octo/presets', {
+		'release.json': JSON.stringify({
+			streams: {
+				main: {
+					startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
+					prepare: { versionLands: 'via-direct-commit', versionPrMerge: 'squash' },
+					release: { publishWhen: 'version-pr-merged' },
+				},
+			},
+		}),
+	});
+	const path = '.github/beepboop.json';
+	const config = world.github.file(repository, path) ?? '';
+	world.github.push(repository, {
+		[path]: config.replace('"beepboop:default"', '"beepboop:default", "github>octo/presets:release"'),
+	}, 'Inherit release policies');
+	const form = await open(repository.name);
+	const landing = control(form, 'How a new version reaches the default branch', window.HTMLSelectElement);
+	const merging = control(form, 'Who merges the version PR', window.HTMLSelectElement);
+	const publishing = control(form, 'When a version changes without a release start', window.HTMLSelectElement);
+	const starts = control(form, 'Allow releases to start from GitHub Actions', window.HTMLInputElement);
+	expect(starts.checked).toBe(true);
+	expect(landing.value).toBe('');
+	expect(merging.disabled).toBe(true);
+	expect([...publishing.options].find(option => option.value === 'version-pr-merged')?.disabled).toBe(true);
+	expect(landing.selectedOptions[0]?.textContent).toContain('signed commit');
+	expect(publishing.selectedOptions[0]?.textContent).toContain('Direct version commits wait for approval');
+	await act(form, 'preview');
+	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
+	const summary = form.querySelector('.setup-result')?.textContent;
+	expect(summary).toContain(
+		'A direct version commit made outside a release start waits for you to publish it in Beepboop.',
+	);
+	expect(summary).not.toContain('Until you do');
+	expect(summary).not.toContain('Merging the version PR publishes it');
+	change(landing, 'via-version-pr');
+	expect(merging.disabled).toBe(false);
+	expect(publishing.selectedOptions[0]?.textContent).toContain('version pull request merges');
+	expect(merging.selectedOptions[0]?.textContent).toContain('squash');
+	change(merging, 'manual');
+	toggle(starts, false);
+	await act(form, 'preview');
+	const proposed = JSON.parse(proposedFile(form, path) ?? '{}').streams.main;
+	expect(proposed.prepare).toMatchObject({ versionLands: 'via-version-pr', versionPrMerge: 'manual' });
+	expect(proposed.release.publishWhen).toBeUndefined();
+	expect(proposed.startFrom).toEqual([]);
 });
 
 test('switching from a configured version PR to direct commits only offers applicable publication policies', async () => {

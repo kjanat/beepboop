@@ -14,6 +14,8 @@ import {
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { PublishWhen, VersionLanding, VersionPrMerge, VersionScope } from '@/domain/setup-terms.ts';
 import {
+	defaultPublishWhen,
+	defaultVersionLanding,
 	publishWhens,
 	versionLandings,
 	versionLandsQuestion,
@@ -184,6 +186,8 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		hint(groupAdvanced, 'Choose the actual version when preparing a release. Setup does not change package versions.');
 		const releasing = element('fieldset');
 		releasing.append(element('legend', 'How a release starts and publishes'));
+		const repositoryPolicy = plan.repositoryPolicies?.[value.name];
+		const inheritedStarts = repositoryPolicy?.startFrom ?? [];
 		const startOptions = element('div');
 		releasing.append(startOptions);
 		const starts = configurableStarts.map(channel => {
@@ -191,7 +195,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			input.type = 'checkbox';
 			input.value = channel;
 			input.dataset.field = 'startFrom';
-			input.checked = value.startFrom?.includes(channel) ?? false;
+			input.checked = (value.startFrom ?? inheritedStarts).includes(channel);
 			label(startOptions, 'Allow releases to start from GitHub Actions', input);
 			return { channel, input };
 		});
@@ -205,29 +209,42 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		};
 		versionScope.addEventListener('change', refreshStarts);
 		refreshStarts();
+		const repositoryLanding = repositoryPolicy?.versionLands ?? defaultVersionLanding;
+		const repositoryWhen = repositoryPolicy?.publishWhen ?? defaultPublishWhen;
+		const repositoryMerge = repositoryPolicy?.versionPrMerge ?? 'manual';
 		const versionLands = select(releasing, versionLandsQuestion, [
-			...(value.versionLands ? [] : [['', 'Use repository setting']] as [string, string][]),
+			...(value.versionLands
+				? []
+				: [['', `Use repository setting (${landingLabels[repositoryLanding]})`]] as [string, string][]),
 			...versionLandings.map((entry): [string, string] => [entry, landingLabels[entry]]),
 		], value.versionLands ?? '');
 		versionLands.dataset.field = 'versionLands';
+		const usesDirectCommit = () =>
+			(chosenVersionLanding(versionLands.value) ?? repositoryLanding) === 'via-direct-commit';
+		const inheritsMerge = !value.versionPrMerge && repositoryMerge !== 'manual';
 		const merging = select(
 			releasing,
 			versionPrMergeQuestion,
-			versionPrMerges.map((entry): [string, string] => [entry, mergeLabels[entry]]),
-			value.versionPrMerge ?? 'manual',
+			[
+				...(inheritsMerge
+					? [['', `Use repository setting (${mergeLabels[repositoryMerge]})`]] as [string, string][]
+					: []),
+				...versionPrMerges.map((entry): [string, string] => [entry, mergeLabels[entry]]),
+			],
+			value.versionPrMerge ?? (inheritsMerge ? '' : 'manual'),
 		);
 		merging.dataset.field = 'versionPrMerge';
 		const publishWhen = select(releasing, 'When a version changes without a release start', [
-			['', value.publishWhen ? 'Choose when to publish' : 'Use repository setting'],
+			['', 'Choose when to publish'],
 			...publishWhens.map((entry): [string, string] => [entry, publishingLabels[entry]]),
 		], value.publishWhen ?? '');
 		publishWhen.dataset.field = 'publishWhen';
-		publishWhen.required = !!value.publishWhen;
 		const afterMerge = [...publishWhen.options].find(option => option.value === 'version-pr-merged');
-		const existingDirectMerge = value.versionLands === 'via-direct-commit' && value.publishWhen === 'version-pr-merged';
+		const existingDirect = (value.versionLands ?? repositoryLanding) === 'via-direct-commit';
+		const existingDirectMerge = existingDirect && value.publishWhen === 'version-pr-merged';
 		let restoreMergePublication = false;
 		const refreshLanding = () => {
-			const direct = versionLands.value === 'via-direct-commit';
+			const direct = usesDirectCommit();
 			merging.disabled = direct;
 			if (merging.parentElement) merging.parentElement.hidden = direct;
 			if (afterMerge) {
@@ -239,13 +256,21 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					: publishingLabels['version-pr-merged'];
 				if (unavailable && publishWhen.value === afterMerge.value) {
 					publishWhen.value = '';
-					publishWhen.required = true;
 					restoreMergePublication = true;
 				} else if (!direct && restoreMergePublication && !publishWhen.value) {
 					publishWhen.value = afterMerge.value;
-					publishWhen.required = !!value.publishWhen;
 				}
 				if (!direct) restoreMergePublication = false;
+			}
+			const inheritedMerge = !value.publishWhen && repositoryWhen === 'version-pr-merged';
+			publishWhen.required = !!value.publishWhen || restoreMergePublication
+				|| (direct && inheritedMerge && !existingDirect);
+			const unspecified = publishWhen.options[0];
+			if (unspecified) {
+				const rule = direct && inheritedMerge
+					? 'Direct version commits wait for approval'
+					: publishingLabels[repositoryWhen];
+				unspecified.textContent = publishWhen.required ? 'Choose when to publish' : `Use repository setting (${rule})`;
 			}
 		};
 		versionLands.addEventListener('change', refreshLanding);
@@ -324,15 +349,15 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				const landing = releasing.disabled ? undefined : chosenVersionLanding(versionLands.value);
 				if (
 					!releasing.disabled && (!publishWhenChosen && publishWhen.required
-						|| landing === 'via-direct-commit' && !existingDirectMerge && publishWhenChosen === 'version-pr-merged')
+						|| usesDirectCommit() && !existingDirectMerge && publishWhenChosen === 'version-pr-merged')
 				) {
 					return yield* Result.fail(
 						new Refused({ message: 'Choose when to publish versions changed outside a release start.' }),
 					);
 				}
-				const merge = releasing.disabled || landing === 'via-direct-commit'
+				const merge = releasing.disabled || usesDirectCommit()
 					? undefined
-					: chosenMerge(merging.value, value.versionPrMerge);
+					: chosenMerge(merging.value, value.versionPrMerge ?? (inheritsMerge ? repositoryMerge : undefined));
 				const started = starts.filter(({ input }) => !releasing.disabled && !input.disabled && input.checked).map(
 					entry => entry.channel,
 				);
@@ -350,7 +375,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					...(publishWhenChosen ? { publishWhen: publishWhenChosen } : {}),
 					...(landing ? { versionLands: landing } : {}),
 					...(merge ? { versionPrMerge: merge } : {}),
-					...(started.length || value.startFrom ? { startFrom: started } : {}),
+					...(value.startFrom
+							|| configurableStarts.some(channel => started.includes(channel) !== inheritedStarts.includes(channel))
+						? { startFrom: started }
+						: {}),
 				};
 				for (const [field, editor] of advancedFields) {
 					const entered = yield* editor.read();

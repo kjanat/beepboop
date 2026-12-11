@@ -37,6 +37,7 @@ import {
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { PublishWhen, VersionLanding } from '@/domain/setup-terms.ts';
 import {
 	defaultExistingTriggers,
 	defaultPublishWhen,
@@ -237,22 +238,46 @@ function draftSetup(
 				} else if (note) narrowed.push(note);
 			}
 		}
-		const unanswered = choices.streams.flatMap(stream => [
-			...(stream.release && !stream.publishWhen
-				? [
-					`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${defaultPublishWhen}\`: ${
-						publishWhenSentences[defaultPublishWhen]
-					}`,
-				]
-				: []),
-			...(choosesVersionLanding(stream) && !stream.versionLands
-				? [
-					`${stream.name}: tick \`versionLands\`. Until you do, it is \`${defaultVersionLanding}\`: ${
-						versionLandsSentences[defaultVersionLanding]
-					}`,
-				]
-				: []),
-		]);
+		const repositoryPolicies = Object.fromEntries(
+			Object.entries(resolved.streams).map(([name, stream]) =>
+				[
+					name,
+					{
+						versionLands: stream.prepare.versionLands ?? defaultVersionLanding,
+						versionPrMerge: stream.prepare.versionPrMerge ?? 'manual' as const,
+						startFrom: stream.startFrom?.map(start => start.via) ?? [],
+						publishWhen: stream.release.publishWhen,
+					},
+				] as const
+			),
+		);
+		const policyNotes = choices.streams.flatMap(stream => {
+			const current = repositoryPolicies[stream.name];
+			const publishWhen = stream.publishWhen ?? current?.publishWhen ?? defaultPublishWhen;
+			const landing = stream.versionLands ?? current?.versionLands ?? defaultVersionLanding;
+			if (snapshot.files[configurationPath] && current) {
+				return [
+					...(choosesVersionLanding(stream) ? [`${stream.name}: ${versionLandsSentences[landing]}`] : []),
+					...(stream.release ? [`${stream.name}: ${publicationOutsideReleaseStart(landing, publishWhen)}`] : []),
+				];
+			}
+			return [
+				...(stream.release && !stream.publishWhen
+					? [
+						`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${publishWhen}\`: ${
+							publishWhenSentences[publishWhen]
+						}`,
+					]
+					: []),
+				...(choosesVersionLanding(stream) && !stream.versionLands
+					? [
+						`${stream.name}: tick \`versionLands\`. Until you do, it is \`${landing}\`: ${
+							versionLandsSentences[landing]
+						}`,
+					]
+					: []),
+			];
+		});
 		const ineligible = choices.streams.flatMap(stream =>
 			!startable(stream) && stream.startFrom?.length
 				? [
@@ -265,11 +290,12 @@ function draftSetup(
 			: [];
 		const plan = {
 			...drafts,
+			repositoryPolicies,
 			...(actionReleaseOffer(snapshot) ? { actionReleaseOffer: actionReleaseOffer(snapshot) } : {}),
 			...(publishingChecks.length ? { publishingChecks } : {}),
 			blockers: [...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
-				...unanswered,
+				...policyNotes,
 				...added,
 				...failing,
 				...unstamped,
@@ -297,6 +323,19 @@ function draftSetup(
 			: plan;
 	});
 }
+function publicationOutsideReleaseStart(landing: VersionLanding, when: PublishWhen): string {
+	if (when === 'version-commit-pushed') {
+		return 'A signed version commit made outside a release start publishes after its checks pass.';
+	}
+	if (landing === 'via-direct-commit') {
+		return 'A direct version commit made outside a release start waits for you to publish it in Beepboop.';
+	}
+	if (when === 'version-pr-merged') {
+		return 'A version PR prepared outside a release start publishes after it merges and checks pass.';
+	}
+	return 'A version change outside a release start waits for you to publish it in Beepboop.';
+}
+
 function releasePlanMarkdown(
 	graph: ReleaseGraph,
 	snapshot: Snapshot,
@@ -317,8 +356,10 @@ function releasePlanMarkdown(
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';
 			const after = versionLands === 'via-direct-commit' ? 'Then' : 'After you merge it,';
-			const until = stream.publishWhen ? '' : ' until you tick another';
 			const policyName = `\`publishWhen: ${publishWhen}\``;
+			const publication = versionLands === 'via-direct-commit' && publishWhen !== 'version-commit-pushed'
+				? publicationOutsideReleaseStart(versionLands, publishWhen)
+				: publishWhenSentences[publishWhen];
 			const configured = adopted?.streams[stream.name];
 			const publishesOnStart = configured !== undefined
 				&& newVersionStartRefusal(configured, inventory) === undefined;
@@ -328,14 +369,10 @@ function releasePlanMarkdown(
 						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${
 							versionLands === 'via-direct-commit' ? 'The release then publishes' : 'Merging it publishes the release'
 						} once the commit is verified and its checks pass, and nothing asks again.`,
-						`- A version raised on the default branch without a start follows ${policyName}${until}: ${
-							publishWhenSentences[publishWhen]
-						}`,
+						`- A version raised on the default branch without a start follows ${policyName}: ${publication}`,
 					]
 					: [
-						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${after} ${policyName} applies${until}: ${
-							publishWhenSentences[publishWhen]
-						}`,
+						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${after} ${policyName} applies: ${publication}`,
 					]),
 			);
 		} else if (graphStream) lines.push(`- ${startCommand(graphStream, snapshot)}`);
@@ -463,7 +500,7 @@ function drafted(
 			const updated: ReleaseStreamAsWrittenInRepository = {
 				...current,
 				packages: selection.packages,
-				versionScope: selection.versionScope,
+				...(selection.versionScope !== configuredStream?.versionScope ? { versionScope: selection.versionScope } : {}),
 				mustPublish: required,
 				...(selection.versionSource ? { versionSource: selection.versionSource } : {}),
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
