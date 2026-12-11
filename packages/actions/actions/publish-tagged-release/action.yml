@@ -29,6 +29,7 @@ runs:
       with:
         service: ${{ inputs.service }}
         permission-contents: write
+        purpose: publish-tagged-release
     - name: Publish tagged release
       shell: bash
       env:

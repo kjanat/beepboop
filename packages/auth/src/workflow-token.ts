@@ -11,10 +11,11 @@ import { array, record, stringsSchema } from '@/domain/parsing/schema-result.ts'
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
+import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { repositoryNameParts, validRepository } from '@/domain/repository-name.ts';
 import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
-import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
+import { publishActionsPurpose, publishTaggedReleasePurpose } from '@/domain/workflow-token-purposes.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
@@ -174,8 +175,26 @@ export function issueWorkflowToken(
 	ownerId: number,
 	issuer: TokenIssuer,
 	log: TokenAudit,
+	checkTaggedRelease?: () => Effect.Effect<void, DomainError>,
 ): Effect.Effect<{ token: string; bot?: BotIdentity }, DomainError> {
 	return Effect.gen(function*() {
+		if (body.purpose === publishTaggedReleasePurpose) {
+			const requested = body.permissions ?? {};
+			if (Object.keys(requested).length !== 1 || requested.contents !== 'write') {
+				return yield* forbidden('Tagged release publication requires only contents:write');
+			}
+			if (!identity.ref.startsWith(tagRefPrefix)) return yield* forbidden('Tagged release publication requires a tag');
+			if (identity.actorId !== ownerId) {
+				if (
+					identity.event !== 'push' || identity.actorId !== (yield* issuer.botIdentity).id
+					|| identity.reusableWorkflowSha !== null || identity.workflowSha !== identity.sha
+					|| !checkTaggedRelease
+				) return yield* forbidden('Tagged release publication requires the owner or a registered Beepboop tag push');
+				yield* checkTaggedRelease();
+			}
+			return yield* mintWorkflowToken(identity, { name: identity.repository, id: identity.repositoryId },
+				{ contents: 'write' }, body.includeBotIdentity, issuer, log);
+		}
 		if (identity.actorId !== ownerId && body.purpose !== publishActionsPurpose) {
 			if (!(yield* dispatchedByBeepboop(identity, body.executionId, issuer, log))) {
 				return yield* forbidden('Workflow run was not started by the owner or a Beepboop operation');

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { runAction } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -96,7 +97,7 @@ test('a tag run binds its managed release only after that exact release succeeds
 							mode: 'observe',
 							ref: 'v*',
 							needs: ['release'],
-							publications: ['pkg:npm/widget'],
+							publications: ['pkg:npm/widget', 'pkg:github/octo/widget'],
 						},
 					},
 				},
@@ -163,6 +164,12 @@ jobs:
 		event: 'workflow_dispatch',
 		headBranch: repository.defaultBranch,
 	};
+	const actionRun = { repository, file: 'tag.yml', runId: tagRun.id, sha: sourceSha, ref, actorId: botId, event: 'push' };
+	const grant = async (overrides: Partial<typeof actionRun & { attempt: number }> = {}, body: object = {}) => {
+		const api = bearer(world, await world.runToken({ ...actionRun, ...overrides }));
+		return api('/api/workflow/token', { purpose: 'publish-tagged-release', permissions: { contents: 'write' }, ...body });
+	};
+	world.github.recordTag(repository, `v${version}`, 'b'.repeat(40), sourceSha, true);
 	repository.runs.push(tagRun, parentRun);
 	const coordinator = world.coordinator(repository);
 	await coordinator.enqueue(observed);
@@ -176,6 +183,7 @@ jobs:
 	]) expect(managedReleaseForObservedTag(observed, { ...release, ...mismatch })).toBe(false);
 	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'awaiting-approval' });
+	expect((await grant()).status).toBe(403);
 	const storage = world.coordinators.instance(String(repository.id)).storage;
 	const branchRef = `refs/heads/v${version}`;
 	const journal = await coordinator.exportJournal();
@@ -212,6 +220,30 @@ jobs:
 	const linked = { state: 'running', runId: tagRun.id, dependencies: [release.id] };
 	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'succeeded' });
+	const token = await runAction(world, 'token', actionRun, {
+		TOKEN_PURPOSE: 'publish-tagged-release',
+		INPUTS: JSON.stringify({ 'permission-contents': 'write' }),
+	});
+	expect(token.outputs.token).toBeTruthy();
+	expect((await grant({}, { executionId: observed.id })).status).toBe(200);
+	for (const override of [
+		{ runId: tagRun.id + 1 },
+		{ attempt: 2 },
+		{ file: 'publish.yml' },
+		{ actorId: botId + 1 },
+		{ ref: branchRef },
+		{ ref: 'refs/tags/v1.0.1' },
+		{ event: 'workflow_dispatch' },
+	]) expect((await grant(override)).status).toBe(403);
+	expect((await grant({}, { purpose: undefined })).status).toBe(403);
+	expect((await grant({}, { executionId: release.id })).status).toBe(403);
+	expect((await grant({}, { permissions: { contents: 'write', pull_requests: 'write' } })).status).toBe(403);
+	repository.refs.set(`tags/v${version}`, sourceSha);
+	expect((await grant()).status).toBe(403);
+	world.github.recordTag(repository, `v${version}`, 'd'.repeat(40), 'c'.repeat(40), true);
+	expect((await grant()).status).toBe(403);
+	world.github.recordTag(repository, `v${version}`, 'b'.repeat(40), sourceSha, true);
+
 	// A completed webhook may have written the real parent before begin. A retry keeps its link.
 	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
 	// An earlier observation may have happened before the parent settled, leaving an empty list.
@@ -221,4 +253,5 @@ jobs:
 	await storage.put(`execution:${observed.id}`, { ...legacyTag, dependencies: [] });
 	await storage.put(`execution:${release.id}`, inState(release, 'failed'));
 	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
+	expect((await grant()).status).toBe(403);
 });

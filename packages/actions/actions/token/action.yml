@@ -24,7 +24,7 @@ inputs:
   execution-id:
     description: Beepboop execution ID, required when Beepboop dispatched the run
   purpose:
-    description: Optional publish-actions purpose for the owner-dispatched publication workflow on the current default branch
+    description: Optional purpose for Actions publication or a registered tagged GitHub release
 outputs:
   bot-login:
     description: Login of the configured Beepboop App bot

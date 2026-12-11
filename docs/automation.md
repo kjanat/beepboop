@@ -1791,7 +1791,11 @@ body. A retried publication leaves one copy.
 If a tag-triggered workflow already builds its release assets, use
 [`actions/publish-tagged-release`](../packages/actions/actions/publish-tagged-release/README.md).
 It publishes the existing workflow tag as the Beepboop App and can read notes
-from a Keep a Changelog section. It does not need a tracked execution.
+from a Keep a Changelog section. Owner-triggered tag runs do not need a tracked
+execution. For a Beepboop-pushed tag, register the tag run with `actions/begin`
+first. The observe workflow must declare a GitHub publication and depend on the
+managed release. Only that registered run and attempt can request the token for
+its still-current annotated tag.
 
 ### Binary builds
 

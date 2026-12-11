@@ -4,10 +4,15 @@ Use this action in a tag-triggered job that builds or downloads release assets.
 It publishes the existing tag with a repository-scoped Beepboop App token.
 It does not start a Beepboop release execution or create a tag.
 
-The job needs `id-token: write` and the conditions in
-[Repository token](../../../../docs/automation.md#repository-token) apply. The runner
-needs Bash 4.4 or newer, AWK and the GitHub CLI, as provided by GitHub-hosted
-Ubuntu runners.
+The job needs `id-token: write`. An owner-triggered tag run does not need a
+tracked execution. For a tag pushed by Beepboop, the workflow must first register
+with `actions/begin` (which can run in an earlier job). Beepboop issues the
+repository token only for the registered run and attempt, an observer configured
+to publish its GitHub release, and the matching successful managed release.
+The annotated tag must still point to the commit being released.
+
+The runner needs Bash 4.4 or newer, AWK and the GitHub CLI, as provided by
+GitHub-hosted Ubuntu runners.
 
 ```yaml
 permissions:
