@@ -3250,6 +3250,48 @@ test('a package ticked again in an observed stream becomes required again', () =
 	expect(unticked).toMatchObject({ packages: [npm], mustPublish: [npm] });
 });
 
+test('shared preparation covers the stream while a separate workflow owns its JSR publication', async () => {
+	const repository = world.github.create('octo/dual', {
+		'package.json': npmManifest('dual', '1.0.0'),
+		'jsr.json': jsonFile({ name: '@octo/dual', version: '1.0.0', exports: './mod.ts' }),
+		'mod.ts': 'export const value = 1;\n',
+	});
+	const npm = 'pkg:npm/dual', jsr = 'pkg:jsr/%40octo/dual';
+	const shared = { file: 'release.yml', existingTriggers: 'keep-and-report' as const, publicationSteps: {} };
+	const api = bearer(world, await world.cliSession());
+	const plan = await previewSetup(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			versionScope: 'one-for-stream',
+			packages: [npm, jsr],
+			mustPublish: [npm, jsr],
+			prepare: { ...shared, job: 'prepare', commands: 'npm test' },
+			release: { ...shared, job: 'release', commands: ledgerCommand },
+			operations: [{
+				...shared,
+				name: configuredOperationNamed('publish-jsr'),
+				file: 'publish-jsr.yml',
+				commands: 'npx jsr publish',
+				needs: ['release'],
+				publications: [jsr],
+			}],
+		}],
+	});
+	expect(plan.blockers).toEqual([]);
+	const edit = (path: string) => defined(plan.edits.find(edit => edit.path === path)).after;
+	const stream = JSON.parse(edit('.github/beepboop.json')).streams.main;
+	expect(stream.packages.toSorted()).toEqual([jsr, npm]);
+	expect(stream.prepare.workflow.file).toBe('release.yml');
+	expect(stream.release.workflow.publications).toContain(npm);
+	expect(stream.release.workflow.publications).not.toContain(jsr);
+	expect(stream.workflows['publish-jsr'].publications).toEqual([jsr]);
+	const sharedWorkflow = edit('.github/workflows/release.yml');
+	expect(sharedWorkflow).toContain('actions/prepare@');
+	expect(sharedWorkflow).toContain('actions/publish@');
+	expect(sharedWorkflow).not.toContain(jsr);
+	expect(edit('.github/workflows/publish-jsr.yml')).toContain(jsr);
+});
+
 test('a shared preparation and publication workflow keeps step comments and its missing final newline', async () => {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());

@@ -11,7 +11,8 @@ import { canVerifyPublication, isLockfile } from '@/domain/catalog.ts';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { configurationPath, configurationSchemaUrl } from '@/domain/configuration/path.ts';
-import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
+import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
+import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics, dispatchMode, observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
@@ -20,7 +21,6 @@ import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
 import { defaultPreset } from '@/domain/preset.ts';
-import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromJson, fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
@@ -90,7 +90,6 @@ export interface SetupBaseline {
 	workflowAccess?: WorkflowAccess;
 	branchConflict?: boolean;
 	prior?: { url: string; content?: string; sourceSha?: string };
-	presetShas?: PresetRevisions;
 	saved?: SetupChoices;
 }
 export function previewSetup(
@@ -98,12 +97,12 @@ export function previewSetup(
 	inventory: Inventory,
 	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
-	resolved: Configuration,
+	resolved: ResolvedConfiguration,
 ): Effect.Effect<SetupPlan, DomainError> {
 	return Effect.gen(function*() {
 		const plan = yield* draftSetup(snapshot, inventory, input, baseline, resolved);
 		const planId = yield* fromPromise(() =>
-			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(baseline.presetShas ?? {}) }))
+			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(resolved.presetShas) }))
 		);
 		return { ...plan, planId };
 	});
@@ -170,9 +169,10 @@ function draftSetup(
 	inventory: Inventory,
 	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
-	resolved?: Configuration,
+	resolution: ResolvedConfiguration,
 ): Effect.Effect<Omit<SetupPlan, 'planId'>, DomainError> {
 	return Effect.gen(function*() {
+		const resolved = resolution.configuration;
 		const { written, workflows, graph, candidates, requested, inferredChoices } = yield* inferredSetupFromRepository(
 			snapshot,
 			inventory,
@@ -191,7 +191,7 @@ function draftSetup(
 			written,
 			workflows,
 			baseline,
-			resolved,
+			resolution,
 			inferredChoices,
 		);
 		const unlisted = (streams: SetupChoices['streams'], from: SetupChoices) =>
@@ -368,11 +368,11 @@ function drafted(
 	written: RepositoryConfigurationDocumentAsWritten,
 	workflows: WorkflowEvidence[],
 	baseline: SetupBaseline,
-	resolved?: Configuration,
+	resolution?: ResolvedConfiguration,
 	inferredChoices?: SetupChoices,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
-		let validationBase = resolved;
+		const resolved = resolution?.configuration;
 		const configuration = structuredClone(written);
 		const streams = { ...configuration.streams };
 		const edits: SetupPlan['edits'] = [], blockers: string[] = [], notes: string[] = [];
@@ -487,14 +487,9 @@ function drafted(
 				const kept = new Set(selection.operations.map(entry => entry.name));
 				for (const operation of editable) {
 					if (kept.has(operation.name)) continue;
-					if (Object.hasOwn(workflows, operation.name)) {
-						delete bindings[operation.name];
-						if (validationBase === resolved && resolved) validationBase = structuredClone(resolved);
-						const baseStream = validationBase?.streams[selection.name];
-						if (baseStream) delete baseStream.workflows[operation.name];
-					} else if (resolved?.streams[selection.name]?.workflows[operation.name]) {
+					if (resolution?.workflowsFromPresets.get(selection.name)?.has(operation.name)) {
 						blockers.push(`${selection.name}: remove ${operation.name} from its configuration preset.`);
-					}
+					} else delete bindings[operation.name];
 				}
 			}
 			for (const entry of selection.observe ?? []) {
@@ -758,7 +753,7 @@ function drafted(
 					selected,
 					choices.actionsRevision,
 					required,
-					published,
+					releasedPackages,
 					workflowPublishesGitHubRelease(
 						snapshot,
 						selection,
@@ -827,22 +822,34 @@ function drafted(
 		if (fresh && Object.hasOwn(streams, defaultStreamName)) configuration.extends = [defaultPreset];
 		configuration.streams = streams;
 		configuration.managers = [...managers].sort();
+		const before = snapshot.files[configurationPath] ?? '';
+		const stored = yield* fromJson(before || '{}');
+		const configurationToWrite = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
+		const proposed = yield* Effect.result(
+			resolution
+				? resolution.resolveChange(configurationToWrite)
+				: resolveConfiguration(configurationToWrite, () => Effect.undefined).pipe(
+					Effect.map(next => next.configuration),
+				),
+		);
 		const validated = Result.gen(function*() {
-			const mergedConfiguration = validationBase
-				? yield* mergeConfiguration({ ...validationBase }, configuration)
-				: configuration;
-			const legacy = yield* parseRepositoryConfiguration(mergedConfiguration);
+			const proposedConfiguration = yield* proposed;
 			const proposedSnapshot: Snapshot = {
 				...snapshot,
 				files: { ...snapshot.files, ...Object.fromEntries(edits.map(edit => [edit.path, edit.after])) },
 				paths: [...new Set([...snapshot.paths, ...edits.map(edit => edit.path)])],
 			};
 			const found = yield* Result.try({
-				try: () => validateAgainst(legacy, discover(proposedSnapshot, legacy.managers), proposedSnapshot),
+				try: () =>
+					validateAgainst(
+						proposedConfiguration,
+						discover(proposedSnapshot, proposedConfiguration.managers),
+						proposedSnapshot,
+					),
 				catch: toDomainError,
 			});
 			return {
-				configuration: legacy,
+				configuration: proposedConfiguration,
 				found: blocking(found).map(entry => entry.message),
 			};
 		});
@@ -853,9 +860,6 @@ function drafted(
 		} else {
 			blockers.push(validated.failure.message);
 		}
-		const before = snapshot.files[configurationPath] ?? '';
-		const stored = yield* fromJson(before || '{}');
-		const configurationToWrite = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
 		// Do not reformat an unchanged configuration simply to make a PR.
 		const after = structurallyEqual(stored, configurationToWrite)
 			? before

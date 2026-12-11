@@ -6,8 +6,8 @@ import type { World } from '@root/test/support/world.ts';
 import { Effect, Predicate, Result } from 'effect';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
+import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
 import { mergeConfiguration, resolveConfiguration } from '@/domain/configuration/presets.ts';
-import type { Configuration } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { defaultPreset } from '@/domain/preset.ts';
 import { fromJson } from '@/domain/problems/classify.ts';
@@ -44,11 +44,10 @@ export function deleteSetupDocument(world: World, repositoryId: number): Promise
 	return Effect.runPromise(new SetupDocumentStore(world.db).delete(repositoryId));
 }
 
-export function resolvedRepositoryConfiguration(snapshot: Snapshot): Promise<Configuration> {
+export function resolvedRepositoryConfiguration(snapshot: Snapshot): Promise<ResolvedConfiguration> {
 	return Effect.runPromise(
 		fromJson(snapshot.files[configurationPath] ?? '{}').pipe(
 			Effect.flatMap(raw => resolveConfiguration(raw, () => Effect.undefined)),
-			Effect.map(resolved => resolved.configuration),
 		),
 	);
 }
