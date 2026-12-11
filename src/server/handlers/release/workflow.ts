@@ -8,21 +8,29 @@ import { runAttemptActor } from '@/domain/audit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
-import { configurationWarningCodes, messages } from '@/domain/problems/diagnostics.ts';
+import { configurationWarningCodes } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { matchesRef } from '@/domain/ref-pattern.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import {
+	observedReleaseWorkflowName,
+	observedReleaseWorkflowWithSuffix,
+	prepareOperation,
+	releaseOperation,
+} from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
+import { workflowPath, workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
+import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import {
 	preparedFilesMatchingPlan,
 	workflowRunReleaseStartRefusal,
@@ -67,19 +75,40 @@ function observed(context: EnrolledContext, stream: StreamName, operation: strin
 	const { identity, service } = context;
 	return Effect.gen(function*() {
 		const enrollment = yield* requireReady(context.enrollment);
-		const execution = yield* (
-			createExecution(enrollment, {
-				stream,
-				operation,
-				trigger: { kind: 'observed', runId: identity.runId },
-				sourceSha: identity.sha,
-				version,
-				observed: true,
-			})
-		);
-		if (execution.operation === releaseOperation) {
-			return yield* precondition('The release must be published in Beepboop before registration');
+		const configured = enrollment.configuration.streams[stream];
+		let registeredOperation = operation;
+		if (!configured) return yield* precondition('Unknown stream');
+		if (operation === releaseOperation) {
+			const [match, ...others] = Object.entries(configured.workflows).filter(([name, binding]) =>
+				(name === observedReleaseWorkflowName || observedReleaseWorkflowWithSuffix.test(name))
+				&& binding.mode === 'observe'
+				&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
+				&& matchesRef(binding.ref ?? enrollment.defaultBranch, identity.ref)
+			);
+			if (!match) return yield* precondition('The release must be published in Beepboop before registration');
+			if (others.length) {
+				return yield* precondition(
+					'Several observed release operations match this workflow; name the configured operation in actions/begin',
+				);
+			}
+			registeredOperation = match[0];
 		}
+		const trigger = { kind: 'observed' as const, runId: identity.runId };
+		const read = (id: ExecutionId) => service.coordinators.execution(identity.repositoryId, id);
+		const { id } = yield* resolveObservedExecution(read, identity.repositoryId, stream, registeredOperation, trigger);
+		const binding = configured.workflows[registeredOperation];
+		const tag = identity.ref.startsWith(tagRefPrefix) ? identity.ref.slice(tagRefPrefix.length) : undefined;
+		const execution = yield* createExecution(enrollment, {
+			stream,
+			operation: registeredOperation,
+			trigger,
+			sourceSha: identity.sha,
+			version: binding?.mode === 'observe' && tag !== undefined && (version === undefined || tag === version)
+				? taggedVersion(configured, binding.ref ?? enrollment.defaultBranch, tag)
+				: version,
+			observed: true,
+			observedIdentity: { id, read },
+		});
 		if (!execution.workflow) return yield* precondition('Execution has no workflow binding');
 		if (!matchesRef(execution.workflow.ref, identity.ref)) {
 			return yield* precondition('Observed run does not match configured ref');
@@ -166,16 +195,26 @@ export const workflowEndpoints = {
 			);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
+			const annotations = warnings.map(entry => ({
+				file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'
+					? entry.subject.path
+					: configurationPath,
+				message: entry.message,
+			}));
+			if (
+				'operation' in input && input.operation === releaseOperation && registered.workflow
+				&& registered.operation !== releaseOperation
+			) {
+				annotations.push({
+					file: workflowPath(registered.workflow.file),
+					message: `Use operation ${registered.operation} in actions/begin for this observed workflow.`,
+				});
+			}
 			return {
 				...executionViewOf(registered),
 				...plannedPublicationUrls(registered),
-				configurationWarnings: messages(warnings),
-				configurationWarningAnnotations: warnings.map(entry => ({
-					file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'
-						? entry.subject.path
-						: configurationPath,
-					message: entry.message,
-				})),
+				configurationWarnings: [...new Set(annotations.map(entry => entry.message))],
+				configurationWarningAnnotations: annotations,
 				plan: registered.preparation?.plan,
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,

@@ -184,7 +184,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 				jsonLogging,
 				RefPublication.packageTagSchedule.pipe(
 					Layer.provideMerge(
-						Alarm.layer.pipe(
+						Layer.merge(Alarm.layer, RunCallbacks.layer).pipe(
 							Layer.provideMerge(
 								Layer.mergeAll(Reconciler.layer, ExecutionControl.layer, Inbox.layer, SetupEdits.layer),
 							),
@@ -193,7 +193,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(GitHubReleases.layer),
 							Layer.provideMerge(ReleaseSets.layer),
 							Layer.provideMerge(RefPublication.layer),
-							Layer.provideMerge(Layer.merge(RunCallbacks.layer, TagSigning.layer)),
+							Layer.provideMerge(TagSigning.layer),
 							Layer.provideMerge(Layer.merge(PreparationWriter.layer, ReleaseCommits.layer)),
 							Layer.provideMerge(PublicationLedger.layer),
 							Layer.provideMerge(ReleaseEventOutbox.layer),

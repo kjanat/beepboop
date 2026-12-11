@@ -4,7 +4,7 @@ import { defined } from '@root/test/support/defined.ts';
 import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
-import { runWorkflow } from '@root/test/support/repositories.ts';
+import { editableConfiguration, runWorkflow, widget } from '@root/test/support/repositories.ts';
 import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -644,6 +644,145 @@ test('an execution stored without its ref namespace still probes tags and then b
 	repository.refs.delete('tags/widget-v1.2.0');
 	expect((await retry()).status).toBe(200);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(2);
+});
+
+const tagObserver = { file: 'release.yml', mode: 'observe', ref: 'refs/tags/v*', publications: ['pkg:npm/widget'] };
+
+async function beginTagRun(bindings: Record<string, typeof tagObserver>, file = 'release.yml') {
+	const repository = widget(world.github, { version: '1.2.0' });
+	const config = editableConfiguration();
+	config.streams.main.workflows = bindings;
+	config.streams.main.release.workflow.ref = 'refs/tags/v1.2.0';
+	const sha = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		'.github/workflows/release.yml': workflow("{ push: { tags: ['v*'] } }", 'npm publish'),
+	}, 'Configure tag observation').sha;
+	repository.refs.set('tags/v1.2.0', sha);
+	await world.run(
+		Automation.use(automation =>
+			automation.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const runId = 9001;
+	repository.runs.push({
+		id: runId,
+		path: `.github/workflows/${file}`,
+		event: 'push',
+		headSha: sha,
+		headBranch: 'v1.2.0',
+		status: 'in_progress',
+		conclusion: null,
+		attempt: 1,
+		title: 'Release',
+		inputs: {},
+	});
+	const identity = { repository, runId, file, sha, event: 'push', ref: 'refs/tags/v1.2.0' };
+	return {
+		repository,
+		begin: async (operation: string, version?: string, attempt = 1) => {
+			const api = bearer(world, await world.runToken({ ...identity, attempt }));
+			return api('/api/workflow/begin', { stream: 'main', operation, version });
+		},
+		executions: async () =>
+			(await world.coordinator(repository).exportJournal())
+				.filter(entry => entry.key.startsWith(Keys.execution.prefix))
+				.map(entry => decodeExecutionV1(entry.value)),
+	};
+}
+
+test.each(['observe-release', 'observe-release-2'])(
+	'legacy release registers once on the matching %s tag binding',
+	async name => {
+		const run = await beginTagRun({
+			'observe-release': { ...tagObserver, ref: 'refs/heads/main' },
+			'observe-release-3': { ...tagObserver, file: 'ci.yml' },
+			[name]: tagObserver,
+		});
+		const registered = await run.begin('release', 'v1.2.0');
+		expect(registered.status).toBe(200);
+		expect(registered.body).toMatchObject({
+			operation: name,
+			runId: 9001,
+			state: 'running',
+			workflowFile: 'release.yml',
+			version: '1.2.0',
+			configurationWarningAnnotations: expect.arrayContaining([
+				expect.objectContaining({ file: '.github/workflows/release.yml', message: expect.stringContaining(name) }),
+			]),
+		});
+		const id = field(registered.body, 'id');
+		for (const operation of ['release', name]) {
+			const again = await run.begin(operation);
+			expect(again.status).toBe(200);
+			expect(again.body).toMatchObject({ id, operation: name });
+		}
+		const observed = (await run.executions()).filter(execution => execution.trigger.kind === 'observed');
+		expect(observed).toMatchObject([{ id, operation: name, refNamespace: 'tags' }]);
+	},
+);
+
+const refusedLegacyTagRuns: { scenario: string; bindings: Record<string, typeof tagObserver>; file?: string }[] = [
+	{
+		scenario: 'two matching observers',
+		bindings: { 'observe-release': tagObserver, 'observe-release-2': tagObserver },
+	},
+	{ scenario: 'a different workflow file', bindings: { 'observe-release': { ...tagObserver, file: 'ci.yml' } } },
+	{ scenario: 'a different ref', bindings: { 'observe-release': { ...tagObserver, ref: 'refs/tags/other-*' } } },
+	{ scenario: 'an unrelated observer', bindings: { 'observe-release-notify': tagObserver } },
+	{ scenario: 'the managed release workflow', bindings: {}, file: 'publish.yml' },
+	{
+		scenario: 'a matching dispatch binding',
+		bindings: {
+			'observe-release': { ...tagObserver, mode: 'dispatch', file: 'publish.yml', ref: 'refs/tags/v1.2.0' },
+		},
+		file: 'publish.yml',
+	},
+];
+
+test.each(refusedLegacyTagRuns)(
+	'legacy release refuses $scenario before creating an execution',
+	async ({ bindings, file }) => {
+		const run = await beginTagRun(bindings, file);
+		const before = await run.executions();
+		const refused = await run.begin('release');
+		expect(refused.status).toBe(422);
+		expect(await run.executions()).toEqual(before);
+	},
+);
+
+test('a tag workflow that omits the version gets the tag version when it registers', async () => {
+	const run = await beginTagRun({ 'observe-release': tagObserver });
+	const registered = await run.begin('release');
+	expect(registered.status).toBe(200);
+	expect(registered.body).toMatchObject({ operation: 'observe-release', version: '1.2.0' });
+});
+
+test('a retried tag workflow can begin its next attempt under the same observed execution', async () => {
+	const run = await beginTagRun({ 'observe-release-2': tagObserver });
+	const completed = await complete(run.repository, {
+		id: 9001,
+		event: 'push',
+		branch: 'v1.2.0',
+		conclusion: 'failure',
+		attempt: 1,
+	});
+	const failed = defined(completed.find(execution => execution.operation === 'observe-release-2'));
+	expect(failed.state).toBe('failed');
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/executions/recover', { id: failed.id, recovery: 'retry' })).status).toBe(200);
+	const retry = await run.begin('release', 'v1.2.0', 2);
+	expect(retry.status).toBe(200);
+	expect(retry.body).toMatchObject({ id: failed.id, operation: 'observe-release-2', runId: 9001, state: 'running' });
+	expect((await run.executions()).filter(execution => execution.trigger.kind === 'observed')).toMatchObject([
+		{ id: failed.id, runAttempt: 2 },
+	]);
+});
+
+test('the explicitly named observer can register when two observed release bindings match', async () => {
+	const run = await beginTagRun({ 'observe-release': tagObserver, 'observe-release-2': tagObserver });
+	const named = await run.begin('observe-release-2', '1.2.1-rc.1');
+	expect(named.status).toBe(200);
+	expect(named.body).toMatchObject({ operation: 'observe-release-2', version: '1.2.1-rc.1' });
 });
 
 test('a run that registers itself records the namespace of the ref it ran on', async () => {

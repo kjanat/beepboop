@@ -19,7 +19,12 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { observedReleaseWorkflowName, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import {
+	observedReleaseWorkflowName,
+	observedReleaseWorkflowWithSuffix,
+	prepareOperation,
+	releaseOperation,
+} from '@/domain/release-operation.ts';
 import {
 	legacyApprovalOfPublishWhen,
 	legacyBumpOfVersionLanding,
@@ -153,8 +158,6 @@ export function executionId(
 		Effect.map(id => executionIdentifier.make(id)),
 	);
 }
-
-const observedReleaseWorkflowWithSuffix = new RegExp(`^${observedReleaseWorkflowName}-[0-9]+$`);
 
 export type ReadStoredExecution = (id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
 
@@ -316,6 +319,21 @@ export function releaseEventId(
 	return `release:${execution.repositoryId}:${execution.stream}:${execution.configurationSha}:${execution.sourceSha}:${execution.version}${
 		execution.releaseSet ? `:${execution.releaseSet.preparationId}:${execution.releaseSet.group}` : ''
 	}`;
+}
+
+export function observedTagNeedsRelease(execution: Execution): boolean {
+	return execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
+		&& execution.refNamespace === 'tags'
+		&& execution.workflow.needs?.includes(releaseOperation) === true;
+}
+
+export function managedReleaseForObservedTag(execution: Execution, parent: Execution): boolean {
+	return observedTagNeedsRelease(execution) && parent.operation === releaseOperation
+		&& parent.trigger.kind !== 'observed' && parent.workflow !== undefined && parent.workflow.mode !== 'observe'
+		&& execution.version !== undefined && parent.repositoryId === execution.repositoryId
+		&& parent.repository === execution.repository
+		&& parent.stream === execution.stream && parent.sourceSha === execution.sourceSha
+		&& parent.version === execution.version;
 }
 
 export function sameReleaseEvent(

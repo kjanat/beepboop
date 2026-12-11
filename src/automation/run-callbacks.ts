@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
+import { Reconciler } from '@/automation/reconciler.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -10,9 +11,9 @@ import { parseIdentity } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
-import { matchesRef } from '@/domain/ref-pattern.ts';
-import { prepareOperation } from '@/domain/release-operation.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -31,7 +32,14 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import {
+	executionId,
+	managedReleaseForObservedTag,
+	observedTagNeedsRelease,
+	resolveObservedExecution,
+} from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
+import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
@@ -58,15 +66,68 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const writer = yield* PreparationWriter;
 			const commits = yield* ReleaseCommits;
 			const { bind: bindRun } = yield* RunBinder;
+			const reconciler = yield* Reconciler;
+			const bindTagDependency = Effect.fnUntraced(function*(execution: Execution, identity: RunIdentity) {
+				if (!observedTagNeedsRelease(execution)) return execution;
+				const stream = execution.configuration.streams[execution.stream];
+				const workflow = execution.workflow;
+				if (!stream || !workflow || execution.trigger.kind !== 'observed' || !identity.ref.startsWith(tagRefPrefix)) {
+					return yield* precondition('Expected an observed tag workflow');
+				}
+				const tag = identity.ref.slice(tagRefPrefix.length);
+				const version = taggedVersion(stream, workflow.ref, tag);
+				if (
+					!version || identity.sha !== execution.sourceSha
+					|| execution.version !== undefined && execution.version !== version
+				) {
+					return yield* precondition('Observed tag does not match the release version and source commit');
+				}
+				const tagged = { ...execution, version };
+				const candidates = (yield* executions.all).filter(parent => managedReleaseForObservedTag(tagged, parent));
+				const linked = candidates.filter(parent => execution.dependencies.includes(parent.id));
+				const succeeded = candidates.filter(parent => parent.state === 'succeeded');
+				const matches = linked.length ? linked : succeeded.length ? succeeded : candidates;
+				if (matches.length !== 1 || !matches[0]) {
+					return yield* precondition('Expected one matching release execution for the observed tag');
+				}
+				let parent = matches[0];
+				if (parent.runId && parent.state === 'running') {
+					yield* reconciler.reconcile(parent.id);
+					parent = yield* executions.get(parent.id);
+				}
+				if (parent.state === 'running' && parent.runId) {
+					return yield* upstream(
+						'github',
+						'Waiting for the release workflow to finish before registering its tag workflow',
+					);
+				}
+				if (parent.state !== 'succeeded') return yield* precondition('Execution dependencies have not succeeded');
+				const sameRunRelease = yield* executionId(
+					execution.repositoryId,
+					execution.stream,
+					releaseOperation,
+					execution.trigger,
+				);
+				const dependencies = new Set(execution.dependencies);
+				dependencies.delete(sameRunRelease);
+				for (const need of workflow.needs ?? []) {
+					if (need === releaseOperation) dependencies.add(parent.id);
+					else {
+						const dependency = yield* resolveObservedExecution(
+							executions.stored,
+							execution.repositoryId,
+							execution.stream,
+							need,
+							execution.trigger,
+						);
+						dependencies.add(dependency.id);
+					}
+				}
+				return { ...tagged, dependencies: [...dependencies] };
+			});
 			return RunCallbacks.of({
 				register: Effect.fnUntraced(function*(id: string, identity: RunIdentity) {
 					const { execution, workflow } = yield* bindRun(id, identity, { _tag: 'NewRun' });
-					const dependencies = yield* Effect.forEach(execution.dependencies, id => executions.get(id), {
-						concurrency: 'unbounded',
-					});
-					if (!dependenciesReady(execution, dependencies)) {
-						return yield* precondition('Execution dependencies have not succeeded');
-					}
 					if (
 						execution.attempts === 0
 						&& !(execution.trigger.kind === 'observed' && execution.trigger.runId === identity.runId)
@@ -112,9 +173,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
-					const resolvedInputs = yield* resolveInputs(execution, dependencies);
+					const bound = yield* bindTagDependency(execution, identity);
+					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
+						concurrency: 'unbounded',
+					});
+					if (!dependenciesReady(bound, dependencies)) {
+						return yield* precondition('Execution dependencies have not succeeded');
+					}
+					const resolvedInputs = yield* resolveInputs(bound, dependencies);
 					const next: Execution = inState({
-						...settleRun(execution, classifyRun(run)),
+						...settleRun(bound, classifyRun(run)),
 						resolvedInputs,
 
 						runId: identity.runId,

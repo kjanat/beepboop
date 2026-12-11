@@ -4,11 +4,17 @@ import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { approveRelease, only, prepareRelease } from '@root/test/support/releases.ts';
-import { passChecks } from '@root/test/support/repositories.ts';
+import { passChecks, widget } from '@root/test/support/repositories.ts';
+import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
+import { Automation } from '@/automation/service.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { createExecution, inState } from '@/release/domain/execution/execution.ts';
+import { managedReleaseForObservedTag } from '@/release/domain/identity-keys.ts';
 
 let world: World;
 eachWorld(created => {
@@ -73,4 +79,123 @@ test('run callbacks refuse a managed preparation and a run that is not bound to 
 		'Publication identity mismatch',
 	]);
 	expect(await only(api, 'release')).toEqual(releaseExecution);
+});
+
+test('a tag run binds its managed release only after that exact release succeeds', async () => {
+	const repository = widget(world.github, { configured: false });
+	world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['npm', 'workflow'],
+			streams: {
+				main: {
+					packages: ['pkg:npm/widget'],
+					release: { workflow: { file: 'publish.yml', publications: [] } },
+					workflows: {
+						'observe-release': {
+							file: 'tag.yml',
+							mode: 'observe',
+							ref: 'refs/tags/v*',
+							needs: ['release'],
+							publications: ['pkg:npm/widget'],
+						},
+					},
+				},
+			},
+		}),
+		'.github/workflows/tag.yml': `on: { push: { tags: ['v*'] } }
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps: [{ run: npm publish }]
+`,
+	}, 'Configure tag publication');
+	const app = await world.run(Automation);
+	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
+	const sourceSha = ready.sha, version = '1.0.0';
+	const release = await world.run(createExecution(ready, {
+		stream: defaultStreamName,
+		operation: 'release',
+		trigger: { kind: 'release', sourceSha, version },
+		sourceSha,
+		version,
+	}));
+	const observed = await world.run(createExecution(ready, {
+		stream: defaultStreamName,
+		operation: 'observe-release',
+		trigger: { kind: 'observed', runId: 9001 },
+		sourceSha,
+		version,
+		observed: true,
+	}));
+	observed.refNamespace = 'tags';
+	const ref = `refs/tags/v${version}`;
+	const identity: RunIdentity = {
+		repositoryId: repository.id,
+		repository: repository.name,
+		ownerId,
+		actorId: botId,
+		runId: 9001,
+		runAttempt: 1,
+		sha: sourceSha,
+		workflowSha: sourceSha,
+		workflowRef: `${repository.name}/.github/workflows/tag.yml@${ref}`,
+		ref,
+		event: 'push',
+		reusableWorkflowSha: null,
+		deploymentEnvironment: null,
+	};
+	const tagRun = {
+		id: identity.runId,
+		path: '.github/workflows/tag.yml',
+		event: 'push',
+		headSha: sourceSha,
+		headBranch: `v${version}`,
+		status: 'in_progress',
+		conclusion: null,
+		attempt: 1,
+		title: 'Publish',
+		inputs: {},
+	};
+	const parentRun = {
+		...tagRun,
+		id: 9000,
+		path: '.github/workflows/publish.yml',
+		event: 'workflow_dispatch',
+		headBranch: repository.defaultBranch,
+	};
+	repository.runs.push(tagRun, parentRun);
+	const coordinator = world.coordinator(repository);
+	await coordinator.enqueue(observed);
+	await coordinator.enqueue(release);
+	for (const mismatch of [
+		{ repositoryId: release.repositoryId + 1 },
+		{ stream: streamName('other') },
+		{ version: '1.0.1' },
+		{ sourceSha: 'c'.repeat(40) },
+		{ trigger: observed.trigger },
+	]) expect(managedReleaseForObservedTag(observed, { ...release, ...mismatch })).toBe(false);
+	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
+	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'awaiting-approval' });
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	await storage.put(
+		`execution:${release.id}`,
+		inState({ ...release, attempts: 1, runId: parentRun.id, runAttempt: 1 }, 'running'),
+	);
+	expect(await refusal(coordinator.register(observed.id, identity))).toContain('Waiting for the release workflow');
+	expect(await coordinator.execution(observed.id)).toMatchObject({
+		state: 'pending',
+		dependencies: observed.dependencies,
+	});
+	const finished = repository.runs.find(run => run.id === parentRun.id);
+	if (!finished) throw new Error('Missing parent run');
+	finished.status = 'completed';
+	finished.conclusion = 'success';
+	const linked = { state: 'running', runId: tagRun.id, dependencies: [release.id] };
+	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
+	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'succeeded' });
+	// A completed webhook may have written the real parent before begin. A retry keeps its link.
+	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
+	// An earlier observation may have happened before the parent settled, leaving an empty list.
+	await storage.put(`execution:${observed.id}`, { ...observed, dependencies: [] });
+	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
 });

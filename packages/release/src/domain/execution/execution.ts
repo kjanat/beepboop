@@ -39,7 +39,12 @@ import type {
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
 import type { ReadStoredExecution } from '@/release/domain/identity-keys.ts';
-import { executionId, resolveObservedExecution, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import {
+	executionId,
+	managedReleaseForObservedTag,
+	resolveObservedExecution,
+	sameReleaseEvent,
+} from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
 
@@ -419,7 +424,8 @@ export function validatePublicationIdentity(
 export function dependenciesReady(execution: Execution, candidates: Execution[]): boolean {
 	return execution.dependencies.every(id =>
 		candidates.some(dependency =>
-			dependency.id === id && dependency.state === 'succeeded' && sameReleaseEvent(dependency, execution)
+			dependency.id === id && dependency.state === 'succeeded'
+			&& (sameReleaseEvent(dependency, execution) || managedReleaseForObservedTag(execution, dependency))
 		)
 	);
 }
