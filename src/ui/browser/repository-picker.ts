@@ -55,7 +55,7 @@ export function enhanceRepositoryPicker(picker: HTMLElement): void {
 		const changed = select.value !== option.value;
 		select.value = option.value;
 		close();
-		if (search.form && search.validity.valid) clearFieldError(search, search.form);
+		if (search.form) clearFieldError(search, search.form);
 		if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
 	};
 	const render = (query: string) => {

@@ -34,7 +34,7 @@ test('Prepare loads repository IDs only after a choice is committed', async ({ p
 	await expect(page).toHaveURL(/\/releases\?repository=1$/);
 });
 
-test('committing a repository with the keyboard clears its validation error', async ({ page }) => {
+test('a required picker keeps its validation error until the repository is committed', async ({ page }) => {
 	await page.goto('/repository-picker');
 	const form = page.locator('#required-picker');
 	const picker = form.getByRole('combobox', { name: 'Repository' });
@@ -45,6 +45,10 @@ test('committing a repository with the keyboard clears its validation error', as
 		element.setAttribute('data-committed', 'true');
 	}));
 	await form.getByRole('button', { name: 'Continue' }).click();
+	await expect(picker).toHaveAttribute('aria-invalid', 'true');
+	await expect(picker).toHaveAttribute('aria-describedby', /^repository-help /);
+	await picker.fill('action');
+	await expect(select).toHaveValue('');
 	await expect(picker).toHaveAttribute('aria-invalid', 'true');
 	await expect(picker).toHaveAttribute('aria-describedby', /^repository-help /);
 	await picker.press('ArrowDown');

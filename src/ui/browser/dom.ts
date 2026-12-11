@@ -117,7 +117,9 @@ function describe(field: Element, id: string, invalid: boolean): void {
 }
 
 export function clearFieldError(field: Element, form: HTMLFormElement): void {
-	if (field.getAttribute('aria-invalid') === 'true') describe(field, feedbackFor(form).id, false);
+	if (field.getAttribute('aria-invalid') === 'true' && !field.matches(':invalid')) {
+		describe(field, feedbackFor(form).id, false);
+	}
 }
 
 export function watchValidity(form: HTMLFormElement): void {
