@@ -158,14 +158,23 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		expect(publishedTree(dir, `${commit}:actions`).split('\n')).toEqual([
 			'100644 begin/action.yml',
 			'100644 runtime/client.ts',
+			'100644 runtime/client.ts.map',
 			'100755 runtime/generate-homebrew.ts',
+			'100644 runtime/generate-homebrew.ts.map',
 			'100755 runtime/generate-scoop.ts',
+			'100644 runtime/generate-scoop.ts.map',
 			'100755 runtime/generate-winget.ts',
+			'100644 runtime/generate-winget.ts.map',
 			'100644 runtime/prepare.ts',
+			'100644 runtime/prepare.ts.map',
 			'100644 runtime/publish.ts',
+			'100644 runtime/publish.ts.map',
 			'100644 runtime/pull-request.ts',
+			'100644 runtime/pull-request.ts.map',
 			'100644 runtime/refs.ts',
+			'100644 runtime/refs.ts.map',
 			'100644 runtime/upload-release-assets.ts',
+			'100644 runtime/upload-release-assets.ts.map',
 		]);
 		expect(await Bun.file(output).text()).toMatch(new RegExp(`^commit<<(value_[0-9a-f-]+)\\n${commit}\\n\\1\\n$`));
 		expect(await Bun.file(summary).text()).toBe(
@@ -175,6 +184,16 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		writeFileSync(summary, '');
 		expect((await distribute(environment)).code).toBe(0);
 		expect(await Bun.file(summary).text()).toBe(`Actions are unchanged since ${link(commit)}.\n`);
+
+		gitOutput(dir, ['checkout', commit, '--', 'actions/runtime/client.ts', 'actions/runtime/client.ts.map']);
+		const probe = Bun.spawnSync([
+			'bun',
+			'--no-install',
+			'-e',
+			'import { run } from "./actions/runtime/client.ts"; await run("invalid", {});',
+		], { cwd: dir });
+		expect(probe.exitCode).toBe(1);
+		expect(probe.stderr.toString()).toContain(join(dir, 'packages/actions/src/protocol.ts:'));
 	} finally {
 		for (const path of [remote, reports, dir]) rmSync(path, { recursive: true, force: true });
 	}

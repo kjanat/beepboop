@@ -271,14 +271,21 @@ type Report =
 	| { outcome: 'failed'; message: string }
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
+function diagnostic(output: string): string {
+	const lines = output.trim().split(/\r?\n/);
+	const start = lines.findIndex(line => /^npm (?:error|ERR!)\s/i.test(line));
+	if (start < 0) return lines.slice(-20).join('\n');
+	const errors = lines.slice(start).filter(line => !/^npm notice\b/i.test(line));
+	return (errors.length > 20 ? [...errors.slice(0, 10), '…', ...errors.slice(-10)] : errors).join('\n');
+}
+
 function classify(result: Command): Report {
 	if (result.code === 0) return { outcome: 'published' };
 	if (/\b429\b|too many requests/i.test(result.output)) {
 		const after = retryAfter.exec(result.output)?.[1] ?? retryHeader.exec(result.output)?.[1];
 		return { outcome: 'rate-limited', ...(after ? { retryAfter: after } : {}) };
 	}
-	const lines = result.output.trim().split('\n');
-	return { outcome: 'failed', message: lines.slice(-20).join('\n') || `exited ${result.code}` };
+	return { outcome: 'failed', message: diagnostic(result.output) || `exited ${result.code}` };
 }
 
 export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry[], E | RunnerFailure> {
@@ -379,7 +386,9 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 		for (;;) {
 			const handed = yield* next();
 			if (handed.kind === 'done') {
-				for (const entry of handed.entries) runner.log(`${entry.purl}: ${show(entry)}`);
+				for (const entry of handed.entries) {
+					if (!entry.required || releasedState(entry.state)) runner.log(`${entry.purl}: ${show(entry)}`);
+				}
 				return handed.entries;
 			}
 			if (handed.kind === 'wait') {
@@ -397,10 +406,18 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 export function requireAll(entries: LedgerEntry[]): Effect.Effect<void, RunnerFailure> {
 	const missing = entries.filter(entry => entry.required && !releasedState(entry.state));
 	if (!missing.length) return Effect.void;
+	const details = missing.map(entry =>
+		`${entry.purl} [${entry.state}]${'error' in entry ? `\n${diagnostic(entry.error)}` : ''}`
+	);
+	if (missing.some(entry => 'error' in entry && /npm (?:error|ERR!) code TLOG_CREATE_ENTRY_ERROR/i.test(entry.error))) {
+		details.push(
+			'npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.',
+		);
+	}
 	return fail(
-		`${missing.length} required publication${missing.length === 1 ? '' : 's'} did not publish: ${
-			missing.map(entry => entry.purl).join(', ')
-		}`,
+		[`${missing.length} required publication${missing.length === 1 ? '' : 's'} did not publish:`, ...details].join(
+			'\n',
+		),
 	);
 }
 

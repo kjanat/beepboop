@@ -42,15 +42,16 @@ function generate(entry: string, environment: (out: string) => Record<string, st
 	return { exitCode: run.exitCode, stderr: run.stderr.toString(), out, output: readFileSync(output, 'utf8') };
 }
 
-test('bundled runtimes keep the Bun pragma and leave out source paths', () => {
+test('bundled runtimes keep the Bun pragma and link their source maps', () => {
 	const runtime = join(directory, 'runtime');
-	const comments = Object.fromEntries(
-		readdirSync(runtime).map(name => [
-			name,
-			readFileSync(join(runtime, name), 'utf8').split('\n').filter(line => line.startsWith('// ')),
-		]),
+	expect(readdirSync(runtime).sort()).toEqual(
+		entrypoints.flatMap(name => [`${name}.ts`, `${name}.ts.map`]).sort(),
 	);
-	expect(comments).toEqual(Object.fromEntries(entrypoints.map(name => [`${name}.ts`, ['// @bun']])));
+	for (const name of entrypoints) {
+		const bundle = readFileSync(join(runtime, `${name}.ts`), 'utf8');
+		expect(bundle.split('\n').slice(0, 2)).toContain('// @bun');
+		expect(bundle).toContain(`//# sourceMappingURL=${name}.ts.map`);
+	}
 });
 
 test('the bundled generator actions run without installed packages', () => {

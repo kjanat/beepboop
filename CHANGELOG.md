@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Failed publish jobs report the ledger state and reason for each required package. npm provenance failures include the transparency-log error and the npm status page. The distributed Actions runtimes ship with source maps.
+
 - The repository pickers on Prepare a release, Executions, WinGet, and Credentials list repositories alphabetically and filter as you type.
 - The Executions page uses one repository dropdown and starts with Workflow history collapsed. Routine workflow results and replaced failures appear in history, while the latest failed or cancelled run of each observed workflow stays visible even after a release completes.
 - The format setup PR renames the `operation` of each `kjanat/beepboop/actions/begin` step in the repository's workflows and in its composite actions under `.github/actions/` from `promote` to `release`, at any action ref, and leaves every other line of the file as it was. A PR whose workflow and action edits make only this rename gets auto-merge like a PR that changes only the format of `.github/beepboop.json`. A closed PR stays closed until `.github/beepboop.json`, a workflow or a composite action changes. A begin step whose stream configures a workflow named `promote` keeps its operation. Without the Workflows: write permission of the GitHub App installation, the PR leaves the workflows unchanged, still renames the operation in composite actions, and its body names the workflows and the permission. A setup PR for a repository with saved setup choices makes the same rename.
