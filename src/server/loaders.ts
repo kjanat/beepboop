@@ -12,7 +12,6 @@ import type { Readable } from '@/domain/problems/decoding.ts';
 import { readableValues } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
-import { executionIdInput, releaseTagInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct, numberFromInput, safeDecode } from '@/kernel/schema/structs.ts';
@@ -189,9 +188,7 @@ export const loaders = {
 						repositories: repositoryRows.readable.map(entry => entry.name).sort(),
 						tagDispatch: new Map(repositoryRows.readable.map(entry => [
 							entry.id,
-							new Set(entry.inventory.workflows.filter(workflow => workflow.events.includes('workflow_dispatch')
-								&& [executionIdInput, releaseTagInput, titleInput].every(input => workflow.dispatchInputs.includes(input))
-							).map(workflow => workflow.file)),
+							new Set(entry.inventory.workflows.filter(workflow => workflow.taggedRecovery).map(workflow => workflow.file)),
 						])),
 						selected: selected?.name,
 					})),

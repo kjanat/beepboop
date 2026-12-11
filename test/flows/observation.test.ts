@@ -11,6 +11,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import { addTaggedDispatch } from '@/automation/workflow-recovery.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -878,6 +879,21 @@ test('a frozen tag workflow waits for its managed parent and retries under the s
 	expect(retry.status).toBe(200);
 	expect(retry.body).toMatchObject({ id: historicalId, operation, runId: trigger.runId, state: 'running' });
 	expect(await observed()).toMatchObject([{ ...linked, runAttempt: 2 }]);
+	await complete(repository, { id: trigger.runId, event: 'push', branch: 'v1.2.0', conclusion: 'failure', attempt: 2 });
+	const path = '.github/workflows/release.yml';
+	const head = world.github.push(repository, { [path]: taggedPublisher.replace('widget-v*', 'v*') }, 'Add recovery').sha;
+	expect((await api('/api/executions/recovery-setup/apply', { id: historicalId, head, delivery: 'direct' })).status)
+		.toBe(200);
+	expect((await api('/api/executions/recover', { id: historicalId, recovery: 'redispatch' })).status).toBe(200);
+	await world.wait(16_000);
+	const dispatched = defined(repository.runs.find(entry => entry.inputs.beepboop_execution_id === historicalId));
+	expect(dispatched.inputs.beepboop_release_tag).toBe('v1.2.0');
+	dispatched.status = 'in_progress';
+	await begin(world, runIdentity(repository, dispatched, 'release.yml'), historicalId, 'main', configuredOperationNamed(operation));
+	expect(await observed()).toMatchObject([{
+		id: historicalId, dependencies: [parent.id], refNamespace: 'heads', state: 'running', sourceSha,
+	}]);
+
 });
 
 test('an older client sending publish and a job naming another operation can register the same run', async () => {
@@ -1573,4 +1589,32 @@ test('a protected default branch routes recovery setup to a PR with auto-merge',
 	expect(repository.refs.get('tags/widget-v1.2.0')).toBe(failed.sourceSha);
 	expect(repository.runs).toHaveLength(1);
 	expect(repository.pulls).toHaveLength(2);
+	const retried = await api('/api/executions/recovery-setup/apply', {
+		id: failed.id, head: pushed.sha, delivery: 'pull-request',
+	});
+	expect([retried.status, field(retried.body, 'url')]).toEqual([200, field(applied.body, 'url')]);
+	expect(repository.pulls).toHaveLength(2);
+	const branch = defined(repository.pulls.at(-1)).head.ref;
+	world.github.push(repository, { 'README.md': 'User edit' }, 'Preserve user changes', branch);
+	const changed = await api('/api/executions/recovery-setup/apply', {
+		id: failed.id, head: pushed.sha, delivery: 'pull-request',
+	});
+	expect([changed.status, field(changed.body, 'error')]).toEqual([
+		422, 'Recovery branch changed; no pull request was created or updated.',
+	]);
+	expect(repository.pulls).toHaveLength(2);
+
+});
+
+test('automatic recovery refuses a second unpinned checkout and tag-only actions', () => {
+	expect(addTaggedDispatch(taggedPublisher)).toBeDefined();
+	expect(addTaggedDispatch(taggedPublisher.replace('      - run: npm publish', '      - uses: actions/checkout@v7')))
+		.toBeUndefined();
+	for (const uses of [
+		'kjanat/beepboop/actions/publish-tagged-release@v1',
+		'kjanat/beepboop/actions/token@v1\n        with: { purpose: publish-tagged-release }',
+	]) {
+		expect(addTaggedDispatch(taggedPublisher.replace('      - run: npm publish', `      - uses: ${uses}`)))
+			.toBeUndefined();
+	}
 });

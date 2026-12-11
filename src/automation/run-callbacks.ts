@@ -78,10 +78,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					return yield* precondition('Workflow ref namespace mismatch');
 				}
 				const bound = { ...execution, refNamespace: namespace };
-				const original = execution.recoveryTag
-					? { ...bound, refNamespace: 'tags' as const }
-					: bound;
-				if (!observedTagNeedsRelease(original)) return bound;
+				if (!observedTagNeedsRelease(bound)) return bound;
 				const stream = execution.configuration.streams[execution.stream];
 				const workflow = execution.recoveryTag ? stream?.workflows[execution.operation] : execution.workflow;
 				if (!stream || !workflow || (!execution.recoveryTag && !identity.ref.startsWith(tagRefPrefix))) {
@@ -98,7 +95,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					return yield* precondition('Observed tag does not match the release version and source commit');
 				}
 				const tagged = { ...bound, version };
-				const candidates = (yield* executions.all).filter(parent => managedReleaseForObservedTag({ ...original, version }, parent));
+				const candidates = (yield* executions.all).filter(parent => managedReleaseForObservedTag(tagged, parent));
 				const linked = candidates.filter(parent => execution.dependencies.includes(parent.id));
 				const succeeded = candidates.filter(parent => parent.state === 'succeeded');
 				const matches = linked.length ? linked : succeeded.length ? succeeded : candidates;

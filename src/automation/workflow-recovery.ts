@@ -3,7 +3,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { githubActionsYaml, githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
-import { executionIdInput, releaseTagInput, titleInput } from '@/domain/workflow-inputs.ts';
+import { executionIdInput, releaseTagInput, taggedRecoveryInputs, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
@@ -19,12 +19,7 @@ function dispatchInputs(source: string) {
 }
 
 export function supportsTaggedRecovery(source: string): boolean {
-	const inputs = dispatchInputs(source);
-	return [executionIdInput, releaseTagInput, titleInput].every(input => object(inputs[input]).type === 'string')
-		&& Object.entries(inputs).every(([name, value]) =>
-			name === executionIdInput || name === releaseTagInput || name === titleInput
-			|| object(value).required !== true || Object.hasOwn(object(value), 'default')
-		);
+	return taggedRecoveryInputs(dispatchInputs(source));
 }
 
 export const observedRecoveryTarget = Effect.fnUntraced(function*(
@@ -96,16 +91,21 @@ export function addTaggedDispatch(source: string): string | undefined {
 				|| step.run.replaceAll(`"${originalShellTag}"`, '').includes('GITHUB_REF_NAME')
 			)) return undefined;
 			const uses = typeof step.uses === 'string' ? step.uses : '';
+			if (/^kjanat\/beepboop\/actions\/publish-tagged-release@/i.test(uses)
+				|| (/^kjanat\/beepboop\/actions\/token@/i.test(uses) && object(step.with).purpose !== undefined)) return undefined;
 			const base = ['jobs', jobId, 'steps', index];
 			if (/^kjanat\/beepboop\/actions\/begin@/.test(uses)) {
 				if (index !== 0 || Object.hasOwn(object(step.with), 'execution-id') || typeof step.id !== 'string') return undefined;
 				const id = step.id;
-				const firstCheckout = steps.slice(index + 1).map(object).find(candidate =>
-					typeof candidate.uses === 'string' && candidate.uses.startsWith('actions/checkout@')
+				const checkouts = steps.slice(index + 1).map(object).filter(candidate =>
+					typeof candidate.uses === 'string' && /^actions\/checkout@/i.test(candidate.uses)
 				);
-				const sourceRef = object(firstCheckout?.with).ref;
-				if (typeof sourceRef !== 'string' || !sourceRef.includes(`steps.${id}.outputs.context`)
-					|| !sourceRef.includes('.sourceSha')) return undefined;
+				if (!checkouts.length || checkouts.some(checkout => {
+					const withInputs = object(checkout.with);
+					const sourceRef = typeof withInputs.ref === 'string' ? withInputs.ref.replaceAll(/\s+/g, '') : '';
+					return withInputs.repository !== undefined
+						|| sourceRef !== expression(`fromJSON(steps.${id}.outputs.context).sourceSha`).replaceAll(/\s+/g, '');
+				})) return undefined;
 				document.setIn([...base, 'with', 'execution-id'], dispatchId);
 				registered.add(jobId);
 			}

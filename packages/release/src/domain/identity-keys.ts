@@ -323,7 +323,7 @@ export function releaseEventId(
 
 export function observedTagNeedsRelease(execution: Execution): boolean {
 	return execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
-		&& execution.refNamespace === 'tags'
+		&& (execution.refNamespace === 'tags' || execution.recoveryTag !== undefined)
 		&& execution.workflow.needs?.includes(releaseOperation) === true;
 }
 

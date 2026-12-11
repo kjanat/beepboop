@@ -352,7 +352,7 @@ export function observedReleaseRecovery(execution: Execution): boolean {
 
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
 	return retiredStates.includes(execution.state) && execution.workflow !== undefined
-		&& (observedReleaseRecovery(execution) || (!neverDispatched(execution) && execution.workflow.refs !== undefined));
+		&& (observedReleaseRecovery(execution) || (!neverDispatched(execution) && execution.workflow.refs?.phase === 'version'));
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);

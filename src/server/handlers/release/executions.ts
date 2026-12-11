@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { commitVersion, enableAutoMerge, pullRequest } from '@/automation/preparation-pull-requests.ts';
+import { commitVersion, enableAutoMerge, pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { addTaggedDispatch, observedRecoveryTarget, supportsTaggedRecovery } from '@/automation/workflow-recovery.ts';
 import { routes } from '@/contract/routes.ts';
@@ -8,7 +8,8 @@ import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
-import { readExistingGitRef } from '@/github/git-ref-resources.ts';
+import { compareCommits } from '@/github/commit-resources.ts';
+import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import { readExistingReleaseById } from '@/github/release-resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
@@ -179,18 +180,32 @@ export const executionEndpoints = {
 					return yield* result.failure;
 				}
 			}
-			const { url } = yield* pullRequest(gateway, {
-				snapshot,
-				branch: `beepboop/retry/${found.id.slice(0, 12)}-${target.head.slice(0, 8)}`,
-				title,
-				body: `Allow Beepboop to retry the existing release from the default branch. Tag pushes still work. This change does not start a release or change a tag.`,
-				edits,
-			});
+			const branch = `beepboop/retry/${found.id.slice(0, 12)}-${target.head.slice(0, 8)}`;
+			const body = 'Allow Beepboop to retry the existing release from the default branch. Tag pushes still work. '
+				+ 'This change does not start a release or change a tag.';
 			const token = yield* gateway.token(found.repository, found.repositoryId, { contents: 'read' });
-			const settings = yield* gateway.read(repositorySchema, `/repos/${found.repository}`, token);
-			const method = settings.allow_squash_merge ? 'squash'
-				: settings.allow_merge_commit ? 'merge' : settings.allow_rebase_merge ? 'rebase' : undefined;
-			const merge = settings.allow_auto_merge && method
+			const existing = yield* readGitRef(gateway, found.repository, 'heads', branch, token);
+			let result: { url: string; head: string };
+			if (existing) {
+				const head = existing.object.sha;
+				const compared = yield* compareCommits(gateway, found.repository, target.head, head, token);
+				const bot = yield* gateway.botIdentity;
+				if (compared.status !== 'ahead' || compared.ahead_by !== 1 || compared.merge_base_commit.sha !== target.head
+					|| compared.commits[0]?.sha !== head || compared.commits[0].author?.id !== bot.id
+					|| compared.files.length !== 1 || compared.files[0]?.filename !== target.path
+					|| (yield* gateway.file(found.repository, target.path, head, token)) !== after) {
+					return yield* precondition('Recovery branch changed; no pull request was created or updated.');
+				}
+				result = yield* refreshPullRequest(gateway, snapshot, branch, title, body, head);
+			} else result = yield* pullRequest(gateway, { snapshot, branch, title, body, edits });
+			const { url } = result;
+			const settings = yield* gateway.read(repositorySchema, `/repos/${found.repository}`, token).pipe(
+				Effect.option,
+			);
+			const repositorySettings = settings._tag === 'Some' ? settings.value : undefined;
+			const method = repositorySettings?.allow_squash_merge ? 'squash'
+				: repositorySettings?.allow_merge_commit ? 'merge' : repositorySettings?.allow_rebase_merge ? 'rebase' : undefined;
+			const merge = repositorySettings?.allow_auto_merge && method
 				? yield* Effect.result(enableAutoMerge(gateway, found.repository, found.repositoryId, url, method, 'workflow recovery PR'))
 				: undefined;
 			return { url, delivery: 'pull-request' as const, autoMerge: merge?._tag === 'Success' && merge.success.state === 'enabled' };
