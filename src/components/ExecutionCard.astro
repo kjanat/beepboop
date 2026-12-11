@@ -3,6 +3,7 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
+import RecoverySetup from '@/components/RecoverySetup.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
@@ -13,6 +14,7 @@ import {
 } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/domain/links.ts';
+import { observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
@@ -22,9 +24,12 @@ interface Props {
 	execution: Execution;
 	now: number;
 	grouped?: boolean;
+	tagDispatch?: ReadonlySet<string> | undefined;
 }
-const { execution, now, grouped = false } = Astro.props;
+const { execution, now, grouped = false, tagDispatch } = Astro.props;
 const card = executionCard(execution, now);
+const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
+	&& !tagDispatch?.has(execution.workflow.file);
 ---
 <article class="execution-card" id={execution.id}>
 	<div class="section-heading">
@@ -192,19 +197,17 @@ const card = executionCard(execution, now);
 			{recoveryActionLabels.retry}
 		</RecoverForm>
 	)}
-	{card.redispatchable && (
+	{card.redispatchable && (needsDispatch ? (
+		<RecoverySetup id={execution.id} />
+	) : (
 		<RecoverForm
 			id={execution.id}
 			recovery="redispatch"
 			label={`Release ${card.name} with the current workflow`}
 		>
-			<p slot="detail">
-				Run the current workflow of the default branch for the tagged release
-				commit.
-			</p>
 			{recoveryActionLabels.redispatch}
 		</RecoverForm>
-	)}
+	))}
 	{card.reconcilable && (
 		<RecoverForm
 			id={execution.id}

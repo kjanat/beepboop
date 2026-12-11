@@ -556,6 +556,25 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				yield* routeRequestFromFormOrRefusal(routes.executionsCancel, data, 'The dashboard sent no execution ID.'),
 			);
 			yield* reload;
+		} else if (action === 'recovery-setup') {
+			const delivery = clicked === 'direct' || clicked === 'pull-request' ? clicked : undefined;
+			if (!delivery) return yield* refuse('Choose how to add workflow dispatch.');
+			const request = yield* routeRequestFromFormOrRefusal(
+				routes.executionsRecoverySetupApply, { ...data, delivery }, 'Open workflow setup again.',
+			);
+			const result = yield* api(routes.executionsRecoverySetupApply, request);
+			const options = find(form, '[data-recovery-options]', HTMLElement);
+			if (options) options.hidden = true;
+			const outcome = find(form, '[data-recovery-result]', HTMLElement);
+			const link = outcome && find(outcome, 'a', HTMLAnchorElement);
+			if (link) {
+				link.href = result.url;
+				link.textContent = result.delivery === 'direct' ? 'View commit'
+					: result.autoMerge ? 'View PR · auto-merge enabled' : 'View PR · manual merge required';
+			}
+			if (outcome) outcome.hidden = false;
+			form.dataset.recoverySaved = 'true';
+			show(result.delivery === 'direct' ? 'Workflow updated. No release started.' : 'Pull request opened.', form);
 		} else if (action === 'publish' || action === 'recover') {
 			if (action === 'publish') {
 				yield* api(
@@ -747,6 +766,40 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 		}
 	});
 }
+
+document.addEventListener('click', event => {
+	if (!(event.target instanceof Element)) return;
+	if (event.target.closest('[data-recovery-close]')) {
+		const dialog = event.target.closest('dialog');
+		if (dialog instanceof HTMLDialogElement) dialog.close();
+		return;
+	}
+	const trigger = event.target.closest('[data-recovery-setup]');
+	if (!(trigger instanceof HTMLButtonElement)) return;
+	const dialog = document.getElementById(trigger.dataset.recoverySetup ?? '');
+	if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+	const form = find(dialog, 'form', HTMLFormElement);
+	if (!form) return;
+	dialog.addEventListener('close', () => {
+		if (form.dataset.recoverySaved === 'true') location.reload();
+	}, { once: true });
+	dialog.showModal();
+	const options = find(form, '[data-recovery-options]', HTMLElement);
+	const target = find(form, '[data-recovery-target]', HTMLElement);
+	if (options) options.hidden = true;
+	if (target) target.textContent = 'Checking the workflow…';
+	Effect.runFork(report(Effect.gen(function*() {
+		const preview = yield* api(routes.executionsRecoverySetupPreview, { id: fields(form).id ?? '' });
+		if (!dialog.open) return;
+		if (preview.ready) {
+			if (target) target.textContent = 'Dispatch is already configured. Refresh to retry.';
+			return;
+		}
+		(yield* field(form, 'head')).value = preview.head;
+		if (target) target.textContent = `${preview.file} → ${preview.branch}. If a branch rule rejects the commit, Beepboop opens a PR instead.`;
+		if (options) options.hidden = false;
+	}), form));
+});
 
 each('form[data-action]', form =>
 	Effect.sync(() => {

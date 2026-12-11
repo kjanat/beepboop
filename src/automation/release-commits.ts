@@ -32,6 +32,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 		token: string,
 		observedRef?: string,
 	) => Effect.Effect<RefHead | undefined, DomainError>;
+	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly moved: (
 		execution: Execution,
 		token: string,
@@ -109,10 +110,23 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (commit === undefined) return yield* precondition(`Workflow ref ${ref} no longer exists`);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
+			const recoveryTagProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {
+				if (!execution.recoveryTag) return undefined;
+				const ref = yield* readGitRef(gateway, execution.repository, 'tags', execution.recoveryTag, token);
+				if (!ref) return `Release tag ${execution.recoveryTag} no longer exists`;
+				const target = yield* gateway.peelTag(execution.repository, ref.object, token);
+				if (target.type !== 'commit' || target.sha !== execution.sourceSha) {
+					return `Release tag ${execution.recoveryTag} no longer points at the original commit`;
+				}
+				return undefined;
+			});
 			return ReleaseCommits.of({
+				recoveryTagProblem,
 				contains,
 				head,
 				moved: Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
+					const tagProblem = yield* recoveryTagProblem(execution, token);
+					if (tagProblem) return tagProblem;
 					const current = yield* head(execution, token, observedRef);
 					if (!current) return undefined;
 					if (execution.trigger.kind === 'backfill') {

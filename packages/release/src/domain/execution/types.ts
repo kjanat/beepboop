@@ -145,6 +145,7 @@ export interface ExecutionCommonFields {
 	notBefore?: number;
 	supersededRuns?: number[];
 	currentWorkflow?: boolean;
+	recoveryTag?: string;
 	draftRelease?: { id: number; tag: string };
 	titled?: boolean;
 	approvedBy?: ExecutionApprover;

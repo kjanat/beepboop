@@ -264,6 +264,7 @@ const executionFields = {
 	notBefore: Schema.optional(Schema.Finite),
 	supersededRuns: Schema.optional(mutableArray(Schema.Finite)),
 	currentWorkflow: Schema.optional(Schema.Boolean),
+	recoveryTag: Schema.optional(Schema.String),
 	draftRelease: Schema.optional(mutableStruct({ id: Schema.Finite, tag: Schema.String })),
 	titled: Schema.optional(Schema.Boolean),
 	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),

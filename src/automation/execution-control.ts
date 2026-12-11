@@ -8,6 +8,7 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
+import { observedRecoveryTarget, supportsTaggedRecovery } from '@/automation/workflow-recovery.ts';
 import type { BinaryProgress } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
@@ -23,6 +24,7 @@ import { matchesRef } from '@/domain/ref-pattern.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { releaseTagInput } from '@/domain/workflow-inputs.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
@@ -36,9 +38,11 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
+	currentWorkflowRedispatchable,
 	deriveExecution,
 	inState,
 	neverDispatched,
+	observedReleaseRecovery,
 	recoverable,
 	reopened,
 } from '@/release/domain/execution/execution.ts';
@@ -268,18 +272,38 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			});
 			const dispatchCurrentWorkflow = Effect.fnUntraced(function*(execution: Execution) {
 				const clock = yield* Clock.Clock;
-				if (execution.operation !== releaseOperation || !retiredStates.includes(execution.state)) {
+				if (!retiredStates.includes(execution.state)) {
 					return yield* precondition('Only a failed or cancelled release can run the current workflow');
 				}
-				if (neverDispatched(execution)) {
-					return yield* precondition('Publish this release first; it never ran');
+				const workflow = execution.workflow;
+				if (!currentWorkflowRedispatchable(execution) || !workflow) {
+					return yield* precondition(neverDispatched(execution)
+						? 'Publish this release first; it never ran'
+						: 'This execution has no tagged release to retry');
 				}
 				const record = yield* store.repositories.get(execution.repositoryId);
+				if (observedReleaseRecovery(execution)) {
+					if (!record) return yield* precondition('Repository is no longer enrolled');
+					const target = yield* observedRecoveryTarget(gateway, execution, record.defaultBranch);
+					if (!supportsTaggedRecovery(target.source)) {
+						return yield* precondition(`${workflow.file} needs a release-aware workflow_dispatch trigger`);
+					}
+					yield* executions.put({
+						...readyForFreshRun(execution, {
+							...workflow,
+							ref: `refs/heads/${target.branch}`,
+							inputs: { [releaseTagInput]: target.tag },
+						}),
+						refNamespace: 'heads',
+						titled: true,
+						recoveryTag: target.tag,
+						currentWorkflow: true,
+					});
+					yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
+					return;
+				}
 				const current = record
 					&& (record.configuration?.streams[execution.stream]?.release.workflow?.ref ?? record.defaultBranch);
-				const workflow = execution.workflow && current && current !== execution.workflow.ref
-					? { ...execution.workflow, ref: current }
-					: execution.workflow;
 				if (!(yield* refs.versionTagged(execution))) {
 					return yield* precondition(
 						`The version tags of ${execution.version ?? 'this release'} do not all target ${
@@ -288,7 +312,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					);
 				}
 				yield* executions.put({
-					...readyForFreshRun(execution, workflow),
+					...readyForFreshRun(execution, current ? { ...workflow, ref: current } : workflow),
 					currentWorkflow: true,
 					reason: `Dispatching the current ${execution.workflow?.file ?? 'workflow'} for ${
 						execution.sourceSha.slice(0, 12)

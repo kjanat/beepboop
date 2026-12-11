@@ -260,7 +260,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					return;
 				}
 				const resolved: Execution = { ...execution, resolvedInputs: yield* resolveInputs(execution, all) };
-				const draftRelease = yield* releases.draft(resolved);
+				const draftRelease = resolved.recoveryTag ? resolved.draftRelease : yield* releases.draft(resolved);
 				const ready: Execution = draftRelease ? { ...resolved, draftRelease } : resolved;
 				busy.add(ready.stream);
 				yield* executions.put(

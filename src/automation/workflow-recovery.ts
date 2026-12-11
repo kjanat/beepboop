@@ -1,0 +1,146 @@
+import { Effect, Result } from 'effect';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { githubActionsYaml, githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
+import { executionIdInput, releaseTagInput, titleInput } from '@/domain/workflow-inputs.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
+import { compareCommits } from '@/github/commit-resources.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
+import type { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
+
+function dispatchInputs(source: string) {
+	const parsed = githubActionsYaml(source);
+	return Result.isSuccess(parsed)
+		? object(object(object(parsed.success.on).workflow_dispatch).inputs)
+		: {};
+}
+
+export function supportsTaggedRecovery(source: string): boolean {
+	const inputs = dispatchInputs(source);
+	return [executionIdInput, releaseTagInput, titleInput].every(input => object(inputs[input]).type === 'string')
+		&& Object.entries(inputs).every(([name, value]) =>
+			name === executionIdInput || name === releaseTagInput || name === titleInput
+			|| object(value).required !== true || Object.hasOwn(object(value), 'default')
+		);
+}
+
+export const observedRecoveryTarget = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	execution: Execution,
+	branch: string,
+) {
+	const workflow = execution.workflow;
+	if (!workflow || execution.trigger.kind !== 'observed') return yield* precondition('No observed workflow to recover');
+	const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read', actions: 'read' });
+	const original = yield* readWorkflowRunById(gateway, execution.repository, execution.trigger.runId, token);
+	const tag = original.head_branch;
+	const originalRef = execution.configuration.streams[execution.stream]?.workflows[execution.operation]?.ref
+		?? workflow.ref;
+	const path = workflowPath(workflow.file);
+	if (
+		!tag || original.status !== 'completed' || original.path !== path
+		|| original.repository.id !== execution.repositoryId || original.head_sha !== execution.sourceSha
+		|| !matchesRef(originalRef, `refs/tags/${tag}`)
+	) return yield* precondition('The original run does not match this release tag and commit');
+	const tagRef = yield* readGitRef(gateway, execution.repository, 'tags', tag, token);
+	const target = tagRef && (yield* gateway.peelTag(execution.repository, tagRef.object, token));
+	if (target?.type !== 'commit' || target.sha !== execution.sourceSha) {
+		return yield* precondition(`Tag ${tag} no longer points at the original commit`);
+	}
+	const ref = yield* readGitRef(gateway, execution.repository, 'heads', branch, token);
+	if (!ref) return yield* precondition(`Branch ${branch} no longer exists`);
+	if (ref.object.sha !== execution.sourceSha && (
+		(yield* compareCommits(gateway, execution.repository, execution.sourceSha, ref.object.sha, token)).status !== 'ahead'
+	)) return yield* precondition(`${branch} no longer contains the original release commit`);
+	const source = yield* gateway.file(execution.repository, path, ref.object.sha, token);
+	if (source === null) return yield* precondition(`${workflow.file} is missing on ${branch}`);
+	return { branch, tag, path, source, head: ref.object.sha };
+});
+
+const expression = (value: string) => `\${{ ${value} }}`;
+const originalTag = expression(`inputs.${releaseTagInput} || github.ref_name`);
+const dispatchId = expression(`inputs.${executionIdInput}`);
+const tagInputEnvironment = 'BEEPBOOP_RELEASE_TAG';
+const originalShellTag = '$' + '{GITHUB_REF_NAME}';
+const tagRefExpression = /\$\{\{\s*github\.ref\s*\}\}/g;
+const recoveredRef = expression(
+	`inputs.${releaseTagInput} && format('refs/tags/{0}', inputs.${releaseTagInput}) || github.ref`,
+);
+const tagNameExpression = /\$\{\{\s*github\.ref_name\s*\}\}/g;
+
+/** Only adapt tag-push publishers whose Beepboop steps already pin the source checkout. */
+export function addTaggedDispatch(source: string): string | undefined {
+	const parsed = githubActionsYaml(source);
+	if (Result.isFailure(parsed)) return undefined;
+	const on = object(parsed.success.on);
+	const push = object(on.push);
+	if (Object.keys(on).some(event => event !== 'push') || !Array.isArray(push.tags) || !push.tags.length
+		|| Object.hasOwn(push, 'branches') || Object.hasOwn(push, 'branches-ignore')
+		|| Object.hasOwn(object(parsed.success.env), tagInputEnvironment)) return undefined;
+	const document = githubActionsYamlDocument(source);
+	const jobs = object(parsed.success.jobs);
+	const registered = new Set<string>();
+	for (const [jobId, rawJob] of Object.entries(jobs)) {
+		const job = object(rawJob);
+		const steps = job.steps;
+		if (!Array.isArray(steps) || job.if !== undefined
+			|| Object.hasOwn(object(job.env), tagInputEnvironment)) return undefined;
+		for (const [index, stage] of steps.entries()) {
+			const step = object(stage);
+			if (step.if !== undefined || Object.hasOwn(object(step.env), tagInputEnvironment)) return undefined;
+			if (typeof step.run === 'string' && (
+				/\$\{\{[^\n]*github\.(?:ref|event|sha)/.test(step.run)
+				|| step.run.replaceAll(`"${originalShellTag}"`, '').includes('GITHUB_REF_NAME')
+			)) return undefined;
+			const uses = typeof step.uses === 'string' ? step.uses : '';
+			const base = ['jobs', jobId, 'steps', index];
+			if (/^kjanat\/beepboop\/actions\/begin@/.test(uses)) {
+				if (index !== 0 || Object.hasOwn(object(step.with), 'execution-id') || typeof step.id !== 'string') return undefined;
+				const id = step.id;
+				const firstCheckout = steps.slice(index + 1).map(object).find(candidate =>
+					typeof candidate.uses === 'string' && candidate.uses.startsWith('actions/checkout@')
+				);
+				const sourceRef = object(firstCheckout?.with).ref;
+				if (typeof sourceRef !== 'string' || !sourceRef.includes(`steps.${id}.outputs.context`)
+					|| !sourceRef.includes('.sourceSha')) return undefined;
+				document.setIn([...base, 'with', 'execution-id'], dispatchId);
+				registered.add(jobId);
+			}
+		}
+	}
+	if (!registered.size) return undefined;
+	for (const [id, job] of Object.entries(jobs)) {
+		if (registered.has(id)) continue;
+		const needs = object(job).needs;
+		const upstream = Array.isArray(needs) ? needs : [needs];
+		if (!upstream.some(parent => typeof parent === 'string' && registered.has(parent))) return undefined;
+		if ((object(job).steps as unknown[]).some(step =>
+			String(object(step).uses ?? '').startsWith('actions/checkout@')
+		)) return undefined;
+	}
+	document.setIn(['on', 'workflow_dispatch', 'inputs'], {
+		[executionIdInput]: { description: 'Beepboop execution', required: true, type: 'string' },
+		[releaseTagInput]: { description: 'Existing release tag', required: true, type: 'string' },
+		[titleInput]: { description: 'Beepboop run title', type: 'string' },
+	});
+	const runName = parsed.success['run-name'];
+	if (runName !== undefined) return undefined;
+	document.setIn(['run-name'], expression(`inputs.${titleInput}`));
+	const group = object(parsed.success.concurrency).group;
+	if (typeof group === 'string') {
+		document.setIn(['concurrency', 'group'], group.replaceAll(tagRefExpression, recoveredRef));
+	}
+	const updated = document.toString({ lineWidth: 0 });
+	// Ref and event assumptions outside these exact tag expressions need a human edit.
+	const otherRefs = updated.replaceAll(tagNameExpression, '')
+		.replaceAll(recoveredRef, '')
+		.replaceAll(originalShellTag, '');
+	if (/\b(?:github\.(?:event|ref|sha)\w*|GITHUB_(?:EVENT|REF|SHA)\w*)\b/.test(otherRefs)) return undefined;
+	document.setIn(['env', tagInputEnvironment], originalTag);
+	const patched = document.toString({ lineWidth: 0 }).replaceAll(tagNameExpression, originalTag)
+		.replaceAll(originalShellTag, `\${${tagInputEnvironment}}`);
+	return supportsTaggedRecovery(patched) ? patched : undefined;
+}
