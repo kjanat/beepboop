@@ -12,7 +12,7 @@ import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { configurationPath, configurationSchemaUrl } from '@/domain/configuration/path.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
-import type { Configuration } from '@/domain/configuration/schema.ts';
+import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics, dispatchMode, observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
@@ -74,6 +74,10 @@ import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import {
+	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
+	streamsConfiguringAnOperationNamedPromote,
+} from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
 import { startWorkflow } from '@/setup/workflows/start.ts';
 
@@ -188,6 +192,7 @@ function draftSetup(
 			workflows,
 			baseline,
 			resolved,
+			inferredChoices,
 		);
 		const unlisted = (streams: SetupChoices['streams'], from: SetupChoices) =>
 			streams.flatMap(stream => {
@@ -364,8 +369,10 @@ function drafted(
 	workflows: WorkflowEvidence[],
 	baseline: SetupBaseline,
 	resolved?: Configuration,
+	inferredChoices?: SetupChoices,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
+		let validationBase = resolved;
 		const configuration = structuredClone(written);
 		const streams = { ...configuration.streams };
 		const edits: SetupPlan['edits'] = [], blockers: string[] = [], notes: string[] = [];
@@ -395,6 +402,18 @@ function drafted(
 			configuration.managers ?? (Object.keys(written).length ? resolved?.managers ?? [] : []),
 		);
 		for (const selection of choices.streams) {
+			const configuredStream = resolved?.streams[selection.name];
+			const savedStream = baseline.saved?.streams.find(stream => stream.name === selection.name);
+			const previous = (binding: WorkflowBinding | undefined, saved: SetupWorkflow | undefined) =>
+				binding?.setup
+					? { ...binding.setup, file: binding.file }
+					: binding && binding.file === saved?.file
+					? saved
+					: undefined;
+			const previousStages = {
+				prepare: previous(configuredStream?.prepare.workflow, savedStream?.prepare),
+				release: previous(configuredStream?.release.workflow, savedStream?.release),
+			};
 			const offer = actionReleaseOffer(snapshot);
 			if (selection.actionRelease && !offer) {
 				blockers.push(`${selection.name}: GitHub Action metadata is required to adopt action release refs.`);
@@ -450,38 +469,11 @@ function drafted(
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
 				...(selection.publicationNeeds ? { publicationNeeds: selection.publicationNeeds } : {}),
 				...(selection.companionModules?.length ? { companionModules: selection.companionModules } : {}),
+				credentials: current.credentials ?? [],
 			};
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
 			if (!selection.publicationNeeds) delete updated.publicationNeeds;
-			const credentialRequests = streamCredentialRequests(selection, snapshot.files);
-			for (const { file, job } of credentialRequests.unresolvedJobs) {
-				blockers.push(
-					`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
-				);
-			}
-			const granted = credentialRequests.requests;
-			const credentials = [
-				...new Set([
-					...(current.credentials ?? []),
-					...granted.map(entry => entry.alias),
-				]),
-			];
-			if (credentials.length) updated.credentials = credentials;
-			for (const entry of new Map(granted.map(entry => [JSON.stringify(entry), entry])).values()) {
-				const environment = entry.environment;
-				if (environment?.includes('${{')) {
-					blockers.push(
-						`${entry.file}: give the job that requests ${entry.alias} a fixed environment name. Beepboop grants a credential to one named environment.`,
-					);
-					continue;
-				}
-				notes.push(
-					`${entry.file}: when the repository owner merges this PR, Beepboop grants it the stored ${entry.alias} secret for the ${entry.operation} operation${
-						environment === undefined ? '' : ` in the ${environment} environment`
-					}.`,
-				);
-			}
 			const workflows = current.workflows ?? {};
 			const clearBackfill = (name: string) =>
 				workflows[name]?.backfill === true || resolved?.streams[selection.name]?.workflows[name]?.backfill
@@ -490,6 +482,21 @@ function drafted(
 			const bindings = Object.fromEntries(
 				Object.entries(workflows).filter(([, value]) => value.mode !== observeMode),
 			);
+			if (selection.operations) {
+				const editable = inferredChoices?.streams.find(stream => stream.name === selection.name)?.operations ?? [];
+				const kept = new Set(selection.operations.map(entry => entry.name));
+				for (const operation of editable) {
+					if (kept.has(operation.name)) continue;
+					if (Object.hasOwn(workflows, operation.name)) {
+						delete bindings[operation.name];
+						if (validationBase === resolved && resolved) validationBase = structuredClone(resolved);
+						const baseStream = validationBase?.streams[selection.name];
+						if (baseStream) delete baseStream.workflows[operation.name];
+					} else if (resolved?.streams[selection.name]?.workflows[operation.name]) {
+						blockers.push(`${selection.name}: remove ${operation.name} from its configuration preset.`);
+					}
+				}
+			}
 			for (const entry of selection.observe ?? []) {
 				const observed: WorkflowBindingAsWrittenInRepository = {
 					...workflows[entry.name],
@@ -633,8 +640,19 @@ function drafted(
 					};
 				}
 				if (shared) continue;
+				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
+				const migration = operation === releaseOperation && inherited?.file === workflow.file && before
+					? setupEditsWithBeginOperationMigratedFromPromoteToRelease(
+						[],
+						{ [path]: before },
+						streamsConfiguringAnOperationNamedPromote(resolved),
+						baseline.workflowAccess ?? { kind: 'granted' },
+					)
+					: undefined;
+				const migrated = migration?.edits[0]?.after;
+				if (migration) notes.push(...migration.notes);
 				const generated = yield* Effect.fromResult(integrateWorkflow(
-					snapshot,
+					migrated ? { ...snapshot, files: { ...snapshot.files, [path]: migrated } } : snapshot,
 					selection.name,
 					operation,
 					workflow,
@@ -645,14 +663,17 @@ function drafted(
 					operation === releaseOperation && selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
+					previousStages[operation],
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
-				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 			if (selection.versionLands) {
 				updated.prepare = { ...updated.prepare, versionLands: selection.versionLands };
+				if (selection.versionLands === 'via-direct-commit' && current.prepare?.versionLands !== 'via-direct-commit') {
+					delete updated.prepare.versionPrMerge;
+				}
 			}
 			if (selection.actionRelease && selection.release) {
 				const file = actionAliasesWorkflowFile(selection.name);
@@ -716,6 +737,12 @@ function drafted(
 					(backfill ? selected : published).filter(pkg => publications.includes(packageId(pkg))),
 					choices.actionsRevision,
 					required.filter(id => publications.includes(id)),
+					false,
+					undefined,
+					previous(
+						configuredStream?.workflows[operation],
+						savedStream?.operations?.find(entry => entry.name === operation),
+					),
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
@@ -741,11 +768,44 @@ function drafted(
 					selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
+					previousStages,
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
 				const path = workflowPath(selection.release.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
+			}
+			const credentialRequests = streamCredentialRequests(selection, {
+				...snapshot.files,
+				...Object.fromEntries(edits.map(edit => [edit.path, edit.after])),
+			});
+			for (const { file, job } of credentialRequests.unresolvedJobs) {
+				blockers.push(
+					`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
+				);
+			}
+			const granted = credentialRequests.requests;
+			const credentials = [
+				...new Set([
+					...(current.credentials ?? []),
+					...granted.map(entry => entry.alias),
+				]),
+			];
+			if (credentials.length) updated.credentials = credentials;
+			else if (current.credentials === undefined) delete updated.credentials;
+			for (const entry of new Map(granted.map(entry => [JSON.stringify(entry), entry])).values()) {
+				const environment = entry.environment;
+				if (environment?.includes('${{')) {
+					blockers.push(
+						`${entry.file}: give the job that requests ${entry.alias} a fixed environment name. Beepboop grants a credential to one named environment.`,
+					);
+					continue;
+				}
+				notes.push(
+					`${entry.file}: when the repository owner merges this PR, Beepboop grants it the stored ${entry.alias} secret for the ${entry.operation} operation${
+						environment === undefined ? '' : ` in the ${environment} environment`
+					}.`,
+				);
 			}
 		}
 		const [firstDispatched, ...laterDispatched] = choices.streams.flatMap(stream =>
@@ -768,7 +828,9 @@ function drafted(
 		configuration.streams = streams;
 		configuration.managers = [...managers].sort();
 		const validated = Result.gen(function*() {
-			const mergedConfiguration = resolved ? yield* mergeConfiguration({ ...resolved }, configuration) : configuration;
+			const mergedConfiguration = validationBase
+				? yield* mergeConfiguration({ ...validationBase }, configuration)
+				: configuration;
 			const legacy = yield* parseRepositoryConfiguration(mergedConfiguration);
 			const proposedSnapshot: Snapshot = {
 				...snapshot,

@@ -1887,6 +1887,16 @@ test('adoption can add a standalone backfill without delegating release publicat
 	const revisedBinding = JSON.parse(revisedConfig?.after ?? '{}').streams.main.workflows['npm-backfill'];
 	expect(revisedBinding.needs).toEqual(['release']);
 	expect(revisedBinding.backfill).toBe(false);
+	const removed = await Effect.runPromise(parseSetupPlan(
+		(await api('/api/repositories/setup/preview', {
+			repository: repository.name,
+			choices: { streams: [{ ...stream, operations: [] }] },
+		})).body,
+	));
+	expect(removed.blockers).toEqual([]);
+	const removedConfig = removed.edits.find(edit => edit.path === '.github/beepboop.json');
+	expect(removedConfig).toBeDefined();
+	expect(JSON.parse(removedConfig?.after ?? '{}').streams.main.workflows?.['npm-backfill']).toBeUndefined();
 });
 
 test('an operation workflow holding plain crate lines is regenerated like the release workflow', async () => {

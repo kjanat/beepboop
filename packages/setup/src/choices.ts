@@ -121,7 +121,9 @@ export function fillSetupChoiceDefaultsFromRepository(
 			const startFrom = stream.startFrom
 				?? stored?.startFrom?.flatMap(entry => entry.via === 'action' ? [entry.via] : []);
 			const versionLands = stream.versionLands ?? stored?.prepare?.versionLands;
-			const merge = stream.versionPrMerge ?? stored?.prepare?.versionPrMerge;
+			const switchedToDirect = stream.versionLands === 'via-direct-commit'
+				&& stored?.prepare?.versionLands !== 'via-direct-commit';
+			const merge = stream.versionPrMerge ?? (switchedToDirect ? undefined : stored?.prepare?.versionPrMerge);
 			const prepare = preparationWorkflowOf(complete(prepareOperation, stream.prepare)),
 				releaseWorkflow = complete(
 					releaseOperation,

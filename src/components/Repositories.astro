@@ -71,6 +71,9 @@ function wingetDestination(repository: RepositoryRecord) {
 	};
 }
 ---
+<datalist id="setup-credential-aliases">
+	{data.credentialAliases.map(alias => <option value={alias} />)}
+</datalist>
 <article>
 	<h2>Connect a repository</h2>
 	<p>

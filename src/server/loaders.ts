@@ -116,13 +116,15 @@ export const loaders = {
 		return Effect.all([
 			repositories(service),
 			service.store.setupPullRequestUrls(),
+			panel('credential-aliases', service.credentials.active().pipe(Effect.map(rows => rows.map(row => row.alias)))),
 			panel('winget-latest', service.winget().latestByRepository()),
 		], concurrent).pipe(
-			Effect.map(([repositoryRows, setupPullRequestUrls, latestWinGet]) => ({
+			Effect.map(([repositoryRows, setupPullRequestUrls, aliases, latestWinGet]) => ({
 				section: 'repositories' as const,
 				repositories: repositoryRows,
 				selectedRepositoryName: parsedRepositoryNameQuery(query).repository,
 				setupPullRequestUrls,
+				credentialAliases: aliases.kind === 'loaded' ? aliases.value : [],
 				latestWinGet,
 			})),
 		);

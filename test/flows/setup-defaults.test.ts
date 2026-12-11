@@ -6,7 +6,7 @@ import { savedClient } from '@root/test/support/cli.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { FakeGitHub, Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { plugin, widget } from '@root/test/support/repositories.ts';
+import { editableConfiguration, jsonFile, plugin, widget } from '@root/test/support/repositories.ts';
 import { applyChoices, discoverSetup } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
@@ -181,6 +181,48 @@ for (const [name, create] of repositories) {
 		await expectSameDefaults(create(world.github).name);
 	});
 }
+
+test('the version controls preserve each file format and submit explicit removals', async () => {
+	const repository = widget(world.github);
+	const configuration = editableConfiguration();
+	const versionFiles = [
+		{ path: 'CHANGELOG.md', format: 'keep-a-changelog', group: 'widget' },
+		{ path: 'versions.json', format: 'json', key: ['releases', 0, '1'], template: 'v{version}' },
+		{ path: 'versions.yml', format: 'yaml', key: ['pkg.with.dots', 'version'], template: '{version}' },
+		{ path: 'versions.toml', format: 'toml', key: ['package', 'version'], template: '{version}' },
+		{ path: 'VERSION', format: 'text', prefix: 'Version ', suffix: '\r\n', template: '{version}' },
+		{ path: 'release.txt', format: 'text', pattern: 'v(?<version>[0-9.]+)', template: '{version}' },
+	];
+	const versionSource = { kind: 'tags', prefix: '' };
+	Object.assign(configuration.streams.main, { versionSource, versionFiles });
+	world.github.push(repository, {
+		'.github/beepboop.json': jsonFile(configuration),
+		'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n',
+		'versions.json': '{"releases":[{"1":"v1.0.0"}]}',
+		'versions.yml': 'pkg.with.dots: { version: "1.0.0" }',
+		'versions.toml': '[package]\nversion = "1.0.0"\n',
+		VERSION: 'Version 1.0.0\r\n',
+		'release.txt': 'v1.0.0',
+	}, 'Add version file rules');
+	const form = window.document.createElement('form');
+	form.dataset.repository = repository.name;
+	window.document.body.append(form);
+	await Effect.runPromise(browser.setup(form, ''));
+	await Effect.runPromise(browser.setup(form, 'preview'));
+	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.versionFiles', versionFiles]);
+	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.versionSource', versionSource]);
+
+	const source = form.querySelector('[data-field="versionSource"]');
+	if (!(source instanceof window.HTMLSelectElement)) throw new Error('Missing version source choice');
+	source.value = 'packages';
+	source.dispatchEvent(new window.Event('change', { bubbles: true }));
+	for (const button of form.querySelectorAll('button')) {
+		if (button.textContent === 'Remove version file') button.click();
+	}
+	await Effect.runPromise(browser.setup(form, 'preview'));
+	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.versionFiles', []]);
+	expect(fields(sent.at(-1)?.choices)).toContainEqual(['main.versionSource', undefined]);
+});
 
 test('the CLI and the dashboard keep the saved existingTriggers of an automatic workflow', async () => {
 	const repository = world.github.create('octo/shipped', {
