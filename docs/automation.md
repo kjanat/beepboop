@@ -386,10 +386,6 @@ jobs:
     steps:
       - uses: kjanat/beepboop/actions/begin@v1
         id: release
-        with:
-          stream: main
-          operation: publish
-          version: ${{ github.ref_name }}
       # Build and publish here. Generate the report JSON from those results.
       - uses: kjanat/beepboop/actions/report@v1
         with:
@@ -400,7 +396,10 @@ jobs:
             "outcome":"succeeded","required":true}]
 ```
 
-Replace the sample report with your publisher's version and digest.
+Beepboop identifies the operation from the workflow file and Git ref in the
+`main` stream and reads the version from the tag. Set `stream` if you use
+another stream. Set `operation` if several operations match the same file
+and ref. Replace the sample report with your publisher's version and digest.
 
 For dashboard dispatch, set the binding to `mode: "dispatch"` with an exact ref.
 Add these workflow inputs and the run name, and pass `beepboop_execution_id` to

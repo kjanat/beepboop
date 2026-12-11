@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { Effect, Result } from 'effect';
 import { preparationMode } from '@/actions/prepare.ts';
-import { deprecatedBeginOperation, executionIdFrom, failureOf, requestBody } from '@/actions/protocol.ts';
+import { executionIdFrom, failureOf, requestBody } from '@/actions/protocol.ts';
 import { credentialEnvironmentInput } from '@/actions/publish.ts';
 import { pullRequestGitHub } from '@/actions/pull-request.ts';
 
@@ -15,12 +15,12 @@ function warnings(run: () => void): string[] {
 	}
 }
 
-test('an observed begin without an operation falls back to publish and warns', () => {
+test('a workflow can begin without specifying an operation', () => {
 	let body: unknown;
 	expect(warnings(() => {
 		body = Result.getOrThrow(requestBody('begin', { STREAM: 'main', VERSION: '1.2.3' }, 0));
-	})).toEqual([expect.stringMatching(/^::warning::Set the operation input of actions\/begin/)]);
-	expect(body).toEqual({ stream: 'main', operation: deprecatedBeginOperation, version: '1.2.3' });
+	})).toEqual([]);
+	expect(body).toEqual({ stream: 'main', version: '1.2.3' });
 	expect(Result.getOrThrow(requestBody('begin', { STREAM: 'main', OPERATION: 'release' }, 0))).toEqual({
 		stream: 'main',
 		operation: 'release',

@@ -189,13 +189,26 @@ jobs:
 	const finished = repository.runs.find(run => run.id === parentRun.id);
 	if (!finished) throw new Error('Missing parent run');
 	finished.status = 'completed';
+	finished.conclusion = 'failure';
+	finished.jobs = [{ name: 'Release', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }];
+	await expect(coordinator.register(observed.id, identity)).rejects.toMatchObject({
+		problem: { code: 'upstream', service: 'github', retryable: true },
+	});
+	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'uncertain', runId: parentRun.id });
+	expect(finished.attempt).toBe(2);
+	finished.status = 'completed';
 	finished.conclusion = 'success';
+	finished.jobs = [{ name: 'Release', status: 'completed', conclusion: 'success' }];
 	const linked = { state: 'running', runId: tagRun.id, dependencies: [release.id] };
 	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'succeeded' });
 	// A completed webhook may have written the real parent before begin. A retry keeps its link.
 	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
 	// An earlier observation may have happened before the parent settled, leaving an empty list.
-	await storage.put(`execution:${observed.id}`, { ...observed, dependencies: [] });
+	const { refNamespace: _namespace, ...legacyTag } = observed;
+	await storage.put(`execution:${observed.id}`, { ...legacyTag, dependencies: [] });
 	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
+	await storage.put(`execution:${observed.id}`, { ...legacyTag, dependencies: [] });
+	await storage.put(`execution:${release.id}`, inState(release, 'failed'));
+	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
 });

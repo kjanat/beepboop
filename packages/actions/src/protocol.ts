@@ -9,10 +9,8 @@ import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { refStateSchema } from '@/domain/refs.ts';
-import { releaseOperation } from '@/domain/release-operation.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
-import { runWarning } from '@/host/workflow-commands.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
@@ -124,16 +122,6 @@ function publication(value: unknown, now: number): Result.Result<unknown, Invali
 	});
 }
 
-export const deprecatedBeginOperation = 'publish';
-
-function beginOperation(environment: Environment): string {
-	if (environment.OPERATION) return environment.OPERATION;
-	Effect.runSync(runWarning(
-		`Set the operation input of actions/begin; it falls back to ${deprecatedBeginOperation}, a default that a later version drops. The ${releaseOperation} operation runs the release stage.`,
-	));
-	return deprecatedBeginOperation;
-}
-
 export function requestBody(mode: Mode, environment: Environment, now: number): Result.Result<unknown, Invalid> {
 	const executionId = executionIdFrom(environment);
 	return Result.gen(function*() {
@@ -148,7 +136,7 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					? { executionId }
 					: {
 						stream: environment.STREAM,
-						operation: beginOperation(environment),
+						...(environment.OPERATION ? { operation: environment.OPERATION } : {}),
 						...(environment.VERSION ? { version: environment.VERSION } : {}),
 					};
 			case 'prepared': {
