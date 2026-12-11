@@ -1,4 +1,3 @@
-import type { Schema } from 'effect';
 import { Result } from 'effect';
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryTargets, leftOut } from '@/domain/binary-platforms.ts';
@@ -13,7 +12,7 @@ import {
 } from '@/domain/setup-terms.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
 import { generatedWorkflow } from '@/domain/workflow-setup.ts';
-import { safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { preparationReasons, suggestedCommands, suggestedWorkflowFile } from '@/setup/editing/commands.ts';
 import type { OfferedBinary } from '@/setup/editing/rules.ts';
@@ -39,67 +38,19 @@ import {
 	workflowSourceOfChoiceValue,
 } from '@/setup/editing/workflow-source.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { node, Refused } from '@/ui/browser/dom.ts';
+import { Refused } from '@/ui/browser/dom.ts';
 
-export const element = node;
-export function hint(parent: HTMLElement, message: string) {
-	const node = element('p', message);
-	node.className = 'hint';
-	parent.append(node);
-	return node;
-}
-export function label(parent: HTMLElement, title: string, control: HTMLElement) {
-	const wrapper = element('label', title);
-	if (control instanceof HTMLInputElement && control.type === 'checkbox') {
-		wrapper.className = 'check';
-		wrapper.prepend(control);
-	} else wrapper.append(control);
-	parent.append(wrapper);
-	return wrapper;
-}
-export function text(parent: HTMLElement, title: string, value = '') {
-	const control = element('input');
-	control.value = value;
-	label(parent, title, control);
-	return control;
-}
-function option(value: string, title: string) {
-	const node = element('option', title);
-	node.value = value;
-	return node;
-}
-export function select(parent: HTMLElement, title: string, entries: [string, string][], value: string) {
-	const control = element('select');
-	control.append(...entries.map(([value, title]) => option(value, title)));
-	control.value = value;
-	label(parent, title, control);
-	return control;
-}
-export function issueText(error: Schema.SchemaError): string {
-	const [issue] = schemaIssues(error);
-	return issue ? `${issue.path.map(String).join('.') || 'value'}: ${issue.message}` : error.message;
-}
-export interface JsonEditor {
-	read(): Result.Result<unknown, Refused>;
-}
-export function jsonEditor(parent: HTMLElement, field: string, value: unknown, help: string): JsonEditor {
-	const control = element('textarea');
-	control.rows = 3;
-	control.spellcheck = false;
-	control.dataset.field = field;
-	control.value = value === undefined ? '' : JSON.stringify(value, null, 2);
-	label(parent, `${field} (JSON, optional)`, control);
-	hint(parent, help);
-	return {
-		read: () => {
-			if (!control.value.trim()) return Result.succeed(undefined);
-			return Result.try({
-				try: (): unknown => JSON.parse(control.value),
-				catch: () => new Refused({ message: `${field} is not valid JSON.` }),
-			});
-		},
-	};
-}
+import {
+	credentialEditor,
+	element,
+	hint,
+	issueText,
+	label,
+	option,
+	select,
+	text,
+} from '@/ui/browser/setup-controls.ts';
+
 interface BinaryEditor {
 	read(): Result.Result<BinaryRelease | undefined, Refused>;
 	refresh(): void;
@@ -181,19 +132,20 @@ export function workflow(
 	const box = element('fieldset');
 	box.dataset.workflowRole = role;
 	box.dataset.field = role;
-	box.append(element('legend', preparing ? 'Prepare the version PR' : 'Publish packages'));
+	const heading = element('legend', preparing ? 'Prepare the new version' : 'Publish packages');
+	box.append(heading);
 	hint(
 		box,
 		preparing
-			? 'Preparation updates version files before publication. The version PR is reviewed and merged before anything is published.'
-			: 'Choose where publishing runs. Beepboop will propose the workflow and configuration in a PR for you to review.',
+			? 'Choose how to update version files and run preparation checks.'
+			: 'Choose the GitHub Actions workflow Beepboop dispatches for a release.',
 	);
 	const known = initial && plan.workflows.find(w => w.file === initial.file);
 	const pairedInitially = preparing && initial && initial.file === publication?.file();
 	const preparationChoices: [string, string][] = [
 		[
 			workflowSourceChoiceValue(versionPrWithoutPreparationJob),
-			'Beepboop opens the version PR (no preparation job)',
+			'Beepboop updates the version files directly (no preparation job)',
 		],
 		[workflowSourceChoiceValue(preparationJobInReleaseWorkflow), 'Add a preparation job to the release workflow'],
 	];
@@ -244,10 +196,10 @@ export function workflow(
 	controls.append(jobOverride);
 	const existingTriggers = select(
 		controls,
-		`existingTriggers: ${existingTriggersQuestion}`,
+		existingTriggersQuestion,
 		existingTriggersChoicesFor(initial?.existingTriggers ?? defaultExistingTriggers).map((
 			value,
-		): [string, string] => [value, `${value}: ${existingTriggersSentences[value]}`]),
+		): [string, string] => [value, existingTriggersSentences[value]]),
 		defaultExistingTriggers,
 	);
 	let existingTriggersEdited = false;
@@ -287,12 +239,7 @@ export function workflow(
 	controls.append(extras);
 	const tagPrefix = preparing ? undefined : text(extras, 'Version tag prefix (optional)', initial?.tagPrefix ?? '');
 	if (tagPrefix) tagPrefix.dataset.field = 'tagPrefix';
-	const credentials = jsonEditor(
-		extras,
-		'credentials',
-		initial?.credentials,
-		'Environment variable name to stored credential alias, for the shell commands.',
-	);
+	const credentials = credentialEditor(extras, initial?.credentials);
 	const binaries = preparing ? undefined : binaryEditor(extras, plan, selection, initial);
 	let commandsEdited = !!initial?.commands;
 	const mappingValues = new Map<string, string>();
@@ -331,18 +278,27 @@ export function workflow(
 			return Result.gen(function*() {
 				const chosen = selectedJob();
 				const kept = initial?.file === editor.file() ? initial : undefined;
-				const secrets = yield* credentials.read();
+				const savedJob = kept?.job === chosen ? kept : undefined;
+				const publicationSteps = !mappingControls.size && savedJob
+					? Object.fromEntries(
+						selection().packages.flatMap(pkg => {
+							const step = savedJob.publicationSteps[pkg.id];
+							return step ? [[pkg.id, step]] : [];
+						}),
+					)
+					: Object.fromEntries(
+						[...mappingControls].filter(([, control]) => control.value).map(([id, control]) => [id, control.value]),
+					);
+				const secrets = credentials.box.disabled ? undefined : yield* credentials.read();
 				const built = binaries ? yield* binaries.read() : undefined;
 				const parsed = safeDecode(generatedWorkflow, {
 					file: editor.file(),
 					job: chosen,
 					existingTriggers: existingTriggers.disabled
-						? defaultExistingTriggers
+						? kept?.existingTriggers ?? defaultExistingTriggers
 						: existingTriggersChoices.find(value => value === existingTriggers.value) ?? defaultExistingTriggers,
-					commands: commands.disabled ? kept?.job === chosen ? kept.commands : '' : commands.value,
-					publicationSteps: Object.fromEntries(
-						[...mappingControls].filter(([, control]) => control.value).map(([id, control]) => [id, control.value]),
-					),
+					commands: commands.disabled ? savedJob?.commands ?? '' : commands.value,
+					publicationSteps,
 					...(secrets === undefined ? {} : { credentials: secrets }),
 					...(tagPrefix?.value ? { tagPrefix: tagPrefix.value } : {}),
 					...(built ? { binaries: built } : {}),
@@ -372,6 +328,10 @@ export function workflow(
 				&& (preparing || !mappingControls.size || [...mappingControls.values()].some(control => !control.value));
 		commandBox.hidden = !needsCommands;
 		commands.disabled = !needsCommands;
+		const configured = initial?.file === editor.file() && initial.job === selectedJob() ? initial : undefined;
+		credentials.box.hidden = !preparing && commands.disabled && !selection().packages.length
+			&& !configured?.commands && !configured?.credentials;
+		credentials.box.disabled = credentials.box.hidden;
 		commands.required = needsCommands
 			&& (preparing || selection().actionRelease !== 'source' && selection().packages.length > 0);
 		if (!commandsEdited) {
@@ -425,6 +385,7 @@ export function workflow(
 		refreshCommands();
 	}
 	function refresh() {
+		if (!preparing) heading.textContent = selection().packages.length ? 'Publish packages' : 'Run the release workflow';
 		const reasons = preparationReasons(plan, selection());
 		const preferredPreparation = () =>
 			!reasons.length
@@ -453,14 +414,16 @@ export function workflow(
 		explanation.textContent = managed
 			? reasons.length
 				? `${reasons.join(' ')} Choose a preparation job above to handle this.`
-				: 'Beepboop edits the version files and opens the PR itself. Only the release workflow is needed.'
+				: 'Beepboop edits the version files itself. Only the release workflow is needed.'
 			: shared
-			? 'One workflow file with two jobs. Beepboop runs preparation first, then publishing when `publishWhen` says the version publishes.'
+			? 'This workflow has separate jobs to prepare the new version and publish it.'
 			: preparing
 			? 'Use a job that updates lockfiles and checks the proposed versions.'
 			: creating
 			? 'A release job and the Beepboop integration will be generated automatically.'
-			: 'Use an existing workflow. Its publishing commands stay in the proposal.';
+			: !selection().packages.length && tagPrefix?.value
+			? 'This job pushes the version tag.'
+			: 'Keep the commands from the existing workflow.';
 		explanation.dataset.tone = managed && reasons.length ? 'error' : 'info';
 		visible(filename, creating && !managed);
 		filename.required = creating && !managed;

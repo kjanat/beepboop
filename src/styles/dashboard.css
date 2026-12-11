@@ -144,7 +144,7 @@ button:disabled {
 	outline: 3px solid #db932f;
 	outline-offset: 3px;
 }
-[hidden], #feedback[hidden] {
+[hidden], #feedback[hidden], .release-setup [hidden] {
 	display: none;
 }
 label {
@@ -774,6 +774,10 @@ dd {
 	border-radius: 5px;
 	font: inherit;
 }
+.release-setup textarea[rows="1"] {
+	min-height: 43px;
+	resize: vertical;
+}
 .release-setup .check {
 	margin: 10px 0;
 	gap: 10px;
@@ -781,6 +785,45 @@ dd {
 }
 .release-setup > button {
 	margin: 8px 10px 8px 0;
+}
+.observed-workflows {
+	display: grid;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0 0 1rem;
+	padding-inline-start: 1.5rem;
+	overflow-wrap: anywhere;
+}
+.observed-workflows small {
+	display: block;
+	color: var(--muted);
+}
+.release-setup .setup-list {
+	min-inline-size: 0;
+}
+.setup-list-row {
+	border-bottom: 1px solid var(--line);
+	margin-bottom: 12px;
+	padding-bottom: 12px;
+}
+.setup-list[data-field="credentials"] .setup-list-row {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	align-items: end;
+	gap: 10px;
+}
+.setup-list-row > label {
+	min-width: 0;
+}
+:where(.setup-list)[data-field="credentials"] label {
+	margin: 0;
+}
+.setup-remove {
+	justify-self: start;
+}
+.setup-result {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .setup-result pre {
 	max-height: 32rem;

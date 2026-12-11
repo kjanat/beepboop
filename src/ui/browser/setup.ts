@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import { routes } from '@/contract/routes.ts';
+import { packageLabel } from '@/domain/package-label.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -11,21 +12,14 @@ import {
 	unusedAddedSetupStreamName,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
-import type { VersionScope } from '@/domain/setup-terms.ts';
+import type { PublishWhen, VersionLanding, VersionPrMerge, VersionScope } from '@/domain/setup-terms.ts';
 import {
-	alwaysStarted,
-	companionModulesSentence,
-	publicationNeedsSentence,
-	publishWhenQuestion,
-	publishWhenSentences,
+	defaultPublishWhen,
+	defaultVersionLanding,
 	publishWhens,
-	startFromEffect,
-	startFromSentences,
 	versionLandings,
 	versionLandsQuestion,
-	versionLandsSentences,
 	versionPrMergeQuestion,
-	versionPrMergeSentences,
 	versionPrMerges,
 	versionScopeQuestion,
 	versionScopeSentences,
@@ -34,8 +28,6 @@ import {
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
-import type { StreamField } from '@/setup/editing/fields.ts';
-import { jsonFields, streamEditors, streamFields } from '@/setup/editing/fields.ts';
 import {
 	chosenMerge,
 	chosenPublishWhen,
@@ -45,26 +37,25 @@ import {
 } from '@/setup/editing/rules.ts';
 import { api } from '@/ui/browser/api.ts';
 import { feedbackFor, find, Refused, refuse, show } from '@/ui/browser/dom.ts';
-import { element, hint, issueText, jsonEditor, label, select, text, workflow } from '@/ui/browser/setup-fields.ts';
+import { element, hint, issueText, label, select, text } from '@/ui/browser/setup-controls.ts';
+import { workflow } from '@/ui/browser/setup-fields.ts';
+import { operationEditors } from '@/ui/browser/setup-operations.ts';
+import { versionEditors } from '@/ui/browser/setup-version.ts';
 
-const streamHelp: Record<StreamField, string> = {
-	name: '',
-	packages: '',
-	mustPublish: '',
-	versionScope: '',
-	publishWhen: '',
-	startFrom: '',
-	versionLands: '',
-	versionPrMerge: '',
-	actionRelease: '',
-	observe: '',
-	prepare: '',
-	release: '',
-	versionSource: 'Read versions from tags, for example {"kind": "tags", "prefix": "v"}.',
-	versionFiles: 'Other files that carry the version, each with a path, a format and a key.',
-	companionModules: companionModulesSentence,
-	publicationNeeds: `${publicationNeedsSentence}.`,
-	operations: 'Workflows that run after other operations, each with a name, file, needs and publications.',
+const landingLabels: Record<VersionLanding, string> = {
+	'via-version-pr': 'Open a version pull request',
+	'via-direct-commit': 'Push a signed commit directly',
+};
+const mergeLabels: Record<VersionPrMerge, string> = {
+	manual: 'I merge the pull request',
+	squash: 'GitHub auto-merges with squash',
+	merge: 'GitHub auto-merges with a merge commit',
+	rebase: 'GitHub auto-merges with rebase',
+};
+const publishingLabels: Record<PublishWhen, string> = {
+	'approved-in-beepboop': 'Wait for approval in Beepboop',
+	'version-pr-merged': 'Publish after the version pull request merges and checks pass',
+	'version-commit-pushed': 'Publish after a signed version commit passes checks',
 };
 
 const sessions = new WeakMap<
@@ -152,13 +143,31 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		observing.type = 'checkbox';
 		observing.checked = !!value.observe?.length;
 		observing.disabled = !value.observe?.length;
-		label(
-			body,
-			`Keep ${
-				value.observe?.map(entry => entry.file).join(', ') || 'observed workflows'
-			} with their own triggers; Beepboop observes their runs and publications`,
-			observing,
-		).hidden = !value.observe?.length;
+		const observers = value.observe ?? [];
+		label(body, 'Keep existing workflow triggers', observing).hidden = !observers.length;
+		const observedWorkflows = element('ul');
+		observedWorkflows.className = 'observed-workflows';
+		body.append(observedWorkflows);
+		const showObservers = () => {
+			observedWorkflows.hidden = !observing.checked;
+			observedWorkflows.replaceChildren(...observers.map(entry => {
+				const item = element('li');
+				const publications = entry.publications.filter(id =>
+					!selected.some(({ pkg, input }) => pkg.id === id && !input.checked)
+				);
+				item.append(element('strong', entry.file), document.createTextNode(entry.ref ? ` on ${entry.ref}` : ''));
+				item.append(element(
+					'small',
+					publications.length
+						? `Tracks publication of ${publications.map(packageLabel).join(', ')}`
+						: 'Tracks workflow runs',
+				));
+				return item;
+			}));
+		};
+		observing.addEventListener('change', showObservers);
+		for (const { input } of selected) input.addEventListener('change', showObservers);
+		showObservers();
 		const groupAdvanced = element('details');
 		groupAdvanced.append(element('summary', 'Versioning and stream settings'));
 		const name = text(groupAdvanced, 'Release stream name', value.name);
@@ -166,10 +175,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		name.required = true;
 		name.pattern = '[a-z][a-z0-9\\-]{0,63}';
 		hint(groupAdvanced, 'A release stream is a set of packages released together. Most repositories only need one.');
-		const scope = (entry: VersionScope): [string, string] => [entry, `${entry}: ${versionScopeSentences[entry]}`];
+		const scope = (entry: VersionScope): [string, string] => [entry, versionScopeSentences[entry]];
 		const versionScope = select(
 			groupAdvanced,
-			`versionScope: ${versionScopeQuestion}`,
+			versionScopeQuestion,
 			versionScopeChoicesFor(value.versionScope).map(scope),
 			value.versionScope,
 		);
@@ -177,42 +186,99 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		hint(groupAdvanced, 'Choose the actual version when preparing a release. Setup does not change package versions.');
 		const releasing = element('fieldset');
 		releasing.append(element('legend', 'How a release starts and publishes'));
+		const repositoryPolicy = plan.repositoryPolicies?.[value.name];
+		const inheritedStarts = repositoryPolicy?.startFrom ?? [];
+		const startOptions = element('div');
+		releasing.append(startOptions);
 		const starts = configurableStarts.map(channel => {
 			const input = element('input');
 			input.type = 'checkbox';
 			input.value = channel;
 			input.dataset.field = 'startFrom';
-			input.checked = value.startFrom?.includes(channel) ?? false;
-			label(releasing, `startFrom ${channel}: ${startFromSentences[channel].replaceAll('`', '')}`, input);
+			input.checked = (value.startFrom ?? inheritedStarts).includes(channel);
+			label(startOptions, 'Allow releases to start from GitHub Actions', input);
 			return { channel, input };
 		});
-		hint(releasing, `${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
-		const versionLands = select(releasing, `versionLands: ${versionLandsQuestion}`, [
-			['', 'Choose'],
-			...versionLandings.map((entry): [string, string] => [entry, `${entry}: ${versionLandsSentences[entry]}`]),
+		hint(
+			startOptions,
+			'Starting a release from the dashboard, CLI or enabled workflow authorizes publication once the version lands and checks pass.',
+		);
+		const refreshStarts = () => {
+			startOptions.hidden = versionScope.value === 'per-package';
+			for (const { input } of starts) input.disabled = startOptions.hidden;
+		};
+		versionScope.addEventListener('change', refreshStarts);
+		refreshStarts();
+		const repositoryLanding = repositoryPolicy?.versionLands ?? defaultVersionLanding;
+		const repositoryWhen = repositoryPolicy?.publishWhen ?? defaultPublishWhen;
+		const repositoryMerge = repositoryPolicy?.versionPrMerge ?? 'manual';
+		const versionLands = select(releasing, versionLandsQuestion, [
+			...(value.versionLands
+				? []
+				: [['', `Use repository setting (${landingLabels[repositoryLanding]})`]] as [string, string][]),
+			...versionLandings.map((entry): [string, string] => [entry, landingLabels[entry]]),
 		], value.versionLands ?? '');
 		versionLands.dataset.field = 'versionLands';
+		const usesDirectCommit = () =>
+			(chosenVersionLanding(versionLands.value) ?? repositoryLanding) === 'via-direct-commit';
+		const inheritsMerge = !value.versionPrMerge && repositoryMerge !== 'manual';
 		const merging = select(
 			releasing,
-			`versionPrMerge: ${versionPrMergeQuestion}`,
-			versionPrMerges.map((
-				entry,
-			): [string, string] => [entry, `${entry}: ${versionPrMergeSentences[entry].replaceAll('`', '')}`]),
-			value.versionPrMerge ?? 'manual',
+			versionPrMergeQuestion,
+			[
+				...(inheritsMerge
+					? [['', `Use repository setting (${mergeLabels[repositoryMerge]})`]] as [string, string][]
+					: []),
+				...versionPrMerges.map((entry): [string, string] => [entry, mergeLabels[entry]]),
+			],
+			value.versionPrMerge ?? (inheritsMerge ? '' : 'manual'),
 		);
 		merging.dataset.field = 'versionPrMerge';
-		const publishWhen = select(releasing, `publishWhen: ${publishWhenQuestion}`, [
-			['', 'Choose'],
-			...publishWhens.map((entry): [string, string] => [
-				entry,
-				`${entry}: ${publishWhenSentences[entry].replaceAll('`', '')}`,
-			]),
+		const publishWhen = select(releasing, 'When a version changes without a release start', [
+			['', 'Choose when to publish'],
+			...publishWhens.map((entry): [string, string] => [entry, publishingLabels[entry]]),
 		], value.publishWhen ?? '');
 		publishWhen.dataset.field = 'publishWhen';
+		const afterMerge = [...publishWhen.options].find(option => option.value === 'version-pr-merged');
+		const existingDirect = (value.versionLands ?? repositoryLanding) === 'via-direct-commit';
+		const existingDirectMerge = existingDirect && value.publishWhen === 'version-pr-merged';
+		let restoreMergePublication = false;
+		const refreshLanding = () => {
+			const direct = usesDirectCommit();
+			merging.disabled = direct;
+			if (merging.parentElement) merging.parentElement.hidden = direct;
+			if (afterMerge) {
+				const unavailable = direct && !existingDirectMerge;
+				afterMerge.disabled = unavailable;
+				afterMerge.hidden = unavailable;
+				afterMerge.textContent = direct && existingDirectMerge
+					? 'Keep current rule (direct version commits wait for approval)'
+					: publishingLabels['version-pr-merged'];
+				if (unavailable && publishWhen.value === afterMerge.value) {
+					publishWhen.value = '';
+					restoreMergePublication = true;
+				} else if (!direct && restoreMergePublication && !publishWhen.value) {
+					publishWhen.value = afterMerge.value;
+				}
+				if (!direct) restoreMergePublication = false;
+			}
+			const inheritedMerge = !value.publishWhen && repositoryWhen === 'version-pr-merged';
+			publishWhen.required = !!value.publishWhen || restoreMergePublication
+				|| (direct && inheritedMerge && !existingDirect);
+			const unspecified = publishWhen.options[0];
+			if (unspecified) {
+				const rule = direct && inheritedMerge
+					? 'Direct version commits wait for approval'
+					: publishingLabels[repositoryWhen];
+				unspecified.textContent = publishWhen.required ? 'Choose when to publish' : `Use repository setting (${rule})`;
+			}
+		};
+		versionLands.addEventListener('change', refreshLanding);
+		refreshLanding();
 		body.append(releasing);
-		const advancedFields = jsonFields(streamFields, streamEditors).map(field =>
-			[field, jsonEditor(groupAdvanced, field, value[field], streamHelp[field])] as const
-		);
+		const versionFields = versionEditors(groupAdvanced, plan, value);
+		const extraWorkflows = operationEditors(groupAdvanced, plan, value);
+		const advancedFields = Object.entries({ ...versionFields, ...extraWorkflows.fields });
 		const selection = () => ({
 			name: name.value,
 			actionRelease: safeDecode(actionReleaseKind, action?.value).data,
@@ -221,12 +287,16 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		const published = () => {
 			const chosen = selection();
 			const observed = observing.checked ? value.observe ?? [] : [];
+			const delegated = extraWorkflows.delegatedPublications();
 			return {
 				...chosen,
-				packages: chosen.packages.filter(pkg => !observed.some(entry => entry.publications.includes(pkg.id))),
+				packages: chosen.packages.filter(pkg =>
+					!delegated.has(pkg.id) && !observed.some(entry => entry.publications.includes(pkg.id))
+				),
 			};
 		};
 		const publishing = workflow(body, 'release', plan, published, value.release);
+		extraWorkflows.onChange(publishing.refresh);
 		const preparing = workflow(body, 'prepare', plan, selection, value.prepare, publishing);
 		action?.addEventListener('change', () => {
 			publishing.refresh();
@@ -248,6 +318,8 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			|| role === releaseOperation && !!value.release;
 		const pickers = () => [...body.querySelectorAll<HTMLFieldSetElement>('fieldset[data-workflow-role]')];
 		const showPickers = () => {
+			releasing.hidden = !kept(releaseOperation);
+			releasing.disabled = releasing.hidden;
 			for (const picker of pickers()) {
 				picker.hidden = !kept(picker.dataset.workflowRole);
 				picker.disabled = !kept(picker.dataset.workflowRole);
@@ -273,10 +345,22 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					...ticked.filter(id => !value.packages.includes(id)),
 				];
 				const scoped = versionScopes.find(entry => entry === versionScope.value) ?? 'one-for-stream';
-				const publishWhenChosen = chosenPublishWhen(publishWhen.value);
-				const landing = chosenVersionLanding(versionLands.value);
-				const merge = chosenMerge(merging.value, value.versionPrMerge);
-				const started = starts.filter(entry => entry.input.checked).map(entry => entry.channel);
+				const publishWhenChosen = releasing.disabled ? undefined : chosenPublishWhen(publishWhen.value);
+				const landing = releasing.disabled ? undefined : chosenVersionLanding(versionLands.value);
+				if (
+					!releasing.disabled && (!publishWhenChosen && publishWhen.required
+						|| usesDirectCommit() && !existingDirectMerge && publishWhenChosen === 'version-pr-merged')
+				) {
+					return yield* Result.fail(
+						new Refused({ message: 'Choose when to publish versions changed outside a release start.' }),
+					);
+				}
+				const merge = releasing.disabled || usesDirectCommit()
+					? undefined
+					: chosenMerge(merging.value, value.versionPrMerge ?? (inheritsMerge ? repositoryMerge : undefined));
+				const started = starts.filter(({ input }) => !releasing.disabled && !input.disabled && input.checked).map(
+					entry => entry.channel,
+				);
 				const extra: Record<string, unknown> = {
 					...(action?.value === 'source'
 						? { actionRelease: { kind: 'source' } }
@@ -291,7 +375,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 					...(publishWhenChosen ? { publishWhen: publishWhenChosen } : {}),
 					...(landing ? { versionLands: landing } : {}),
 					...(merge ? { versionPrMerge: merge } : {}),
-					...(started.length || value.startFrom ? { startFrom: started } : {}),
+					...(value.startFrom
+							|| configurableStarts.some(channel => started.includes(channel) !== inheritedStarts.includes(channel))
+						? { startFrom: started }
+						: {}),
 				};
 				for (const [field, editor] of advancedFields) {
 					const entered = yield* editor.read();
@@ -313,8 +400,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				const observed = observing.checked && value.observe?.length ? value.observe : undefined;
 				if (observed && !value.release) {
 					const unchecked = observed.every(entry => entry.publications.length === 0);
+					const delegated = extraWorkflows.delegatedPublications();
 					const unobserved = packages.filter(id =>
-						!observed.some(entry => entry.publications.includes(id)) && !(unchecked && value.packages.includes(id))
+						!delegated.has(id) && !observed.some(entry => entry.publications.includes(id))
+						&& !(unchecked && value.packages.includes(id))
 					);
 					if (unobserved.length) {
 						return yield* Result.fail(
@@ -397,8 +486,10 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 	const result = form.querySelector('.setup-result');
 	if (!result) return;
 	result.replaceChildren(element('h3', 'Review setup changes'), element('p', `Inspected commit: ${plan.sourceSha}`));
+	if (plan.blockers.length) result.append(element('h4', 'Resolve before opening the setup PR'));
 	for (const message of [...plan.blockers, ...plan.notes]) {
 		const paragraph = element('p');
+		if (plan.blockers.includes(message)) paragraph.dataset.tone = 'error';
 		let start = 0;
 		for (const match of message.matchAll(/https:\/\/github\.com\/apps\/[a-z0-9-]+/g)) {
 			paragraph.append(message.slice(start, match.index));

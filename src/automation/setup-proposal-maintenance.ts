@@ -278,9 +278,8 @@ export function reconcileSetupProposalAfterDiscovery(
 					...savedSetup(saved),
 					head: pull.head,
 					workflowAccess: access,
-					presetShas: resolved.presetShas,
 					prior: { url: pull.url, content: typeof saved.content === 'string' ? saved.content : undefined },
-				}, resolved.configuration),
+				}, resolved),
 				snapshot,
 				resolved,
 				access,
@@ -426,8 +425,7 @@ function migrateSetup(
 				saved: choices,
 				head,
 				workflowAccess: access,
-				presetShas: resolved.presetShas,
-			}, resolved.configuration),
+			}, resolved),
 			snapshot,
 			resolved,
 			access,
@@ -620,7 +618,7 @@ export function currentOptions(
 			yield* currentInventory(store, snapshot),
 			choices,
 			{ head: null, publishing },
-			resolved.configuration,
+			resolved,
 		);
 		return setupOptions(plan);
 	});

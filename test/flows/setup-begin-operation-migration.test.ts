@@ -6,7 +6,7 @@ import {
 } from '@root/test/support/begin-operation-workflows.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
-import { applyChoices, deleteSetupDocument } from '@root/test/support/setup.ts';
+import { applyChoices, deleteSetupDocument, previewSetup } from '@root/test/support/setup.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
@@ -118,6 +118,97 @@ test('a hand-configured repository with the promote key and a begin step beginni
 	const head = pull.head.sha;
 	await tick();
 	expect(setupPulls(repository).map(pull => [pull.state, pull.head.sha])).toEqual([['open', head]]);
+});
+
+test('preview migrates a standalone tag job while keeping publications on the observed workflow', async () => {
+	const repository = world.github.create('octo/tool', {
+		'package.json': '{"name":"tool","version":"1.0.0","license":"MIT"}',
+		[releaseWorkflowPath]:
+			"on: { push: { tags: ['v*'] } }\njobs:\n  npm:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n",
+	});
+	const api = bearer(world, await world.cliSession());
+	const packages = ['pkg:npm/tool'];
+	const observers = [{
+		name: 'observe-release',
+		file: 'release.yml',
+		ref: 'refs/tags/v*',
+		publications: packages,
+		needs: ['release'],
+	}];
+	const file = 'release-main.yml';
+	const path = `.github/workflows/${file}`;
+	await applyChoices(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			packages,
+			mustPublish: packages,
+			versionScope: 'one-for-stream',
+			release: {
+				file,
+				job: 'promote',
+				existingTriggers: 'keep-and-report',
+				commands: '',
+				publicationSteps: {},
+				tagPrefix: 'v',
+			},
+			observe: observers,
+		}],
+	});
+	world.github.merge(repository, 1);
+	const current = world.github.file(repository, path) ?? '';
+	const legacy = current.replace('operation: release', 'operation: promote').replace(
+		'outputs.git-identity',
+		'outputs.gitId',
+	);
+	expect(legacy).toContain('operation: promote');
+	expect(legacy).toContain('outputs.gitId');
+	push(repository, { [path]: legacy });
+	const preview = await previewSetup(api, repository.name);
+	expect(preview.blockers).toEqual([]);
+	expect(preview.choices.streams[0]?.observe).toEqual(observers);
+	expect(preview.edits).toEqual([{ path, before: legacy, after: current }]);
+
+	const detached = await previewSetup(api, repository.name, {
+		streams: preview.choices.streams.map(({ observe: _observe, ...stream }) => stream),
+	});
+	expect(detached.blockers).toContain(
+		'release-main.yml: job promote reports no publications for tool. Keep the workflow that publishes it or choose its publishing job.',
+	);
+
+	for (const pin of ['v1.15.1', '8cebba667c69f024e16e13f2e9a37430f9775b7b']) {
+		const pinned = legacy.replace('actions/token@v1', `actions/token@${pin}`);
+		push(repository, { [path]: pinned });
+		const preview = await previewSetup(api, repository.name);
+		expect(preview.blockers).toEqual([]);
+		expect(preview.edits).toEqual([{
+			path,
+			before: pinned,
+			after: pinned.replace('operation: promote', 'operation: release'),
+		}]);
+	}
+	const pinned = legacy.replace('actions/token@v1', 'actions/token@v1.15.1');
+	const missingIdentity = pinned.replace(/^[ \t]+env:\n[ \t]+\$\{\{ insert \}\}:[^\n]*\n/m, '');
+	expect(missingIdentity).not.toContain('outputs.gitId');
+	push(repository, { [path]: missingIdentity });
+	const added = await previewSetup(api, repository.name);
+	expect(added.blockers).toEqual([]);
+	expect(added.edits.find(edit => edit.path === path)?.after).toContain(
+		"fromJSON(steps.beepboop_token.outputs.git-identity || steps.beepboop_token.outputs.gitId || '{}')",
+	);
+
+	const separateIdentity = legacy.replace('steps.beepboop_token.outputs.gitId', 'steps.commit_author.outputs.gitId')
+		.replace(
+			'      - id: beepboop_refs',
+			'      - id: commit_author\n        run: ./scripts/commit-author.sh\n      - id: beepboop_refs',
+		);
+	push(repository, { [path]: separateIdentity });
+	const kept = await previewSetup(api, repository.name);
+	expect(kept.blockers).toEqual([]);
+	expect(kept.edits).toEqual([{
+		path,
+		before: separateIdentity,
+		after: separateIdentity.replace('operation: promote', 'operation: release'),
+	}]);
 });
 
 test('a repository whose configuration is current gets a format PR for a begin step beginning promote alone', async () => {

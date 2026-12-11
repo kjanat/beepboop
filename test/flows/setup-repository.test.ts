@@ -439,6 +439,42 @@ const tick = (body: string, id: string) =>
 	body.replace(`- [ ] <!-- beepboop:choice:${id} -->`, `- [x] <!-- beepboop:choice:${id} -->`);
 const choiceId = (...parts: string[]) => parts.map(part => encodeURIComponent(part).replaceAll('-', '%2D')).join(':');
 
+test('an operation inherited through nested presets cannot be removed by deleting the repository override', async () => {
+	const api = bearer(world, await world.cliSession());
+	const repository = toolRepository();
+	const path = '.github/beepboop.json';
+	await applyChoices(api, repository.name, crateChoices());
+	world.github.merge(repository, 1);
+	const config = decodeSync(
+		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
+		JSON.parse(world.github.file(repository, path) ?? '{}'),
+	);
+	const backfill = {
+		file: 'backfill.yml',
+		mode: 'dispatch',
+		backfill: true,
+		publications: ['pkg:cargo/tool'],
+		setup: { job: 'publish', commands: 'beepboop publish' },
+	};
+	world.github.create('octo/presets', {
+		'outer.json': JSON.stringify({ extends: ['github>octo/presets:inner'] }),
+		'inner.json': JSON.stringify({ streams: { main: { workflows: { backfill } } } }),
+	});
+	for (const workflows of [{}, { backfill: { ref: 'master' } }]) {
+		world.github.push(repository, {
+			[path]: JSON.stringify({
+				...config,
+				extends: ['github>octo/presets:outer'],
+				streams: { main: { ...config.streams.main, workflows } },
+			}),
+		}, 'Inherit the backfill operation');
+		const original = await previewSetup(api, repository.name);
+		expect(original.choices.streams[0]?.operations).toMatchObject([{ name: 'backfill' }]);
+		const removal = await previewSetup(api, repository.name, crateChoices({ operations: [] }));
+		expect(removal.blockers).toContain('main: remove backfill from its configuration preset.');
+	}
+});
+
 test('a fresh setup ticks no approval, start or bump and writes none of them', async () => {
 	const repository = toolRepository();
 	const api = bearer(world, await world.cliSession());

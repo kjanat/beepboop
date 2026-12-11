@@ -75,6 +75,8 @@ export interface ResolvedConfiguration {
 	configuration: Configuration;
 	presetShas: PresetRevisions;
 	deprecatedKeys: DeprecatedKeyUse[];
+	readonly workflowsFromPresets: ReadonlyMap<string, ReadonlySet<string>>;
+	resolveChange(document: unknown): Effect.Effect<Configuration, Invalid>;
 }
 interface ConfigurationLayer {
 	readonly data: Record<string, unknown>;
@@ -108,8 +110,15 @@ export function resolveConfiguration(
 	value: unknown,
 	load: PresetLoader,
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
+	return resolveWithCachedPresets(value, load, new Map());
+}
+
+function resolveWithCachedPresets(
+	value: unknown,
+	load: PresetLoader,
+	cache: Map<string, { readonly value: unknown; readonly revision: PresetRevision }>,
+): Effect.Effect<ResolvedConfiguration, Invalid> {
 	const presetShas: PresetRevisions = {};
-	const cache = new Map<string, { readonly value: unknown; readonly revision: PresetRevision }>();
 	const published = (file: PublicRepositoryJsonFile) =>
 		load(file).pipe(
 			Effect.filterOrFail(
@@ -161,6 +170,7 @@ export function resolveConfiguration(
 			}
 		}
 		const deprecated: DeprecatedKeyUse[] = [];
+		const workflowsFromPresets = new Map<string, Set<string>>();
 		const resolveLayer = (
 			{ data, origin, presets }: ConfigurationLayer,
 		): Result.Result<Record<string, unknown>, DomainError> =>
@@ -169,6 +179,7 @@ export function resolveConfiguration(
 				let resolved: Record<string, unknown> = {};
 				for (const preset of presets) resolved = yield* mergeConfiguration(resolved, yield* resolveLayer(preset));
 				const readable = yield* record(readableConfiguration(data, observedNames));
+				if (origin.kind === 'preset') collectWorkflowNames(readable, workflowsFromPresets);
 				return yield* mergeConfiguration(resolved, readable);
 			});
 		const merged = yield* Effect.fromResult(resolveLayer(layers));
@@ -180,6 +191,13 @@ export function resolveConfiguration(
 				stream.legacyReleaseWorkflow = legacyReleaseWorkflow;
 			}
 		}
-		return { configuration, presetShas, deprecatedKeys: deprecated };
+		return {
+			configuration,
+			presetShas,
+			deprecatedKeys: deprecated,
+			workflowsFromPresets,
+			resolveChange: document =>
+				resolveWithCachedPresets(document, load, cache).pipe(Effect.map(next => next.configuration)),
+		};
 	});
 }

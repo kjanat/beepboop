@@ -233,11 +233,10 @@ function setupReview(input: { repository: string; choices?: SetupChoices | undef
 			head,
 			workflowAccess: yield* workflowAccess(service.gateway, name, id),
 			branchConflict,
-			presetShas: resolved.presetShas,
 			...(saved?.url !== undefined
 				? { prior: { url: saved.url, content: saved.content } }
 				: {}),
-		}, resolved.configuration);
+		}, resolved);
 		const deprecations = messages(deprecatedKeyDiagnostics(resolved.deprecatedKeys));
 		return {
 			id,

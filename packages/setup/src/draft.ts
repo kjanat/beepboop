@@ -11,8 +11,9 @@ import { canVerifyPublication, isLockfile } from '@/domain/catalog.ts';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { withoutDefaults } from '@/domain/configuration/minimal.ts';
 import { configurationPath, configurationSchemaUrl } from '@/domain/configuration/path.ts';
-import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
-import type { Configuration } from '@/domain/configuration/schema.ts';
+import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
+import { resolveConfiguration } from '@/domain/configuration/presets.ts';
+import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics, dispatchMode, observeMode } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
@@ -20,7 +21,6 @@ import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
 import { defaultPreset } from '@/domain/preset.ts';
-import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromJson, fromPromise, toDomainError } from '@/domain/problems/classify.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
@@ -37,6 +37,7 @@ import {
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { PublishWhen, VersionLanding } from '@/domain/setup-terms.ts';
 import {
 	defaultExistingTriggers,
 	defaultPublishWhen,
@@ -74,6 +75,10 @@ import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import {
+	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
+	streamsConfiguringAnOperationNamedPromote,
+} from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
 import { startWorkflow } from '@/setup/workflows/start.ts';
 
@@ -86,7 +91,6 @@ export interface SetupBaseline {
 	workflowAccess?: WorkflowAccess;
 	branchConflict?: boolean;
 	prior?: { url: string; content?: string; sourceSha?: string };
-	presetShas?: PresetRevisions;
 	saved?: SetupChoices;
 }
 export function previewSetup(
@@ -94,12 +98,12 @@ export function previewSetup(
 	inventory: Inventory,
 	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
-	resolved: Configuration,
+	resolved: ResolvedConfiguration,
 ): Effect.Effect<SetupPlan, DomainError> {
 	return Effect.gen(function*() {
 		const plan = yield* draftSetup(snapshot, inventory, input, baseline, resolved);
 		const planId = yield* fromPromise(() =>
-			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(baseline.presetShas ?? {}) }))
+			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(resolved.presetShas) }))
 		);
 		return { ...plan, planId };
 	});
@@ -166,9 +170,10 @@ function draftSetup(
 	inventory: Inventory,
 	input: SetupChoices | undefined,
 	baseline: SetupBaseline,
-	resolved?: Configuration,
+	resolution: ResolvedConfiguration,
 ): Effect.Effect<Omit<SetupPlan, 'planId'>, DomainError> {
 	return Effect.gen(function*() {
+		const resolved = resolution.configuration;
 		const { written, workflows, graph, candidates, requested, inferredChoices } = yield* inferredSetupFromRepository(
 			snapshot,
 			inventory,
@@ -187,7 +192,8 @@ function draftSetup(
 			written,
 			workflows,
 			baseline,
-			resolved,
+			resolution,
+			inferredChoices,
 		);
 		const unlisted = (streams: SetupChoices['streams'], from: SetupChoices) =>
 			streams.flatMap(stream => {
@@ -232,22 +238,46 @@ function draftSetup(
 				} else if (note) narrowed.push(note);
 			}
 		}
-		const unanswered = choices.streams.flatMap(stream => [
-			...(stream.release && !stream.publishWhen
-				? [
-					`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${defaultPublishWhen}\`: ${
-						publishWhenSentences[defaultPublishWhen]
-					}`,
-				]
-				: []),
-			...(choosesVersionLanding(stream) && !stream.versionLands
-				? [
-					`${stream.name}: tick \`versionLands\`. Until you do, it is \`${defaultVersionLanding}\`: ${
-						versionLandsSentences[defaultVersionLanding]
-					}`,
-				]
-				: []),
-		]);
+		const repositoryPolicies = Object.fromEntries(
+			Object.entries(resolved.streams).map(([name, stream]) =>
+				[
+					name,
+					{
+						versionLands: stream.prepare.versionLands ?? defaultVersionLanding,
+						versionPrMerge: stream.prepare.versionPrMerge ?? 'manual' as const,
+						startFrom: stream.startFrom?.map(start => start.via) ?? [],
+						publishWhen: stream.release.publishWhen,
+					},
+				] as const
+			),
+		);
+		const policyNotes = choices.streams.flatMap(stream => {
+			const current = repositoryPolicies[stream.name];
+			const publishWhen = stream.publishWhen ?? current?.publishWhen ?? defaultPublishWhen;
+			const landing = stream.versionLands ?? current?.versionLands ?? defaultVersionLanding;
+			if (snapshot.files[configurationPath] && current) {
+				return [
+					...(choosesVersionLanding(stream) ? [`${stream.name}: ${versionLandsSentences[landing]}`] : []),
+					...(stream.release ? [`${stream.name}: ${publicationOutsideReleaseStart(landing, publishWhen)}`] : []),
+				];
+			}
+			return [
+				...(stream.release && !stream.publishWhen
+					? [
+						`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${publishWhen}\`: ${
+							publishWhenSentences[publishWhen]
+						}`,
+					]
+					: []),
+				...(choosesVersionLanding(stream) && !stream.versionLands
+					? [
+						`${stream.name}: tick \`versionLands\`. Until you do, it is \`${landing}\`: ${
+							versionLandsSentences[landing]
+						}`,
+					]
+					: []),
+			];
+		});
 		const ineligible = choices.streams.flatMap(stream =>
 			!startable(stream) && stream.startFrom?.length
 				? [
@@ -260,11 +290,12 @@ function draftSetup(
 			: [];
 		const plan = {
 			...drafts,
+			repositoryPolicies,
 			...(actionReleaseOffer(snapshot) ? { actionReleaseOffer: actionReleaseOffer(snapshot) } : {}),
 			...(publishingChecks.length ? { publishingChecks } : {}),
 			blockers: [...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
-				...unanswered,
+				...policyNotes,
 				...added,
 				...failing,
 				...unstamped,
@@ -292,6 +323,19 @@ function draftSetup(
 			: plan;
 	});
 }
+function publicationOutsideReleaseStart(landing: VersionLanding, when: PublishWhen): string {
+	if (when === 'version-commit-pushed') {
+		return 'A signed version commit made outside a release start publishes after its checks pass.';
+	}
+	if (landing === 'via-direct-commit') {
+		return 'A direct version commit made outside a release start waits for you to publish it in Beepboop.';
+	}
+	if (when === 'version-pr-merged') {
+		return 'A version PR prepared outside a release start publishes after it merges and checks pass.';
+	}
+	return 'A version change outside a release start waits for you to publish it in Beepboop.';
+}
+
 function releasePlanMarkdown(
 	graph: ReleaseGraph,
 	snapshot: Snapshot,
@@ -312,8 +356,10 @@ function releasePlanMarkdown(
 				? 'Beepboop pushes a signed commit with the new version to the default branch.'
 				: 'Beepboop opens the version PR.';
 			const after = versionLands === 'via-direct-commit' ? 'Then' : 'After you merge it,';
-			const until = stream.publishWhen ? '' : ' until you tick another';
 			const policyName = `\`publishWhen: ${publishWhen}\``;
+			const publication = versionLands === 'via-direct-commit' && publishWhen !== 'version-commit-pushed'
+				? publicationOutsideReleaseStart(versionLands, publishWhen)
+				: publishWhenSentences[publishWhen];
 			const configured = adopted?.streams[stream.name];
 			const publishesOnStart = configured !== undefined
 				&& newVersionStartRefusal(configured, inventory) === undefined;
@@ -323,14 +369,10 @@ function releasePlanMarkdown(
 						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${
 							versionLands === 'via-direct-commit' ? 'The release then publishes' : 'Merging it publishes the release'
 						} once the commit is verified and its checks pass, and nothing asks again.`,
-						`- A version raised on the default branch without a start follows ${policyName}${until}: ${
-							publishWhenSentences[publishWhen]
-						}`,
+						`- A version raised on the default branch without a start follows ${policyName}: ${publication}`,
 					]
 					: [
-						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${after} ${policyName} applies${until}: ${
-							publishWhenSentences[publishWhen]
-						}`,
+						`- Start a release with \`beepboop release\` in a checkout or from the dashboard. ${landing} ${after} ${policyName} applies: ${publication}`,
 					]),
 			);
 		} else if (graphStream) lines.push(`- ${startCommand(graphStream, snapshot)}`);
@@ -363,9 +405,11 @@ function drafted(
 	written: RepositoryConfigurationDocumentAsWritten,
 	workflows: WorkflowEvidence[],
 	baseline: SetupBaseline,
-	resolved?: Configuration,
+	resolution?: ResolvedConfiguration,
+	inferredChoices?: SetupChoices,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
+		const resolved = resolution?.configuration;
 		const configuration = structuredClone(written);
 		const streams = { ...configuration.streams };
 		const edits: SetupPlan['edits'] = [], blockers: string[] = [], notes: string[] = [];
@@ -395,6 +439,18 @@ function drafted(
 			configuration.managers ?? (Object.keys(written).length ? resolved?.managers ?? [] : []),
 		);
 		for (const selection of choices.streams) {
+			const configuredStream = resolved?.streams[selection.name];
+			const savedStream = baseline.saved?.streams.find(stream => stream.name === selection.name);
+			const previous = (binding: WorkflowBinding | undefined, saved: SetupWorkflow | undefined) =>
+				binding?.setup
+					? { ...binding.setup, file: binding.file }
+					: binding && binding.file === saved?.file
+					? saved
+					: undefined;
+			const previousStages = {
+				prepare: previous(configuredStream?.prepare.workflow, savedStream?.prepare),
+				release: previous(configuredStream?.release.workflow, savedStream?.release),
+			};
 			const offer = actionReleaseOffer(snapshot);
 			if (selection.actionRelease && !offer) {
 				blockers.push(`${selection.name}: GitHub Action metadata is required to adopt action release refs.`);
@@ -444,44 +500,17 @@ function drafted(
 			const updated: ReleaseStreamAsWrittenInRepository = {
 				...current,
 				packages: selection.packages,
-				versionScope: selection.versionScope,
+				...(selection.versionScope !== configuredStream?.versionScope ? { versionScope: selection.versionScope } : {}),
 				mustPublish: required,
 				...(selection.versionSource ? { versionSource: selection.versionSource } : {}),
 				...(selection.versionFiles ? { versionFiles: selection.versionFiles } : {}),
 				...(selection.publicationNeeds ? { publicationNeeds: selection.publicationNeeds } : {}),
 				...(selection.companionModules?.length ? { companionModules: selection.companionModules } : {}),
+				credentials: current.credentials ?? [],
 			};
 			if (!selection.companionModules?.length) delete updated.companionModules;
 			if (!selection.versionSource) delete updated.versionSource;
 			if (!selection.publicationNeeds) delete updated.publicationNeeds;
-			const credentialRequests = streamCredentialRequests(selection, snapshot.files);
-			for (const { file, job } of credentialRequests.unresolvedJobs) {
-				blockers.push(
-					`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
-				);
-			}
-			const granted = credentialRequests.requests;
-			const credentials = [
-				...new Set([
-					...(current.credentials ?? []),
-					...granted.map(entry => entry.alias),
-				]),
-			];
-			if (credentials.length) updated.credentials = credentials;
-			for (const entry of new Map(granted.map(entry => [JSON.stringify(entry), entry])).values()) {
-				const environment = entry.environment;
-				if (environment?.includes('${{')) {
-					blockers.push(
-						`${entry.file}: give the job that requests ${entry.alias} a fixed environment name. Beepboop grants a credential to one named environment.`,
-					);
-					continue;
-				}
-				notes.push(
-					`${entry.file}: when the repository owner merges this PR, Beepboop grants it the stored ${entry.alias} secret for the ${entry.operation} operation${
-						environment === undefined ? '' : ` in the ${environment} environment`
-					}.`,
-				);
-			}
 			const workflows = current.workflows ?? {};
 			const clearBackfill = (name: string) =>
 				workflows[name]?.backfill === true || resolved?.streams[selection.name]?.workflows[name]?.backfill
@@ -490,6 +519,16 @@ function drafted(
 			const bindings = Object.fromEntries(
 				Object.entries(workflows).filter(([, value]) => value.mode !== observeMode),
 			);
+			if (selection.operations) {
+				const editable = inferredChoices?.streams.find(stream => stream.name === selection.name)?.operations ?? [];
+				const kept = new Set(selection.operations.map(entry => entry.name));
+				for (const operation of editable) {
+					if (kept.has(operation.name)) continue;
+					if (resolution?.workflowsFromPresets.get(selection.name)?.has(operation.name)) {
+						blockers.push(`${selection.name}: remove ${operation.name} from its configuration preset.`);
+					} else delete bindings[operation.name];
+				}
+			}
 			for (const entry of selection.observe ?? []) {
 				const observed: WorkflowBindingAsWrittenInRepository = {
 					...workflows[entry.name],
@@ -633,8 +672,19 @@ function drafted(
 					};
 				}
 				if (shared) continue;
+				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
+				const migration = operation === releaseOperation && inherited?.file === workflow.file && before
+					? setupEditsWithBeginOperationMigratedFromPromoteToRelease(
+						[],
+						{ [path]: before },
+						streamsConfiguringAnOperationNamedPromote(resolved),
+						baseline.workflowAccess ?? { kind: 'granted' },
+					)
+					: undefined;
+				const migrated = migration?.edits[0]?.after;
+				if (migration) notes.push(...migration.notes);
 				const generated = yield* Effect.fromResult(integrateWorkflow(
-					snapshot,
+					migrated ? { ...snapshot, files: { ...snapshot.files, [path]: migrated } } : snapshot,
 					selection.name,
 					operation,
 					workflow,
@@ -645,14 +695,17 @@ function drafted(
 					operation === releaseOperation && selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
+					previousStages[operation],
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
-				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 			if (selection.versionLands) {
 				updated.prepare = { ...updated.prepare, versionLands: selection.versionLands };
+				if (selection.versionLands === 'via-direct-commit' && current.prepare?.versionLands !== 'via-direct-commit') {
+					delete updated.prepare.versionPrMerge;
+				}
 			}
 			if (selection.actionRelease && selection.release) {
 				const file = actionAliasesWorkflowFile(selection.name);
@@ -716,6 +769,12 @@ function drafted(
 					(backfill ? selected : published).filter(pkg => publications.includes(packageId(pkg))),
 					choices.actionsRevision,
 					required.filter(id => publications.includes(id)),
+					false,
+					undefined,
+					previous(
+						configuredStream?.workflows[operation],
+						savedStream?.operations?.find(entry => entry.name === operation),
+					),
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
@@ -731,7 +790,7 @@ function drafted(
 					selected,
 					choices.actionsRevision,
 					required,
-					published,
+					releasedPackages,
 					workflowPublishesGitHubRelease(
 						snapshot,
 						selection,
@@ -741,11 +800,44 @@ function drafted(
 					selection.actionRelease
 						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
 						: undefined,
+					previousStages,
 				));
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
 				const path = workflowPath(selection.release.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
+			}
+			const credentialRequests = streamCredentialRequests(selection, {
+				...snapshot.files,
+				...Object.fromEntries(edits.map(edit => [edit.path, edit.after])),
+			});
+			for (const { file, job } of credentialRequests.unresolvedJobs) {
+				blockers.push(
+					`${file}: list the credential aliases of job ${job} as literal JSON. Beepboop grants the aliases that setup reads from the workflow.`,
+				);
+			}
+			const granted = credentialRequests.requests;
+			const credentials = [
+				...new Set([
+					...(current.credentials ?? []),
+					...granted.map(entry => entry.alias),
+				]),
+			];
+			if (credentials.length) updated.credentials = credentials;
+			else if (current.credentials === undefined) delete updated.credentials;
+			for (const entry of new Map(granted.map(entry => [JSON.stringify(entry), entry])).values()) {
+				const environment = entry.environment;
+				if (environment?.includes('${{')) {
+					blockers.push(
+						`${entry.file}: give the job that requests ${entry.alias} a fixed environment name. Beepboop grants a credential to one named environment.`,
+					);
+					continue;
+				}
+				notes.push(
+					`${entry.file}: when the repository owner merges this PR, Beepboop grants it the stored ${entry.alias} secret for the ${entry.operation} operation${
+						environment === undefined ? '' : ` in the ${environment} environment`
+					}.`,
+				);
 			}
 		}
 		const [firstDispatched, ...laterDispatched] = choices.streams.flatMap(stream =>
@@ -767,20 +859,34 @@ function drafted(
 		if (fresh && Object.hasOwn(streams, defaultStreamName)) configuration.extends = [defaultPreset];
 		configuration.streams = streams;
 		configuration.managers = [...managers].sort();
+		const before = snapshot.files[configurationPath] ?? '';
+		const stored = yield* fromJson(before || '{}');
+		const configurationToWrite = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
+		const proposed = yield* Effect.result(
+			resolution
+				? resolution.resolveChange(configurationToWrite)
+				: resolveConfiguration(configurationToWrite, () => Effect.undefined).pipe(
+					Effect.map(next => next.configuration),
+				),
+		);
 		const validated = Result.gen(function*() {
-			const mergedConfiguration = resolved ? yield* mergeConfiguration({ ...resolved }, configuration) : configuration;
-			const legacy = yield* parseRepositoryConfiguration(mergedConfiguration);
+			const proposedConfiguration = yield* proposed;
 			const proposedSnapshot: Snapshot = {
 				...snapshot,
 				files: { ...snapshot.files, ...Object.fromEntries(edits.map(edit => [edit.path, edit.after])) },
 				paths: [...new Set([...snapshot.paths, ...edits.map(edit => edit.path)])],
 			};
 			const found = yield* Result.try({
-				try: () => validateAgainst(legacy, discover(proposedSnapshot, legacy.managers), proposedSnapshot),
+				try: () =>
+					validateAgainst(
+						proposedConfiguration,
+						discover(proposedSnapshot, proposedConfiguration.managers),
+						proposedSnapshot,
+					),
 				catch: toDomainError,
 			});
 			return {
-				configuration: legacy,
+				configuration: proposedConfiguration,
 				found: blocking(found).map(entry => entry.message),
 			};
 		});
@@ -791,9 +897,6 @@ function drafted(
 		} else {
 			blockers.push(validated.failure.message);
 		}
-		const before = snapshot.files[configurationPath] ?? '';
-		const stored = yield* fromJson(before || '{}');
-		const configurationToWrite = withoutDefaults(canonicalConfiguration(configuration, inventory.packages), stored);
 		// Do not reformat an unchanged configuration simply to make a PR.
 		const after = structurallyEqual(stored, configurationToWrite)
 			? before

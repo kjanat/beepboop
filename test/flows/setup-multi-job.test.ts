@@ -127,6 +127,55 @@ test('setup adopts a publish workflow that already runs Beepboop in several jobs
 	}
 });
 
+test('a preserved multi-job workflow cannot apply changes to its stored credential mapping', async () => {
+	const repository = refsRepository();
+	const api = bearer(world, await world.cliSession());
+	const original = { CARGO_REGISTRY_TOKEN: 'crates-io', NODE_AUTH_TOKEN: 'npm-token' };
+	world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify({
+			streams: {
+				'git-remote-refs': {
+					packages,
+					mustPublish: packages,
+					release: {
+						workflow: {
+							file: 'publish.yml',
+							publications: packages,
+							setup: { job: 'crates-io', credentials: original },
+						},
+					},
+				},
+			},
+		}),
+	}, 'Record the existing credential mapping');
+	const inspected = await discoverSetup(api, repository.name);
+	expect(inspected.blockers).toEqual([]);
+	const release = inspected.choices.streams[0]?.release;
+	if (!release) throw new Error('missing release workflow');
+	expect(release.credentials).toEqual(original);
+	release.credentials = { NODE_AUTH_TOKEN: 'npm-token', CARGO_REGISTRY_TOKEN: 'crates-io' };
+	expect((await previewSetup(api, repository.name, inspected.choices)).blockers).toEqual([]);
+	delete release.credentials;
+	expect((await previewSetup(api, repository.name, inspected.choices)).blockers).toEqual([]);
+	const edits: Record<string, string>[] = [{ CARGO_REGISTRY_TOKEN: 'new-key' }, {}];
+	for (const edited of edits) {
+		release.credentials = edited;
+		const plan = await previewSetup(api, repository.name, inspected.choices);
+		expect(plan.edits.some(edit => edit.path.endsWith('.yml'))).toBe(false);
+		expect(plan.blockers).toContain(
+			'publish.yml: setup preserves this multi-job workflow. Choose “Create a release workflow” under Release workflow to generate the selected mappings. To keep this workflow, edit the credential steps in job crates-io and the git-remote-refs stream’s release credential mappings in .github/beepboop.json together.',
+		);
+	}
+	release.file = 'release-from-setup.yml';
+	release.job = 'publish';
+	release.commands = 'beepboop publish';
+	release.credentials = { CARGO_REGISTRY_TOKEN: 'new-key' };
+	const generated = await previewSetup(api, repository.name, inspected.choices);
+	expect(generated.blockers).toEqual([]);
+	expect(generated.edits.find(edit => edit.path.endsWith('/release-from-setup.yml'))?.after)
+		.toContain('{"CARGO_REGISTRY_TOKEN":"new-key"}');
+});
+
 test('setup names each gap in a workflow that runs Beepboop in several jobs', async () => {
 	const broken = workflow
 		.replace('"id": "pkg:npm/git-remote-refs"', '"id": "pkg:npm/other"')

@@ -1222,6 +1222,36 @@ for (const [file, content] of [['mise.toml', '[tools]\nnode = "24"\n'], ['.tool-
 	});
 }
 
+test('adopting a custom publish action checks its credential mappings against the proposed job setup', async () => {
+	const repository = widget(world.github, { configured: false });
+	const api = bearer(world, await world.cliSession());
+	const path = '.github/workflows/publish.yml';
+	const source = world.github.file(repository, path);
+	if (!source) throw new Error('missing workflow');
+	const credentials = { NODE_AUTH_TOKEN: 'existing-alias' };
+	world.github.push(repository, {
+		[path]: source.replace(
+			'      - run: npm publish',
+			[
+				'      - uses: kjanat/beepboop/actions/publish@v1',
+				'        with:',
+				'          execution-id: ${{ steps.begin.outputs.execution-id }}',
+				`          credentials: '${JSON.stringify(credentials)}'`,
+			].join('\n'),
+		),
+	}, 'Use a custom publish step');
+	const choices = credentialChoices('publish.yml', '');
+	const release = choices.streams[0]?.release;
+	if (!release) throw new Error('missing release');
+	release.credentials = credentials;
+	expect((await previewSetup(api, repository.name, choices)).blockers).toEqual([]);
+	release.credentials = { NODE_AUTH_TOKEN: 'new-alias' };
+	const plan = await previewSetup(api, repository.name, choices);
+	expect(plan.blockers).toContain(
+		'publish.yml: update the credential mappings in job publish to match the selected environment variables and aliases before adopting this workflow.',
+	);
+});
+
 test('setup refuses credentials that no setup command receives', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
@@ -1887,6 +1917,16 @@ test('adoption can add a standalone backfill without delegating release publicat
 	const revisedBinding = JSON.parse(revisedConfig?.after ?? '{}').streams.main.workflows['npm-backfill'];
 	expect(revisedBinding.needs).toEqual(['release']);
 	expect(revisedBinding.backfill).toBe(false);
+	const removed = await Effect.runPromise(parseSetupPlan(
+		(await api('/api/repositories/setup/preview', {
+			repository: repository.name,
+			choices: { streams: [{ ...stream, operations: [] }] },
+		})).body,
+	));
+	expect(removed.blockers).toEqual([]);
+	const removedConfig = removed.edits.find(edit => edit.path === '.github/beepboop.json');
+	expect(removedConfig).toBeDefined();
+	expect(JSON.parse(removedConfig?.after ?? '{}').streams.main.workflows?.['npm-backfill']).toBeUndefined();
 });
 
 test('an operation workflow holding plain crate lines is regenerated like the release workflow', async () => {
@@ -2365,6 +2405,19 @@ test('the adoption text uses the publishWhen a preset supplies', async () => {
 	const text = await releaseText({ stream: widgetStream({}, 'version-pr-merged'), preset: true });
 	expect(text).toContain('without a start follows `publishWhen: version-pr-merged`');
 	expect(text).not.toContain('approved-in-beepboop');
+});
+
+test('a preset with direct commits and PR-triggered publication describes approval for unstarted releases', async () => {
+	const text = await releaseText({
+		stream: widgetStream({ versionLands: 'via-direct-commit' }, 'version-pr-merged'),
+		preset: true,
+	});
+	expect(text).toContain('Beepboop pushes the version commit itself.');
+	expect(text).toContain(
+		'A direct version commit made outside a release start waits for you to publish it in Beepboop.',
+	);
+	expect(text).not.toContain('Merging the version PR publishes it');
+	expect(text).not.toContain('Beepboop opens the version PR');
 });
 
 test('the adoption text describes a direct-commit release without a version PR', async () => {
@@ -3238,6 +3291,48 @@ test('a package ticked again in an observed stream becomes required again', () =
 		streams: [{ ...stream, packages: [npm, go] }],
 	}).streams[0];
 	expect(unticked).toMatchObject({ packages: [npm], mustPublish: [npm] });
+});
+
+test('shared preparation covers the stream while a separate workflow owns its JSR publication', async () => {
+	const repository = world.github.create('octo/dual', {
+		'package.json': npmManifest('dual', '1.0.0'),
+		'jsr.json': jsonFile({ name: '@octo/dual', version: '1.0.0', exports: './mod.ts' }),
+		'mod.ts': 'export const value = 1;\n',
+	});
+	const npm = 'pkg:npm/dual', jsr = 'pkg:jsr/%40octo/dual';
+	const shared = { file: 'release.yml', existingTriggers: 'keep-and-report' as const, publicationSteps: {} };
+	const api = bearer(world, await world.cliSession());
+	const plan = await previewSetup(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			versionScope: 'one-for-stream',
+			packages: [npm, jsr],
+			mustPublish: [npm, jsr],
+			prepare: { ...shared, job: 'prepare', commands: 'npm test' },
+			release: { ...shared, job: 'release', commands: ledgerCommand },
+			operations: [{
+				...shared,
+				name: configuredOperationNamed('publish-jsr'),
+				file: 'publish-jsr.yml',
+				commands: 'npx jsr publish',
+				needs: ['release'],
+				publications: [jsr],
+			}],
+		}],
+	});
+	expect(plan.blockers).toEqual([]);
+	const edit = (path: string) => defined(plan.edits.find(edit => edit.path === path)).after;
+	const stream = JSON.parse(edit('.github/beepboop.json')).streams.main;
+	expect(stream.packages.toSorted()).toEqual([jsr, npm]);
+	expect(stream.prepare.workflow.file).toBe('release.yml');
+	expect(stream.release.workflow.publications).toContain(npm);
+	expect(stream.release.workflow.publications).not.toContain(jsr);
+	expect(stream.workflows['publish-jsr'].publications).toEqual([jsr]);
+	const sharedWorkflow = edit('.github/workflows/release.yml');
+	expect(sharedWorkflow).toContain('actions/prepare@');
+	expect(sharedWorkflow).toContain('actions/publish@');
+	expect(sharedWorkflow).not.toContain(jsr);
+	expect(edit('.github/workflows/publish-jsr.yml')).toContain(jsr);
 });
 
 test('a shared preparation and publication workflow keeps step comments and its missing final newline', async () => {

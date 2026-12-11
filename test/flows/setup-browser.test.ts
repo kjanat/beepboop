@@ -13,13 +13,7 @@ import type { GrantDelivery } from '@/domain/credential-grants.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { initialSetupBranch, updateBranch } from '@/domain/setup-branches.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
-import {
-	alwaysStarted,
-	existingTriggersQuestion,
-	startFromEffect,
-	versionPrMergeSentences,
-	versionPrMerges,
-} from '@/domain/setup-terms.ts';
+import { existingTriggersQuestion, versionPrMerges } from '@/domain/setup-terms.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -52,6 +46,7 @@ let world: World;
 let window: Window;
 const globals = [
 	'document',
+	'Event',
 	'HTMLFormElement',
 	'HTMLInputElement',
 	'HTMLSelectElement',
@@ -96,6 +91,17 @@ function control<T extends Element>(parent: HTMLElement | Window['document'], ti
 	const control = label && dom.find(label, 'input,select,textarea', type);
 	if (!control) throw new Error(`Missing control: ${title}`);
 	return control;
+}
+function button(parent: HTMLElement, title: string) {
+	const match = [...parent.querySelectorAll('button')].find(button => button.textContent === title);
+	if (!match) throw new Error(`Missing button: ${title}`);
+	return match;
+}
+function proposedFile(form: HTMLFormElement, path: string) {
+	const edit = [...form.querySelectorAll('.setup-result details')].find(details =>
+		details.querySelector('summary')?.textContent === path
+	);
+	return edit?.querySelector('pre:last-child')?.textContent;
 }
 function changed(control: HTMLInputElement | HTMLSelectElement) {
 	control.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -215,7 +221,7 @@ test('new publishing workflows get editable filenames, jobs and triggers automat
 	const filename = control(publishing, 'Workflow file (you can rename it)', window.HTMLInputElement);
 	expect(filename.value).toBe('release-widget.yml');
 	expect(control(publishing, 'Which job publishes these packages?', window.HTMLSelectElement).disabled).toBe(true);
-	expect(control(publishing, `existingTriggers: ${existingTriggersQuestion}`, window.HTMLSelectElement).disabled).toBe(
+	expect(control(publishing, existingTriggersQuestion, window.HTMLSelectElement).disabled).toBe(
 		true,
 	);
 	expect(control(publishing, 'Shell commands that publish the selected packages', window.HTMLTextAreaElement).value)
@@ -234,6 +240,114 @@ test('new publishing workflows get editable filenames, jobs and triggers automat
 	commands.dispatchEvent(new window.Event('input', { bubbles: true }));
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(true);
 	await expect(act(form, 'apply')).rejects.toThrow('Preview these choices again');
+});
+
+test('credential rows are reviewed, reopened and removed from the release workflow', async () => {
+	const repository = widget(world.github, { configured: false });
+	const form = await open(repository.name);
+	const release = role(form, 'release');
+	change(control(release, 'Release workflow', window.HTMLSelectElement), 'new');
+	await act(form, 'preview');
+	expect(button(form, 'Open setup PR').disabled).toBe(false);
+
+	button(release, 'Map a credential').click();
+	expect(button(form, 'Open setup PR').disabled).toBe(true);
+	change(control(release, 'Environment variable', window.HTMLInputElement), 'NODE_AUTH_TOKEN');
+	change(control(release, 'Stored credential name', window.HTMLInputElement), 'registry-token');
+	await act(form, 'preview');
+	const path = '.github/workflows/release-widget.yml';
+	expect(proposedFile(form, path)).toContain('{"NODE_AUTH_TOKEN":"registry-token"}');
+	await act(form, 'apply');
+	world.github.merge(repository, 1);
+
+	const reopened = await open(repository.name);
+	const configured = role(reopened, 'release');
+	expect(control(configured, 'Environment variable', window.HTMLInputElement).value).toBe('NODE_AUTH_TOKEN');
+	expect(control(configured, 'Stored credential name', window.HTMLInputElement).value).toBe('registry-token');
+	await act(reopened, 'preview');
+	expect(reopened.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
+	button(configured, 'Remove mapping').click();
+	await act(reopened, 'preview');
+	const updated = proposedFile(reopened, path);
+	expect(updated).toBeDefined();
+	expect(updated).not.toContain('registry-token');
+});
+
+test('stored credential changes reach preparation and publishing shell commands in their shared workflow', async () => {
+	const repository = widget(world.github, { configured: false });
+	const api = bearer(world, await world.cliSession());
+	const credentials = { REGISTRY_TOKEN: 'old-token' };
+	const workflow = {
+		file: 'ship.yml',
+		existingTriggers: 'keep-and-report' as const,
+		publicationSteps: {},
+		credentials,
+	};
+	await applyChoices(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			packages: ['pkg:npm/widget'],
+			mustPublish: ['pkg:npm/widget'],
+			versionScope: 'one-for-stream',
+			prepare: { ...workflow, job: 'prepare', commands: './scripts/check.sh' },
+			release: { ...workflow, job: 'publish', commands: './scripts/publish.sh' },
+		}],
+	});
+	world.github.merge(repository, 1);
+	const form = await open(repository.name);
+	const preparation = role(form, 'prepare');
+	change(control(preparation, 'Stored credential name', window.HTMLInputElement), 'new-token');
+	button(role(form, 'release'), 'Remove mapping').click();
+	await act(form, 'preview');
+	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	const path = '.github/workflows/ship.yml';
+	const updated = proposedFile(form, path);
+	expect(updated).toContain("fromJSON(steps.beepboop_credentials.outputs.values)['new-token']");
+	expect(updated).not.toContain('old-token');
+	expect(updated?.match(/actions\/credentials@/g)).toHaveLength(1);
+	expect(form.querySelector('.setup-result')?.textContent).not.toContain('grants it the stored old-token');
+
+	const authored = world.github.file(repository, path)?.replace('./scripts/check.sh', './scripts/check.sh --custom');
+	if (!authored) throw new Error('Missing preparation workflow');
+	world.github.push(repository, { [path]: authored }, 'Customize preparation');
+	await act(form, 'preview');
+	expect(button(form, 'Open setup PR').disabled).toBe(true);
+	expect(form.querySelector('.setup-result')?.textContent).toContain('credential steps differ from the saved setup');
+});
+
+test('publication order and additional workflows can be set up using the inspected packages', async () => {
+	const repository = world.github.create('octo/pair', {
+		'core/package.json': npmManifest('pair-core', '1.0.0'),
+		'cli/package.json': npmManifest('pair-cli', '1.0.0'),
+	});
+	const form = await open(repository.name);
+	button(form, 'Add publication rule').click();
+	change(control(form, 'Publication', window.HTMLSelectElement), 'pkg:npm/pair-cli');
+	toggle(control(form, 'pair-core on npm', window.HTMLInputElement), true);
+	button(form, 'Add workflow').click();
+	change(control(form, 'Operation name', window.HTMLInputElement), 'notify');
+	change(control(form, 'Workflow filename', window.HTMLInputElement), 'notify.yml');
+	button(form, 'Add prerequisite operation').click();
+	change(control(form, 'Prerequisite operation', window.HTMLInputElement), 'release');
+	control(form, 'Shell commands to run', window.HTMLTextAreaElement).value = './scripts/announce.sh';
+	await act(form, 'preview');
+	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	expect(JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}')).toMatchObject({
+		streams: {
+			main: {
+				publicationNeeds: { 'pkg:npm/pair-cli': ['pkg:npm/pair-core'] },
+				workflows: { notify: { file: 'notify.yml', needs: ['release'], publications: [] } },
+			},
+		},
+	});
+	expect(proposedFile(form, '.github/workflows/notify.yml')).toContain('./scripts/announce.sh');
+
+	button(form, 'Add publication rule').click();
+	const order = dom.find(form, '[data-field="publicationNeeds"] .setup-list-row:last-child', window.HTMLElement);
+	if (!order) throw new Error('Missing publication rule');
+	change(control(order, 'Publication', window.HTMLSelectElement), 'pkg:npm/pair-core');
+	toggle(control(order, 'pair-cli on npm', window.HTMLInputElement), true);
+	await expect(act(form, 'preview')).rejects.toThrow('Remove a prerequisite to break the cycle');
 });
 
 test('managed preparation hides and disables all job and command inputs', async () => {
@@ -282,7 +396,7 @@ jobs:
 	expect(control(publishing, 'Publishing step for widget', window.HTMLSelectElement).value).toBe('publish');
 	expect(control(publishing, 'Shell commands that publish the selected packages', window.HTMLTextAreaElement).disabled)
 		.toBe(true);
-	expect(control(publishing, `existingTriggers: ${existingTriggersQuestion}`, window.HTMLSelectElement).disabled).toBe(
+	expect(control(publishing, existingTriggersQuestion, window.HTMLSelectElement).disabled).toBe(
 		false,
 	);
 	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'publish.yml');
@@ -315,6 +429,19 @@ jobs:
 	expect(commands.required).toBe(true);
 	expect(commands.disabled).toBe(false);
 
+	button(form, 'Add workflow').click();
+	const operation = dom.find(form, '[data-extra-operation]', window.HTMLElement);
+	if (!operation) throw new Error('Missing additional workflow');
+	toggle(control(operation, 'package-b on npm', window.HTMLInputElement), true);
+	expect(publishing.textContent).not.toContain('Publishing step for package-b');
+	expect(mapping('package-a').value).toBe('publish_a');
+	const timing = control(operation, 'Run this workflow', window.HTMLSelectElement);
+	change(timing, 'backfill');
+	expect(mapping('package-b').value).toBe('');
+	change(timing, 'after');
+	button(operation, 'Remove workflow').click();
+	expect(mapping('package-b').value).toBe('');
+
 	// A single-package suggestion must not become an explicit mapping after adding packages again.
 	const packageB = control(form, 'package-b (packages/b/package.json)', window.HTMLInputElement);
 	toggle(packageB, false);
@@ -333,6 +460,11 @@ jobs:
 	expect(mapping('package-b').value).toBe('publish_a');
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
+	await act(form, 'apply');
+	world.github.merge(repository, 1);
+	const reopened = await open(repository.name);
+	await act(reopened, 'preview');
+	expect(reopened.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
 });
 
 test('Cargo setup creates one workflow with preparation and publishing jobs', async () => {
@@ -567,6 +699,33 @@ test('an observed stream rejects a package its workflows do not publish', async 
 	control(form, 'a (packages/a/package.json)', window.HTMLInputElement).checked = false;
 	control(form, 'b (packages/b/package.json)', window.HTMLInputElement).checked = true;
 	await expect(act(form, 'preview')).rejects.toThrow('not published by the observed workflows');
+
+	button(form, 'Add workflow').click();
+	const operation = dom.find(form, '[data-extra-operation]', window.HTMLElement);
+	if (!operation) throw new Error('Missing additional workflow');
+	change(control(operation, 'Operation name', window.HTMLInputElement), 'publish-b');
+	change(control(operation, 'Workflow filename', window.HTMLInputElement), 'publish-b.yml');
+	button(operation, 'Add prerequisite operation').click();
+	change(control(operation, 'Prerequisite operation', window.HTMLInputElement), 'observe-release');
+	toggle(control(operation, 'release', window.HTMLInputElement), true);
+	toggle(control(operation, 'b on npm', window.HTMLInputElement), true);
+	control(operation, 'Shell commands to run', window.HTMLTextAreaElement).value = 'npm --prefix packages/b publish';
+	await act(form, 'preview');
+	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	const config = JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}');
+	expect(config.streams.main.workflows['publish-b']).toMatchObject({
+		publications: ['pkg:npm/b'],
+		needs: ['observe-release'],
+		needsJobs: { 'observe-release': ['release'] },
+	});
+	await act(form, 'apply');
+	world.github.merge(repository, 1);
+	const reopened = await open(repository.name);
+	const stored = dom.find(reopened, '[data-extra-operation]', window.HTMLElement);
+	if (!stored) throw new Error('Missing configured workflow');
+	expect(control(stored, 'Prerequisite operation', window.HTMLInputElement).value).toBe('observe-release');
+	expect(control(stored, 'release', window.HTMLInputElement).checked).toBe(true);
+	expect(control(stored, 'b on npm', window.HTMLInputElement).checked).toBe(true);
 });
 
 test('an observed workflow keeps its needs, its publications without a box and the optional packages', async () => {
@@ -736,7 +895,7 @@ test('a tag publisher gets a Beepboop release workflow that only pushes the tag'
 	toggle(
 		control(
 			form,
-			'Keep release.yml with their own triggers; Beepboop observes their runs and publications',
+			'Keep existing workflow triggers',
 			window.HTMLInputElement,
 		),
 		false,
@@ -751,7 +910,7 @@ test('an inferred stream keeps its workflow until observation is cleared', async
 	const form = await open('octo/plugin');
 	const keep = control(
 		form,
-		'Keep release.yml with their own triggers; Beepboop observes their runs and publications',
+		'Keep existing workflow triggers',
 		window.HTMLInputElement,
 	);
 	expect(keep.checked).toBe(true);
@@ -783,6 +942,7 @@ test('the dashboard renders a control for every stream and publication workflow 
 		expect([field, form.querySelector(`[data-field~="${field}"]`) !== null]).toEqual([field, true]);
 	}
 	expect(form.querySelector('[data-field="actionRelease"]')).toBeNull();
+	expect(form.querySelectorAll('textarea[data-field]:not([data-field="commands"])')).toHaveLength(0);
 	const publishing = role(form, 'release');
 	for (const field of workflowFields) {
 		expect([field, publishing.querySelector(`[data-field~="${field}"]`) !== null]).toEqual([field, true]);
@@ -798,16 +958,15 @@ test('the dashboard proposes the crate binary for Unix targets and writes edited
 	expect(publishing.textContent).toContain('tool leaves out Windows: tool depends on nix, which build only for Unix.');
 	const prefix = control(publishing, 'Version tag prefix (optional)', window.HTMLInputElement);
 	prefix.value = 'tool-v';
-	const versionFiles = dom.find(form, '[data-field="versionFiles"]', window.HTMLTextAreaElement);
-	if (!versionFiles) throw new Error('Missing versionFiles editor');
-	versionFiles.value = '[{';
-	await expect(act(form, 'preview')).rejects.toThrow('versionFiles is not valid JSON.');
-	versionFiles.value = '{"path": 1}';
-	await expect(act(form, 'preview')).rejects.toThrow('versionFiles: Expected array');
-	versionFiles.value = '';
+	button(form, 'Add version file').click();
+	change(control(form, 'File path', window.HTMLInputElement), 'metadata.json');
+	change(control(form, 'File format', window.HTMLSelectElement), 'json');
 	await act(form, 'preview');
 	const result = form.querySelector('.setup-result')?.textContent ?? '';
 	expect(result).toContain('"tagPrefix": "tool-v"');
+	expect(JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}')).toMatchObject({
+		streams: { main: { versionFiles: [{ path: 'metadata.json', format: 'json', key: ['version'] }] } },
+	});
 	expect(result.replace(/\s+/g, '')).toContain('"targets":["linux-amd64","linux-arm64","darwin-amd64","darwin-arm64"]');
 	expect(result).toContain('build-tool:');
 });
@@ -824,7 +983,7 @@ test('the dashboard asks for startFrom, versionLands and publishWhen without pic
 	expect(starts.map(input => [input.getAttribute('value'), input.checked])).toEqual([
 		['action', false],
 	]);
-	expect(form.textContent).toContain(`${startFromEffect} ${alwaysStarted.replaceAll('`', '')}`);
+	expect(form.textContent).toContain('authorizes publication once the version lands and checks pass');
 	await act(form, 'preview');
 	const asked = form.querySelector('.setup-result')?.textContent ?? '';
 	expect(asked).not.toContain('"publishWhen"');
@@ -844,9 +1003,7 @@ test('the dashboard selects versionPrMerge manual and writes the method chosen i
 	const form = await open(toolRepository().name);
 	const merging = dom.find(form, '[data-field="versionPrMerge"]', window.HTMLSelectElement);
 	if (!merging) throw new Error('Missing versionPrMerge select');
-	expect([...merging.options].map(option => [option.value, option.textContent])).toEqual(
-		versionPrMerges.map(value => [value, `${value}: ${versionPrMergeSentences[value].replaceAll('`', '')}`]),
-	);
+	expect([...merging.options].map(option => option.value)).toEqual([...versionPrMerges]);
 	expect(merging.value).toBe('manual');
 	await act(form, 'preview');
 	expect(form.querySelector('.setup-result')?.textContent ?? '').not.toContain('versionPrMerge');
@@ -855,6 +1012,122 @@ test('the dashboard selects versionPrMerge manual and writes the method chosen i
 	expect((form.querySelector('.setup-result')?.textContent ?? '').replace(/\s+/g, '')).toContain(
 		'"prepare":{"versionPrMerge":"rebase"}',
 	);
+});
+
+test('preset policies control the form without creating repository overrides', async () => {
+	const repository = toolRepository();
+	const api = bearer(world, await world.cliSession());
+	await applyChoices(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			packages: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
+			release: {
+				file: 'release.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: 'cargo publish',
+				publicationSteps: {},
+			},
+		}],
+	});
+	world.github.merge(repository, 1);
+	world.github.create('octo/presets', {
+		'release.json': JSON.stringify({
+			streams: {
+				main: {
+					startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
+					prepare: { versionLands: 'via-direct-commit', versionPrMerge: 'squash' },
+					release: { publishWhen: 'version-pr-merged' },
+				},
+			},
+		}),
+	});
+	const path = '.github/beepboop.json';
+	const config = world.github.file(repository, path) ?? '';
+	world.github.push(repository, {
+		[path]: config.replace('"beepboop:default"', '"beepboop:default", "github>octo/presets:release"'),
+	}, 'Inherit release policies');
+	const form = await open(repository.name);
+	const landing = control(form, 'How a new version reaches the default branch', window.HTMLSelectElement);
+	const merging = control(form, 'Who merges the version PR', window.HTMLSelectElement);
+	const publishing = control(form, 'When a version changes without a release start', window.HTMLSelectElement);
+	const starts = control(form, 'Allow releases to start from GitHub Actions', window.HTMLInputElement);
+	expect(starts.checked).toBe(true);
+	expect(landing.value).toBe('');
+	expect(merging.disabled).toBe(true);
+	expect([...publishing.options].find(option => option.value === 'version-pr-merged')?.disabled).toBe(true);
+	expect(landing.selectedOptions[0]?.textContent).toContain('signed commit');
+	expect(publishing.selectedOptions[0]?.textContent).toContain('Direct version commits wait for approval');
+	await act(form, 'preview');
+	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
+	const summary = form.querySelector('.setup-result')?.textContent;
+	expect(summary).toContain(
+		'A direct version commit made outside a release start waits for you to publish it in Beepboop.',
+	);
+	expect(summary).not.toContain('Until you do');
+	expect(summary).not.toContain('Merging the version PR publishes it');
+	change(landing, 'via-version-pr');
+	expect(merging.disabled).toBe(false);
+	expect(publishing.selectedOptions[0]?.textContent).toContain('version pull request merges');
+	expect(merging.selectedOptions[0]?.textContent).toContain('squash');
+	change(merging, 'manual');
+	toggle(starts, false);
+	await act(form, 'preview');
+	const proposed = JSON.parse(proposedFile(form, path) ?? '{}').streams.main;
+	expect(proposed.prepare).toMatchObject({ versionLands: 'via-version-pr', versionPrMerge: 'manual' });
+	expect(proposed.release.publishWhen).toBeUndefined();
+	expect(proposed.startFrom).toEqual([]);
+});
+
+test('switching from a configured version PR to direct commits only offers applicable publication policies', async () => {
+	const repository = toolRepository();
+	const api = bearer(world, await world.cliSession());
+	await applyChoices(api, repository.name, {
+		streams: [{
+			name: defaultStreamName,
+			packages: ['pkg:cargo/tool'],
+			mustPublish: ['pkg:cargo/tool'],
+			versionScope: 'one-for-stream',
+			versionLands: 'via-version-pr',
+			versionPrMerge: 'squash',
+			publishWhen: 'version-pr-merged',
+			release: {
+				file: 'release.yml',
+				job: 'publish',
+				existingTriggers: 'keep-and-report',
+				commands: 'cargo publish',
+				publicationSteps: {},
+			},
+		}],
+	});
+	world.github.merge(repository, 1);
+	const form = await open(repository.name);
+	const landing = control(form, 'How a new version reaches the default branch', window.HTMLSelectElement);
+	const merging = control(form, 'Who merges the version PR', window.HTMLSelectElement);
+	const publishing = control(form, 'When a version changes without a release start', window.HTMLSelectElement);
+	expect([landing.value, merging.value, publishing.value]).toEqual(['via-version-pr', 'squash', 'version-pr-merged']);
+	change(landing, 'via-direct-commit');
+	expect(merging.parentElement?.hasAttribute('hidden')).toBe(true);
+	expect(merging.disabled).toBe(true);
+	expect([...publishing.options].filter(option => !option.hidden).map(option => option.value)).toEqual([
+		'',
+		'approved-in-beepboop',
+		'version-commit-pushed',
+	]);
+	await expect(act(form, 'preview')).rejects.toThrow('Choose when to publish');
+	change(publishing, 'approved-in-beepboop');
+	await act(form, 'preview');
+	await act(form, 'apply');
+	const written = JSON.parse(world.github.file(repository, '.github/beepboop.json', updateBranch) ?? '{}');
+	expect(written.streams.main.prepare.versionLands).toBe('via-direct-commit');
+	expect(written.streams.main.prepare.versionPrMerge).toBeUndefined();
+	expect(written.streams.main.release.publishWhen).toBe('approved-in-beepboop');
+	change(landing, 'via-version-pr');
+	expect(merging.disabled).toBe(false);
+	expect(merging.value).toBe('squash');
+	expect([...publishing.options].find(option => option.value === 'version-pr-merged')?.disabled).toBe(false);
 });
 
 test('dashboard review displays Cargo publishing prerequisites for customized choices', async () => {

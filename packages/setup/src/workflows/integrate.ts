@@ -344,6 +344,7 @@ export function integrateWorkflow(
 	required: string[] = packages.map(packageId),
 	release = false,
 	distributionFiles?: string[],
+	previousWorkflow?: SetupWorkflow,
 ): Result.Result<Integration, DomainError> {
 	const path = workflowPath(choice.file), original = snapshot.files[path];
 	const document = githubActionsYamlDocument(
@@ -364,6 +365,7 @@ export function integrateWorkflow(
 				required,
 				release,
 				distributionFiles,
+				previousWorkflow,
 			),
 		catch: toDomainError,
 	});
@@ -396,6 +398,7 @@ export function integrateReleaseWorkflow(
 	published: Package[] = packages,
 	release = false,
 	distributionFiles?: string[],
+	previousStream?: { prepare?: SetupWorkflow; release?: SetupWorkflow },
 ): Result.Result<Integration, DomainError> {
 	return Result.gen(function*() {
 		const path = workflowPath(releaseWorkflow.file);
@@ -482,6 +485,7 @@ export function integrateReleaseWorkflow(
 				required,
 				operation === releaseOperation && release,
 				operation === releaseOperation ? distributionFiles : undefined,
+				previousStream?.[operation],
 			);
 			source = result.content;
 			blockers.push(...result.blockers);
@@ -533,6 +537,122 @@ function migratedSettings(
 		...Object.fromEntries(carriedKeys.flatMap(key => step[key] === undefined ? [] : [[key, step[key]]])),
 		...(env.length ? { env: Object.fromEntries(env) } : {}),
 	};
+}
+const missingCredentialRecipient =
+	'credentials need setup commands to receive them, or a beepboop_credentials step in the job';
+function credentialEnvironment(credentials: Readonly<Record<string, string>>, stepId = 'beepboop_credentials') {
+	return Object.fromEntries(
+		Object.entries(credentials).map(([name, alias]) => [
+			name,
+			expression(`fromJSON(steps.${stepId}.outputs.values)['${alias}']`),
+		]),
+	);
+}
+/** Check literal credential mappings before recording setup for an existing, independently authored job. */
+function receivesCredentialMapping(steps: Record<string, unknown>[], credentials: Record<string, string>): boolean {
+	return steps.some((step, index) => {
+		const action = beepboopAction(step.uses), inputs = object(step.with);
+		if (action === 'publish') {
+			return isDeepStrictEqual(safeDecode(credentialAliasesInput, String(inputs.credentials)).data, credentials);
+		}
+		if (action !== 'credentials' || typeof step.id !== 'string') return false;
+		const aliases = safeDecode(credentialAliasesInput, String(inputs.aliases)).data;
+		if (!Array.isArray(aliases) || !Object.values(credentials).every(alias => aliases.includes(alias))) return false;
+		const expected = Object.entries(credentialEnvironment(credentials, step.id));
+		return steps.slice(index + 1).some(command =>
+			typeof command.run === 'string' && expected.every(([name, value]) => object(command.env)[name] === value)
+		);
+	});
+}
+function credentialStep(uses: string, execution: string, aliases: string[]) {
+	return {
+		id: 'beepboop_credentials',
+		uses,
+		with: { 'execution-id': execution, aliases: JSON.stringify(aliases) },
+	};
+}
+
+/** Change only the credential wiring that still matches the setup and commands last recorded for this job. */
+function updateCredentialDelivery(
+	job: Record<string, unknown>,
+	steps: Record<string, unknown>[],
+	previous: SetupWorkflow,
+	next: Record<string, string>,
+	beginId: string,
+	action: string,
+): Result.Result<Record<string, unknown>[], string> {
+	const before = previous.credentials ?? {};
+	const execution = expression(`steps.${beginId}.outputs.execution-id`);
+	const aliases = [...new Set(Object.values(next))];
+	const result = [...steps];
+	const conflict = () =>
+		Result.fail(
+			'The workflow credential steps differ from the saved setup. Review their mappings in the workflow before changing them.',
+		);
+	let updated = false;
+	const publish = result.findIndex(step =>
+		step.id === 'beepboop_publish' && beepboopAction(step.uses) === 'publish'
+		&& object(step.with)['execution-id'] === execution
+	);
+	const publishStep = result[publish];
+	if (publishStep) {
+		const inputs = { ...object(publishStep.with) };
+		const stored = inputs.credentials === undefined
+			? {}
+			: safeDecode(credentialAliasesInput, String(inputs.credentials)).data;
+		if (!isDeepStrictEqual(before, stored)) return conflict();
+		if (aliases.length) inputs.credentials = JSON.stringify(next);
+		else delete inputs.credentials;
+		result[publish] = { ...publishStep, with: inputs };
+		updated = true;
+	}
+	const previousScript = previous.commands.split('\n').filter(line => line.trim() !== ledgerCommand).join('\n').trim();
+	const command = result.findIndex(step =>
+		typeof step.run === 'string' && (
+			step.id === 'beepboop_publish' || step.id === 'beepboop_action_build' || step.name === 'Prepare and validate'
+		)
+	);
+	const step = result[command];
+	if (step) {
+		if (typeof step.run !== 'string' || step.run.trim() !== previousScript) return conflict();
+		const env = { ...object(step.env) };
+		for (const [name, value] of Object.entries(credentialEnvironment(before))) {
+			if (env[name] !== value) return conflict();
+			delete env[name];
+		}
+		if (Object.keys(next).some(name => Object.hasOwn(env, name))) return conflict();
+		if (
+			readsStep(
+				[{ ...job, steps: undefined }, { ...step, env }, ...result.filter(other => other !== step)],
+				'beepboop_credentials',
+			)
+		) return conflict();
+		Object.assign(env, credentialEnvironment(next));
+		const changed = { ...step };
+		if (Object.keys(env).length) changed.env = env;
+		else delete changed.env;
+		result[command] = changed;
+		const index = result.findIndex(step => step.id === 'beepboop_credentials');
+		const oldAliases = [...new Set(Object.values(before))];
+		if (oldAliases.length || index >= 0) {
+			const existing = result[index];
+			if (
+				index !== command - 1 || !existing || beepboopAction(existing.uses) !== 'credentials'
+				|| typeof existing.uses !== 'string'
+				|| !isDeepStrictEqual(existing, credentialStep(existing.uses, execution, oldAliases))
+			) return conflict();
+			result.splice(index, 1, ...(aliases.length ? [credentialStep(existing.uses, execution, aliases)] : []));
+		} else if (aliases.length) result.splice(command, 0, credentialStep(action, execution, aliases));
+		updated = true;
+	}
+	if (updated) return Result.succeed(result);
+	if (
+		!Object.keys(before).length
+		&& !steps.some(step => step.id === 'beepboop_credentials' || actionRole(step.uses) === 'publish')
+	) {
+		return Result.fail(missingCredentialRecipient);
+	}
+	return conflict();
 }
 const publicationEntriesInput = Schema.fromJsonString(
 	mutableArray(looseStruct({ id: Schema.optional(Schema.Unknown) })),
@@ -626,6 +746,7 @@ function integrate(
 	required: string[],
 	release: boolean,
 	distributionFiles?: string[],
+	previousWorkflow?: SetupWorkflow,
 ): Integration {
 	const root = object(yamlData(document)), jobs = object(root.jobs);
 	const targets = aliasTargets(document);
@@ -635,9 +756,22 @@ function integrate(
 	const wired = original && !choice.binaries && operation !== prepareOperation
 		? wiredJobs(jobs, stream, operation)
 		: [];
+	const previous = previousWorkflow?.file === choice.file ? previousWorkflow : undefined;
+	const credentials = choice.credentials ?? {};
+	const credentialsChanged = choice.credentials !== undefined
+		&& !isDeepStrictEqual(previous?.credentials ?? {}, credentials);
 	const obstacles = jobObstacles(jobs);
 	if (wired.length > 1 || wired.some(name => obstacles[name]?.some(reason => reason.startsWith('needs ')))) {
 		for (const problem of acrossJobs(root, wired, choice, packages, release, distributionFiles)) fail(problem);
+		if (credentialsChanged) {
+			const target = choice.job ? `job ${choice.job}` : `jobs ${wired.join(', ')}`;
+			const alternative = operation === releaseOperation
+				? 'Choose “Create a release workflow” under Release workflow to generate the selected mappings.'
+				: 'Choose a new workflow filename to generate the selected mappings.';
+			fail(
+				`setup preserves this multi-job workflow. ${alternative} To keep this workflow, edit the credential steps in ${target} and the ${stream} stream’s ${operation} credential mappings in .github/beepboop.json together.`,
+			);
+		}
 		if (!blockers.length) {
 			notes.push(`${choice.file}: runs Beepboop in jobs ${wired.join(', ')}; setup leaves the workflow unchanged.`);
 		}
@@ -839,7 +973,19 @@ function integrate(
 	} else if (firstCheckout < integratedBeginIndex && stepsBetween(steps, firstCheckout, approvedIndex)) {
 		fail('move the steps between the first checkout and the checkout of the execution sourceSha after that checkout');
 	}
-	const credentials = choice.credentials ?? {}, aliases = [...new Set(Object.values(credentials))];
+	const aliases = [...new Set(Object.values(credentials))];
+	if (credentialsChanged && previous?.job && previous.job !== jobName && Object.hasOwn(jobs, previous.job)) {
+		fail(`update the credential mappings in their original job ${previous.job} before selecting another job.`);
+		return { content: original ?? '', blockers, notes };
+	}
+	if (existingBegin && previous && credentialsChanged) {
+		const changed = updateCredentialDelivery(job, steps, previous, credentials, id, action('credentials'));
+		if (Result.isFailure(changed)) {
+			fail(changed.failure);
+			return { content: original ?? '', blockers, notes };
+		}
+		steps = changed.success;
+	}
 	const mise =
 		['mise.toml', '.mise.toml', '.config/mise.toml', '.tool-versions'].some(path => snapshot.files[path] !== undefined)
 		&& !steps.some(step => typeof step.uses === 'string' && step.uses.startsWith('jdx/mise-action@'));
@@ -855,20 +1001,8 @@ function integrate(
 		if (steps.some(entry => entry.id === 'beepboop_credentials')) fail('step ID beepboop_credentials is already used');
 		return [
 			...toolchain,
-			{
-				id: 'beepboop_credentials',
-				uses: action('credentials'),
-				with: { 'execution-id': expression(`steps.${id}.outputs.execution-id`), aliases: JSON.stringify(aliases) },
-			},
-			{
-				...script,
-				env: Object.fromEntries(
-					Object.entries(credentials).map(([name, alias]) => [
-						name,
-						expression(`fromJSON(steps.beepboop_credentials.outputs.values)['${alias}']`),
-					]),
-				),
-			},
+			credentialStep(action('credentials'), expression(`steps.${id}.outputs.execution-id`), aliases),
+			{ ...script, env: credentialEnvironment(credentials) },
 		];
 	};
 	const distributionScript = distributionFiles?.length
@@ -1033,17 +1167,22 @@ function integrate(
 		const env = object(step.env);
 		const source = /^\$\{\{\s*steps\.([A-Za-z_][\w-]*)\.outputs\.token\s*\}\}$/.exec(String(object(step.with).token))
 			?.[1];
-		const issued = steps.some(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
-		const stale = (key: string) =>
-			isGithubActionsInsertDirectiveKeyText(key)
-			&& /^\$\{\{\s*fromJSON\(steps\.[A-Za-z_][\w-]*\.outputs\.(?:gitId(?:\s*\|\|\s*'\{\}')?|git-identity)\)\s*\}\}$/
-				.test(String(env[key]));
+		const issuer = steps.find(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
+		if (!source || !issuer) return step;
+		const stale = (key: string) => {
+			if (!isGithubActionsInsertDirectiveKeyText(key)) return false;
+			const identity =
+				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/
+					.exec(String(env[key]));
+			return identity?.[1] === source
+				&& (identity[2] === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
+		};
 		const identified = Object.keys(env).some(key =>
 			(isGithubActionsInsertDirectiveKeyText(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME'
 		);
-		if (!source || !issued || identified) return step;
+		if (identified) return step;
 		const kept = Object.fromEntries(Object.entries(env).filter(([key]) => !stale(key)));
-		return { ...step, env: { ...kept, ...gitIdentity(source) } };
+		return { ...step, env: { ...kept, ...gitIdentity(source, issuer.uses) } };
 	});
 	const refStep = (step: Record<string, unknown>) => beepboopAction(step.uses) === 'publish-refs';
 	const beforeRefs = steps.findIndex(refStep);
@@ -1094,7 +1233,11 @@ function integrate(
 	if (
 		aliases.length && !steps.some(step => step.id === 'beepboop_credentials' || actionRole(step.uses) === 'publish')
 	) {
-		fail('credentials need setup commands to receive them, or a beepboop_credentials step in the job');
+		fail(missingCredentialRecipient);
+	} else if (!previous && aliases.length && !receivesCredentialMapping(steps, credentials)) {
+		fail(
+			`update the credential mappings in job ${jobName} to match the selected environment variables and aliases before adopting this workflow.`,
+		);
 	}
 	const reports = steps.filter(step => actionRole(step.uses) === 'report');
 	const begun = expression(`steps.${id}.outputs.execution-id`);
@@ -1105,6 +1248,17 @@ function integrate(
 		&& (!object(report.with).publications || object(report.with)['execution-id'] !== begun)
 	) {
 		fail('report must provide publication results and the begin execution ID');
+	}
+	if (
+		operation === releaseOperation && reports.length
+		&& reports.every(step => publicationEntries(object(step.with).publications)?.length === 0)
+		&& !steps.some(step => actionRole(step.uses) === 'publish')
+	) {
+		for (const pkg of packages.filter(pkg => ledgerManagers.some(manager => manager === pkg.manager))) {
+			fail(
+				`job ${jobName} reports no publications for ${pkg.name}. Keep the workflow that publishes it or choose its publishing job.`,
+			);
+		}
 	}
 	if (operation === prepareOperation) {
 		const applyIndex = steps.findIndex(step =>

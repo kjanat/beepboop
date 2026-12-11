@@ -25,7 +25,7 @@ function sentence(value: string): string {
 
 export function streamSummary(
 	stream: Stream,
-	plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'workflows' | 'publishingChecks'>,
+	plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'workflows' | 'publishingChecks' | 'repositoryPolicies'>,
 ): string[] {
 	const packages = new Map(plan.inventory.packages.map((pkg, index) => [plan.packageIds[index] ?? '', pkg]));
 	const existing = new Set(plan.workflows.map(workflow => workflow.file));
@@ -134,17 +134,18 @@ export function streamSummary(
 			}.`,
 		);
 	}
+	const direct = (stream.versionLands ?? plan.repositoryPolicies?.[stream.name]?.versionLands) === 'via-direct-commit';
 	const prepare = stream.prepare;
 	const commands = prepare?.commands.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
 	if (prepare) {
 		lines.push(
 			`${named(prepare.file)} ${
 				commands.length ? `runs ${listed(commands.map(command => `\`${command}\``))}` : 'runs its existing jobs'
-			} in the version PR.`,
+			} ${direct ? 'before the direct version commit' : 'in the version PR'}.`,
 		);
 	} else if (stream.release && stream.packages.length) {
 		lines.push(
-			stream.versionLands === 'via-direct-commit'
+			direct
 				? 'Beepboop pushes the version commit itself.'
 				: 'Beepboop opens the version PR itself.',
 		);
@@ -152,9 +153,7 @@ export function streamSummary(
 	const versionFiles = stream.versionFiles?.map(file => file.path) ?? [];
 	if (versionFiles.length) {
 		lines.push(
-			`The version ${stream.versionLands === 'via-direct-commit' ? 'commit' : 'PR'} also updates ${
-				listed(versionFiles)
-			}.`,
+			`The version ${direct ? 'commit' : 'PR'} also updates ${listed(versionFiles)}.`,
 		);
 	}
 	const publicationNeeds = stream.publicationNeeds ?? {};
