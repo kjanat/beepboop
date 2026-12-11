@@ -8,6 +8,7 @@ export const reservedOperations = [prepareOperation, releaseOperation] as const;
 export type ReservedOperation = (typeof reservedOperations)[number];
 export const observedWorkflowPrefix = 'observe-';
 export const observedReleaseWorkflowName = `${observedWorkflowPrefix}${releaseOperation}`;
+export const observedReleaseWorkflowWithSuffix = new RegExp(`^${observedReleaseWorkflowName}-[0-9]+$`);
 export const configuredOperation = Schema.String.check(matchesPattern(identifierPattern)).pipe(
 	Schema.brand('ConfiguredOperation'),
 );
