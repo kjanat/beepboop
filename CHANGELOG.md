@@ -125,7 +125,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `credentials` input of `actions/publish` is now `credential-env`. The old input still maps environment variables to aliases and warns.
 - The `pull-request-operation` output of `actions/pull-request` is now `pull-request-change`. Both carry the same value. `actions/pull-request` warns that `pull-request-operation` is deprecated and names `pull-request-change`.
 - The `displayname` field of an upload-release-assets manifest is now `label`. A manifest that sets `displayname` still labels the asset and warns, and one that sets both is refused.
-- `actions/begin` for an observed run without an `operation` input still begins the `publish` operation, and now warns. Set `operation`, such as `release`.
+- A workflow with its own trigger can omit the `operation` input of `actions/begin`. Beepboop uses the matching workflow file and Git ref in the selected stream. If several operations match, specify one explicitly. Older Actions clients that send `publish` still select that operation.
 
 ### Fixed
 

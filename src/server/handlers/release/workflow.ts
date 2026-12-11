@@ -13,12 +13,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
-import {
-	observedReleaseWorkflowName,
-	observedReleaseWorkflowWithSuffix,
-	prepareOperation,
-	releaseOperation,
-} from '@/domain/release-operation.ts';
+import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -80,8 +75,7 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 		if (!configured) return yield* precondition('Unknown stream');
 		if (operation === undefined || operation === releaseOperation) {
 			const [match, ...others] = Object.entries(configured.workflows).filter(([name, binding]) =>
-				(operation === undefined || name === observedReleaseWorkflowName
-					|| observedReleaseWorkflowWithSuffix.test(name))
+				(operation === undefined || isLegacyReleaseWorkflow(name))
 				&& binding.mode === 'observe'
 				&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
 				&& matchesRef(binding.ref ?? enrollment.defaultBranch, identity.ref)
@@ -121,7 +115,11 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 			return yield* precondition('Observed run does not match configured ref');
 		}
 		execution.refNamespace = refNamespace(identity.ref);
-		yield* service.coordinators.enqueue(identity.repositoryId, execution);
+		yield* service.coordinators.enqueue(
+			identity.repositoryId,
+			execution,
+			operation === undefined || operation === releaseOperation ? identity.ref : undefined,
+		);
 		return execution.id;
 	});
 }

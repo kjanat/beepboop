@@ -16,10 +16,11 @@ import { startApprover } from '@/domain/execution-approvers.ts';
 import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { conflict, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
+import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
@@ -29,8 +30,10 @@ import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-re
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
+import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
 	deriveExecution,
@@ -83,7 +86,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		id: string,
 		issue: { title: string; body: string },
 	) => Effect.Effect<void, DomainError>;
-	readonly enqueue: (execution: Execution) => Effect.Effect<Execution, DomainError>;
+	readonly enqueue: (execution: Execution, inferredFromRef?: string) => Effect.Effect<Execution, DomainError>;
 	readonly approve: (
 		id: string,
 		commitSha: string,
@@ -113,6 +116,33 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const releases = yield* GitHubReleases;
 			const dispatcher = yield* Dispatcher;
 			const wake = wakeUp(sets, planner);
+
+			const workflowRegistration = Effect.fnUntraced(function*(execution: Execution, ref: string) {
+				if (execution.trigger.kind !== 'observed' || execution.workflow?.mode !== 'observe') {
+					return yield* precondition('Expected a workflow with its own trigger');
+				}
+				const { runId } = execution.trigger;
+				const key = `${execution.stream}:${runId}`;
+				const selected = yield* storage.get(Keys.workflowRegistration, key);
+				if (selected === execution.id) return;
+				// Before run selections were journaled, release was the only input that selected a
+				// different operation. Check its original binding when recovering an older run.
+				const previous = selected
+					?? (yield* executions.all).find(candidate =>
+						candidate.id !== execution.id && candidate.stream === execution.stream
+						&& candidate.repositoryId === execution.repositoryId && candidate.trigger.kind === 'observed'
+						&& candidate.trigger.runId === runId && isLegacyReleaseWorkflow(candidate.operation)
+						&& candidate.workflow?.mode === 'observe' && candidate.workflow.file === execution.workflow?.file
+						&& matchesRef(candidate.workflow.ref, ref)
+					)?.id;
+				if (previous) {
+					return yield* conflict(
+						'stale-revision',
+						`Workflow configuration changed after GitHub run ${runId} selected execution ${previous}`,
+					);
+				}
+				return Keyspace.write(Keys.workflowRegistration, key, execution.id);
+			});
 
 			const supersededExecutions = Effect.fnUntraced(
 				function*(incoming: Execution, operations: ReadonlyMap<string, string>) {
@@ -312,10 +342,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* gateway.ensureIssue(repository, repositoryId, issue);
 					yield* subscriptionIssues.markOpened(id);
 				}),
-				enqueue: Effect.fnUntraced(function*(execution: Execution) {
+				enqueue: Effect.fnUntraced(function*(execution: Execution, inferredFromRef?: string) {
 					if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
 						return yield* precondition('Execution needs exactly one runner');
 					}
+					const registration = inferredFromRef === undefined
+						? undefined
+						: yield* workflowRegistration(execution, inferredFromRef);
 					const prior = yield* executions.stored(execution.id);
 					if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
 						return yield* precondition(
@@ -352,10 +385,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						yield* restate(prior, upgraded);
 						return upgraded;
 					}
-					if (prior) return prior;
+					if (prior) {
+						if (registration) yield* storage.writeAll([registration]);
+						return prior;
+					}
 					if (!(yield* storeReleasePlan(execution, false))) {
 						yield* supersedePending(execution);
-						yield* executions.put(execution);
+						yield* executions.put(execution, registration ? [registration] : []);
 					}
 					return execution;
 				}),

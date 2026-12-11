@@ -11,7 +11,7 @@ import { parseIdentity } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -106,8 +106,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					parent = yield* executions.get(parent.id);
 				}
 				if (awaitingParentRun(parent)) {
-					return yield* upstream(
-						'github',
+					return yield* domainError(
+						{ code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' },
 						'Waiting for the release workflow to finish before registering its tag workflow',
 					);
 				}

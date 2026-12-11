@@ -94,7 +94,7 @@ test('a tag run binds its managed release only after that exact release succeeds
 						'observe-release': {
 							file: 'tag.yml',
 							mode: 'observe',
-							ref: 'refs/tags/v*',
+							ref: 'v*',
 							needs: ['release'],
 							publications: ['pkg:npm/widget'],
 						},
@@ -177,6 +177,16 @@ jobs:
 	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'awaiting-approval' });
 	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const branchRef = `refs/heads/v${version}`;
+	const journal = await coordinator.exportJournal();
+	expect(
+		await refusal(coordinator.register(observed.id, {
+			...identity,
+			ref: branchRef,
+			workflowRef: `${repository.name}/.github/workflows/tag.yml@${branchRef}`,
+		})),
+	).toBe('Workflow ref namespace mismatch');
+	expect(await coordinator.exportJournal()).toEqual(journal);
 	await storage.put(
 		`execution:${release.id}`,
 		inState({ ...release, attempts: 1, runId: parentRun.id, runAttempt: 1 }, 'running'),
@@ -192,7 +202,7 @@ jobs:
 	finished.conclusion = 'failure';
 	finished.jobs = [{ name: 'Release', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }];
 	await expect(coordinator.register(observed.id, identity)).rejects.toMatchObject({
-		problem: { code: 'upstream', service: 'github', retryable: true },
+		problem: { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' },
 	});
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'uncertain', runId: parentRun.id });
 	expect(finished.attempt).toBe(2);
