@@ -876,7 +876,11 @@ test('a failed release that ran offers retry and the current workflow, and one t
 		await page.happyDOM.close();
 		return forms;
 	};
-	const ran: Execution = inState({ ...finished, attempts: 1 }, 'failed');
+	const ran: Execution = inState({
+		...finished,
+		attempts: 1,
+		workflow: { ...defined(finished.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
+	}, 'failed');
 	expect(await recoveries(ran)).toEqual([
 		[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry],
 		[routes.executionsRecover.path, 'redispatch', recoveryActionLabels.redispatch],

@@ -176,7 +176,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							operation,
 							trigger,
 						);
-						if (existing && (existing.state === 'succeeded' || (existing.runAttempt ?? 0) >= run.run_attempt)) {
+						if (existing && (existing.recoveryTag || existing.state === 'succeeded' || (existing.runAttempt ?? 0) >= run.run_attempt)) {
 							continue;
 						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);

@@ -344,9 +344,15 @@ export function reopened(publications: Publication[]): Publication[] {
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }
 	);
 }
+export function observedReleaseRecovery(execution: Execution): boolean {
+	return execution.trigger.kind === 'observed' && execution.version !== undefined
+		&& (execution.refNamespace === 'tags' || execution.recoveryTag !== undefined)
+		&& (execution.publications.length > 0 || (execution.workflow?.publications?.length ?? 0) > 0);
+}
+
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
-	return execution.operation === releaseOperation && retiredStates.includes(execution.state)
-		&& !neverDispatched(execution);
+	return retiredStates.includes(execution.state) && execution.workflow !== undefined
+		&& (observedReleaseRecovery(execution) || (!neverDispatched(execution) && execution.workflow.refs?.phase === 'version'));
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);

@@ -80,14 +80,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 				const bound = { ...execution, refNamespace: namespace };
 				if (!observedTagNeedsRelease(bound)) return bound;
 				const stream = execution.configuration.streams[execution.stream];
-				const workflow = execution.workflow;
-				if (!stream || !workflow || !identity.ref.startsWith(tagRefPrefix)) {
+				const workflow = execution.recoveryTag ? stream?.workflows[execution.operation] : execution.workflow;
+				if (!stream || !workflow || (!execution.recoveryTag && !identity.ref.startsWith(tagRefPrefix))) {
 					return yield* precondition('Expected an observed tag workflow');
 				}
-				const tag = identity.ref.slice(tagRefPrefix.length);
-				const version = taggedVersion(stream, workflow.ref, tag);
+				const tag = execution.recoveryTag ?? identity.ref.slice(tagRefPrefix.length);
+				const pattern = workflow.ref ?? '';
+				const version = taggedVersion(stream, pattern, tag);
 				if (
-					!version || identity.sha !== execution.sourceSha
+					!matchesRef(pattern, `${tagRefPrefix}${tag}`)
+					|| !version || (!execution.recoveryTag && identity.sha !== execution.sourceSha)
 					|| execution.version !== undefined && execution.version !== version
 				) {
 					return yield* precondition('Observed tag does not match the release version and source commit');
@@ -172,6 +174,12 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					) {
 						return yield* precondition('Run identity mismatch');
 					}
+					if (execution.recoveryTag && (identity.event !== 'workflow_dispatch'
+						|| identity.actorId !== (yield* gateway.botIdentity).id)) {
+						return yield* precondition('Release recovery requires a Beepboop dispatch');
+					}
+					const tagProblem = yield* commits.recoveryTagProblem(execution, token);
+					if (tagProblem) return yield* precondition(tagProblem);
 					if (!(yield* commits.contains(execution, run.head_sha, token))) {
 						return yield* precondition(
 							`The run is at ${run.head_sha.slice(0, 12)} but this execution releases ${

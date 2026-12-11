@@ -8,6 +8,7 @@ import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-
 import type { ManagerName } from '@/domain/catalog.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { taggedRecoveryInputs } from '@/domain/workflow-inputs.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
 export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 	name: 'workflow',
@@ -28,6 +29,7 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 			const trigger = workflow.on;
 			const events = workflowEvents(workflow);
 			const jobs = object(workflow.jobs);
+			const inputs = object(object(object(trigger).workflow_dispatch).inputs);
 			const push = object(object(trigger).push);
 			const createsRelease = Object.values(jobs).some(job => {
 				const steps = object(job).steps;
@@ -56,7 +58,8 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 				events,
 				jobs: Object.keys(jobs),
 				localActions,
-				dispatchInputs: Object.keys(object(object(object(trigger).workflow_dispatch).inputs)),
+				dispatchInputs: Object.keys(inputs),
+				...(taggedRecoveryInputs(inputs) ? { taggedRecovery: true } : {}),
 				publication: !evidence.prepares
 					&& (evidence.publishes || evidence.reports || /\b(?:publish|release|deploy|promotion|promote)\b/i.test(
 						String(workflow.name ?? path),

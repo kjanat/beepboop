@@ -56,6 +56,7 @@ export interface DiscoveredWorkflow {
 	jobs: string[];
 	localActions: string[];
 	dispatchInputs: string[];
+	taggedRecovery?: boolean;
 	publication: boolean;
 }
 export interface Inventory {

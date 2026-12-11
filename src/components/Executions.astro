@@ -34,7 +34,7 @@ import {
 interface Props {
 	data: ViewOf<'executions'>;
 }
-const { repositories, selected } = Astro.props.data;
+const { repositories, selected, tagDispatch } = Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
 const { now } = Astro.props.data;
 const latest = Math.max(0, ...executions.map(execution => execution.updatedAt));
@@ -173,7 +173,7 @@ const history = new Set(
 {pipelines.filter(release => !history.has(release)).map(release => {
 	const view = pipeline(release, now);
 	if (!view) return release.executions.map(execution => (
-	 <ExecutionCard execution={execution} now={now} />
+	 <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />
  ));
 	return (
 	 <article class="execution-card release-pipeline">
@@ -265,7 +265,7 @@ const history = new Set(
 							 label={executionStateLabel(entry.execution)}
 						 />
 					 </summary>
-					 <ExecutionCard execution={entry.execution} now={now} grouped />
+					 <ExecutionCard execution={entry.execution} now={now} tagDispatch={tagDispatch?.get(entry.execution.repositoryId)} grouped />
 				 </details>
 			 ))}
 		 </details>
@@ -279,7 +279,7 @@ const history = new Set(
 	>
 		<summary>Workflow history</summary>
 		{[...history].flatMap(release => [...release.executions].reverse()).map(
-			execution => <ExecutionCard execution={execution} now={now} />,
+			execution => <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />,
 		)}
 	</details>
 )}

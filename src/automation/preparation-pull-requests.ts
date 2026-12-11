@@ -33,7 +33,7 @@ const autoMergeSchema = mutableStruct({
 		mutableArray(mutableStruct({ type: Schema.optional(Schema.String), message: Schema.String })),
 	),
 });
-export type PullRequestSubject = 'version PR' | 'setup PR';
+export type PullRequestSubject = 'version PR' | 'setup PR' | 'workflow recovery PR';
 
 function pullRequestNumber(
 	repository: string,

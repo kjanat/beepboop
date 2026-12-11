@@ -186,6 +186,10 @@ export const loaders = {
 						now: clock.currentTimeMillisUnsafe(),
 						executions: executionRows,
 						repositories: repositoryRows.readable.map(entry => entry.name).sort(),
+						tagDispatch: new Map(repositoryRows.readable.map(entry => [
+							entry.id,
+							new Set(entry.inventory.workflows.filter(workflow => workflow.taggedRecovery).map(workflow => workflow.file)),
+						])),
 						selected: selected?.name,
 					})),
 				);

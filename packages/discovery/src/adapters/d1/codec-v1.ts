@@ -86,6 +86,7 @@ const discoveredWorkflow: Schema.Codec<DiscoveredWorkflow, unknown> = mutableStr
 	jobs: strings,
 	localActions: strings,
 	dispatchInputs: strings,
+	taggedRecovery: Schema.optional(Schema.Boolean),
 	publication: Schema.Boolean,
 });
 const inventory: Schema.Codec<StoredInventory, unknown> = mutableStruct({

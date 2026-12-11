@@ -677,6 +677,17 @@ release keeps its version tag, its draft and its published packages. Outputs
 of the superseded run are dropped. The command follows the release like
 `beepboop release`.
 
+For a failed observed tag workflow, **Release with the current workflow** uses
+the observer's own workflow on the default branch. The workflow accepts
+`beepboop_execution_id` for `actions/begin`, `beepboop_release_tag` for the original
+tag and `beepboop_title` for `run-name`. It uses the begin context's `sourceSha` for checkout. Beepboop
+will not move or create a tag as part of this retry.
+
+If dispatch is missing, the same button opens setup. For compatible tag
+publishers, choose a default-branch commit with PR fallback, or a PR with
+GitHub auto-merge when available. Required checks and reviews still apply.
+Applying the workflow edit does not retry or publish the release.
+
 ## Start a release
 
 Starting a release also publishes it. Beepboop runs the version bump, the
