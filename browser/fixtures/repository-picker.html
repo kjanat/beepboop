@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+	<meta charset="utf-8">
+	<title>Repository picker fixture</title>
+	<form method="get" action="/repository-picker">
+		<div data-repository-picker>
+			<label for="filter-repository">Repository</label>
+			<select id="filter-repository" name="repository">
+				<option value="">All repositories</option>
+				<option value="octo/actionlint">octo/actionlint</option>
+				<option value="octo/beepboop">octo/beepboop</option>
+				<option value="octo/shellcheck">octo/shellcheck</option>
+			</select>
+		</div>
+		<button type="submit">Apply</button>
+	</form>
+	<form class="selection" method="get" action="/releases">
+		<div data-repository-picker>
+			<label for="prepare-repository">Repository</label>
+			<select id="prepare-repository" name="repository">
+				<option value="1">octo/actionlint</option>
+				<option value="2" selected>octo/beepboop</option>
+			</select>
+		</div>
+		<button type="submit">Choose</button>
+	</form>
+	<form id="required-picker" data-action="repository-picker-fixture">
+		<div data-repository-picker>
+			<label for="required-repository">Repository</label>
+			<select id="required-repository" name="repositoryId" required>
+				<option value="" disabled selected>Choose a repository</option>
+				<option value="1">octo/actionlint</option>
+			</select>
+		</div>
+		<p id="repository-help">Choose a repository to continue.</p>
+		<button type="submit">Continue</button>
+	</form>
+	<script type="module">
+		import '/app.js';
+	</script>
+</html>

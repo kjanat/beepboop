@@ -749,7 +749,7 @@ test('the executions page filters by repository and folds a settled release', as
 					section: 'executions',
 					completed,
 					executions: { readable, unreadable },
-					repositories: ['octo/gadget', 'octo/widget'],
+					repositories: ['octo/widget', 'octo/gadget'],
 					selected,
 				},
 			},

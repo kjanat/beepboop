@@ -1,0 +1,29 @@
+---
+interface Props {
+	id: string;
+	name: string;
+	repositories: readonly { value: string | number; name: string }[];
+	selected?: string | number | undefined;
+	empty?: string;
+	required?: boolean;
+}
+const { id, name, repositories, selected, empty, required } = Astro.props;
+const ordered = [...repositories].sort((a, b) =>
+	a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+);
+---
+<div class="repository-picker" data-repository-picker>
+	<label for={id}>Repository</label>
+	<select {id} {name} {required}>
+		{empty && (
+			<option value="" disabled={required} selected={selected === undefined}>
+				{empty}
+			</option>
+		)}
+		{ordered.map(repository => (
+			<option value={repository.value} selected={repository.value === selected}>
+				{repository.name}
+			</option>
+		))}
+	</select>
+</div>

@@ -40,6 +40,7 @@ import { rememberFolds } from '@/ui/browser/folds.ts';
 import { gates } from '@/ui/browser/gates.ts';
 import { pollChanges } from '@/ui/browser/polling.ts';
 import { submitRelease } from '@/ui/browser/release.ts';
+import { enhanceRepositoryPicker } from '@/ui/browser/repository-picker.ts';
 import type { FormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
 import { decodeRouteRequestFromFormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
 import { canApplySetup, setup } from '@/ui/browser/setup.ts';
@@ -389,6 +390,7 @@ const repositorySelection = find(document, '.selection select[name="repository"]
 repositorySelection?.addEventListener('change', () => {
 	location.assign(`${sectionPages.releases.path}?repository=${encodeURIComponent(repositorySelection.value)}`);
 });
+for (const picker of findAll(document, '[data-repository-picker]', HTMLElement)) enhanceRepositoryPicker(picker);
 
 rememberFolds(document, () => sessionStorage);
 for (const details of findAll(document, 'details[data-gates]', HTMLDetailsElement)) {

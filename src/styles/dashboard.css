@@ -1066,8 +1066,59 @@ dd {
 	width: min(100%, 28rem);
 	margin-bottom: 20px;
 }
-.repository-filter label {
-	margin-bottom: 0;
+.repository-picker {
+	min-width: 0;
+	position: relative;
+}
+.selection .repository-picker {
+	width: min(100%, 22rem);
+}
+.repository-picker > label {
+	margin-bottom: 7px;
+}
+.repository-picker > input[role="combobox"] {
+	padding-inline-end: 2rem;
+}
+.repository-picker:has(> input[role="combobox"])::after {
+	content: "";
+	position: absolute;
+	inset-inline-end: 14px;
+	bottom: 19px;
+	width: 7px;
+	height: 7px;
+	border: solid var(--ink);
+	border-width: 0 1px 1px 0;
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+.repository-picker-results {
+	position: absolute;
+	z-index: 20;
+	inset: calc(100% + 4px) 0 auto;
+	max-height: min(18rem, 40vh);
+	overflow-y: auto;
+	background: var(--field);
+	border: 1px solid var(--field-line);
+	border-radius: 6px;
+	box-shadow: 0 6px 16px #0002;
+}
+.repository-picker-results ul {
+	list-style: none;
+	padding: 4px;
+	margin: 0;
+}
+.repository-picker-results li, .repository-picker-results p {
+	margin: 0;
+	padding: 8px;
+	overflow-wrap: anywhere;
+}
+.repository-picker-results li {
+	cursor: pointer;
+	border-radius: 4px;
+}
+.repository-picker-results li:hover,
+.repository-picker-results [aria-selected="true"] {
+	background: var(--hover);
 }
 .release-pipeline > .release-detail {
 	border-top: 1px solid var(--line);

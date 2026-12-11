@@ -2,6 +2,7 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Field from '@/components/Field.astro';
+import RepositoryPicker from '@/components/RepositoryPicker.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
 import { readiness } from '@/domain/repository.ts';
@@ -44,15 +45,13 @@ const repositories = data.repositories.filter(repo =>
 				action={routes.wingetPreview.path}
 			>
 				<div class="form-grid">
-					<label>
-						Repository
-						<select name="repositoryId" required>
-							<option value="">Choose a repository</option>
-							{repositories.map(repo => (
-								<option value={repo.id}>{repo.name}</option>
-							))}
-						</select>
-					</label>
+					<RepositoryPicker
+						id="winget-repository"
+						name="repositoryId"
+						repositories={repositories.map(repo => ({ value: repo.id, name: repo.name }))}
+						empty="Choose a repository"
+						required
+					/>
 					<label>
 						Release
 						<select name="releaseId" required disabled>

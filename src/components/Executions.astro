@@ -5,6 +5,7 @@ import Commit from '@/components/Commit.astro';
 import ExecutionCard from '@/components/ExecutionCard.astro';
 import Field from '@/components/Field.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
+import RepositoryPicker from '@/components/RepositoryPicker.astro';
 import {
 	executionTone,
 	publicationTone,
@@ -63,15 +64,13 @@ const history = new Set(
 		method="get"
 		action={sectionPages.executions.path}
 	>
-		<label>
-			Repository
-			<select name="repository">
-				<option value="" selected={!selected}>All repositories</option>
-				{repositories.map(name => (
-					<option value={name} selected={name === selected}>{name}</option>
-				))}
-			</select>
-		</label>
+		<RepositoryPicker
+			id="executions-repository"
+			name="repository"
+			repositories={repositories.map(name => ({ value: name, name }))}
+			{selected}
+			empty="All repositories"
+		/>
 		<button type="submit">Apply</button>
 	</form>
 )}
