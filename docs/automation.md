@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 29650)
-Total output lines: 2075
-
 # Using Beepboop
 
 ## Add a repository
@@ -933,7 +930,53 @@ any tool that the runner lacks.
    `--force` publishes despite a failed signature or check. Publishing also requires complete package metadata, as
    described in [Package metadata](#package-metadata). `--force` does not
    override that check.
-9. Beepboop dispatches the re…650 tokens truncated…m
+9. Beepboop dispatches the release workflow on the default branch, and the job
+   checks out the merge commit. Its `beepboop_publish` step runs
+   `actions/publish`, which publishes the packages and reports each outcome.
+   `actions/token` then issues an App token, and `actions/publish-refs` pushes
+   the version tag. When the Worker has the `SIGNER` binding, Beepboop signs
+   that tag. Beepboop completes the release after the run, once every required publication has a successful result.
+10. In a new release workflow with a `tagPrefix`, setup adds
+    `actions/publish-release` after `actions/publish-refs`. It publishes the
+    GitHub release for the tag. A release choice with `binaries` also uploads
+    the assets to the draft release first. See [Binary builds](#binary-builds).
+
+## Generated npm packages
+
+For generated npm packages, keep a `targets.json` descriptor
+in the repository. It declares the package scope, facade packages and platform
+targets before their generated `package.json` files exist:
+
+```json
+{
+  "$schema": "https://beepboop.kjanat.dev/schema/targets.v1.json",
+  "scope": "@example",
+  "versionSource": "crates/cli/Cargo.toml#package.version",
+  "facades": [{ "name": "@example/cli", "pkg": "cli", "shim": "@example/fmt" }],
+  "targets": [{ "pkg": "linux-x64-glibc" }, { "pkg": "darwin-arm64" }]
+}
+```
+
+This declares `@example/cli-linux-x64-glibc`, `@example/cli-darwin-arm64`,
+`@example/cli` and `@example/fmt`. The facade depends on its platform packages;
+the shim depends on the facade. A target with `experimental: true` is optional.
+The descriptor can also live under a directory such as `deployment/npm`.
+
+The schema is generated from Beepboop's runtime target contract. Discovery reads
+`target.json`, `targets.json`, `platforms.json` and `build-matrix.json` at any
+directory depth. It supports:
+
+- `scope` plus a single `facade`, including unscoped names, or a `facades` array
+  with per-facade `pkg` prefixes and optional `shim` packages.
+- `platformScope`, `binary` and `facade`, producing
+  `<platformScope>/<binary>-<target.pkg>` packages.
+- Platform maps keyed by platform name with `os`, `cpu` and optional `libc`
+  and `rust_target`. Discovery uses a facade's checked-in optional dependencies
+  to identify the matching packages; a map alone supplies no package names.
+  Maps belong to the nearest enclosing directory containing a package manifest
+  or matching facades, and can cover nested packages. A more specific map takes
+  precedence; maps with the same ownership scope report an ambiguity. Each
+  facade supplies its own `package.json#version`. Missing or ambiguous platform
   matches produce diagnostics without generating partial publication sets.
 - Build matrix arrays containing `target` or `rust`, `runner` and `build`.
   These validate as build metadata and create no npm publications by themselves.
