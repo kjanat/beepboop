@@ -1,5 +1,7 @@
 import { Effect } from 'effect';
+import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
+import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -15,16 +17,19 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import { requireReady } from '@/domain/repository.ts';
+import { readiness, requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { streamEntries } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
+import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
+import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import {
 	preparedFilesMatchingPlan,
@@ -124,6 +129,60 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 	});
 }
 
+const requireTaggedReleaseRun = Effect.fnUntraced(function*(
+	service: AutomationService,
+	identity: RunIdentity,
+	id?: ExecutionId,
+) {
+	const mismatch = 'Tagged release publication requires a registered run for the approved release';
+	const enrollment = yield* service.store.repositories.get(identity.repositoryId);
+	const ready = enrollment && readiness(enrollment);
+	if (ready?.kind !== 'ready') return yield* forbidden(mismatch);
+	const read = (executionId: ExecutionId) => service.coordinators.execution(identity.repositoryId, executionId);
+	const trigger = { kind: 'observed' as const, runId: identity.runId };
+	const matches = yield* Effect.forEach(
+		streamEntries(ready.repository.configuration.streams).flatMap(([stream, entry]) =>
+			Object.entries(entry.workflows).flatMap(([operation, binding]) =>
+				binding.mode === 'observe'
+					&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
+					&& matchesRef(binding.ref ?? ready.repository.defaultBranch, identity.ref)
+					? [{ stream, operation }]
+					: []
+			)
+		),
+		({ stream, operation }) => resolveObservedExecution(read, identity.repositoryId, stream, operation, trigger),
+	);
+	const registered = matches.flatMap(candidate => {
+		const execution = candidate.existing;
+		return execution?.state === 'running'
+			&& (id === undefined || execution.id === id)
+			&& execution.repository === identity.repository && execution.runId === identity.runId
+			&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
+			&& execution.sourceSha === identity.sha && publishesGithubRelease(execution)
+			&& execution.workflow?.mode === 'observe'
+			&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
+			&& matchesRef(execution.workflow.ref, identity.ref)
+			? [execution]
+			: [];
+	});
+	const [execution] = registered;
+	if (!execution || registered.length !== 1) return yield* forbidden(mismatch);
+	const tag = identity.ref.slice(tagRefPrefix.length);
+	const parents = (yield* Effect.forEach(execution.dependencies, read)).filter(parent =>
+		parent?.state === 'succeeded' && managedReleaseForObservedTag(execution, parent)
+			&& githubRelease(parent)?.tag === tag
+	);
+	if (parents.length !== 1) return yield* forbidden(mismatch);
+	const { gateway } = service;
+	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
+	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
+	if (ref?.object.type !== 'tag') return yield* forbidden('Release tag must exist and be annotated');
+	const target = yield* gateway.peelTag(identity.repository, ref.object, token);
+	if (target.type !== 'commit' || target.sha !== identity.sha) {
+		return yield* forbidden('Release tag points to another commit');
+	}
+});
+
 export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
@@ -149,7 +208,10 @@ export const workflowEndpoints = {
 				if (target !== undefined && target.toLowerCase() !== identity.repository.toLowerCase()) {
 					return yield* issueCrossRepositoryToken(identity, target, body, env.ownerId, service.gateway, log);
 				}
-				return yield* issueWorkflowToken(identity, body, env.ownerId, service.gateway, log);
+				return yield* issueWorkflowToken(
+					identity, body, env.ownerId, service.gateway, log,
+					() => requireTaggedReleaseRun(service, identity, body.executionId),
+				);
 			}),
 	),
 	workflowStart: workflow(routes.workflowStart, (input, context) =>

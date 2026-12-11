@@ -1,3 +1,4 @@
 export const publishActionsPurpose = 'publish-actions';
-export const tokenPurposes = [publishActionsPurpose] as const;
+export const publishTaggedReleasePurpose = 'publish-tagged-release';
+export const tokenPurposes = [publishActionsPurpose, publishTaggedReleasePurpose] as const;
 export type TokenPurpose = (typeof tokenPurposes)[number];
