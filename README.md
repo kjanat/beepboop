@@ -64,7 +64,8 @@ Track the rolling major tags for Beepboop actions. Add this preset to the
 Use `kjanat/beepboop/actions/token@v1` in workflows, with or without a YAML
 anchor. Renovate opens an update only when a new rolling major tag (such as
 `v2`) exists. It ignores minor and patch tags and does not add SHA pins.
-Replace existing full version refs and SHA pins with the rolling major tag once.
+Renovate also migrates full version refs and SHA pins with a version comment
+(such as `@<sha> # v1.17.3`). A bare SHA gives Renovate no major to infer.
 Other actions are unaffected.
 
 ## Development

@@ -8,13 +8,14 @@
 				"/(^|/)action\\.ya?ml$/"
 			],
 			"matchStrings": [
-				"(?:^|\\r?\\n)[\\t ]*(?:-[\\t ]+)?uses:[\\t ]+(?:&[\\w.-]+[\\t ]+)?['\"]?kjanat/beepboop/actions/[\\w./-]+@(?<currentValue>v[1-9][^\\s'\"]*)"
+				"(?:^|\\r?\\n)[\\t ]*(?:-[\\t ]+)?uses:[\\t ]+(?:&[\\w.-]+[\\t ]+)?['\"]?kjanat/beepboop/actions/[\\w./-]+@(?:(?<currentValue>v[1-9][^\\s'\"]*)|[a-fA-F0-9]{40}['\"]?[\\t ]+#[\\t ]+v(?<pinnedMajor>[1-9][0-9]*)(?:\\.[0-9]+){0,2})[^\\r\\n]*"
 			],
 			"depNameTemplate": "Beepboop Actions",
 			"packageNameTemplate": "kjanat/beepboop",
 			"datasourceTemplate": "github-tags",
-			"versioningTemplate": "regex:^v(?<major>[1-9][0-9]*)$",
-			"autoReplaceStringTemplate": "{{{replace '@[^@]+$' '@' replaceString}}}{{{newValue}}}"
+			"versioningTemplate": "regex:^v(?<major>[1-9][0-9]*)(?<prerelease>-sha|(?:\\.[0-9]+){1,2})?$",
+			"autoReplaceStringTemplate": "{{{replace '@[^\\r\\n]*$' '@' replaceString}}}{{{newValue}}}{{{replace '[ \\t]+#[ \\t]+v[0-9]+(?:\\.[0-9]+){0,2}[ \\t]*$' '' (replace '^[^@]*@[^\\s\\x22\\x27]+' '' replaceString)}}}",
+			"currentValueTemplate": "{{#if pinnedMajor}}v{{pinnedMajor}}-sha{{else}}{{currentValue}}{{/if}}"
 		}
 	],
 	"packageRules": [
@@ -39,7 +40,10 @@
 			"matchDepNames": [
 				"Beepboop Actions"
 			],
-			"pinDigests": false
+			"pinDigests": false,
+			"allowedVersions": "/^v[1-9][0-9]*$/",
+			"separateMajorMinor": false,
+			"separateMultipleMajor": false
 		}
 	]
 }
