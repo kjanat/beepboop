@@ -1,18 +1,45 @@
 {
-	"description": "Keep Beepboop GitHub Actions on the rolling v1 tag without SHA pins.",
+	"description": "Track Beepboop GitHub Actions on rolling major tags without SHA pins.",
+	"customManagers": [
+		{
+			"customType": "regex",
+			"managerFilePatterns": [
+				"/(^|/)(workflow-templates|\\.github/(workflows|actions))/.+\\.ya?ml$/",
+				"/(^|/)action\\.ya?ml$/"
+			],
+			"matchStrings": [
+				"(?:^|\\r?\\n)[\\t ]*(?:-[\\t ]+)?uses:[\\t ]+(?:&[\\w.-]+[\\t ]+)?['\"]?kjanat/beepboop/actions/[\\w./-]+@(?<currentValue>v[1-9][^\\s'\"]*)"
+			],
+			"depNameTemplate": "Beepboop Actions",
+			"packageNameTemplate": "kjanat/beepboop",
+			"datasourceTemplate": "github-tags",
+			"versioningTemplate": "regex:^v(?<major>[1-9][0-9]*)$",
+			"autoReplaceStringTemplate": "{{{replace '@[^@]+$' '@' replaceString}}}{{{newValue}}}"
+		}
+	],
 	"packageRules": [
 		{
 			"matchManagers": [
-				"github-actions"
-			],
-			"matchDepTypes": [
-				"action"
+				"github-actions",
+				"custom.regex"
 			],
 			"matchPackageNames": [
 				"kjanat/beepboop"
 			],
+			"matchDepNames": [
+				"!Beepboop Actions"
+			],
 			"pinDigests": false,
 			"enabled": false
+		},
+		{
+			"matchManagers": [
+				"custom.regex"
+			],
+			"matchDepNames": [
+				"Beepboop Actions"
+			],
+			"pinDigests": false
 		}
 	]
 }

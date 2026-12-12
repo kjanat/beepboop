@@ -52,7 +52,7 @@ workflows run the builds and package generation.
 
 ### Renovate
 
-Keep Beepboop actions on the rolling `@v1` tag. Add this preset to the
+Track the rolling major tags for Beepboop actions. Add this preset to the
 `extends` list in `renovate.json`:
 
 ```json
@@ -61,9 +61,11 @@ Keep Beepboop actions on the rolling `@v1` tag. Add this preset to the
 }
 ```
 
-Use `kjanat/beepboop/actions/token@v1` (and `@v1` for other Beepboop actions) in
-workflows. The preset stops Renovate from updating or SHA-pinning these refs;
-replace any existing pins with `@v1` once. Other actions are unaffected.
+Use `kjanat/beepboop/actions/token@v1` in workflows, with or without a YAML
+anchor. Renovate opens an update only when a new rolling major tag (such as
+`v2`) exists. It ignores minor and patch tags and does not add SHA pins.
+Replace existing full version refs and SHA pins with the rolling major tag once.
+Other actions are unaffected.
 
 ## Development
 
