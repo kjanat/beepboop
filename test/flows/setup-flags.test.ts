@@ -680,11 +680,23 @@ test('a flagged new workflow needs commands Beepboop cannot generate and a job i
 	});
 	await refused(['octo/generated', '--release-file', 'release.yml'], 'Give them with --release-commands');
 	const commanded = await app.execute(
-		['adopt', 'octo/generated', '--json', '--release-file', 'release.yml', '--release-commands', './publish.sh'],
+		[
+			'adopt',
+			'octo/generated',
+			'--json',
+			'--prepare-file',
+			'prepare.yml',
+			'--release-file',
+			'release.yml',
+			'--release-commands',
+			'./publish.sh',
+		],
 		{ isTTY: false, env: {} },
 	);
 	expect(commanded.exitCode).toBe(0);
-	expect(decodeSync(previewed, JSON.parse(commanded.stdout.join(''))).choices.streams[0]?.release).toMatchObject({
+	const stream = decodeSync(previewed, JSON.parse(commanded.stdout.join(''))).choices.streams[0];
+	expect(stream?.prepare).toMatchObject({ file: 'prepare.yml', commands: '' });
+	expect(stream?.release).toMatchObject({
 		file: 'release.yml',
 		job: 'release',
 		commands: './publish.sh',

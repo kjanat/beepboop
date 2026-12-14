@@ -69,11 +69,14 @@ test('the deprecated credentials input of the publish action still maps credenti
 	expect(mapped).toBe('{"NPM_TOKEN":"old"}');
 });
 
-test('the preparation mode is apply or submit', () => {
-	expect(Result.getOrThrow(preparationMode('apply'))).toBe('apply');
-	expect(Result.getOrThrow(preparationMode('submit'))).toBe('submit');
+test('preparation accepts either phase or both together', () => {
+	for (const mode of ['apply', 'submit', 'combined']) {
+		expect(Result.getOrThrow(preparationMode(mode))).toBe(mode);
+	}
 	const refused = preparationMode('merge');
-	expect(Result.isFailure(refused) && refused.failure.message).toBe('Preparation mode must be apply or submit');
+	expect(Result.isFailure(refused) && refused.failure.message).toBe(
+		'Preparation mode must be apply, submit or combined',
+	);
 });
 
 test('the pull request action refuses GitHub requests after its budget ends', async () => {

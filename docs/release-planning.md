@@ -73,10 +73,11 @@ After interruption it resumes that exact commit. A changed branch or closed PR
 requires review. It never replaces a changed branch or opens another PR after
 the original was closed. Lockfile regeneration requires a preparation workflow.
 
-For workflow preparation, check out `context.sourceSha`, run the prepare action
-in `apply` mode, regenerate lockfiles and run the repository's checks, then run
-the action in `submit` mode. This works with both single-version and release-set
-plans. The submission includes every lockfile, even when regeneration leaves its
+For workflow preparation, check out `context.sourceSha`. Use `actions/prepare`
+with `mode: combined` to apply and submit the plan in one step. If the repository
+needs lockfile generation or checks, run them between `mode: apply` and
+`mode: submit`. Both forms support single-version and release-set plans.
+The submission includes every lockfile, even when regeneration leaves its
 contents unchanged. Only planned edits and existing lockfiles are accepted.
 
 Workflow submissions use the same commit checkpoint and interruption recovery as
