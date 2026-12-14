@@ -1,0 +1,35 @@
+name: Check npm release artifact
+description: Check for an immutable npm version and optionally recover its tarball from a signed tag
+inputs:
+  package:
+    description: Published npm package name
+    required: true
+  tag:
+    description: Stable v-prefixed release tag
+    required: true
+  directory:
+    description: Set to verify the checked out package and signed tag and recover existing bytes
+  version:
+    description: Expected manifest version when recovering a tarball
+outputs:
+  tag:
+    description: Verified tag object ID
+    value: ${{ steps.registry.outputs.tag }}
+  source:
+    description: Verified source commit
+    value: ${{ steps.registry.outputs.source }}
+  existing:
+    description: Whether npm already has this version
+    value: ${{ steps.registry.outputs.existing }}
+runs:
+  using: composite
+  steps:
+    - id: registry
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PACKAGE_NAME: ${{ inputs.package }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        DIRECTORY: ${{ inputs.directory }}
+        VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

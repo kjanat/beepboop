@@ -91,7 +91,7 @@ export function addTaggedDispatch(source: string): string | undefined {
 				|| step.run.replaceAll(`"${originalShellTag}"`, '').includes('GITHUB_REF_NAME')
 			)) return undefined;
 			const uses = typeof step.uses === 'string' ? step.uses : '';
-			if (/^kjanat\/beepboop\/actions\/publish-tagged-release@/i.test(uses)
+			if (/^kjanat\/beepboop\/actions\/publish-(?:tagged|npm)-release@/i.test(uses)
 				|| (/^kjanat\/beepboop\/actions\/token@/i.test(uses) && object(step.with).purpose !== undefined)) return undefined;
 			const base = ['jobs', jobId, 'steps', index];
 			if (/^kjanat\/beepboop\/actions\/begin@/.test(uses)) {

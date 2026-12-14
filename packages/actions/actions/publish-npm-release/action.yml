@@ -1,0 +1,48 @@
+name: Publish a verified npm tarball to GitHub Releases
+description: Verify npm tag provenance before creating or resuming a GitHub release
+inputs:
+  package:
+    description: Published npm package name
+    required: true
+  directory:
+    description: Directory containing the unscoped name-version.tgz
+    required: true
+  tag:
+    description: Stable v-prefixed release tag
+    required: true
+  tag-object:
+    description: Annotated tag object ID verified at packaging
+    required: true
+  source:
+    description: Commit verified at packaging
+    required: true
+  execution-id:
+    description: Beepboop execution ID from begin
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify npm provenance
+      shell: bash
+      env:
+        PACKAGE_NAME: ${{ inputs.package }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        TARBALL_DIRECTORY: ${{ inputs.directory }}
+        SOURCE_SHA: ${{ inputs.source }}
+      run: bash "$GITHUB_ACTION_PATH/verify.sh"
+    - uses: $/packages/actions/actions/token
+      id: recovery
+      with:
+        execution-id: ${{ inputs.execution-id }}
+        purpose: ${{ case(github.event_name == 'push', 'publish-tagged-release', '') }}
+        permission-contents: write
+    - name: Reconcile release assets
+      shell: bash
+      env:
+        PACKAGE_NAME: ${{ inputs.package }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        TARBALL_DIRECTORY: ${{ inputs.directory }}
+        TAG_OBJECT: ${{ inputs.tag-object }}
+        GH_TOKEN: ${{ steps.recovery.outputs.token }}
+        GH_REPO: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/reconcile.sh"
