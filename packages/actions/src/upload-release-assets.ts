@@ -81,6 +81,7 @@ const upload = Effect.fn('uploadDraftAsset')(function*(
 	interrupted: Set<string>,
 ) {
 	const client = yield* makeGitHubClient(transport, {
+		timeoutMs: 30 * 60_000,
 		auth: token,
 		decodeErrorBody: () => Effect.undefined,
 	});

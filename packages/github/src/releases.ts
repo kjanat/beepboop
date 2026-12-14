@@ -23,7 +23,7 @@ export function copyReleaseAsset(
 	token: string,
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
-		const options = { auth: token, decodeErrorBody: () => Effect.undefined };
+		const options = { auth: token, timeoutMs: 60_000, decodeErrorBody: () => Effect.undefined };
 		const download = yield* makeGitHubClient(transport, options).pipe(Effect.mapError(toDomainError));
 		const saved = yield* download.bodyStream('GET /repos/{owner}/{repo}/releases/assets/{asset_id}', {
 			...restRepository(repository),

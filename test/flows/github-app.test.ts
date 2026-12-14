@@ -179,13 +179,16 @@ test('a cached token that GitHub rejects is replaced by the next request', async
 	expect(await token()).toBe(renewed);
 });
 
-test('permission order does not split the token cache', async () => {
+test('the token cache ignores permission order but distinguishes access levels', async () => {
 	const mark = world.network.mark();
 	const issue = (permissions: Permissions) =>
 		world.run(Automation.use(service => service.gateway.token(repository.name, repository.id, permissions)));
-	const first = await issue({ contents: 'read', actions: 'read' });
-	expect(await issue({ actions: 'read', contents: 'read' })).toBe(first);
-	expect(calls(mark, 'POST', /\/access_tokens$/)).toBe(1);
+	const reader = await issue({ contents: 'read', actions: 'read' });
+	const writer = await issue({ contents: 'write', actions: 'read' });
+	expect(writer).not.toBe(reader);
+	expect(await issue({ actions: 'read', contents: 'read' })).toBe(reader);
+	expect(await issue({ actions: 'read', contents: 'write' })).toBe(writer);
+	expect(calls(mark, 'POST', /\/access_tokens$/)).toBe(2);
 });
 
 test('a failed mint is not cached', async () => {
