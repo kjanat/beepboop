@@ -33,7 +33,7 @@
 		"predeploy": "run -s build db:migrate",
 		"deploy": "cf deploy --prebuilt",
 		"predeploy:dry": "run build",
-		"deploy:dry": "cf deploy --prebuilt --dry-run",
+		"deploy:dry": "cf deploy --prebuilt --dry-run && node scripts/check-worker.mjs",
 		"predev": "run -pk types db:local",
 		"dev": "astro dev",
 		"discover": "./scripts/discover.ts",
