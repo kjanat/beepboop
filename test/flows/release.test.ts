@@ -258,7 +258,7 @@ test('the token action outputs the bot identity as an insertable Git environment
 		GIT_COMMITTER_EMAIL: email,
 	});
 	expect(token.outputs['gitId']).toBe(token.outputs['git-identity']);
-	expect(token.logs).toContain('::warning::The gitId output of actions/token is deprecated; read git-identity');
+	expect(token.logs).not.toContain('::warning::The gitId output');
 });
 
 test('an execution whose workflow run finished and whose registry publication appears late is verified without a second approval', async () => {
