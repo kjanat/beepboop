@@ -590,7 +590,7 @@ test('a released Go module that tracks the stream tags is proposed as a companio
 	);
 });
 
-async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSetupBranch) {
+async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSetupBranch, after?: string) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
 	await world.sealCredential('crates-io');
@@ -633,6 +633,7 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 		);
 	}
 	const merged = world.github.merge(repository, 1);
+	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
 		action: 'closed',
 		pull_request: {
@@ -674,6 +675,14 @@ test('merging the setup PR as the owner grants the credentials it requests', asy
 		ref: 'refs/heads/main',
 		bootstrap: { stream: 'lint', manager: 'cargo', packages: ['pkg:cargo/lint'] },
 	}]);
+});
+
+test('delayed owner merges tolerate unrelated pushes but recheck approved files', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, 'README.md')).toHaveLength(1);
+});
+
+test('delayed owner merges reject subsequent workflow edits', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml')).toEqual([]);
 });
 
 test('a setup PR merged by someone else grants nothing', async () => {

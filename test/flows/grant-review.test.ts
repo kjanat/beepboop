@@ -156,3 +156,24 @@ test('flag stale runtime bindings independently of the alias without revoking th
 		expect(notices.some(event => event.target.includes('custom (stale) — no matching credential binding'))).toBe(true);
 	}));
 });
+
+test('trusted publications still count after more than a page of unrelated successes', async () => {
+	const ready = await setup(true);
+	registry(false);
+	await world.db.prepare(`
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<201),
+		sample AS (SELECT * FROM executions WHERE repository_id=? LIMIT 1)
+		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+		SELECT 'later-'||i, repository_id,state,
+			json_set(document,'$.id','later-'||i,'$.createdAt',json_extract(document,'$.createdAt')+i,'$.publications',json_array()),
+			updated_at+i, revision,state_version,state_revision FROM sample,n
+	`).bind(ready.id).run();
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		const recent = yield* service.store.filteredExecutions({ repository: ready.name, states: ['succeeded'] });
+		expect(recent).toHaveLength(200);
+		expect(recent.every(run => run.publications.length === 0)).toBe(true);
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});

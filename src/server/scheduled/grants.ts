@@ -12,7 +12,6 @@ import type { ReadyRepository } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { trustedPublisher } from '@/publication/registries/trusted-publisher.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
 
 function registry(grant: RuntimeGrant) {
 	return grant.bootstrap?.manager
@@ -30,7 +29,7 @@ function configured(grant: RuntimeGrant, repository: ReadyRepository) {
 const verifiedGrant = Effect.fnUntraced(function*(
 	grant: RuntimeGrant,
 	repository: ReadyRepository,
-	executions: readonly Execution[],
+	store: AutomationService['store'],
 	request: Fetcher,
 ) {
 	const manager = registry(grant);
@@ -47,21 +46,28 @@ const verifiedGrant = Effect.fnUntraced(function*(
 			repository.inventory.packages,
 			binding.publications ?? configuration.packages ?? [],
 		)
-			.filter(pkg => pkg.manager === manager).map(packageId);
-		const ids = grant.bootstrap?.packages ?? current;
-		if (!ids.length || ids.some(id => !current.includes(id))) return false;
+			.filter(pkg => pkg.manager === manager);
+		const ids = grant.bootstrap?.packages ?? current.map(packageId);
+		if (!ids.length) return false;
 		// Different packages can ship on different runs. Only consider the newest success for each.
 		for (const id of ids) {
-			const run = executions.find(execution =>
-				execution.repositoryId === repository.id && execution.repository === repository.name
-				&& execution.state === 'succeeded' && execution.stream === stream && execution.operation === grant.operation
-				&& execution.workflow?.file === grant.workflow
-				&& matchesRef(grant.ref, qualifiedRefName(execution.workflow.ref))
-				&& execution.publications.some(pub => pub.manager === manager && matchesPublication(id, pub))
-			);
-			const publication = run?.publications.find(pub => pub.manager === manager && matchesPublication(id, pub));
+			const pkg = current.find(pkg => packageId(pkg) === id);
+			if (!pkg) return false;
+			const [run] = yield* store.filteredExecutions({
+				repository: repository.name,
+				stream,
+				operation: grant.operation,
+				states: ['succeeded'],
+				limit: 1,
+				publication: { workflow: grant.workflow, manager, name: pkg.name },
+			});
 			if (
-				!run || publication?.outcome !== 'succeeded'
+				!run || run.repositoryId !== repository.id || run.repository !== repository.name
+				|| !run.workflow || !matchesRef(grant.ref, qualifiedRefName(run.workflow.ref))
+			) return false;
+			const publication = run.publications.find(pub => pub.manager === manager && matchesPublication(id, pub));
+			if (
+				publication?.outcome !== 'succeeded'
 				|| !(yield* trustedPublisher(publication, repository.name, grant.workflow, request, run.runId))
 			) return false;
 			checked = true;
@@ -79,14 +85,10 @@ export const reviewGrants = Effect.fnUntraced(
 		const key = `grants:${repository.id}`;
 		const previous = yield* automation.schedules.cursor(key);
 		if (previous !== undefined && now - previous < day) return;
-		const executions = yield* automation.store.filteredExecutions({
-			repository: repository.name,
-			states: ['succeeded'],
-		});
 		for (const grant of candidates) {
 			const notice = `grant-review:${grant.id}`;
 			if (!grant.bootstrap && (yield* automation.schedules.cursor(notice)) !== undefined) continue;
-			const verified = yield* verifiedGrant(grant, repository, executions, automation.dependencies.transport);
+			const verified = yield* verifiedGrant(grant, repository, automation.store, automation.dependencies.transport);
 			if (!verified && (grant.bootstrap || configured(grant, repository))) continue;
 			if (grant.bootstrap) {
 				yield* automation.vault().revoke(grant.id, beepboopActor);

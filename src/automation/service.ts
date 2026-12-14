@@ -508,7 +508,16 @@ export class AutomationService {
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
-			if (choices.streams.some(stream => stream.bootstrap?.length) && current.sha === pull.merge_commit_sha) {
+			if (choices.streams.some(stream => stream.bootstrap?.length)) {
+				// Webhooks can arrive after an unrelated push. Recheck the approved files at the refreshed head.
+				const head = current.sha === pull.merge_commit_sha ? merged : yield* repositorySnapshot(
+					this.gateway,
+					repository.name,
+					repository.id,
+					current.sha,
+					generated.map(edit => edit.path),
+				);
+				if (generated.some(edit => head.files[edit.path] !== edit.after)) return;
 				const offers = yield* bootstrapOffers({
 					choices,
 					edits: generated,
