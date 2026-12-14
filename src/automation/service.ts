@@ -75,6 +75,7 @@ import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
+import type { InboxEntry } from '@/release/adapters/do/keys.ts';
 import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
@@ -446,7 +447,7 @@ export class AutomationService {
 			Effect.annotateLogs({ deliveryId: delivered.delivery ?? '' }),
 		);
 	}
-	receive(delivery: string, repositoryId: number, event: InboxEvent): Effect.Effect<void, DomainError> {
+	receive(delivery: string, repositoryId: number, event: InboxEntry['event']): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const repository = yield* this.store.repositories.get(repositoryId);
 			if (!repository) return;
@@ -459,10 +460,9 @@ export class AutomationService {
 				yield* this.winget().automatic(repository);
 				return;
 			}
-			if (event.kind === 'push') {
-				if (event.ref === `refs/heads/${repository.defaultBranch}`) {
-					yield* this.catalog.refresh(repository.name, repository.id);
-				}
+			if (event.kind === 'push' || event.kind === 'version-committed') {
+				if (event.kind === 'push' && event.ref !== `refs/heads/${repository.defaultBranch}`) return;
+				yield* this.catalog.refresh(repository.name, repository.id);
 				return;
 			}
 			const { action, run } = event;
