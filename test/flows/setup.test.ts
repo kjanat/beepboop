@@ -939,6 +939,48 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 	};
 }
 
+test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0'),
+		'README.md': '# widget\n',
+		LICENSE: licenseText,
+	}, 'master');
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release-widget.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	const release = defined(stream.release);
+	delete release.credentials;
+	stream.versionLands = 'via-direct-commit';
+	stream.publishWhen = 'version-commit-pushed';
+	const context = { branch: initialSetupBranch, defaultBranch: repository.defaultBranch };
+	const plan = await previewSetup(api, repository.name, choices);
+	expect(plan.blockers).toEqual([]);
+	expect(plan.edits.map(edit => edit.after).join('\n')).not.toContain('npm-token');
+	const body = setupBody(plan, context);
+	expect(body).toContain('### Publishing to npm');
+	expect(body).toContain('npm trusted publishing');
+	expect(body).toContain('beepboop secrets list');
+	expect(body).toContain('{"NODE_AUTH_TOKEN":"npm-token"}');
+	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
+	expect(body).toContain(`${grant} npm-token`);
+	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
+	expect(body).toContain('publishes after checks pass');
+
+	release.credentials = { NODE_AUTH_TOKEN: 'widget-publisher', NPM_TOKEN: '-legacy-publisher' };
+	stream.publishWhen = 'approved-in-beepboop';
+	const mapped = await previewSetup(api, repository.name, choices);
+	expect(mapped.blockers).toEqual([]);
+	const updated = setupBody(mapped, context);
+	expect(updated).toContain(`${grant} widget-publisher\n${grant} -legacy-publisher`);
+	expect(updated).not.toContain('npm-token');
+	expect(updated).not.toContain('Push a signed commit');
+
+	release.credentials.NPM_TOKEN = 'widget-publisher';
+	const shared = await previewSetup(api, repository.name, choices);
+	expect(shared.blockers).toEqual([]);
+	expect(setupBody(shared, context).match(/beepboop secrets grant /g)).toHaveLength(1);
+});
+
 test('setup delivers selected credentials to the publishing commands', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());

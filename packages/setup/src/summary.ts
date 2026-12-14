@@ -3,8 +3,10 @@ import { registryLabel } from '@/domain/catalog.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import { ledgerCommand } from '@/setup/editing/commands.ts';
 
 type Stream = SetupChoices['streams'][number];
 
@@ -21,6 +23,55 @@ const registries: Partial<Record<ManagerName, string>> = {
 
 function sentence(value: string): string {
 	return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+}
+
+function releasePackages(stream: Stream): string[] {
+	const observed = new Set(stream.observe?.flatMap(entry => entry.publications) ?? []);
+	const delegated = new Set(
+		stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? [],
+	);
+	return stream.packages.filter(id => !observed.has(id) && !delegated.has(id));
+}
+
+export function npmPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
+	return plan.choices.streams.flatMap(stream => {
+		const workflow = stream.release;
+		if (
+			!workflow || workflow.commands !== ledgerCommand
+			|| !plan.edits.some(edit => edit.path === workflowPath(workflow.file) && !edit.before)
+		) return [];
+		const packages = releasePackages(stream)
+			.filter(id => !workflow.publicationSteps[id])
+			.map(id => plan.inventory.packages[plan.packageIds.indexOf(id)]);
+		if (!packages.some(pkg => pkg?.manager === 'npm')) return [];
+
+		const tokens = [...new Set([workflow.credentials?.NODE_AUTH_TOKEN, workflow.credentials?.NPM_TOKEN])]
+			.filter(alias => alias !== undefined);
+		const grants = (tokens.length ? tokens : ['npm-token']).map(alias =>
+			`beepboop secrets grant --stream ${stream.name} --operation release -- ${plan.repository} ${alias}`
+		);
+		const steps = [
+			tokens.length
+				? `\`${workflow.file}\` requests ${listed(tokens.map(alias => `\`${alias}\``))} for stream \`${stream.name}\`.`
+				: `If npm trusted publishing covers \`${workflow.file}\` for all npm packages in stream \`${stream.name}\`, skip the token steps. Otherwise, add \`{"NODE_AUTH_TOKEN":"npm-token"}\` to the release credentials in Beepboop and refresh the setup PR before merging.`,
+			`Beepboop automatically grants access to stored tokens only when the repository owner merges the generated files unchanged. After merging, check \`beepboop secrets list\`. For each missing grant, run its command below before bumping the version.`,
+			...(pullRequest ? [`\`\`\`sh\n${grants.join('\n')}\n\`\`\``] : grants),
+		];
+		const when = stream.publishWhen ?? plan.repositoryPolicies?.[stream.name]?.publishWhen;
+		if (when === 'version-commit-pushed' && !stream.versionSource && stream.versionScope !== 'none') {
+			const pkg = packages[0];
+			const file = stream.packages.length === 1 && !stream.versionFiles?.length && pkg?.versionSource?.kind !== 'tags'
+				? pkg?.versionSource?.file ?? pkg?.manifest
+				: undefined;
+			const branch = pullRequest ? `\`${pullRequest.defaultBranch}\`` : 'the default branch';
+			steps.push(
+				`Push a signed commit to ${branch} that raises the version${
+					file ? ` in \`${file}\`` : ''
+				}. Beepboop publishes after checks pass.`,
+			);
+		}
+		return steps;
+	});
 }
 
 export function streamSummary(
@@ -59,13 +110,9 @@ export function streamSummary(
 			);
 		}
 	}
-	const observed = new Set(stream.observe?.flatMap(entry => entry.publications) ?? []);
-	const delegated = new Set(
-		stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? [],
-	);
 	const releaseWorkflow = stream.release;
 	if (releaseWorkflow) {
-		const own = stream.packages.filter(id => !observed.has(id) && !delegated.has(id));
+		const own = releasePackages(stream);
 		const registered = own.filter(id => packages.get(id)?.manager !== 'go');
 		const tags = releaseWorkflow.tagPrefix
 			? [

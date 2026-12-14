@@ -26,7 +26,7 @@ import { parseSetupPlanInput, setupPlan } from '@/domain/setup-plan.ts';
 import { repositoryReference } from '@/github/repository-reference.ts';
 import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import { streamSummary } from '@/setup/summary.ts';
+import { npmPublishingSteps, streamSummary } from '@/setup/summary.ts';
 
 function readableChoices(choices: SetupChoices) {
 	return encodeSync(setupChoicesReadableCodec, choices);
@@ -114,7 +114,7 @@ function setupRepository(
 			}
 			if (plan.edits.length) out.log(`The setup PR writes ${listed(plan.edits.map(edit => edit.path))}.`);
 			for (const message of plan.blockers) out.log(look.state('failed', message));
-			for (const message of plan.notes) out.log(message);
+			for (const message of [...plan.notes, ...npmPublishingSteps(plan)]) out.log(message);
 		};
 		const opened = (plan: SetupPlan) =>
 			step(
@@ -200,7 +200,7 @@ function setupRepository(
 			out.log(`\n${look.heading(edit.path)}\nCurrent:\n${edit.before}\nProposed:\n${edit.after}`);
 		}
 		for (const message of plan.blockers) out.log(look.state('failed', message));
-		for (const message of plan.notes) out.log(message);
+		for (const message of [...plan.notes, ...npmPublishingSteps(plan)]) out.log(message);
 		if (plan.blockers.length) return out.setExitCode(1);
 		if (!plan.edits.length) return out.log('Release setup already matches.');
 		if (
