@@ -62,7 +62,7 @@ export function fillSetupChoiceDefaultsFromRepository(
 				? goModuleTags(chosen)
 				: undefined;
 			const actionPrefix = stored?.release?.workflow?.refs?.prefix
-				?? stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount);
+				?? stream.versionSource?.prefix ?? goTags?.prefix ?? defaultTagPrefix(stream.name, streamCount);
 			const elsewhere = new Set([
 				...(stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? []),
 				...(stream.observe?.flatMap(entry => entry.publications) ?? []),

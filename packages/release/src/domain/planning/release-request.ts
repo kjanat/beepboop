@@ -117,14 +117,20 @@ export function delegatedPlan(
 			);
 			if (prepared && !prepared.edits.length && !prepared.requiresPreparation) return prepared;
 		}
+		const preparation = stream.prepare.workflow;
+		// A managed tag-only release has no files for apply/submit to change.
+		const tagsOnly = stream.prepare.strategy === 'managed' && preparation?.setup?.commands === ''
+			&& stream.versionSource?.kind === 'tags' && !stream.versionFiles?.length
+			&& packages.length > 0 && packages.every(pkg => pkg.manager === 'go');
+		const requiresPreparation = preparation !== undefined && !tagsOnly;
 		return {
 			_tag: 'Release',
 			version,
 			sourceSha: snapshot.sha,
 			packages,
 			edits: [],
-			diagnostics: stream.prepare.workflow ? ['Preparation is delegated to the configured repository workflow'] : [],
-			requiresPreparation: stream.prepare.workflow !== undefined,
+			diagnostics: requiresPreparation ? ['Preparation is delegated to the configured repository workflow'] : [],
+			requiresPreparation,
 		};
 	});
 }
