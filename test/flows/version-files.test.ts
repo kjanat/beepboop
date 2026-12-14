@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
+import { RE2 } from '@kjanat/re2-wasm';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { TestClock } from 'effect/testing';
-import { RE2 } from '@kjanat/re2-wasm';
 import { discover } from '@/discovery/domain/discover.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
