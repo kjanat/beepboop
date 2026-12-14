@@ -1517,8 +1517,7 @@ for (const shared of [false, true]) {
 		expect(workflow).toContain('kjanat/beepboop/actions/publish-refs@v1');
 		expect(workflow).toContain('kjanat/beepboop/actions/publish-release@v1');
 		if (shared) {
-			expect(workflow).toContain('mode: apply');
-			expect(workflow).toContain('mode: submit');
+			expect(workflow).toContain('mode: combined');
 			expect(workflow).not.toContain('Prepare and validate');
 		} else {
 			expect(workflow).not.toContain('kjanat/beepboop/actions/prepare@');

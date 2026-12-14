@@ -279,7 +279,7 @@ function generated(
 			}),
 		};
 		const missing = ungenerated(role, selection, plan);
-		if (given.commands === undefined && !integrated && missing.length) {
+		if (role !== prepareOperation && given.commands === undefined && !integrated && missing.length) {
 			return yield* Effect.fail(
 				failure(
 					`Beepboop cannot generate ${role} commands for ${missing.map(pkg => pkg.name).join(', ')}`,

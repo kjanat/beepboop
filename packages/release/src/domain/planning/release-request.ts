@@ -114,18 +114,19 @@ function onlyGeneratedPreparation(snapshot: Snapshot, workflow: NonNullable<Stre
 	const job = object(jobs[name]);
 	if (job.needs || job.environment || job.strategy || job.uses || !Array.isArray(job.steps)) return false;
 	const steps = job.steps.map(object);
+	const combined = object(steps[3]?.with).mode === 'combined';
 	const actions = [
 		'actions/checkout',
 		'kjanat/beepboop/actions/begin',
 		'actions/checkout',
 		'kjanat/beepboop/actions/prepare',
-		'kjanat/beepboop/actions/prepare',
 	];
+	if (!combined) actions.push('kjanat/beepboop/actions/prepare');
 	return steps.length === actions.length
 		&& steps.every((step, index) =>
 			!step.run && typeof step.uses === 'string' && step.uses.startsWith(`${actions[index]}@`)
 		)
-		&& object(steps[3]?.with).mode === 'apply' && object(steps[4]?.with).mode === 'submit';
+		&& (combined || object(steps[3]?.with).mode === 'apply' && object(steps[4]?.with).mode === 'submit');
 }
 
 export function delegatedPlan(

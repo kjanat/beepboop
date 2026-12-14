@@ -1,11 +1,11 @@
 name: Prepare release changes
-description: Apply an immutable release plan or submit generated release files for a pull request
+description: Apply a release plan, submit prepared files, or do both in one step
 inputs:
   context:
     description: JSON context returned by begin, including its runner-local contextFile
     required: true
   mode:
-    description: apply before generators, submit after generators and checks
+    description: Use combined for a single step, or apply and submit around generators and checks
     required: true
   service:
     description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
@@ -25,7 +25,7 @@ runs:
       run: bun "${GITHUB_ACTION_PATH}/../runtime/prepare.ts"
     - name: Submit changes
       id: submit
-      if: inputs.mode == 'submit'
+      if: inputs.mode == 'submit' || inputs.mode == 'combined'
       shell: bash
       env: { SERVICE_ORIGIN: "${{ inputs.service }}" }
       run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" prepared

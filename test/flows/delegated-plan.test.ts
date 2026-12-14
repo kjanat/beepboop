@@ -66,10 +66,10 @@ test('a carried version its registries already publish is refused, not prepared 
 	expect(older.message).toBe('Target version must be newer');
 });
 
-test('managed Go preparation bypasses empty apply and submit but still plans version file changes', async () => {
+test('managed Go releases skip only generated preparation without version file changes', async () => {
 	const files = { 'go.mod': 'module github.com/octo/crates\n\ngo 1.26\n', VERSION: 'version=1.0.0\n' };
 	const path = '.github/workflows/release.yml';
-	const workflow = `jobs:
+	const prefix = `jobs:
   release:
     if: \${{ inputs.beepboop_operation == 'release' }}
     steps:
@@ -80,7 +80,9 @@ test('managed Go preparation bypasses empty apply and submit but still plans ver
       - uses: kjanat/beepboop/actions/begin@v1
       - uses: actions/checkout@v7
       - uses: kjanat/beepboop/actions/prepare@v1
-        with: { mode: apply }
+`;
+	const workflow = prefix + '        with: { mode: combined }\n';
+	const split = prefix + `        with: { mode: apply }
       - uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: submit }
 `;
@@ -92,10 +94,15 @@ test('managed Go preparation bypasses empty apply and submit but still plans ver
 	raw.streams.main.prepare = { strategy: 'managed', workflow: { file: 'release.yml', setup: { job: 'prepare' } } };
 	const stream = decodeSync(configurationSchema, raw).streams[defaultStreamName];
 	if (!stream) throw new Error('Expected the main stream');
-	const plan = await Effect.runPromise(
-		releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')(revision),
-	);
-	expect(releaseBeginning(stream, plan, undefined, undefined).kind).toBe('release-without-preparation');
+	for (const generated of [workflow, split]) {
+		const plan = await Effect.runPromise(
+			releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')({
+				...revision,
+				files: { ...files, [path]: generated },
+			}),
+		);
+		expect(releaseBeginning(stream, plan, undefined, undefined).kind).toBe('release-without-preparation');
+	}
 	const checked = { ...revision, files: { ...files, [path]: workflow + '      - run: go test ./...\n' } };
 	const customPlan = await Effect.runPromise(
 		releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')(checked),

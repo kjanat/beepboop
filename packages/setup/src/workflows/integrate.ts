@@ -17,7 +17,6 @@ import {
 	ownedBinaryJob,
 } from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
-import { isLockfile } from '@/domain/catalog.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import {
@@ -41,7 +40,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
-import { goModuleTags, ledgerCommand } from '@/setup/editing/commands.ts';
+import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
@@ -1064,18 +1063,48 @@ function integrate(
 		}
 	}
 	if (operation === prepareOperation) {
-		const prepareSteps = steps.filter(step => actionRole(step.uses) === 'prepare');
-		if (!prepareSteps.length) {
-			if (!choice.commands.trim() && (!goModuleTags(packages) || snapshot.paths.some(isLockfile))) {
-				fail('supply preparation commands to update lockfiles, build and validate');
+		const names = {
+			combined: 'Apply and submit release changes',
+			apply: 'Apply release changes',
+			submit: 'Submit release changes',
+		};
+		const prepare = (mode: keyof typeof names) => ({
+			name: names[mode],
+			uses: action('prepare'),
+			with: { mode, context },
+		});
+		const hasCommands = choice.commands.trim().length > 0;
+		const commands = () => hasCommands ? commandSteps({ name: 'Prepare and validate', run: choice.commands }) : [];
+		const current = steps.filter(step => actionRole(step.uses) === 'prepare');
+		const [first, last] = current;
+		const matches = (step: Record<string, unknown>, mode: keyof typeof names) =>
+			object(step.with).mode === mode && object(step.with).context === context;
+		const plain = (step: Record<string, unknown>, mode: keyof typeof names) =>
+			isDeepStrictEqual({ name: names[mode], ...step }, prepare(mode));
+		if (!first) {
+			if (steps.length === approvedIndex + 1 && !hasCommands) steps.push(prepare('combined'));
+			else {
+				steps.splice(approvedIndex + 1, 0, prepare('apply'));
+				steps.push(...commands(), prepare('submit'));
 			}
-			steps.splice(approvedIndex + 1, 0, { uses: action('prepare'), with: { mode: 'apply', context } });
-			if (choice.commands.trim()) steps.push(...commandSteps({ name: 'Prepare and validate', run: choice.commands }));
-			steps.push({ uses: action('prepare'), with: { mode: 'submit', context } });
-		} else if (
-			!prepareSteps.some(step => object(step.with).mode === 'apply' && object(step.with).context === context)
-			|| !prepareSteps.some(step => object(step.with).mode === 'submit' && object(step.with).context === context)
-		) fail('preparation needs apply and submit steps using the begin context');
+		} else if (steps.indexOf(first) <= approvedIndex) {
+			fail('preparation must run after checkout of the planned source');
+		} else if (!last && matches(first, 'combined')) {
+			if (hasCommands) {
+				if (plain(first, 'combined')) {
+					steps.splice(steps.indexOf(first), 1, prepare('apply'), ...commands(), prepare('submit'));
+				} else fail('split the customized combined step before adding preparation commands');
+			} else if (!first.name) steps[steps.indexOf(first)] = { name: names.combined, ...first };
+		} else if (current.length === 2 && last && matches(first, 'apply') && matches(last, 'submit')) {
+			const start = steps.indexOf(first), end = steps.indexOf(last);
+			if (end === start + 1 && !hasCommands && plain(first, 'apply') && plain(last, 'submit')) {
+				steps.splice(start, 2, prepare('combined'));
+			} else {
+				if (!first.name) steps[start] = { name: names.apply, ...first };
+				if (!last.name) steps[end] = { name: names.submit, ...last };
+				if (end === start + 1) steps.splice(end, 0, ...commands());
+			}
+		} else fail('use one combined step or an ordered apply and submit pair with the begin context');
 	} else if (binaries && steps.some(step => ['report', 'publish'].includes(actionRole(step.uses) ?? ''))) {
 		const download = steps.findIndex(step =>
 			typeof step.uses === 'string' && /^actions\/download-artifact@/.test(step.uses)
@@ -1262,17 +1291,6 @@ function integrate(
 			fail(
 				`job ${jobName} reports no publications for ${pkg.name}. Keep the workflow that publishes it or choose its publishing job.`,
 			);
-		}
-	}
-	if (operation === prepareOperation) {
-		const applyIndex = steps.findIndex(step =>
-			actionRole(step.uses) === 'prepare' && object(step.with).mode === 'apply'
-		);
-		const submitIndex = steps.findIndex(step =>
-			actionRole(step.uses) === 'prepare' && object(step.with).mode === 'submit'
-		);
-		if (applyIndex <= approvedIndex || submitIndex <= applyIndex) {
-			fail('preparation must apply after checkout and submit after validation');
 		}
 	}
 	// Only rewrite the steps sequence when integration changes it; existing steps keep comments.

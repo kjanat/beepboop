@@ -32,11 +32,13 @@ jobs:
         uses: actions/checkout@v7
         with: { ref: "${{ fromJSON(steps.release.outputs.context).sourceSha }}", persist-credentials: false }
 
-      - uses: kjanat/beepboop/actions/prepare@v1
+      - name: Apply release changes
+        uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: apply, context: &ctx "${{ steps.release.outputs.context }}" }
 
       - run: bun install
       - run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate') }}
 
-      - uses: kjanat/beepboop/actions/prepare@v1
+      - name: Submit release changes
+        uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: submit, context: *ctx }

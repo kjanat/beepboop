@@ -548,7 +548,7 @@ test('extension manifests require explicit publishing commands instead of npm su
 	await expect(act(form, 'preview')).rejects.toThrow('Enter the shell commands that publish these packages.');
 });
 
-test('generated npm targets require explicit commands, including alongside ordinary packages', async () => {
+test('generated npm targets require publishing commands and allow optional prepare checks', async () => {
 	const repository = world.github.create('octo/generated', {
 		'Cargo.toml': '[workspace]\nmembers = []\n[workspace.package]\nversion = "1.0.0"\n',
 		'npm/targets.json': JSON.stringify({
@@ -584,10 +584,12 @@ test('generated npm targets require explicit commands, including alongside ordin
 		window.HTMLTextAreaElement,
 	);
 	expect(checks.value).toBe('');
-	expect(checks.required).toBe(true);
+	expect(checks.required).toBe(false);
 	commands.value = './scripts/generate-npm.sh\n./scripts/publish-npm.sh';
 	commands.dispatchEvent(new window.Event('input', { bubbles: true }));
-	await expect(act(form, 'preview')).rejects.toThrow('Enter the shell commands that prepare and check the release.');
+	await act(form, 'preview');
+	const prepareFile = '.github/workflows/prepare-generated.yml';
+	expect(proposedFile(form, prepareFile)).toContain('mode: combined');
 	checks.value = './scripts/prepare-npm.sh';
 	checks.dispatchEvent(new window.Event('input', { bubbles: true }));
 	await act(form, 'preview');
@@ -597,8 +599,10 @@ test('generated npm targets require explicit commands, including alongside ordin
 		.toContain('./scripts/generate-npm.sh\n');
 	expect(world.github.file(repository, '.github/workflows/release-generated.yml', initialSetupBranch))
 		.toContain('./scripts/publish-npm.sh');
-	expect(world.github.file(repository, '.github/workflows/prepare-generated.yml', initialSetupBranch))
-		.toContain('./scripts/prepare-npm.sh');
+	const workflow = world.github.file(repository, prepareFile, initialSetupBranch);
+	expect(workflow).toContain('Apply release changes');
+	expect(workflow).toContain('./scripts/prepare-npm.sh');
+	expect(workflow).toContain('Submit release changes');
 });
 
 test('a nested Go module can publish its tag without a shell command', async () => {
