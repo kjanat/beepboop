@@ -597,8 +597,52 @@ td {
 }
 .repository-grid {
 	display: grid;
-	grid-template-columns: 1.3fr 1fr;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
 	gap: 32px;
+}
+.repository-grid > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	container-type: inline-size;
+}
+@container (max-width: 420px) {
+	.repository-grid table, .repository-grid tbody {
+		display: block;
+	}
+	.repository-grid thead {
+		position: absolute;
+		clip-path: inset(50%);
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+	.repository-grid tbody tr {
+		display: grid;
+		gap: 10px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.repository-grid td {
+		display: block;
+		padding: 0;
+		border: 0;
+	}
+	.repository-grid td:first-child {
+		font-weight: 650;
+	}
+	.repository-grid td:nth-child(2)::before,
+	.repository-grid td:last-child::before {
+		display: block;
+		font-size: 12px;
+		color: var(--muted);
+		margin-bottom: 3px;
+		content: "Destinations" / "";
+	}
+	.repository-grid td:last-child::before {
+		content: "Version in repository" / "";
+	}
 }
 small {
 	display: block;
@@ -690,7 +734,7 @@ dd {
 		padding: 30px 24px;
 	}
 	.repository-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 	}
 	.metric {
 		flex-direction: column;
@@ -1429,4 +1473,9 @@ form[inert] {
 	color: var(--muted);
 	border-color: transparent;
 	box-shadow: none;
+}
+.sidebar button:hover {
+	background: #39365e;
+	color: #fff;
+	border-color: #938ec7;
 }
