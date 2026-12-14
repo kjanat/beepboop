@@ -75,14 +75,25 @@ export class TestStatement implements SqlStatement {
 	}
 }
 
+// Snapshot only the pristine, fully migrated schema. Migration tests build their own history.
+let migrated: Buffer | undefined;
+
 export class TestD1 implements SqlDatabase {
-	readonly sqlite = new Database(':memory:', { strict: true });
+	readonly sqlite: Database;
 	readonly queries: Query[] = [];
 	failBatch: Error | undefined;
 	failWrites: Error | undefined;
-	constructor(migrations: readonly string[] = migrationFiles()) {
+	constructor(migrations?: readonly string[]) {
+		const snapshot = migrations === undefined ? migrated : undefined;
+		this.sqlite = snapshot
+			? Database.deserialize(snapshot, { strict: true })
+			: new Database(':memory:', { strict: true });
 		this.sqlite.run('PRAGMA foreign_keys = ON');
-		for (const file of migrations) this.sqlite.run(readFileSync(join(migrationsDirectory, file), 'utf8'));
+		if (snapshot) return;
+		for (const file of migrations ?? migrationFiles()) {
+			this.sqlite.run(readFileSync(join(migrationsDirectory, file), 'utf8'));
+		}
+		if (migrations === undefined) migrated = this.sqlite.serialize();
 	}
 	execute(
 		sql: string,
