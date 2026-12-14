@@ -1,7 +1,8 @@
-import { Effect, Result, Schema, SchemaGetter } from 'effect';
+import { verify } from '@kjanat/effect-octokit/webhooks';
+import { Effect, Redacted, Result, Schema, SchemaGetter } from 'effect';
 import type { Parsed } from '@/domain/parsing/schema-result.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { fromPromise } from '@/domain/problems/classify.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { githubRunConclusion, githubRunEvent, githubWorkflowRunAction } from '@/github/run-values.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
@@ -14,15 +15,7 @@ export function verifySignature(
 	secret: string,
 ): Effect.Effect<boolean, DomainError> {
 	if (!secret || !signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return Effect.succeed(false);
-	const bytes = new Uint8Array(32);
-	for (let i = 0; i < 32; i++) {
-		bytes[i] = Number.parseInt(signature.slice(7 + 2 * i, 9 + 2 * i), 16);
-	}
-	return fromPromise(() =>
-		crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-			'verify',
-		])
-	).pipe(Effect.flatMap(key => fromPromise(() => crypto.subtle.verify('HMAC', key, bytes, new Uint8Array(body)))));
+	return verify(Redacted.make(secret), body, signature).pipe(Effect.mapError(toDomainError));
 }
 
 const positiveInteger = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0));

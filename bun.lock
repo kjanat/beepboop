@@ -153,8 +153,8 @@
       "dependencies": {
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
+        "@kjanat/effect-octokit": "^0.6.0",
         "effect": "^4.1.2",
-        "micro509": "0.21.0",
         "tweetnacl-sealedbox-js": "^1.2.0",
       },
     },
@@ -575,6 +575,8 @@
     "@kjanat/beepboop": ["@kjanat/beepboop@workspace:packages/cli"],
 
     "@kjanat/dreamcli": ["@kjanat/dreamcli@5.7.0", "", { "dependencies": { "ansispeck": "^0.4.3" } }, "sha512-m0LDuwVcfrCu/G2xtVxM4KgXFYuZvBGYcoZuZ8Kzolfp5ji6wuXkw+Zjvg9dhsG9LExESi8VjFpgP5a3hQSs0w=="],
+
+    "@kjanat/effect-octokit": ["@kjanat/effect-octokit@0.6.0", "", { "dependencies": { "micro509": "^0.21.0" }, "peerDependencies": { "effect": "^4.1.5", "graphql": "^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-VryHaMx4uWffIfXM0GP/j19DgFrH85mkzpavys2wV4kui2wTtc0rFCSAcf4ISKP8+BG4qySRY4rXCbCKu+mxFA=="],
 
     "@kjanat/fmt": ["@kjanat/fmt@0.66.0", "", { "dependencies": { "@kprint/kprint": "0.66.0" }, "bin": { "fmt": "fmt.cjs", "kfmt": "fmt.cjs" } }, "sha512-ZRTJHAnmjVa8xJJz/8lUICid/yJmCT00noovEf17Rnw9hqj7A6n3Wmy3g6I4KxnhkLdimnMZdmAI7kOj9sj1bg=="],
 

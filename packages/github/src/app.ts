@@ -1,10 +1,9 @@
-import { Cache, Clock, Context, DateTime, Duration, Effect, Equal, Exit, Hash, Option, Schema } from 'effect';
-import { signJwt } from 'micro509/jose';
-import { importPkcs8Pem } from 'micro509/keys';
+import { appJwt } from '@kjanat/effect-octokit/app';
+import { Cache, Clock, Context, DateTime, Duration, Effect, Equal, Exit, Hash, Option, Redacted, Schema } from 'effect';
 import type { PermissionLevel } from '@/domain/github-app-permissions.ts';
 import { permissionLevels } from '@/domain/github-app-permissions.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { InstallationState } from '@/domain/repository.ts';
@@ -128,22 +127,10 @@ function remembered<Key, A, E, R>(
 
 export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppKey, ownerId: number) {
 	/** JWT for the configured App, never the workflow's GITHUB_TOKEN. */
-	const appToken = Effect.gen(function*() {
-		const clock = yield* Clock.Clock;
-
-		const imported = yield* fromPromise(() =>
-			importPkcs8Pem(credentials.GITHUB_APP_PRIVATE_KEY, { kind: 'rsa', hash: 'SHA-256' })
-		);
-		if (!imported.ok) return yield* toDomainError(new Error(imported.message));
-		const now = Math.floor(clock.currentTimeMillisUnsafe() / 1000);
-		return yield* fromPromise(() =>
-			signJwt({
-				privateKey: imported.value,
-				algorithm: 'RS256',
-				claims: { iss: credentials.GITHUB_APP_ID, iat: now - 60, exp: now + 9 * 60 },
-			})
-		);
-	});
+	const appToken = appJwt({
+		appId: credentials.GITHUB_APP_ID,
+		privateKey: Redacted.make(credentials.GITHUB_APP_PRIVATE_KEY),
+	}).pipe(Effect.map(Redacted.value), Effect.mapError(toDomainError));
 
 	const appPage = Effect.gen(function*() {
 		const { slug } = yield* read(appSchema, '/app', yield* appToken);

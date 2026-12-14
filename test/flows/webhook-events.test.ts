@@ -1,12 +1,25 @@
 import { expect, test } from 'bun:test';
 import { Effect, Result } from 'effect';
 import type { GitHubRunConclusion, GitHubRunEvent } from '@/github/run-values.ts';
-import { handledWebhookEvent, isInstallationWebhookEvent, repositoryInboxEvent } from '@/github/webhooks.ts';
+import { handledWebhookEvent, isInstallationWebhookEvent, repositoryInboxEvent, verifySignature } from '@/github/webhooks.ts';
 import { requestBody } from '@/server/request-body.ts';
 
 const conclusion: GitHubRunConclusion = 'success';
 const event: GitHubRunEvent = 'push';
 const run = { id: 9, conclusion, event, path: '.github/workflows/release.yml' };
+
+test('webhook verification checks the original bytes and requires GitHub signature syntax', async () => {
+	const body = new TextEncoder().encode('Hello, World!');
+	const secret = "It's a Secret to Everybody";
+	const signature = 'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17';
+	const verify = (payload: Uint8Array, value: string | null, key = secret) =>
+		Effect.runPromise(verifySignature(payload, value, key));
+	expect(await verify(body, signature)).toBe(true);
+	expect(await verify(new TextEncoder().encode('Hello, World!\n'), signature)).toBe(false);
+	expect(await verify(body, signature.toUpperCase())).toBe(false);
+	expect(await verify(body, null)).toBe(false);
+	expect(await verify(body, signature, '')).toBe(false);
+});
 
 test('only repository and installation events are handled', () => {
 	expect(handledWebhookEvent('release')).toBe('release');
