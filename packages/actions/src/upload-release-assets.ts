@@ -80,13 +80,7 @@ const upload = Effect.fn('uploadDraftAsset')(function*(
 	file: FileAsset,
 	interrupted: Set<string>,
 ) {
-	const client = yield* makeGitHubClient((input, init) => {
-		// The typed endpoint accepts only Uint8Array. Attach the file at the fetch boundary
-		// to stream the snapshot and preserve the Content-Length required by GitHub.
-		const headers = new Headers(init?.headers);
-		headers.set('content-length', String(file.body.size));
-		return transport(input, { ...init, headers, body: file.body });
-	}, {
+	const client = yield* makeGitHubClient(transport, {
 		auth: token,
 		decodeErrorBody: () => Effect.undefined,
 	});
@@ -95,6 +89,7 @@ const upload = Effect.fn('uploadDraftAsset')(function*(
 		release_id: releaseId,
 		name: file.name,
 		label: file.label,
+		body: file.body,
 		headers: { 'content-type': file.body.type },
 	}).pipe(Effect.result);
 	if (result._tag === 'Failure') {

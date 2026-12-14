@@ -1,3 +1,5 @@
+import type { PublicRepository } from '@kjanat/effect-octokit/refs';
+import { publicGitRef } from '@kjanat/effect-octokit/refs';
 import { Effect } from 'effect';
 import { sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -9,8 +11,11 @@ export function defaultRevision(
 	github: GitHubRequests,
 	name: string,
 	token: string,
+	remote: PublicRepository,
 ): Effect.Effect<{ ref: string; sha: string }, DomainError> {
 	return Effect.gen(function*() {
+		const head = yield* publicGitRef(remote, 'HEAD').pipe(Effect.orElseSucceed(() => undefined));
+		if (head?.symrefTarget?.startsWith('refs/heads/')) return { ref: head.symrefTarget, sha: head.oid };
 		const { default_branch: branch } = yield* readEndpoint(
 			github,
 			repositorySchema,

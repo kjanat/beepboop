@@ -1,14 +1,13 @@
 import type { GitHubClient, GitHubOptions } from '@kjanat/effect-octokit';
 import { GitHubError, makeGitHub } from '@kjanat/effect-octokit';
-import type { AppCredentials, } from '@kjanat/effect-octokit/app';
+import type { AppCredentials } from '@kjanat/effect-octokit/app';
 import { makeApp } from '@kjanat/effect-octokit/app';
-import { boundedErrorBody } from '@kjanat/effect-octokit/transport';
+import { boundedErrorBody, scopedFetch } from '@kjanat/effect-octokit/transport';
 import { Clock, Data, Effect } from 'effect';
 import { preconditionDiagnostic } from '@/domain/problems/diagnostics.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
-import { cancelStream } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -42,10 +41,6 @@ export class GitHubRejection extends DomainError {
 
 export const makeGitHubClient = Effect.fnUntraced(
 	function*(transport: Fetcher, options: GitHubOptions = {}, auth?: GitHubAuth) {
-		const cleanup: Array<() => Promise<void>> = [];
-		yield* Effect.addFinalizer(() =>
-			Effect.forEach(cleanup, cancelStream, { concurrency: 'unbounded', discard: true })
-		);
 		const clientOptions: GitHubOptions = {
 			baseUrl: githubApiOrigin,
 			apiVersion: githubApiVersion,
@@ -54,41 +49,7 @@ export const makeGitHubClient = Effect.fnUntraced(
 			followRedirects: false,
 			decodeErrorBody: boundedErrorBody({ maxBytes: 8192, timeout: '2 seconds' }),
 			...options,
-			fetch: async (url, init) => {
-				const deadline = AbortSignal.timeout(20_000);
-				const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
-				const response = await transport(url, { ...init, signal });
-				const body = response.body;
-				if (!body) return response;
-				if (signal.aborted) {
-					void body.cancel().catch(() => undefined);
-				} else if (response.ok) {
-					// Octokit's JSON decoder owns the downstream lock. Retain the source reader
-					// so scope exit can interrupt a pending read even with an injected fetch.
-					const reader = body.getReader();
-					cleanup.push(() => {
-						const done = reader.cancel();
-						reader.releaseLock();
-						return done;
-					});
-					return new Response(
-						new ReadableStream<Uint8Array>(
-							{
-								async pull(controller) {
-									const chunk = await reader.read();
-									if (chunk.done) controller.close();
-									else controller.enqueue(chunk.value);
-								},
-							},
-							{ highWaterMark: 0 },
-						),
-						response,
-					);
-				} else {
-					cleanup.push(() => body.locked ? Promise.resolve() : body.cancel());
-				}
-				return response;
-			},
+			fetch: yield* scopedFetch(transport, 20_000),
 		};
 		if (typeof auth === 'object') return (yield* makeApp({ ...auth, clientOptions })).client;
 		return yield* makeGitHub({ ...clientOptions, auth: auth || options.auth });

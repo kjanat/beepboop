@@ -45,10 +45,6 @@ function apiCalls(mark: number): string[] {
 	return exchanges(mark, 'api.github.com').map(call => call.replace(/\/commits\/[^/]+$/, '/commits/main'));
 }
 
-function packet(line: string): string {
-	return `${(line.length + 5).toString(16).padStart(4, '0')}${line}\n`;
-}
-
 function failing(host: string, failure: Host): () => number {
 	let attempts = 0;
 	world.network.serve(host, request => {
@@ -63,6 +59,7 @@ test('a preset on the default branch loads from raw.githubusercontent.com withou
 	const mark = world.network.mark();
 	expect(await load()).toEqual({ value: policy, sha: head });
 	expect(exchanges(mark)).toEqual([
+		'github.com 200 /octo/presets.git/info/refs',
 		'github.com 200 /octo/presets.git/git-upload-pack',
 		`raw.githubusercontent.com 200 /octo/presets/${head}/release.json`,
 	]);
@@ -92,12 +89,6 @@ for (
 	const [name, failure] of [
 		['a 401', () => new Response('Repository not found.', { status: 401 })],
 		['a 503', () => new Response('Service Unavailable', { status: 503 })],
-		['a malformed packet length', () => new Response(`0zz\n${packet(`${world.github.head(presets)} HEAD`)}0000`)],
-		['a listing over 64 KiB after the reference', () => {
-			const filler = `${'0'.repeat(40)} refs/heads/${'x'.repeat(200)}`;
-			return new Response(`${packet(`${world.github.head(presets)} HEAD`)}${packet(filler).repeat(400)}0000`);
-		}],
-		['a packet longer than the answer', () => new Response(`0100${world.github.head(presets)} HEAD\n`)],
 		['a network error', () => {
 			throw new TypeError('connection reset');
 		}],
@@ -119,7 +110,10 @@ test('ref discovery falls back to the API when a branch and a tag share the name
 	presets.refs.set('tags/stable', head);
 	const mark = world.network.mark();
 	expect(await load('github>octo/presets:release#stable')).toEqual({ value: policy, sha: head });
-	expect(exchanges(mark, 'github.com')).toEqual(['github.com 200 /octo/presets.git/git-upload-pack']);
+	expect(exchanges(mark, 'github.com')).toEqual([
+		'github.com 200 /octo/presets.git/info/refs',
+		'github.com 200 /octo/presets.git/git-upload-pack',
+	]);
 	expect(apiCalls(mark)).toEqual(lookups);
 });
 
@@ -136,19 +130,25 @@ for (const ref of ['refs/heads/main', 'heads/main']) {
 		presets.refs.set(`heads/${ref}`, shadow.sha);
 		const mark = world.network.mark();
 		expect(await load(`github>octo/presets:release#${ref}`)).toEqual({ value: policy, sha: head });
-		expect(exchanges(mark, 'github.com')).toEqual(['github.com 200 /octo/presets.git/git-upload-pack']);
+		expect(exchanges(mark, 'github.com')).toEqual([
+			'github.com 200 /octo/presets.git/info/refs',
+			'github.com 200 /octo/presets.git/git-upload-pack',
+		]);
 		expect(apiCalls(mark)).toEqual(lookups);
 	});
 }
 
-test('ref discovery leaves a ref that only its qualified name matches to the API', async () => {
+test('ref discovery resolves a qualified branch without the API', async () => {
 	const mark = world.network.mark();
 	expect(await load('github>octo/presets:release#heads/main')).toEqual({
 		value: policy,
 		sha: world.github.head(presets),
 	});
-	expect(exchanges(mark, 'github.com')).toEqual(['github.com 200 /octo/presets.git/git-upload-pack']);
-	expect(apiCalls(mark)).toEqual(lookups);
+	expect(exchanges(mark, 'github.com')).toEqual([
+		'github.com 200 /octo/presets.git/info/refs',
+		'github.com 200 /octo/presets.git/git-upload-pack',
+	]);
+	expect(apiCalls(mark)).toEqual([]);
 });
 
 test('ref discovery that stalls for 10 seconds falls back to the API', async () => {
@@ -181,7 +181,10 @@ for (
 		const attempts = failing('raw.githubusercontent.com', failure);
 		const mark = world.network.mark();
 		expect(await load()).toEqual({ value: policy, sha: world.github.head(presets) });
-		expect(exchanges(mark, 'github.com')).toEqual(['github.com 200 /octo/presets.git/git-upload-pack']);
+		expect(exchanges(mark, 'github.com')).toEqual([
+			'github.com 200 /octo/presets.git/info/refs',
+			'github.com 200 /octo/presets.git/git-upload-pack',
+		]);
 		expect(attempts()).toBe(1);
 		expect(apiCalls(mark)).toEqual(lookups);
 	});

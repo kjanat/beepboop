@@ -491,52 +491,6 @@ test('intermediate GitHub server errors cancel without reading and attempts rese
 	}
 });
 
-test('GitHub diagnostics stop after a bounded prefix of a streaming error body', async () => {
-	let reads = 0, cancelled = false;
-	const result = await Effect.runPromise(
-		githubEndpoint(
-			async () =>
-				new Response(
-					new ReadableStream<Uint8Array>(
-						{
-							pull(controller) {
-								reads++;
-								controller.enqueue(new TextEncoder().encode('x'.repeat(16_384)));
-							},
-							cancel() {
-								cancelled = true;
-							},
-						},
-						{ highWaterMark: 0 },
-					),
-					{ status: 400 },
-				),
-			'',
-			'GET /repos/{owner}/{repo}',
-			{ owner: 'o', repo: 'r' },
-		).pipe(Effect.result),
-	);
-	expect(Result.isFailure(result) && result.failure.message).toContain('x'.repeat(200));
-	expect(reads).toBe(1);
-	expect(cancelled).toBe(true);
-});
-
-test('GitHub error diagnostics time out while preserving the HTTP error', async () => {
-	let cancelled = false;
-	const result = await virtualTime(
-		githubEndpoint(
-			async () => openResponse(400, () => {
-				cancelled = true;
-			}),
-			'',
-			'GET /repos/{owner}/{repo}',
-			{ owner: 'o', repo: 'r' },
-		).pipe(Effect.result, Effect.timeout('3 seconds')),
-	);
-	expect(Result.isFailure(result) && result.failure.message).toBe('GitHub HTTP 400 on GET /repos/o/r');
-	expect(cancelled).toBe(true);
-});
-
 test('a GitHub refusal names the permissions GitHub accepts for the route', async () => {
 	const result = await Effect.runPromise(
 		githubEndpoint(

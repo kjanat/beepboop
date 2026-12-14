@@ -1,9 +1,10 @@
+import { signedDownload as download } from '@kjanat/effect-octokit/transport';
 import { Effect } from 'effect';
-import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { makeGitHubClient, restRepository } from '@/github/transport.ts';
-import { boundedBytes, scopedResponse } from '@/kernel/http/body.ts';
+import { boundedBytes } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
 export function downloadWorkflowArtifact(
@@ -39,15 +40,8 @@ export function downloadWorkflowArtifact(
 	}).pipe(Effect.scoped);
 }
 
-// Signed storage URLs are outside the GitHub API. Never attach installation credentials.
-export const signedDownload = Effect.fnUntraced(function*(transport: Fetcher, location: string, kind: string) {
-	const url = URL.parse(location);
-	if (url?.protocol !== 'https:' || url.username || url.password) {
-		return yield* precondition(`Invalid ${kind} URL`);
-	}
-	return yield* scopedResponse(
-		fromPromise(signal =>
-			transport(url.href, { signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), redirect: 'error' })
-		),
+export function signedDownload(transport: Fetcher, location: string, kind: string) {
+	return download(transport, location).pipe(
+		Effect.mapError(error => error.retryable ? toDomainError(error) : precondition(`Invalid ${kind} URL`)),
 	);
-});
+}

@@ -1,3 +1,4 @@
+import { publicRefCommit, publicRefs } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -8,7 +9,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { rawFile, rawJsonFile } from '@/github/raw.ts';
+import { publicRepository, rawFile, rawJsonFile } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
 	commitSchema,
@@ -132,13 +133,17 @@ export function snapshotSource(
 			'GET /repos/{owner}/{repo}',
 			restRepository(name),
 		);
-		const { sha: commitSha } = yield* readEndpoint(
+		const remote = publicRepository(transport, name);
+		const resolved = hidden
+			? Option.none<string>()
+			: yield* publicRefCommit(remote, revision ?? `refs/heads/${defaultBranch}`);
+		const commitSha = Option.isSome(resolved) ? resolved.value : (yield* readEndpoint(
 			github,
 			commitSchema,
 			token,
 			'GET /repos/{owner}/{repo}/commits/{ref}',
 			{ ...restRepository(name), ref: revision ?? defaultBranch },
-		);
+		)).sha;
 		const tree = yield* readEndpoint(github, treeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
 			...restRepository(name),
 			tree_sha: commitSha,
@@ -156,7 +161,19 @@ export function snapshotSource(
 				rawFile(transport, name, commitSha, path).pipe(
 					Effect.flatMap(Option.match({ onNone: () => api(path), onSome: Effect.succeed })),
 				),
-			tags: prefixes => matchingTags(github, name, prefixes, token),
+			tags: prefixes => {
+				const fallback = () => matchingTags(github, name, prefixes, token);
+				if (hidden || !prefixes.length) return fallback();
+				const names = prefixes.map(prefix => tagRefPrefix + prefix);
+				return publicRefs(remote, names).pipe(
+					Effect.map(({ refs }) =>
+						Array.from(refs.keys()).filter(ref => names.some(prefix => ref.startsWith(prefix))).map(ref =>
+							ref.slice(tagRefPrefix.length)
+						)
+					),
+					Effect.catch(fallback),
+				);
+			},
 		};
 		return source;
 	});

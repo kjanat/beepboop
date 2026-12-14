@@ -1,6 +1,6 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
 import type { Schema } from 'effect';
-import { Effect, Exit, } from 'effect';
+import { Effect, Exit } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
@@ -16,6 +16,7 @@ import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
 import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
+import { publicRepository } from '@/github/raw.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
@@ -101,7 +102,9 @@ export class RepositoryGateway {
 		this.viaGateway(this.app.botIdentity)
 	);
 	defaultRevision(name: string, id: number): Effect.Effect<{ ref: string; sha: string }, DomainError> {
-		return this.token(name, id, { contents: 'read' }).pipe(Effect.flatMap(token => defaultRevision(this, name, token)));
+		return this.token(name, id, { contents: 'read' }).pipe(
+			Effect.flatMap(token => defaultRevision(this, name, token, publicRepository(this.transport, name))),
+		);
 	}
 	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError> {
 		return this.token(name, id, { contents: 'read' }).pipe(
