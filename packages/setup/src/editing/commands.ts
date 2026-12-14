@@ -27,6 +27,7 @@ export function preparationReasons(plan: SetupPlan, selection: Selection): strin
 	}
 	if (
 		selection.packages.length
+		&& !goModuleTags(selection.packages)
 		&& selection.packages.every(pkg => pkg.versionSource?.kind === 'tags')
 		&& !plan.preparation?.versionFileStreams.includes(selection.name)
 	) reasons.push('These packages take their versions from Git tags and need a preparation job.');
@@ -60,8 +61,24 @@ export function defaultTagPrefix(stream: StreamName, streams: number): string {
 	return streams === 1 || stream === defaultStreamName ? 'v' : `${stream}-v`;
 }
 type Context = Pick<SetupPlan, 'inventory' | 'preparation'>;
+export function goModuleTags(packages: readonly Pick<Selected, 'manager' | 'versionSource'>[]) {
+	const source = packages[0]?.versionSource;
+	return source?.kind === 'tags'
+			&& packages.every(pkg =>
+				pkg.manager === 'go' && pkg.versionSource?.kind === 'tags' && pkg.versionSource.prefix === source.prefix
+			)
+		? source
+		: undefined;
+}
+export function commandsOptional(
+	role: ReservedOperation,
+	selection: Selection,
+	plan: Pick<SetupPlan, 'preparation'>,
+): boolean {
+	return !!goModuleTags(selection.packages) && (role === releaseOperation || !plan.preparation?.lockfiles.length);
+}
 export function suggestedCommands(role: ReservedOperation, selection: Selection, plan: Context): string {
-	if (ungenerated(selection).length) return '';
+	if (selection.packages.some(needsManualCommands)) return '';
 	if (role === releaseOperation) return selection.packages.length ? ledgerCommand : '';
 	const commands = managerCommands(selection, plan);
 	return role === prepareOperation && commands
@@ -117,8 +134,16 @@ const generators: Record<
 			}).join('\n'),
 	},
 };
-export function ungenerated(selection: Selection): Selected[] {
-	return selection.packages.filter(pkg => !generators[pkg.manager ?? '']?.covers(pkg));
+function needsManualCommands(pkg: Selected): boolean {
+	return !generators[pkg.manager ?? '']?.covers(pkg);
+}
+export function ungenerated(
+	role: ReservedOperation,
+	selection: Selection,
+	plan: Pick<SetupPlan, 'preparation'>,
+): Selected[] {
+	if (commandsOptional(role, selection, plan)) return [];
+	return selection.packages.filter(needsManualCommands);
 }
 function ordered(packages: Selected[], plan: Context): Selected[] {
 	const order = plan.inventory.publicationOrder ?? [];

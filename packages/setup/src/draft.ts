@@ -649,6 +649,14 @@ function drafted(
 							: {}),
 					};
 				}
+				if (
+					operation === releaseOperation && selection.versionSource?.kind === 'tags'
+					&& binding.refs?.phase === 'version' && binding.refs.prefix !== selection.versionSource.prefix
+				) {
+					blockers.push(
+						`${selection.name}: the release tag prefix must match the version source (${selection.versionSource.prefix}).`,
+					);
+				}
 				const packageTags = selected.filter(pkg => canVerifyPublication(pkg.manager)).map(packageId);
 				if (
 					operation === releaseOperation && binding.refs?.prefix === 'v' && current.packageTags === undefined

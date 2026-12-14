@@ -601,6 +601,21 @@ test('generated npm targets require explicit commands, including alongside ordin
 		.toContain('./scripts/prepare-npm.sh');
 });
 
+test('a nested Go module can publish its tag without a shell command', async () => {
+	const repository = world.github.create('octo/tagged', {
+		'sdk/go.mod': 'module github.com/octo/tagged/sdk\n\ngo 1.26\n',
+	});
+	const form = await open(repository.name);
+	const publishing = role(form, 'release');
+	change(control(publishing, 'Release workflow', window.HTMLSelectElement), 'new');
+	const commands = control(publishing, 'Shell commands that publish the selected packages', window.HTMLTextAreaElement);
+	expect(commands.required).toBe(false);
+	expect(commands.value).toBe('');
+	await act(form, 'preview');
+	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
+	expect(form.querySelector('.setup-result')?.textContent).toContain('sdk/v');
+});
+
 test('existing shared Go workflows do not require replacement preparation commands', async () => {
 	const repository = world.github.create('octo/tagged', { 'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n' });
 	const api = bearer(world, await world.cliSession());

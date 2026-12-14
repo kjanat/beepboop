@@ -9,7 +9,7 @@ import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-ch
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { crateScript } from '@/publication/crate-script.ts';
-import { defaultTagPrefix, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
+import { defaultTagPrefix, goModuleTags, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
 import type { RepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 import type { SetupPreparationWorkflow, SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
@@ -58,8 +58,11 @@ export function fillSetupChoiceDefaultsFromRepository(
 		streams: choices.streams.map(stream => {
 			const chosen = candidates.filter(pkg => stream.packages.includes(pkg.id));
 			const stored = writtenStreams[stream.name];
+			const goTags = !stream.versionSource && stream.release && !stream.release.commands.trim()
+				? goModuleTags(chosen)
+				: undefined;
 			const actionPrefix = stored?.release?.workflow?.refs?.prefix
-				?? stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount);
+				?? stream.versionSource?.prefix ?? goTags?.prefix ?? defaultTagPrefix(stream.name, streamCount);
 			const elsewhere = new Set([
 				...(stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? []),
 				...(stream.observe?.flatMap(entry => entry.publications) ?? []),
@@ -100,7 +103,9 @@ export function fillSetupChoiceDefaultsFromRepository(
 					...(operation === releaseOperation && tagged && !workflow.tagPrefix && !workflow.binaries
 							&& !stream.observe?.length
 							&& !stream.actionRelease
-						? { tagPrefix: stream.versionSource?.prefix ?? defaultTagPrefix(stream.name, streamCount) }
+						? {
+							tagPrefix: stream.versionSource?.prefix ?? goTags?.prefix ?? defaultTagPrefix(stream.name, streamCount),
+						}
 						: {}),
 				};
 			};
@@ -142,6 +147,7 @@ export function fillSetupChoiceDefaultsFromRepository(
 				);
 			return {
 				...stream,
+				...(goTags && (releaseWorkflow?.binaries || releaseWorkflow?.tagPrefix) ? { versionSource: goTags } : {}),
 				...(stream.actionRelease && !stream.packages.length && !stream.versionFiles?.length && !stream.versionSource
 					? { versionSource: { kind: 'tags' as const, prefix: releaseWorkflow?.tagPrefix ?? 'v' } }
 					: {}),

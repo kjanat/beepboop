@@ -347,9 +347,17 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 		Effect.runPromise(
 			parseSetupPlan((await api('/api/repositories/setup/preview', { repository: repository.name, choices })).body),
 		);
+	const inferred = stream({ commands: '', tagPrefix: 'release-v' });
+	delete inferred.streams[0]?.versionSource;
+	expect((await planned(inferred)).blockers).toContain(
+		'main: the release tag prefix must match the version source (v).',
+	);
 	const plain = await planned(stream({}));
 	expect(plain.blockers).toEqual([]);
 	expect(plain.choices.streams[0]?.release?.tagPrefix).toBe('v');
+	expect((await planned(stream({ commands: 'null' }))).blockers).toContain(
+		'publish.yml: remove the literal null command or replace it with a shell command',
+	);
 	const plan = await planned(stream({
 		binaries: {
 			builds: [{
