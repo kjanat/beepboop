@@ -9,7 +9,7 @@
         "@cfworker/json-schema": "^4.1.6",
         "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/openauth": "^0.6.0",
-        "@kjanat/re2-wasm": "1.6.0",
+        "@kjanat/re2-wasm": "1.7.0",
         "@simplewebauthn/server": "^14.0.3",
         "astro": "^7.5.0",
         "effect": "^4.1.2",
@@ -140,7 +140,7 @@
       "dependencies": {
         "@beepboopbot/kernel": "workspace:*",
         "@cfworker/json-schema": "^4.1.6",
-        "@kjanat/re2-wasm": "1.6.0",
+        "@kjanat/re2-wasm": "1.7.0",
         "cron-parser": "^5.10.3",
         "effect": "^4.1.2",
         "packageurl-js": "^2.0.1",
@@ -580,7 +580,7 @@
 
     "@kjanat/openauth": ["@kjanat/openauth@0.6.1", "", { "dependencies": { "@standard-schema/spec": "1.1.0", "aws4fetch": "1.0.20", "jose": "6.2.19" }, "peerDependencies": { "arctic": "^2.2.2", "hono": "^4.0.0" } }, "sha512-/BB2tKda8WWo6EeDgy1BmTNQi6mxdMIMHV0bYqOh1SczVs4gme/3l23GRkkVws8YGPDiUmtMsypr/n/JlsZAPA=="],
 
-    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.6.0", "", {}, "sha512-/j9yqqkYM9wrwYBSG4/oLlT8Lrf3t2FJuN+9ibWBRi4VV0Sbb75TRsz2H+Pce5OVrxaWY649KVKx3edIfL8M6w=="],
+    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.7.0", "", {}, "sha512-VKhH3gARm169CpJPEGZ/8uew+ZzchfOXdKWkR8BajkAEMBa7EHTc2IvGpsMqq7QfOUgsrNLtg3QknG8PxMVkzA=="],
 
     "@kprint/kprint": ["@kprint/kprint@0.66.0", "", { "optionalDependencies": { "@kprint/kprint-android-arm64": "0.66.0", "@kprint/kprint-android-x64": "0.66.0", "@kprint/kprint-darwin-arm64": "0.66.0", "@kprint/kprint-darwin-x64": "0.66.0", "@kprint/kprint-freebsd-x64": "0.66.0", "@kprint/kprint-linux-arm64-glibc": "0.66.0", "@kprint/kprint-linux-arm64-musl": "0.66.0", "@kprint/kprint-linux-loong64-glibc": "0.66.0", "@kprint/kprint-linux-loong64-musl": "0.66.0", "@kprint/kprint-linux-ppc64-glibc": "0.66.0", "@kprint/kprint-linux-ppc64-musl": "0.66.0", "@kprint/kprint-linux-riscv64-glibc": "0.66.0", "@kprint/kprint-linux-x64-glibc": "0.66.0", "@kprint/kprint-linux-x64-musl": "0.66.0", "@kprint/kprint-win32-arm64": "0.66.0", "@kprint/kprint-win32-x64": "0.66.0" }, "hasInstallScript": true, "bin": { "dprint": "bin.cjs", "kprint": "bin.cjs" } }, "sha512-m+9BnrnOz+Xbe+KX3vjXmvMcdTw/4T+ATe12rwcNskIPqWqplqfs+a8F3jiDlfZynz9iVqRem0M6uVu6u2nXDA=="],
 
