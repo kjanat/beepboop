@@ -19,13 +19,15 @@ export const discoverGitHub = Effect.fn('discoverGitHub')(function*(
 	if (!validRepository(name)) return yield* refuse('Expected owner/repository[@ref]');
 	const host = env.GH_HOST?.toLowerCase() || 'github.com';
 	if (!/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(host)) return yield* refuse('Invalid GH_HOST');
-	const enterprise = host !== 'github.com';
-	const configured = enterprise
-		? env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN
-		: env.GH_TOKEN || env.GITHUB_TOKEN;
+	const cloud = host === 'github.com' || host.endsWith('.ghe.com');
+	const configured = cloud
+		? env.GH_TOKEN || env.GITHUB_TOKEN
+		: env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
 	const token = configured || (yield* capture(['gh', 'auth', 'token', '--hostname', host])).trim();
 	// Git and raw content helpers target github.com. Enterprise reads must all use its REST API.
-	const api = enterprise ? { endpoint: restEndpoint(transport, `https://${host}/api/v3`) } : githubRequests(transport);
+	const api = host === 'github.com'
+		? githubRequests(transport)
+		: { endpoint: restEndpoint(transport, cloud ? `https://api.${host}` : `https://${host}/api/v3`) };
 	const source = yield* snapshotSource(api, { name, revision }, token);
 	const snapshot = yield* buildSnapshot({
 		...source,

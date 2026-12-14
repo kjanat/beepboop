@@ -22,34 +22,40 @@ test('discovery rejects a tree SHA even when the tree would require no file read
 	expect(paths).toEqual(['/repos/octo/widget', `/repos/octo/widget/commits/${revision}`]);
 });
 
-test('enterprise discovery resolves an empty revision and reads public files and releases on the selected host', async () => {
-	const sha = 'a'.repeat(40);
-	const base = 'https://git.example.test/api/v3/repos/octo/widget';
-	const calls: [string, string | null][] = [];
-	const transport: Fetcher = async (input, init) => {
-		const url = new URL(String(input));
-		calls.push([url.origin + url.pathname, new Headers(init?.headers).get('authorization')]);
-		if (url.pathname.endsWith('/widget')) return Response.json({ ...repository, private: false });
-		if (url.pathname.endsWith('/commits/trunk')) {
-			return Response.json({ sha, commit: { verification: { verified: true } } });
-		}
-		if (url.pathname.endsWith('/git/trees/' + sha)) {
-			return Response.json({ truncated: false, tree: [{ path: 'README.md', mode: '100644', type: 'blob' }] });
-		}
-		if (url.pathname.endsWith('/contents/README.md')) {
-			return Response.json({ encoding: 'base64', size: 2, content: btoa('ok') });
-		}
-		return new Response(null, { status: 404 });
-	};
-	const env = { GH_HOST: 'git.example.test', GH_ENTERPRISE_TOKEN: 'enterprise', GH_TOKEN: 'public' };
-	const { snapshot, verification } = await Effect.runPromise(discoverGitHub('octo/widget@', env, transport));
-	expect(snapshot.files['README.md']).toBe('ok');
-	await Effect.runPromise(
-		verification.github('GET /repos/{owner}/{repo}/releases/latest', { owner: 'octo', repo: 'widget' }),
-	);
-	expect(calls).toEqual(['', '/commits/trunk', '/git/trees/' + sha, '/contents/README.md', '/releases/latest']
-		.map(path => [base + path, 'Bearer enterprise']));
-});
+test.each([
+	['git.example.test', 'https://git.example.test/api/v3', 'enterprise'],
+	['octocorp.ghe.com', 'https://api.octocorp.ghe.com', 'cloud'],
+])(
+	'%s selects the API and token for discovery and release verification',
+	async (host, origin, token) => {
+		const sha = 'a'.repeat(40);
+		const base = origin + '/repos/octo/widget';
+		const calls: [string, string | null][] = [];
+		const transport: Fetcher = async (input, init) => {
+			const url = new URL(String(input));
+			calls.push([url.origin + url.pathname, new Headers(init?.headers).get('authorization')]);
+			if (url.pathname.endsWith('/widget')) return Response.json({ ...repository, private: false });
+			if (url.pathname.endsWith('/commits/trunk')) {
+				return Response.json({ sha, commit: { verification: { verified: true } } });
+			}
+			if (url.pathname.endsWith('/git/trees/' + sha)) {
+				return Response.json({ truncated: false, tree: [{ path: 'README.md', mode: '100644', type: 'blob' }] });
+			}
+			if (url.pathname.endsWith('/contents/README.md')) {
+				return Response.json({ encoding: 'base64', size: 2, content: btoa('ok') });
+			}
+			return new Response(null, { status: 404 });
+		};
+		const env = { GH_HOST: host, GH_ENTERPRISE_TOKEN: 'enterprise', GH_TOKEN: 'cloud' };
+		const { snapshot, verification } = await Effect.runPromise(discoverGitHub('octo/widget@', env, transport));
+		expect(snapshot.files['README.md']).toBe('ok');
+		await Effect.runPromise(
+			verification.github('GET /repos/{owner}/{repo}/releases/latest', { owner: 'octo', repo: 'widget' }),
+		);
+		expect(calls).toEqual(['', '/commits/trunk', '/git/trees/' + sha, '/contents/README.md', '/releases/latest']
+			.map(path => [base + path, `Bearer ${token}`]));
+	},
+);
 
 test('CLI discovery fails if a listed file disappears while the shared source still returns null', async () => {
 	const sha = 'c'.repeat(40);
