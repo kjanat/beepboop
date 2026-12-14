@@ -10,10 +10,9 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenIssuer } from '@/auth/workflow-token.ts';
 import { issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
-import { decode } from '@/domain/parsing/schema-result.ts';
 import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
 import { revisionFiles } from '@/github/contents.ts';
-import type { GitHubRequests } from '@/github/transport.ts';
+import { githubRequests } from '@/github/transport.ts';
 import { entrypoints } from '@/tooling/actions/runtime-bundle.ts';
 
 let world: World;
@@ -119,10 +118,10 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 				const content = files[decodeURIComponent(path.split('/contents/')[1]?.split('?')[0] ?? '')]?.[1];
 				return content === undefined ? null : { encoding: 'base64', content: btoa(content), size: content.length };
 			};
-			const github: GitHubRequests = {
-				call: path => Effect.succeed(response(path)),
-				read: (schema, path) => Effect.fromResult(decode(schema, response(path))),
-			};
+			const github = githubRequests(async input => {
+				const result = response(new URL(String(input)).pathname);
+				return result === null ? new Response(null, { status: 404 }) : Response.json(result);
+			});
 			return revisionFiles(github, name, sha, 'token');
 		},
 		freshInstallationToken: () => Effect.succeed('minted'),

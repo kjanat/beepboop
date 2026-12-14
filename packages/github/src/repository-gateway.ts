@@ -1,3 +1,4 @@
+import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
 import { Effect, Exit } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
@@ -21,7 +22,7 @@ import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
 import type { GitHubMethod } from '@/github/transport.ts';
-import { GitHubRejection, GitHubTransport, githubRequest, readGitHubResource } from '@/github/transport.ts';
+import { GitHubRejection, GitHubTransport, githubEndpoint, githubRequest, readEndpoint, readGitHubResource, restRepository } from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -39,6 +40,16 @@ export class RepositoryGateway {
 	) {}
 	private viaGateway<A>(work: Effect.Effect<A, DomainError, GitHubTransport>): Effect.Effect<A, DomainError> {
 		return Effect.provideService(work, GitHubTransport, this);
+	}
+	endpoint<R extends Route>(token: string, route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, DomainError> {
+		const sent = this.api
+			? this.api.endpoint(token, route, ...args)
+			: githubEndpoint(this.transport, token, route, ...args);
+		return sent.pipe(
+			Effect.tapError(error =>
+				error instanceof GitHubRejection && error.status === 401 ? this.app.rejected(token) : Effect.void
+			),
+		);
 	}
 	call(
 		path: string,
@@ -128,7 +139,7 @@ export class RepositoryGateway {
 		return Effect.gen({ self: this }, function*() {
 			if ((yield* this.installation(name)) !== 'active') return undefined;
 			const token = yield* this.token(name, undefined, { contents: 'read' });
-			const repository = yield* this.read(repositorySchema, `/repos/${name}`, token);
+			const repository = yield* readEndpoint(this, repositorySchema, token, 'GET /repos/{owner}/{repo}', restRepository(name));
 			const branch = yield* readGitRef(this, name, 'heads', repository.default_branch, token);
 			if (branch?.object.type !== 'commit') return undefined;
 			const files = yield* revisionFiles(this, name, branch.object.sha, token);

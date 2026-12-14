@@ -12,6 +12,7 @@ import { compareCommits } from '@/github/commit-resources.ts';
 import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import { readExistingReleaseById } from '@/github/release-resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
 import { createExecution, currentWorkflowRedispatchable, observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -199,7 +200,7 @@ export const executionEndpoints = {
 				result = yield* refreshPullRequest(gateway, snapshot, branch, title, body, head);
 			} else result = yield* pullRequest(gateway, { snapshot, branch, title, body, edits });
 			const { url } = result;
-			const settings = yield* gateway.read(repositorySchema, `/repos/${found.repository}`, token).pipe(
+			const settings = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(found.repository) }).pipe(
 				Effect.option,
 			);
 			const repositorySettings = settings._tag === 'Some' ? settings.value : undefined;

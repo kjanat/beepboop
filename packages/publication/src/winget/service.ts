@@ -20,6 +20,7 @@ import {
 	gitCommitSchema,
 	gitRefSchema,
 } from '@/github/resources.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
@@ -105,17 +106,13 @@ export class WinGetService {
 		return Effect.gen(function*() {
 			const token = yield* Effect.fromResult(text(self.env.WINGET_GITHUB_TOKEN));
 			const fork = yield* Effect.fromResult(text(self.env.WINGET_FORK));
-			const forkInfo = yield* self.gateway.read(forkRepository, `/repos/${fork}`, token);
+			const forkInfo = yield* readEndpoint(self.gateway, forkRepository, token, 'GET /repos/{owner}/{repo}', { ...restRepository(fork) });
 			if (!forkInfo.fork || forkInfo.parent?.full_name !== upstream) return yield* precondition(failure);
 			return { token, fork };
 		});
 	}
 	private submissionPull(head: string, token: string) {
-		return this.gateway.read(
-			mutableArray(winGetPull),
-			`/repos/${upstream}/pulls?state=all&head=${encodeURIComponent(head)}&per_page=100`,
-			token,
-		).pipe(Effect.flatMap(pulls =>
+		return readEndpoint(this.gateway, mutableArray(winGetPull), token, 'GET /repos/{owner}/{repo}/pulls', { ...restRepository(upstream), state: "all", head: head, per_page: 100 }).pipe(Effect.flatMap(pulls =>
 			pulls.length > 1
 				? Effect.fail(precondition('Multiple matching WinGet pull requests'))
 				: Effect.succeed(pulls[0])
@@ -133,7 +130,7 @@ export class WinGetService {
 		return Effect.gen(function*() {
 			const policy = yield* self.policy(repo);
 			const token = yield* self.gateway.token(repo.name, repo.id, { contents: 'read' });
-			const releases = yield* self.gateway.read(releaseListing, `/repos/${repo.name}/releases?per_page=30`, token);
+			const releases = yield* readEndpoint(self.gateway, releaseListing, token, 'GET /repos/{owner}/{repo}/releases', { ...restRepository(repo.name), per_page: 30 });
 			return releases.flatMap(release => {
 				const tag = release.tag_name;
 				return !release.draft && !release.prerelease && typeof tag === 'string' && tag.startsWith(policy.tagPrefix)
@@ -153,11 +150,11 @@ export class WinGetService {
 		return Effect.gen(function*() {
 			const policy = yield* self.policy(repo);
 			const token = yield* self.gateway.token(repo.name, repo.id, { contents: 'read' });
-			const metadata = yield* self.gateway.read(publicRepository, `/repos/${repo.name}`, token);
+			const metadata = yield* readEndpoint(self.gateway, publicRepository, token, 'GET /repos/{owner}/{repo}', { ...restRepository(repo.name) });
 			if (metadata.private !== false) {
 				return yield* precondition('WinGet installers must come from a public repository');
 			}
-			const release = yield* self.gateway.read(stableRelease, `/repos/${repo.name}/releases/${releaseId}`, token);
+			const release = yield* readEndpoint(self.gateway, stableRelease, token, 'GET /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repo.name), release_id: releaseId });
 			const publishedAt = release.published_at;
 			if (release.id !== releaseId || release.draft || release.prerelease || !publishedAt) {
 				return yield* precondition('Select a published stable release');
@@ -172,11 +169,7 @@ export class WinGetService {
 			const configuration = yield* Effect.fromResult(
 				decode(winGetConfiguration, yield* fromSync((): unknown => JSON.parse(source))),
 			);
-			const assets = yield* self.gateway.read(
-				releaseAssets,
-				`/repos/${repo.name}/releases/${releaseId}/assets?per_page=100`,
-				token,
-			);
+			const assets = yield* readEndpoint(self.gateway, releaseAssets, token, 'GET /repos/{owner}/{repo}/releases/{release_id}/assets', { ...restRepository(repo.name), release_id: releaseId, per_page: 100 });
 			if (assets.length === 100) return yield* precondition('Release asset limit exceeded');
 			const checksums = assets.flatMap(asset =>
 				typeof asset.digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(asset.digest)
@@ -252,12 +245,8 @@ export class WinGetService {
 			}
 			const { token, fork } = yield* self.verifiedFork('Cannot verify the previous submission fork');
 			const branch = submissionBranch(saved.plan);
-			const pulls = yield* self.gateway.read(
-				mutableArray(Schema.Unknown),
-				`/repos/${upstream}/pulls?state=all&head=${encodeURIComponent(`${fork.split('/')[0]}:${branch}`)}&per_page=100`,
-				token,
-			);
-			const ref = yield* self.gateway.call(`/repos/${fork}/git/ref/heads/${branch}`, token);
+			const pulls = yield* readEndpoint(self.gateway, mutableArray(Schema.Unknown), token, 'GET /repos/{owner}/{repo}/pulls', { ...restRepository(upstream), state: "all", head: `${fork.split('/')[0]}:${branch}`, per_page: 100 });
+			const ref = yield* self.gateway.endpoint(token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(fork), ref: `heads/${branch}` });
 			if (pulls.length || ref) {
 				return yield* precondition(
 					'The previous plan has a branch or pull request; inspect it before changing the submission',
@@ -306,26 +295,18 @@ export class WinGetService {
 				const { token, fork } = yield* self.verifiedFork(
 					'Configured repository must be a fork of microsoft/winget-pkgs',
 				);
-				const baseBranch = (yield* self.gateway.read(upstreamRepository, `/repos/${upstream}`, token)).default_branch;
+				const baseBranch = (yield* readEndpoint(self.gateway, upstreamRepository, token, 'GET /repos/{owner}/{repo}', { ...restRepository(upstream) })).default_branch;
 				const branch = submissionBranch(plan);
 				const head = `${fork.split('/')[0]}:${branch}`;
 				let pull = yield* self.submissionPull(head, token);
 				if (!pull) {
-					let ref = yield* self.gateway.read(
-						Schema.NullOr(gitRefSchema),
-						`/repos/${fork}/git/ref/heads/${branch}`,
-						token,
-					);
+					let ref = yield* readEndpoint(self.gateway, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(fork), ref: `heads/${branch}` });
 					const recovered = ref !== null;
 					if (!ref) {
-						const base = yield* self.gateway.read(
-							gitRefSchema,
-							`/repos/${upstream}/git/ref/heads/${encodeURIComponent(baseBranch)}`,
-							token,
-						);
+						const base = yield* readEndpoint(self.gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(upstream), ref: `heads/${baseBranch}` });
 						const parent = base.object.sha;
-						const commit = yield* self.gateway.read(gitCommitSchema, `/repos/${upstream}/git/commits/${parent}`, token);
-						const tree = yield* self.gateway.read(createdSchema, `/repos/${fork}/git/trees`, token, 'POST', {
+						const commit = yield* readEndpoint(self.gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(upstream), commit_sha: parent });
+						const tree = yield* readEndpoint(self.gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', { ...restRepository(fork), ...({
 							base_tree: commit.tree.sha,
 							tree: Object.entries(plan.files).map(([path, content]) => ({
 								path,
@@ -333,40 +314,32 @@ export class WinGetService {
 								type: 'blob',
 								content,
 							})),
-						});
+						}) });
 						const bot = yield* self.gateway.botIdentity;
-						const { login, id: submitterId } = yield* self.gateway.read(submitter, '/user', token);
-						const created = yield* self.gateway.read(createdSchema, `/repos/${fork}/git/commits`, token, 'POST', {
+						const { login, id: submitterId } = yield* readEndpoint(self.gateway, submitter, token, 'GET /user');
+						const created = yield* readEndpoint(self.gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', { ...restRepository(fork), ...({
 							message: `New version: ${plan.packageIdentifier} ${plan.version}\n\n${
 								coAuthorTrailer({ login, id: submitterId })
 							}`,
 							author: { name: bot.login, email: bot.email },
 							tree: tree.sha,
 							parents: [parent],
-						});
-						ref = yield* self.gateway.read(gitRefSchema, `/repos/${fork}/git/refs`, token, 'POST', {
+						}) });
+						ref = yield* readEndpoint(self.gateway, gitRefSchema, token, 'POST /repos/{owner}/{repo}/git/refs', { ...restRepository(fork), ...({
 							ref: `refs/heads/${branch}`,
 							sha: created.sha,
-						});
+						}) });
 					}
 					if (recovered) {
 						const headSha = ref.object.sha;
-						const comparison = yield* self.gateway.read(
-							branchComparison,
-							`/repos/${upstream}/compare/${encodeURIComponent(baseBranch)}...${encodeURIComponent(head)}`,
-							token,
-						);
+						const comparison = yield* readEndpoint(self.gateway, branchComparison, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(upstream), basehead: `${baseBranch}...${head}` });
 						const changed = comparison.files;
 						if (
 							changed.length !== Object.keys(plan.files).length
 							|| changed.some(file => file.status !== 'added' || !Object.hasOwn(plan.files, String(file.filename)))
 						) return yield* precondition('Submission branch contains unexpected changes');
 						for (const [path, content] of Object.entries(plan.files)) {
-							const file = yield* self.gateway.read(
-								fileContent,
-								`/repos/${fork}/contents/${path}?ref=${headSha}`,
-								token,
-							);
+							const file = yield* readEndpoint(self.gateway, fileContent, token, 'GET /repos/{owner}/{repo}/contents/{path}', { ...restRepository(fork), path: path, ref: headSha });
 							const decoded = yield* fromSync(() =>
 								new TextDecoder().decode(
 									Uint8Array.from(atob(file.content.replaceAll('\n', '')), c => c.charCodeAt(0)),
@@ -375,14 +348,14 @@ export class WinGetService {
 							if (decoded !== content) return yield* precondition('Submission branch content changed');
 						}
 					}
-					pull = yield* self.gateway.read(winGetPull, `/repos/${upstream}/pulls`, token, 'POST', {
+					pull = yield* readEndpoint(self.gateway, winGetPull, token, 'POST /repos/{owner}/{repo}/pulls', { ...restRepository(upstream), ...({
 						title: `New version: ${plan.packageIdentifier} ${plan.version}`,
 						base: baseBranch,
 						head,
 						maintainer_can_modify: true,
 						body:
 							`Release: ${plan.releaseUrl}\nSource commit: ${plan.sourceSha}\n\nInstaller SHA-256 values verified against GitHub release assets.`,
-					});
+					}) });
 				}
 				const result = winGetSubmissionFromPullRequest(plan, pull, clock.currentTimeMillisUnsafe());
 				attempted = result;
@@ -430,23 +403,11 @@ export class WinGetService {
 				);
 				return;
 			}
-			const pull = yield* self.gateway.read(winGetPull, `/repos/${upstream}/pulls/${pullRequest.number}`, token);
+			const pull = yield* readEndpoint(self.gateway, winGetPull, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(upstream), pull_number: pullRequest.number });
 			const observed = winGetSubmissionFromPullRequest(saved.plan, pull, clock.currentTimeMillisUnsafe());
-			const checkRuns = yield* self.gateway.read(
-				checkRunsSchema,
-				`/repos/${upstream}/commits/${observed.head}/check-runs?per_page=100`,
-				token,
-			);
-			const commitStatus = yield* self.gateway.read(
-				commitStatusSchema,
-				`/repos/${upstream}/commits/${observed.head}/status`,
-				token,
-			);
-			const reviews = yield* self.gateway.read(
-				reviewList,
-				`/repos/${upstream}/pulls/${pullRequest.number}/reviews?per_page=100`,
-				token,
-			);
+			const checkRuns = yield* readEndpoint(self.gateway, checkRunsSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/check-runs', { ...restRepository(upstream), ref: observed.head, per_page: 100 });
+			const commitStatus = yield* readEndpoint(self.gateway, commitStatusSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/status', { ...restRepository(upstream), ref: observed.head });
+			const reviews = yield* readEndpoint(self.gateway, reviewList, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews', { ...restRepository(upstream), pull_number: pullRequest.number, per_page: 100 });
 			const next = {
 				...observed,
 				checks: winGetSubmissionCheckOutcomeOfCommit(checkRuns, commitStatus),

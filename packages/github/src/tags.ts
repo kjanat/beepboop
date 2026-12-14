@@ -6,7 +6,7 @@ import type { RefState } from '@/domain/refs.ts';
 import type { GitObject } from '@/github/resources.ts';
 import { createdTagSchema, gitTagSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { GitHubRejection, rateLimited } from '@/github/transport.ts';
+import { GitHubRejection, rateLimited, readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -57,7 +57,7 @@ export function peelTag(
 	token: string,
 ): Effect.Effect<GitObject, DomainError> {
 	if (object.type !== 'tag') return Effect.succeed(object);
-	return github.read(gitTagSchema, `/repos/${repository}/git/tags/${object.sha}`, token).pipe(
+	return readEndpoint(github, gitTagSchema, token, 'GET /repos/{owner}/{repo}/git/tags/{tag_sha}', { ...restRepository(repository), tag_sha: object.sha }).pipe(
 		Effect.map(tag => tag.object),
 	);
 }
@@ -70,7 +70,7 @@ export function createTag(
 	tag: TagRequest,
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
-		const created = yield* github.read(createdTagSchema, `/repos/${name}/git/tags`, token, 'POST', {
+		const created = yield* readEndpoint(github, createdTagSchema, token, 'POST /repos/{owner}/{repo}/git/tags', { ...restRepository(name),
 			tag: tag.name,
 			message: tag.message,
 			object: tag.commit,
@@ -82,7 +82,7 @@ export function createTag(
 				`GitHub did not verify the signature of ${tag.name} (${created.verification.reason ?? 'unknown reason'})`,
 			);
 		}
-		yield* github.call(`/repos/${name}/git/refs`, token, 'POST', { ref: `refs/tags/${tag.name}`, sha: created.sha });
+		yield* github.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', { ...restRepository(name), ref: `refs/tags/${tag.name}`, sha: created.sha });
 	});
 }
 

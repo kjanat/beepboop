@@ -2,18 +2,19 @@ import { Effect, Schema } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const immutableReleaseSettingsSchema = Schema.NullOr(mutableStruct({ enabled: Schema.Boolean }));
 
 export function requireImmutableReleases({ gateway, repository, token, required = false }: {
-	gateway: Pick<RepositoryGateway, 'read'>;
+	gateway: Pick<RepositoryGateway, 'endpoint'>;
 	repository: string;
 	token: string;
 	required?: boolean;
 }): Effect.Effect<void, DomainError> {
 	if (!required) return Effect.void;
-	return gateway.read(immutableReleaseSettingsSchema, `/repos/${repository}/immutable-releases`, token).pipe(
+	return readEndpoint(gateway, immutableReleaseSettingsSchema, token, 'GET /repos/{owner}/{repo}/immutable-releases', { ...restRepository(repository) }).pipe(
 		Effect.flatMap(settings =>
 			settings?.enabled === true
 				? Effect.void

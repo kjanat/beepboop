@@ -5,16 +5,16 @@ import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Effect, Schema } from 'effect';
+import { HttpBody } from 'effect/http';
 import { assetManifestFormat, parseAssetManifest } from '@/actions/asset-manifest.ts';
 import type { Environment } from '@/actions/protocol.ts';
 import { ActionFailure, attemptAsync, fail, required } from '@/actions/protocol.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { githubUploadsOrigin, githubUserAgent } from '@/github/origins.ts';
+import { githubUploadsOrigin } from '@/github/origins.ts';
 import type { UploadedReleaseAsset } from '@/github/resources.ts';
 import { draftReleaseUploadSchema, uploadedReleaseAssetSchema } from '@/github/resources.ts';
-import { githubApiVersion, githubRequest } from '@/github/transport.ts';
+import { githubEndpoint, makeGitHubClient, restRepository } from '@/github/transport.ts';
 import { runMain } from '@/host/main.ts';
-import { responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -74,44 +74,42 @@ const verifyReceipt = Effect.fnUntraced(function*(value: unknown, file: FileAsse
 
 const upload = Effect.fn('uploadDraftAsset')(function*(
 	transport: Fetcher,
-	endpoint: string,
+	repository: string,
+	releaseId: number,
 	token: string,
 	file: FileAsset,
 	interrupted: Set<string>,
 ) {
-	const url = new URL(endpoint);
-	url.searchParams.set('name', file.name);
-	if (file.label !== undefined) url.searchParams.set('label', file.label);
-	const response = yield* scopedResponse(Effect.tryPromise({
-		try: signal => transport(url, {
-			method: 'POST',
-			redirect: 'error',
-			signal,
-			headers: {
-				Authorization: `Bearer ${token}`,
-				Accept: 'application/vnd.github+json',
-				'Content-Type': file.body.type,
-				'Content-Length': String(file.body.size),
-				'X-GitHub-Api-Version': githubApiVersion,
-				'User-Agent': githubUserAgent,
-			},
-			body: file.body,
-		}),
-		catch: () => new ActionFailure({ message: `Lost GitHub response uploading ${file.name}`, retryable: true }),
-	}));
-	if (!response.ok) {
-		if (response.status === 502) interrupted.add(file.name);
+	const client = yield* makeGitHubClient((input, init) => {
+			// Effect's Fetch client strips this header. GitHub uploads require the snapshot's exact size.
+			const headers = new Headers(init?.headers);
+			headers.set('content-length', String(file.body.size));
+			return transport(input, { ...init, headers });
+	}, {
+		auth: token,
+		decodeErrorBody: () => Effect.undefined,
+	});
+	// The typed endpoint currently exposes Uint8Array only; the client also streams Blob without buffering.
+	const result = yield* client.raw('POST /repos/{owner}/{repo}/releases/{release_id}/assets', {
+		...restRepository(repository), release_id: releaseId, name: file.name, label: file.label,
+		headers: { 'content-type': file.body.type },
+		body: HttpBody.raw(file.body, { contentType: file.body.type, contentLength: file.body.size }),
+	}).pipe(Effect.result);
+	if (result._tag === 'Failure') {
+		const { status } = result.failure;
+		if (status === undefined) {
+			return yield* new ActionFailure({ message: `Lost GitHub response uploading ${file.name}`, retryable: true });
+		}
+		if (status >= 200 && status < 300) {
+			return yield* new ActionFailure({ message: `Unreadable upload receipt for ${file.name}`, retryable: true });
+		}
+		if (status === 502) interrupted.add(file.name);
 		return yield* new ActionFailure({
-			message: `GitHub HTTP ${response.status} uploading ${file.name}`,
-			retryable: response.status >= 500 || response.status === 422 || response.status === 408,
+			message: `GitHub HTTP ${status} uploading ${file.name}`,
+			retryable: status >= 500 || status === 422 || status === 408,
 		});
 	}
-	const value = yield* responseJson(response).pipe(
-		Effect.mapError(() =>
-			new ActionFailure({ message: `Unreadable upload receipt for ${file.name}`, retryable: true })
-		),
-	);
-	yield* verifyReceipt(value, file);
+	yield* verifyReceipt(result.success.data, file);
 }, Effect.scoped);
 
 export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
@@ -134,10 +132,11 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 		);
 		const files = yield* attemptAsync(() => stageAssets(env, workspace, directory));
 		const releasePath = `/repos/${repository}/releases/${id}`;
+		const releaseParams = { ...restRepository(repository), release_id: Number(id) };
 		const interrupted = new Set<string>();
 		const reconcile = Effect.gen(function*() {
 			const release = yield* Schema.decodeUnknownEffect(draftReleaseUploadSchema)(
-				yield* githubRequest(transport, releasePath, token),
+				yield* githubEndpoint(transport, token, 'GET /repos/{owner}/{repo}/releases/{release_id}', releaseParams),
 			);
 			if (!release.draft || release.id !== Number(id) || release.tag_name !== tag) {
 				return yield* fail(`Release ${id} is not the requested draft`);
@@ -149,7 +148,7 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 			const existing = new Map<string, UploadedReleaseAsset>();
 			for (let page = 1;; page++) {
 				const values = yield* Schema.decodeUnknownEffect(Schema.Array(uploadedReleaseAssetSchema))(
-					yield* githubRequest(transport, `${releasePath}/assets?per_page=100&page=${page}`, token),
+					yield* githubEndpoint(transport, token, 'GET /repos/{owner}/{repo}/releases/{release_id}/assets', { ...releaseParams, per_page: 100, page }),
 				);
 				for (const asset of values) existing.set(asset.name, asset);
 				if (values.length < 100) break;
@@ -176,9 +175,9 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 				const remote = existing.get(file.name);
 				if (!remote || remote.state === 'starter') {
 					if (remote) {
-						const path = `/repos/${repository}/releases/assets/${remote.id}`;
+						const params = { ...restRepository(repository), asset_id: remote.id };
 						const current = yield* Schema.decodeUnknownEffect(Schema.NullOr(uploadedReleaseAssetSchema))(
-							yield* githubRequest(transport, path, token),
+							yield* githubEndpoint(transport, token, 'GET /repos/{owner}/{repo}/releases/assets/{asset_id}', params),
 						);
 						if (!current || current.id !== remote.id || current.name !== file.name || !emptyStarter(current)) {
 							return yield* new ActionFailure({
@@ -186,17 +185,13 @@ export const uploadReleaseAssets = Effect.fn('uploadReleaseAssets')(
 								retryable: true,
 							});
 						}
-						yield* githubRequest(transport, path, token, 'DELETE');
+						yield* githubEndpoint(transport, token, 'DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}', params);
 					}
 					interrupted.delete(file.name);
-					yield* upload(transport, endpoint, token, file, interrupted);
+					yield* upload(transport, repository, Number(id), token, file, interrupted);
 				} else if (file.label !== undefined && remote.label !== file.label) {
-					const receipt = yield* githubRequest(
-						transport,
-						`/repos/${repository}/releases/assets/${remote.id}`,
-						token,
-						'PATCH',
-						{
+					const receipt = yield* githubEndpoint(transport, token, 'PATCH /repos/{owner}/{repo}/releases/assets/{asset_id}', {
+							...restRepository(repository), asset_id: remote.id,
 							label: file.label,
 						},
 					);

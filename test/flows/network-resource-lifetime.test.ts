@@ -300,7 +300,7 @@ test('parallel verification performs one real installation validation and token 
 			if (path === '/repos/o/r') {
 				return Response.json({ id: 3, full_name: 'o/r', owner: { id: 1 }, default_branch: 'master', private: false });
 			}
-			expect(init?.headers).toMatchObject({ Authorization: 'Bearer synthetic-token' });
+			expect(new Headers(init?.headers).get('authorization')).toBe('Bearer synthetic-token');
 			return Response.json({ ok: true });
 		},
 	);

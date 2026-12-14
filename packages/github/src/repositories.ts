@@ -3,6 +3,7 @@ import { sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { commitSchema, comparisonSchema, repositorySchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 
 export function defaultRevision(
 	github: GitHubRequests,
@@ -10,14 +11,14 @@ export function defaultRevision(
 	token: string,
 ): Effect.Effect<{ ref: string; sha: string }, DomainError> {
 	return Effect.gen(function*() {
-		const { default_branch: branch } = yield* github.read(repositorySchema, `/repos/${name}`, token);
-		const commit = yield* github.read(commitSchema, `/repos/${name}/commits/${encodeURIComponent(branch)}`, token);
+		const { default_branch: branch } = yield* readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) });
+		const commit = yield* readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(name), ref: branch });
 		return { ref: `refs/heads/${branch}`, sha: commit.sha };
 	});
 }
 
 export function repositoryId(github: GitHubRequests, name: string, token: string): Effect.Effect<number, DomainError> {
-	return github.read(repositorySchema, `/repos/${name}`, token).pipe(Effect.map(repository => repository.id));
+	return readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) }).pipe(Effect.map(repository => repository.id));
 }
 
 export function contains(
@@ -28,13 +29,9 @@ export function contains(
 	token: string,
 ): Effect.Effect<boolean, DomainError> {
 	return Effect.gen(function*() {
-		const comparison = yield* github.read(
-			comparisonSchema,
-			`/repos/${repository}/compare/${yield* Effect.fromResult(sha(commit))}...${yield* Effect.fromResult(
-				sha(target),
-			)}`,
-			token,
-		);
+		const base = yield* Effect.fromResult(sha(commit));
+		const head = yield* Effect.fromResult(sha(target));
+		const comparison = yield* readEndpoint(github, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${base}...${head}` });
 		return comparison.status === 'identical' || comparison.status === 'ahead';
 	});
 }

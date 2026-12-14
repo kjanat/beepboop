@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { issueEventSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { looseStruct, mutableArray } from '@/kernel/schema/structs.ts';
 
 const issueList = mutableArray(looseStruct({
@@ -16,13 +17,12 @@ export function ensureIssue(
 	issue: { title: string; body: string },
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
-		const path = `/repos/${name}/issues`;
 		for (let page = 1;; page++) {
-			const existing = yield* github.read(issueList, `${path}?state=all&per_page=100&page=${page}`, token);
+			const existing = yield* readEndpoint(github, issueList, token, 'GET /repos/{owner}/{repo}/issues', { ...restRepository(name), state: 'all', per_page: 100, page });
 			if (existing.some(candidate => !candidate.pull_request && candidate.title === issue.title)) return;
 			if (existing.length < 100) break;
 		}
-		yield* github.call(path, token, 'POST', issue);
+		yield* github.endpoint(token, 'POST /repos/{owner}/{repo}/issues', { ...restRepository(name), ...issue });
 	});
 }
 
@@ -34,11 +34,7 @@ export function mergeCommit(
 ): Effect.Effect<string | undefined, DomainError> {
 	return Effect.gen(function*() {
 		for (let page = 1; page <= 10; page++) {
-			const events = yield* github.read(
-				mutableArray(issueEventSchema),
-				`/repos/${repository}/issues/${number}/events?per_page=100&page=${page}`,
-				token,
-			);
+			const events = yield* readEndpoint(github, mutableArray(issueEventSchema), token, 'GET /repos/{owner}/{repo}/issues/{issue_number}/events', { ...restRepository(repository), issue_number: number, per_page: 100, page });
 			const merged = events.find((event) => event.event === 'merged');
 			if (merged) return typeof merged.commit_id === 'string' ? merged.commit_id : undefined;
 			if (events.length < 100) return undefined;

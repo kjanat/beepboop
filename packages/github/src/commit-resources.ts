@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { checkRunsSchema, commitSchema, commitStatusSchema, comparisonSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 
 export type CommitComparison = Decoded<typeof comparisonSchema>;
@@ -16,7 +17,7 @@ export function compareCommits(
 	head: string,
 	token: string,
 ): Effect.Effect<CommitComparison, DomainError> {
-	return github.read(comparisonSchema, `/repos/${repository}/compare/${base}...${head}`, token);
+	return readEndpoint(github, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${base}...${head}` });
 }
 
 export function readCommitAtRef(
@@ -25,7 +26,7 @@ export function readCommitAtRef(
 	ref: string,
 	token: string,
 ): Effect.Effect<GitHubCommit | undefined, DomainError> {
-	return github.read(Schema.NullOr(commitSchema), `/repos/${repository}/commits/${encodeURIComponent(ref)}`, token)
+	return readEndpoint(github, Schema.NullOr(commitSchema), token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(repository), ref })
 		.pipe(Effect.map(found => found ?? undefined));
 }
 
@@ -35,7 +36,7 @@ export function readExistingCommit(
 	sha: string,
 	token: string,
 ): Effect.Effect<GitHubCommit, DomainError> {
-	return github.read(commitSchema, `/repos/${repository}/commits/${sha}`, token);
+	return readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(repository), ref: sha });
 }
 
 export function listLatestCommitCheckRuns(
@@ -44,11 +45,7 @@ export function listLatestCommitCheckRuns(
 	sha: string,
 	token: string,
 ): Effect.Effect<CommitCheckRuns, DomainError> {
-	return github.read(
-		checkRunsSchema,
-		`/repos/${repository}/commits/${sha}/check-runs?per_page=100&filter=latest`,
-		token,
-	);
+	return readEndpoint(github, checkRunsSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/check-runs', { ...restRepository(repository), ref: sha, per_page: 100, filter: 'latest' });
 }
 
 export function readCombinedCommitStatus(
@@ -57,5 +54,5 @@ export function readCombinedCommitStatus(
 	sha: string,
 	token: string,
 ): Effect.Effect<CombinedCommitStatus, DomainError> {
-	return github.read(commitStatusSchema, `/repos/${repository}/commits/${sha}/status`, token);
+	return readEndpoint(github, commitStatusSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/status', { ...restRepository(repository), ref: sha });
 }

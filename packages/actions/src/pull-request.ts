@@ -15,8 +15,8 @@ import {
 	pullSchema,
 	repositoryNodeSchema,
 } from '@/github/resources.ts';
-import type { GitHubMethod } from '@/github/transport.ts';
-import { githubRequest } from '@/github/transport.ts';
+import type { ArgumentsOf, GitHubMethod, Route } from '@/github/transport.ts';
+import { githubEndpoint, githubRequest, restRepository } from '@/github/transport.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
@@ -37,8 +37,10 @@ export type PullRequestResult =
 		readonly headSha: string;
 	};
 
+type GitMode = '100644' | '100755' | '120000' | '160000';
+
 type Entry =
-	| { path: string; mode: string; type: 'blob' | 'commit'; sha: string }
+	| { path: string; mode: GitMode; type: 'blob' | 'commit'; sha: string }
 	| { path: string; mode: '100644'; type: 'blob'; sha: null };
 
 const pullRequestBudget = 300_000;
@@ -75,13 +77,9 @@ function run(
 }
 
 export interface PullRequestGitHub {
-	read<S extends Contract>(
-		schema: S,
-		method: GitHubMethod,
-		path: string,
-		body?: unknown,
-	): Effect.Effect<Decoded<S>, Invalid>;
-	find<S extends Contract>(schema: S, path: string): Effect.Effect<Decoded<S> | undefined, Invalid>;
+	read<S extends Contract, R extends Route>(schema: S, route: R, ...args: ArgumentsOf<R>): Effect.Effect<Decoded<S>, Invalid>;
+	find<S extends Contract, R extends Route>(schema: S, route: R, ...args: ArgumentsOf<R>): Effect.Effect<Decoded<S> | undefined, Invalid>;
+	endpoint<R extends Route>(route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, Invalid>;
 	send(method: GitHubMethod, path: string, body: unknown): Effect.Effect<unknown, Invalid>;
 }
 
@@ -94,22 +92,25 @@ export function pullRequestGitHub(
 		Effect.suspend((): Effect.Effect<unknown, Invalid> =>
 			deadline - Date.now() <= 0 ? fail(budgetExceeded) : githubRequest(transport, path, token, method, body)
 		);
+	const endpoint = <R extends Route>(route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, Invalid> =>
+		Effect.suspend((): Effect.Effect<unknown, Invalid> => deadline - Date.now() <= 0 ? fail(budgetExceeded) : githubEndpoint(transport, token, route, ...args));
 	function decoded<S extends Contract>(schema: S, value: unknown): Effect.Effect<Decoded<S>, Invalid> {
 		return Effect.fromResult(decode(schema, value));
 	}
 	return {
-		read: <S extends Contract>(schema: S, method: GitHubMethod, path: string, body?: unknown) =>
-			request(method, path, body).pipe(
+		read: <S extends Contract, R extends Route>(schema: S, route: R, ...args: ArgumentsOf<R>) =>
+			endpoint(route, ...args).pipe(
 				Effect.flatMap((value): Effect.Effect<Decoded<S>, Invalid> =>
-					value === null ? fail(`GitHub HTTP 404 on ${method} ${path.split('?')[0]}`) : decoded(schema, value)
+					value === null ? fail(`GitHub HTTP 404 on ${route}`) : decoded(schema, value)
 				),
 			),
-		find: <S extends Contract>(schema: S, path: string) =>
-			request('GET', path).pipe(
+		find: <S extends Contract, R extends Route>(schema: S, route: R, ...args: ArgumentsOf<R>) =>
+			endpoint(route, ...args).pipe(
 				Effect.flatMap((value): Effect.Effect<Decoded<S> | undefined, Invalid> =>
 					value === null ? Effect.undefined : decoded(schema, value)
 				),
 			),
+		endpoint,
 		send: request,
 	};
 }
@@ -146,7 +147,9 @@ function staged(
 				const path = raw[at + 1];
 				if (!mode || !sha || !status || !path) return yield* fail('Cannot read the selected changes');
 				if (status === 'D') entries.push({ path, mode: '100644', type: 'blob', sha: null });
-				else entries.push({ path, mode, type: mode === '160000' ? 'commit' : 'blob', sha });
+				else if (mode === '100644' || mode === '100755' || mode === '120000' || mode === '160000') {
+					entries.push({ path, mode, type: mode === '160000' ? 'commit' : 'blob', sha });
+				} else return yield* fail('Unsupported Git file mode');
 			}
 			if (entries.length > 500) return yield* fail('Pull request changes exceed the 500-file limit');
 			let total = 0;
@@ -207,33 +210,31 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 		}
 
 		const github = pullRequestGitHub(yield* need('PR_TOKEN'), fetch, deadline);
-		const repo = `/repos/${repository}`;
-		const ref = `heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+		const repo = restRepository(repository);
+		const ref = `heads/${branch}`;
 		const marker = `Beepboop-Pull-Request: ${repository} ${branch} ${base}`;
 		const message = `${requestedMessage.trimEnd()}\n\n${marker}`;
-		const owner = repository.split('/')[0] ?? '';
-		const pullPath = `${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`;
 		const inspectPulls = () => Effect.gen(function*() {
-			const pulls = yield* github.read(mutableArray(pullSchema), 'GET', pullPath);
+			const pulls = yield* github.read(mutableArray(pullSchema), 'GET /repos/{owner}/{repo}/pulls', { ...repo, state: 'open', head: `${repo.owner}:${branch}` });
 			if (pulls.some(pull => pull.base.ref !== base)) {
 				return yield* fail(`Branch ${branch} already has a pull request against another base`);
 			}
 			return pulls[0];
 		});
-		const repositoryNodeId = (yield* github.read(repositoryNodeSchema, 'GET', repo)).node_id;
+		const repositoryNodeId = (yield* github.read(repositoryNodeSchema, 'GET /repos/{owner}/{repo}', repo)).node_id;
 		yield* github.read(
 			gitRefSchema,
-			'GET',
-			`${repo}/git/ref/heads/${base.split('/').map(encodeURIComponent).join('/')}`,
+			'GET /repos/{owner}/{repo}/git/ref/{ref}',
+			{ ...repo, ref: `heads/${base}` },
 		);
 		yield* inspectPulls();
-		const current = (yield* github.find(gitRefSchema, `${repo}/git/ref/${ref}`))?.object.sha;
+		const current = (yield* github.find(gitRefSchema, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...repo, ref }))?.object.sha;
 		let head: string | undefined;
 		const matches = (commit: Decoded<typeof gitCommitMessageSchema>) =>
 			commit.tree.sha === desiredTree && commit.parents.length === 1 && commit.parents[0]?.sha === parent
 			&& commit.message === message;
 		if (current) {
-			const commit = yield* github.read(gitCommitMessageSchema, 'GET', `${repo}/git/commits/${current}`);
+			const commit = yield* github.read(gitCommitMessageSchema, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...repo, commit_sha: current });
 			const previousMessage = commit.message;
 			if (!previousMessage.split('\n').includes(marker) && environment.PR_ALLOW_EXISTING_BRANCH !== 'true') {
 				return yield* fail(
@@ -251,13 +252,13 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 					continue;
 				}
 				const content = (yield* run(root, ['cat-file', 'blob', entry.sha], undefined, deadline)).toString('base64');
-				const blob = yield* github.read(createdSchema, 'POST', `${repo}/git/blobs`, { content, encoding: 'base64' });
+				const blob = yield* github.read(createdSchema, 'POST /repos/{owner}/{repo}/git/blobs', { ...repo, content, encoding: 'base64' });
 				tree.push({ ...entry, sha: blob.sha });
 			}
-			const baseTree = (yield* github.read(gitCommitMessageSchema, 'GET', `${repo}/git/commits/${parent}`)).tree.sha;
-			const next = (yield* github.read(createdSchema, 'POST', `${repo}/git/trees`, { base_tree: baseTree, tree })).sha;
+			const baseTree = (yield* github.read(gitCommitMessageSchema, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...repo, commit_sha: parent })).tree.sha;
+			const next = (yield* github.read(createdSchema, 'POST /repos/{owner}/{repo}/git/trees', { ...repo, base_tree: baseTree, tree })).sha;
 			if (next !== desiredTree) return yield* fail('GitHub tree differs from the selected local changes');
-			const createdHead = (yield* github.read(createdSchema, 'POST', `${repo}/git/commits`, {
+			const createdHead = (yield* github.read(createdSchema, 'POST /repos/{owner}/{repo}/git/commits', { ...repo,
 				message,
 				tree: next,
 				parents: [parent],
@@ -277,7 +278,7 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 					},
 				},
 			}));
-			const observedRef = yield* github.find(gitRefSchema, `${repo}/git/ref/${ref}`);
+			const observedRef = yield* github.find(gitRefSchema, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...repo, ref });
 			if (!observedRef) {
 				return yield* fail(
 					`Branch ${branch} was not created: ${
@@ -287,7 +288,7 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 			}
 			const observed = observedRef.object.sha;
 			if (observed !== head) {
-				const commit = yield* github.read(gitCommitMessageSchema, 'GET', `${repo}/git/commits/${observed}`);
+				const commit = yield* github.read(gitCommitMessageSchema, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...repo, commit_sha: observed });
 				if (!matches(commit)) {
 					const detail = changed._tag === 'Failure' ? changed.failure.message : JSON.stringify(changed.success);
 					return yield* fail(`Branch ${branch} changed concurrently or its update was rejected: ${detail}`);
@@ -300,7 +301,7 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 		let created = false;
 		if (found === undefined) {
 			const result = yield* Effect.result(
-				github.read(pullSchema, 'POST', `${repo}/pulls`, { title, head: branch, base, body }),
+				github.read(pullSchema, 'POST /repos/{owner}/{repo}/pulls', { ...repo, title, head: branch, base, body }),
 			);
 			if (result._tag === 'Success') {
 				found = result.success;
@@ -312,13 +313,13 @@ export function pullRequest(environment: Environment): Effect.Effect<PullRequest
 		}
 		const { number } = found;
 		const stale = found.title !== title || (found.body ?? '') !== body;
-		if (stale) yield* github.send('PATCH', `${repo}/pulls/${number}`, { title, body });
+		if (stale) yield* github.endpoint('PATCH /repos/{owner}/{repo}/pulls/{pull_number}', { ...repo, pull_number: number, title, body });
 		const labels = missingMetadata(found, 'labels', environment.PR_LABELS);
 		const assignees = missingMetadata(found, 'assignees', environment.PR_ASSIGNEES);
-		if (labels.length) yield* github.send('POST', `${repo}/issues/${number}/labels`, { labels });
-		if (assignees.length) yield* github.send('POST', `${repo}/issues/${number}/assignees`, { assignees });
-		const readPull = github.read(pullSchema, 'GET', `${repo}/pulls/${number}`);
-		const readHead = github.read(gitRefSchema, 'GET', `${repo}/git/ref/${ref}`).pipe(
+		if (labels.length) yield* github.endpoint('POST /repos/{owner}/{repo}/issues/{issue_number}/labels', { ...repo, issue_number: number, body: { labels } });
+		if (assignees.length) yield* github.endpoint('POST /repos/{owner}/{repo}/issues/{issue_number}/assignees', { ...repo, issue_number: number, assignees });
+		const readPull = github.read(pullSchema, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...repo, pull_number: number });
+		const readHead = github.read(gitRefSchema, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...repo, ref }).pipe(
 			Effect.map(value => value.object.sha),
 		);
 		let final = yield* readPull;

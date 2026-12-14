@@ -18,6 +18,7 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
@@ -44,10 +45,7 @@ export function readFile(
 	token: string,
 ): Effect.Effect<string | null, DomainError> {
 	return Effect.gen(function*() {
-		const result = yield* github.call(
-			`/repos/${name}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`,
-			token,
-		);
+		const result = yield* github.endpoint(token, 'GET /repos/{owner}/{repo}/contents/{path}', { ...restRepository(name), path, ref });
 		if (result === null) return null;
 		const data = yield* Effect.fromResult(decode(contentSchema, result));
 		const content = data.content;
@@ -74,7 +72,7 @@ export function revisionFiles(
 	token: string,
 ): Effect.Effect<RevisionFiles, DomainError> {
 	return Effect.gen(function*() {
-		const tree = yield* github.read(blobTreeSchema, `/repos/${name}/git/trees/${commitSha}?recursive=1`, token);
+		const tree = yield* readEndpoint(github, blobTreeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...restRepository(name), tree_sha: commitSha, recursive: '1' });
 		if (tree.truncated) return yield* precondition('Repository tree truncated');
 		return {
 			entries: new Map(
@@ -95,9 +93,7 @@ function matchingTags(
 		const refs = yield* Effect.forEach(prefixes, prefix =>
 			github.read(
 				Schema.NullOr(mutableArray(matchingRefSchema)),
-				`/repos/${name}/git/matching-refs/tags${
-					prefix ? `/${prefix.split('/').map(encodeURIComponent).join('/')}` : ''
-				}`,
+				`/repos/${name}/git/matching-refs/tags${prefix ? `/${prefix.split('/').map(encodeURIComponent).join('/')}` : ''}`,
 				token,
 			).pipe(Effect.map(rows => (rows ?? []).map(row => row.ref.slice(tagRefPrefix.length)))), {
 			concurrency: ioConcurrency,
@@ -114,17 +110,9 @@ export function snapshotSource(
 ): Effect.Effect<SnapshotSource, DomainError> {
 	const { name, id, revision } = repository;
 	return Effect.gen(function*() {
-		const { default_branch: defaultBranch, private: hidden } = yield* github.read(
-			repositorySchema,
-			`/repos/${name}`,
-			token,
-		);
-		const { sha: commitSha } = yield* github.read(
-			commitSchema,
-			`/repos/${name}/commits/${encodeURIComponent(revision ?? defaultBranch)}`,
-			token,
-		);
-		const tree = yield* github.read(treeSchema, `/repos/${name}/git/trees/${commitSha}?recursive=1`, token);
+		const { default_branch: defaultBranch, private: hidden } = yield* readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) });
+		const { sha: commitSha } = yield* readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(name), ref: revision ?? defaultBranch });
+		const tree = yield* readEndpoint(github, treeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...restRepository(name), tree_sha: commitSha, recursive: '1' });
 		if (tree.truncated) {
 			return yield* precondition('Repository tree truncated; discovery requires complete input');
 		}
@@ -154,12 +142,8 @@ export function readPublicJsonFile(
 		const published = yield* rawJsonFile(transport, name, path, ref);
 		if (Option.isSome(published)) return published.value;
 		// Public presets need no installation grant; repository configuration cannot redirect credential-bearing requests.
-		const metadata = yield* github.read(repositorySchema, `/repos/${name}`, '');
-		const { sha: commitSha } = yield* github.read(
-			commitSchema,
-			`/repos/${name}/commits/${encodeURIComponent(ref ?? metadata.default_branch)}`,
-			'',
-		);
+		const metadata = yield* readEndpoint(github, repositorySchema, '', 'GET /repos/{owner}/{repo}', { ...restRepository(name) });
+		const { sha: commitSha } = yield* readEndpoint(github, commitSchema, '', 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(name), ref: ref ?? metadata.default_branch });
 		const content = yield* readFile(github, name, path, commitSha, '');
 		if (content === null) return undefined;
 		return { value: yield* fromSync((): unknown => JSON.parse(content)), sha: commitSha };

@@ -5,6 +5,7 @@ import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { gitCommitSchema, gitRefSchema, repositorySchema, workflowRunSchema } from '@/github/resources.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 const tree = Schema.Struct({
@@ -56,28 +57,23 @@ export function observedDistribution(
 			contents: 'read',
 			actions: 'read',
 		});
-		const base = `/repos/${execution.repository}`;
-		const run = yield* gateway.read(workflowRunSchema, `${base}/actions/runs/${execution.runId}`, token);
+		const run = yield* readEndpoint(gateway, workflowRunSchema, token, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}', { ...restRepository(execution.repository), run_id: execution.runId });
 		if (
 			run.status !== 'completed' || run.conclusion !== 'success' || run.repository.id !== execution.repositoryId
 			|| run.path !== workflowPath(workflow.file) || run.head_sha !== execution.workflowSha
 			|| run.run_attempt !== execution.runAttempt
 		) return undefined;
-		const source = yield* gateway.read(gitCommitSchema, `${base}/git/commits/${execution.sourceSha}`, token);
-		const commit = yield* gateway.read(gitCommitSchema, `${base}/git/commits/${ref.commit}`, token);
+		const source = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(execution.repository), commit_sha: execution.sourceSha });
+		const commit = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(execution.repository), commit_sha: ref.commit });
 		if (
 			commit.parents.length !== 1 || commit.parents[0]?.sha !== execution.sourceSha
 			|| (policy.signed && commit.verification.verified !== true)
 		) return undefined;
-		const author = yield* gateway.read(
-			Schema.Struct({ author: Schema.NullOr(Schema.Struct({ id: Schema.Finite })) }),
-			`${base}/commits/${ref.commit}`,
-			token,
-		);
+		const author = yield* readEndpoint(gateway, Schema.Struct({ author: Schema.NullOr(Schema.Struct({ id: Schema.Finite })) }), token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(execution.repository), ref: ref.commit });
 		const bot = yield* gateway.botIdentity;
 		if (author.author?.id !== bot.id) return undefined;
-		const before = yield* gateway.read(tree, `${base}/git/trees/${source.tree.sha}?recursive=1`, token);
-		const after = yield* gateway.read(tree, `${base}/git/trees/${commit.tree.sha}?recursive=1`, token);
+		const before = yield* readEndpoint(gateway, tree, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...restRepository(execution.repository), tree_sha: source.tree.sha, recursive: "1" });
+		const after = yield* readEndpoint(gateway, tree, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...restRepository(execution.repository), tree_sha: commit.tree.sha, recursive: "1" });
 		if (before.truncated || after.truncated) return undefined;
 		const paths = policy.distribution.files;
 		if (
@@ -101,21 +97,17 @@ export function observedDistribution(
 			const a = old.get(path), b = current.get(path);
 			if (!paths.includes(path) && (a?.sha !== b?.sha || a?.mode !== b?.mode || a?.type !== b?.type)) return undefined;
 		}
-		const repository = yield* gateway.read(repositorySchema, base, token);
+		const repository = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(execution.repository) });
 		if (
 			repository.id !== execution.repositoryId
 			|| repository.full_name.toLowerCase() !== execution.repository.toLowerCase()
 		) return undefined;
 		const branch = repository.default_branch;
-		const head = yield* gateway.read(gitRefSchema, `${base}/git/ref/heads/${encodeURIComponent(branch)}`, token);
+		const head = yield* readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(execution.repository), ref: `heads/${branch}` });
 		if (head.object.type !== 'commit') return undefined;
 		let ancestry: typeof comparison.Type.commits[number] | undefined;
 		for (let page = 1;; page++) {
-			const compared = yield* gateway.read(
-				comparison,
-				`${base}/compare/${execution.sourceSha}...${head.object.sha}?per_page=100&page=${page}`,
-				token,
-			);
+			const compared = yield* readEndpoint(gateway, comparison, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(execution.repository), basehead: `${execution.sourceSha}...${head.object.sha}`, per_page: 100, page: page });
 			if (compared.status !== 'ahead' || compared.merge_base_commit.sha !== execution.sourceSha) return undefined;
 			ancestry = compared.commits.find(candidate =>
 				candidate.parents.length === 2
@@ -125,7 +117,7 @@ export function observedDistribution(
 			if (ancestry || compared.commits.length < 100) break;
 		}
 		if (!ancestry) return undefined;
-		const verified = yield* gateway.read(gitCommitSchema, `${base}/git/commits/${ancestry.sha}`, token);
+		const verified = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(execution.repository), commit_sha: ancestry.sha });
 		if (
 			verified.tree.sha !== source.tree.sha || verified.parents.length !== 2
 			|| verified.parents[0]?.sha !== execution.sourceSha || verified.parents[1]?.sha !== ref.commit

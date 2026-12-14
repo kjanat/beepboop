@@ -271,6 +271,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	const supplied = Layer.mergeAll(
 		Layer.succeed(Database, sql),
 		Layer.succeed(GitHubTransport, {
+			endpoint: () => injectedGitHubCall('/unexpected-typed-endpoint'),
 			call: injectedGitHubCall,
 			read: (schema, path, token, method, body) =>
 				readGitHubResource(injectedGitHubCall, schema, path, token, method, body),

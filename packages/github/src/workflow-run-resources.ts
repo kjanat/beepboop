@@ -3,6 +3,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { dispatchSchema, workflowJobsSchema, workflowRunSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 
 export type WorkflowRunList = Decoded<typeof workflowRunsSchema>;
@@ -20,7 +21,7 @@ export function readWorkflowRunById(
 	runId: number,
 	token: string,
 ): Effect.Effect<GitHubWorkflowRun, DomainError> {
-	return github.read(workflowRunSchema, `/repos/${repository}/actions/runs/${runId}`, token);
+	return readEndpoint(github, workflowRunSchema, token, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}', { ...restRepository(repository), run_id: runId });
 }
 
 export function listWorkflowRunsForCommit(
@@ -30,12 +31,7 @@ export function listWorkflowRunsForCommit(
 	token: string,
 	page?: number,
 ): Effect.Effect<WorkflowRunList, DomainError> {
-	const pageQuery = page === undefined ? '' : `&page=${page}`;
-	return github.read(
-		workflowRunsSchema,
-		`/repos/${repository}/actions/runs?head_sha=${headSha}&per_page=100${pageQuery}`,
-		token,
-	);
+	return readEndpoint(github, workflowRunsSchema, token, 'GET /repos/{owner}/{repo}/actions/runs', { ...restRepository(repository), head_sha: headSha, per_page: 100, page });
 }
 
 export function listWorkflowDispatchRuns(
@@ -44,11 +40,7 @@ export function listWorkflowDispatchRuns(
 	workflowFile: string,
 	token: string,
 ): Effect.Effect<WorkflowRunList, DomainError> {
-	return github.read(
-		workflowRunsSchema,
-		`/repos/${repository}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&per_page=100`,
-		token,
-	);
+	return readEndpoint(github, workflowRunsSchema, token, 'GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', { ...restRepository(repository), workflow_id: workflowFile, event: 'workflow_dispatch', per_page: 100 });
 }
 
 export function dispatchWorkflowRun(
@@ -58,13 +50,13 @@ export function dispatchWorkflowRun(
 	token: string,
 	request: WorkflowDispatchRequest,
 ): Effect.Effect<WorkflowDispatchReceipt, DomainError> {
-	return github.read(
-		dispatchSchema,
-		`/repos/${repository}/actions/workflows/${workflowFile}/dispatches`,
-		token,
-		'POST',
-		request,
-	);
+	if (request.ref === undefined) {
+		// GitHub also accepts default-branch dispatch, which the published endpoint types do not describe.
+		return github.read(dispatchSchema, `/repos/${repository}/actions/workflows/${workflowFile}/dispatches`, token, 'POST', request);
+	}
+	return readEndpoint(github, dispatchSchema, token, 'POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
+		...restRepository(repository), workflow_id: workflowFile, inputs: request.inputs, ref: request.ref,
+	});
 }
 
 export function cancelWorkflowRun(
@@ -73,7 +65,7 @@ export function cancelWorkflowRun(
 	runId: number,
 	token: string,
 ): Effect.Effect<unknown, DomainError> {
-	return github.call(`/repos/${repository}/actions/runs/${runId}/cancel`, token, 'POST');
+	return github.endpoint(token, 'POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel', { ...restRepository(repository), run_id: runId });
 }
 
 export function rerunFailedWorkflowRunJobs(
@@ -82,7 +74,7 @@ export function rerunFailedWorkflowRunJobs(
 	runId: number,
 	token: string,
 ): Effect.Effect<unknown, DomainError> {
-	return github.call(`/repos/${repository}/actions/runs/${runId}/rerun-failed-jobs`, token, 'POST');
+	return github.endpoint(token, 'POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs', { ...restRepository(repository), run_id: runId });
 }
 
 export function listWorkflowRunAttemptJobs(
@@ -92,9 +84,5 @@ export function listWorkflowRunAttemptJobs(
 	page: number,
 	token: string,
 ): Effect.Effect<WorkflowRunJobPage, DomainError> {
-	return github.read(
-		workflowJobsSchema,
-		`/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`,
-		token,
-	);
+	return readEndpoint(github, workflowJobsSchema, token, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs', { ...restRepository(repository), run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page });
 }
