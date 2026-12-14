@@ -73,7 +73,11 @@ test('refresh reads public repository files from raw.githubusercontent.com and p
 	const privateMark = world.network.mark();
 	const hidden = await world.run(service.catalog.refresh(repository.name, repository.id));
 	expect(fileReads(privateMark)).toEqual({ contents: read, raw: [] });
-	expect(world.network.since(privateMark).filter(({ host }) => host === 'github.com')).toEqual([]);
+	const privateRequests = world.network.since(privateMark);
+	expect(privateRequests.some(({ url, status }) => url.endsWith('.git/git-upload-pack') && status === 200)).toBe(true);
+	expect(privateRequests.filter(({ url }) => url.includes('/commits/') || url.includes('/git/matching-refs/'))).toEqual(
+		[],
+	);
 	expect(hidden.configuration).toEqual(shared.configuration);
 	expect(hidden.inventory).toEqual(shared.inventory);
 	expect(hidden.diagnostics).toEqual(shared.diagnostics);

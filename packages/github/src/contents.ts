@@ -1,4 +1,4 @@
-import { publicRefCommit, publicRefs } from '@kjanat/effect-octokit/refs';
+import { listRefs, refCommit } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -9,7 +9,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { publicRepository, rawFile, rawJsonFile } from '@/github/raw.ts';
+import { rawFile, rawJsonFile } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
 	commitSchema,
@@ -19,7 +19,7 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { gitRepository, readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
@@ -133,10 +133,8 @@ export function snapshotSource(
 			'GET /repos/{owner}/{repo}',
 			restRepository(name),
 		);
-		const remote = publicRepository(transport, name);
-		const resolved = hidden
-			? Option.none<string>()
-			: yield* publicRefCommit(remote, revision ?? `refs/heads/${defaultBranch}`);
+		const remote = gitRepository(transport, name, hidden ? token : undefined);
+		const resolved = yield* refCommit(remote, revision ?? `refs/heads/${defaultBranch}`);
 		const commitSha = Option.isSome(resolved) ? resolved.value : (yield* readEndpoint(
 			github,
 			commitSchema,
@@ -163,9 +161,9 @@ export function snapshotSource(
 				),
 			tags: prefixes => {
 				const fallback = () => matchingTags(github, name, prefixes, token);
-				if (hidden || !prefixes.length) return fallback();
+				if (!prefixes.length) return fallback();
 				const names = prefixes.map(prefix => tagRefPrefix + prefix);
-				return publicRefs(remote, names).pipe(
+				return listRefs(remote, names).pipe(
 					Effect.map(({ refs }) =>
 						Array.from(refs.keys()).filter(ref => names.some(prefix => ref.startsWith(prefix))).map(ref =>
 							ref.slice(tagRefPrefix.length)

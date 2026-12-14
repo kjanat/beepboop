@@ -9,7 +9,7 @@
 	"dependencies": {
 		"@beepboopbot/domain": "workspace:*",
 		"@beepboopbot/kernel": "workspace:*",
-		"@kjanat/effect-octokit": "https://pkg.pr.new/@kjanat/effect-octokit@225b63d",
+		"@kjanat/effect-octokit": "https://pkg.pr.new/@kjanat/effect-octokit@56fad96",
 		"effect": "^4.1.2",
 		"tweetnacl-sealedbox-js": "^1.2.0"
 	}

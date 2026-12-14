@@ -1,4 +1,5 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
+import type { GitRepository } from '@kjanat/effect-octokit/refs';
 import type { Schema } from 'effect';
 import { Context, Effect, Layer } from 'effect';
 import { decode } from '@/domain/parsing/schema-result.ts';
@@ -7,6 +8,7 @@ import { upstream } from '@/domain/problems/domain-error.ts';
 import type { GitHubAuth } from '@/github/execute.ts';
 import { execute, GitHubRejection } from '@/github/execute.ts';
 import { githubGraphql } from '@/github/graphql.ts';
+import { githubUserAgent } from '@/github/origins.ts';
 
 export type { GitHubAuth } from '@/github/execute.ts';
 export { GitHubRejection, githubApiVersion, makeGitHubClient, rateLimited } from '@/github/execute.ts';
@@ -22,7 +24,12 @@ export function restRepository(name: string): { owner: string; repo: string } {
 	return { owner: parts?.owner ?? '', repo: parts?.repository ?? '' };
 }
 
+export function gitRepository(fetch: Fetcher, repository: string, auth?: string): GitRepository {
+	return { ...restRepository(repository), fetch, auth, userAgent: githubUserAgent };
+}
+
 export interface GitHubRequests {
+	gitRemote?(repository: string, token: string): GitRepository;
 	endpoint<R extends Route>(
 		token: GitHubAuth,
 		route: R,
@@ -81,6 +88,7 @@ export class GitHubTransport extends Context.Service<GitHubTransport, GitHubRequ
 
 export function githubRequests(transport: Fetcher): GitHubRequests {
 	return {
+		gitRemote: (repository, token) => gitRepository(transport, repository, token),
 		endpoint: (token, route, ...args) => githubEndpoint(transport, token, route, ...args),
 		graphql: (token, document, schema, variables) => githubGraphql(transport, token, document, schema, variables),
 	};

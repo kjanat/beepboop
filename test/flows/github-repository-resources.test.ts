@@ -42,6 +42,7 @@ test('dispatch resolves the default branch only when the workflow omits its ref'
 	}
 	const dispatch = '/repos/octo/widget/actions/workflows/publish.yml/dispatches';
 	expect(calls).toEqual([
+		['/octo/widget.git/info/refs', null],
 		['/repos/octo/widget', null],
 		[dispatch, { ref: 'trunk', inputs }],
 		[dispatch, { ref: 'stable', inputs }],

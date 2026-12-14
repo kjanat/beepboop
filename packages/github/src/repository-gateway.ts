@@ -16,7 +16,6 @@ import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
 import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
-import { publicRepository } from '@/github/raw.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
@@ -24,7 +23,14 @@ import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
 import type { GitHubAuth, GitHubRead } from '@/github/transport.ts';
-import { GitHubRejection, GitHubTransport, githubRequests, readEndpoint, restRepository } from '@/github/transport.ts';
+import {
+	GitHubRejection,
+	GitHubTransport,
+	githubRequests,
+	gitRepository,
+	readEndpoint,
+	restRepository,
+} from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -39,6 +45,9 @@ export class RepositoryGateway {
 		private api: GitHubTransport['Service'] = githubRequests(transport),
 		private app: GitHubApp['Service'] = Effect.runSync(makeGitHubApp(credentials, ownerId)),
 	) {}
+	gitRemote(repository: string, token: string) {
+		return gitRepository(this.transport, repository, token);
+	}
 	private viaGateway<A>(work: Effect.Effect<A, DomainError, GitHubTransport>): Effect.Effect<A, DomainError> {
 		return Effect.provideService(work, GitHubTransport, this);
 	}
@@ -103,7 +112,7 @@ export class RepositoryGateway {
 	);
 	defaultRevision(name: string, id: number): Effect.Effect<{ ref: string; sha: string }, DomainError> {
 		return this.token(name, id, { contents: 'read' }).pipe(
-			Effect.flatMap(token => defaultRevision(this, name, token, publicRepository(this.transport, name))),
+			Effect.flatMap(token => defaultRevision(this, name, token, this.gitRemote(name, token))),
 		);
 	}
 	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError> {

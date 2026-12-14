@@ -11,8 +11,10 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { isSetupBranch, setupBranches } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { comparisonSchema, gitRefSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
+import { comparisonSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
@@ -121,9 +123,7 @@ export function refreshSetupProposalPullRequest(
 
 function generatedComparison(gateway: RepositoryGateway, name: string, head: string, token: string) {
 	return Effect.gen(function*() {
-		const base =
-			(yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) }))
-				.default_branch;
+		const base = yield* readDefaultBranch(gateway, name, token);
 		const comparison = yield* readEndpoint(
 			gateway,
 			comparisonSchema,
@@ -171,13 +171,7 @@ export function setupHead(
 ): Effect.Effect<string | null, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id);
-		const ref = yield* readEndpoint(
-			gateway,
-			Schema.NullOr(gitRefSchema),
-			token,
-			'GET /repos/{owner}/{repo}/git/ref/{ref}',
-			{ ...restRepository(name), ref: `heads/${branch}` },
-		);
+		const ref = yield* readGitRef(gateway, name, 'heads', branch, token);
 		return ref ? ref.object.sha : null;
 	});
 }

@@ -9,12 +9,12 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
+import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
 	comparisonSchema,
 	createdSchema,
 	gitCommitSchema,
-	gitRefSchema,
 	namedSchema,
 	pullSchema,
 	ruleSchema,
@@ -104,13 +104,7 @@ export function pullRequest<R = never>(
 				? { workflows: 'write' as const }
 				: {}),
 		});
-		const existing = yield* readEndpoint(
-			gateway,
-			Schema.NullOr(gitRefSchema),
-			token,
-			'GET /repos/{owner}/{repo}/git/ref/{ref}',
-			{ ...restRepository(name), ref: `heads/${branch}` },
-		);
+		const existing = yield* readGitRef(gateway, name, 'heads', branch, token);
 		const base = existing ? existing.object.sha : snapshot.sha;
 		if (existing && (!expectedHead || expectedHead !== base)) {
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
@@ -238,10 +232,7 @@ export function commitVersion<R = never>(
 			commit = yield* editCommit(gateway, name, token, snapshot.sha, edits, message);
 			yield* checkpoint(commit);
 		}
-		const current = yield* readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
-			...restRepository(name),
-			ref: `heads/${branch}`,
-		});
+		const current = yield* readExistingGitRef(gateway, name, 'heads', branch, token);
 		const landed = current.object.sha === commit
 			|| (current.object.sha !== snapshot.sha
 				&& (yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
@@ -392,13 +383,7 @@ export function resumePreparation(
 		if (rules.some(rule => rule.type === 'required_signatures') && commit.verification.verified !== true) {
 			return yield* precondition('Preparation commit signature is not verified');
 		}
-		const existing = yield* readEndpoint(
-			gateway,
-			Schema.NullOr(gitRefSchema),
-			token,
-			'GET /repos/{owner}/{repo}/git/ref/{ref}',
-			{ ...restRepository(name), ref: `heads/${branch}` },
-		);
+		const existing = yield* readGitRef(gateway, name, 'heads', branch, token);
 		if (existing && existing.object.sha !== head) {
 			return yield* precondition('Preparation branch changed');
 		}
@@ -435,13 +420,7 @@ export function refreshPullRequest(
 			contents: 'read',
 			pull_requests: 'write',
 		});
-		const current = yield* readEndpoint(
-			gateway,
-			Schema.NullOr(gitRefSchema),
-			token,
-			'GET /repos/{owner}/{repo}/git/ref/{ref}',
-			{ ...restRepository(snapshot.repository.name), ref: `heads/${branch}` },
-		);
+		const current = yield* readGitRef(gateway, snapshot.repository.name, 'heads', branch, token);
 		if (!current || current.object.sha !== expectedHead) {
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
 		}

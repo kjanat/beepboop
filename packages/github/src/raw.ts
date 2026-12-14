@@ -1,21 +1,16 @@
-import { publicFileAtCommit, publicRefCommit } from '@kjanat/effect-octokit/refs';
+import { publicFileAtCommit, refCommit } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Result } from 'effect';
 import { record } from '@/domain/parsing/schema-result.ts';
-import { githubUserAgent } from '@/github/origins.ts';
-import { restRepository } from '@/github/transport.ts';
+import { gitRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
-export function publicRepository(fetch: Fetcher, repository: string) {
-	return { ...restRepository(repository), fetch, userAgent: githubUserAgent };
-}
-
 export function rawFile(transport: Fetcher, repository: string, commit: string, path: string) {
-	return publicFileAtCommit(publicRepository(transport, repository), commit, path);
+	return publicFileAtCommit(gitRepository(transport, repository), commit, path);
 }
 
 export const rawJsonFile = Effect.fnUntraced(
 	function*(transport: Fetcher, repository: string, path: string, ref: string | undefined) {
-		const commit = yield* publicRefCommit(publicRepository(transport, repository), ref);
+		const commit = yield* refCommit(gitRepository(transport, repository), ref);
 		if (Option.isNone(commit)) return Option.none<{ value: unknown; sha: string }>();
 		const text = yield* rawFile(transport, repository, commit.value, path);
 		if (Option.isNone(text)) return Option.none<{ value: unknown; sha: string }>();

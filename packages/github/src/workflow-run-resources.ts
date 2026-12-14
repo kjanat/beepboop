@@ -1,13 +1,8 @@
 import { Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
-import {
-	dispatchSchema,
-	repositorySchema,
-	workflowJobsSchema,
-	workflowRunSchema,
-	workflowRunsSchema,
-} from '@/github/resources.ts';
+import { dispatchSchema, workflowJobsSchema, workflowRunSchema, workflowRunsSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -72,8 +67,7 @@ export function dispatchWorkflowRun(
 ): Effect.Effect<WorkflowDispatchReceipt, DomainError> {
 	return Effect.gen(function*() {
 		const repo = restRepository(repository);
-		const ref = request.ref
-			?? (yield* readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', repo)).default_branch;
+		const ref = request.ref ?? (yield* readDefaultBranch(github, repository, token));
 		return yield* readEndpoint(
 			github,
 			dispatchSchema,

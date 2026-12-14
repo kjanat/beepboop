@@ -3,8 +3,9 @@ import { isGitFileMode } from '@/domain/git-file-modes.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
+import { readExistingGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { gitCommitSchema, gitRefSchema, repositorySchema, workflowRunSchema } from '@/github/resources.ts';
+import { gitCommitSchema, repositorySchema, workflowRunSchema } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
@@ -137,10 +138,7 @@ export function observedDistribution(
 			|| repository.full_name.toLowerCase() !== execution.repository.toLowerCase()
 		) return undefined;
 		const branch = repository.default_branch;
-		const head = yield* readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
-			...restRepository(execution.repository),
-			ref: `heads/${branch}`,
-		});
+		const head = yield* readExistingGitRef(gateway, execution.repository, 'heads', branch, token);
 		if (head.object.type !== 'commit') return undefined;
 		let ancestry: typeof comparison.Type.commits[number] | undefined;
 		for (let page = 1;; page++) {

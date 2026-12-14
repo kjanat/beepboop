@@ -1,20 +1,21 @@
-import type { PublicRepository } from '@kjanat/effect-octokit/refs';
-import { publicGitRef } from '@kjanat/effect-octokit/refs';
+import type { GitRepository } from '@kjanat/effect-octokit/refs';
+import { defaultBranch, getRef } from '@kjanat/effect-octokit/refs';
 import { Effect } from 'effect';
-import { sha } from '@/domain/parsing/schema-result.ts';
+import { sha, textSchema } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { commitSchema, comparisonSchema, repositorySchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { mutableStruct } from '@/kernel/schema/structs.ts';
 
 export function defaultRevision(
 	github: GitHubRequests,
 	name: string,
 	token: string,
-	remote: PublicRepository,
+	remote: GitRepository,
 ): Effect.Effect<{ ref: string; sha: string }, DomainError> {
 	return Effect.gen(function*() {
-		const head = yield* publicGitRef(remote, 'HEAD').pipe(Effect.orElseSucceed(() => undefined));
+		const head = yield* getRef(remote, 'HEAD').pipe(Effect.orElseSucceed(() => undefined));
 		if (head?.symrefTarget?.startsWith('refs/heads/')) return { ref: head.symrefTarget, sha: head.oid };
 		const { default_branch: branch } = yield* readEndpoint(
 			github,
@@ -55,5 +56,21 @@ export function contains(
 			{ ...restRepository(repository), basehead: `${base}...${head}` },
 		);
 		return comparison.status === 'identical' || comparison.status === 'ahead';
+	});
+}
+
+const defaultBranchSchema = mutableStruct({ default_branch: textSchema });
+export function readDefaultBranch(github: GitHubRequests, repository: string, token: string) {
+	return Effect.gen(function*() {
+		const remote = github.gitRemote?.(repository, token);
+		const branch = remote ? yield* defaultBranch(remote).pipe(Effect.orElseSucceed(() => undefined)) : undefined;
+		return branch
+			?? (yield* readEndpoint(
+				github,
+				defaultBranchSchema,
+				token,
+				'GET /repos/{owner}/{repo}',
+				restRepository(repository),
+			)).default_branch;
 	});
 }

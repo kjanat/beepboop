@@ -12,6 +12,8 @@ import { readiness } from '@/domain/repository.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { PendingWinGetSubmission, WinGetPlan, WinGetSubmission } from '@/domain/winget-submission.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
+import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
 	checkRunsSchema,
@@ -67,7 +69,7 @@ const forkRepository = mutableStruct({
 	fork: looseSchema,
 	parent: Schema.optional(mutableStruct({ full_name: looseSchema })),
 });
-const upstreamRepository = mutableStruct({ default_branch: textSchema });
+
 const winGetPull = mutableStruct({
 	number: Schema.Finite,
 	html_url: textSchema,
@@ -276,10 +278,7 @@ export class WinGetService {
 				'GET /repos/{owner}/{repo}/pulls',
 				{ ...restRepository(upstream), state: 'all', head: `${fork.split('/')[0]}:${branch}`, per_page: 100 },
 			);
-			const ref = yield* self.gateway.endpoint(token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
-				...restRepository(fork),
-				ref: `heads/${branch}`,
-			});
+			const ref = yield* readGitRef(self.gateway, fork, 'heads', branch, token);
 			if (pulls.length || ref) {
 				return yield* precondition(
 					'The previous plan has a branch or pull request; inspect it before changing the submission',
@@ -328,29 +327,15 @@ export class WinGetService {
 				const { token, fork } = yield* self.verifiedFork(
 					'Configured repository must be a fork of microsoft/winget-pkgs',
 				);
-				const baseBranch = (yield* readEndpoint(self.gateway, upstreamRepository, token, 'GET /repos/{owner}/{repo}', {
-					...restRepository(upstream),
-				})).default_branch;
+				const baseBranch = yield* readDefaultBranch(self.gateway, upstream, token);
 				const branch = submissionBranch(plan);
 				const head = `${fork.split('/')[0]}:${branch}`;
 				let pull = yield* self.submissionPull(head, token);
 				if (!pull) {
-					let ref = yield* readEndpoint(
-						self.gateway,
-						Schema.NullOr(gitRefSchema),
-						token,
-						'GET /repos/{owner}/{repo}/git/ref/{ref}',
-						{ ...restRepository(fork), ref: `heads/${branch}` },
-					);
-					const recovered = ref !== null;
+					let ref = yield* readGitRef(self.gateway, fork, 'heads', branch, token);
+					const recovered = ref !== undefined;
 					if (!ref) {
-						const base = yield* readEndpoint(
-							self.gateway,
-							gitRefSchema,
-							token,
-							'GET /repos/{owner}/{repo}/git/ref/{ref}',
-							{ ...restRepository(upstream), ref: `heads/${baseBranch}` },
-						);
+						const base = yield* readExistingGitRef(self.gateway, upstream, 'heads', baseBranch, token);
 						const parent = base.object.sha;
 						const commit = yield* readEndpoint(
 							self.gateway,

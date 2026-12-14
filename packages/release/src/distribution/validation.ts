@@ -6,8 +6,9 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { DistributionEvidence } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { semVer } from '@/domain/version.ts';
+import { readExistingGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { createdSchema, gitCommitSchema, gitRefSchema, repositorySchema } from '@/github/resources.ts';
+import { createdSchema, gitCommitSchema, repositorySchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
@@ -155,10 +156,7 @@ export function createDistribution(
 		}
 		const branch = metadata.default_branch;
 
-		const assertHead = readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
-			...restRepository(repository),
-			ref: `heads/${branch}`,
-		}).pipe(
+		const assertHead = readExistingGitRef(gateway, repository, 'heads', branch, token).pipe(
 			Effect.flatMap(head =>
 				head.object.type === 'commit' && head.object.sha === sourceSha
 					? Effect.void
