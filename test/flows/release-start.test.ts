@@ -147,12 +147,16 @@ async function publishedOnce(api: Api, repository: Repository, via: string) {
 	expect((await releaseExecutions(api)).map(entry => [entry.version, entry.state])).toEqual([['1.0.1', 'succeeded']]);
 }
 
-test('a start from the CLI commits the bump as the bot and publishes once without another approval', async () => {
+test('a CLI start commits to a slash-containing default branch and publishes once without another approval', async () => {
 	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	const before = world.github.head(repository);
+	repository.refs.set('heads/release/stable', before);
+	repository.defaultBranch = 'release/stable';
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const started = await release(api, repository.id);
 	expect(started).toMatchObject({ operation: 'prepare' });
 	const head = await landed(repository);
+	expect(repository.refs.get('heads/main')).toBe(before);
 	expect(head).toMatchObject({ parents: [before], message: 'chore(release): 1.0.1', verified: true, authorId: botId });
 	expect(JSON.parse(world.github.file(repository, 'package.json') ?? '{}')).toHaveProperty('version', '1.0.1');
 	expect(repository.pulls).toEqual([]);

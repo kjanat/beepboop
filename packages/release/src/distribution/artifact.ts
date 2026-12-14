@@ -5,6 +5,7 @@ import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { readDistributionFile } from '@/release/distribution/validation.ts';
 import { filesFromZip, maxDirectoryEntries, maxDistributionFiles } from '@/release/distribution/zip.ts';
@@ -50,7 +51,8 @@ export function readDistributionArtifact(
 			actions: 'read',
 			contents: 'read',
 		});
-		const metadata = yield* gateway.read(
+		const metadata = yield* readEndpoint(
+			gateway,
 			Schema.Struct({
 				id: Schema.Finite,
 				digest: Schema.String,
@@ -59,8 +61,9 @@ export function readDistributionArtifact(
 				size_in_bytes: Schema.Finite,
 				workflow_run: Schema.Struct({ id: Schema.Finite, repository_id: Schema.Finite, head_sha: Schema.String }),
 			}),
-			`/repos/${identity.repository}/actions/artifacts/${artifact.id}`,
 			token,
+			'GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}',
+			{ ...restRepository(identity.repository), artifact_id: artifact.id },
 		);
 		if (
 			metadata.id !== artifact.id || metadata.expired || metadata.size_in_bytes > 8 * 1024 * 1024
@@ -68,19 +71,23 @@ export function readDistributionArtifact(
 			|| metadata.workflow_run.repository_id !== identity.repositoryId
 			|| metadata.workflow_run.head_sha !== identity.sha
 		) return yield* precondition('Distribution artifact does not belong to this workflow run and digest');
-		const attempt = yield* gateway.read(
+		const attempt = yield* readEndpoint(
+			gateway,
 			Schema.Struct({ run_started_at: Schema.String }),
-			`/repos/${identity.repository}/actions/runs/${identity.runId}/attempts/${identity.runAttempt}`,
 			token,
+			'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}',
+			{ ...restRepository(identity.repository), run_id: identity.runId, attempt_number: identity.runAttempt },
 		);
 		const createdAt = Date.parse(metadata.created_at), startedAt = Date.parse(attempt.run_started_at);
 		if (!Number.isFinite(createdAt) || !Number.isFinite(startedAt) || createdAt < startedAt) {
 			return yield* precondition('Distribution artifact predates this workflow attempt');
 		}
-		const currentRun = yield* gateway.read(
+		const currentRun = yield* readEndpoint(
+			gateway,
 			Schema.Struct({ run_attempt: Schema.Finite }),
-			`/repos/${identity.repository}/actions/runs/${identity.runId}`,
 			token,
+			'GET /repos/{owner}/{repo}/actions/runs/{run_id}',
+			{ ...restRepository(identity.repository), run_id: identity.runId },
 		);
 		if (currentRun.run_attempt !== identity.runAttempt) {
 			return yield* precondition('Distribution artifact belongs to a different workflow attempt');

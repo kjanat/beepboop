@@ -3,9 +3,10 @@ import { defined } from '@root/test/support/defined.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
+import { githubGraphql } from '@/github/graphql.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { githubRequest } from '@/github/transport.ts';
 
 let world: World;
 eachWorld(created => {
@@ -48,13 +49,13 @@ test('tag discovery refuses a tag that resolves to something other than a commit
 	expect(JSON.stringify(exit)).toContain('Tag does not resolve to a commit');
 });
 
-for (const endCursor of [null, 'same']) {
-	test(`tag discovery stops when the next page cursor is ${endCursor ?? 'missing'}`, async () => {
+for (const cursors of [[null], ['same', 'same'], ['one', 'two', 'one']]) {
+	test(`tag discovery stops on a missing or repeated cursor: ${JSON.stringify(cursors)}`, async () => {
 		const repository = widget(world.github, { configured: false });
 		let pages = 0;
 		world.network.serve('api.github.com', request => {
 			if (new URL(request.url).pathname !== '/graphql') return world.github.handle(request);
-			pages += 1;
+			const endCursor = cursors[pages++] ?? null;
 			return Response.json({
 				data: { repository: { refs: { pageInfo: { hasNextPage: true, endCursor }, nodes: [] } } },
 			});
@@ -62,7 +63,7 @@ for (const endCursor of [null, 'same']) {
 		const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
 		const exit = await Effect.runPromiseExit(gateway.tagRefs(repository.name, repository.id));
 		expect(JSON.stringify(exit)).toContain('Tag discovery cursor did not advance');
-		expect(pages).toBe(endCursor === null ? 1 : 2);
+		expect(pages).toBe(cursors.length);
 	});
 }
 
@@ -79,15 +80,14 @@ test('read-only tag queries retry server errors while mutation POSTs remain sing
 	expect(await Effect.runPromise(gateway.tagRefs(repository.name, repository.id))).toEqual([]);
 	expect(queries).toBe(2);
 	let mutations = 0;
-	const result = await Effect.runPromiseExit(githubRequest(
+	const result = await Effect.runPromiseExit(githubGraphql(
 		async () => {
 			mutations++;
 			return new Response('Unavailable', { status: 503 });
 		},
-		'/graphql',
 		'fixture',
-		'POST',
-		{ query: 'mutation { test }' },
+		GraphQL.mutation('Change', { document: 'mutation Change { test }', result: Schema.Unknown }),
+		{},
 	));
 	expect(result._tag).toBe('Failure');
 	expect(mutations).toBe(1);

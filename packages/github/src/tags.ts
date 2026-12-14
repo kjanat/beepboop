@@ -1,14 +1,16 @@
-import { Clock, Effect, Schema } from 'effect';
-import { decode, textSchema } from '@/domain/parsing/schema-result.ts';
+import { PageInfoForward } from '@kjanat/effect-octokit/graphql';
+import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
+import { textSchema } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { GitObject } from '@/github/resources.ts';
 import { createdTagSchema, gitTagSchema } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { GitHubRejection, rateLimited } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 interface TagTarget {
 	__typename: string;
@@ -20,16 +22,11 @@ const tagTargetSchema: Schema.Codec<TagTarget, unknown> = mutableStruct({
 	oid: textSchema,
 	target: Schema.optional(Schema.suspend(() => tagTargetSchema)),
 });
-const graphqlEnvelope = looseStruct({
-	errors: Schema.optional(mutableArray(looseStruct({ message: Schema.String, type: Schema.optional(Schema.String) }))),
-});
 const tagRefsSchema = mutableStruct({
-	data: mutableStruct({
-		repository: mutableStruct({
-			refs: mutableStruct({
-				pageInfo: mutableStruct({ hasNextPage: Schema.Boolean, endCursor: Schema.NullOr(Schema.String) }),
-				nodes: mutableArray(mutableStruct({ name: textSchema, target: tagTargetSchema })),
-			}),
+	repository: mutableStruct({
+		refs: mutableStruct({
+			pageInfo: PageInfoForward,
+			nodes: mutableArray(mutableStruct({ name: textSchema, target: tagTargetSchema })),
 		}),
 	}),
 });
@@ -37,10 +34,18 @@ const tagPeelDepth = 8;
 function tagTargetSelection(depth: number): string {
 	return depth === 0 ? '__typename oid' : `__typename oid ... on Tag{target{${tagTargetSelection(depth - 1)}}}`;
 }
-const tagRefsQuery =
-	`query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){refs(refPrefix:"refs/tags/",first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{name target{${
-		tagTargetSelection(tagPeelDepth)
-	}}}}}}`;
+const TagRefs = GraphQL.query('TagRefs', {
+	document: `query TagRefs($owner: String!, $name: String!, $after: String) {
+		repository(owner: $owner, name: $name) {
+			refs(refPrefix: "refs/tags/", first: 100, after: $after) {
+				pageInfo { hasNextPage endCursor }
+				nodes { name target { ${tagTargetSelection(tagPeelDepth)} } }
+			}
+		}
+	}`,
+	variables: { owner: Schema.String, name: Schema.String, after: Schema.NullOr(Schema.String) },
+	result: tagRefsSchema,
+});
 
 export interface TagRequest {
 	name: string;
@@ -57,7 +62,10 @@ export function peelTag(
 	token: string,
 ): Effect.Effect<GitObject, DomainError> {
 	if (object.type !== 'tag') return Effect.succeed(object);
-	return github.read(gitTagSchema, `/repos/${repository}/git/tags/${object.sha}`, token).pipe(
+	return readEndpoint(github, gitTagSchema, token, 'GET /repos/{owner}/{repo}/git/tags/{tag_sha}', {
+		...restRepository(repository),
+		tag_sha: object.sha,
+	}).pipe(
 		Effect.map(tag => tag.object),
 	);
 }
@@ -70,7 +78,8 @@ export function createTag(
 	tag: TagRequest,
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
-		const created = yield* github.read(createdTagSchema, `/repos/${name}/git/tags`, token, 'POST', {
+		const created = yield* readEndpoint(github, createdTagSchema, token, 'POST /repos/{owner}/{repo}/git/tags', {
+			...restRepository(name),
 			tag: tag.name,
 			message: tag.message,
 			object: tag.commit,
@@ -82,7 +91,11 @@ export function createTag(
 				`GitHub did not verify the signature of ${tag.name} (${created.verification.reason ?? 'unknown reason'})`,
 			);
 		}
-		yield* github.call(`/repos/${name}/git/refs`, token, 'POST', { ref: `refs/tags/${tag.name}`, sha: created.sha });
+		yield* github.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
+			...restRepository(name),
+			ref: `refs/tags/${tag.name}`,
+			sha: created.sha,
+		});
 	});
 }
 
@@ -90,25 +103,21 @@ export function tagRefs(github: GitHubRequests, name: string, token: string): Ef
 	return Effect.gen(function*() {
 		const [owner = '', repository = ''] = name.split('/');
 		const result: RefState[] = [];
+		const seen = new Set<string>();
 		let after: string | null = null;
 		for (let page = 1; page <= 100; page++) {
-			const raw: unknown = yield* github.call('/graphql', token, 'POST', {
-				query: tagRefsQuery,
-				variables: { owner, name: repository, after },
-			}, true);
-			const envelope = yield* Effect.fromResult(decode(graphqlEnvelope, raw));
-			if (envelope.errors?.length) {
-				const reason = `GitHub tag discovery failed: ${envelope.errors.map(error => error.message).join('; ')}`;
-				if (envelope.errors.some(error => rateLimited(error.message, error.type))) {
-					const clock = yield* Clock.Clock;
-					return yield* new GitHubRejection(429, reason, clock.currentTimeMillisUnsafe() + 60_000);
-				}
-				return yield* precondition(reason);
-			}
-			const response: Decoded<typeof tagRefsSchema> = yield* Effect.fromResult(decode(tagRefsSchema, raw)).pipe(
-				Effect.mapError(() => precondition('GitHub tag discovery returned missing or invalid repository/ref data')),
+			const response: Decoded<typeof tagRefsSchema> = yield* github.graphql(token, TagRefs, {
+				owner,
+				name: repository,
+				after,
+			}).pipe(
+				Effect.mapError(error =>
+					error.problem.code === 'invalid'
+						? precondition('GitHub tag discovery returned missing or invalid repository/ref data')
+						: error
+				),
 			);
-			const { nodes, pageInfo } = response.data.repository.refs;
+			const { nodes, pageInfo } = response.repository.refs;
 			for (const { name: tag, target } of nodes) {
 				let peeled = target;
 				while (peeled.target) peeled = peeled.target;
@@ -116,10 +125,11 @@ export function tagRefs(github: GitHubRequests, name: string, token: string): Ef
 				result.push({ name: tag, oid: target.oid, commit: peeled.oid });
 			}
 			if (!pageInfo.hasNextPage) return result;
-			if (pageInfo.endCursor === null || pageInfo.endCursor === after) {
+			if (!pageInfo.endCursor || seen.has(pageInfo.endCursor)) {
 				return yield* precondition('Tag discovery cursor did not advance');
 			}
 			after = pageInfo.endCursor;
+			seen.add(after);
 		}
 		return yield* precondition('Tag discovery limit exceeded');
 	});

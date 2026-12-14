@@ -9,12 +9,11 @@ import { githubSecretWriter } from '@/credentials/adapters/github/secret-writer.
 import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
 import { requestGrant } from '@/credentials/grant.ts';
 import { Vault } from '@/credentials/vault.ts';
-import { decode } from '@/domain/parsing/schema-result.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { SecretTarget } from '@/github/secrets.ts';
 import { putSecret } from '@/github/secrets.ts';
-import type { GitHubRequests } from '@/github/transport.ts';
+import { githubRequests } from '@/github/transport.ts';
 import { base64, bytes } from '@/kernel/crypto/base64.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
@@ -38,18 +37,16 @@ async function keyPair() {
 
 function fakeGitHub(publicKey: Uint8Array) {
 	const exchanges: Exchange[] = [];
-	const github: GitHubRequests = {
-		call: (path, token, method = 'GET', body) =>
-			Effect.sync(() => {
-				exchanges.push({ method, path, token, body });
-				return null;
-			}),
-		read: (schema, path, token, method = 'GET', body) =>
-			Effect.suspend(() => {
-				exchanges.push({ method, path, token, body });
-				return Effect.fromResult(decode(schema, { key: base64(publicKey), key_id: 'key-7' }));
-			}),
-	};
+	const github = githubRequests(async (input, init) => {
+		const method = init?.method ?? 'GET';
+		const path = new URL(String(input)).pathname;
+		const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
+		const body: unknown = init?.body == null ? undefined : JSON.parse(String(init.body));
+		exchanges.push({ method, path, token, body });
+		return method === 'GET'
+			? Response.json({ key: base64(publicKey), key_id: 'key-7' })
+			: new Response(null, { status: 204 });
+	});
 	return { exchanges, github };
 }
 
@@ -62,8 +59,8 @@ for (
 		],
 		[
 			'an environment secret',
-			{ scope: 'environment', repositoryId: 42, environment: 'release/npm' },
-			'/repositories/42/environments/release%2Fnpm/secrets',
+			{ scope: 'environment', repository: 'octo/widget', environment: 'release/npm' },
+			'/repos/octo/widget/environments/release%2Fnpm/secrets',
 		],
 	] satisfies [string, SecretTarget, string][]
 ) {
@@ -126,7 +123,7 @@ test('delivering secrets writes each secret grant with its scope and records the
 	expect(tokens).toEqual([{ secrets: 'write', contents: 'read' }, { environments: 'write', contents: 'read' }]);
 	expect(fake.exchanges.filter(exchange => exchange.method === 'PUT').map(exchange => exchange.path)).toEqual([
 		'/repos/octo/widget/actions/secrets/NPM_TOKEN',
-		'/repositories/42/environments/release/secrets/NPM_TOKEN',
+		'/repos/octo/widget/environments/release/secrets/NPM_TOKEN',
 	]);
 	const deliveries = await Effect.runPromise(stores.deliveries.list());
 	expect([...deliveries].sort((left, right) => left.grantId.localeCompare(right.grantId))).toEqual([

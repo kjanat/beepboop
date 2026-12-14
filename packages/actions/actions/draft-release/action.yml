@@ -22,6 +22,9 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/packages/actions/actions/deps/bun
     - name: Get the execution context
       id: begin
       uses: $/packages/actions/actions/begin
@@ -43,4 +46,4 @@ runs:
         GH_TOKEN: ${{ inputs.token || steps.token.outputs.token }}
         DRAFT_RELEASE_ID: ${{ fromJSON(steps.begin.outputs.context).draftRelease.id }}
         DRAFT_RELEASE_TAG: ${{ fromJSON(steps.begin.outputs.context).draftRelease.tag }}
-      run: bash "${GITHUB_ACTION_PATH}/draft.sh"
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/upload-release-assets.ts" draft

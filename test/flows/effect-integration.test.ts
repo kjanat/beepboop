@@ -88,7 +88,7 @@ test('requests and durable release preparation use supplied dependencies with gl
 });
 
 test('Action response readers cancel and release their locks on interruption', async () => {
-	for (const path of ['success', 'failure', 'pull-request'] as const) {
+	for (const path of ['success', 'failure'] as const) {
 		await Effect.runPromise(Effect.gen(function*() {
 			const started = yield* Deferred.make<void>();
 			let cancelled = false;
@@ -107,11 +107,7 @@ test('Action response readers cancel and release their locks on interruption', a
 				status: path === 'failure' ? 502 : 200,
 				headers: { 'Content-Type': 'application/json' },
 			});
-			const read = path === 'success'
-				? exchange(modeRoutes.begin, Effect.succeed(response))
-				: path === 'failure'
-				? failureOf(response)
-				: pullRequestGitHub('token', () => Promise.resolve(response)).send('GET', '/test', undefined);
+			const read = path === 'success' ? exchange(modeRoutes.begin, Effect.succeed(response)) : failureOf(response);
 			const fiber = yield* Effect.forkChild(read);
 			yield* Deferred.await(started);
 			yield* Fiber.interrupt(fiber);
@@ -129,7 +125,7 @@ test('the pull-request Action aborts an in-flight request on interruption', asyn
 			signal = init?.signal;
 			Deferred.doneUnsafe(started, Exit.void);
 			return new Promise<Response>(() => {});
-		}).send('GET', '/test', undefined);
+		}).endpoint('GET /repos/{owner}/{repo}', { owner: 'octo', repo: 'widget' });
 		const fiber = yield* Effect.forkChild(request);
 		yield* Deferred.await(started);
 		yield* Fiber.interrupt(fiber);

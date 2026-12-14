@@ -451,7 +451,7 @@ export class FakeGitHub {
 		});
 		this.route('POST', /^\/graphql$/, (_match, _url, body) => {
 			const variables = object(body.variables);
-			if (stringField(body, 'query').includes('updateRefs')) {
+			if (stringField(body, 'operationName') === 'UpdateRefs') {
 				const input = object(variables.input);
 				const repository = [...this.repositories.values()].find(entry => `R_${entry.id}` === input.repositoryId);
 				if (!repository) return json({ data: null, errors: [{ message: 'Repository not found' }] });
@@ -475,7 +475,7 @@ export class FakeGitHub {
 				}
 				return json({ data: { updateRefs: { clientMutationId: null } } });
 			}
-			if (stringField(body, 'query').includes('disablePullRequestAutoMerge')) {
+			if (stringField(body, 'operationName') === 'DisablePullRequestAutoMerge') {
 				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
 				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
 				if (!repository) {
@@ -484,7 +484,7 @@ export class FakeGitHub {
 				delete this.pull(repository, Number(number)).autoMerge;
 				return json({ data: { disablePullRequestAutoMerge: { pullRequest: { autoMergeRequest: null } } } });
 			}
-			if (stringField(body, 'query').includes('enablePullRequestAutoMerge')) {
+			if (stringField(body, 'operationName') === 'EnablePullRequestAutoMerge') {
 				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
 				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
 				if (!repository) {
@@ -515,7 +515,7 @@ export class FakeGitHub {
 				});
 			}
 			const repository = this.repository(`${stringField(variables, 'owner')}/${stringField(variables, 'name')}`);
-			if (stringField(body, 'query').includes('refs(refPrefix:"refs/tags/"')) {
+			if (stringField(body, 'operationName') === 'TagRefs') {
 				const tags = [...repository.refs].filter(([ref]) => ref.startsWith('tags/'));
 				const start = typeof variables.after === 'string' ? Number(variables.after) : 0;
 				const end = start + 100;
@@ -826,13 +826,27 @@ export class FakeGitHub {
 		return new Response(new Uint8Array(content), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
 	}
 	async lsRefs(request: Request): Promise<Response> {
-		const [, owner, name] = /^\/([^/]+)\/([^/]+)\.git\/git-upload-pack$/.exec(new URL(request.url).pathname) ?? [];
+		const [, owner, name] =
+			/^\/([^/]+)\/([^/]+)\.git\/(?:info\/refs|git-upload-pack)$/.exec(new URL(request.url).pathname) ?? [];
 		const repository = this.repositories.get(`${owner}/${name}`);
-		if (
-			request.method !== 'POST' || request.headers.get('git-protocol') !== 'version=2' || !repository
-			|| repository.private
-		) {
-			return new Response('Repository not found.', { status: 401 });
+		if (!repository) return new Response('Repository not found.', { status: 401 });
+		if (repository.private) {
+			const header = request.headers.get('authorization');
+			const token = header?.startsWith('Basic ') ? atob(header.slice(6)).replace(/^x-access-token:/, '') : '';
+			const grant = this.grants.get(token);
+			if (
+				!grant || grant.expiresAt <= Date.now()
+				|| (grant.repositories !== 'all' && !grant.repositories.has(repository.id))
+				|| !['read', 'write'].includes(String(grant.permissions.contents))
+			) return new Response('Repository not found.', { status: 401 });
+		}
+		if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/info/refs')) {
+			return new Response('000eversion 2\n0013ls-refs=unborn\n0017object-format=sha1\n0000', {
+				headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+			});
+		}
+		if (request.method !== 'POST' || request.headers.get('git-protocol') !== 'version=2') {
+			return new Response(null, { status: 400 });
 		}
 		const prefixes = [...(await request.text()).matchAll(/ref-prefix (\S+)\n/g)].flatMap(match => match[1] ?? []);
 		const head = repository.refs.get(`heads/${repository.defaultBranch}`);

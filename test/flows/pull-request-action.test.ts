@@ -465,7 +465,41 @@ test('simultaneous identical branch and PR creation converges', async () => {
 	expect(repository.pulls).toHaveLength(1);
 });
 
-test.each(['/git/blobs', '/git/trees', '/git/commits', '/graphql', '/pulls'])(
+test('a lost UpdateRefs response is reconciled without replaying the mutation', async () => {
+	const { repository, checkout } = checkedOut();
+	writeFileSync(join(checkout.dir, 'README.md'), 'retry');
+	const mutations: unknown[] = [];
+	world.network.serve('api.github.com', async request => {
+		if (request.method !== 'POST' || new URL(request.url).pathname !== '/graphql') {
+			return world.github.handle(request);
+		}
+		mutations.push(await request.clone().json());
+		await world.github.handle(request);
+		return new Response('lost response', { status: 503 });
+	});
+
+	const created = await opened(repository, checkout.dir);
+	expect(created.change).toBe('created');
+	expect(repository.refs.get('heads/autofix/format')).toBe(created.headSha);
+	expect(await opened(repository, checkout.dir)).toEqual({ ...created, change: 'none' });
+	expect(mutations).toEqual([{
+		operationName: 'UpdateRefs',
+		query: expect.stringMatching(/mutation\s+UpdateRefs\s*\(\s*\$input\s*:\s*UpdateRefsInput!/),
+		variables: {
+			input: {
+				repositoryId: `R_${repository.id}`,
+				refUpdates: [{
+					name: 'refs/heads/autofix/format',
+					beforeOid: '0'.repeat(40),
+					afterOid: created.headSha,
+					force: true,
+				}],
+			},
+		},
+	}]);
+});
+
+test.each(['/git/blobs', '/git/trees', '/git/commits', '/pulls'])(
 	'rerunning converges after a failed response at %s',
 	async route => {
 		const { repository, checkout } = checkedOut();

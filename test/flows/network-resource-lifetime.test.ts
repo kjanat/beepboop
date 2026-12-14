@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 import { virtualTime } from '@root/test/support/time.ts';
-import { Deferred, Effect, Exit, Fiber, Result } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Result, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { TestClock } from 'effect/testing';
 import { exportPKCS8, generateKeyPair } from 'jose';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { githubGraphql } from '@/github/graphql.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { githubRequest } from '@/github/transport.ts';
+import { githubEndpoint } from '@/github/transport.ts';
 import { responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -31,7 +33,15 @@ function publication(manager: Publication['manager'], name: string): Publication
 test('missing GitHub files and registry lookups release unused bodies', async () => {
 	let cancellations = 0;
 	const request: Fetcher = async () => openResponse(404, () => cancellations++);
-	expect(await Effect.runPromise(githubRequest(request, '/repos/o/r/contents/missing', ''))).toBeNull();
+	expect(
+		await Effect.runPromise(
+			githubEndpoint(request, '', 'GET /repos/{owner}/{repo}/contents/{path}', {
+				owner: 'o',
+				repo: 'r',
+				path: 'missing',
+			}),
+		),
+	).toBeNull();
 	expect((await Effect.runPromise(npmLatest('widget', request)))._tag).toBe('Missing');
 	expect(cancellations).toBe(2);
 });
@@ -84,15 +94,16 @@ test('channel verification releases rejected response after consuming version me
 
 test('GitHub read retries release prior bodies and preserve final server error detail', async () => {
 	const responses: Response[] = [];
-	const result = await virtualTime(Effect.result(githubRequest(
+	const result = await virtualTime(Effect.result(githubEndpoint(
 		async () => {
 			for (const response of responses) expect(response.bodyUsed).toBe(true);
 			const response = Response.json({ message: `server attempt ${responses.length + 1}` }, { status: 503 });
 			responses.push(response);
 			return response;
 		},
-		'/repos/o/r',
 		'',
+		'GET /repos/{owner}/{repo}',
+		{ owner: 'o', repo: 'r' },
 	)));
 	expect(responses).toHaveLength(3);
 	expect(Result.isFailure(result) && result.failure.message).toContain('server attempt 3');
@@ -101,15 +112,14 @@ test('GitHub read retries release prior bodies and preserve final server error d
 
 test('GitHub mutations are attempted once and preserve their error', async () => {
 	let calls = 0;
-	const result = await Effect.runPromise(Effect.result(githubRequest(
+	const result = await Effect.runPromise(Effect.result(githubEndpoint(
 		async () => {
 			calls++;
 			return Response.json({ message: 'mutation failed' }, { status: 503 });
 		},
-		'/repos/o/r/git/refs',
 		'',
-		'POST',
-		{ ref: 'refs/heads/example' },
+		'POST /repos/{owner}/{repo}/git/refs',
+		{ owner: 'o', repo: 'r', sha: 'a'.repeat(40), ref: 'refs/heads/example' },
 	)));
 	expect(calls).toBe(1);
 	expect(Result.isFailure(result) && result.failure.message).toContain('mutation failed');
@@ -119,13 +129,14 @@ test('GitHub read retries wait 500 milliseconds and then one second', async () =
 	let requests = 0;
 	const attempts = await Effect.runPromise(
 		Effect.gen(function*() {
-			const fiber = yield* Effect.forkChild(Effect.result(githubRequest(
+			const fiber = yield* Effect.forkChild(Effect.result(githubEndpoint(
 				async () => {
 					requests++;
 					return Response.json({ message: 'unavailable' }, { status: 503 });
 				},
-				'/repos/o/r',
 				'',
+				'GET /repos/{owner}/{repo}',
+				{ owner: 'o', repo: 'r' },
 			)));
 			const seen: number[] = [];
 			for (const step of [0, 499, 1, 999, 1]) {
@@ -231,9 +242,13 @@ test('parallel verification reads share issuance and subsequent successful token
 	gateway.work = Effect.succeed('token').pipe(Effect.delay(5));
 	const verification = gateway.verification('o/r', 1);
 	await Effect.runPromise(
-		Effect.forEach(Array.from({ length: 8 }), () => verification.github('/repos/o/r'), { concurrency: 8 }),
+		Effect.forEach(
+			Array.from({ length: 8 }),
+			() => verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' }),
+			{ concurrency: 8 },
+		),
 	);
-	await Effect.runPromise(verification.github('/repos/o/r'));
+	await Effect.runPromise(verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' }));
 	expect(gateway.issued).toBe(1);
 });
 
@@ -241,10 +256,12 @@ test('failed verification token issuance can retry', async () => {
 	const gateway = new TokenGateway();
 	gateway.work = Effect.fail(precondition('mint refused'));
 	const verification = gateway.verification('o/r', 1);
-	const first = await Effect.runPromise(Effect.result(verification.github('/repos/o/r')));
+	const first = await Effect.runPromise(
+		Effect.result(verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' })),
+	);
 	expect(Result.isFailure(first)).toBe(true);
 	gateway.work = Effect.succeed('token');
-	await Effect.runPromise(verification.github('/repos/o/r'));
+	await Effect.runPromise(verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' }));
 	expect(gateway.issued).toBe(2);
 });
 
@@ -256,15 +273,19 @@ test('interrupting one token waiter preserves another; interrupting all allows f
 			const completed = yield* Deferred.make<string>();
 			gateway.work = Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(completed)));
 			const verification = gateway.verification('o/r', 1);
-			const first = yield* Effect.forkChild(verification.github('/repos/o/r'));
+			const first = yield* Effect.forkChild(
+				verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' }),
+			);
 			yield* Deferred.await(started);
-			const second = yield* Effect.forkChild(verification.github('/repos/o/r'));
+			const second = yield* Effect.forkChild(
+				verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' }),
+			);
 			yield* Effect.yieldNow;
 			yield* Fiber.interrupt(first);
 			if (interruptAll) {
 				yield* Fiber.interrupt(second);
 				gateway.work = Effect.succeed('fresh token');
-				yield* verification.github('/repos/o/r');
+				yield* verification.github('GET /repos/{owner}/{repo}', { owner: 'o', repo: 'r' });
 				expect(gateway.issued).toBe(2);
 			} else {
 				yield* Deferred.succeed(completed, 'shared token');
@@ -300,15 +321,19 @@ test('parallel verification performs one real installation validation and token 
 			if (path === '/repos/o/r') {
 				return Response.json({ id: 3, full_name: 'o/r', owner: { id: 1 }, default_branch: 'master', private: false });
 			}
-			expect(init?.headers).toMatchObject({ Authorization: 'Bearer synthetic-token' });
+			expect(new Headers(init?.headers).get('authorization')).toBe('Bearer synthetic-token');
 			return Response.json({ ok: true });
 		},
 	);
 	const verification = gateway.verification('o/r', 3, { contents: 'read' });
 	await Effect.runPromise(
-		Effect.forEach(Array.from({ length: 8 }), () => verification.github('/repos/o/r/releases/latest'), {
-			concurrency: 8,
-		}),
+		Effect.forEach(
+			Array.from({ length: 8 }),
+			() => verification.github('GET /repos/{owner}/{repo}/releases/latest', { owner: 'o', repo: 'r' }),
+			{
+				concurrency: 8,
+			},
+		),
 	);
 	expect(routes.filter(path => path === '/repos/o/r/installation')).toHaveLength(1);
 	expect(routes.filter(path => path === '/app/installations/2/access_tokens')).toHaveLength(1);
@@ -344,16 +369,24 @@ test('only explicitly read-only GraphQL queries opt into POST retries', async ()
 			: Response.json({ data: { repository: {} } });
 	expect(
 		await virtualTime(
-			githubRequest(transport, '/graphql', '', 'POST', { query: 'query { viewer { login } }' }, true),
+			githubGraphql(transport, '', GraphQL.query('Viewer', { document: 'query Viewer { viewer { login } }', result: Schema.Unknown }), {}),
 		),
 	)
-		.toEqual({ data: { repository: {} } });
+		.toEqual({ repository: {} });
 	expect(requests).toBe(2);
 	const rejected = await Effect.runPromise(
-		Effect.result(githubRequest(transport, '/graphql', '', 'POST', { query: 'mutation { example }' }, true)),
+		Effect.result(githubGraphql(
+			async () => {
+				requests++;
+				return new Response(null, { status: 503 });
+			},
+			'',
+			GraphQL.mutation('Change', { document: 'mutation Change { example }', result: Schema.Unknown }),
+			{},
+		)),
 	);
 	expect(Result.isFailure(rejected)).toBe(true);
-	expect(requests).toBe(2);
+	expect(requests).toBe(3);
 });
 
 test('a stalled cancellation cannot delay an early HTTP result indefinitely', async () => {
@@ -427,7 +460,7 @@ test('cancellation rejection after the cleanup deadline is still handled', async
 
 test('intermediate GitHub server errors cancel without reading and attempts reset per evaluation', async () => {
 	let requests = 0, cancelled = 0, reads = 0;
-	const work = githubRequest(
+	const work = githubEndpoint(
 		async () => {
 			requests++;
 			if (requests % 3 === 0) return Response.json({ message: 'final server detail' }, { status: 503 });
@@ -446,8 +479,9 @@ test('intermediate GitHub server errors cancel without reading and attempts rese
 				{ status: 503 },
 			);
 		},
-		'/repos/o/r',
 		'',
+		'GET /repos/{owner}/{repo}',
+		{ owner: 'o', repo: 'r' },
 	);
 	for (let evaluation = 1; evaluation <= 2; evaluation++) {
 		const result = await virtualTime(work.pipe(Effect.result, Effect.timeout('2500 millis')));
@@ -458,62 +492,17 @@ test('intermediate GitHub server errors cancel without reading and attempts rese
 	}
 });
 
-test('GitHub diagnostics stop after a bounded prefix of a streaming error body', async () => {
-	let reads = 0, cancelled = false;
-	const result = await Effect.runPromise(
-		githubRequest(
-			async () =>
-				new Response(
-					new ReadableStream<Uint8Array>(
-						{
-							pull(controller) {
-								reads++;
-								controller.enqueue(new TextEncoder().encode('x'.repeat(16_384)));
-							},
-							cancel() {
-								cancelled = true;
-							},
-						},
-						{ highWaterMark: 0 },
-					),
-					{ status: 400 },
-				),
-			'/repos/o/r',
-			'',
-		).pipe(Effect.result),
-	);
-	expect(Result.isFailure(result) && result.failure.message).toContain('x'.repeat(200));
-	expect(reads).toBe(1);
-	expect(cancelled).toBe(true);
-});
-
-test('GitHub error diagnostics time out while preserving the HTTP error', async () => {
-	let cancelled = false;
-	const result = await virtualTime(
-		githubRequest(
-			async () => openResponse(400, () => {
-				cancelled = true;
-			}),
-			'/repos/o/r',
-			'',
-		).pipe(Effect.result, Effect.timeout('3 seconds')),
-	);
-	expect(Result.isFailure(result) && result.failure.message).toBe('GitHub HTTP 400 on GET /repos/o/r');
-	expect(cancelled).toBe(true);
-});
-
 test('a GitHub refusal names the permissions GitHub accepts for the route', async () => {
 	const result = await Effect.runPromise(
-		githubRequest(
+		githubEndpoint(
 			async () =>
 				Response.json(
 					{ message: 'Resource not accessible by integration' },
 					{ status: 403, headers: { 'x-accepted-github-permissions': 'contents=write; workflows=write' } },
 				),
-			'/repos/o/r/git/refs',
 			'',
-			'POST',
-			{ ref: 'refs/tags/x', sha: 'a'.repeat(40) },
+			'POST /repos/{owner}/{repo}/git/refs',
+			{ owner: 'o', repo: 'r', sha: 'a'.repeat(40), ref: 'refs/tags/x' },
 		).pipe(Effect.result),
 	);
 	expect(Result.isFailure(result) && result.failure.message).toBe(

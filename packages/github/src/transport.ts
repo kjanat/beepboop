@@ -1,178 +1,103 @@
-import { Clock, Context, Data, Effect, Layer } from 'effect';
+import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
+import type { GitHubOperation } from '@kjanat/effect-octokit/graphql';
+import type { GitRepository } from '@kjanat/effect-octokit/refs';
+import { Context, Effect, Layer } from 'effect';
+import type { GraphQL } from 'effect/graphql';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { preconditionDiagnostic } from '@/domain/problems/diagnostics.ts';
-import type { ApiError } from '@/domain/problems/domain-error.ts';
-import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
+import type { GitHubAuth } from '@/github/execute.ts';
+import { execute, GitHubRejection } from '@/github/execute.ts';
+import { githubGraphql } from '@/github/graphql.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
-import { responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
+
+export type { GitHubAuth } from '@/github/execute.ts';
+export { GitHubRejection, githubApiVersion, makeGitHubClient, rateLimited } from '@/github/execute.ts';
+
+import { repositoryNameParts } from '@/domain/repository-name.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import { parseRetryAfter } from '@/kernel/http/http-date.ts';
-import { retryTransient } from '@/kernel/http/retry.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 
-export type GitHubMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-export const githubApiVersion = '2026-03-10';
+export type { ArgumentsOf, Route };
+
+export function restRepository(name: string): { owner: string; repo: string } {
+	const parts = repositoryNameParts(name);
+	return { owner: parts?.owner ?? '', repo: parts?.repository ?? '' };
+}
+
+export function gitRepository(fetch: Fetcher, repository: string, auth?: string): GitRepository {
+	return { ...restRepository(repository), fetch, auth, userAgent: githubUserAgent };
+}
 
 export interface GitHubRequests {
-	call(
-		path: string,
-		token: string,
-		method?: GitHubMethod,
-		body?: unknown,
-		readOnlyGraphql?: boolean,
+	gitRemote?(repository: string, token: string): GitRepository;
+	endpoint<R extends Route>(
+		token: GitHubAuth,
+		route: R,
+		...args: ArgumentsOf<R>
 	): Effect.Effect<unknown, DomainError>;
-	read<S extends Contract>(
-		schema: S,
-		path: string,
+
+	graphql<Op extends GitHubOperation>(
 		token: string,
-		method?: GitHubMethod,
-		body?: unknown,
-	): Effect.Effect<Decoded<S>, DomainError>;
+		operation: Op,
+		variables: GraphQL.Variables<Op>,
+	): Effect.Effect<GraphQL.Result<Op>, DomainError>;
 }
-
-// GitHub signals a rate limit by GraphQL error type RATE_LIMITED with HTTP 200, or by HTTP 403 or 429 naming the limit.
-export function rateLimited(message: string, type?: string): boolean {
-	return type === 'RATE_LIMITED' || /rate limit|HTTP 429/i.test(message);
-}
-function detailOf(body: string): string {
-	try {
-		const parsed: unknown = JSON.parse(body);
-		return typeof parsed === 'object' && parsed !== null && 'message' in parsed
-			? String(parsed.message)
-			: body.slice(0, 200);
-	} catch {
-		return body.slice(0, 200);
-	}
-}
-
-class ServerError extends Data.TaggedError('ServerError')<{ readonly message: string }> {}
-
-function githubRejectionProblem(status: number, message: string, retryAt: number | undefined): ApiError {
-	if (retryAt !== undefined) return { code: 'upstream', service: 'github', retryable: true };
-	if (status === 401 || status === 403) return { code: 'forbidden', reason: message };
-	return { code: 'precondition', diagnostics: [preconditionDiagnostic(message)] };
-}
-
-export class GitHubRejection extends DomainError {
-	constructor(readonly status: number, message: string, readonly retryAt?: number) {
-		super({ problem: githubRejectionProblem(status, message, retryAt), message });
-	}
-}
-
-export const githubRequest = Effect.fn('GitHub.request')(function*(
+export type GitHubRead = <R extends Extract<Route, `GET ${string}`>>(
+	route: R,
+	...args: ArgumentsOf<R>
+) => Effect.Effect<unknown, DomainError>;
+export function githubEndpoint<R extends Route>(
 	transport: Fetcher,
-	path: string,
-	token: string,
-	method: GitHubMethod = 'GET',
-	body?: unknown,
-	readOnlyGraphql = false,
-) {
-	const clock = yield* Clock.Clock;
+	token: GitHubAuth,
+	route: R,
+	...args: ArgumentsOf<R>
+): Effect.Effect<unknown, DomainError> {
+	return restEndpoint(transport)(token, route, ...args);
+}
 
-	if (!path.startsWith('/')) {
-		return yield* invalid('Invalid API path');
-	}
-	if (
-		readOnlyGraphql
-		&& !(method === 'POST' && path === '/graphql' && typeof body === 'object' && body !== null && 'query' in body
-			&& typeof body.query === 'string' && /^\s*query\b/.test(body.query))
-	) {
-		return yield* invalid('Read-only retries require a GraphQL query');
-	}
-	const route = `${method} ${path.split('?')[0]}`;
-	const reach = Effect.tryPromise({
-		try: signal =>
-			transport(`${githubApiOrigin}${path}`, {
-				method,
-				redirect: 'manual',
-				signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
-				headers: {
-					...(token ? { Authorization: `Bearer ${token}` } : {}),
-					Accept: 'application/vnd.github+json',
-					'X-GitHub-Api-Version': githubApiVersion,
-					'User-Agent': githubUserAgent,
-					'Content-Type': 'application/json',
-				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+export function restEndpoint(transport: Fetcher, baseUrl = githubApiOrigin): GitHubRequests['endpoint'] {
+	return (token, route, ...args) =>
+		execute(transport, route, token, client => client.request(route, ...args), { baseUrl }).pipe(
+			Effect.flatMap(response => {
+				if (response.status === 204) return Effect.succeed(null);
+				if (/json/i.test(response.headers['content-type'] ?? '') && response.data !== undefined) {
+					return Effect.succeed(response.data);
+				}
+				const data: unknown = response.data;
+				return Effect.try({
+					try: (): unknown => JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : String(data)),
+					catch: () => upstream('github', `GitHub sent invalid JSON on ${route}`),
+				});
 			}),
-		catch: error =>
-			upstream('github', `GitHub unreachable on ${route}: ${error instanceof Error ? error.message : String(error)}`),
-	});
-	const failed = (response: Response) =>
-		responseText(response, { maxBytes: 8192 }).pipe(
-			Effect.timeout('2 seconds'),
-			Effect.map(detailOf),
-			Effect.orElseSucceed(() => ''),
-			Effect.map(detail => {
-				const accepted = response.headers.get('x-accepted-github-permissions');
-				return `GitHub HTTP ${response.status} on ${route}${detail ? `: ${detail}` : ''}${
-					accepted ? ` (GitHub accepts ${accepted})` : ''
-				}`;
-			}),
+			Effect.catchIf(
+				error => route.startsWith('GET ') && error instanceof GitHubRejection && error.status === 404,
+				() => Effect.succeed(null),
+			),
 		);
-	const safeRead = method === 'GET' || readOnlyGraphql;
-	const maxAttempts = 3;
-	let attempt = 0;
-	const answered = Effect.gen(function*() {
-		attempt++;
-		const response = yield* scopedResponse(reach);
-		if (response.status === 404 && method === 'GET') return null;
-		if (!response.ok) {
-			if (safeRead && response.status >= 500 && attempt < maxAttempts) {
-				return yield* new ServerError({ message: `GitHub HTTP ${response.status} on ${route}` });
-			}
-			const message = yield* failed(response);
-			if (response.status >= 400 && response.status < 500 && response.status !== 408) {
-				const retryAt = response.status === 429 || response.status === 403 && rateLimited(message)
-					? parseRetryAfter(response.headers.get('retry-after') ?? '', clock.currentTimeMillisUnsafe())
-						?? clock.currentTimeMillisUnsafe() + 60_000
-					: undefined;
-				return yield* new GitHubRejection(response.status, message, retryAt);
-			}
-			if (response.status >= 500 && safeRead) return yield* new ServerError({ message });
-			return yield* response.status >= 500
-				? upstream('github', message)
-				: domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] }, message);
-		}
-		if (response.status === 204) return null;
-		return yield* responseJson(response).pipe(
-			Effect.mapError(() => upstream('github', `GitHub sent invalid JSON on ${route}`)),
-		);
-	}).pipe(Effect.scoped);
-	return yield* answered.pipe(
-		retryTransient<ServerError | DomainError>({
-			attempts: maxAttempts,
-			delay: 500,
-			while: failure => failure._tag === 'ServerError',
-		}),
-		Effect.catchTag('ServerError', ({ message }) => upstream('github', message)),
-	);
-});
+}
+
+export function readEndpoint<S extends Contract, R extends Route>(
+	github: Pick<GitHubRequests, 'endpoint'>,
+	schema: S,
+	token: GitHubAuth,
+	route: R,
+	...args: ArgumentsOf<R>
+): Effect.Effect<Decoded<S>, DomainError> {
+	return github.endpoint(token, route, ...args).pipe(Effect.flatMap(value => Effect.fromResult(decode(schema, value))));
+}
 
 export class GitHubTransport extends Context.Service<GitHubTransport, GitHubRequests>()(
 	'beepboopbot/github/GitHubTransport',
 ) {}
 
-export function readGitHubResource<S extends Contract>(
-	call: GitHubRequests['call'],
-	schema: S,
-	path: string,
-	token: string,
-	method?: GitHubMethod,
-	body?: unknown,
-): Effect.Effect<Decoded<S>, DomainError> {
-	return call(path, token, method, body).pipe(Effect.flatMap(value => Effect.fromResult(decode(schema, value))));
-}
-
 export function githubRequests(transport: Fetcher): GitHubRequests {
-	const call: GitHubRequests['call'] = (path, token, method, body, readOnlyGraphql) =>
-		githubRequest(transport, path, token, method, body, readOnlyGraphql);
 	return {
-		call,
-		read: (schema, path, token, method, body) => readGitHubResource(call, schema, path, token, method, body),
+		gitRemote: (repository, token) => gitRepository(transport, repository, token),
+		endpoint: restEndpoint(transport),
+		graphql: (token, operation, variables) => githubGraphql(transport, token, operation, variables),
 	};
 }
-
 export function githubTransportLayer(transport: Fetcher): Layer.Layer<GitHubTransport> {
 	return Layer.succeed(GitHubTransport, githubRequests(transport));
 }

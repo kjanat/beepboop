@@ -1,17 +1,16 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { requireImmutableReleases, verifyImmutableRelease } from '@/automation/immutable-release.ts';
-import { decode } from '@/domain/parsing/schema-result.ts';
-import type { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { githubRequests } from '@/github/transport.ts';
 
 function repository(response: unknown) {
 	const requests: { path: string; token: string; method: string }[] = [];
-	const gateway: Pick<RepositoryGateway, 'read'> = {
-		read(schema, path, token, method = 'GET') {
-			requests.push({ path, token, method });
-			return Effect.fromResult(decode(schema, response));
-		},
-	};
+	const gateway = githubRequests(async (input, init) => {
+		const url = new URL(String(input));
+		const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
+		requests.push({ path: url.pathname, token, method: init?.method ?? 'GET' });
+		return response === null ? new Response(null, { status: 404 }) : Response.json(response);
+	});
 	return { gateway, requests };
 }
 

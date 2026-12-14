@@ -1,3 +1,4 @@
+import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -8,7 +9,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { rawFile, rawJsonFile } from '@/github/raw.ts';
+import { rawJsonFile } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
 	commitSchema,
@@ -18,8 +19,10 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
+import { shaPattern } from '@/kernel/schema/ids.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 
 export interface TreeEntry {
@@ -37,17 +40,18 @@ export interface SnapshotSource {
 }
 
 export function readFile(
-	github: GitHubRequests,
+	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
 	path: string,
 	ref: string,
 	token: string,
 ): Effect.Effect<string | null, DomainError> {
 	return Effect.gen(function*() {
-		const result = yield* github.call(
-			`/repos/${name}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`,
-			token,
-		);
+		const result = yield* github.endpoint(token, 'GET /repos/{owner}/{repo}/contents/{path}', {
+			...restRepository(name),
+			path,
+			ref,
+		});
 		if (result === null) return null;
 		const data = yield* Effect.fromResult(decode(contentSchema, result));
 		const content = data.content;
@@ -74,7 +78,11 @@ export function revisionFiles(
 	token: string,
 ): Effect.Effect<RevisionFiles, DomainError> {
 	return Effect.gen(function*() {
-		const tree = yield* github.read(blobTreeSchema, `/repos/${name}/git/trees/${commitSha}?recursive=1`, token);
+		const tree = yield* readEndpoint(github, blobTreeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+			...restRepository(name),
+			tree_sha: commitSha,
+			recursive: '1',
+		});
 		if (tree.truncated) return yield* precondition('Repository tree truncated');
 		return {
 			entries: new Map(
@@ -86,20 +94,25 @@ export function revisionFiles(
 }
 
 function matchingTags(
-	github: GitHubRequests,
+	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
 	prefixes: readonly string[],
 	token: string,
 ): Effect.Effect<string[], DomainError> {
 	return Effect.gen(function*() {
 		const refs = yield* Effect.forEach(prefixes, prefix =>
-			github.read(
+			readEndpoint(
+				github,
 				Schema.NullOr(mutableArray(matchingRefSchema)),
-				`/repos/${name}/git/matching-refs/tags${
-					prefix ? `/${prefix.split('/').map(encodeURIComponent).join('/')}` : ''
-				}`,
 				token,
-			).pipe(Effect.map(rows => (rows ?? []).map(row => row.ref.slice(tagRefPrefix.length)))), {
+				'GET /repos/{owner}/{repo}/git/matching-refs/{ref}',
+				// Octokit rejects empty path segments. Restore the exact prefix below.
+				{ ...restRepository(name), ref: `tags/${prefix}`.replace(/\/$/, '') },
+			).pipe(Effect.map(rows =>
+				(rows ?? [])
+					.filter(row => row.ref.startsWith(tagRefPrefix + prefix))
+					.map(row => row.ref.slice(tagRefPrefix.length))
+			)), {
 			concurrency: ioConcurrency,
 		});
 		return refs.flat();
@@ -107,37 +120,64 @@ function matchingTags(
 }
 
 export function snapshotSource(
-	github: GitHubRequests,
-	transport: Fetcher,
-	repository: { name: string; id: number; revision?: string | undefined },
+	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote'>,
+	repository: { name: string; id?: number; revision?: string | undefined },
 	token: string,
 ): Effect.Effect<SnapshotSource, DomainError> {
 	const { name, id, revision } = repository;
 	return Effect.gen(function*() {
-		const { default_branch: defaultBranch, private: hidden } = yield* github.read(
+		const { id: repositoryId, default_branch: defaultBranch, private: hidden } = yield* readEndpoint(
+			github,
 			repositorySchema,
-			`/repos/${name}`,
 			token,
+			'GET /repos/{owner}/{repo}',
+			restRepository(name),
 		);
-		const { sha: commitSha } = yield* github.read(
+		const remote = github.gitRemote?.(name, hidden ? token : '');
+		// Only branch heads are guaranteed commits. Tags and arbitrary object IDs can name trees or blobs.
+		const resolved = remote && !(revision && shaPattern.test(revision))
+			? yield* resolve(remote, revision ?? `refs/heads/${defaultBranch}`).pipe(
+				Effect.orElseSucceed(() => undefined),
+			)
+			: undefined;
+		const branch = resolved?.kind === 'ref' && !resolved.others.length && resolved.name.startsWith('refs/heads/');
+		const commitSha = branch ? resolved.ref.oid : (yield* readEndpoint(
+			github,
 			commitSchema,
-			`/repos/${name}/commits/${encodeURIComponent(revision ?? defaultBranch)}`,
 			token,
-		);
-		const tree = yield* github.read(treeSchema, `/repos/${name}/git/trees/${commitSha}?recursive=1`, token);
+			'GET /repos/{owner}/{repo}/commits/{ref}',
+			{ ...restRepository(name), ref: revision ?? defaultBranch },
+		)).sha;
+		const tree = yield* readEndpoint(github, treeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+			...restRepository(name),
+			tree_sha: commitSha,
+			recursive: '1',
+		});
 		if (tree.truncated) {
 			return yield* precondition('Repository tree truncated; discovery requires complete input');
 		}
 		const api = (path: string) => readFile(github, name, path, commitSha, token);
 		const source: SnapshotSource = {
-			repository: { id, name, defaultBranch },
+			repository: { id: id ?? repositoryId, name, defaultBranch },
 			sha: commitSha,
 			entries: tree.tree,
-			read: hidden ? api : path =>
-				rawFile(transport, name, commitSha, path).pipe(
+			read: hidden || !remote ? api : path =>
+				publicFileAtCommit(remote, commitSha, path).pipe(
 					Effect.flatMap(Option.match({ onNone: () => api(path), onSome: Effect.succeed })),
 				),
-			tags: prefixes => matchingTags(github, name, prefixes, token),
+			tags: prefixes => {
+				const fallback = () => matchingTags(github, name, prefixes, token);
+				if (!remote || !prefixes.length) return fallback();
+				const names = prefixes.map(prefix => tagRefPrefix + prefix);
+				return listRefs(remote, names).pipe(
+					Effect.map(({ refs }) =>
+						Array.from(refs.keys()).filter(ref => names.some(prefix => ref.startsWith(prefix))).map(ref =>
+							ref.slice(tagRefPrefix.length)
+						)
+					),
+					Effect.catch(fallback),
+				);
+			},
 		};
 		return source;
 	});
@@ -154,11 +194,19 @@ export function readPublicJsonFile(
 		const published = yield* rawJsonFile(transport, name, path, ref);
 		if (Option.isSome(published)) return published.value;
 		// Public presets need no installation grant; repository configuration cannot redirect credential-bearing requests.
-		const metadata = yield* github.read(repositorySchema, `/repos/${name}`, '');
-		const { sha: commitSha } = yield* github.read(
-			commitSchema,
-			`/repos/${name}/commits/${encodeURIComponent(ref ?? metadata.default_branch)}`,
+		const metadata = yield* readEndpoint(
+			github,
+			repositorySchema,
 			'',
+			'GET /repos/{owner}/{repo}',
+			restRepository(name),
+		);
+		const { sha: commitSha } = yield* readEndpoint(
+			github,
+			commitSchema,
+			'',
+			'GET /repos/{owner}/{repo}/commits/{ref}',
+			{ ...restRepository(name), ref: ref ?? metadata.default_branch },
 		);
 		const content = yield* readFile(github, name, path, commitSha, '');
 		if (content === null) return undefined;

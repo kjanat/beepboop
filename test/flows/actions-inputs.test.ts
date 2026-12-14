@@ -85,7 +85,9 @@ test('the pull request action refuses GitHub requests after its budget ends', as
 		requested = true;
 		return Promise.resolve(Response.json({}));
 	}, Date.now() - 1);
-	const failure = await Effect.runPromise(Effect.flip(github.send('GET', '/repos/octo/widget', undefined)));
+	const failure = await Effect.runPromise(
+		Effect.flip(github.endpoint('GET /repos/{owner}/{repo}', { owner: 'octo', repo: 'widget' })),
+	);
 	expect(failure.message).toBe('The pull request action exceeded its 5-minute budget; inspect the branch and rerun');
 	expect(requested).toBe(false);
 });
