@@ -19,7 +19,7 @@ import {
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
 import { githubHref } from '@/publication/domain/links.ts';
-import { sectionPages } from '@/server/sections.ts';
+import { executionHref, sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
 import { ask, githubLink } from '@/ui/browser/dialog.ts';
@@ -103,7 +103,7 @@ function chooseReleaseTags(
 		const linkCommit = (sha: string) => githubLink(sha.slice(0, 12), githubHref(repository, 'commit', sha));
 		const caption = node('span', 'Release recovery');
 		caption.className = 'eyebrow';
-		const context = node('p', 'Both choices restart the release with the current workflow.');
+		const context = node('p', 'Both options run the latest workflow.');
 		const comparison = node('section');
 		comparison.className = 'tag-comparison';
 		for (const tag of tags) {
@@ -138,10 +138,10 @@ function chooseReleaseTags(
 			button.replaceChildren(label, hint);
 			actions.append(button);
 		};
-		note(keep, 'Publication may fail if the release requires matching tags.');
+		note(keep, 'Publishing may fail if the tags must match.');
 		note(
 			move,
-			'Update GitHub when the workflow publishes tags. A failed build leaves them unchanged.',
+			'Tags move at publication. A failed build leaves them unchanged.',
 		);
 		actions.append(cancel);
 		dialog.append(caption, title, details, actions);
@@ -383,8 +383,8 @@ each('form[data-action="grant-save"]', form =>
 			const help = find(form, '.delivery-help', HTMLElement);
 			if (help) {
 				help.textContent = selected && !selected.credentials.includes(alias.value)
-					? 'Runtime retrieval is unavailable until this name is added to this release stream’s credentials list in .github/beepboop.json. You can choose GitHub delivery instead.'
-					: 'Runtime retrieval uses the credentials Action. GitHub delivery is copied separately after saving the grant.';
+					? 'To fetch this credential during a run, add it to the stream in .github/beepboop.json.'
+					: 'For GitHub secrets, save access first, then copy the value to GitHub.';
 			}
 		};
 		repository.addEventListener('change', () => {
@@ -514,11 +514,14 @@ if (menu) {
 }
 rememberFolds(document, () => sessionStorage);
 
-// A recovered execution can move into a collapsed stage when its state changes.
-window.addEventListener('pageshow', () => {
-	const id = history.state?.recoveredExecution;
+// A linked or restarted run can be inside a collapsed release or workflow history.
+window.addEventListener('pageshow', event => {
+	const recovered = history.state?.recoveredExecution;
+	const linked = new URLSearchParams(location.search).get('execution');
+	const id = recovered
+		?? (!event.persisted && linked && location.hash === `#${encodeURIComponent(linked)}` ? linked : undefined);
 	if (typeof id !== 'string') return;
-	history.replaceState({ ...history.state, recoveredExecution: undefined }, '');
+	if (recovered) history.replaceState({ ...history.state, recoveredExecution: undefined }, '');
 	const card = document.getElementById(id);
 	if (!card?.matches('.execution-card')) return;
 	for (let parent = card.parentElement; parent; parent = parent.parentElement) {
@@ -538,7 +541,7 @@ if (executionsLatest) {
 	const filter = routeRequestFromFormOrRefusal(
 		routes.executionsList,
 		{ repository: executionsLatest.dataset.executionsRepository },
-		'The dashboard sent a malformed execution filter.',
+		'Choose a repository to filter runs.',
 	);
 	if (polling.success) {
 		pollChanges({
@@ -679,7 +682,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					: find(form, 'select[name="versionMode"]', HTMLSelectElement)?.selectedOptions[0]?.dataset.version;
 				execution = yield* submitRelease({ ...common, version }, form.dataset, estimate);
 			}
-			yield* navigate(`${sectionPages.executions.path}#${encodeURIComponent(execution.id)}`);
+			yield* navigate(executionHref(execution.id));
 		} else if (action === 'discover') {
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.repositoriesDiscover,
@@ -696,19 +699,19 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const { id } = yield* routeRequestFromFormOrRefusal(
 				routes.executionsCancel,
 				data,
-				'The dashboard sent no execution ID.',
+				'Run not found. Refresh the page.',
 			);
 			yield* chooseChecks(id, clicked);
 			yield* reload;
 		} else if (action === 'cancel') {
 			yield* api(
 				routes.executionsCancel,
-				yield* routeRequestFromFormOrRefusal(routes.executionsCancel, data, 'The dashboard sent no execution ID.'),
+				yield* routeRequestFromFormOrRefusal(routes.executionsCancel, data, 'Run not found. Refresh the page.'),
 			);
 			yield* reload;
 		} else if (action === 'recovery-setup') {
 			const delivery = clicked === 'direct' || clicked === 'pull-request' ? clicked : undefined;
-			if (!delivery) return yield* refuse('Choose how to add workflow dispatch.');
+			if (!delivery) return yield* refuse('Choose how to enable manual runs.');
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.executionsRecoverySetupApply,
 				{ ...data, delivery },
@@ -737,7 +740,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					yield* routeRequestFromFormOrRefusal(
 						routes.executionsPublish,
 						data,
-						'The dashboard sent no execution ID or commit.',
+						'Run or commit missing. Refresh the page.',
 					),
 				);
 			} else {
@@ -768,6 +771,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				const card = form.closest('.execution-card');
 				if (card?.id) {
 					const url = new URL(location.href);
+					url.searchParams.set('execution', card.id);
 					url.hash = card.id;
 					history.replaceState({ ...history.state, recoveredExecution: card.id }, '', url);
 				}
@@ -854,7 +858,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					environment: data.environment,
 					secretName: data.secretName,
 				},
-			}, 'Choose a credential alias, a delivery and a workflow.');
+			}, 'Choose a credential, workflow and access method.');
 			if (selection.delivery === 'runtime' && !selected.credentials.includes(selection.alias)) {
 				return yield* new FieldError({
 					message: 'Add this name to the stream’s credentials list before choosing runtime delivery.',

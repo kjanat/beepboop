@@ -110,11 +110,15 @@ async function release(repository: Repository, stream = 'main') {
 }
 
 async function rendered(component: 'Releases' | 'Repositories', query: string) {
-	const section = component === 'Releases' ? 'prepare' : 'repositories';
 	const context = { env: world.env, actor: adminSubject, query: Object.fromEntries(new URLSearchParams(query)) };
 	const data = component === 'Releases'
 		? await world.run(loaders.releases(context))
 		: await world.run(loaders.repositories(context));
+	return renderPage(component, query, data);
+}
+
+async function renderPage(component: 'Releases' | 'Repositories', query: string, data: unknown) {
+	const section = component === 'Releases' ? 'prepare' : 'repositories';
 	const loaded: unknown = await import(join(import.meta.dir, `../../src/components/${component}.astro`));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
@@ -124,6 +128,10 @@ async function rendered(component: 'Releases' | 'Repositories', query: string) {
 	const page = new Window();
 	page.document.body.innerHTML = html;
 	const shown = {
+		links: [...page.document.querySelectorAll('a')].map(link => link.getAttribute('href')),
+		preparations: [...page.document.querySelectorAll('select[name="preparationId"]')].map(select =>
+			[...select.querySelectorAll('option')].map(option => option.value).filter(Boolean)
+		),
 		text: page.document.body.textContent.replace(/\s+/g, ' '),
 		buttons: [...page.document.querySelectorAll('button, a.button')].map(element => element.textContent.trim()),
 	};
@@ -193,6 +201,7 @@ test('the form names the last release an observing stream recorded', async () =>
 	expect(recorded?.version).toBe('0.13.1');
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain('Last recorded release: 0.13.1');
+	expect(form.links).toContain(`/executions?execution=${recorded?.id}#${recorded?.id}`);
 });
 
 test('a tag-versioned stream with a publishing workflow goes straight to a release execution', async () => {
@@ -271,6 +280,53 @@ async function configuredWidget(change: (main: Record<string, unknown>) => void)
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	return repository;
 }
+
+test('prepared sets from renamed streams stay separate from the selected stream', async () => {
+	const repository = await configuredWidget(() => {});
+	const context = { env: world.env, actor: adminSubject, query: { repository: String(repository.id), stream: 'main' } };
+	const data = await world.run(loaders.releases(context));
+	const [record] = data.repositories;
+	if (!record?.configuration) throw new Error('Missing repository configuration');
+	const { streams } = record.configuration;
+	const preparation = (id: string, stream: string) => ({
+		id,
+		stream,
+		repositoryId: record.id,
+		repository: record.name,
+		createdAt: 1,
+		state: 'succeeded',
+		preparation: { plan: { _tag: 'ReleaseSet' } },
+	});
+	const view = {
+		...data,
+		repositories: [{
+			...record,
+			configuration: {
+				...record.configuration,
+				streams: { ...streams, preview: Object.values(streams)[0] },
+			},
+		}],
+		executions: [
+			preparation('current', 'main'),
+			preparation('other', 'preview'),
+			preparation('historical', 'formerly-main'),
+			{ ...preparation('failed', 'formerly-main'), state: 'failed' },
+			{ ...preparation('unrelated', 'legacy'), repositoryId: record.id + 1 },
+			{ ...preparation('single', 'legacy'), preparation: { plan: { _tag: 'Single' } } },
+		],
+	};
+	const form = await renderPage('Releases', '', view);
+	expect(form.preparations).toEqual([['current'], ['historical']]);
+	expect(form.text).toContain('formerly-main');
+	const switched = await renderPage('Releases', '', { ...view, selectedStreamName: 'preview' });
+	expect(switched.preparations).toEqual([['other'], ['historical']]);
+	const onlyHistorical = await renderPage('Releases', '', {
+		...view,
+		executions: [preparation('historical', 'formerly-main')],
+	});
+	expect(onlyHistorical.preparations).toEqual([['historical']]);
+	expect(onlyHistorical.buttons).not.toContain('Start workflows for main');
+});
 
 test('a stream that prepares names where the version lands', async () => {
 	const repository = await configuredWidget(() => {});

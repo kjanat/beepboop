@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- For unpublished releases, choose whether to leave conflicting tags in place or move them at publication.
+- `beepboop executions recover` accepts `--action redispatch-anyway` to keep tags and `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve a move.
+
 - `actions/prepare` supports `mode: combined`. Setup uses one step when no commands run between applying and submitting release changes.
 
 - `actions/publish-tagged-release` takes `draft`, an optional boolean defaulting to `false`. With `draft: true`, the action creates an unpublished draft release for the existing workflow tag with the supplied notes and assets instead of publishing. Each run attempts a single create and, if it fails, the action exits without trying to modify an existing release. [#442](https://github.com/kjanat/beepboop/issues/442)
@@ -38,6 +41,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Adoption notes a Go module whose tags carry the same versions as another stream's tags, or whose tag name a file builds beside that stream's tag name. The note names both options, `companionModules` and moving the module into the stream's `packages`, and changes nothing until you choose.
 
 ### Changed
+
+- The dashboard distinguishes retrying the original workflow from running the latest workflow on the same commit. Recovery returns you to the selected run.
+- Dashboard navigation groups related pages and collapses into a menu on phones.
+- Package details stack on narrow screens.
 
 - Beepboop now uses `@kjanat/effect-octokit` for GitHub App authentication, REST and GraphQL requests, Git refs and webhook verification. [#495](https://github.com/kjanat/beepboop/pull/495)
 
@@ -136,6 +143,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A workflow with its own trigger can omit the `operation` input of `actions/begin`. Beepboop uses the matching workflow file and Git ref in the selected stream. If several operations match, specify one explicitly. Older Actions clients that send `publish` still select that operation.
 
 ### Fixed
+
+- A build that failed before creating tags can restart with the latest workflow if nothing was published.
+- The CLI returns the status of a restarted deployment without waiting for a release.
+- Activity links open the requested run even when it falls outside the first 200 results.
+- Release preparation respects the selected stream, retains completed preparations from renamed streams and asks for review if the version or source commit changes.
+- A failed readiness check offers a retry instead of forced publication.
 
 - Direct releases now start even when the version push arrives before the preparation workflow finishes. [#502](https://github.com/kjanat/beepboop/issues/502)
 - Discovery, setup, the publication token check and the Actions release read workflows and `action.yml` files that repeat the `${{ insert }}` key in one mapping, as GitHub allows. Any other repeated key still makes the file invalid. Setup blocks a change to a step that repeats `${{ insert }}` and asks for that change by hand.

@@ -96,7 +96,7 @@ const repositories = data.repositories.filter(repo =>
 				method="post"
 				action={routes.wingetRefresh.path}
 			>
-				<button>Refresh all submission statuses</button>
+				<button>Refresh active submissions</button>
 			</form>
 		</div>
 		{data.submissions.kind === 'failed' && (

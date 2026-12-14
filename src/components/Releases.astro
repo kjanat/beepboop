@@ -21,7 +21,7 @@ import {
 import { bumpedVersion, recommendedVersion } from '@/release/domain/version.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
-import { sectionPages } from '@/server/sections.ts';
+import { executionHref, sectionPages } from '@/server/sections.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 import { primaryStatus } from '@/ui/destinations.ts';
 
@@ -109,16 +109,28 @@ const releaseAction = stream?.versionScope === 'per-package'
 	: 'Prepare release';
 const preparations = data.executions.filter(e =>
 	e.state === 'succeeded' && e.repositoryId === repository?.id
-	&& e.stream === streamName
 	&& e.preparation?.plan._tag === 'ReleaseSet'
 );
+const preparationGroups = [
+	{
+		id: 'current-sets',
+		title: `Prepared release sets for ${streamName}`,
+		button: `Start workflows for ${streamName}`,
+		sets: preparations.filter(e => e.stream === streamName),
+	},
+	{
+		id: 'previous-sets',
+		title: 'Release sets from previous streams',
+		button: 'Start selected workflows',
+		sets: preparations.filter(e => !capabilities.has(e.stream)),
+	},
+].filter(group => group.sets.length);
 ---
 {!repository ? (
 	<article class="empty">
 		<h2>Configure a repository first</h2>
 		<p>
-			A release needs a repository configuration that describes its packages and
-			workflows.
+			Choose the packages and workflows to release.
 		</p>
 		<a class="button primary" href={sectionPages.repositories.path}
 		>Set up a repository</a>
@@ -143,8 +155,7 @@ const preparations = data.executions.filter(e =>
 			 <button>Apply stream</button>
 		 </form>
 		 <p class="hint">
-			 Apply a stream to load its packages and workflows. This does not start a
-			 release.
+			 Apply a stream to preview its packages and workflows.
 		 </p>
 		 {capability && !releasable(capability) && (
 			 <article data-release={capability.kind}>
@@ -158,8 +169,8 @@ const preparations = data.executions.filter(e =>
 					 <p>
 						 Last recorded release: {recorded.version}
 						 <Arrow
-							 href={`${sectionPages.executions.path}#${encodeURIComponent(recorded.id)}`}
-							 label={`Open the execution of ${recorded.version}`}
+							 href={executionHref(recorded.id)}
+							 label={`View release run for ${recorded.version}`}
 						 />
 					 </p>
 				 )}
@@ -175,9 +186,9 @@ const preparations = data.executions.filter(e =>
 		 )}
 		 {capability && releasable(capability) && (
 			 <article data-release={capability.kind}>
-				 <h2>Choose the next version for {repository.name} / {streamName}</h2>
+				 <h2>Next version for {repository.name} / {streamName}</h2>
 				 <p>
-					 Repository revision
+					 Commit
 					 <Commit
 						 repository={repository.name}
 						 sha={repository.sha}
@@ -198,9 +209,9 @@ const preparations = data.executions.filter(e =>
 					 {stream?.versionScope === 'per-package' ? (
 						 <>
 							 <p>
-								 Packages sharing a version source are selected together. Choose
-								 a version for each group you want to release. After the version
-								 PR merges, start the prepared workflows below.
+								 Select groups and set their versions. Packages with the same
+								 version source stay together. Start workflows after the version
+								 PR merges.
 							 </p>
 							 {groups.map(group => (
 								 <fieldset
@@ -235,8 +246,7 @@ const preparations = data.executions.filter(e =>
 							 ))}
 							 <h3>Workflows for this release</h3>
 							 <p class="hint">
-								 Assign each workflow to a selected version group. Required
-								 dependencies must also be assigned.
+								 Assign workflows and their dependencies to selected groups.
 							 </p>
 							 {workflows.filter(w => w.operation !== 'prepare').map(w => (
 								 <label>
@@ -318,16 +328,16 @@ const preparations = data.executions.filter(e =>
 				 </form>
 			 </article>
 		 )}
-		 {!!preparations.length && (
+		 {preparationGroups.map(group => (
 			 <article>
-				 <h2>Start a prepared release set for {streamName}</h2>
+				 <h2 id={group.id}>{group.title}</h2>
 				 <p>
-					 After merging its version PR, select the preparation and the full
-					 merged commit SHA. Beepboop verifies that the prepared contents match
-					 that commit. The selected workflows can publish packages.
+					 After the version PR merges, enter the merge commit SHA. Beepboop
+					 checks the commit before running workflows that can publish packages.
 				 </p>
 				 <form
 					 data-action="start-set"
+					 aria-labelledby={group.id}
 					 method="post"
 					 action={routes.releasesStartSet.path}
 				 >
@@ -335,20 +345,20 @@ const preparations = data.executions.filter(e =>
 						 Preparation
 						 <select name="preparationId" required>
 							 <option value="">Choose a preparation</option>
-							 {preparations.map(e => (
+							 {group.sets.map(e => (
 								 <option value={e.id}>
-									 {`${e.repository} (${e.stream}) ${formatTime(e.createdAt)}`}
+									 {`${e.stream} · ${formatTime(e.createdAt)} · ${e.id.slice(0, 12)}`}
 								 </option>
 							 ))}
 						 </select>
 					 </label>
 					 <label>
-						 Merged commit SHA (40 lowercase hexadecimal characters)
+						 Merge commit SHA (40 lowercase hex digits)
 						 <input name="sourceSha" pattern="[a-f0-9]{40}" required>
 					 </label>
-					 <button>Start workflows for {streamName}</button>
+					 <button>{group.button}</button>
 				 </form>
 			 </article>
-		 )}
+		 ))}
 	 </>
  )}

@@ -14,19 +14,19 @@ const dialog = `recovery-setup-${id}`;
 	data-recovery-setup={dialog}
 	aria-haspopup="dialog"
 	aria-controls={dialog}
-	aria-label={`Enable workflow dispatch for execution ${id}`}
+	aria-label="Enable manual runs"
 	aria-describedby={`${dialog}-hint`}
 >
 	<Icon name="executions" />
-	Enable workflow dispatch
+	Enable manual runs
 	<span class="recovery-setup-hint" id={`${dialog}-hint`} role="tooltip"
 	>Review the workflow change before retrying</span>
 </button>
 <dialog id={dialog} class="recovery-setup" aria-labelledby={`${dialog}-title`}>
-	<h2 id={`${dialog}-title`}>Enable workflow dispatch</h2>
+	<h2 id={`${dialog}-title`}>Enable manual runs</h2>
 	<p>
-		Add a manual trigger to the release workflow on the default branch. After
-		the change lands, refresh this page to run the release.
+		Add a manual trigger to the default branch. Once merged, refresh this page
+		to restart the release.
 	</p>
 	<form
 		data-action="recovery-setup"

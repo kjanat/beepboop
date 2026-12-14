@@ -1,12 +1,12 @@
 ---
-import Arrow from '@/components/Arrow.astro';
+import Icon from '@/components/Icon.astro';
 import Time from '@/components/Time.astro';
 import type { Actor } from '@/domain/audit.ts';
 import { actorLabel } from '@/domain/audit.ts';
 import { repositoryNameText } from '@/domain/repository-name.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
-import { sectionPages } from '@/server/sections.ts';
+import { executionHref } from '@/server/sections.ts';
 import { auditActionLabel } from '@/server/views/activity.ts';
 
 interface Props {
@@ -23,16 +23,21 @@ function activityTarget(action: string, target: string) {
 	if (
 		action === 'execution.prepared' && target.startsWith('https://github.com/')
 	) {
-		return { href: target, label: 'Open preparation on GitHub' };
+		return {
+			href: target,
+			label: target.includes('/pull/')
+				? 'View version PR'
+				: 'View version commit',
+		};
 	}
-	const id = action.startsWith('execution.')
-		&& /^([a-f0-9]{64})(?=:|$)/.exec(target)?.[1];
-	return id
-		? {
-			href: `${sectionPages.executions.path}#${id}`,
-			label: `Open execution ${id.slice(0, 12)}`,
-		}
-		: undefined;
+	if (!action.startsWith('execution.')) return undefined;
+	const id = /^([a-f0-9]{64})(?=:|$)/.exec(target)?.[1];
+	if (!id) return undefined;
+	const detail = target.slice(id.length).replace(
+		/^:(?:[a-f0-9]{40}(?=[: ]|$):?)?/,
+		'',
+	).trim();
+	return { href: executionHref(id), label: 'View release run', detail };
 }
 function activityActor(
 	actor: Actor,
@@ -72,15 +77,27 @@ function activityActor(
 					 </td>
 					 <td>{auditActionLabel(entry.action)}</td>
 					 <td>
-						 {actor.label}
-						 {actor.href && (
-							 <Arrow href={actor.href} label={`Open ${actor.label}`} />
-						 )}
+						 {actor.href ? (
+							 <a href={actor.href} target="_blank" rel="noopener noreferrer">
+								 View workflow run <Icon name="external" />
+							 </a>
+						 ) : actor.label}
 					 </td>
 					 <td class="break">
-						 {entry.target} {target && (
-							 <Arrow href={target.href} label={target.label} />
-						 )}
+						 {target ? (
+							 <>
+								 {target.href.startsWith('https://') ? (
+									 <a
+										 href={target.href}
+										 target="_blank"
+										 rel="noopener noreferrer"
+									 >
+										 {target.label} <Icon name="external" />
+									 </a>
+								 ) : <a href={target.href}>{target.label}</a>}
+								 {target.detail && ` · ${target.detail}`}
+							 </>
+						 ) : entry.target}
 					 </td>
 				 </tr>
 			 );

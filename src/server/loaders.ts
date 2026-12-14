@@ -5,6 +5,7 @@ import { withAutomation } from '@/automation/service.ts';
 import type { ActiveCredential } from '@/credentials/adapters/d1/credentials.ts';
 import type { SecretDelivery } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { UnreadableRepository } from '@/discovery/adapters/d1/repositories.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -84,11 +85,12 @@ function repositories(
 function executions(
 	service: AutomationService,
 	repositoryId?: number,
+	linkedId?: string,
 ): Effect.Effect<Rows<Execution, UnreadableExecution>, DomainError> {
-	return service.store.readExecutions(repositoryId).pipe(Effect.map(split));
+	return service.store.readExecutions(repositoryId, linkedId).pipe(Effect.map(split));
 }
-function runsWithCompletions(service: AutomationService, repositoryId?: number) {
-	return executions(service, repositoryId).pipe(
+function runsWithCompletions(service: AutomationService, repositoryId?: number, linkedId?: string) {
+	return executions(service, repositoryId, linkedId).pipe(
 		Effect.flatMap(rows =>
 			service.store.completionEvidence(rows.readable).pipe(
 				Effect.map(completed => [rows, completed] as const),
@@ -176,10 +178,11 @@ export const loaders = {
 	}),
 	executions: ({ query }) => withAutomation(service => Effect.clockWith(clock => {
 		const { repository } = parsedRepositoryNameQuery(query);
+		const linked = safeDecode(executionIdentifier, query.execution);
 		return repositories(service).pipe(
 			Effect.flatMap(repositoryRows => {
 				const selected = repositoryRows.readable.find(entry => entry.name === repository);
-				return runsWithCompletions(service, selected?.id).pipe(
+				return runsWithCompletions(service, selected?.id, linked.success ? linked.data : undefined).pipe(
 					Effect.map(([executionRows, completed]) => ({
 						section: 'executions' as const,
 						completed,
@@ -188,7 +191,9 @@ export const loaders = {
 						repositories: repositoryRows.readable.map(entry => entry.name).sort(),
 						tagDispatch: new Map(repositoryRows.readable.map(entry => [
 							entry.id,
-							new Set(entry.inventory.workflows.filter(workflow => workflow.taggedRecovery).map(workflow => workflow.file)),
+							new Set(
+								entry.inventory.workflows.filter(workflow => workflow.taggedRecovery).map(workflow => workflow.file),
+							),
 						])),
 						selected: selected?.name,
 					})),

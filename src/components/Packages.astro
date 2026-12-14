@@ -150,7 +150,7 @@ const packages = packagesPage(data);
 											{!destination.enabled && (
 												<a
 													href={`${sectionPages.notifications.path}#destination-${destination.id}`}
-													aria-label={`Paused. Manage ${destination.name} delivery`}
+													aria-label={`Paused. Manage ${destination.name} notifications`}
 												>Paused</a>
 											)}
 										</form>
@@ -171,9 +171,9 @@ const packages = packagesPage(data);
 									<input type="hidden" name="name" value={pkg.name}>
 									<button
 										class="quiet"
-										aria-label={`Remove manual watch for ${pkg.name}`}
+										aria-label={`Stop watching ${pkg.name}`}
 									>
-										Remove manual watch
+										Stop watching
 									</button>
 								</form>
 							)}
@@ -185,7 +185,6 @@ const packages = packagesPage(data);
 	</div>
 )}
 <p class="hint">
-	Beepboop checks every ten minutes. A new version starts subscribed repository
-	operations and notifies selected destinations unless paused. Removing a manual
-	watch keeps any repository watches active.
+	Beepboop checks for updates every ten minutes. If you stop watching a package,
+	repositories that depend on it still receive updates.
 </p>

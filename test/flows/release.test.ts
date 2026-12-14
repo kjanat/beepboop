@@ -408,8 +408,8 @@ test('the overview counts only executions that still need the user and shows eac
 	expect(texts('.release-path li')).toContain('Review and merge any version PR');
 	expect(texts('.release-path li')).not.toContain('Approve commit');
 	const text = page.document.body.textContent;
-	expect(text).toContain('Release execution');
-	expect(text).toContain('Preparation execution');
+	expect(text).toContain('Release run');
+	expect(text).toContain('Version preparation');
 	expect(text).toContain('waiting for you to publish');
 	expect(texts('*')).not.toContain('release');
 	await page.happyDOM.close();
@@ -891,7 +891,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 	delete neverRan.approvedAt;
 	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry]]);
 	expect(await recoveries(inState(finished, 'uncertain'))).toEqual([
-		[routes.executionsRecover.path, 'reconcile', 'Check GitHub and resume'],
+		[routes.executionsRecover.path, 'reconcile', 'Sync with GitHub'],
 	]);
 });
 
@@ -1256,7 +1256,7 @@ test('the execution card note follows the wait, the approval, the failure and th
 		'publish running',
 		'Waiting for you to publish it.',
 		'workflow failed',
-		'This execution completed.',
+		'Run complete.',
 		runFailedNote,
 		'The workflow finished. Beepboop is waiting for the registries to show every publication.',
 		'Follow the workflow and publication results below.',
@@ -1379,7 +1379,7 @@ test('completed ordinary CI stays in history without inheriting stream publicati
 	const history = defined(page.document.querySelector('details.execution-history'));
 	expect(history.hasAttribute('open')).toBe(false);
 	expect(history.querySelectorAll('.execution-card')).toHaveLength(14);
-	expect(history.querySelector('#ci-0')?.textContent).toContain('ci execution');
+	expect(history.querySelector('#ci-0')?.textContent).toContain('ci run');
 	expect(history.querySelector('#ci-0')?.textContent).not.toContain('Still to publish');
 	expect(history.querySelector('#old-ci')).not.toBeNull();
 	expect(history.querySelector('#older-checks')).not.toBeNull();
@@ -2308,23 +2308,40 @@ test('repository filters render only their own readable and unreadable execution
 	}));
 	const gadget = {
 		...finished,
-		id: 'gadget-only',
+		id: 'b'.repeat(64),
 		repositoryId: 99,
 		repository: 'octo/gadget',
-		state: 'failed',
+		state: 'cancelled',
 		createdAt: 1,
 	};
 	await insert.bind(gadget.id, 99, gadget.state, JSON.stringify(gadget), 1).run();
 	await insert.bind('broken-only', 100, 'failed', '{bad', 1).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
-	const load = (name?: string) =>
-		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
+	const load = (name?: string, execution?: string) =>
+		world.run(loaders.executions({
+			env: world.env,
+			actor: 'admin',
+			query: {
+				...(name && { repository: name }),
+				...(execution && { execution }),
+			},
+		}));
 	const all = await load();
 	expect(all.executions.readable).toHaveLength(200);
 	expect(all.repositories).toEqual(['octo/broken', 'octo/gadget', 'octo/widget']);
 	const component =
 		decodeSync(componentModule, await import(join(import.meta.dir, '../../src/components/Executions.astro'))).default;
 	const container = await experimental_AstroContainer.create();
+	const linked = await load(undefined, gadget.id);
+	expect(linked.executions.readable).toHaveLength(201);
+	const linkedHtml = await container.renderToString(component, {
+		props: { data: linked },
+		request: new Request(`${origin}/executions?execution=${gadget.id}`),
+	});
+	expect(linkedHtml).toContain(`id="${gadget.id}"`);
+	expect((await load('octo/gadget', gadget.id)).executions.readable).toHaveLength(1);
+	expect((await load('octo/widget', gadget.id)).executions.readable.some(entry => entry.id === gadget.id)).toBe(false);
+	expect((await load(undefined, 'broken-only')).executions.unreadable.map(row => row.id)).toEqual(['broken-only']);
 	for (const [name, ids, broken] of [['octo/widget', 210, 0], ['octo/gadget', 1, 0], ['octo/broken', 0, 1]] as const) {
 		const data = await load(name);
 		expect(data.executions.readable).toHaveLength(Math.min(ids, 200));

@@ -152,13 +152,26 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	});
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Activity.astro'));
 	const activity = await Effect.runPromise(store.recent());
+	const commit = `https://github.com/octo/widget/commit/${'f'.repeat(40)}`;
+	activity.push({
+		id: 'direct',
+		actor: { kind: 'run', runId: 8 },
+		action: 'execution.prepared',
+		target: commit,
+		createdAt: 1,
+	});
 	const html = await (await experimental_AstroContainer.create()).renderToString(decodeSync(module, loaded).default, {
 		props: { data: { section: 'activity', activity } },
 		request: new Request(`${origin}/activity`),
 	});
-	expect(html).toContain('Workflow run 7');
+	expect(html).toContain('View workflow run');
 	expect(html).toContain('href="https://github.com/octo/widget/pull/42"');
-	expect(html).toContain(`href="/executions#${executionId}"`);
+	expect(html).toContain('View version PR');
+	expect(html).toContain('View version commit');
+	expect(html).toContain(`href="${commit}"`);
+	expect(html).toContain(`href="/executions?execution=${executionId}#${executionId}"`);
+	expect(html).toContain('View release run');
+	expect(html.replace(/<[^>]*>/g, '')).not.toContain(executionId);
 	expect(html).toContain('https://github.com/octo/widget/actions/runs/7');
 	expect(html).toContain('Beepboop setup');
 	expect(html).not.toContain('Workflow run 9007199254740992');
@@ -194,7 +207,7 @@ test('recent activity prefers the stored actor JSON and parses the actor text of
 
 test('an activity entry shows the label of its action, and an unknown stored action as stored', () => {
 	expect([auditActionLabel('execution.start'), auditActionLabel('hooks.update'), auditActionLabel('release.legacy')])
-		.toEqual(['Execution started', 'Hook references updated', 'release.legacy']);
+		.toEqual(['Workflow started', 'Hook references updated', 'release.legacy']);
 });
 
 test('credential reads and grants by setup, merges, notifications and action starts keep their own actor', () => {

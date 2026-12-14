@@ -6,8 +6,8 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	await page.route('**/recovery-fixture', route => route.fulfill({
 		contentType: 'text/html',
 		body: `<!doctype html><title>Recovery fixture</title>
-<button data-recovery-setup="setup" aria-haspopup="dialog">Enable workflow dispatch</button>
-<dialog id="setup" aria-label="Enable workflow dispatch">
+<button data-recovery-setup="setup" aria-haspopup="dialog">Enable manual runs</button>
+<dialog id="setup" aria-label="Enable manual runs">
 <form data-action="recovery-setup"><input type="hidden" name="id" value="failed">
 <input type="hidden" name="head"><p data-recovery-target></p><div data-recovery-options hidden>
 <button value="direct">Commit to default branch</button><button value="pull-request">Open PR and request auto-merge</button></div>
@@ -25,8 +25,8 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	});
 	await page.setViewportSize({ width: 390, height: 840 });
 	await page.goto('/recovery-fixture');
-	const retry = page.getByRole('button', { name: 'Enable workflow dispatch' });
-	const dialog = page.getByRole('dialog', { name: 'Enable workflow dispatch' });
+	const retry = page.getByRole('button', { name: 'Enable manual runs' });
+	const dialog = page.getByRole('dialog', { name: 'Enable manual runs' });
 	await retry.focus();
 	await retry.press('Enter');
 	await expect(dialog.getByRole('button', { name: 'Commit to default branch' })).toBeVisible();
@@ -61,7 +61,7 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 <details><summary>Release</summary><details><summary>Stage</summary>
 <article class="execution-card" id="failed">
 <form data-action="recover"><input type="hidden" name="id" value="failed">
-<input type="hidden" name="recovery" value="redispatch"><button>Release with the current workflow</button></form>
+<input type="hidden" name="recovery" value="redispatch"><button>Run latest workflow</button></form>
 </article></details></details><div style="height:120vh"></div>
 <script type="module" src="/app.js"></script>`,
 	}));
@@ -85,10 +85,13 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 		});
 	});
 	await page.setViewportSize({ width: 390, height: 840 });
+	await page.goto('/conflict-fixture?execution=failed#failed');
+	await expect(page.locator('#failed')).toBeFocused();
+	await expect(page.locator('#failed')).toBeInViewport();
 	await page.goto('/conflict-fixture?repository=example%2Frepo');
 	await page.getByText('Release', { exact: true }).click();
 	await page.getByText('Stage', { exact: true }).click();
-	const release = page.getByRole('button', { name: 'Release with the current workflow' });
+	const release = page.getByRole('button', { name: 'Run latest workflow' });
 	const dialog = page.getByRole('dialog', { name: 'Where should v2.0.1 point?' });
 	const initial = { id: 'failed', recovery: 'redispatch' };
 	await release.press('Enter');
@@ -107,7 +110,7 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 		await expect(link).toHaveAttribute('href', `https://github.com/example/repo/${path}`);
 		await expect(link).toHaveAttribute('target', '_blank');
 	}
-	await expect(dialog).toContainText('Both choices restart the release');
+	await expect(dialog).toContainText('Both options run the latest workflow');
 	await expect(dialog).toContainText('A failed build leaves them unchanged.');
 	await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
 	await page.keyboard.press('Escape');
@@ -126,7 +129,7 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 		const reload = page.waitForEvent('load');
 		await dialog.getByRole('button', { name: label }).click();
 		await reload;
-		await expect(page).toHaveURL(/conflict-fixture\?repository=example%2Frepo#failed$/);
+		await expect(page).toHaveURL(/conflict-fixture\?repository=example%2Frepo&execution=failed#failed$/);
 		await expect(page.locator('#failed')).toBeFocused();
 		await expect(page.locator('#failed')).toBeInViewport();
 		expect(requests.slice(-2)).toEqual([initial, expected]);

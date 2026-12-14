@@ -52,8 +52,8 @@ export const sectionPages = {
 	},
 	executions: {
 		path: '/executions',
-		nav: 'Executions',
-		title: 'Executions',
+		nav: 'Workflow runs',
+		title: 'Workflow runs',
 		description: 'Track workflow runs, review publication failures and retry releases.',
 	},
 	winget: {
@@ -72,7 +72,7 @@ export const sectionPages = {
 		path: '/activity',
 		nav: 'Activity',
 		title: 'Activity',
-		description: 'The history of executions, grant changes, and workflow requests.',
+		description: 'Review workflow runs and access changes.',
 	},
 	security: {
 		path: '/security',
@@ -88,3 +88,8 @@ export function sectionAt(path: string): Section | undefined {
 }
 
 export const dashboardPaths: ReadonlySet<string> = new Set(sections.map(entry => sectionPages[entry].path));
+
+export function executionHref(id: string): string {
+	const encoded = encodeURIComponent(id);
+	return `${sectionPages.executions.path}?execution=${encoded}#${encoded}`;
+}

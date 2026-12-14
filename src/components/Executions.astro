@@ -71,7 +71,7 @@ const history = new Set(
 			{selected}
 			empty="All repositories"
 		/>
-		<button type="submit">Filter executions</button>
+		<button type="submit">Filter runs</button>
 	</form>
 )}
 {releaseSetSummaries(executions).map(release => (
@@ -87,8 +87,8 @@ const history = new Set(
 			/>
 		</div>
 		<p>
-			{release.complete} of {release.total} executions complete. Each package
-			group keeps its own version.
+			{release.complete} of {release.total} runs complete. Each package group
+			keeps its own version.
 		</p>
 		<dl class="fields metadata">
 			<Field label="Source">
@@ -105,7 +105,7 @@ const history = new Set(
 					<tr>
 						<th>Package group</th>
 						<th>Version</th>
-						<th>Execution</th>
+						<th>Task</th>
 						<th>Progress</th>
 					</tr>
 				</thead>
@@ -153,7 +153,7 @@ const history = new Set(
 		<div class="section-heading">
 			<div>
 				<p class="eyebrow">Repository {row.repositoryId}</p>
-				<h2>Execution <code>{row.id.slice(0, 12)}</code></h2>
+				<h2>Run <code>{row.id.slice(0, 12)}</code></h2>
 			</div>
 			<Badge tone="error" label="record unreadable" />
 		</div>
@@ -162,7 +162,7 @@ const history = new Set(
 ))}
 {!executions.length && !unreadable.length && (
 	<article class="empty">
-		<h2>No executions yet</h2>
+		<h2>No runs yet</h2>
 		<p>
 			Prepare a release or connect an existing release workflow to start
 			tracking its results.
@@ -220,7 +220,7 @@ const history = new Set(
 			 	release.latest.releaseSet?.group ?? ''
 			 }`}
 		 >
-			 <summary class="release-summary">Publications and executions</summary>
+			 <summary class="release-summary">Publications and runs</summary>
 			 {!!view.publications.length && (
 				 <div class="table-scroll">
 					 <table>
@@ -263,7 +263,7 @@ const history = new Set(
 					 <summary class="stage-summary">
 						 {executionLabel(entry.execution.operation)}
 						 {entry.execution.package && ` ${packageLabel(entry.execution.package.id)}`}
-						 {entry.earlier && ' (earlier execution)'}
+						 {entry.earlier && ' (earlier run)'}
 						 <Badge
 							 tone={executionTone[entry.execution.state]}
 							 label={executionStateLabel(entry.execution)}

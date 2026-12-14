@@ -5,7 +5,7 @@ import ReleaseSummary from '@/components/ReleaseSummary.astro';
 import { executionTone } from '@/contract/views.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
-import { sectionPages } from '@/server/sections.ts';
+import { executionHref, sectionPages } from '@/server/sections.ts';
 import { overview } from '@/server/views/overview.ts';
 import { executionLabel } from '@/server/views/tone.ts';
 
@@ -37,11 +37,11 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 	>
 		<strong>{attention}</strong>
 		<span
-		>{attention === 1 ? 'execution needs attention' : 'executions need attention'}</span>
+		>{attention === 1 ? 'run needs attention' : 'runs need attention'}</span>
 	</a>
 	<a class="metric" href={sectionPages.executions.path}>
 		<strong>{active}</strong>
-		<span>{active === 1 ? 'execution' : 'executions'} in progress</span>
+		<span>{active === 1 ? 'run' : 'runs'} in progress</span>
 	</a>
 	<a class="metric" href={sectionPages.repositories.path}>
 		<strong>{setup}</strong>
@@ -76,7 +76,7 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 								 label={executionStateLabel(execution)}
 							 />
 							 <Arrow
-								 href={`${sectionPages.executions.path}#${execution.id}`}
+								 href={executionHref(execution.id)}
 								 label={attentionLabel(execution)}
 							 />
 						 </li>
@@ -84,10 +84,10 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 					 {unreadable > 0 && (
 						 <li class="execution-link">
 							 {unreadable} stored
-							 {unreadable === 1 ? 'execution' : 'executions'} could not be read
+							 {unreadable === 1 ? 'run' : 'runs'} could not be read
 							 <Arrow
 								 href={sectionPages.executions.path}
-								 label="Show executions"
+								 label="View runs"
 							 />
 						 </li>
 					 )}

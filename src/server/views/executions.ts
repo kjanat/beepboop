@@ -110,7 +110,7 @@ function stateNote(execution: Execution): string {
 		case 'verifying':
 			return 'The workflow finished. Beepboop is waiting for the registries to show every publication.';
 		case 'succeeded':
-			return 'This execution completed.';
+			return 'Run complete.';
 		default:
 			return 'Follow the workflow and publication results below.';
 	}

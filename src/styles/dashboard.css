@@ -641,7 +641,7 @@ td {
 		content: "Destinations" / "";
 	}
 	.repository-grid td:last-child::before {
-		content: "Version in repository" / "";
+		content: "In repository" / "";
 	}
 }
 small {

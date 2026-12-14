@@ -38,7 +38,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			<div>
 				<p class="eyebrow">{execution.repository} / {execution.stream}</p>
 				<h2>
-					{execution.version ? `Version ${execution.version}` : 'Workflow execution'}
+					{execution.version ? `Version ${execution.version}` : 'Workflow run'}
 				</h2>
 			</div>
 			<Badge
@@ -59,7 +59,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 	)}
 	<dl class="fields metadata">
 		{!grouped && (
-			<Field label="Execution">{executionLabel(execution.operation)}</Field>
+			<Field label="Task">{executionLabel(execution.operation)}</Field>
 		)}
 		{execution.package && (
 			<Field label="Package">{packageLabel(execution.package.id)}</Field>
@@ -173,7 +173,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 					value="rerun"
 					title="Rerun the failed jobs of each failing check and publish once they pass"
 				>
-					Rerun failed jobs and publish when they pass
+					Rerun jobs and publish if they pass
 				</button>
 			)}
 			<button
@@ -181,14 +181,14 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				value="skip"
 				title="This release ignores the checks that stop it"
 			>
-				Skip these checks for this release only
+				Skip checks once
 			</button>
 			<button
 				name="choice"
 				value="always"
 				title="Every later release of this stream ignores these checks"
 			>
-				Skip these checks for this and all future releases on {execution.stream}
+				Always skip these checks on {execution.stream}
 			</button>
 		</form>
 	)}
@@ -201,8 +201,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			>
 				{card.redispatchable && (
 					<p slot="detail">
-						Use the workflow from the original run. Retry this if a temporary
-						failure has cleared.
+						Uses the original workflow.
 					</p>
 				)}
 				{recoveryActionLabels.retry}
@@ -217,7 +216,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				 label={`${recoveryActionLabels.redispatch} for ${card.name}`}
 			 >
 				 <p slot="detail">
-					 Use the latest workflow to release the original source commit <Commit
+					 Runs the updated workflow on <Commit
 						 repository={execution.repository}
 						 sha={execution.sourceSha}
 						 label="Open source commit on GitHub"
@@ -233,8 +232,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				label={`${recoveryActionLabels.reconcile} for ${card.name}`}
 			>
 				<p slot="detail">
-					Check whether GitHub accepted the earlier request before attempting
-					another dispatch.
+					Check whether GitHub started the run.
 				</p>
 				{recoveryActionLabels.reconcile}
 			</RecoverForm>
@@ -247,14 +245,14 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			action={routes.executionsCancel.path}
 		>
 			<input type="hidden" name="id" value={execution.id}>
-			<button aria-label={`Cancel execution for ${card.name}`}>
-				Cancel execution
+			<button aria-label={`Cancel run for ${card.name}`}>
+				Cancel run
 			</button>
 		</form>
 	)}
 	<details data-fold={`execution-details:${execution.id}`}>
-		<summary aria-label={`Execution details for ${card.name}`}>
-			Execution details
+		<summary aria-label={`Run details for ${card.name}`}>
+			Run details
 		</summary>
 		<dl>
 			<dt>Configuration commit</dt>
