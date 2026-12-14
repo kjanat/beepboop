@@ -70,7 +70,7 @@ test('the deprecated credentials input of the publish action still maps credenti
 });
 
 test('preparation accepts either phase or both together', () => {
-	for (const mode of ['apply', 'submit', 'combined']) {
+	for (const mode of ['apply', 'submit', 'combined'] as const) {
 		expect(Result.getOrThrow(preparationMode(mode))).toBe(mode);
 	}
 	const refused = preparationMode('merge');

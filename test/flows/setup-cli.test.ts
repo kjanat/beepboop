@@ -1484,3 +1484,45 @@ test('a choices file with the earlier names previews like the readable names and
 		`--choices ${legacy}: streams[0].release.triggers is deprecated. Use streams[0].release.existingTriggers.`,
 	);
 });
+
+for (const shared of [false, true]) {
+	test(`interactive Go adoption needs no shell commands for tags and binaries (prepare job: ${shared})`, async () => {
+		const repository = world.github.create('octo/tool', {
+			'go.mod': 'module github.com/octo/tool\n\ngo 1.26\n',
+			'cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
+		});
+		const session = defaults(shared ? { 'main: prepare release changes': 'same' } : {}, {
+			'Open or refresh the setup PR with these exact changes?': true,
+		});
+		const result = await app.execute(['adopt', repository.name], {
+			prompter: session.prompter,
+			isTTY: true,
+			color: false,
+			env: {},
+		});
+		expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
+		const { main } =
+			JSON.parse(defined(world.github.file(repository, '.github/beepboop.json', initialSetupBranch))).streams;
+		if (shared) {
+			expect(main.prepare.workflow.file).toBe(main.release.workflow.file);
+		} else {
+			expect(main.versionSource).toEqual({ kind: 'tags', prefix: 'v' });
+			expect(main.prepare?.workflow).toBeUndefined();
+		}
+		expect(main.release.workflow.refs).toMatchObject({ phase: 'version', prefix: 'v' });
+		const workflow = defined(
+			world.github.file(repository, `.github/workflows/${main.release.workflow.file}`, initialSetupBranch),
+		);
+		expect(workflow).toContain('build-tool:');
+		expect(workflow).toContain('kjanat/beepboop/actions/publish-refs@v1');
+		expect(workflow).toContain('kjanat/beepboop/actions/publish-release@v1');
+		if (shared) {
+			expect(workflow).toContain('mode: combined');
+			expect(workflow).not.toContain('Prepare and validate');
+		} else {
+			expect(workflow).not.toContain('kjanat/beepboop/actions/prepare@');
+		}
+		expect(workflow).not.toContain('shell: null');
+		expect(workflow).not.toContain('run: null');
+	});
+}

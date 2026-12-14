@@ -381,7 +381,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					&& isDeepStrictEqual([...previousPackages].sort(), [...stream.packages].sort())
 					&& isDeepStrictEqual(previous.publicationSteps, publicationSteps);
 				const covered = { ...selectedPackages, packages: preparing ? selectedPackages.packages : remaining };
-				const missing = unchanged && previous.commands ? [] : ungenerated(covered);
+				const missing = unchanged && previous.commands ? [] : ungenerated(role, covered, plan);
 				const suggested = unchanged && previous.commands
 					? previous.commands
 					: suggestedCommands(

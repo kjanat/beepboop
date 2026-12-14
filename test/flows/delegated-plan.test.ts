@@ -6,7 +6,11 @@ import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
-import { delegatedPlan } from '@/release/domain/planning/release-request.ts';
+import {
+	delegatedPlan,
+	releaseBeginning,
+	releasePlannerAtRevision,
+} from '@/release/domain/planning/release-request.ts';
 
 const files: Record<string, string> = {
 	'Cargo.toml': '[workspace]\nmembers = ["a", "b"]\n[workspace.package]\nversion = "1.2.0"\n',
@@ -60,4 +64,63 @@ test('a carried version its registries already publish is refused, not prepared 
 		delegatedPlan(snapshot, publishedAt('1.3.0'), delegatedStream(), '1.2.0', ['pkg:cargo/a']),
 	));
 	expect(older.message).toBe('Target version must be newer');
+});
+
+test('managed Go releases skip only generated preparation without version file changes', async () => {
+	const files = { 'go.mod': 'module github.com/octo/crates\n\ngo 1.26\n', VERSION: 'version=1.0.0\n' };
+	const path = '.github/workflows/release.yml';
+	const prefix = `jobs:
+  release:
+    if: \${{ inputs.beepboop_operation == 'release' }}
+    steps:
+      - run: echo release
+  prepare:
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kjanat/beepboop/actions/begin@v1
+      - uses: actions/checkout@v7
+      - uses: kjanat/beepboop/actions/prepare@v1
+`;
+	const workflow = prefix + '        with: { mode: combined }\n';
+	const split = prefix + `        with: { mode: apply }
+      - uses: kjanat/beepboop/actions/prepare@v1
+        with: { mode: submit }
+`;
+	const revision = { ...snapshot, files: { ...files, [path]: workflow }, paths: [...Object.keys(files), path] };
+	const inventory = discover(revision, ['go']);
+	const raw = JSON.parse(widgetConfiguration());
+	raw.streams.main.packages = ['pkg:golang/github.com/octo/crates'];
+	raw.streams.main.versionSource = { kind: 'tags', prefix: 'v' };
+	raw.streams.main.prepare = { strategy: 'managed', workflow: { file: 'release.yml', setup: { job: 'prepare' } } };
+	const stream = decodeSync(configurationSchema, raw).streams[defaultStreamName];
+	if (!stream) throw new Error('Expected the main stream');
+	for (const generated of [workflow, split]) {
+		const plan = await Effect.runPromise(
+			releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')({
+				...revision,
+				files: { ...files, [path]: generated },
+			}),
+		);
+		expect(releaseBeginning(stream, plan, undefined, undefined).kind).toBe('release-without-preparation');
+	}
+	const checked = { ...revision, files: { ...files, [path]: workflow + '      - run: go test ./...\n' } };
+	const customPlan = await Effect.runPromise(
+		releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')(checked),
+	);
+	expect(releaseBeginning(stream, customPlan, undefined, undefined).kind).toBe('managed-preparation');
+	const withFile = {
+		...stream,
+		versionFiles: [{
+			path: 'VERSION',
+			format: 'text' as const,
+			template: '{version}',
+			prefix: 'version=',
+			suffix: '\n',
+		}],
+	};
+	const edited = await Effect.runPromise(
+		releasePlannerAtRevision(withFile, inventory, '1.1.0', stream.packages, 'v')(revision),
+	);
+	expect(edited.edits.map(edit => edit.path)).toEqual(['VERSION']);
+	expect(releaseBeginning(withFile, edited, undefined, undefined).kind).toBe('managed-preparation');
 });

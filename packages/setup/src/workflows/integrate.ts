@@ -753,6 +753,7 @@ function integrate(
 	let emptied = false;
 	const blockers: string[] = [], notes: string[] = [];
 	const fail = (message: string) => blockers.push(`${choice.file}: ${message}`);
+	if (choice.commands.trim() === 'null') fail('remove the literal null command or replace it with a shell command');
 	const wired = original && !choice.binaries && operation !== prepareOperation
 		? wiredJobs(jobs, stream, operation)
 		: [];
