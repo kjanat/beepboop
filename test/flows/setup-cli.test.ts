@@ -264,7 +264,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
-	const grant = `beepboop secrets grant ${repository.name} npm-token --stream main --operation release`;
+	const grant = `beepboop secrets grant --stream main --operation release -- ${repository.name} npm-token`;
 	expect(declined.stdout.join('')).toContain(grant);
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(

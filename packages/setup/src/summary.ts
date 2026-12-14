@@ -45,15 +45,17 @@ export function npmPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranc
 			.map(id => plan.inventory.packages[plan.packageIds.indexOf(id)]);
 		if (!packages.some(pkg => pkg?.manager === 'npm')) return [];
 
-		const token = workflow.credentials?.NODE_AUTH_TOKEN ?? workflow.credentials?.NPM_TOKEN;
-		const alias = token ?? 'npm-token';
-		const grant = `beepboop secrets grant ${plan.repository} ${alias} --stream ${stream.name} --operation release`;
+		const tokens = [...new Set([workflow.credentials?.NODE_AUTH_TOKEN, workflow.credentials?.NPM_TOKEN])]
+			.filter(alias => alias !== undefined);
+		const grants = (tokens.length ? tokens : ['npm-token']).map(alias =>
+			`beepboop secrets grant --stream ${stream.name} --operation release -- ${plan.repository} ${alias}`
+		);
 		const steps = [
-			token
-				? `\`${workflow.file}\` requests \`${alias}\` for stream \`${stream.name}\`.`
+			tokens.length
+				? `\`${workflow.file}\` requests ${listed(tokens.map(alias => `\`${alias}\``))} for stream \`${stream.name}\`.`
 				: `If npm trusted publishing covers \`${workflow.file}\` for all npm packages in stream \`${stream.name}\`, skip the token steps. Otherwise, add \`{"NODE_AUTH_TOKEN":"npm-token"}\` to the release credentials in Beepboop and refresh the setup PR before merging.`,
-			`Beepboop automatically grants access to the stored token only when the repository owner merges the generated files unchanged. After merging, check \`beepboop secrets list\`. If the grant is missing, run this once before bumping the version.`,
-			pullRequest ? `\`\`\`sh\n${grant}\n\`\`\`` : grant,
+			`Beepboop automatically grants access to stored tokens only when the repository owner merges the generated files unchanged. After merging, check \`beepboop secrets list\`. For each missing grant, run its command below before bumping the version.`,
+			...(pullRequest ? [`\`\`\`sh\n${grants.join('\n')}\n\`\`\``] : grants),
 		];
 		const when = stream.publishWhen ?? plan.repositoryPolicies?.[stream.name]?.publishWhen;
 		if (when === 'version-commit-pushed' && !stream.versionSource && stream.versionScope !== 'none') {

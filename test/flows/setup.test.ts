@@ -961,18 +961,24 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(body).toContain('npm trusted publishing');
 	expect(body).toContain('beepboop secrets list');
 	expect(body).toContain('{"NODE_AUTH_TOKEN":"npm-token"}');
-	expect(body).toContain('beepboop secrets grant octo/widget npm-token --stream main --operation release');
+	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
+	expect(body).toContain(`${grant} npm-token`);
 	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
 	expect(body).toContain('publishes after checks pass');
 
-	release.credentials = { NODE_AUTH_TOKEN: 'widget-publisher' };
+	release.credentials = { NODE_AUTH_TOKEN: 'widget-publisher', NPM_TOKEN: '-legacy-publisher' };
 	stream.publishWhen = 'approved-in-beepboop';
 	const mapped = await previewSetup(api, repository.name, choices);
 	expect(mapped.blockers).toEqual([]);
 	const updated = setupBody(mapped, context);
-	expect(updated).toContain('beepboop secrets grant octo/widget widget-publisher --stream main --operation release');
+	expect(updated).toContain(`${grant} widget-publisher\n${grant} -legacy-publisher`);
 	expect(updated).not.toContain('npm-token');
 	expect(updated).not.toContain('Push a signed commit');
+
+	release.credentials.NPM_TOKEN = 'widget-publisher';
+	const shared = await previewSetup(api, repository.name, choices);
+	expect(shared.blockers).toEqual([]);
+	expect(setupBody(shared, context).match(/beepboop secrets grant /g)).toHaveLength(1);
 });
 
 test('setup delivers selected credentials to the publishing commands', async () => {
