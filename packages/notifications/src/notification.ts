@@ -9,7 +9,7 @@ import { packagePageHref } from '@/publication/domain/links.ts';
 export const deliveryStates = ['pending', 'delivered', 'failed'] as const;
 export type DeliveryState = (typeof deliveryStates)[number];
 
-// Matches max_retries of the beepboop-notifications consumer in wrangler.toml.
+// Matches maxRetries of the beepboop-notifications consumer in cloudflare.config.ts.
 export const notificationQueueMaxRetries = 4;
 
 export function notificationRetryDelaySeconds(attempts: number): number {

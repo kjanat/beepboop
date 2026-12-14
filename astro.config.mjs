@@ -16,5 +16,5 @@ export default defineConfig({
 			},
 		},
 	},
-	adapter: cloudflare({ imageService: 'passthrough' }),
+	adapter: cloudflare({ imageService: 'passthrough', persistState: { path: '.wrangler/state' } }),
 });

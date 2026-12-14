@@ -39,7 +39,7 @@
 		},
 		{
 			"matchManagers": ["bun"],
-			"matchPackageNames": ["astro", "@astrojs/cloudflare", "@cloudflare/vite-plugin", "wrangler"],
+			"matchPackageNames": ["astro", "@astrojs/cloudflare", "@cloudflare/vite-plugin", "cf", "wrangler"],
 			"matchUpdateTypes": ["minor", "patch"],
 			"groupName": "Astro and Cloudflare tooling"
 		},

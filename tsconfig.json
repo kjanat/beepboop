@@ -32,7 +32,7 @@
 		"allowImportingTsExtensions": true,
 		"resolveJsonModule": true,
 		"skipLibCheck": true,
-		"types": ["bun", "./worker-configuration.d.ts"],
+		"types": ["bun", "./.cloudflare/types/index.d.ts"],
 		"plugins": [
 			{
 				"name": "@effect/language-service"

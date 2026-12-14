@@ -7,9 +7,9 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
 ## Configure Cloudflare and login
 
 1. Install dependencies with `bun install --frozen-lockfile`.
-2. Create a D1 database and enter its ID in `wrangler.toml`. Create the
-   notification queues with `bunx wrangler queues create beepboop-notifications`
-   and `bunx wrangler queues create beepboop-notifications-dead-letters`.
+2. Create a D1 database and enter its ID in `cloudflare.config.ts`. Create the
+   notification queues with `bunx cf queues create --queue-name beepboop-notifications`
+   and `bunx cf queues create --queue-name beepboop-notifications-dead-letters`.
 3. Set the account, domain, owner ID, OpenAuth issuer/client, and exact
    `ADMIN_SUBJECT` for your deployment.
 4. Register the OpenAuth callback URL: `<APPLICATION_ORIGIN>/auth/callback`.
@@ -30,7 +30,7 @@ in the repository.
 Development uses `http://localhost:4321` as the application origin, including
 login callbacks, mutation origin checks, and security-key registration. The port
 is fixed so callback registration cannot silently drift when another process
-occupies it. Production continues to use `APPLICATION_ORIGIN` from Wrangler.
+occupies it. Production continues to use `APPLICATION_ORIGIN` from `cloudflare.config.ts`.
 
 The OpenAuth issuer must allow the exact callback
 `http://localhost:4321/auth/callback` for client `beepboop`. Update and deploy the
@@ -61,7 +61,7 @@ Environments write permissions, according to the grant's delivery type.
 
 ## Add Worker secrets
 
-Set these with `wrangler secret put NAME --config wrangler.toml`:
+Set these in the Worker’s **Settings → Variables and Secrets**:
 
 | Secret                   | Value                                                         |
 | ------------------------ | ------------------------------------------------------------- |
@@ -75,13 +75,12 @@ ciphertexts require their corresponding keys until migrated or deleted.
 
 ## Generated types
 
-`bun run types` generates Worker types from `wrangler.toml`; `bun run sync`
+`bun run types` generates Worker types from `cloudflare.config.ts`; `bun run sync`
 runs Astro sync. Install preparation and checking run both commands; development,
 build and preview also generate Worker types before starting. The generated
-`worker-configuration.d.ts` is ignored by Git and referenced once through the
-base TypeScript configuration. Secret names are declared in Wrangler's
-`secrets.required`; their values stay in Worker secrets or local secret files.
-There is no custom type-generation wrapper or duplicated hand-written `Env`.
+`.cloudflare/types/index.d.ts` is ignored by Git and referenced once through the
+base TypeScript configuration. Secret names are declared with `bindings.secret()`; their values stay in Worker secrets or local secret files.
+The named Automation Durable Object binding augments the generated `Env` with its RPC type.
 
 Type checking uses TypeScript 7.1 beta with `@astrojs/ts-content-mapper`
 registered in the root tsconfig. `bun run check` runs `tsc --noEmit
@@ -101,7 +100,9 @@ For Cloudflare Workers Builds, set the deploy command to `bun run deploy`.
 The build-command field can stay empty: the deploy script runs `astro build`
 first, applies pending D1 migrations to the production `beepboop` database,
 then drains legacy execution-state and release-completion metadata in bounded
-pages before deploying its generated `dist/server/wrangler.json` configuration.
+pages before running `cf deploy --prebuilt` with the build output in `.cloudflare/output/v1/`.
+The Worker and existing bindings retain their deployed names. Durable Object lifecycle
+declarations describe the two live SQLite classes; already-applied Wrangler migrations are not replayed.
 SQL migration or backfill failure stops deployment. Backfill updates use compare-and-swap
 checks, resume safely after interruption, and print only final row counts. Request
 handlers perform only a bounded tail step and report pending maintenance when
@@ -112,13 +113,12 @@ Both local and remote backfills run through the same Node.js subprocess because
 Wrangler remote bindings require Node's transport. The remote connection uses
 Wrangler's authenticated Workers preview session. The Builds API token must retain
 its Workers deployment access and D1 edit access.
-Dependency installation and `astro sync` do not build the Worker. Running
-`bunx wrangler deploy` directly from a fresh checkout instead bundles the source
-entrypoint and fails on Astro's virtual modules. Do not add aliases for those
-modules; Astro resolves them during its build.
+Dependency installation and `astro sync` do not build the Worker. Use the
+Astro build rather than bundling the source entrypoint directly: Astro resolves its
+virtual modules and emits the output that `cf deploy --prebuilt` consumes.
 
 `bun run deploy:dry` builds Astro and checks the generated Worker with
-`wrangler deploy --dry-run`. It never applies remote migrations, runs the database backfill, or publishes a
+`cf deploy --prebuilt --dry-run`. It never applies remote migrations, runs the database backfill, or publishes a
 Worker. Keep schema migrations compatible with the currently running Worker because
 migrations run before its replacement is uploaded.
 
