@@ -6,12 +6,10 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
-import { snapshotSource } from '@/github/contents.ts';
-import type { GitHubRead, } from '@/github/transport.ts';
-import { githubRequests } from '@/github/transport.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 import { adoptionChoices, releaseGraphMarkdown } from '@/setup/adoption.ts';
+import { discoverGitHub } from '@/tooling/discover.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attempt, main, refuse } from '@/tooling/runtime.ts';
 
@@ -26,22 +24,6 @@ function command(args: string[]): Effect.Effect<string, ToolFailure> {
 }
 
 const options = process.argv.slice(2).filter(value => value !== '--snapshot');
-const fromGitHub = Effect.gen(function*() {
-	const [name, revision] = (options[1] ?? '').split('@');
-	if (!name || !/^\w[\w.-]*\/[\w.-]+$/.test(name)) return yield* refuse('Expected owner/repository[@ref]');
-	const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
-		|| (yield* command(['gh', 'auth', 'token', '--hostname', 'github.com'])).trim();
-	const api = githubRequests(platformFetch);
-	const source = yield* snapshotSource(api, platformFetch, { name, revision }, token);
-	return {
-		snapshot: yield* buildSnapshot(source),
-		verification: {
-			repository: name,
-			github: ((route, ...args) => api.endpoint(token, route, ...args)) satisfies GitHubRead,
-		},
-	};
-});
-
 const fromCheckout = Effect.gen(function*() {
 	const root = resolve(options[0] ?? '.');
 	const git = (...args: string[]) => command(['git', '-C', root, ...args]);
@@ -66,7 +48,9 @@ const fromCheckout = Effect.gen(function*() {
 
 await main(
 	Effect.gen(function*() {
-		const remote = options[0] === '--github' ? yield* fromGitHub : undefined;
+		const remote = options[0] === '--github'
+			? yield* discoverGitHub(options[1] ?? '', process.env, platformFetch)
+			: undefined;
 		const snapshot = remote?.snapshot ?? (yield* fromCheckout);
 		if (process.argv.includes('--snapshot')) {
 			console.log(JSON.stringify(snapshot, null, '\t'));

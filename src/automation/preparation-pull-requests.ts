@@ -237,13 +237,12 @@ export function commitVersion<R = never>(
 			contents: 'write',
 			...(edits.some(edit => isWorkflowPath(edit.path)) ? { workflows: 'write' as const } : {}),
 		});
-		const branch = encodeURIComponent(defaultBranch);
 		let commit = head;
 		if (!commit) {
 			commit = yield* editCommit(gateway, name, token, snapshot.sha, edits, message);
 			yield* checkpoint(commit);
 		}
-		const current = yield* readExistingGitRef(gateway, name, 'heads', branch, token);
+		const current = yield* readExistingGitRef(gateway, name, 'heads', defaultBranch, token);
 		const landed = current.object.sha === commit
 			|| (current.object.sha !== snapshot.sha
 				&& (yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
@@ -261,7 +260,7 @@ export function commitVersion<R = never>(
 			}
 			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
 				...restRepository(name),
-				ref: `heads/${branch}`,
+				ref: `heads/${defaultBranch}`,
 				...({ sha: commit, force: false }),
 			})
 				.pipe(

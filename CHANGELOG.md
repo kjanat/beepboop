@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Beepboop now uses `@kjanat/effect-octokit` for GitHub App authentication, REST and GraphQL requests, Git refs and webhook verification. [#495](https://github.com/kjanat/beepboop/pull/495)
+
 - Failed publish jobs report the ledger state and reason for each required package. npm provenance failures include the transparency-log error and the npm status page. The distributed Actions runtimes ship with source maps.
 
 - The repository pickers on Prepare a release, Executions, WinGet, and Credentials list repositories alphabetically and filter as you type.

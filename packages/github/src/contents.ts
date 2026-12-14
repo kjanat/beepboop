@@ -1,4 +1,4 @@
-import { listRefs, refCommit } from '@kjanat/effect-octokit/refs';
+import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
@@ -9,7 +9,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { validRepository } from '@/domain/repository-name.ts';
-import { rawFile, rawJsonFile } from '@/github/raw.ts';
+import { rawJsonFile } from '@/github/raw.ts';
 import {
 	blobTreeSchema,
 	commitSchema,
@@ -19,9 +19,10 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { gitRepository, readEndpoint, restRepository } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
+import { shaPattern } from '@/kernel/schema/ids.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
 
 export interface TreeEntry {
@@ -39,7 +40,7 @@ export interface SnapshotSource {
 }
 
 export function readFile(
-	github: GitHubRequests,
+	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
 	path: string,
 	ref: string,
@@ -93,7 +94,7 @@ export function revisionFiles(
 }
 
 function matchingTags(
-	github: GitHubRequests,
+	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
 	prefixes: readonly string[],
 	token: string,
@@ -119,8 +120,7 @@ function matchingTags(
 }
 
 export function snapshotSource(
-	github: GitHubRequests,
-	transport: Fetcher,
+	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote'>,
 	repository: { name: string; id?: number; revision?: string | undefined },
 	token: string,
 ): Effect.Effect<SnapshotSource, DomainError> {
@@ -133,9 +133,15 @@ export function snapshotSource(
 			'GET /repos/{owner}/{repo}',
 			restRepository(name),
 		);
-		const remote = gitRepository(transport, name, hidden ? token : undefined);
-		const resolved = yield* refCommit(remote, revision ?? `refs/heads/${defaultBranch}`);
-		const commitSha = Option.isSome(resolved) ? resolved.value : (yield* readEndpoint(
+		const remote = github.gitRemote?.(name, hidden ? token : '');
+		// Only branch heads are guaranteed commits. Tags and arbitrary object IDs can name trees or blobs.
+		const resolved = remote && !(revision && shaPattern.test(revision))
+			? yield* resolve(remote, revision ?? `refs/heads/${defaultBranch}`).pipe(
+				Effect.orElseSucceed(() => undefined),
+			)
+			: undefined;
+		const branch = resolved?.kind === 'ref' && !resolved.others.length && resolved.name.startsWith('refs/heads/');
+		const commitSha = branch ? resolved.ref.oid : (yield* readEndpoint(
 			github,
 			commitSchema,
 			token,
@@ -155,13 +161,13 @@ export function snapshotSource(
 			repository: { id: id ?? repositoryId, name, defaultBranch },
 			sha: commitSha,
 			entries: tree.tree,
-			read: hidden ? api : path =>
-				rawFile(transport, name, commitSha, path).pipe(
+			read: hidden || !remote ? api : path =>
+				publicFileAtCommit(remote, commitSha, path).pipe(
 					Effect.flatMap(Option.match({ onNone: () => api(path), onSome: Effect.succeed })),
 				),
 			tags: prefixes => {
 				const fallback = () => matchingTags(github, name, prefixes, token);
-				if (!prefixes.length) return fallback();
+				if (!remote || !prefixes.length) return fallback();
 				const names = prefixes.map(prefix => tagRefPrefix + prefix);
 				return listRefs(remote, names).pipe(
 					Effect.map(({ refs }) =>

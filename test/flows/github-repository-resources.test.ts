@@ -4,8 +4,76 @@ import { snapshotSource } from '@/github/contents.ts';
 import { githubRequests } from '@/github/transport.ts';
 import { dispatchWorkflowRun } from '@/github/workflow-run-resources.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { discoverGitHub } from '@/tooling/discover.ts';
 
 const repository = { id: 1, full_name: 'octo/widget', owner: { id: 2 }, default_branch: 'trunk', private: true };
+
+test('discovery rejects a tree SHA even when the tree would require no file reads', async () => {
+	const revision = 'b'.repeat(40);
+	const paths: string[] = [];
+	const github = githubRequests(async input => {
+		const path = new URL(String(input)).pathname;
+		paths.push(path);
+		if (path === '/repos/octo/widget') return Response.json(repository);
+		if (path.endsWith('/git/trees/' + revision)) return Response.json({ truncated: false, tree: [] });
+		return new Response(null, { status: 404 });
+	});
+	await Effect.runPromise(Effect.flip(snapshotSource(github, { name: repository.full_name, revision }, 'token')));
+	expect(paths).toEqual(['/repos/octo/widget', `/repos/octo/widget/commits/${revision}`]);
+});
+
+test('enterprise discovery resolves an empty revision and reads public files and releases on the selected host', async () => {
+	const sha = 'a'.repeat(40);
+	const base = 'https://git.example.test/api/v3/repos/octo/widget';
+	const calls: [string, string | null][] = [];
+	const transport: Fetcher = async (input, init) => {
+		const url = new URL(String(input));
+		calls.push([url.origin + url.pathname, new Headers(init?.headers).get('authorization')]);
+		if (url.pathname.endsWith('/widget')) return Response.json({ ...repository, private: false });
+		if (url.pathname.endsWith('/commits/trunk')) {
+			return Response.json({ sha, commit: { verification: { verified: true } } });
+		}
+		if (url.pathname.endsWith('/git/trees/' + sha)) {
+			return Response.json({ truncated: false, tree: [{ path: 'README.md', mode: '100644', type: 'blob' }] });
+		}
+		if (url.pathname.endsWith('/contents/README.md')) {
+			return Response.json({ encoding: 'base64', size: 2, content: btoa('ok') });
+		}
+		return new Response(null, { status: 404 });
+	};
+	const env = { GH_HOST: 'git.example.test', GH_ENTERPRISE_TOKEN: 'enterprise', GH_TOKEN: 'public' };
+	const { snapshot, verification } = await Effect.runPromise(discoverGitHub('octo/widget@', env, transport));
+	expect(snapshot.files['README.md']).toBe('ok');
+	await Effect.runPromise(
+		verification.github('GET /repos/{owner}/{repo}/releases/latest', { owner: 'octo', repo: 'widget' }),
+	);
+	expect(calls).toEqual(['', '/commits/trunk', '/git/trees/' + sha, '/contents/README.md', '/releases/latest']
+		.map(path => [base + path, 'Bearer enterprise']));
+});
+
+test('CLI discovery fails if a listed file disappears while the shared source still returns null', async () => {
+	const sha = 'c'.repeat(40);
+	const transport: Fetcher = async input => {
+		switch (new URL(String(input)).pathname) {
+			case '/repos/octo/widget':
+				return Response.json(repository);
+			case '/repos/octo/widget/commits/v1':
+				return Response.json({ sha, commit: { verification: { verified: true } } });
+			case `/repos/octo/widget/git/trees/${sha}`:
+				return Response.json({ truncated: false, tree: [{ path: 'README.md', mode: '100644', type: 'blob' }] });
+			default:
+				return new Response(null, { status: 404 });
+		}
+	};
+	const source = await Effect.runPromise(
+		snapshotSource(githubRequests(transport), { name: repository.full_name, revision: 'v1' }, 'token'),
+	);
+	expect(await Effect.runPromise(source.read('README.md'))).toBeNull();
+	const error = await Effect.runPromise(
+		Effect.flip(discoverGitHub('octo/widget@v1', { GH_TOKEN: 'token' }, transport)),
+	);
+	expect(error.message).toContain(`README.md at ${sha}`);
+});
 
 test('a tag directory prefix excludes neighboring directories', async () => {
 	const sha = 'a'.repeat(40);
@@ -24,7 +92,7 @@ test('a tag directory prefix excludes neighboring directories', async () => {
 		}
 	};
 	const source = await Effect.runPromise(
-		snapshotSource(githubRequests(transport), transport, { name: repository.full_name, id: repository.id }, 'token'),
+		snapshotSource(githubRequests(transport), { name: repository.full_name, id: repository.id }, 'token'),
 	);
 	expect(await Effect.runPromise(source.tags(['pkg/lib/']))).toEqual(['pkg/lib/v1']);
 });

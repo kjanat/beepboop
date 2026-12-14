@@ -65,7 +65,7 @@ export const execute = Effect.fn('GitHub.request')(function*<A>(
 	operation: string,
 	token: GitHubAuth,
 	send: (client: GitHubClient) => Effect.Effect<A, GitHubError | DomainError>,
-	readOnlyGraphql = false,
+	{ readOnlyGraphql = false, baseUrl = githubApiOrigin }: { readOnlyGraphql?: boolean; baseUrl?: string } = {},
 ) {
 	const clock = yield* Clock.Clock;
 	let description = operation.split('?')[0] ?? operation;
@@ -76,6 +76,7 @@ export const execute = Effect.fn('GitHub.request')(function*<A>(
 	const answered = Effect.gen(function*() {
 		attempt++;
 		const client = yield* makeGitHubClient(transport, {
+			baseUrl,
 			beforeRequest: request => Effect.sync(() => {
 				description = `${request.method} ${new URL(request.url).pathname}`;
 				return request;

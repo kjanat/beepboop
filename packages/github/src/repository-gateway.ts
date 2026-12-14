@@ -194,7 +194,7 @@ export class RepositoryGateway {
 	}
 	snapshotSource(name: string, id: number, revision?: string): Effect.Effect<SnapshotSource, DomainError> {
 		return this.token(name, id).pipe(
-			Effect.flatMap(token => snapshotSource(this, this.transport, { name, id, revision }, token)),
+			Effect.flatMap(token => snapshotSource(this, { name, id, revision }, token)),
 		);
 	}
 	publicJsonFile(file: PublicRepositoryJsonFile): Effect.Effect<LoadedPreset | undefined, DomainError> {

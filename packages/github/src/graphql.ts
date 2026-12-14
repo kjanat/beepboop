@@ -27,5 +27,5 @@ export function githubGraphql<Op extends GitHubOperation>(
 					return yield* precondition(reason);
 				}),
 			}),
-		), operation.kind === 'query');
+		), { readOnlyGraphql: operation.kind === 'query' });
 }

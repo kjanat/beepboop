@@ -9,7 +9,7 @@ import { upstream } from '@/domain/problems/domain-error.ts';
 import type { GitHubAuth } from '@/github/execute.ts';
 import { execute, GitHubRejection } from '@/github/execute.ts';
 import { githubGraphql } from '@/github/graphql.ts';
-import { githubUserAgent } from '@/github/origins.ts';
+import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
 
 export type { GitHubAuth } from '@/github/execute.ts';
 export { GitHubRejection, githubApiVersion, makeGitHubClient, rateLimited } from '@/github/execute.ts';
@@ -53,23 +53,28 @@ export function githubEndpoint<R extends Route>(
 	route: R,
 	...args: ArgumentsOf<R>
 ): Effect.Effect<unknown, DomainError> {
-	return execute(transport, route, token, client => client.request(route, ...args)).pipe(
-		Effect.flatMap(response => {
-			if (response.status === 204) return Effect.succeed(null);
-			if (/json/i.test(response.headers['content-type'] ?? '') && response.data !== undefined) {
-				return Effect.succeed(response.data);
-			}
-			const data: unknown = response.data;
-			return Effect.try({
-				try: (): unknown => JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : String(data)),
-				catch: () => upstream('github', `GitHub sent invalid JSON on ${route}`),
-			});
-		}),
-		Effect.catchIf(
-			error => route.startsWith('GET ') && error instanceof GitHubRejection && error.status === 404,
-			() => Effect.succeed(null),
-		),
-	);
+	return restEndpoint(transport)(token, route, ...args);
+}
+
+export function restEndpoint(transport: Fetcher, baseUrl = githubApiOrigin): GitHubRequests['endpoint'] {
+	return (token, route, ...args) =>
+		execute(transport, route, token, client => client.request(route, ...args), { baseUrl }).pipe(
+			Effect.flatMap(response => {
+				if (response.status === 204) return Effect.succeed(null);
+				if (/json/i.test(response.headers['content-type'] ?? '') && response.data !== undefined) {
+					return Effect.succeed(response.data);
+				}
+				const data: unknown = response.data;
+				return Effect.try({
+					try: (): unknown => JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : String(data)),
+					catch: () => upstream('github', `GitHub sent invalid JSON on ${route}`),
+				});
+			}),
+			Effect.catchIf(
+				error => route.startsWith('GET ') && error instanceof GitHubRejection && error.status === 404,
+				() => Effect.succeed(null),
+			),
+		);
 }
 
 export function readEndpoint<S extends Contract, R extends Route>(
@@ -89,7 +94,7 @@ export class GitHubTransport extends Context.Service<GitHubTransport, GitHubRequ
 export function githubRequests(transport: Fetcher): GitHubRequests {
 	return {
 		gitRemote: (repository, token) => gitRepository(transport, repository, token),
-		endpoint: (token, route, ...args) => githubEndpoint(transport, token, route, ...args),
+		endpoint: restEndpoint(transport),
 		graphql: (token, operation, variables) => githubGraphql(transport, token, operation, variables),
 	};
 }
