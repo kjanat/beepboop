@@ -1,0 +1,158 @@
+import { expect, test } from 'bun:test';
+import { publishWorkflow } from '@root/test/support/repositories.ts';
+import type { World } from '@root/test/support/world.ts';
+import { eachWorld, epoch } from '@root/test/support/world.ts';
+import { Effect } from 'effect';
+import { Automation } from '@/automation/service.ts';
+import { requestGrant } from '@/credentials/grant.ts';
+import { beepboopActor } from '@/domain/audit.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { createExecution, inState } from '@/release/domain/execution/execution.ts';
+import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { reviewGrants } from '@/server/scheduled/grants.ts';
+
+let world: World;
+eachWorld(created => {
+	world = created;
+});
+
+const day = 86_400_000;
+const alias = 'crates-io';
+const names = ['widget', 'helper'];
+const packages = names.map(name => `pkg:cargo/${name}`);
+
+async function setup(bootstrap: boolean) {
+	const repository = world.github.create('octo/widget', {
+		'Cargo.toml': '[workspace]\nmembers = ["widget", "helper"]\n',
+		...Object.fromEntries(
+			names.map(name => [`${name}/Cargo.toml`, `[package]\nname = "${name}"\nversion = "1.0.0"\n`]),
+		),
+		'.github/workflows/publish.yml': publishWorkflow,
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['cargo', 'workflow'],
+			streams: {
+				main: { packages, release: { workflow: { file: 'publish.yml', publications: packages } } },
+			},
+		}),
+	});
+	return world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		const ready = yield* requireReady(yield* service.catalog.refresh(repository.name, repository.id));
+		yield* service.vault().replace(alias, 'fixture', beepboopActor);
+		const grant = {
+			delivery: 'runtime',
+			alias,
+			operation: 'release',
+			workflow: 'publish.yml',
+			ref: 'refs/heads/main',
+		};
+		yield* service.vault().grant(
+			yield* requestGrant({
+				...grant,
+				id: 'target',
+				repository: repository.name,
+				repositoryId: repository.id,
+				...(bootstrap ? { bootstrap: { manager: 'cargo', stream: 'main', packages } } : {}),
+			}),
+			beepboopActor,
+		);
+		yield* service.vault().grant(
+			yield* requestGrant({
+				...grant,
+				id: 'other',
+				repository: 'octo/other',
+				repositoryId: repository.id + 1,
+			}),
+			beepboopActor,
+		);
+		for (const [index, name] of names.entries()) {
+			const version = `1.0.${index}`;
+			const execution = yield* createExecution(ready, {
+				stream: defaultStreamName,
+				operation: 'release',
+				trigger: parseExecutionTrigger(`release-${name}`),
+				sourceSha: world.github.head(repository),
+				version,
+			});
+			yield* service.coordinators.enqueue(
+				repository.id,
+				inState({
+					...execution,
+					runId: index + 10,
+					publications: [{
+						id: `pkg:cargo/${name}`,
+						manager: 'cargo',
+						name,
+						version,
+						required: true,
+						outcome: 'succeeded',
+					}],
+				}, 'succeeded'),
+			);
+		}
+		return ready;
+	}));
+}
+function registry(failHelper: boolean) {
+	world.network.serve('crates.io', request => {
+		const name = new URL(request.url).pathname.split('/').at(-2) ?? '';
+		if (name === 'helper' && failHelper) return new Response(null, { status: 503 });
+		const index = names.indexOf(name);
+		return Response.json({
+			version: {
+				crate: name,
+				num: `1.0.${index}`,
+				checksum: 'abcd',
+				yanked: false,
+				trustpub_data: { provider: 'github', repository: 'octo/widget', run_id: String(10 + index) },
+			},
+		});
+	});
+}
+
+test('retire a bootstrap grant only after every covered package has trusted publishing evidence', async () => {
+	const ready = await setup(true);
+	registry(true);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(true);
+		registry(false);
+		yield* reviewGrants(service, ready, epoch + 1);
+		expect(yield* service.grants.has('target')).toBe(true);
+		yield* reviewGrants(service, ready, epoch + day);
+		expect(yield* service.grants.has('target')).toBe(false);
+		expect(yield* service.grants.has('other')).toBe(true);
+		expect(yield* service.credentials.activeVersion(alias)).toBe(1);
+		expect((yield* service.store.activity()).filter(event => event.action === 'grant.revoke')).toHaveLength(1);
+	}));
+});
+
+test('record one review notice for a permanent grant and leave the grant in place', async () => {
+	const ready = await setup(false);
+	registry(false);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* Effect.all([reviewGrants(service, ready, epoch), reviewGrants(service, ready, epoch)], { concurrency: 2 });
+		yield* reviewGrants(service, ready, epoch + day);
+		expect(yield* service.grants.has('target')).toBe(true);
+		const notices = (yield* service.store.activity()).filter(event => event.action === 'grant.review');
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.target).toContain('trusted publishing verified');
+	}));
+});
+
+test('flag stale runtime bindings independently of the alias without revoking them', async () => {
+	const ready = await setup(false);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		const [grant] = yield* service.grants.list({ repositoryId: ready.id });
+		if (!grant) throw new Error('Missing fixture grant');
+		yield* service.vault().grant({ ...grant, id: 'stale', alias: 'custom', workflow: 'old.yml' }, beepboopActor);
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('stale')).toBe(true);
+		const notices = (yield* service.store.activity()).filter(event => event.action === 'grant.review');
+		expect(notices.some(event => event.target.includes('custom (stale) — no matching credential binding'))).toBe(true);
+	}));
+});

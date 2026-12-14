@@ -8,7 +8,6 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { actionReleaseWorkflowFile, setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import { crateScript } from '@/publication/crate-script.ts';
 import { defaultTagPrefix, goModuleTags, refreshedCommands, suggestedCommands } from '@/setup/editing/commands.ts';
 import type { RepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 import type { SetupPreparationWorkflow, SetupWorkflow } from '@/setup/types.ts';
@@ -86,8 +85,6 @@ export function fillSetupChoiceDefaultsFromRepository(
 					? [build, publication].filter(Boolean).join('\n')
 					: workflow.commands;
 				const commands = refreshedCommands(operation, combined, scope, candidates, context);
-				const generated = commands !== ''
-					&& (commands === suggestedCommands(operation, scope, context) || crateScript(commands));
 				const source = snapshot.files[workflowPath(workflow.file)];
 				const tagged = source === undefined || workflowActions(source).has('publish-refs');
 				return {
@@ -95,10 +92,6 @@ export function fillSetupChoiceDefaultsFromRepository(
 					commands,
 					...(operation === releaseOperation && stream.actionRelease
 						? { tagPrefix: workflow.tagPrefix ?? actionPrefix }
-						: {}),
-					...(operation === releaseOperation && generated && !workflow.credentials
-							&& scope.packages.some(pkg => pkg.manager === 'cargo')
-						? { credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' } }
 						: {}),
 					...(operation === releaseOperation && tagged && !workflow.tagPrefix && !workflow.binaries
 							&& !stream.observe?.length
@@ -112,14 +105,9 @@ export function fillSetupChoiceDefaultsFromRepository(
 			const operations = stream.operations?.map(entry => {
 				const scope = { name: stream.name, packages: chosen.filter(pkg => entry.publications.includes(pkg.id)) };
 				const commands = refreshedCommands(releaseOperation, entry.commands, scope, candidates, context);
-				const generated = commands !== ''
-					&& (commands === suggestedCommands(releaseOperation, scope, context) || crateScript(commands));
 				return {
 					...entry,
 					commands,
-					...(generated && !entry.credentials && scope.packages.some(pkg => pkg.manager === 'cargo')
-						? { credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' } }
-						: {}),
 				};
 			});
 			const publishWhen = stream.publishWhen ?? stored?.release?.publishWhen;

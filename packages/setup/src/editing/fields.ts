@@ -24,6 +24,7 @@ export const choicesEditors = { streams: 'control', actionsRevision: 'control' }
 	ChoicesField
 >;
 export const streamEditors = {
+	bootstrap: 'control',
 	name: 'control',
 	packages: 'control',
 	mustPublish: 'control',

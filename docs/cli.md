@@ -210,7 +210,8 @@ Shared-version preparations follow the stream's publication policy instead.
 ```sh
 beepboop secrets list
 printf '%s' "$TOKEN" | beepboop secrets set crates-io
-beepboop secrets grant owner/repository crates-io --operation release
+beepboop secrets grant owner/repository crates-io --bootstrap cargo
+beepboop secrets grant owner/repository npm-token --bootstrap npm
 beepboop secrets revoke GRANT_ID
 ```
 
@@ -228,8 +229,14 @@ secret that the PR's workflows request, for runtime delivery to that operation's
 workflow. It grants nothing when someone else merges the PR, when a generated
 file changed before the merge, or when no value is stored under the name.
 
-`secrets grant` lets one stream operation of a repository use a secret. The
-alias must appear in that stream's `credentials` list in `.github/beepboop.json`.
+`secrets grant --bootstrap npm` and `--bootstrap cargo` limit runtime access
+to first publications through `actions/publish`. The alias can have any name.
+`secrets list` shows the stream, operation and registry for these grants.
+Beepboop retires them after verifying trusted publishing for all covered
+packages. See [first publication](automation.md#publish-a-new-crate-for-the-first-time).
+
+Without `--bootstrap`, grants stay in place until revoked. Ordinary runtime
+grants require the alias in the stream's `credentials` list in `.github/beepboop.json`.
 `--stream` defaults to the only stream, and `--operation` defaults to `release`.
 `--delivery runtime`, the default, makes the credentials action fetch the value
 during the run, for the granted workflow file, ref and environment. With

@@ -7,7 +7,11 @@ import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
-import { setupChoicesInputCodec, setupChoicesReadableCodec } from '@/domain/setup-choices-and-requests.ts';
+import {
+	setupBootstrap,
+	setupChoicesInputCodec,
+	setupChoicesReadableCodec,
+} from '@/domain/setup-choices-and-requests.ts';
 import { publishWhenSchema, versionLandingSchema, versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionSourceWrittenAsTextSchema } from '@/domain/version-tags.ts';
@@ -40,6 +44,13 @@ const actionReleaseOffer = mutableStruct({
 });
 export const setupPlan = mutableStruct({
 	actionReleaseOffer: Schema.optional(actionReleaseOffer),
+	bootstrapOffers: Schema.optional(mutableArray(mutableStruct({
+		...setupBootstrap.fields,
+		stream: streamNameSchema,
+		file: Schema.String,
+		packages: strings,
+		stored: Schema.Boolean,
+	}))),
 	publishingChecks: Schema.optional(mutableArray(mutableStruct({
 		file: Schema.String,
 		subject: Schema.String,

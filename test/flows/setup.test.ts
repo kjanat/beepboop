@@ -954,6 +954,7 @@ test('generated npm setup explains the grant and publication trigger without add
 		LICENSE: licenseText,
 	}, 'master');
 	const api = bearer(world, await world.cliSession());
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 404 }));
 	const choices = credentialChoices('release-widget.yml', 'beepboop publish');
 	const stream = defined(choices.streams[0]);
 	const release = defined(stream.release);
@@ -965,12 +966,14 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(plan.blockers).toEqual([]);
 	expect(plan.edits.map(edit => edit.after).join('\n')).not.toContain('npm-token');
 	const body = setupBody(plan, context);
-	expect(body).toContain('### Publishing to npm');
+	expect(body).toContain('### Registry publishing');
 	expect(body).toContain('npm trusted publishing');
-	expect(body).toContain('beepboop secrets list');
-	expect(body).toContain('{"NODE_AUTH_TOKEN":"npm-token"}');
+	expect(body).not.toContain('beepboop secrets list');
+	expect(body).toContain('npm has no publication for `widget`');
 	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
-	expect(body).toContain(`${grant} npm-token`);
+	expect(body).toContain(
+		'beepboop secrets grant --stream main --operation release --bootstrap npm -- octo/widget npm-token',
+	);
 	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
 	expect(body).toContain('publishes after checks pass');
 
@@ -2025,7 +2028,7 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 	);
 	expect(plan.blockers).toEqual([]);
 	const operation = plan.choices.streams[0]?.operations?.[0];
-	expect([operation?.commands, operation?.credentials]).toEqual([ledgerCommand, { CARGO_REGISTRY_TOKEN: 'crates-io' }]);
+	expect([operation?.commands, operation?.credentials]).toEqual([ledgerCommand, undefined]);
 	const workflow = plan.edits.find(edit => edit.path === '.github/workflows/publish-crates.yml')?.after ?? '';
 	expect(workflow).toContain('kjanat/beepboop/actions/publish@v1');
 	expect(workflow).not.toContain('cargo publish');
@@ -2060,6 +2063,7 @@ const lintChoices = (commands: string): SetupChoices => ({
 			existingTriggers: 'keep-and-report',
 			commands,
 			publicationSteps: {},
+			credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 			needs: ['release'],
 			publications: lintCrates,
 		}],
@@ -2569,7 +2573,7 @@ describe('a saved plain crate publish script', () => {
 	}
 });
 
-test('a refreshed crate setup publishes every selected crate in order, with a token, tags and a GitHub release', async () => {
+test('a refreshed crate setup publishes every selected crate in order, with trusted publishing, tags and a GitHub release', async () => {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
 		'Cargo.toml':
@@ -2614,12 +2618,12 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	);
 	expect(plan.blockers).toEqual([]);
 	expect(plan.choices.streams[0]?.publishWhen).toBe('approved-in-beepboop');
-	expect(plan.choices.streams[0]?.release?.credentials).toEqual({ CARGO_REGISTRY_TOKEN: 'crates-io' });
+	expect(plan.choices.streams[0]?.release?.credentials).toBeUndefined();
 	const configuration = decodeSync(
 		mutableStruct({
 			streams: mutableStruct({
 				main: mutableStruct({
-					credentials: mutableArray(Schema.String),
+					credentials: Schema.optional(mutableArray(Schema.String)),
 					release: mutableStruct({
 						publishWhen: Schema.String,
 						workflow: looseStruct({ publications: mutableArray(Schema.String) }),
@@ -2629,7 +2633,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 		}),
 		withDefaultPreset(plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? '{}'),
 	);
-	expect(configuration.streams.main.credentials).toEqual(['crates-io']);
+	expect(configuration.streams.main.credentials ?? []).toEqual([]);
 	expect(configuration.streams.main.release.publishWhen).toBe('approved-in-beepboop');
 	expect(configuration.streams.main.release.workflow).toMatchObject({
 		refs: { phase: 'version', prefix: 'v' },
@@ -2654,7 +2658,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	expect(plan.choices.streams[0]?.release?.commands).toBe(ledgerCommand);
 	expect(steps.find(step => step.id === 'beepboop_publish')).toMatchObject({
 		uses: 'kjanat/beepboop/actions/publish@v1',
-		with: { credentials: JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
+		env: { CARGO_REGISTRY_TOKEN: '${{ steps.beepboop_crates_auth.outputs.token }}' },
 	});
 	expect(steps.map(step => step.uses ?? step.id).filter(step => /publish-(?:refs|release)|report/.test(step ?? '')))
 		.toEqual(['kjanat/beepboop/actions/publish-refs@v1', 'kjanat/beepboop/actions/publish-release@v1']);

@@ -26,7 +26,7 @@ import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
 import { optionId, selected, setupOptions } from '@/setup/options.ts';
-import { npmPublishingSteps } from '@/setup/summary.ts';
+import { registryPublishingSteps } from '@/setup/summary.ts';
 import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
 function binaryOrigin(build: BinaryBuild): string {
@@ -200,7 +200,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 	const held = plan.notes.filter(note => note.endsWith(heldNote));
 	const notes = plan.notes.filter(note => !note.endsWith(heldNote));
 	const commit = `https://github.com/${plan.repository}/commit/${plan.sourceSha}`;
-	const npm = npmPublishingSteps(plan, context);
+	const publishing = registryPublishingSteps(plan, context);
 	const sections = [
 		`Beepboop inspected [\`${plan.sourceSha.slice(0, 12)}\`](${commit}), the head of \`${defaultBranch}\`.`,
 		...(changes.length ? [`### What changes\n\n${changes.join('\n')}`] : []),
@@ -211,7 +211,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 		...(triggers.length ? [`${existingTriggersQuestion}:\n\n${triggers.map(line => `- ${line}`).join('\n')}`] : []),
 		'Change `versionScope`, workflows and `existingTriggers` in Beepboop under Repositories, Edit release setup.',
 		releaseAfterMergeBox(release),
-		...(npm.length ? ['### Publishing to npm', ...npm] : []),
+		...(publishing.length ? ['### Registry publishing', ...publishing] : []),
 		...(plan.releasePlanMarkdownLines?.length ? [mentionFree(plan.releasePlanMarkdownLines.join('\n').trimEnd())] : []),
 		...(notes.length ? [notes.map(note => `- ${noteMarkdown(plan, note)}`).join('\n')] : []),
 		...(update && plan.edits.length ? [changeDetails(plan.edits)] : []),

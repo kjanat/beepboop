@@ -1134,17 +1134,29 @@ function integrate(
 		}
 		if (choice.commands.trim()) {
 			if (steps.some(step => step.id === 'beepboop_publish')) fail('step ID beepboop_publish is already used');
+			const cargo = ledger && !credentials.CARGO_REGISTRY_TOKEN
+				&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
+			if (cargo && steps.some(step => step.id === 'beepboop_crates_auth')) {
+				fail('step ID beepboop_crates_auth is already used');
+			}
 			steps.push(
 				...(ledger
-					? [...(mise ? [{ uses: pinned('mise') }] : []), {
-						id: 'beepboop_publish',
-						name: 'Publish selected packages',
-						uses: action('publish'),
-						with: {
-							'execution-id': expression(`steps.${id}.outputs.execution-id`),
-							...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+					? [
+						...(mise ? [{ uses: pinned('mise') }] : []),
+						...(cargo ? [{ id: 'beepboop_crates_auth', uses: pinned('cratesAuth'), 'continue-on-error': true }] : []),
+						{
+							id: 'beepboop_publish',
+							...(cargo
+								? { env: { CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
+								: {}),
+							name: 'Publish selected packages',
+							uses: action('publish'),
+							with: {
+								'execution-id': expression(`steps.${id}.outputs.execution-id`),
+								...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+							},
 						},
-					}]
+					]
 					: commandSteps({ id: 'beepboop_publish', name: 'Publish selected packages', run: choice.commands })),
 			);
 		}

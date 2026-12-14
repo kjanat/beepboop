@@ -69,9 +69,12 @@ export class AuditStore {
 	}
 	record(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError> {
 		return Effect.clockWith(clock => {
+			// Reviews can race across overlapping sweeps. Their target includes the immutable grant ID.
+			const review = action === 'grant.review';
+			const insert = 'INSERT INTO audit(id,actor,actor_json,action,target,created_at) VALUES(?,?,?,?,?,?)';
 			return this.sql.run(
-				'INSERT INTO audit(id,actor,actor_json,action,target,created_at) VALUES(?,?,?,?,?,?)',
-				crypto.randomUUID(),
+				review ? `${insert} ON CONFLICT(id) DO NOTHING` : insert,
+				review ? `grant.review:${target}` : crypto.randomUUID(),
 				formatActor(actor),
 				JSON.stringify(actor),
 				action,

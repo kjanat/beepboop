@@ -33,7 +33,13 @@ import type { Edit } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
+import type {
+	ClaimStep,
+	LedgerPackage,
+	NextStep,
+	PublishReport,
+	ReportStep,
+} from '@/domain/publication-ledger-protocol.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import type { RefPlan, RefState, TagSignerBinding } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
@@ -441,6 +447,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 					: step;
 			}),
 			'coordinator.publishNext',
+			{ executionId: id },
+		);
+	}
+	claimedPackage(id: ExecutionId, identity: RunIdentity, purl: string): Promise<LedgerPackage> {
+		return this.serial(
+			PublicationLedger.use(ledger => ledger.claimedPackage(id, identity, purl)),
+			'coordinator.claimedPackage',
 			{ executionId: id },
 		);
 	}

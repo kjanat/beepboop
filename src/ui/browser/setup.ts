@@ -60,7 +60,13 @@ const publishingLabels: Record<PublishWhen, string> = {
 
 const sessions = new WeakMap<
 	HTMLFormElement,
-	{ plan: SetupPlan; choices: () => Result.Result<SetupChoices, Refused>; reviewed?: string; takeOver?: string }
+	{
+		plan: SetupPlan;
+		refreshOffers: (plan: SetupPlan) => void;
+		choices: () => Result.Result<SetupChoices, Refused>;
+		reviewed?: string;
+		takeOver?: string;
+	}
 >();
 function editor(form: HTMLFormElement, plan: SetupPlan) {
 	form.replaceChildren();
@@ -361,7 +367,11 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				const started = starts.filter(({ input }) => !releasing.disabled && !input.disabled && input.checked).map(
 					entry => entry.channel,
 				);
+				const bootstrap = grants.filter(grant => grant.stream === name.value && grant.input.checked).map(grant =>
+					grant.request
+				);
 				const extra: Record<string, unknown> = {
+					...(bootstrap.length ? { bootstrap } : {}),
 					...(action?.value === 'source'
 						? { actionRelease: { kind: 'source' } }
 						: action?.value === 'distribution'
@@ -459,14 +469,49 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	const result = element('div');
 	result.className = 'setup-result';
 	result.setAttribute('aria-live', 'polite');
-	form.append(preview, apply, takeOver, result);
+	const access = element('div');
+	access.dataset.field = 'bootstrap';
+	form.append(access, preview, apply, takeOver, result);
+	const renderOffers = (proposal: SetupPlan) => {
+		access.replaceChildren();
+		if (proposal.bootstrapOffers?.length) {
+			hint(
+				access,
+				'First publication needs a registry token. After publishing, configure trusted publishing for the next release. Beepboop retires temporary access once it verifies trusted publishing for every covered package.',
+			);
+		}
+		return (proposal.bootstrapOffers ?? []).map(({ stream, operation, manager, alias, packages, stored }) => {
+			const input = element('input');
+			input.type = 'checkbox';
+			input.disabled = !stored;
+			const selected = proposal.choices.streams.find(entry => entry.name === stream);
+			input.checked = stored
+				&& !!selected?.bootstrap?.some(entry =>
+					entry.operation === operation && entry.manager === manager && entry.alias === alias
+				);
+			label(
+				access,
+				`Allow ${stream}/${operation} to use ${alias} for first publication of ${packages.join(', ')}`,
+				input,
+			);
+			if (!stored) hint(access, `Store ${alias} in Credentials and reopen setup to enable this option.`);
+			return { stream, input, request: { operation, manager, alias } };
+		});
+	};
+	let grants = renderOffers(plan);
 	feedbackFor(form);
 	const choices = (): Result.Result<SetupChoices, Refused> =>
 		Result.all(readers.map(read => read())).pipe(Result.map(streams => ({
 			streams: streams.filter((stream): stream is NonNullable<typeof stream> => stream !== undefined),
 			...(revision.value ? { actionsRevision: revision.value } : {}),
 		})));
-	sessions.set(form, { plan, choices });
+	sessions.set(form, {
+		plan,
+		choices,
+		refreshOffers: proposal => {
+			grants = renderOffers(proposal);
+		},
+	});
 	function invalidate() {
 		const session = sessions.get(form);
 		if (session) {
@@ -500,6 +545,16 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 		}
 		paragraph.append(message.slice(start));
 		result.append(paragraph);
+	}
+	for (const stream of plan.choices.streams) {
+		for (const grant of stream.bootstrap ?? []) {
+			result.append(
+				element(
+					'p',
+					`Owner merge grants temporary ${grant.manager} access via ${grant.alias} to ${stream.name}/${grant.operation}.`,
+				),
+			);
+		}
 	}
 	if (plan.prior) {
 		const link = element(
@@ -552,6 +607,7 @@ export function setup(form: HTMLFormElement, action: string) {
 			delete session.reviewed;
 			const plan = yield* api(routes.setupPreview, { repository, choices });
 			session.plan = plan;
+			session.refreshOffers(plan);
 			if (!plan.blockers.length) session.reviewed = identity;
 			if (takeOverAllowed(plan)) session.takeOver = identity;
 			review(form, plan);

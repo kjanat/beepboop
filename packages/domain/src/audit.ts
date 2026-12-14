@@ -52,6 +52,7 @@ export const auditActions = [
 	'execution.retry',
 	'execution.start',
 	'execution.start-set',
+	'grant.review',
 	'grant.revoke',
 	'hooks.update',
 	'inbox.dead',

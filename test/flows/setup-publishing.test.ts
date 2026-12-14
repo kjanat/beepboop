@@ -95,7 +95,7 @@ jobs:
 			const path = new URL(request.url).pathname;
 			if (path.includes('/trusted_publishing/')) {
 				publisherChecks++;
-				expect(request.headers.get('Authorization')).toBe('Bearer fixture-owner-token');
+				expect(request.headers.get('Authorization')).toBe(alias === 'crates-io' ? null : 'Bearer fixture-owner-token');
 				return Response.json({
 					github_configs: [{
 						crate: 'tool',

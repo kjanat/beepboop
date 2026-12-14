@@ -26,6 +26,7 @@ const auditActionLabels = {
 	'execution.retry': 'Execution retried',
 	'execution.start': 'Execution started',
 	'execution.start-set': 'Release set started',
+	'grant.review': 'Review permanent grant',
 	'grant.revoke': 'Grant revoked',
 	'hooks.update': 'Hook references updated',
 	'inbox.dead': 'Webhook event dropped',

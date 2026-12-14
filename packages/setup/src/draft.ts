@@ -57,6 +57,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
+import { bootstrapOffers } from '@/setup/bootstrap.ts';
 import {
 	fillSetupChoiceDefaultsFromRepository,
 	withDependencies,
@@ -288,12 +289,28 @@ function draftSetup(
 		const publishingChecks = baseline.publishing
 			? yield* checkPublishing(snapshot, inventory, choices, baseline.publishing)
 			: [];
+		const offers = baseline.publishing ? yield* bootstrapOffers(drafts, baseline.publishing) : [];
+		const invalidBootstrap = choices.streams.flatMap(stream => (stream.bootstrap ?? []).flatMap(request => {
+			const matching = offers.find(offer =>
+				offer.stream === stream.name && offer.operation === request.operation && offer.manager === request.manager
+				&& offer.alias === request.alias
+			);
+			if (!matching) {
+				return [
+					`${stream.name}: bootstrap access requires an unpublished ${request.manager} package in a generated publishing workflow.`,
+				];
+			}
+			return matching.stored
+				? []
+				: [`${stream.name}: store ${request.alias} in Beepboop before requesting first-publication access.`];
+		}));
 		const plan = {
 			...drafts,
+			...(offers.length ? { bootstrapOffers: offers } : {}),
 			repositoryPolicies,
 			...(actionReleaseOffer(snapshot) ? { actionReleaseOffer: actionReleaseOffer(snapshot) } : {}),
 			...(publishingChecks.length ? { publishingChecks } : {}),
-			blockers: [...ineligible, ...unversioned, ...drafts.blockers],
+			blockers: [...invalidBootstrap, ...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
 				...policyNotes,
 				...added,

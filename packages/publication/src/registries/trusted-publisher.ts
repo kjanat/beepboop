@@ -1,0 +1,109 @@
+import { Effect, Schema } from 'effect';
+import { base64 } from '@/kernel/crypto/base64.ts';
+import { responseJson } from '@/kernel/http/body.ts';
+import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { registryRequest } from '@/publication/registries/verification.ts';
+
+const npm = 'https://registry.npmjs.org';
+const cargo = 'https://crates.io/api/v1/crates';
+const slsa = 'https://slsa.dev/provenance/v1';
+
+const npmVersion = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	dist: Schema.Struct({ integrity: Schema.String }),
+	_npmUser: Schema.Struct({ trustedPublisher: Schema.Struct({ id: Schema.Literal('github') }) }),
+});
+const attestations = Schema.Struct({
+	attestations: Schema.Array(Schema.Struct({
+		predicateType: Schema.String,
+		bundle: Schema.Struct({ dsseEnvelope: Schema.Struct({ payload: Schema.String }) }),
+	})),
+});
+const provenance = Schema.StringFromBase64.pipe(Schema.decodeTo(Schema.fromJsonString(Schema.Struct({
+	predicateType: Schema.Literal(slsa),
+	subject: Schema.Tuple([Schema.Struct({
+		name: Schema.String,
+		digest: Schema.Struct({ sha512: Schema.Uint8ArrayFromHex }),
+	})]),
+	predicate: Schema.Struct({
+		buildDefinition: Schema.Struct({
+			externalParameters: Schema.Struct({
+				workflow: Schema.Struct({ repository: Schema.String, path: Schema.String }),
+			}),
+		}),
+		runDetails: Schema.Struct({
+			metadata: Schema.Struct({ invocationId: Schema.String.check(Schema.isPattern(/\/attempts\/[1-9]\d*$/)) }),
+		}),
+	}),
+}))));
+const crateVersion = Schema.Struct({
+	version: Schema.Struct({
+		crate: Schema.String,
+		num: Schema.String,
+		yanked: Schema.Literal(false),
+		checksum: Schema.NonEmptyString,
+		trustpub_data: Schema.Struct({
+			provider: Schema.Literal('github'),
+			repository: Schema.String,
+			run_id: Schema.String,
+		}),
+	}),
+});
+
+/** A failed lookup or a missing version does not establish that the package needs bootstrapping. */
+export function unpublishedPackage(manager: 'npm' | 'cargo', name: string, request: Fetcher): Effect.Effect<boolean> {
+	return Effect.gen(function*() {
+		const url = `${manager === 'npm' ? npm : cargo}/${encodeURIComponent(name)}`;
+		const response = yield* registryRequest(request, url);
+		return response.status === 404;
+	}).pipe(Effect.scoped, Effect.orElseSucceed(() => false));
+}
+
+const metadata = Effect.fnUntraced(function*(request: Fetcher, url: string) {
+	const response = yield* registryRequest(request, url);
+	return response.status === 200 ? yield* responseJson(response) : undefined;
+});
+
+/** Require registry-reported trusted publishing for this run. Token publishes can also have provenance. */
+export function trustedPublisher(
+	publication: { manager: string; name: string; version: string; digest?: string },
+	repository: string,
+	workflow: string,
+	request: Fetcher,
+	runId: number | undefined,
+): Effect.Effect<boolean> {
+	return Effect.gen(function*() {
+		if (!runId || !repository || !workflow) return false;
+		const { manager, name, version, digest } = publication;
+		const pkg = encodeURIComponent(name);
+		const tag = encodeURIComponent(version);
+		if (manager === 'cargo') {
+			const { version: entry } = yield* Schema.decodeUnknownEffect(crateVersion)(
+				yield* metadata(request, `${cargo}/${pkg}/${tag}`),
+			);
+			// crates.io identifies the Actions run directly, without exposing a workflow filename.
+			return entry.crate === name && entry.num === version && (!digest || entry.checksum === digest)
+				&& entry.trustpub_data.repository === repository && entry.trustpub_data.run_id === String(runId);
+		}
+		if (manager !== 'npm') return false;
+		const entry = yield* Schema.decodeUnknownEffect(npmVersion)(yield* metadata(request, `${npm}/${pkg}/${tag}`));
+		if (entry.name !== name || entry.version !== version || (digest && entry.dist.integrity !== digest)) return false;
+		const response = yield* Schema.decodeUnknownEffect(attestations)(
+			yield* metadata(request, `${npm}/-/npm/v1/attestations/${pkg}@${tag}`),
+		);
+		const statements = response.attestations.filter(item => item.predicateType === slsa);
+		const statement = statements[0];
+		if (!statement || statements.length !== 1) return false;
+		const { subject: [subject], predicate } = yield* Schema.decodeEffect(provenance)(
+			statement.bundle.dsseEnvelope.payload,
+		);
+		const source = predicate.buildDefinition.externalParameters.workflow;
+		const repo = `https://github.com/${repository}`;
+		const path = workflow.startsWith('.github/workflows/') ? workflow : `.github/workflows/${workflow}`;
+		return subject.name === `pkg:npm/${pkg.replace('%2F', '/')}@${tag}`
+			&& subject.digest.sha512.length === 64 && entry.dist.integrity === `sha512-${base64(subject.digest.sha512)}`
+			&& source.repository === repo && source.path === path
+			&& predicate.runDetails.metadata.invocationId.startsWith(`${repo}/actions/runs/${runId}/attempts/`);
+	}).pipe(Effect.scoped, Effect.orElseSucceed(() => false));
+}

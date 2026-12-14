@@ -240,7 +240,6 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		existingTriggers: 'keep-and-report',
 		commands: ledgerCommand,
 		publicationSteps: {},
-		credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 		needs: ['observe-release'],
 		publications: ['pkg:cargo/lint-core', 'pkg:cargo/lint'],
 	}]);
@@ -282,7 +281,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		)
 			.jobs[job]?.steps.flatMap(step => step.id?.startsWith('beepboop_') ? [step.id] : []);
 	expect(stepIds('release-lint.yml', 'release')).toEqual(['beepboop_token', 'beepboop_refs']);
-	expect(stepIds('publish-crates.yml', 'crates')).toEqual(['beepboop_publish']);
+	expect(stepIds('publish-crates.yml', 'crates')).toEqual(['beepboop_crates_auth', 'beepboop_publish']);
 	const source = (file: string) => plan.edits.find(edit => edit.path === `.github/workflows/${file}`)?.after ?? '';
 	expect(
 		['release-lint.yml', 'publish-crates.yml'].map(file =>
@@ -290,9 +289,7 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		),
 	)
 		.toEqual(['Release lint', 'Publish lint crates']);
-	expect(source('publish-crates.yml')).toContain(
-		`        uses: kjanat/beepboop/actions/publish@v1\n        with:\n          execution-id: \${{ steps.beepboop.outputs.execution-id }}\n          credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'\n`,
-	);
+	expect(source('publish-crates.yml')).toContain('${{ steps.beepboop_crates_auth.outputs.token }}');
 	expect(source('publish-crates.yml')).not.toContain('actions/report');
 	expect(source('release-lint.yml')).toContain("fromJSON(steps.beepboop_token.outputs.git-identity || '{}')");
 	expect(source('release-lint.yml')).not.toContain('outputs.gitId');
@@ -596,11 +593,19 @@ test('a released Go module that tracks the stream tags is proposed as a companio
 async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSetupBranch) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
-	const plan = await discoverSetup(api, repository.name);
+	await world.sealCredential('crates-io');
+	world.network.serve(
+		'crates.io',
+		request => new Response(null, { status: request.url.endsWith('/lint-core') ? 200 : 404 }),
+	);
+	const initial = await discoverSetup(api, repository.name);
+	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
+	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
+	const plan = await previewSetup(api, repository.name, initial.choices);
 	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
-	await world.sealCredential('crates-io');
+	expect(repository.pulls[0]?.body).toContain('first publication only');
 	const foreign = {
 		id: 'foreign',
 		alias: 'crates-io',
@@ -645,16 +650,30 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 	const rows = await world.db.prepare('SELECT document FROM grants WHERE repository_id=?').bind(repository.id).all();
 	return decodeSync(mutableArray(mutableStruct({ document: Schema.String })), rows.results).map(row =>
 		decodeSync(
-			looseStruct({ alias: Schema.String, operation: Schema.String, workflow: Schema.String, ref: Schema.String }),
+			looseStruct({
+				alias: Schema.String,
+				operation: Schema.String,
+				workflow: Schema.String,
+				ref: Schema.String,
+				bootstrap: mutableStruct({
+					stream: Schema.String,
+					manager: Schema.String,
+					packages: mutableArray(Schema.String),
+				}),
+			}),
 			JSON.parse(row.document),
 		)
 	);
 }
 
 test('merging the setup PR as the owner grants the credentials it requests', async () => {
-	expect((await mergedSetup(false)).map(grant => [grant.alias, grant.operation, grant.workflow, grant.ref])).toEqual([
-		['crates-io', 'crates', 'publish-crates.yml', 'refs/heads/main'],
-	]);
+	expect(await mergedSetup(false)).toMatchObject([{
+		alias: 'crates-io',
+		operation: 'crates',
+		workflow: 'publish-crates.yml',
+		ref: 'refs/heads/main',
+		bootstrap: { stream: 'lint', manager: 'cargo', packages: ['pkg:cargo/lint'] },
+	}]);
 });
 
 test('a setup PR merged by someone else grants nothing', async () => {
