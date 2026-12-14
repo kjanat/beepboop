@@ -33,12 +33,12 @@ interface Preparation {
 	lockfiles: string[];
 }
 
-const preparationModes = ['apply', 'submit'] as const;
+const preparationModes = ['apply', 'submit', 'combined'] as const;
 type PreparationMode = (typeof preparationModes)[number];
 
 export function preparationMode(value: string | undefined): Result.Result<PreparationMode, ActionFailure> {
 	const mode = preparationModes.find(candidate => candidate === value);
-	return mode ? Result.succeed(mode) : refuse('Preparation mode must be apply or submit');
+	return mode ? Result.succeed(mode) : refuse('Preparation mode must be apply, submit or combined');
 }
 
 function plannedEdit(value: unknown): Result.Result<PlannedEdit, Invalid> {
@@ -105,7 +105,7 @@ function prepare(environment: NodeJS.ProcessEnv): Result.Result<void, Invalid> {
 		const workspace = yield* required(environment, 'GITHUB_WORKSPACE');
 		const root = yield* attempt(() => realpathSync(workspace));
 		if (!checkoutAt(root, sourceSha)) return yield* refuse('Checkout must match the planned source commit');
-		if (mode === 'apply') {
+		if (mode !== 'submit') {
 			for (const edit of edits) {
 				const target = yield* safe(root, edit.path);
 				if ((yield* attempt(() => readFileSync(target, 'utf8'))) !== edit.before) {
@@ -113,10 +113,9 @@ function prepare(environment: NodeJS.ProcessEnv): Result.Result<void, Invalid> {
 				}
 			}
 			for (const edit of edits) yield* overwrite(yield* safe(root, edit.path), edit.after);
-			console.log(
-				`Applied ${edits.length} planned edits. Run the repository generators and checks before submitting.`,
-			);
-		} else {
+			console.log(`Applied ${edits.length} planned edits.`);
+		}
+		if (mode !== 'apply') {
 			const result = spawnSync('git', ['diff', '--name-only', '-z', 'HEAD'], { cwd: root, encoding: 'utf8' });
 			if (result.status !== 0) return yield* refuse('Cannot inspect prepared changes');
 			const paths = new Set([

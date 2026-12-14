@@ -125,7 +125,11 @@ function preferring(entries: SelectChoice[], value: string | undefined): SelectC
 	return [...entries.filter(entry => entry.value === value), ...entries.filter(entry => entry.value !== value)];
 }
 
-function typedCommands(ask: Ask, packages: string, purpose: string): Effect.Effect<string, CLIError> {
+function typedCommands(
+	ask: Ask,
+	packages: string,
+	purpose: 'preparation' | 'build' | 'build and publish',
+): Effect.Effect<string, CLIError> {
 	return Effect.gen(function*() {
 		const lines: string[] = [];
 		for (;;) {
@@ -134,6 +138,8 @@ function typedCommands(ask: Ask, packages: string, purpose: string): Effect.Effe
 					kind: 'input',
 					message: lines.length
 						? 'Next command (empty line ends)'
+						: purpose === 'preparation'
+						? `Preparation commands for ${packages}, one per line (leave blank to skip)`
 						: `Beepboop cannot generate ${purpose} commands for ${packages}. Enter them one line at a time, then an empty line.`,
 					empty: 'accept',
 					trim: false,
@@ -142,7 +148,7 @@ function typedCommands(ask: Ask, packages: string, purpose: string): Effect.Effe
 			if (!line.trim()) break;
 			lines.push(line);
 		}
-		if (!lines.length) {
+		if (!lines.length && purpose !== 'preparation') {
 			return yield* Effect.fail(
 				failure(
 					`No ${purpose} commands for ${packages}`,
@@ -375,7 +381,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					&& isDeepStrictEqual([...previousPackages].sort(), [...stream.packages].sort())
 					&& isDeepStrictEqual(previous.publicationSteps, publicationSteps);
 				const covered = { ...selectedPackages, packages: preparing ? selectedPackages.packages : remaining };
-				const missing = unchanged && previous.commands ? [] : ungenerated(covered);
+				const missing = unchanged && previous.commands ? [] : ungenerated(role, covered, plan);
 				const suggested = unchanged && previous.commands
 					? previous.commands
 					: suggestedCommands(

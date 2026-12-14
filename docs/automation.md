@@ -810,11 +810,11 @@ manifests already carry the version, Beepboop creates the release, and
 one of two ways:
 
 - **Managed.** Beepboop calculates the manifest edits. A preparation workflow
-  checks out `context.sourceSha` and calls `actions/prepare` with `mode: apply`
-  and the `context` output. The workflow then runs lockfile generators and
-  checks, and calls the action again with `mode: submit`. Beepboop creates the
-  version PR. It accepts changes to the planned manifests and to existing
-  lockfiles.
+  checks out `context.sourceSha` and calls `actions/prepare` with the `context`
+  output and `mode: combined`. If lockfile generators or checks need to run,
+  place them between separate `mode: apply` and `mode: submit` steps.
+  Beepboop creates the version PR. It accepts changes to the planned
+  manifests and to existing lockfiles.
 - **Workflow.** Set `prepare.strategy: "workflow"`. Your preparation script
   reads the version and source SHA from the context and creates its own PR or
   candidate. Use this strategy for custom generated files or for dependency

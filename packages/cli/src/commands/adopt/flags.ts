@@ -278,10 +278,11 @@ function generated(
 				return pkg && packages.includes(id) ? [{ ...pkg, id }] : [];
 			}),
 		};
-		if (given.commands === undefined && !integrated && ungenerated(selection).length) {
+		const missing = ungenerated(role, selection, plan);
+		if (role !== prepareOperation && given.commands === undefined && !integrated && missing.length) {
 			return yield* Effect.fail(
 				failure(
-					`Beepboop cannot generate ${role} commands for ${ungenerated(selection).map(pkg => pkg.name).join(', ')}`,
+					`Beepboop cannot generate ${role} commands for ${missing.map(pkg => pkg.name).join(', ')}`,
 					'COMMANDS_REQUIRED',
 					`Give them with --${role}-commands`,
 				),
