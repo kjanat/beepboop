@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import { trustedPublisher, unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
+import { trustedPublisherRun, unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
 
 const repository = 'owner/repo';
 const workflow = 'release.yml';
@@ -35,17 +35,17 @@ function checkNpm(entry: unknown, evidence: unknown) {
 		}
 		return new Response(null, { status: 404 });
 	};
-	return Effect.runPromise(trustedPublisher(npm, repository, workflow, request, 123));
+	return Effect.runPromise(trustedPublisherRun(npm, repository, workflow, request));
 }
 
 test('npm requires both registry trusted publishing and provenance tied to this workflow, run and tarball', async () => {
-	expect(await checkNpm(npmEntry, attestations())).toBe(true);
-	expect(await checkNpm({ ...npmEntry, _npmUser: {} }, attestations())).toBe(false);
-	expect(await checkNpm({ ...npmEntry, version: '1.2.4' }, attestations())).toBe(false);
-	expect(await checkNpm({ ...npmEntry, dist: { integrity: 'sha512-other' } }, attestations())).toBe(false);
-	expect(await checkNpm(npmEntry, attestations('.github/workflows/other.yml'))).toBe(false);
-	expect(await checkNpm(npmEntry, attestations(undefined, 1234))).toBe(false);
-	expect(await checkNpm(npmEntry, { attestations: [] })).toBe(false);
+	expect(await checkNpm(npmEntry, attestations())).toBe(123);
+	expect(await checkNpm({ ...npmEntry, _npmUser: {} }, attestations())).toBeUndefined();
+	expect(await checkNpm({ ...npmEntry, version: '1.2.4' }, attestations())).toBeUndefined();
+	expect(await checkNpm({ ...npmEntry, dist: { integrity: 'sha512-other' } }, attestations())).toBeUndefined();
+	expect(await checkNpm(npmEntry, attestations('.github/workflows/other.yml'))).toBeUndefined();
+	expect(await checkNpm(npmEntry, attestations(undefined, 1234))).toBe(1234);
+	expect(await checkNpm(npmEntry, { attestations: [] })).toBeUndefined();
 });
 
 test('crates.io requires an unyanked matching version published by the same repository and run', async () => {
@@ -57,13 +57,14 @@ test('crates.io requires an unyanked matching version published by the same repo
 		trustpub_data: { provider: 'github', repository, run_id: '123' },
 	};
 	const check = (version: unknown) =>
-		Effect.runPromise(trustedPublisher(cargo, repository, workflow, async () => Response.json({ version }), 123));
-	expect(await check(entry)).toBe(true);
-	expect(await check({ ...entry, yanked: true })).toBe(false);
-	expect(await check({ ...entry, num: '1.2.4' })).toBe(false);
-	expect(await check({ ...entry, trustpub_data: null })).toBe(false);
-	expect(await check({ ...entry, trustpub_data: { ...entry.trustpub_data, run_id: '124' } })).toBe(false);
-	expect(await check({ ...entry, trustpub_data: { ...entry.trustpub_data, repository: 'another/repo' } })).toBe(false);
+		Effect.runPromise(trustedPublisherRun(cargo, repository, workflow, async () => Response.json({ version })));
+	expect(await check(entry)).toBe(123);
+	expect(await check({ ...entry, yanked: true })).toBeUndefined();
+	expect(await check({ ...entry, num: '1.2.4' })).toBeUndefined();
+	expect(await check({ ...entry, trustpub_data: null })).toBeUndefined();
+	expect(await check({ ...entry, trustpub_data: { ...entry.trustpub_data, run_id: '124' } })).toBe(124);
+	expect(await check({ ...entry, trustpub_data: { ...entry.trustpub_data, repository: 'another/repo' } }))
+		.toBeUndefined();
 });
 
 test('only a package-level 404 establishes absence and never proves trusted publishing', async () => {
@@ -75,10 +76,10 @@ test('only a package-level 404 establishes absence and never proves trusted publ
 		for (const status of [200, 302, 401, 403, 404, 429, 503]) {
 			const request: Fetcher = async input => new Response(null, { status: input === url ? status : 404 });
 			expect(await Effect.runPromise(unpublishedPackage(manager, publication.name, request))).toBe(status === 404);
-			expect(await Effect.runPromise(trustedPublisher(publication, repository, workflow, request, 123))).toBe(false);
+			expect(await Effect.runPromise(trustedPublisherRun(publication, repository, workflow, request))).toBeUndefined();
 		}
 		const offline: Fetcher = () => Promise.reject(new Error('offline'));
 		expect(await Effect.runPromise(unpublishedPackage(manager, publication.name, offline))).toBe(false);
-		expect(await Effect.runPromise(trustedPublisher(publication, repository, workflow, offline, 123))).toBe(false);
+		expect(await Effect.runPromise(trustedPublisherRun(publication, repository, workflow, offline))).toBeUndefined();
 	}
 });

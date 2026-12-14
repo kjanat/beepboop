@@ -94,7 +94,7 @@ async function setup(bootstrap: boolean) {
 		return ready;
 	}));
 }
-function registry(failHelper: boolean) {
+function registry(failHelper: boolean, firstRun = 10) {
 	world.network.serve('crates.io', request => {
 		const name = new URL(request.url).pathname.split('/').at(-2) ?? '';
 		if (name === 'helper' && failHelper) return new Response(null, { status: 503 });
@@ -105,7 +105,7 @@ function registry(failHelper: boolean) {
 				num: `1.0.${index}`,
 				checksum: 'abcd',
 				yanked: false,
-				trustpub_data: { provider: 'github', repository: 'octo/widget', run_id: String(10 + index) },
+				trustpub_data: { provider: 'github', repository: 'octo/widget', run_id: String(firstRun + index) },
 			},
 		});
 	});
@@ -175,5 +175,31 @@ test('trusted publications still count after more than a page of unrelated succe
 		expect(recent.every(run => run.publications.length === 0)).toBe(true);
 		yield* reviewGrants(service, ready, epoch);
 		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});
+
+test('reusing a trusted package in another run preserves the original publishing evidence', async () => {
+	const ready = await setup(true);
+	registry(false);
+	await world.db.prepare(`
+		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+		SELECT 'reused', repository_id,state,
+			json_set(document,'$.id','reused','$.createdAt',json_extract(document,'$.createdAt')+1,'$.runId',200),
+			updated_at+1, revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
+	`).bind(ready.id).run();
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});
+
+test('a publisher run outside the recorded executions cannot retire a grant', async () => {
+	const ready = await setup(true);
+	registry(false, 500);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(true);
 	}));
 });

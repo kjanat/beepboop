@@ -65,16 +65,20 @@ const metadata = Effect.fnUntraced(function*(request: Fetcher, url: string) {
 	return response.status === 200 ? yield* responseJson(response) : undefined;
 });
 
+function runNumber(value: string) {
+	const number = Number(value);
+	return Number.isSafeInteger(number) && number > 0 && String(number) === value ? number : undefined;
+}
+
 /** Require registry-reported trusted publishing for this run. Token publishes can also have provenance. */
-export function trustedPublisher(
+export function trustedPublisherRun(
 	publication: { manager: string; name: string; version: string; digest?: string },
 	repository: string,
 	workflow: string,
 	request: Fetcher,
-	runId: number | undefined,
-): Effect.Effect<boolean> {
+): Effect.Effect<number | undefined> {
 	return Effect.gen(function*() {
-		if (!runId || !repository || !workflow) return false;
+		if (!repository || !workflow) return undefined;
 		const { manager, name, version, digest } = publication;
 		const pkg = encodeURIComponent(name);
 		const tag = encodeURIComponent(version);
@@ -84,26 +88,36 @@ export function trustedPublisher(
 			);
 			// crates.io identifies the Actions run directly, without exposing a workflow filename.
 			return entry.crate === name && entry.num === version && (!digest || entry.checksum === digest)
-				&& entry.trustpub_data.repository === repository && entry.trustpub_data.run_id === String(runId);
+					&& entry.trustpub_data.repository === repository
+				? runNumber(entry.trustpub_data.run_id)
+				: undefined;
 		}
-		if (manager !== 'npm') return false;
+		if (manager !== 'npm') return undefined;
 		const entry = yield* Schema.decodeUnknownEffect(npmVersion)(yield* metadata(request, `${npm}/${pkg}/${tag}`));
-		if (entry.name !== name || entry.version !== version || (digest && entry.dist.integrity !== digest)) return false;
+		if (entry.name !== name || entry.version !== version || (digest && entry.dist.integrity !== digest)) {
+			return undefined;
+		}
 		const response = yield* Schema.decodeUnknownEffect(attestations)(
 			yield* metadata(request, `${npm}/-/npm/v1/attestations/${pkg}@${tag}`),
 		);
 		const statements = response.attestations.filter(item => item.predicateType === slsa);
 		const statement = statements[0];
-		if (!statement || statements.length !== 1) return false;
+		if (!statement || statements.length !== 1) return undefined;
 		const { subject: [subject], predicate } = yield* Schema.decodeEffect(provenance)(
 			statement.bundle.dsseEnvelope.payload,
 		);
 		const source = predicate.buildDefinition.externalParameters.workflow;
 		const repo = `https://github.com/${repository}`;
 		const path = workflow.startsWith('.github/workflows/') ? workflow : `.github/workflows/${workflow}`;
+		const invocation = predicate.runDetails.metadata.invocationId;
+		const prefix = `${repo}/actions/runs/`;
+		if (!invocation.startsWith(prefix)) return undefined;
+		const run = invocation.slice(prefix.length).match(/^([1-9][0-9]*)\/attempts\/[1-9][0-9]*$/)?.[1];
 		return subject.name === `pkg:npm/${pkg.replaceAll('%2F', '/')}@${tag}`
-			&& subject.digest.sha512.length === 64 && entry.dist.integrity === `sha512-${base64(subject.digest.sha512)}`
-			&& source.repository === repo && source.path === path
-			&& predicate.runDetails.metadata.invocationId.startsWith(`${repo}/actions/runs/${runId}/attempts/`);
-	}).pipe(Effect.scoped, Effect.orElseSucceed(() => false));
+				&& subject.digest.sha512.length === 64 && entry.dist.integrity === `sha512-${base64(subject.digest.sha512)}`
+				&& source.repository === repo && source.path === path
+				&& run
+			? runNumber(run)
+			: undefined;
+	}).pipe(Effect.scoped, Effect.orElseSucceed(() => undefined));
 }

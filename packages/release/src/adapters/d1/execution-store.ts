@@ -29,7 +29,12 @@ export interface UnreadableExecution {
 }
 
 export interface ExecutionQueryFilter {
-	readonly publication?: { readonly workflow: string; readonly manager: string; readonly name: string };
+	readonly publication?: {
+		readonly runId?: number;
+		readonly workflow: string;
+		readonly manager: string;
+		readonly name: string;
+	};
 	readonly repository?: string | undefined;
 	readonly stream?: string | undefined;
 	readonly operation?: string | undefined;
@@ -186,6 +191,10 @@ export class ExecutionStore {
 			values.push(value);
 		}
 		if (filter.publication) {
+			if (filter.publication.runId !== undefined) {
+				conditions.push(`${validJson('$.runId')}=?`);
+				values.push(filter.publication.runId);
+			}
 			conditions.push(`${validJson('$.workflow.file')}=? AND EXISTS (
 				SELECT 1 FROM json_each(${validJson('$.publications')}) AS pub
 				WHERE json_extract(pub.value,'$.manager')=? AND json_extract(pub.value,'$.name')=?

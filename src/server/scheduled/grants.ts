@@ -11,7 +11,7 @@ import { matchesRef } from '@/domain/ref-pattern.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import { trustedPublisher } from '@/publication/registries/trusted-publisher.ts';
+import { trustedPublisherRun } from '@/publication/registries/trusted-publisher.ts';
 
 function registry(grant: RuntimeGrant) {
 	return grant.bootstrap?.manager
@@ -53,23 +53,34 @@ const verifiedGrant = Effect.fnUntraced(function*(
 		for (const id of ids) {
 			const pkg = current.find(pkg => packageId(pkg) === id);
 			if (!pkg) return false;
-			const [run] = yield* store.filteredExecutions({
-				repository: repository.name,
-				stream,
-				operation: grant.operation,
-				states: ['succeeded'],
-				limit: 1,
-				publication: { workflow: grant.workflow, manager, name: pkg.name },
-			});
-			if (
-				!run || run.repositoryId !== repository.id || run.repository !== repository.name
-				|| !run.workflow || !matchesRef(grant.ref, qualifiedRefName(run.workflow.ref))
-			) return false;
-			const publication = run.publications.find(pub => pub.manager === manager && matchesPublication(id, pub));
-			if (
-				publication?.outcome !== 'succeeded'
-				|| !(yield* trustedPublisher(publication, repository.name, grant.workflow, request, run.runId))
-			) return false;
+			const lookup = (runId?: number) =>
+				store.filteredExecutions({
+					repository: repository.name,
+					stream,
+					operation: grant.operation,
+					states: ['succeeded'],
+					limit: 1,
+					publication: { workflow: grant.workflow, manager, name: pkg.name, ...(runId ? { runId } : {}) },
+				}).pipe(Effect.map(([run]) => {
+					if (
+						!run || run.repositoryId !== repository.id || run.repository !== repository.name
+						|| !run.workflow || !matchesRef(grant.ref, qualifiedRefName(run.workflow.ref))
+					) return undefined;
+					const publication = run.publications.find(pub => pub.manager === manager && matchesPublication(id, pub));
+					return publication?.outcome === 'succeeded' ? { publication, runId: run.runId } : undefined;
+				}));
+			const latest = yield* lookup();
+			if (!latest) return false;
+			const publisher = yield* trustedPublisherRun(latest.publication, repository.name, grant.workflow, request);
+			if (!publisher) return false;
+			// A later release may reuse the same version. Attribute it to the registry's original publishing run.
+			if (publisher !== latest.runId) {
+				const original = yield* lookup(publisher);
+				if (!original || original.runId !== publisher || original.publication.version !== latest.publication.version) {
+					return false;
+				}
+				if (original.publication.digest && original.publication.digest !== latest.publication.digest) return false;
+			}
 			checked = true;
 		}
 	}
