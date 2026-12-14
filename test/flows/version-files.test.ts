@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
+import { RE2 } from '@kjanat/re2-wasm';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { TestClock } from 'effect/testing';
-import { RE2JS } from 're2js';
 import { discover } from '@/discovery/domain/discover.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
@@ -316,7 +316,7 @@ test('adversarial version patterns finish within an externally enforced deadline
 		for (const expression of ['(?<version>(a+)+)$', '(?<version>(a|aa)+)$']) {
 			const compiled = textVersionPattern(Schema.decodeUnknownSync(re2Pattern)(expression));
 			if (Result.isFailure(compiled)) throw new Error('Expected supported pattern');
-			if (compiled.success.matcher('a'.repeat(100_000) + '!').find()) throw new Error('Unexpected match');
+			if (compiled.success.test('a'.repeat(100_000) + '!')) throw new Error('Unexpected match');
 		}
 	`,
 	], { cwd: new URL('../..', import.meta.url).pathname, timeout: 5000, killSignal: 'SIGKILL' });
@@ -492,7 +492,7 @@ test('an invalid regex is refused as an RE2 pattern before any rule can apply it
 test('unexpected scanner exceptions remain defects and leave the file unchanged', () => {
 	for (const bug of [new Error('scanner defect'), new SyntaxError('unexpected scanner syntax failure')]) {
 		const { effect, files, original } = patternEdit(pattern.pattern);
-		const scanner = spyOn(RE2JS.prototype, 'matcher').mockImplementation(() => {
+		const scanner = spyOn(RE2.prototype, 'exec').mockImplementation(() => {
 			throw bug;
 		});
 		let exit: Exit.Exit<void, unknown>;
@@ -505,4 +505,11 @@ test('unexpected scanner exceptions remain defects and leave the file unchanged'
 		expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(bug);
 		expect(files['README.md']).toBe(original);
 	}
+});
+
+test('pattern replacement edits only the named capture when the same version appears earlier in the match', async () => {
+	const source = '😀 1.0.0 -> 1.0.0';
+	const { result, content } = await update(source, [{ ...pattern, pattern: '1\\.0\\.0 -> (?<version>1\\.0\\.0)' }]);
+	expect(Result.isSuccess(result)).toBe(true);
+	expect(content).toBe('😀 1.0.0 -> 1.1.0');
 });
