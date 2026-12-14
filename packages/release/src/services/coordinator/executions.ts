@@ -152,6 +152,21 @@ export class Executions extends Context.Service<Executions, {
 				const now = yield* Clock.currentTimeMillis;
 				execution.updatedAt = now;
 				const extra = [...writes];
+				// The push can arrive while the preparation workflow is still running.
+				// Persist the recheck with success so discovery runs outside the coordinator lock.
+				if (
+					execution.state === 'succeeded' && previous?.state !== 'succeeded' && execution.version
+					&& execution.preparation?._tag === 'Delegated' && execution.preparation.result?.kind === 'commit'
+				) {
+					const delivery = `version-committed:${execution.id}`;
+					extra.push(Keyspace.write(Keys.inbox, delivery, {
+						delivery,
+						repositoryId: execution.repositoryId,
+						event: { kind: 'version-committed' },
+						attempts: 0,
+						due: now,
+					}));
+				}
 				const set = execution.releaseSet;
 				if (!set?.workflowId) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));
