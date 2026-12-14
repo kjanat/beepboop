@@ -1,6 +1,8 @@
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
+import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
@@ -8,6 +10,8 @@ import { parseSemVer } from '@/domain/version.ts';
 import type { VersionRequest } from '@/domain/version-request.ts';
 import { nextVersion } from '@/domain/version-request.ts';
 import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
+import { operationInput } from '@/domain/workflow-inputs.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import type { Execution, ReleasePlan, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
@@ -98,6 +102,32 @@ export function taggedRestartPlan(
 	};
 }
 
+function onlyGeneratedPreparation(snapshot: Snapshot, workflow: NonNullable<Stream['prepare']['workflow']>): boolean {
+	const name = workflow.setup?.job;
+	const source = snapshot.files[workflowPath(workflow.file)];
+	if (!name || !source || (workflow.ref && workflow.ref !== snapshot.repository.defaultBranch)) return false;
+	const document = githubActionsYaml(source);
+	if (Result.isFailure(document)) return false;
+	const jobs = object(document.success.jobs);
+	const releaseOnly = `\${{ inputs.${operationInput} == 'release' }}`;
+	if (Object.entries(jobs).some(([id, other]) => id !== name && object(other).if !== releaseOnly)) return false;
+	const job = object(jobs[name]);
+	if (job.needs || job.environment || job.strategy || job.uses || !Array.isArray(job.steps)) return false;
+	const steps = job.steps.map(object);
+	const actions = [
+		'actions/checkout',
+		'kjanat/beepboop/actions/begin',
+		'actions/checkout',
+		'kjanat/beepboop/actions/prepare',
+		'kjanat/beepboop/actions/prepare',
+	];
+	return steps.length === actions.length
+		&& steps.every((step, index) =>
+			!step.run && typeof step.uses === 'string' && step.uses.startsWith(`${actions[index]}@`)
+		)
+		&& object(steps[3]?.with).mode === 'apply' && object(steps[4]?.with).mode === 'submit';
+}
+
 export function delegatedPlan(
 	snapshot: Snapshot,
 	inventory: Inventory,
@@ -121,7 +151,8 @@ export function delegatedPlan(
 		// A managed tag-only release has no files for apply/submit to change.
 		const tagsOnly = stream.prepare.strategy === 'managed' && preparation?.setup?.commands === ''
 			&& stream.versionSource?.kind === 'tags' && !stream.versionFiles?.length
-			&& packages.length > 0 && packages.every(pkg => pkg.manager === 'go');
+			&& packages.length > 0 && packages.every(pkg => pkg.manager === 'go')
+			&& onlyGeneratedPreparation(snapshot, preparation);
 		const requiresPreparation = preparation !== undefined && !tagsOnly;
 		return {
 			_tag: 'Release',

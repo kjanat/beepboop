@@ -68,7 +68,23 @@ test('a carried version its registries already publish is refused, not prepared 
 
 test('managed Go preparation bypasses empty apply and submit but still plans version file changes', async () => {
 	const files = { 'go.mod': 'module github.com/octo/crates\n\ngo 1.26\n', VERSION: 'version=1.0.0\n' };
-	const revision = { ...snapshot, files, paths: Object.keys(files) };
+	const path = '.github/workflows/release.yml';
+	const workflow = `jobs:
+  release:
+    if: \${{ inputs.beepboop_operation == 'release' }}
+    steps:
+      - run: echo release
+  prepare:
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kjanat/beepboop/actions/begin@v1
+      - uses: actions/checkout@v7
+      - uses: kjanat/beepboop/actions/prepare@v1
+        with: { mode: apply }
+      - uses: kjanat/beepboop/actions/prepare@v1
+        with: { mode: submit }
+`;
+	const revision = { ...snapshot, files: { ...files, [path]: workflow }, paths: [...Object.keys(files), path] };
 	const inventory = discover(revision, ['go']);
 	const raw = JSON.parse(widgetConfiguration());
 	raw.streams.main.packages = ['pkg:golang/github.com/octo/crates'];
@@ -80,6 +96,11 @@ test('managed Go preparation bypasses empty apply and submit but still plans ver
 		releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')(revision),
 	);
 	expect(releaseBeginning(stream, plan, undefined, undefined).kind).toBe('release-without-preparation');
+	const checked = { ...revision, files: { ...files, [path]: workflow + '      - run: go test ./...\n' } };
+	const customPlan = await Effect.runPromise(
+		releasePlannerAtRevision(stream, inventory, '1.1.0', stream.packages, 'v')(checked),
+	);
+	expect(releaseBeginning(stream, customPlan, undefined, undefined).kind).toBe('managed-preparation');
 	const withFile = {
 		...stream,
 		versionFiles: [{
