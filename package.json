@@ -65,7 +65,7 @@
 		"wrangler": "$wrangler"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^14.4.9",
+		"@astrojs/cloudflare": "^15.0.0",
 		"@cfworker/json-schema": "^4.1.6",
 		"@kjanat/dreamcli": "^5.4.0",
 		"@kjanat/openauth": "^0.6.0",
