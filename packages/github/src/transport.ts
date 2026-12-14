@@ -1,10 +1,12 @@
+import { GitHubError, makeGitHub } from '@kjanat/effect-octokit';
+import { boundedErrorBody } from '@kjanat/effect-octokit/transport';
 import { Clock, Context, Data, Effect, Layer } from 'effect';
+import { HttpBody } from 'effect/http';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { preconditionDiagnostic } from '@/domain/problems/diagnostics.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { DomainError, domainError, invalid, upstream } from '@/domain/problems/domain-error.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
-import { responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -34,15 +36,10 @@ export interface GitHubRequests {
 export function rateLimited(message: string, type?: string): boolean {
 	return type === 'RATE_LIMITED' || /rate limit|HTTP 429/i.test(message);
 }
-function detailOf(body: string): string {
-	try {
-		const parsed: unknown = JSON.parse(body);
-		return typeof parsed === 'object' && parsed !== null && 'message' in parsed
-			? String(parsed.message)
-			: body.slice(0, 200);
-	} catch {
-		return body.slice(0, 200);
-	}
+function detailOf(body: unknown): string {
+	if (typeof body === 'object' && body !== null && 'message' in body) return String(body.message);
+	if (typeof body === 'string') return body.slice(0, 200);
+	return body === undefined ? '' : JSON.stringify(body)?.slice(0, 200) ?? '';
 }
 
 class ServerError extends Data.TaggedError('ServerError')<{ readonly message: string }> {}
@@ -80,65 +77,72 @@ export const githubRequest = Effect.fn('GitHub.request')(function*(
 		return yield* invalid('Read-only retries require a GraphQL query');
 	}
 	const route = `${method} ${path.split('?')[0]}`;
-	const reach = Effect.tryPromise({
-		try: signal =>
-			transport(`${githubApiOrigin}${path}`, {
-				method,
-				redirect: 'manual',
-				signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
-				headers: {
-					...(token ? { Authorization: `Bearer ${token}` } : {}),
-					Accept: 'application/vnd.github+json',
-					'X-GitHub-Api-Version': githubApiVersion,
-					'User-Agent': githubUserAgent,
-					'Content-Type': 'application/json',
-				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			}),
-		catch: error =>
-			upstream('github', `GitHub unreachable on ${route}: ${error instanceof Error ? error.message : String(error)}`),
-	});
-	const failed = (response: Response) =>
-		responseText(response, { maxBytes: 8192 }).pipe(
-			Effect.timeout('2 seconds'),
-			Effect.map(detailOf),
-			Effect.orElseSucceed(() => ''),
-			Effect.map(detail => {
-				const accepted = response.headers.get('x-accepted-github-permissions');
-				return `GitHub HTTP ${response.status} on ${route}${detail ? `: ${detail}` : ''}${
-					accepted ? ` (GitHub accepts ${accepted})` : ''
-				}`;
-			}),
-		);
 	const safeRead = method === 'GET' || readOnlyGraphql;
 	const maxAttempts = 3;
 	let attempt = 0;
+	const client = yield* makeGitHub({
+		baseUrl: githubApiOrigin,
+		auth: token || undefined,
+		apiVersion: githubApiVersion,
+		userAgent: githubUserAgent,
+		headers: { 'content-type': 'application/json' },
+		followRedirects: false,
+		decodeErrorBody: boundedErrorBody({ maxBytes: 8192, timeout: '2 seconds' }),
+		fetch: (url, init) =>
+			transport(url, {
+				...init,
+				signal: init.signal
+					? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
+					: AbortSignal.timeout(20_000),
+			}),
+		afterResponse: response =>
+			(response.status === 404 && method === 'GET')
+				|| (safeRead && response.status >= 500 && attempt < maxAttempts)
+				? Effect.fail(new GitHubError({
+					message: 'GitHub request rejected',
+					status: response.status,
+					headers: response.headers,
+				}))
+				: Effect.void,
+	}).pipe(Effect.mapError(() => invalid('Invalid GitHub client configuration')));
 	const answered = Effect.gen(function*() {
 		attempt++;
-		const response = yield* scopedResponse(reach);
-		if (response.status === 404 && method === 'GET') return null;
-		if (!response.ok) {
-			if (safeRead && response.status >= 500 && attempt < maxAttempts) {
-				return yield* new ServerError({ message: `GitHub HTTP ${response.status} on ${route}` });
-			}
-			const message = yield* failed(response);
-			if (response.status >= 400 && response.status < 500 && response.status !== 408) {
-				const retryAt = response.status === 429 || response.status === 403 && rateLimited(message)
-					? parseRetryAfter(response.headers.get('retry-after') ?? '', clock.currentTimeMillisUnsafe())
-						?? clock.currentTimeMillisUnsafe() + 60_000
-					: undefined;
-				return yield* new GitHubRejection(response.status, message, retryAt);
-			}
-			if (response.status >= 500 && safeRead) return yield* new ServerError({ message });
-			return yield* response.status >= 500
-				? upstream('github', message)
-				: domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] }, message);
-		}
-		if (response.status === 204) return null;
-		return yield* responseJson(response).pipe(
-			Effect.mapError(() => upstream('github', `GitHub sent invalid JSON on ${route}`)),
+		const request = client.raw(`${method} ${path}`, body === undefined ? undefined : { data: HttpBody.jsonUnsafe(body) });
+		const response = yield* request.pipe(
+			Effect.catch((error): Effect.Effect<null, DomainError | ServerError> => {
+				const { status, headers } = error;
+				if (status === 404 && method === 'GET') return Effect.succeed(null);
+				if (status === undefined) return Effect.fail(upstream('github', `GitHub unreachable on ${route}`));
+				if (status >= 200 && status < 300) {
+					return Effect.fail(upstream('github', `GitHub sent invalid JSON on ${route}`));
+				}
+				const detail = detailOf(error.data);
+				const accepted = headers?.['x-accepted-github-permissions'];
+				const message = `GitHub HTTP ${status} on ${route}${detail ? `: ${detail}` : ''}${
+					accepted ? ` (GitHub accepts ${accepted})` : ''
+				}`;
+				if (status >= 400 && status < 500 && status !== 408) {
+					const now = clock.currentTimeMillisUnsafe();
+					const retryAt = status === 429 || status === 403 && rateLimited(message)
+						? parseRetryAfter(headers?.['retry-after'] ?? '', now) ?? now + 60_000
+						: undefined;
+					return Effect.fail(new GitHubRejection(status, message, retryAt));
+				}
+				if (status >= 500 && safeRead) return Effect.fail(new ServerError({ message }));
+				return Effect.fail(status >= 500
+					? upstream('github', message)
+					: domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] }, message));
+			}),
 		);
-	}).pipe(Effect.scoped);
+		if (response === null || response.status === 204) return null;
+		if (/json/i.test(response.headers['content-type'] ?? '') && response.data !== undefined) return response.data;
+		return yield* Effect.try({
+			try: (): unknown => JSON.parse(
+				response.data instanceof ArrayBuffer ? new TextDecoder().decode(response.data) : String(response.data),
+			),
+			catch: () => upstream('github', `GitHub sent invalid JSON on ${route}`),
+		});
+	});
 	return yield* answered.pipe(
 		retryTransient<ServerError | DomainError>({
 			attempts: maxAttempts,

@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { Effect } from 'effect';
+import { Effect, Schedule } from 'effect';
 import { repositoryNameParts } from '@/domain/repository-name.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
 import { workflowRunSchema } from '@/github/resources.ts';
 import { GitHubRejection, githubRequest } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { TransientBackoff } from '@/kernel/http/retry.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 
 function answering(status: number, message: string, headers: Record<string, string> = {}) {
@@ -42,6 +43,46 @@ test('GitHub requests go to the API origin with the Beepboop user agent', async 
 	const { requests, transport } = answering(200, 'ok');
 	await Effect.runPromise(githubRequest(transport, '/repos/octo/widget', 'token'));
 	expect(requests).toEqual([{ url: `${githubApiOrigin}/repos/octo/widget`, userAgent: githubUserAgent }]);
+});
+
+test('requests preserve manual redirects, JSON encoding and empty response behavior', async () => {
+	const seen: Array<{ method?: string; redirect?: RequestRedirect; body: string }> = [];
+	const transport: Fetcher = async (input, init) => {
+		seen.push({ method: init?.method, redirect: init?.redirect, body: await new Response(init?.body).text() });
+		const path = new URL(String(input)).pathname;
+		if (path === '/absent') return new Response(null, { status: 404 });
+		if (path === '/empty') return new Response(null, { status: 204 });
+		if (path === '/redirect') return Response.redirect('https://elsewhere.test/secret');
+		return new Response('{"ok":true}');
+	};
+	const run = Effect.runPromise;
+	expect(await run(githubRequest(transport, '/raw', 'token', 'POST', { data: 'x' }))).toEqual({ ok: true });
+	expect(await run(githubRequest(transport, '/absent', 'token'))).toBeNull();
+	expect(await run(githubRequest(transport, '/empty', 'token'))).toBeNull();
+	const redirect = await run(Effect.flip(githubRequest(transport, '/redirect', 'token')));
+	expect(redirect.message).toContain('HTTP 302');
+	expect(seen).toHaveLength(4);
+	expect(seen.every(request => request.redirect === 'manual')).toBe(true);
+	expect(seen[0]).toEqual({ method: 'POST', redirect: 'manual', body: '{"data":"x"}' });
+});
+
+test('only REST reads and explicit GraphQL queries retry server failures', async () => {
+	for (const [method, path, body, readOnly, expected] of [
+		['GET', '/items', undefined, false, 3],
+		['POST', '/graphql', { query: 'query Read { viewer { login } }' }, true, 3],
+		['POST', '/graphql', { query: 'mutation Change { example }' }, false, 1],
+		['POST', '/graphql', { query: 'mutation Change { example }' }, true, 0],
+	] as const) {
+		let calls = 0;
+		const transport: Fetcher = async () => {
+			calls++;
+			return Response.json({ message: 'unavailable' }, { status: 503 });
+		};
+		await Effect.runPromise(Effect.flip(githubRequest(transport, path, 'token', method, body, readOnly)).pipe(
+			Effect.provideService(TransientBackoff, () => Schedule.forever),
+		));
+		expect(calls).toBe(expected);
+	}
 });
 
 test('a repository name splits into its owner and repository only when it is a valid full name', () => {
