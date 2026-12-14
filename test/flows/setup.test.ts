@@ -939,6 +939,42 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 	};
 }
 
+test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0'),
+		'README.md': '# widget\n',
+		LICENSE: licenseText,
+	}, 'master');
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release-widget.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	const release = defined(stream.release);
+	delete release.credentials;
+	stream.versionLands = 'via-direct-commit';
+	stream.publishWhen = 'version-commit-pushed';
+	const context = { branch: initialSetupBranch, defaultBranch: repository.defaultBranch };
+	const plan = await previewSetup(api, repository.name, choices);
+	expect(plan.blockers).toEqual([]);
+	expect(plan.edits.map(edit => edit.after).join('\n')).not.toContain('npm-token');
+	const body = setupBody(plan, context);
+	expect(body).toContain('### Publishing to npm');
+	expect(body).toContain('npm trusted publishing');
+	expect(body).toContain('beepboop secrets list');
+	expect(body).toContain('{"NODE_AUTH_TOKEN":"npm-token"}');
+	expect(body).toContain('beepboop secrets grant octo/widget npm-token --stream main --operation release');
+	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
+	expect(body).toContain('publishes after checks pass');
+
+	release.credentials = { NODE_AUTH_TOKEN: 'widget-publisher' };
+	stream.publishWhen = 'approved-in-beepboop';
+	const mapped = await previewSetup(api, repository.name, choices);
+	expect(mapped.blockers).toEqual([]);
+	const updated = setupBody(mapped, context);
+	expect(updated).toContain('beepboop secrets grant octo/widget widget-publisher --stream main --operation release');
+	expect(updated).not.toContain('npm-token');
+	expect(updated).not.toContain('Push a signed commit');
+});
+
 test('setup delivers selected credentials to the publishing commands', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());

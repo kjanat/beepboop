@@ -264,6 +264,8 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
+	const grant = `beepboop secrets grant ${repository.name} npm-token --stream main --operation release`;
+	expect(declined.stdout.join('')).toContain(grant);
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(
 		repository.name,
@@ -279,6 +281,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 		'uses: kjanat/beepboop/actions/publish@v1',
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
+	expect(repository.pulls[0]?.body).toContain(`\`\`\`sh\n${grant}\n\`\`\``);
 	expect(world.github.resolve(repository, initialSetupBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
@@ -286,6 +289,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	const reopened = await run(['setup', repository.name], ['release-widget.yml', 'managed', false]);
 	expect(reopened.exitCode).toBe(0);
 	expect(reopened.stdout.join('')).toContain('Release setup already matches.');
+	expect(reopened.stdout.join('')).not.toContain(grant);
 });
 
 test('Cargo adoption generates one workflow and advanced renaming keeps the shared binding', async () => {
