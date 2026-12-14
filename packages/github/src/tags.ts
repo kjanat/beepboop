@@ -1,5 +1,6 @@
 import { PageInfoForward } from '@kjanat/effect-octokit/graphql';
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -33,10 +34,18 @@ const tagPeelDepth = 8;
 function tagTargetSelection(depth: number): string {
 	return depth === 0 ? '__typename oid' : `__typename oid ... on Tag{target{${tagTargetSelection(depth - 1)}}}`;
 }
-const tagRefsQuery =
-	`query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){refs(refPrefix:"refs/tags/",first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{name target{${
-		tagTargetSelection(tagPeelDepth)
-	}}}}}}`;
+const TagRefs = GraphQL.query('TagRefs', {
+	document: `query TagRefs($owner: String!, $name: String!, $after: String) {
+		repository(owner: $owner, name: $name) {
+			refs(refPrefix: "refs/tags/", first: 100, after: $after) {
+				pageInfo { hasNextPage endCursor }
+				nodes { name target { ${tagTargetSelection(tagPeelDepth)} } }
+			}
+		}
+	}`,
+	variables: { owner: Schema.String, name: Schema.String, after: Schema.NullOr(Schema.String) },
+	result: tagRefsSchema,
+});
 
 export interface TagRequest {
 	name: string;
@@ -97,7 +106,7 @@ export function tagRefs(github: GitHubRequests, name: string, token: string): Ef
 		const seen = new Set<string>();
 		let after: string | null = null;
 		for (let page = 1; page <= 100; page++) {
-			const response: Decoded<typeof tagRefsSchema> = yield* github.graphql(token, tagRefsQuery, tagRefsSchema, {
+			const response: Decoded<typeof tagRefsSchema> = yield* github.graphql(token, TagRefs, {
 				owner,
 				name: repository,
 				after,

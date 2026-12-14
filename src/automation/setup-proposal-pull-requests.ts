@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import type { PullRequestBranchPolicy, PullRequestDraft } from '@/automation/preparation-pull-requests.ts';
 import { enableAutoMerge, pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
@@ -261,6 +262,16 @@ const disableSchema = Schema.NullOr(mutableStruct({
 		pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
 	})),
 }));
+const DisablePullRequestAutoMerge = GraphQL.mutation('DisablePullRequestAutoMerge', {
+	document: `mutation DisablePullRequestAutoMerge($id: ID!) {
+		disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
+			pullRequest { autoMergeRequest { mergeMethod } }
+		}
+	}`,
+	variables: { id: Schema.String },
+	result: disableSchema,
+});
+
 export function revokeAutoMerge(
 	gateway: RepositoryGateway,
 	name: string,
@@ -277,8 +288,7 @@ export function revokeAutoMerge(
 		if (pull.auto_merge?.enabled_by?.login !== bot.login) return;
 		const response = yield* gateway.graphql(
 			token,
-			'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{autoMergeRequest{mergeMethod}}}}',
-			disableSchema,
+			DisablePullRequestAutoMerge,
 			{ id: pull.node_id },
 		).pipe(Effect.mapError(error =>
 			error.problem.code === 'precondition'

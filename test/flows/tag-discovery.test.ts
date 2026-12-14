@@ -4,6 +4,7 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { githubGraphql } from '@/github/graphql.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 
@@ -85,8 +86,8 @@ test('read-only tag queries retry server errors while mutation POSTs remain sing
 			return new Response('Unavailable', { status: 503 });
 		},
 		'fixture',
-		'mutation { test }',
-		Schema.Unknown,
+		GraphQL.mutation('Change', { document: 'mutation Change { test }', result: Schema.Unknown }),
+		{},
 	));
 	expect(result._tag).toBe('Failure');
 	expect(mutations).toBe(1);

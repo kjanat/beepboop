@@ -1,7 +1,8 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
+import type { GitHubOperation } from '@kjanat/effect-octokit/graphql';
 import type { GitRepository } from '@kjanat/effect-octokit/refs';
-import type { Schema } from 'effect';
 import { Context, Effect, Layer } from 'effect';
+import type { GraphQL } from 'effect/graphql';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
@@ -36,12 +37,11 @@ export interface GitHubRequests {
 		...args: ArgumentsOf<R>
 	): Effect.Effect<unknown, DomainError>;
 
-	graphql<A>(
+	graphql<Op extends GitHubOperation>(
 		token: string,
-		document: string,
-		schema: Schema.Decoder<A>,
-		variables?: Readonly<Record<string, unknown>>,
-	): Effect.Effect<A, DomainError>;
+		operation: Op,
+		variables: GraphQL.Variables<Op>,
+	): Effect.Effect<GraphQL.Result<Op>, DomainError>;
 }
 export type GitHubRead = <R extends Extract<Route, `GET ${string}`>>(
 	route: R,
@@ -90,7 +90,7 @@ export function githubRequests(transport: Fetcher): GitHubRequests {
 	return {
 		gitRemote: (repository, token) => gitRepository(transport, repository, token),
 		endpoint: (token, route, ...args) => githubEndpoint(transport, token, route, ...args),
-		graphql: (token, document, schema, variables) => githubGraphql(transport, token, document, schema, variables),
+		graphql: (token, operation, variables) => githubGraphql(transport, token, operation, variables),
 	};
 }
 export function githubTransportLayer(transport: Fetcher): Layer.Layer<GitHubTransport> {

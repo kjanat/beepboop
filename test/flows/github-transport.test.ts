@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Effect, Schedule, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { repositoryNameParts } from '@/domain/repository-name.ts';
 import { githubGraphql } from '@/github/graphql.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
@@ -89,10 +90,10 @@ test('requests preserve manual redirects, JSON encoding and empty response behav
 
 test('only REST reads and explicit GraphQL queries retry server failures', async () => {
 	for (
-		const [document, expected] of [
+		const [operation, expected] of [
 			[undefined, 3],
-			['query Read { viewer { login } }', 3],
-			['mutation Change { example }', 1],
+			[GraphQL.query('Read', { document: '# Read viewer\nquery Read { viewer { login } }', result: Schema.Unknown }), 3],
+			[GraphQL.mutation('Change', { document: 'mutation Change { example }', result: Schema.Unknown }), 1],
 		] as const
 	) {
 		let calls = 0;
@@ -100,8 +101,8 @@ test('only REST reads and explicit GraphQL queries retry server failures', async
 			calls++;
 			return Response.json({ message: 'unavailable' }, { status: 503 });
 		};
-		const work = document
-			? githubGraphql(transport, 'token', document, Schema.Unknown)
+		const work = operation
+			? githubGraphql(transport, 'token', operation, {})
 			: githubEndpoint(transport, 'token', 'GET /app');
 		await Effect.runPromise(Effect.flip(work).pipe(Effect.provideService(TransientBackoff, () => Schedule.forever)));
 		expect(calls).toBe(expected);

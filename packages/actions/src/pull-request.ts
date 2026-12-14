@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import type { ActionFailure, Environment, Invalid } from '@/actions/protocol.ts';
 import { attempt, fail, required } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
@@ -77,6 +78,24 @@ function run(
 	});
 }
 
+const UpdateRefs = GraphQL.mutation('UpdateRefs', {
+	document: `mutation UpdateRefs($input: UpdateRefsInput!) {
+		updateRefs(input: $input) { clientMutationId }
+	}`,
+	variables: {
+		input: Schema.Struct({
+			repositoryId: Schema.String,
+			refUpdates: Schema.Array(Schema.Struct({
+				name: Schema.String,
+				beforeOid: Schema.String,
+				afterOid: Schema.String,
+				force: Schema.Boolean,
+			})),
+		}),
+	},
+	result: Schema.Struct({ updateRefs: Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) }) }),
+});
+
 export interface PullRequestGitHub {
 	read<S extends Contract, R extends Route>(
 		schema: S,
@@ -89,12 +108,7 @@ export interface PullRequestGitHub {
 		...args: ArgumentsOf<R>
 	): Effect.Effect<Decoded<S> | undefined, Invalid>;
 	endpoint<R extends Route>(route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, Invalid>;
-	updateRefs(
-		input: {
-			repositoryId: string;
-			refUpdates: Array<{ name: string; beforeOid: string; afterOid: string; force: boolean }>;
-		},
-	): Effect.Effect<unknown, Invalid>;
+	updateRefs(input: GraphQL.Variables<typeof UpdateRefs>['input']): Effect.Effect<GraphQL.Result<typeof UpdateRefs>, Invalid>;
 }
 
 export function pullRequestGitHub(
@@ -124,14 +138,8 @@ export function pullRequestGitHub(
 			),
 		endpoint,
 		updateRefs: input =>
-			Effect.suspend((): Effect.Effect<unknown, Invalid> =>
-				deadline - Date.now() <= 0 ? fail(budgetExceeded) : githubGraphql(
-					transport,
-					token,
-					'mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}',
-					Schema.Struct({ updateRefs: Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) }) }),
-					{ input },
-				)
+			Effect.suspend((): Effect.Effect<GraphQL.Result<typeof UpdateRefs>, Invalid> =>
+				deadline - Date.now() <= 0 ? fail(budgetExceeded) : githubGraphql(transport, token, UpdateRefs, { input })
 			),
 	};
 }

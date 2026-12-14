@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -18,6 +19,18 @@ const contentEditsSchema = mutableStruct({
 		}),
 	}),
 });
+const PullRequestEdits = GraphQL.query('PullRequestEdits', {
+	document: `query PullRequestEdits($owner: String!, $name: String!, $number: Int!) {
+		repository(owner: $owner, name: $name) {
+			pullRequest(number: $number) {
+				userContentEdits(first: 100) { nodes { editor { login } diff } }
+			}
+		}
+	}`,
+	variables: { owner: Schema.String, name: Schema.String, number: Schema.Int },
+	result: contentEditsSchema,
+});
+
 export function previousRender(
 	gateway: RepositoryGateway,
 	name: string,
@@ -30,8 +43,7 @@ export function previousRender(
 		const [owner = '', repository = ''] = name.split('/');
 		const data = yield* gateway.graphql(
 			token,
-			'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:100){nodes{editor{login} diff}}}}}',
-			contentEditsSchema,
+			PullRequestEdits,
 			{ owner, name: repository, number },
 		);
 		const edits = data.repository.pullRequest.userContentEdits.nodes;

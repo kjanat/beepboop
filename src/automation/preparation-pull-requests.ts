@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
@@ -28,6 +29,16 @@ const autoMergeSchema = Schema.NullOr(mutableStruct({
 		pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
 	})),
 }));
+const EnablePullRequestAutoMerge = GraphQL.mutation('EnablePullRequestAutoMerge', {
+	document: `mutation EnablePullRequestAutoMerge($id: ID!, $method: PullRequestMergeMethod!) {
+		enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) {
+			pullRequest { autoMergeRequest { mergeMethod } }
+		}
+	}`,
+	variables: { id: Schema.String, method: Schema.String },
+	result: autoMergeSchema,
+});
+
 export type PullRequestSubject = 'version PR' | 'setup PR' | 'workflow recovery PR';
 
 function pullRequestNumber(
@@ -445,8 +456,7 @@ export function enableAutoMerge(
 		const response = yield* Effect.result(
 			gateway.graphql(
 				token,
-				'mutation($id:ID!,$method:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$method}){pullRequest{autoMergeRequest{mergeMethod}}}}',
-				autoMergeSchema,
+				EnablePullRequestAutoMerge,
 				{ id: pull.node_id, method: method.toUpperCase() },
 			),
 		);

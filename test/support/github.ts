@@ -451,7 +451,7 @@ export class FakeGitHub {
 		});
 		this.route('POST', /^\/graphql$/, (_match, _url, body) => {
 			const variables = object(body.variables);
-			if (stringField(body, 'query').includes('updateRefs')) {
+			if (stringField(body, 'operationName') === 'UpdateRefs') {
 				const input = object(variables.input);
 				const repository = [...this.repositories.values()].find(entry => `R_${entry.id}` === input.repositoryId);
 				if (!repository) return json({ data: null, errors: [{ message: 'Repository not found' }] });
@@ -475,7 +475,7 @@ export class FakeGitHub {
 				}
 				return json({ data: { updateRefs: { clientMutationId: null } } });
 			}
-			if (stringField(body, 'query').includes('disablePullRequestAutoMerge')) {
+			if (stringField(body, 'operationName') === 'DisablePullRequestAutoMerge') {
 				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
 				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
 				if (!repository) {
@@ -484,7 +484,7 @@ export class FakeGitHub {
 				delete this.pull(repository, Number(number)).autoMerge;
 				return json({ data: { disablePullRequestAutoMerge: { pullRequest: { autoMergeRequest: null } } } });
 			}
-			if (stringField(body, 'query').includes('enablePullRequestAutoMerge')) {
+			if (stringField(body, 'operationName') === 'EnablePullRequestAutoMerge') {
 				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
 				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
 				if (!repository) {
@@ -515,7 +515,7 @@ export class FakeGitHub {
 				});
 			}
 			const repository = this.repository(`${stringField(variables, 'owner')}/${stringField(variables, 'name')}`);
-			if (stringField(body, 'query').includes('refs(refPrefix:"refs/tags/"')) {
+			if (stringField(body, 'operationName') === 'TagRefs') {
 				const tags = [...repository.refs].filter(([ref]) => ref.startsWith('tags/'));
 				const start = typeof variables.after === 'string' ? Number(variables.after) : 0;
 				const end = start + 100;

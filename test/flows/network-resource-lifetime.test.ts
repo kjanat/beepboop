@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { virtualTime } from '@root/test/support/time.ts';
 import { Deferred, Effect, Exit, Fiber, Result, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { TestClock } from 'effect/testing';
 import { exportPKCS8, generateKeyPair } from 'jose';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -368,7 +369,7 @@ test('only explicitly read-only GraphQL queries opt into POST retries', async ()
 			: Response.json({ data: { repository: {} } });
 	expect(
 		await virtualTime(
-			githubGraphql(transport, '', 'query { viewer { login } }', Schema.Unknown),
+			githubGraphql(transport, '', GraphQL.query('Viewer', { document: 'query Viewer { viewer { login } }', result: Schema.Unknown }), {}),
 		),
 	)
 		.toEqual({ repository: {} });
@@ -380,8 +381,8 @@ test('only explicitly read-only GraphQL queries opt into POST retries', async ()
 				return new Response(null, { status: 503 });
 			},
 			'',
-			'mutation { example }',
-			Schema.Unknown,
+			GraphQL.mutation('Change', { document: 'mutation Change { example }', result: Schema.Unknown }),
+			{},
 		)),
 	);
 	expect(Result.isFailure(rejected)).toBe(true);

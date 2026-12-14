@@ -1,6 +1,7 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
-import type { Schema } from 'effect';
+import type { GitHubOperation } from '@kjanat/effect-octokit/graphql';
 import { Effect, Exit } from 'effect';
+import type { GraphQL } from 'effect/graphql';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
@@ -64,13 +65,12 @@ export class RepositoryGateway {
 	endpoint<R extends Route>(token: GitHubAuth, route: R, ...args: ArgumentsOf<R>) {
 		return this.authenticated(token, this.api.endpoint(token, route, ...args));
 	}
-	graphql<A>(
+	graphql<Op extends GitHubOperation>(
 		token: string,
-		document: string,
-		schema: Schema.Decoder<A>,
-		variables?: Readonly<Record<string, unknown>>,
+		operation: Op,
+		variables: GraphQL.Variables<Op>,
 	) {
-		return this.authenticated(token, this.api.graphql(token, document, schema, variables));
+		return this.authenticated(token, this.api.graphql(token, operation, variables));
 	}
 	ensureIssue(name: string, id: number, issue: { title: string; body: string }): Effect.Effect<void, DomainError> {
 		return this.token(name, id, { issues: 'write' }).pipe(
