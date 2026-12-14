@@ -146,6 +146,25 @@ test('repositories show and list warn about a deprecated configuration key', asy
 	expect(listed.stdout.join('')).toContain(warning);
 });
 
+test.each(['redispatch', 'redispatch-anyway', 'redispatch-retag'])(
+	'%s returns the queued deployment without waiting for a release',
+	async action => {
+		const { prepared } = await preparation();
+		const result = { ...prepared, operation: 'deploy', state: 'ready', version: '1.0.1' };
+		const fetch = spyOn(globalThis, 'fetch').mockClear().mockResolvedValueOnce(Response.json(result));
+		const args = ['executions', 'recover', prepared.id, '--action', action];
+		if (action === 'redispatch-retag') args.push('--tag-snapshot', 'a'.repeat(64));
+		try {
+			const recovered = await runCli(args);
+			expect(recovered.exitCode).toBe(0);
+			expect(recovered.stdout.join('')).toContain('deploy 1.0.1');
+			expect(fetch).toHaveBeenCalledTimes(1);
+		} finally {
+			fetch.mockRestore();
+		}
+	},
+);
+
 test('executions list, cancel and recover show each operation with its state', async () => {
 	const { prepared } = await preparation();
 	const short = prepared.id.slice(0, 12);

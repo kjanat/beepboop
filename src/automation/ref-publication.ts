@@ -65,6 +65,11 @@ type ReclaimingRelease = Pick<Execution, 'repository' | 'repositoryId' | 'stream
 	id?: string;
 };
 
+type RedispatchTags =
+	| { kind: 'preserve-plan' }
+	| { kind: 'keep-tags' }
+	| { kind: 'move-tags'; tags: RefState[] };
+
 export class RefPublication extends Context.Service<RefPublication, {
 	readonly refs: (id: string, identity: RunIdentity, request: RefsRequest) => Effect.Effect<RefPlan, DomainError>;
 	readonly distributionProblem: (
@@ -78,7 +83,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 		execution: Execution,
 		action: RecoveryAction,
 		tagSnapshot?: string,
-	) => Effect.Effect<RefState[] | undefined, DomainError>;
+	) => Effect.Effect<RedispatchTags, DomainError>;
 	readonly versionTagged: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
@@ -589,40 +594,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 						const prefixes = yield* modulePrefixes(execution);
 						const commit = releaseCommit(execution);
 						const conflicts = tagConflicts(policy, version.data, commit, refs, prefixes);
-						if (conflicts.length) {
-							// An empty approval also invalidates a prior plan that could have moved tags.
-							if (action === 'redispatch-anyway') return [];
-							const snapshot = yield* fromPromise(() =>
-								sha256Hex(JSON.stringify([execution.id, commit, conflicts.map(t => [t.name, t.oid, t.commit])]))
-							);
-							if (action === 'redispatch-retag' && tagSnapshot === snapshot) return conflicts;
-							const targets = conflicts.map(conflictMessage).join('. ');
-							const distribution = !!policy.distribution && !execution.refPlan?.distribution;
-							const destination = distribution
-								? `the distribution built from ${execution.sourceSha.slice(0, 12)}`
-								: commit.slice(0, 12);
-							return yield* domainError(
-								{
-									code: 'conflict',
-									kind: 'release-tag',
-									actual: snapshot,
-									expected: commit,
-									tagConflict: {
-										tags: conflicts.map(({ name, commit }) => ({ name, commit })),
-										repository: execution.repository,
-										commit: distribution ? execution.sourceSha : commit,
-										distribution,
-									},
-								},
-								`${targets}. The release target is ${destination}.`,
-							);
-						}
-						if (action === 'redispatch-retag') {
+						if (!conflicts.length && action === 'redispatch-retag') {
 							return yield* precondition('The tag conflict changed. Check the release again.');
 						}
-						if (versionTagged(policy, version.data, commit, refs, prefixes)) return undefined;
+						if (versionTagged(policy, version.data, commit, refs, prefixes)) return { kind: 'preserve-plan' } as const;
+
+						// Publication can change while the operator reviews the conflict.
 						const blocked = precondition(
-							`Check the missing version tags for ${version.data} before redispatch. Publication may have already started.`,
+							`Check the version tags for ${version.data} before redispatch. Publication may have already started.`,
 						);
 						if (
 							execution.operation !== releaseOperation || execution.release || execution.confirmedTagOid
@@ -638,7 +617,34 @@ export class RefPublication extends Context.Service<RefPublication, {
 						if (!record || !stream) return yield* precondition('Release stream is unavailable');
 						const packages = publishablePackages(record.inventory.packages, stream.packages);
 						if (!(yield* registriesUnpublished(execution, version.data, packages, [execution]))) return yield* blocked;
-						return undefined;
+						if (!conflicts.length) return { kind: 'preserve-plan' } as const;
+						if (action === 'redispatch-anyway') return { kind: 'keep-tags' } as const;
+						const snapshot = yield* fromPromise(() =>
+							sha256Hex(JSON.stringify([execution.id, commit, conflicts.map(t => [t.name, t.oid, t.commit])]))
+						);
+						if (action === 'redispatch-retag' && tagSnapshot === snapshot) {
+							return { kind: 'move-tags', tags: conflicts } as const;
+						}
+						const targets = conflicts.map(conflictMessage).join('. ');
+						const distribution = !!policy.distribution && !execution.refPlan?.distribution;
+						const destination = distribution
+							? `the distribution built from ${execution.sourceSha.slice(0, 12)}`
+							: commit.slice(0, 12);
+						return yield* domainError(
+							{
+								code: 'conflict',
+								kind: 'release-tag',
+								actual: snapshot,
+								expected: commit,
+								tagConflict: {
+									tags: conflicts.map(({ name, commit }) => ({ name, commit })),
+									repository: execution.repository,
+									commit: distribution ? execution.sourceSha : commit,
+									distribution,
+								},
+							},
+							`${targets}. The release target is ${destination}.`,
+						);
 					},
 				),
 				versionTagged: Effect.fnUntraced(function*(execution: Execution) {

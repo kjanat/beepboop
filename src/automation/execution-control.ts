@@ -312,17 +312,18 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					const current = record
 						&& (record.configuration?.streams[execution.stream]?.release.workflow?.ref ?? record.defaultBranch);
-					const tagMoves = yield* refs.redispatchTags(execution, action, tagSnapshot);
+					const decision = yield* refs.redispatchTags(execution, action, tagSnapshot);
 					yield* executions.put({
 						...readyForFreshRun(execution, current ? { ...workflow, ref: current } : workflow),
-						tagMoves,
-						...(tagMoves !== undefined
-							? {
+						...(decision.kind === 'preserve-plan'
+							? { tagMoves: undefined }
+							: {
+								// Replan even when keeping tags so a prior approval cannot move them.
+								tagMoves: decision.kind === 'move-tags' ? decision.tags : [],
 								reclaims: undefined,
 								confirmedTagOid: undefined,
 								refPlan: execution.refPlan?.distribution ? execution.refPlan : undefined,
-							}
-							: {}),
+							}),
 						currentWorkflow: true,
 						reason: `Dispatching the current ${execution.workflow?.file ?? 'workflow'} for ${
 							execution.sourceSha.slice(0, 12)

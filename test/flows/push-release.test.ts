@@ -778,6 +778,50 @@ for (const publication of ['npm package', 'GitHub release']) {
 	}, 60_000);
 }
 
+for (const evidence of ['a public npm package', 'a public GitHub release', 'an unavailable registry']) {
+	test(`a redispatch rechecks both tag choices after discovering ${evidence}`, async () => {
+		const { repository, merged, drafts } = await failedRelease(true);
+		const api = bearer(world, await world.cliSession());
+		const moved = changeWorkflow(repository, merged.sha);
+		const [failed] = await releaseExecutions(api);
+		if (!failed) throw new Error('Expected the failed release');
+		const id = failed.id;
+		repository.refs.set('tags/v1.0.0', moved.sha);
+		const conflict = await api('/api/executions/recover', { id, recovery: 'redispatch' });
+		expect(conflict.status).toBe(409);
+		const tagSnapshot = text(field(conflict.body, 'problem'), 'actual');
+
+		if (evidence === 'a public npm package') world.npm.publish('widget', '1.0.0');
+		else if (evidence === 'a public GitHub release') {
+			const [draft] = drafts();
+			if (!draft) throw new Error('Expected the draft release');
+			draft.draft = false;
+		} else world.network.serve('registry.npmjs.org', () => new Response(null, { status: 503 }));
+
+		for (const request of [{ recovery: 'redispatch-anyway' }, { recovery: 'redispatch-retag', tagSnapshot }]) {
+			const refused = await api('/api/executions/recover', { id, ...request });
+			expect(refused.status).toBe(422);
+			expect(text(refused.body, 'error')).toContain('Publication may have already started');
+		}
+		await world.wait(16_000);
+		expect((await releaseExecutions(api))[0]?.state).toBe('failed');
+		expect(repository.runs.filter(run => run.inputs.beepboop_execution_id === id)).toHaveLength(1);
+		expect(repository.refs.get('tags/v1.0.0')).toBe(moved.sha);
+	}, 60_000);
+}
+
+test('a redispatch keeps fully matching tags when a package is already public', async () => {
+	const { repository, merged } = await failedRelease(true);
+	const api = bearer(world, await world.cliSession());
+	changeWorkflow(repository, merged.sha);
+	const [failed] = await releaseExecutions(api);
+	if (!failed) throw new Error('Expected the failed release');
+	world.npm.publish('widget', '1.0.0');
+	repository.refs.set('tags/v1.0.0', merged.sha);
+	const dispatched = await api('/api/executions/recover', { id: failed.id, recovery: 'redispatch' });
+	expect([dispatched.status, field(dispatched.body, 'state')]).toEqual([200, 'ready']);
+}, 60_000);
+
 test('a redispatch releases the tagged commit with the workflow of the moved branch', async () => {
 	const { repository, merged, run, draft } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
