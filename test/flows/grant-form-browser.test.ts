@@ -91,7 +91,7 @@ test('the grant form refuses a selection without a credential alias before calli
 	input('alias').value = '';
 	await submitted(() => form.querySelector('.form-feedback')?.textContent !== undefined);
 	expect(form.querySelector('.form-feedback')?.textContent).toBe(
-		'Choose a credential alias, a delivery and a workflow.',
+		'Choose a credential, workflow and access method.',
 	);
 	expect(requests).toEqual([]);
 });

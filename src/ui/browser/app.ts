@@ -861,7 +861,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			}, 'Choose a credential, workflow and access method.');
 			if (selection.delivery === 'runtime' && !selected.credentials.includes(selection.alias)) {
 				return yield* new FieldError({
-					message: 'Add this name to the stream’s credentials list before choosing runtime delivery.',
+					message: 'Add this credential to the stream before fetching it during a run.',
 					fields: [yield* field(form, 'delivery')],
 				});
 			}
