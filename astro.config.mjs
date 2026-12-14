@@ -1,4 +1,5 @@
 import cloudflare from '@astrojs/cloudflare';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 
 export default defineConfig({
@@ -9,6 +10,12 @@ export default defineConfig({
 	server: { host: 'localhost', port: 4321 },
 	vite: {
 		server: { strictPort: true },
+		resolve: {
+			alias: [{
+				find: /^@kjanat\/re2-wasm$/,
+				replacement: fileURLToPath(new URL('./src/server/re2-worker.ts', import.meta.url)),
+			}],
+		},
 		environments: {
 			ssr: {
 				// Run SimpleWebAuthn's Reflect polyfill before its X.509 dependency.

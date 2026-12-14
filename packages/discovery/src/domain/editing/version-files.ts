@@ -37,19 +37,14 @@ function textMatches(source: string, rule: Extract<VersionFile, { format: 'text'
 			const pattern = yield* textVersionPattern(rule.pattern).pipe(
 				Result.mapError(() => precondition('Invalid text version pattern')),
 			);
-			if (!Object.hasOwn(pattern.namedGroups(), 'version')) {
-				return yield* Result.fail(
-					precondition('Text pattern must capture a nonempty named version group in every match'),
-				);
-			}
-			const matcher = pattern.matcher(source);
-			while (matcher.find()) {
-				const from = matcher.start('version'), to = matcher.end('version');
-				if (from < 0 || from === to) {
+			for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
+				const span = match.indices?.groups?.version;
+				if (!span || span[0] === span[1]) {
 					return yield* Result.fail(
 						precondition('Text pattern must capture a nonempty named version group in every match'),
 					);
 				}
+				const [from, to] = span;
 				const previous = spans.at(-1);
 				if (previous && from < previous.to) return yield* Result.fail(precondition('Text version captures overlap'));
 				spans.push({ from, to, value: source.slice(from, to) });

@@ -1,5 +1,5 @@
+import { RE2 } from '@kjanat/re2-wasm';
 import { Result, Schema } from 'effect';
-import { RE2JS, RE2JSSyntaxException } from 're2js';
 import { maximumTextVersionPatternLength, versionFileRulesWithPattern } from '@/domain/version-file-rules.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 
@@ -9,10 +9,10 @@ function compiledTextVersionPattern(pattern: string) {
 			if (pattern.length > maximumTextVersionPatternLength) {
 				throw new SyntaxError(`Text version pattern exceeds ${maximumTextVersionPatternLength} characters`);
 			}
-			return RE2JS.compile(RE2JS.translateRegExp(pattern), RE2JS.MULTILINE);
+			return new RE2(pattern, 'dgmu');
 		},
 		catch: error => {
-			if (error instanceof SyntaxError || error instanceof RE2JSSyntaxException) return error;
+			if (error instanceof SyntaxError) return error;
 			throw error;
 		},
 	});
