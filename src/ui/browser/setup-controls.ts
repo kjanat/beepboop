@@ -60,6 +60,15 @@ export function rowList<T, R>(
 	function changed() {
 		box.dispatchEvent(new Event('input', { bubbles: true }));
 	}
+	const updateLabels = () => {
+		let position = 1;
+		for (const entry of readers.keys()) {
+			entry.querySelector(':scope > .setup-remove')?.setAttribute(
+				'aria-label',
+				`${options.remove} from ${options.title}, row ${position++}`,
+			);
+		}
+	};
 	function append(initial?: T) {
 		const row = element('div');
 		row.className = 'setup-list-row';
@@ -71,6 +80,7 @@ export function rowList<T, R>(
 		remove.addEventListener('click', () => {
 			readers.delete(row);
 			row.remove();
+			updateLabels();
 			add.focus();
 			changed();
 		});
@@ -78,8 +88,10 @@ export function rowList<T, R>(
 		return row;
 	}
 	for (const value of options.values ?? []) append(value);
+	updateLabels();
 	add.addEventListener('click', () => {
 		append().querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+		updateLabels();
 		changed();
 	});
 	return {
@@ -116,7 +128,10 @@ export function credentialEditor(parent: HTMLElement, initial?: Readonly<Record<
 		};
 	});
 	if (initial && Object.keys(initial).length) {
-		const access = hint(mappings.box, 'Removing a mapping stops passing that variable to the workflow. ');
+		const access = hint(
+			mappings.box,
+			'After merge, the workflow stops receiving the removed variable. The credential grant stays active. ',
+		);
 		const grants = element('a', 'Revoke workflow access on the Credentials page');
 		grants.href = '/secrets';
 		access.append(grants, '.');

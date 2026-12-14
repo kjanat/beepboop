@@ -3,6 +3,7 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
+import Icon from '@/components/Icon.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RecoverySetup from '@/components/RecoverySetup.astro';
 import Time from '@/components/Time.astro';
@@ -32,25 +33,23 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 	&& !tagDispatch?.has(execution.workflow.file);
 ---
 <article class="execution-card" id={execution.id}>
-	<div class="section-heading">
-		<div>
-			{!grouped && (
+	{!grouped && (
+		<div class="section-heading">
+			<div>
 				<p class="eyebrow">{execution.repository} / {execution.stream}</p>
-			)}
-			<h2>
-				{grouped
-					? executionLabel(execution.operation)
-					: execution.version
-					? `Version ${execution.version}`
-					: 'Workflow execution'}
-			</h2>
+				<h2>
+					{execution.version ? `Version ${execution.version}` : 'Workflow execution'}
+				</h2>
+			</div>
+			<Badge
+				tone={executionTone[execution.state]}
+				label={executionStateLabel(execution)}
+			/>
 		</div>
-		<Badge
-			tone={executionTone[execution.state]}
-			label={executionStateLabel(execution)}
-		/>
-	</div>
-	<p title={card.wait?.detail}>{card.note}</p>
+	)}
+	{(!grouped || card.note !== executionStateLabel(execution)) && (
+		<p class="execution-note" title={card.wait?.detail}>{card.note}</p>
+	)}
 	{card.autoMerge && <p class="notice">{card.autoMerge}</p>}
 	{card.until && (
 		<p class="notice">
@@ -59,7 +58,9 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		</p>
 	)}
 	<dl class="fields metadata">
-		<Field label="Execution">{executionLabel(execution.operation)}</Field>
+		{!grouped && (
+			<Field label="Execution">{executionLabel(execution.operation)}</Field>
+		)}
 		{execution.package && (
 			<Field label="Package">{packageLabel(execution.package.id)}</Field>
 		)}
@@ -88,7 +89,9 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		)}
 	</dl>
 	{card.preparationUrl && (
-		<a class="button" href={card.preparationUrl}>Review version PR ↗</a>
+		<a class="button" href={card.preparationUrl}>Review version PR <Icon
+				name="external"
+			/></a>
 	)}
 	{!!card.publications.length && (
 		<div class="table-scroll">
@@ -140,9 +143,10 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				{card.automatic
 					? 'Checks on commit'
 					: 'Publish from commit'}
-				<code>{execution.sourceSha}</code>
-				<Arrow
-					href={githubHref(execution.repository, 'commit', execution.sourceSha)}
+				<Commit
+					full
+					repository={execution.repository}
+					sha={execution.sourceSha}
 					label="Open commit on GitHub"
 				/>
 			</p>
@@ -169,7 +173,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 					value="rerun"
 					title="Rerun the failed jobs of each failing check and publish once they pass"
 				>
-					Rerun and wait
+					Rerun failed jobs and publish when they pass
 				</button>
 			)}
 			<button
@@ -177,50 +181,65 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				value="skip"
 				title="This release ignores the checks that stop it"
 			>
-				Release without the check
+				Skip these checks for this release only
 			</button>
 			<button
 				name="choice"
 				value="always"
 				title="Every later release of this stream ignores these checks"
 			>
-				Always release without the check
+				Skip these checks for this and all future releases on {execution.stream}
 			</button>
 		</form>
 	)}
-	{card.retryable && (
-		<RecoverForm
-			id={execution.id}
-			recovery="retry"
-			label={`Retry ${card.name}`}
-		>
-			{recoveryActionLabels.retry}
-		</RecoverForm>
-	)}
-	{card.redispatchable && (needsDispatch ? (
-		<RecoverySetup id={execution.id} />
-	) : (
-		<RecoverForm
-			id={execution.id}
-			recovery="redispatch"
-			label={`${recoveryActionLabels.redispatch} for ${card.name}`}
-		>
-			{recoveryActionLabels.redispatch}
-		</RecoverForm>
-	))}
-	{card.reconcilable && (
-		<RecoverForm
-			id={execution.id}
-			recovery="reconcile"
-			label={`Reconcile ${card.name} with GitHub`}
-		>
-			<p slot="detail">
-				Check whether GitHub accepted the earlier request before attempting
-				another dispatch.
-			</p>
-			{recoveryActionLabels.reconcile}
-		</RecoverForm>
-	)}
+	<div class="recovery-actions">
+		{card.retryable && (
+			<RecoverForm
+				id={execution.id}
+				recovery="retry"
+				label={`${recoveryActionLabels.retry} for ${card.name}`}
+			>
+				{card.redispatchable && (
+					<p slot="detail">
+						Use the workflow from the original run. Retry this if a temporary
+						failure has cleared.
+					</p>
+				)}
+				{recoveryActionLabels.retry}
+			</RecoverForm>
+		)}
+		{card.redispatchable && (needsDispatch ? (
+			<RecoverySetup id={execution.id} />
+		) : (
+			 <RecoverForm
+				 id={execution.id}
+				 recovery="redispatch"
+				 label={`${recoveryActionLabels.redispatch} for ${card.name}`}
+			 >
+				 <p slot="detail">
+					 Use the latest workflow to release the original source commit <Commit
+						 repository={execution.repository}
+						 sha={execution.sourceSha}
+						 label="Open source commit on GitHub"
+					 />.
+				 </p>
+				 {recoveryActionLabels.redispatch}
+			 </RecoverForm>
+		 ))}
+		{card.reconcilable && (
+			<RecoverForm
+				id={execution.id}
+				recovery="reconcile"
+				label={`${recoveryActionLabels.reconcile} for ${card.name}`}
+			>
+				<p slot="detail">
+					Check whether GitHub accepted the earlier request before attempting
+					another dispatch.
+				</p>
+				{recoveryActionLabels.reconcile}
+			</RecoverForm>
+		)}
+	</div>
 	{card.cancellable && (
 		<form
 			data-action="cancel"
@@ -228,7 +247,9 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			action={routes.executionsCancel.path}
 		>
 			<input type="hidden" name="id" value={execution.id}>
-			<button aria-label={`Cancel ${card.name}`}>Cancel</button>
+			<button aria-label={`Cancel execution for ${card.name}`}>
+				Cancel execution
+			</button>
 		</form>
 	)}
 	<details data-fold={`execution-details:${execution.id}`}>
@@ -238,9 +259,10 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		<dl>
 			<dt>Configuration commit</dt>
 			<dd>
-				<code>{execution.configurationSha}</code>
-				<Arrow
-					href={githubHref(execution.repository, 'commit', execution.configurationSha)}
+				<Commit
+					full
+					repository={execution.repository}
+					sha={execution.configurationSha}
 					label="Open configuration commit on GitHub"
 				/>
 			</dd>
@@ -249,9 +271,10 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				{execution.workflowSha
 					? (
 					 <>
-						 <code>{execution.workflowSha}</code>
-						 <Arrow
-							 href={githubHref(execution.repository, 'commit', execution.workflowSha)}
+						 <Commit
+							 full
+							 repository={execution.repository}
+							 sha={execution.workflowSha}
 							 label="Open workflow commit on GitHub"
 						 />
 					 </>

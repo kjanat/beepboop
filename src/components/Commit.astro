@@ -1,13 +1,19 @@
 ---
-import Arrow from '@/components/Arrow.astro';
+import Icon from '@/components/Icon.astro';
 import { githubHref } from '@/publication/domain/links.ts';
 
 interface Props {
 	repository: string;
 	sha: string;
 	label: string;
+	full?: boolean;
 }
-const { repository, sha, label } = Astro.props;
+const { repository, sha, label, full = false } = Astro.props;
 ---
-<code>{sha.slice(0, 12)}</code>
-<Arrow href={githubHref(repository, 'commit', sha)} label={label} />
+<a
+	class="commit-link"
+	href={githubHref(repository, 'commit', sha)}
+	target="_blank"
+	rel="noopener noreferrer"
+	title={label}
+><code>{full ? sha : sha.slice(0, 12)}</code><Icon name="external" /></a>

@@ -339,6 +339,10 @@ test('the WinGet page labels review outcomes and offers a retry for pending and 
 	const failed = await render({ plan, state: 'failed', reason: 'GitHub refused the branch', updatedAt: 1 });
 	expect(failed).toContain('GitHub refused the branch');
 	expect(failed).toContain('winget-retry');
+	expect(failed).toContain('Retry WinGet pull request');
+	expect(failed).toContain('Refresh all submission statuses');
+	expect(failed).toContain(`href="https://github.com/${plan.repository}/commit/${plan.sourceSha}"`);
+	expect(failed).toContain('target="_blank"');
 	expect(failed).not.toContain(pullRequest.url);
 	expect(await render(pending)).toContain('winget-retry');
 });

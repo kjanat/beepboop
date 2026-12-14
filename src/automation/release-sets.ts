@@ -24,7 +24,7 @@ import { reconcileInterval } from '@/release/services/coordinator/alarm-planner.
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { ReleaseSetStore } from '@/release/services/coordinator/release-set-store.ts';
 
-const interruption = `Release coordination interrupted. ${recoveryActionLabels.reconcile} to resume.`;
+const interruption = `Release coordination interrupted. ${recoveryActionLabels.reconcile}.`;
 
 export class ReleaseSets extends Context.Service<ReleaseSets, {
 	readonly start: (preparationId: ExecutionId, target: string) => Effect.Effect<Execution[], DomainError>;

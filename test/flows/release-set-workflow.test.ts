@@ -91,7 +91,7 @@ test('a failed release workflow records the interruption and recovery restarts i
 	await idle();
 	expect(world.releaseWorkflow.instances.get(workflowId)?.status).toBe('errored');
 	expect((await stored('release')).releaseSet?.workflowError).toBe(
-		'Release coordination interrupted. Reconcile with GitHub to resume.',
+		'Release coordination interrupted. Check GitHub and resume.',
 	);
 	await storage.put(key, release);
 	await call(routes.executionsRecover, { id: operation('build').id, recovery: 'reconcile' }, transport);

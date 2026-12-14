@@ -211,7 +211,7 @@ export function workflow(
 	existingTriggers.dataset.field = 'existingTriggers';
 	const triggerHelp = hint(
 		controls,
-		'Replacing triggers stops this workflow from running automatically on pushes or tags. Preview shows the exact changes.',
+		'Replacing triggers removes automatic runs on pushes and tags. Review the trigger changes in the setup PR preview.',
 	);
 	const mappings = element('div');
 	mappings.dataset.field = 'publicationSteps';

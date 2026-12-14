@@ -597,11 +597,23 @@ export class RefPublication extends Context.Service<RefPublication, {
 							);
 							if (action === 'redispatch-retag' && tagSnapshot === snapshot) return conflicts;
 							const targets = conflicts.map(conflictMessage).join('. ');
-							const destination = policy.distribution && !execution.refPlan?.distribution
+							const distribution = !!policy.distribution && !execution.refPlan?.distribution;
+							const destination = distribution
 								? `the distribution built from ${execution.sourceSha.slice(0, 12)}`
 								: commit.slice(0, 12);
 							return yield* domainError(
-								{ code: 'conflict', kind: 'release-tag', actual: snapshot, expected: commit },
+								{
+									code: 'conflict',
+									kind: 'release-tag',
+									actual: snapshot,
+									expected: commit,
+									tagConflict: {
+										tags: conflicts.map(({ name, commit }) => ({ name, commit })),
+										repository: execution.repository,
+										commit: distribution ? execution.sourceSha : commit,
+										distribution,
+									},
+								},
 								`${targets}. The release target is ${destination}.`,
 							);
 						}

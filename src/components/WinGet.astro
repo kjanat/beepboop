@@ -34,9 +34,9 @@ const repositories = data.repositories.filter(repo =>
 	<article class="panel">
 		<h2>Submit a published release</h2>
 		<p>
-			Choose a release, review its manifests, then ask the bot to open a pull
-			request in microsoft/winget-pkgs. Microsoft reviews and merges
-			submissions.
+			Preview the manifests before opening a pull request in
+			microsoft/winget-pkgs. Previewing makes no changes. Microsoft reviews the
+			pull request before publication.
 		</p>
 		{repositories.length ? (
 			<form
@@ -66,7 +66,7 @@ const repositories = data.repositories.filter(repo =>
 					disabled
 					data-submit-ready={data.ready}
 				>
-					Submit to WinGet
+					Open WinGet pull request
 				</button>
 				<div class="plan-result" aria-live="polite"></div>
 			</form>
@@ -82,8 +82,9 @@ const repositories = data.repositories.filter(repo =>
 			<pre>{JSON.stringify({ winget: { config: 'distribution/winget.json', tagPrefix: 'v', automatic: false } }, null, 2)}</pre>
 			<p>
 				The config file contains package metadata and installer asset templates.
-				Enable automatic to submit future stable releases after setup.
-				Historical releases remain available for manual preview.
+				Set <code>automatic</code> to <code>true</code> to open pull requests
+				for future stable releases. Historical releases remain available for
+				manual preview.
 			</p>
 		</details>
 	</article>
@@ -95,7 +96,7 @@ const repositories = data.repositories.filter(repo =>
 				method="post"
 				action={routes.wingetRefresh.path}
 			>
-				<button>Refresh PR status</button>
+				<button>Refresh all submission statuses</button>
 			</form>
 		</div>
 		{data.submissions.kind === 'failed' && (
@@ -146,22 +147,23 @@ const repositories = data.repositories.filter(repo =>
 						 <input type="hidden" name="digest" value={item.plan.digest}>
 						 <button
 							 disabled={!data.ready}
-							 aria-label={`Retry submission of ${item.plan.packageIdentifier} ${item.plan.version}`}
+							 aria-label={`Retry WinGet pull request for ${item.plan.packageIdentifier} ${item.plan.version}`}
 						 >
-							 Retry submission
+							 Retry WinGet pull request
 						 </button>
 					 </form>
 				 )}
 				 <details>
-					 <summary aria-label={`Submitted manifests and source commit of ${item.plan.packageIdentifier} ${item.plan.version}`}>
-						 Submitted manifests and source commit
+					 <summary aria-label={`Manifests and source commit of ${item.plan.packageIdentifier} ${item.plan.version}`}>
+						 Manifests and source commit
 					 </summary>
 					 <p>
-						 <code>{item.plan.sourceSha}</code>
-						 <Arrow
+						 <a
 							 href={githubHref(item.plan.repository, 'commit', item.plan.sourceSha)}
-							 label="Open source commit on GitHub"
-						 />
+							 target="_blank"
+							 rel="noopener noreferrer"
+							 aria-label={`Open source commit ${item.plan.sourceSha} on GitHub in a new tab`}
+						 ><code>{item.plan.sourceSha}</code></a>
 					 </p>
 					 {Object.entries(item.plan.files).map(([path, content]) => (
 						 <details>

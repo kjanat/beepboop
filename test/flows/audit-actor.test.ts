@@ -127,9 +127,14 @@ test('a run actor carries its repository and attempt together or not at all', ()
 test('the audit table stores the parsed actor and the activity table renders it', async () => {
 	const db = new TestD1();
 	const store = new AuditStore(db);
+	const executionId = 'c'.repeat(64);
 	const records: readonly (readonly [Actor, AuditAction, string])[] = [
-		[{ kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 }, 'credential.reveal', 'octo/widget'],
-		[{ kind: 'admin', subject: 'run:9007199254740993' }, 'credential.reveal', 'octo/widget'],
+		[
+			{ kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 },
+			'execution.prepared',
+			'https://github.com/octo/widget/pull/42',
+		],
+		[{ kind: 'admin', subject: 'run:9007199254740993' }, 'execution.publish', `${executionId}:${'a'.repeat(40)}`],
 		[{ kind: 'setup', execution: 'exec-1' }, 'credential.reveal', 'octo/widget'],
 	];
 	for (const [actor, action, target] of records) await Effect.runPromise(store.record(actor, action, target));
@@ -152,6 +157,8 @@ test('the audit table stores the parsed actor and the activity table renders it'
 		request: new Request(`${origin}/activity`),
 	});
 	expect(html).toContain('Workflow run 7');
+	expect(html).toContain('href="https://github.com/octo/widget/pull/42"');
+	expect(html).toContain(`href="/executions#${executionId}"`);
 	expect(html).toContain('https://github.com/octo/widget/actions/runs/7');
 	expect(html).toContain('Beepboop setup');
 	expect(html).not.toContain('Workflow run 9007199254740992');

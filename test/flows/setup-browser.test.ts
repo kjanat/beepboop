@@ -242,16 +242,39 @@ test('new publishing workflows get editable filenames, jobs and triggers automat
 	await expect(act(form, 'apply')).rejects.toThrow('Preview these choices again');
 });
 
+test('a setup takeover identifies the edited branch tip and expires when the proposal changes', async () => {
+	const repository = widget(world.github, { configured: false });
+	const form = await open(repository.name);
+	change(control(role(form, 'release'), 'Release workflow', window.HTMLSelectElement), 'new');
+	await act(form, 'preview');
+	await act(form, 'apply');
+	const edit = world.github.push(repository, { 'NOTES.md': 'keep me' }, 'Edit by hand', initialSetupBranch);
+	edit.authorId = null;
+	await act(form, 'preview');
+	const replace = button(form, 'Force-push setup branch');
+	expect(replace.hidden).toBe(false);
+	const warning = window.document.getElementById(replace.getAttribute('aria-describedby') ?? '');
+	expect(warning?.textContent).toContain(edit.sha.slice(0, 12));
+	expect(warning?.querySelector('a')?.href).toBe(`https://github.com/${repository.name}/commit/${edit.sha}`);
+	expect(warning?.querySelector('a')?.target).toBe('_blank');
+	expect(form.querySelector('.setup-result p a')?.getAttribute('target')).toBe('_blank');
+	expect(warning?.textContent).toContain(repository.name);
+	expect(warning?.textContent).toContain('Save any edits');
+	form.dispatchEvent(new window.Event('input'));
+	expect(replace.hidden).toBe(true);
+	await expect(act(form, 'takeover')).rejects.toThrow('Preview these choices again');
+});
+
 test('credential rows are reviewed, reopened and removed from the release workflow', async () => {
 	const repository = widget(world.github, { configured: false });
 	const form = await open(repository.name);
 	const release = role(form, 'release');
 	change(control(release, 'Release workflow', window.HTMLSelectElement), 'new');
 	await act(form, 'preview');
-	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(false);
 
 	button(release, 'Map a credential').click();
-	expect(button(form, 'Open setup PR').disabled).toBe(true);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(true);
 	change(control(release, 'Environment variable', window.HTMLInputElement), 'NODE_AUTH_TOKEN');
 	change(control(release, 'Stored credential name', window.HTMLInputElement), 'registry-token');
 	await act(form, 'preview');
@@ -266,6 +289,7 @@ test('credential rows are reviewed, reopened and removed from the release workfl
 	expect(control(configured, 'Stored credential name', window.HTMLInputElement).value).toBe('registry-token');
 	await act(reopened, 'preview');
 	expect(reopened.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
+	expect(button(configured, 'Remove mapping').getAttribute('aria-label')).toContain('Workflow credentials, row 1');
 	button(configured, 'Remove mapping').click();
 	await act(reopened, 'preview');
 	const updated = proposedFile(reopened, path);
@@ -299,7 +323,7 @@ test('stored credential changes reach preparation and publishing shell commands 
 	change(control(preparation, 'Stored credential name', window.HTMLInputElement), 'new-token');
 	button(role(form, 'release'), 'Remove mapping').click();
 	await act(form, 'preview');
-	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(false);
 	const path = '.github/workflows/ship.yml';
 	const updated = proposedFile(form, path);
 	expect(updated).toContain("fromJSON(steps.beepboop_credentials.outputs.values)['new-token']");
@@ -311,7 +335,7 @@ test('stored credential changes reach preparation and publishing shell commands 
 	if (!authored) throw new Error('Missing preparation workflow');
 	world.github.push(repository, { [path]: authored }, 'Customize preparation');
 	await act(form, 'preview');
-	expect(button(form, 'Open setup PR').disabled).toBe(true);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(true);
 	expect(form.querySelector('.setup-result')?.textContent).toContain('credential steps differ from the saved setup');
 });
 
@@ -331,7 +355,7 @@ test('publication order and additional workflows can be set up using the inspect
 	change(control(form, 'Prerequisite operation', window.HTMLInputElement), 'release');
 	control(form, 'Shell commands to run', window.HTMLTextAreaElement).value = './scripts/announce.sh';
 	await act(form, 'preview');
-	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(false);
 	expect(JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}')).toMatchObject({
 		streams: {
 			main: {
@@ -730,7 +754,7 @@ test('an observed stream rejects a package its workflows do not publish', async 
 	toggle(control(operation, 'b on npm', window.HTMLInputElement), true);
 	control(operation, 'Shell commands to run', window.HTMLTextAreaElement).value = 'npm --prefix packages/b publish';
 	await act(form, 'preview');
-	expect(button(form, 'Open setup PR').disabled).toBe(false);
+	expect(button(form, 'Open or update setup PR').disabled).toBe(false);
 	const config = JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}');
 	expect(config.streams.main.workflows['publish-b']).toMatchObject({
 		publications: ['pkg:npm/b'],

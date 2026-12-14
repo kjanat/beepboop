@@ -6,11 +6,11 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	await page.route('**/recovery-fixture', route => route.fulfill({
 		contentType: 'text/html',
 		body: `<!doctype html><title>Recovery fixture</title>
-<button data-recovery-setup="setup" aria-haspopup="dialog">Release with the current workflow</button>
-<dialog id="setup" aria-label="Enable retry">
+<button data-recovery-setup="setup" aria-haspopup="dialog">Enable workflow dispatch</button>
+<dialog id="setup" aria-label="Enable workflow dispatch">
 <form data-action="recovery-setup"><input type="hidden" name="id" value="failed">
 <input type="hidden" name="head"><p data-recovery-target></p><div data-recovery-options hidden>
-<button value="direct">Commit directly</button><button value="pull-request">Open PR with auto-merge</button></div>
+<button value="direct">Commit to default branch</button><button value="pull-request">Open PR and request auto-merge</button></div>
 <p data-recovery-result hidden><a></a></p><button type="button" data-recovery-close>Close</button></form>
 </dialog><script type="module" src="/app.js"></script>`,
 	}));
@@ -25,16 +25,16 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	});
 	await page.setViewportSize({ width: 390, height: 840 });
 	await page.goto('/recovery-fixture');
-	const retry = page.getByRole('button', { name: 'Release with the current workflow' });
-	const dialog = page.getByRole('dialog', { name: 'Enable retry' });
+	const retry = page.getByRole('button', { name: 'Enable workflow dispatch' });
+	const dialog = page.getByRole('dialog', { name: 'Enable workflow dispatch' });
 	await retry.focus();
 	await retry.press('Enter');
-	await expect(dialog.getByRole('button', { name: 'Commit directly' })).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Commit to default branch' })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
 	expect(changes).toEqual([]);
 	await retry.click();
-	await dialog.getByRole('button', { name: 'Open PR with auto-merge' }).click();
+	await dialog.getByRole('button', { name: 'Open PR and request auto-merge' }).click();
 	await expect(dialog.getByRole('link', { name: 'View PR · auto-merge enabled' })).toBeVisible();
 	expect(changes).toEqual([{ id: 'failed', head, delivery: 'pull-request' }]);
 });
@@ -42,7 +42,18 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 test('the release tag conflict requires a choice and only moving tags sends the reviewed snapshot', async ({ page }) => {
 	const requests: unknown[] = [];
 	const message = 'v2.0.1 points to 123456789abc. The release commit is 5392671d1e5a.';
-	const problem = { code: 'conflict', kind: 'release-tag', actual: 'reviewed-tag-snapshot', expected: '5392671d1e5a' };
+	const problem = {
+		tagConflict: {
+			tags: [{ name: 'v2.0.1', commit: `123456789abc${'b'.repeat(28)}` }],
+			repository: 'example/repo',
+			distribution: false,
+			commit: `5392671d1e5a${'a'.repeat(28)}`,
+		},
+		code: 'conflict',
+		kind: 'release-tag',
+		actual: 'reviewed-tag-snapshot',
+		expected: '5392671d1e5a',
+	};
 	await page.route('**/conflict-fixture*', route => route.fulfill({
 		contentType: 'text/html',
 		body: `<!doctype html><title>Release conflict</title>
@@ -78,10 +89,26 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 	await page.getByText('Release', { exact: true }).click();
 	await page.getByText('Stage', { exact: true }).click();
 	const release = page.getByRole('button', { name: 'Release with the current workflow' });
-	const dialog = page.getByRole('dialog', { name: 'Version tag conflict' });
+	const dialog = page.getByRole('dialog', { name: 'Where should v2.0.1 point?' });
 	const initial = { id: 'failed', recovery: 'redispatch' };
 	await release.press('Enter');
-	await expect(dialog).toContainText(message);
+	await expect(dialog.locator('.tag-comparison > div').first().getByRole('link')).toHaveText([
+		'v2.0.1',
+		'123456789abc',
+	]);
+	for (
+		const [label, path] of [
+			['v2.0.1', 'tree/refs/tags/v2.0.1'],
+			['123456789abc', `commit/123456789abc${'b'.repeat(28)}`],
+			['5392671d1e5a', `commit/5392671d1e5a${'a'.repeat(28)}`],
+		] as const
+	) {
+		const link = dialog.getByRole('link', { name: label });
+		await expect(link).toHaveAttribute('href', `https://github.com/example/repo/${path}`);
+		await expect(link).toHaveAttribute('target', '_blank');
+	}
+	await expect(dialog).toContainText('Both choices restart the release');
+	await expect(dialog).toContainText('A failed build leaves them unchanged.');
 	await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(release).toBeFocused();
@@ -91,8 +118,8 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 	expect(requests).toEqual([initial, initial]);
 	for (
 		const [label, expected] of [
-			['Run and keep tags', { id: 'failed', recovery: 'redispatch-anyway' }],
-			['Run and move listed tags', { id: 'failed', recovery: 'redispatch-retag', tagSnapshot: problem.actual }],
+			['Leave v2.0.1 at 123456789abc', { id: 'failed', recovery: 'redispatch-anyway' }],
+			['Move v2.0.1 to 5392671d1e5a', { id: 'failed', recovery: 'redispatch-retag', tagSnapshot: problem.actual }],
 		] as const
 	) {
 		await release.click();

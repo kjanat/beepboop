@@ -28,11 +28,11 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const recoveryActionLabels: Record<RecoveryAction, string> = {
-	retry: 'Retry',
-	reconcile: 'Reconcile with GitHub',
+	retry: 'Retry the original execution',
+	reconcile: 'Check GitHub and resume',
 	redispatch: 'Release with the current workflow',
-	'redispatch-retag': 'Move tags and run the current workflow',
-	'redispatch-anyway': 'Run despite the tag conflict',
+	'redispatch-retag': 'Restart the release and move conflicting tags at publication',
+	'redispatch-anyway': 'Restart the release without moving conflicting tags',
 };
 
 export const tones = ['ok', 'active', 'waiting', 'warn', 'error', 'neutral'] as const;

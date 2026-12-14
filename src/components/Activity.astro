@@ -6,6 +6,7 @@ import { actorLabel } from '@/domain/audit.ts';
 import { repositoryNameText } from '@/domain/repository-name.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
 import { auditActionLabel } from '@/server/views/activity.ts';
 
 interface Props {
@@ -17,6 +18,21 @@ const runTarget = new RegExp(
 );
 function runRepository(target: string): string | undefined {
 	return runTarget.exec(target)?.[1];
+}
+function activityTarget(action: string, target: string) {
+	if (
+		action === 'execution.prepared' && target.startsWith('https://github.com/')
+	) {
+		return { href: target, label: 'Open preparation on GitHub' };
+	}
+	const id = action.startsWith('execution.')
+		&& /^([a-f0-9]{64})(?=:|$)/.exec(target)?.[1];
+	return id
+		? {
+			href: `${sectionPages.executions.path}#${id}`,
+			label: `Open execution ${id.slice(0, 12)}`,
+		}
+		: undefined;
 }
 function activityActor(
 	actor: Actor,
@@ -48,6 +64,7 @@ function activityActor(
 		<tbody>
 			{data.activity.map(entry => {
 				const actor = activityActor(entry.actor, entry.target);
+				const target = activityTarget(entry.action, entry.target);
 				return (
 				 <tr>
 					 <td>
@@ -60,7 +77,11 @@ function activityActor(
 							 <Arrow href={actor.href} label={`Open ${actor.label}`} />
 						 )}
 					 </td>
-					 <td class="break">{entry.target}</td>
+					 <td class="break">
+						 {entry.target} {target && (
+							 <Arrow href={target.href} label={target.label} />
+						 )}
+					 </td>
 				 </tr>
 			 );
 			})}{!data.activity.length && (

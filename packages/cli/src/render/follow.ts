@@ -128,8 +128,8 @@ export interface CheckAnswers {
 
 const checkOptions = [
 	{ value: 'rerun', label: 'Rerun the failed checks and wait' },
-	{ value: 'skip', label: 'Release without the check' },
-	{ value: 'always', label: 'Always release without the check' },
+	{ value: 'skip', label: 'Skip these checks for this release only' },
+	{ value: 'always', label: 'Skip these checks for this and all future releases on this stream' },
 	{ value: 'stop', label: 'Stop' },
 ] as const satisfies readonly { value: CheckChoice | 'stop'; label: string }[];
 

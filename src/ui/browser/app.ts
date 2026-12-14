@@ -5,6 +5,7 @@ import type { Tone } from '@/contract/views.ts';
 import { releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
+import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -17,12 +18,15 @@ import {
 	numberFromInput,
 	safeDecode,
 } from '@/kernel/schema/structs.ts';
+import { githubHref } from '@/publication/domain/links.ts';
 import { sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
+import { ask, githubLink } from '@/ui/browser/dialog.ts';
 import {
 	element,
 	FieldError,
+	feedbackFor,
 	field,
 	find,
 	findAll,
@@ -39,7 +43,7 @@ import {
 import { rememberFolds } from '@/ui/browser/folds.ts';
 import { gates } from '@/ui/browser/gates.ts';
 import { pollChanges } from '@/ui/browser/polling.ts';
-import { submitRelease } from '@/ui/browser/release.ts';
+import { checkPreview, submitRelease } from '@/ui/browser/release.ts';
 import { enhanceRepositoryPicker } from '@/ui/browser/repository-picker.ts';
 import type { FormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
 import { decodeRouteRequestFromFormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
@@ -81,35 +85,66 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 function storedVersions(form: HTMLFormElement): Effect.Effect<Record<string, number>, Refused> {
 	return dataset(mutableRecord(Schema.String, Schema.Finite), form.dataset.versions, '{}');
 }
-function chooseReleaseTags(message: string) {
+function chooseReleaseTags(
+	{ tags, repository, commit, distribution }: NonNullable<Extract<ApiError, { code: 'conflict' }>['tagConflict']>,
+) {
 	return Effect.callback<'redispatch-anyway' | 'redispatch-retag' | undefined>(resume => {
 		const dialog = node('dialog');
 		dialog.className = 'recovery-setup tag-conflict';
-		const title = node('h2', 'Version tag conflict');
+		const single = tags.length === 1 ? tags[0] : undefined;
+		const subject = single ? single.name : `${tags.length} conflicting tags`;
+		const title = node('h2', single ? `Where should ${subject} point?` : 'Where should these tags point?');
 		const details = node('div');
 		title.id = crypto.randomUUID();
 		details.id = crypto.randomUUID();
 		dialog.setAttribute('aria-labelledby', title.id);
 		dialog.setAttribute('aria-describedby', details.id);
-		details.append(
-			node('p', message),
-			node(
-				'p',
-				'Keeping these tags may block publication. If you choose to move them, the workflow updates them at the publish-refs step.',
-			),
-		);
+		const destination = distribution ? `the distribution built from ${commit.slice(0, 12)}` : commit.slice(0, 12);
+		const linkCommit = (sha: string) => githubLink(sha.slice(0, 12), githubHref(repository, 'commit', sha));
+		const caption = node('span', 'Release recovery');
+		caption.className = 'eyebrow';
+		const context = node('p', 'Both choices restart the release with the current workflow.');
+		const comparison = node('section');
+		comparison.className = 'tag-comparison';
+		for (const tag of tags) {
+			const row = node('div');
+			row.append(
+				githubLink(tag.name, githubHref(repository, 'tree', 'refs', 'tags', tag.name)),
+				linkCommit(tag.commit),
+			);
+			comparison.append(row);
+		}
+		const target = node('div');
+		target.append(node('span', distribution ? 'Build source' : 'Release commit'), linkCommit(commit));
+		comparison.append(target);
+		details.append(context, comparison);
 		const actions = node('form');
 		actions.method = 'dialog';
-		actions.className = 'recovery-setup-actions';
 		const cancel = node('button', 'Cancel');
 		cancel.autofocus = true;
-		const keep = node('button', 'Run and keep tags');
+		const keep = node(
+			'button',
+			single
+				? `Leave ${subject} at ${single.commit.slice(0, 12)}`
+				: `Leave all ${tags.length} tags on their current commits`,
+		);
 		keep.value = 'redispatch-anyway';
-		const move = node('button', 'Run and move listed tags');
+		const move = node('button', `Move ${subject} to ${destination}`);
 		move.value = 'redispatch-retag';
 		move.className = 'danger';
-		actions.append(keep, move, cancel);
-		dialog.append(title, details, actions);
+		const note = (button: HTMLButtonElement, text: string) => {
+			const hint = node('span', text);
+			const label = node('strong', button.textContent ?? '');
+			button.replaceChildren(label, hint);
+			actions.append(button);
+		};
+		note(keep, 'Publication may fail if the release requires matching tags.');
+		note(
+			move,
+			'Update GitHub when the workflow publishes tags. A failed build leaves them unchanged.',
+		);
+		actions.append(cancel);
+		dialog.append(caption, title, details, actions);
 		dialog.addEventListener('close', () => {
 			const choice = dialog.returnValue;
 			dialog.remove();
@@ -136,7 +171,7 @@ function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Reco
 	panel.append(node('p', `Overwrite credential ${alias} (version ${version})?`));
 	const cancel = node('button', 'Cancel');
 	cancel.type = 'button';
-	const overwrite = node('button', 'Overwrite');
+	const overwrite = node('button', `Replace the value of ${alias}`);
 	overwrite.type = 'button';
 	overwrite.className = 'danger';
 	cancel.addEventListener('click', () => panel.remove());
@@ -339,8 +374,12 @@ each('form[data-action="grant-save"]', form =>
 					scope.append(details);
 				} else scope.textContent = 'Choose a repository and workflow.';
 			}
-			const runtime = delivery.options[0];
+			const runtime = find(delivery, 'option[value="runtime"]', HTMLOptionElement);
 			if (runtime) runtime.disabled = !!selected && !selected.credentials.includes(alias.value);
+			if (runtime?.disabled && runtime.selected) {
+				delivery.value = '';
+				delivery.dispatchEvent(new Event('change'));
+			}
 			const help = find(form, '.delivery-help', HTMLElement);
 			if (help) {
 				help.textContent = selected && !selected.credentials.includes(alias.value)
@@ -360,9 +399,10 @@ each('form[data-action="grant-save"]', form =>
 		workflow.addEventListener('change', updateScope);
 		delivery.addEventListener('change', () => {
 			const label = find(form, '[data-secret-name]', HTMLElement);
-			if (label) label.hidden = delivery.value === 'runtime';
-			secretName.disabled = delivery.value === 'runtime';
-			secretName.required = delivery.value !== 'runtime';
+			const github = !!delivery.value && delivery.value !== 'runtime';
+			if (label) label.hidden = !github;
+			secretName.disabled = !github;
+			secretName.required = github;
 			environment.required = delivery.value === 'environment';
 			updateScope();
 		});
@@ -395,7 +435,9 @@ each('form[data-action="publish"]', form =>
 		const override = () => {
 			force.value = 'true';
 			if (!approve) return;
-			approve.textContent = `${automatic ? 'Publish now' : approve.textContent?.trim() ?? 'Publish'} anyway`;
+			approve.textContent = `${
+				automatic ? 'Publish now' : approve.textContent?.trim() ?? 'Publish'
+			} despite these problems`;
 			approve.hidden = false;
 		};
 		yield* Effect.forkDetach(
@@ -417,21 +459,59 @@ each('form[data-action="publish"]', form =>
 						status?.replaceChildren(
 							node('li', error instanceof Error ? error.message : 'Could not check this commit.'),
 						);
-						override();
+						if (approve) approve.hidden = true;
+						const retry = node('button', 'Recheck signature and release checks');
+						retry.type = 'button';
+						retry.addEventListener('click', () => location.reload());
+						form.append(retry);
 					},
 				}),
 				Effect.ensuring(Effect.sync(() => {
-					if (approve) approve.disabled = false;
+					if (approve) approve.disabled = Boolean(approve.hidden);
 				})),
 			),
 		);
 	}));
+const streamSelection = find(document, '.selection select[name="stream"]', HTMLSelectElement);
+function streamChanged() {
+	return streamSelection
+		&& streamSelection.value !== streamSelection.querySelector('option[selected]')?.textContent?.trim();
+}
+function reflectStream() {
+	if (!streamSelection) return;
+	const changed = !!streamChanged();
+	for (const form of findAll(document, 'form[data-source-sha], form[data-action="start-set"]', HTMLFormElement)) {
+		form.inert = changed;
+	}
+	if (streamSelection.form) feedbackFor(streamSelection.form).hidden = true;
+	if (changed) {
+		show(
+			`Select Apply stream to load packages and workflows for ${streamSelection.value}.`,
+			streamSelection.form ?? undefined,
+		);
+	}
+}
+streamSelection?.addEventListener('change', reflectStream);
+window.addEventListener('pageshow', reflectStream);
 const repositorySelection = find(document, '.selection select[name="repository"]', HTMLSelectElement);
 repositorySelection?.addEventListener('change', () => {
 	location.assign(`${sectionPages.releases.path}?repository=${encodeURIComponent(repositorySelection.value)}`);
 });
 for (const picker of findAll(document, '[data-repository-picker]', HTMLElement)) enhanceRepositoryPicker(picker);
 
+const menu = find(document, '.menu-toggle', HTMLButtonElement);
+if (menu) {
+	menu.addEventListener(
+		'click',
+		() => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')),
+	);
+	document.addEventListener('keydown', event => {
+		if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+			menu.setAttribute('aria-expanded', 'false');
+			menu.focus();
+		}
+	});
+}
 rememberFolds(document, () => sessionStorage);
 
 // A recovered execution can move into a collapsed stage when its state changes.
@@ -483,6 +563,12 @@ function navigate(url: string) {
 
 function submitted(form: HTMLFormElement, action: string | undefined, clicked: string, data: Record<string, string>) {
 	return Effect.gen(function*() {
+		if (
+			(action === 'release-prepare' || action === 'release-set' || action === 'start-set') && streamSelection
+			&& streamChanged()
+		) {
+			return yield* refuse(`Select Apply stream to load ${streamSelection.value} before starting a release.`);
+		}
 		if (action === 'setup') {
 			yield* setup(form, clicked);
 		} else if (action === 'winget-refresh') {
@@ -509,9 +595,14 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				wingetPlans.set(form, plan);
 				const result = form.querySelector('.plan-result');
 				if (!result) return yield* refuse('Missing WinGet preview');
+				const repository = (yield* selectField(form, 'repositoryId')).selectedOptions[0]?.text.trim();
+				const source = node('p', 'Source commit ');
+				source.append(
+					repository ? githubLink(plan.sourceSha, githubHref(repository, 'commit', plan.sourceSha)) : plan.sourceSha,
+				);
 				result.replaceChildren(
 					node('h3', 'Review the WinGet submission'),
-					node('p', `Source commit: ${plan.sourceSha}`),
+					source,
 				);
 				for (const [path, content] of Object.entries(plan.files)) {
 					const detail = node('details', '');
@@ -567,6 +658,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 				const plan = yield* decoded(releaseSetRequest, { groups, operations }, 'The release set is not complete.');
 				const request = { ...common, plan };
 				const reviewed = yield* api(routes.releasesPlanSet, request);
+				yield* checkPreview(reviewed, form.dataset);
 				execution = yield* api(routes.releasesPrepareSet, {
 					...request,
 					sourceSha: reviewed.sourceSha,
@@ -582,7 +674,10 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 						: { bump: data.versionMode },
 					'Choose a version or a bump.',
 				);
-				execution = yield* submitRelease({ ...common, version });
+				const estimate = data.versionMode === 'explicit'
+					? data.version
+					: find(form, 'select[name="versionMode"]', HTMLSelectElement)?.selectedOptions[0]?.dataset.version;
+				execution = yield* submitRelease({ ...common, version }, form.dataset, estimate);
 			}
 			yield* navigate(`${sectionPages.executions.path}#${encodeURIComponent(execution.id)}`);
 		} else if (action === 'discover') {
@@ -615,7 +710,9 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const delivery = clicked === 'direct' || clicked === 'pull-request' ? clicked : undefined;
 			if (!delivery) return yield* refuse('Choose how to add workflow dispatch.');
 			const request = yield* routeRequestFromFormOrRefusal(
-				routes.executionsRecoverySetupApply, { ...data, delivery }, 'Open workflow setup again.',
+				routes.executionsRecoverySetupApply,
+				{ ...data, delivery },
+				'Open workflow setup again.',
 			);
 			const result = yield* api(routes.executionsRecoverySetupApply, request);
 			const options = find(form, '[data-recovery-options]', HTMLElement);
@@ -624,8 +721,11 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const link = outcome && find(outcome, 'a', HTMLAnchorElement);
 			if (link) {
 				link.href = result.url;
-				link.textContent = result.delivery === 'direct' ? 'View commit'
-					: result.autoMerge ? 'View PR · auto-merge enabled' : 'View PR · manual merge required';
+				link.textContent = result.delivery === 'direct'
+					? 'View commit'
+					: result.autoMerge
+					? 'View PR · auto-merge enabled'
+					: 'View PR · manual merge required';
 			}
 			if (outcome) outcome.hidden = false;
 			form.dataset.recoverySaved = 'true';
@@ -652,9 +752,9 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					if (
 						request.recovery !== 'redispatch' || failure._tag !== 'ApiFailure' || failure.status !== 409
 						|| failure.problem?.code !== 'conflict' || failure.problem.kind !== 'release-tag'
-						|| !failure.problem.actual
+						|| !failure.problem.actual || !failure.problem.tagConflict?.tags.length
 					) return yield* failure;
-					const recovery = yield* chooseReleaseTags(failure.message);
+					const recovery = yield* chooseReleaseTags(failure.problem.tagConflict);
 					if (!recovery) {
 						requestAnimationFrame(() => form.querySelector('button')?.focus());
 						return;
@@ -766,9 +866,11 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 		} else if (action === 'grant-revoke') {
 			if (
 				form.dataset.delivery !== 'runtime'
-				&& !confirm(
-					'Revoke this grant? The value already copied to GitHub will remain there. Delete that GitHub secret separately to remove it.',
-				)
+				&& !(yield* ask(
+					'Revoke this credential grant?',
+					'The copy in GitHub will still work. Delete the GitHub secret separately to remove it.',
+					'Revoke grant',
+				))
 			) return;
 			const { grantId } = yield* routeRequestFromFormOrRefusal(
 				routes.grantsRevoke,
@@ -807,7 +909,13 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			);
 			yield* reload;
 		} else if (action === 'notification-remove') {
-			if (!confirm('Remove this destination? Its package subscriptions are removed too.')) return;
+			if (
+				!(yield* ask(
+					`Remove ${form.dataset.destination}?`,
+					'This also removes all package subscriptions for this destination.',
+					'Remove destination',
+				))
+			) return;
 			yield* api(
 				routes.notificationsRemove,
 				yield* routeRequestFromFormOrRefusal(
@@ -834,7 +942,18 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					routes.cliSessionsRevoke,
 					yield* routeRequestFromFormOrRefusal(routes.cliSessionsRevoke, data, 'The dashboard sent no session ID.'),
 				);
-			} else yield* api(routes.cliSessionsRevokeAll, {});
+			} else {
+				if (
+					!(yield* ask(
+						`Sign out all CLI sessions (${form.dataset.count})?`,
+						'Each device will need to sign in again.',
+						'Sign out all CLI sessions',
+					))
+				) {
+					return;
+				}
+				yield* api(routes.cliSessionsRevokeAll, {});
+			}
 			yield* reload;
 		} else if (action === 'key-remove') {
 			const { id } = yield* routeRequestFromFormOrRefusal(
@@ -869,17 +988,25 @@ document.addEventListener('click', event => {
 	const target = find(form, '[data-recovery-target]', HTMLElement);
 	if (options) options.hidden = true;
 	if (target) target.textContent = 'Checking the workflow…';
-	Effect.runFork(report(Effect.gen(function*() {
-		const preview = yield* api(routes.executionsRecoverySetupPreview, { id: fields(form).id ?? '' });
-		if (!dialog.open) return;
-		if (preview.ready) {
-			if (target) target.textContent = 'Dispatch is already configured. Refresh to retry.';
-			return;
-		}
-		(yield* field(form, 'head')).value = preview.head;
-		if (target) target.textContent = `${preview.file} → ${preview.branch}. If a branch rule rejects the commit, Beepboop opens a PR instead.`;
-		if (options) options.hidden = false;
-	}), form));
+	Effect.runFork(report(
+		Effect.gen(function*() {
+			const preview = yield* api(routes.executionsRecoverySetupPreview, { id: fields(form).id ?? '' });
+			if (!dialog.open) return;
+			if (preview.ready) {
+				if (target) {
+					target.textContent = 'This workflow already supports manual runs. Refresh the page to restart the release.';
+				}
+				return;
+			}
+			(yield* field(form, 'head')).value = preview.head;
+			if (target) {
+				target.textContent =
+					`Enable manual runs in ${preview.file} on ${preview.branch}. If branch rules block a direct commit, Beepboop opens a pull request instead.`;
+			}
+			if (options) options.hidden = false;
+		}),
+		form,
+	));
 });
 
 each('form[data-action]', form =>

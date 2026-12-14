@@ -56,6 +56,12 @@ export const apiError = Schema.Union([
 		kind: Schema.Literals(conflictKinds),
 		expected: Schema.optional(Schema.String),
 		actual: Schema.optional(Schema.String),
+		tagConflict: Schema.optional(mutableStruct({
+			tags: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })),
+			repository: Schema.String,
+			commit: Schema.String,
+			distribution: Schema.Boolean,
+		})),
 	}),
 	mutableStruct({ code: Schema.Literal('precondition'), diagnostics: mutableArray(diagnostic) }),
 	mutableStruct({

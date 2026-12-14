@@ -1,4 +1,5 @@
 ---
+import Icon from '@/components/Icon.astro';
 import { routes } from '@/contract/routes.ts';
 import type { RecoveryAction } from '@/contract/views.ts';
 
@@ -17,5 +18,16 @@ const { id, recovery, label } = Astro.props;
 	<input type="hidden" name="id" value={id}>
 	<input type="hidden" name="recovery" value={recovery}>
 	<slot name="detail" />
-	<button aria-label={label}><slot /></button>
+	<button
+		class:list={[{ primary: recovery === 'redispatch' }]}
+		aria-label={label}
+	>
+		<Icon
+			name={recovery === 'retry'
+			? 'retry'
+			: recovery === 'redispatch'
+			? 'executions'
+			: 'refresh'}
+		/><slot />
+	</button>
 </form>

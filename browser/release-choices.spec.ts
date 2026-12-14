@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test';
+
+test('a stream change disables the previous release and a revised plan requires review', async ({ page }) => {
+	const source = 'a'.repeat(40);
+	const next = 'b'.repeat(40);
+	let submitted = false;
+	await page.route('**/choice-fixture', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>
+<form class="selection"><select name="stream"><option selected>main</option><option>nightly</option></select><button>Apply stream</button></form>
+<form data-action="release-prepare" data-source-sha="${source}" data-repository="example/repo">
+<input type="hidden" name="repositoryId" value="1"><input type="hidden" name="stream" value="main">
+<select name="versionMode"><option value="patch" data-version="1.0.1">Patch</option></select>
+<button>Start release for main</button></form><script type="module" src="/app.js"></script>`,
+	}));
+	await page.route(
+		'**/api/releases/plan',
+		route =>
+			route.fulfill({
+				json: {
+					sourceSha: next,
+					planId: 'plan',
+					version: '2.2.3',
+					edits: [],
+					requiresPreparation: false,
+					starts: true,
+				},
+			}),
+	);
+	await page.route('**/api/releases/prepare', route => {
+		submitted = true;
+		return route.abort();
+	});
+	await page.goto('/choice-fixture');
+	const stream = page.getByRole('combobox').first();
+	await stream.selectOption('nightly');
+	await expect(page.locator('[data-action="release-prepare"]')).toHaveJSProperty('inert', true);
+	await stream.selectOption('main');
+	await page.getByRole('button', { name: 'Start release for main' }).click();
+	const dialog = page.getByRole('dialog', { name: 'The release plan changed' });
+	await expect(dialog).toContainText('Version changed from 1.0.1 to 2.2.3');
+	await expect(dialog.getByRole('link').last()).toHaveAttribute(
+		'href',
+		`https://github.com/example/repo/commit/${next}`,
+	);
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByText(/Release cancelled/)).toBeVisible();
+	expect(submitted).toBe(false);
+});
+
+test('readiness outage offers a recheck without changing approval to force', async ({ page }) => {
+	await page.route('**/approval-fixture', route =>
+		route.fulfill({
+			contentType: 'text/html',
+			body:
+				`<!doctype html><form data-action="publish"><input type="hidden" name="id" value="failed"><input type="hidden" name="force" value="false"><ul class="approval-status"></ul><button disabled>Publish</button></form><script type="module" src="/app.js"></script>`,
+		}));
+	await page.route(
+		'**/api/executions/approval-readiness',
+		route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }),
+	);
+	await page.goto('/approval-fixture');
+	await expect(page.getByRole('button', { name: 'Recheck signature and release checks' })).toBeVisible();
+	await expect(page.getByRole('button', { name: /publish/i })).toHaveCount(0);
+	await expect(page.locator('[name=force]')).toHaveValue('false');
+});

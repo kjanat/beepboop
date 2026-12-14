@@ -71,7 +71,7 @@ const history = new Set(
 			{selected}
 			empty="All repositories"
 		/>
-		<button type="submit">Apply</button>
+		<button type="submit">Filter executions</button>
 	</form>
 )}
 {releaseSetSummaries(executions).map(release => (
@@ -135,7 +135,7 @@ const history = new Set(
 			<RecoverForm
 				id={release.recoveryId}
 				recovery="reconcile"
-				label={`Reconcile the ${release.repository} release set with GitHub`}
+				label={`${recoveryActionLabels.reconcile} for the ${release.repository} release set`}
 			>
 				{recoveryActionLabels.reconcile}
 			</RecoverForm>
@@ -173,7 +173,11 @@ const history = new Set(
 {pipelines.filter(release => !history.has(release)).map(release => {
 	const view = pipeline(release, now);
 	if (!view) return release.executions.map(execution => (
-	 <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />
+	 <ExecutionCard
+		 execution={execution}
+		 now={now}
+		 tagDispatch={tagDispatch?.get(execution.repositoryId)}
+	 />
  ));
 	return (
 	 <article class="execution-card release-pipeline">
@@ -265,7 +269,12 @@ const history = new Set(
 							 label={executionStateLabel(entry.execution)}
 						 />
 					 </summary>
-					 <ExecutionCard execution={entry.execution} now={now} tagDispatch={tagDispatch?.get(entry.execution.repositoryId)} grouped />
+					 <ExecutionCard
+						 execution={entry.execution}
+						 now={now}
+						 tagDispatch={tagDispatch?.get(entry.execution.repositoryId)}
+						 grouped
+					 />
 				 </details>
 			 ))}
 		 </details>
@@ -279,7 +288,13 @@ const history = new Set(
 	>
 		<summary>Workflow history</summary>
 		{[...history].flatMap(release => [...release.executions].reverse()).map(
-			execution => <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />,
+			execution => (
+			 <ExecutionCard
+				 execution={execution}
+				 now={now}
+				 tagDispatch={tagDispatch?.get(execution.repositoryId)}
+			 />
+		 ),
 		)}
 	</details>
 )}

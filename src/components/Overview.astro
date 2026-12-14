@@ -21,25 +21,32 @@ const {
 	unconnected,
 	releases,
 } = overview(Astro.props.data);
+function attentionLabel(execution: (typeof waiting)[number]) {
+	const version = execution.version ? ` ${execution.version}` : '';
+	return `Open ${
+		executionLabel(execution.operation).toLowerCase()
+	} for ${execution.repository} / ${execution.stream}${version}`;
+}
 ---
-<ol class="release-path" aria-label="Release process">
-	<li>Prepare changes</li>
-	<li>Review & merge</li>
-	<li>Publish commit</li>
-	<li>Verify publications</li>
-</ol>
 <div class="overview-grid">
-	<a class="metric" href={sectionPages.executions.path}>
+	<a
+		class="metric"
+		href={attention > 0 && !unconnected
+		? '#attention-heading'
+		: sectionPages.executions.path}
+	>
 		<strong>{attention}</strong>
-		<span>executions need attention</span>
+		<span
+		>{attention === 1 ? 'execution needs attention' : 'executions need attention'}</span>
 	</a>
 	<a class="metric" href={sectionPages.executions.path}>
 		<strong>{active}</strong>
-		<span>executions in progress</span>
+		<span>{active === 1 ? 'execution' : 'executions'} in progress</span>
 	</a>
 	<a class="metric" href={sectionPages.repositories.path}>
 		<strong>{setup}</strong>
-		<span>repositories need setup</span>
+		<span
+		>{setup === 1 ? 'repository needs setup' : 'repositories need setup'}</span>
 	</a>
 </div>
 {unconnected ? (
@@ -70,7 +77,7 @@ const {
 							 />
 							 <Arrow
 								 href={`${sectionPages.executions.path}#${execution.id}`}
-								 label={`Show the ${executionLabel(execution.operation).toLowerCase()}`}
+								 label={attentionLabel(execution)}
 							 />
 						 </li>
 					 ))}
@@ -95,3 +102,12 @@ const {
 		 <ReleaseSummary releases={releases} />
 	 </>
  )}
+<details class="release-guide">
+	<summary>How releases work</summary>
+	<ol class="release-path" aria-label="Release process">
+		<li>Choose a release version</li>
+		<li>Review and merge any version PR</li>
+		<li>Publish the release</li>
+		<li>Check publication results</li>
+	</ol>
+</details>

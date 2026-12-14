@@ -28,6 +28,7 @@ import {
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { githubHref } from '@/publication/domain/links.ts';
 import {
 	chosenMerge,
 	chosenPublishWhen,
@@ -68,7 +69,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		element('h3', 'Set up releases'),
 		element(
 			'p',
-			'Select the packages, review how they are published, then preview the PR. Nothing is published during setup.',
+			'Preview the changes before opening or updating the setup PR. Merging the PR applies the release settings.',
 		),
 	);
 	const streams = element('div');
@@ -450,16 +451,21 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	form.append(advanced);
 	const preview = element('button', 'Preview release setup');
 	preview.value = 'preview';
-	const apply = element('button', 'Open setup PR');
+	preview.setAttribute('aria-label', `Preview release setup for ${plan.repository}`);
+	const apply = element('button', 'Open or update setup PR');
+	apply.setAttribute('aria-label', `Open or update setup PR for ${plan.repository}`);
 	apply.value = 'apply';
 	apply.disabled = true;
-	const takeOver = element('button', 'Replace edited setup branch');
+	const takeOver = element('button', 'Force-push setup branch');
+	takeOver.className = 'danger';
+	takeOver.setAttribute('aria-describedby', `setup-warning-${crypto.randomUUID()}`);
+	takeOver.setAttribute('aria-label', `Force-push setup branch for ${plan.repository}`);
 	takeOver.value = 'takeover';
 	takeOver.hidden = true;
 	const result = element('div');
 	result.className = 'setup-result';
 	result.setAttribute('aria-live', 'polite');
-	form.append(preview, apply, takeOver, result);
+	form.append(preview, apply, result, takeOver);
 	feedbackFor(form);
 	const choices = (): Result.Result<SetupChoices, Refused> =>
 		Result.all(readers.map(read => read())).pipe(Result.map(streams => ({
@@ -482,10 +488,20 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	form.addEventListener('input', invalidate);
 	form.addEventListener('change', invalidate);
 }
+function commitLink(repository: string, sha: string) {
+	const link = element('a', sha.slice(0, 12));
+	link.href = githubHref(repository, 'commit', sha);
+	link.target = '_blank';
+	link.rel = 'noopener noreferrer';
+	link.setAttribute('aria-label', `Open commit ${link.textContent} in ${repository} on GitHub in a new tab`);
+	return link;
+}
 function review(form: HTMLFormElement, plan: SetupPlan) {
 	const result = form.querySelector('.setup-result');
 	if (!result) return;
-	result.replaceChildren(element('h3', 'Review setup changes'), element('p', `Inspected commit: ${plan.sourceSha}`));
+	const inspected = element('p', 'Inspected commit ');
+	inspected.append(commitLink(plan.repository, plan.sourceSha));
+	result.replaceChildren(element('h3', 'Review setup changes'), inspected);
 	if (plan.blockers.length) result.append(element('h4', 'Resolve before opening the setup PR'));
 	for (const message of [...plan.blockers, ...plan.notes]) {
 		const paragraph = element('p');
@@ -524,11 +540,17 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 	const apply = find(form, 'button[value="apply"]', HTMLButtonElement);
 	if (apply) apply.disabled = !!plan.blockers.length || !plan.edits.length;
 	const takeOver = find(form, 'button[value="takeover"]', HTMLButtonElement);
-	if (takeOver) takeOver.hidden = !takeOverAllowed(plan);
-	if (plan.branchConflict) {
-		result.append(
-			element('p', 'Taking over force-pushes this proposal and deletes the other commits on the setup branch.'),
-		);
+	if (takeOver) {
+		takeOver.hidden = !takeOverAllowed(plan);
+		if (!takeOver.hidden) {
+			const warning = element('p');
+			warning.id = takeOver.getAttribute('aria-describedby') ?? '';
+			warning.dataset.tone = 'error';
+			warning.append(`Force-pushing replaces the setup branch in ${plan.repository}`);
+			if (plan.setupHead) warning.append(' at ', commitLink(plan.repository, plan.setupHead));
+			warning.append(' with this proposal. Save any edits you want to keep before replacing those commits.');
+			result.append(warning);
+		}
 	}
 }
 function takeOverAllowed(plan: SetupPlan): boolean {
@@ -550,6 +572,7 @@ export function setup(form: HTMLFormElement, action: string) {
 		const identity = JSON.stringify(choices);
 		if (action !== 'apply' && action !== 'takeover') {
 			delete session.reviewed;
+			delete session.takeOver;
 			const plan = yield* api(routes.setupPreview, { repository, choices });
 			session.plan = plan;
 			if (!plan.blockers.length) session.reviewed = identity;
@@ -572,6 +595,8 @@ export function setup(form: HTMLFormElement, action: string) {
 		});
 		delete session.reviewed;
 		delete session.takeOver;
+		const takeOver = find(form, 'button[value="takeover"]', HTMLButtonElement);
+		if (takeOver) takeOver.hidden = true;
 		const output = form.querySelector('.setup-result');
 		if (output) {
 			const link = element('a', 'Review setup pull request');

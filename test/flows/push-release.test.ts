@@ -956,6 +956,7 @@ test('a redispatch requires confirmation when the version tag targets another co
 	expect(field(refused.body, 'problem')).toMatchObject({
 		code: 'conflict',
 		kind: 'release-tag',
+		tagConflict: { tags: [{ name: 'v1.0.0', commit: moved.sha }], commit: merged.sha, distribution: false },
 		actual: expect.any(String),
 		expected: expect.any(String),
 	});

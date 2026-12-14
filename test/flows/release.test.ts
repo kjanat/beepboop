@@ -404,7 +404,8 @@ test('the overview counts only executions that still need the user and shows eac
 	const texts = (selector: string) =>
 		[...page.document.querySelectorAll(selector)].map(element => element.textContent.trim());
 	expect(texts('h2').slice(0, 2)).toEqual(['Needs your attention', 'Recent releases']);
-	expect(texts('.release-path li')).toContain('Publish commit');
+	expect(texts('.release-path li')).toContain('Publish the release');
+	expect(texts('.release-path li')).toContain('Review and merge any version PR');
 	expect(texts('.release-path li')).not.toContain('Approve commit');
 	const text = page.document.body.textContent;
 	expect(text).toContain('Release execution');
@@ -601,11 +602,12 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 				['crates', 'active'],
 			]);
 		expect(words('.pipeline li small')).toEqual([
-			'succeeded ↗',
-			'succeeded, attempt 2 ↗',
-			'failed, attempt 2 ↗',
-			'running ↗',
+			'succeeded',
+			'succeeded, attempt 2',
+			'failed, attempt 2',
+			'running',
 		]);
+		expect(all('.pipeline li .arrow svg')).toHaveLength(4);
 		expect(all('.pipeline li .arrow').map(link => link.getAttribute('href')).slice(2)).toEqual([
 			'https://github.com/octo/widget/actions/runs/43',
 			'https://github.com/octo/widget/actions/runs/44',
@@ -889,7 +891,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 	delete neverRan.approvedAt;
 	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry]]);
 	expect(await recoveries(inState(finished, 'uncertain'))).toEqual([
-		[routes.executionsRecover.path, 'reconcile', 'Reconcile with GitHub'],
+		[routes.executionsRecover.path, 'reconcile', 'Check GitHub and resume'],
 	]);
 });
 

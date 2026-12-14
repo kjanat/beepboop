@@ -154,7 +154,7 @@ test('a stream that only observes offers no release and every surface says what 
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(observed);
 	expect(form.text).toContain('Releases start on GitHub');
-	expect(form.buttons).toEqual(['Choose']);
+	expect(form.buttons).toEqual(['Apply stream']);
 	const list = await rendered('Repositories', '');
 	expect(list.text).toContain(observed);
 	expect(list.buttons).not.toContain('Prepare a release');
@@ -224,7 +224,7 @@ test('a tag-versioned stream with a publishing workflow goes straight to a relea
 
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Release']);
+	expect(form.buttons).toEqual(['Apply stream', 'Start release for main']);
 	expect((await rendered('Repositories', '')).buttons).toContain('Prepare a release');
 
 	const cli = await runCli(['release', 'minor', '--repository', repository.name], [false]);
@@ -245,6 +245,8 @@ test('a tag-versioned stream whose workflow publishes no version tag waits for y
 	const planned = await api('/api/releases/plan', request);
 	expect(planned.status).toBe(200);
 	expect(decodeSync(looseStruct({ starts: Schema.Boolean }), planned.body)).toMatchObject({ starts: false });
+	const form = await rendered('Releases', `?repository=${repository.id}`);
+	expect(form.buttons).toEqual(['Apply stream', 'Prepare release for main']);
 	const forced = await api('/api/releases/prepare', {
 		...request,
 		sourceSha: text(planned.body, 'sourceSha'),
@@ -281,7 +283,7 @@ test('a stream that prepares names where the version lands', async () => {
 	});
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Release']);
+	expect(form.buttons).toEqual(['Apply stream', 'Prepare release for main']);
 });
 
 test('a stream that commits its version says so', async () => {
@@ -350,7 +352,7 @@ test('a stream without any workflow asks for a publishing workflow', async () =>
 	expect([planned.status, refusal(planned.body)]).toEqual([422, summary]);
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Open release setup']);
+	expect(form.buttons).toEqual(['Apply stream', 'Open release setup']);
 	const cli = await runCli(['release', '1.1.0', '--repository', repository.name, '--json']);
 	expect(cli.exitCode).not.toBe(0);
 	expect(cli.stdout.join('')).toContain(summary);
