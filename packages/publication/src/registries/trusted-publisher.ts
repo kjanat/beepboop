@@ -101,7 +101,7 @@ export function trustedPublisher(
 		const source = predicate.buildDefinition.externalParameters.workflow;
 		const repo = `https://github.com/${repository}`;
 		const path = workflow.startsWith('.github/workflows/') ? workflow : `.github/workflows/${workflow}`;
-		return subject.name === `pkg:npm/${pkg.replace('%2F', '/')}@${tag}`
+		return subject.name === `pkg:npm/${pkg.replaceAll('%2F', '/')}@${tag}`
 			&& subject.digest.sha512.length === 64 && entry.dist.integrity === `sha512-${base64(subject.digest.sha512)}`
 			&& source.repository === repo && source.path === path
 			&& predicate.runDetails.metadata.invocationId.startsWith(`${repo}/actions/runs/${runId}/attempts/`);
