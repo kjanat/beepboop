@@ -53,6 +53,8 @@ test('uploads exact bytes with an optional filename and display label to the dra
 		expect(url.origin).toBe('https://uploads.github.com');
 		expect(url.searchParams.get('name')).toBe(name);
 		expect(url.searchParams.get('label')).toBe(label);
+		expect(init?.body).toBeInstanceOf(Blob);
+		expect(headers.get('content-type')).toBe(Bun.file(name).type || 'application/octet-stream');
 		expect(headers.get('content-length')).toBe(String(content.length));
 		expect(await new Response(init?.body).bytes()).toEqual(new Uint8Array(content));
 		return Response.json({ ...remote, name, label }, { status: 201 });

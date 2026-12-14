@@ -8,6 +8,7 @@ import { Automation } from '@/automation/service.ts';
 import type { Permissions } from '@/github/app.ts';
 import { isolateGitHubApp } from '@/github/app.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
+import { restRepository } from '@/github/transport.ts';
 
 let world: World;
 let repository: Repository;
@@ -31,7 +32,11 @@ function token(): Promise<string> {
 }
 
 function read(target: Repository, issued: string): Promise<unknown> {
-	return world.run(Automation.use(service => service.gateway.call(`/repos/${target.name}`, issued)));
+	return world.run(
+		Automation.use(service =>
+			service.gateway.endpoint(issued, 'GET /repos/{owner}/{repo}', restRepository(target.name))
+		),
+	);
 }
 
 test('requests in one isolate share an installation token until five minutes before it expires', async () => {
@@ -64,7 +69,9 @@ test('a request an hour later reads with a token GitHub still accepts', async ()
 	world.advance(60 * minutes);
 	expect(await read(repository, await token())).toMatchObject({ full_name: repository.name });
 	const refused = await world.run(
-		Automation.use(service => service.gateway.call(`/repos/${repository.name}`, first)).pipe(Effect.flip),
+		Automation.use(service =>
+			service.gateway.endpoint(first, 'GET /repos/{owner}/{repo}', restRepository(repository.name))
+		).pipe(Effect.flip),
 	);
 	expect(refused.message).toContain('HTTP 401');
 });
@@ -137,7 +144,8 @@ test('a suspended installation asks GitHub for a token instead of reusing one', 
 	expect(refused.message).toContain('This installation has been suspended');
 });
 
-test('tokens minted for a workflow run are never reused', async () => {
+test('workflow tokens bypass the cache and leave the reusable token intact', async () => {
+	const cached = await token();
 	const mark = world.network.mark();
 	const mint = () =>
 		world.run(
@@ -145,7 +153,10 @@ test('tokens minted for a workflow run are never reused', async () => {
 				service.gateway.freshInstallationToken(repository.name, repository.id, { contents: 'read' })
 			),
 		);
-	expect(await mint()).not.toBe(await mint());
+	const fresh = await mint();
+	expect(fresh).not.toBe(cached);
+	expect(await mint()).not.toBe(fresh);
+	expect(await token()).toBe(cached);
 	expect(calls(mark, 'POST', /\/access_tokens$/)).toBe(2);
 });
 
@@ -156,7 +167,9 @@ test('a cached token that GitHub rejects is replaced by the next request', async
 			? Response.json({ message: 'Bad credentials' }, { status: 401 })
 			: world.github.handle(request));
 	const refused = await world.run(
-		Automation.use(service => service.gateway.call(`/repos/${repository.name}`, first)).pipe(Effect.flip),
+		Automation.use(service =>
+			service.gateway.endpoint(first, 'GET /repos/{owner}/{repo}', restRepository(repository.name))
+		).pipe(Effect.flip),
 	);
 	expect(refused.message).toContain('HTTP 401');
 	const mark = world.network.mark();

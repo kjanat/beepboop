@@ -1,8 +1,8 @@
 import { Effect, Option, Schema } from 'effect';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { fromPromise, toDomainError } from '@/domain/problems/classify.ts';
+import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { responseJson } from '@/kernel/http/body.ts';
+import { makeGitHubClient } from '@/github/execute.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
@@ -16,7 +16,6 @@ export interface GitHubStatusPageOutage {
 }
 
 export const githubStatusPageOrigin = 'https://www.githubstatus.com';
-const githubStatusPageSummaryUrl = `${githubStatusPageOrigin}/api/v2/summary.json`;
 
 export interface GitHubStatusPagePolicy {
 	readonly reliedOnComponents: ReadonlySet<string>;
@@ -32,8 +31,11 @@ export function fetchGitHubStatusPageOutage(
 	transport: Fetcher,
 	policy: GitHubStatusPagePolicy,
 ): Effect.Effect<GitHubStatusPageOutage | undefined, DomainError> {
-	return fromPromise(signal => transport(githubStatusPageSummaryUrl, { signal })).pipe(
-		Effect.flatMap(response => responseJson(response).pipe(Effect.mapError(toDomainError))),
+	return makeGitHubClient(transport, { baseUrl: githubStatusPageOrigin, headers: { accept: 'application/json' } }).pipe(
+		Effect.flatMap(client => client.raw('GET /api/v2/summary.json')),
+		Effect.map(response => response.data),
+		Effect.scoped,
+		Effect.mapError(toDomainError),
 		Effect.flatMap(value => Effect.fromResult(decode(githubStatusPageSummary, value))),
 		Effect.timeoutOption('3 seconds'),
 		Effect.map(Option.getOrUndefined),

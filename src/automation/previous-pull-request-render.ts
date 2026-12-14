@@ -5,17 +5,15 @@ import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { marked } from '@/setup/blocks.ts';
 
 const contentEditsSchema = mutableStruct({
-	data: mutableStruct({
-		repository: mutableStruct({
-			pullRequest: mutableStruct({
-				userContentEdits: mutableStruct({
-					nodes: mutableArray(
-						mutableStruct({
-							editor: Schema.NullOr(mutableStruct({ login: Schema.String })),
-							diff: Schema.NullOr(Schema.String),
-						}),
-					),
-				}),
+	repository: mutableStruct({
+		pullRequest: mutableStruct({
+			userContentEdits: mutableStruct({
+				nodes: mutableArray(
+					mutableStruct({
+						editor: Schema.NullOr(mutableStruct({ login: Schema.String })),
+						diff: Schema.NullOr(Schema.String),
+					}),
+				),
 			}),
 		}),
 	}),
@@ -30,16 +28,11 @@ export function previousRender(
 	return Effect.gen(function*() {
 		if (marked(current) || !current.trim()) return current;
 		const [owner = '', repository = ''] = name.split('/');
-		const { data } = yield* gateway.read(
-			contentEditsSchema,
-			'/graphql',
+		const data = yield* gateway.graphql(
 			token,
-			'POST',
-			{
-				query:
-					'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:100){nodes{editor{login} diff}}}}}',
-				variables: { owner, name: repository, number },
-			},
+			'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:100){nodes{editor{login} diff}}}}}',
+			contentEditsSchema,
+			{ owner, name: repository, number },
 		);
 		const edits = data.repository.pullRequest.userContentEdits.nodes;
 		const bot = (yield* gateway.botIdentity).login.replace(/\[bot\]$/, '');

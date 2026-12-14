@@ -17,7 +17,10 @@ export function compareCommits(
 	head: string,
 	token: string,
 ): Effect.Effect<CommitComparison, DomainError> {
-	return readEndpoint(github, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${base}...${head}` });
+	return readEndpoint(github, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
+		...restRepository(repository),
+		basehead: `${base}...${head}`,
+	});
 }
 
 export function readCommitAtRef(
@@ -26,7 +29,10 @@ export function readCommitAtRef(
 	ref: string,
 	token: string,
 ): Effect.Effect<GitHubCommit | undefined, DomainError> {
-	return readEndpoint(github, Schema.NullOr(commitSchema), token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(repository), ref })
+	return readEndpoint(github, Schema.NullOr(commitSchema), token, 'GET /repos/{owner}/{repo}/commits/{ref}', {
+		...restRepository(repository),
+		ref,
+	})
 		.pipe(Effect.map(found => found ?? undefined));
 }
 
@@ -36,7 +42,10 @@ export function readExistingCommit(
 	sha: string,
 	token: string,
 ): Effect.Effect<GitHubCommit, DomainError> {
-	return readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(repository), ref: sha });
+	return readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', {
+		...restRepository(repository),
+		ref: sha,
+	});
 }
 
 export function listLatestCommitCheckRuns(
@@ -45,7 +54,12 @@ export function listLatestCommitCheckRuns(
 	sha: string,
 	token: string,
 ): Effect.Effect<CommitCheckRuns, DomainError> {
-	return readEndpoint(github, checkRunsSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/check-runs', { ...restRepository(repository), ref: sha, per_page: 100, filter: 'latest' });
+	return readEndpoint(github, checkRunsSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/check-runs', {
+		...restRepository(repository),
+		ref: sha,
+		per_page: 100,
+		filter: 'latest',
+	});
 }
 
 export function readCombinedCommitStatus(
@@ -54,5 +68,8 @@ export function readCombinedCommitStatus(
 	sha: string,
 	token: string,
 ): Effect.Effect<CombinedCommitStatus, DomainError> {
-	return readEndpoint(github, commitStatusSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/status', { ...restRepository(repository), ref: sha });
+	return readEndpoint(github, commitStatusSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}/status', {
+		...restRepository(repository),
+		ref: sha,
+	});
 }

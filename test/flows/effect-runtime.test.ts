@@ -26,7 +26,7 @@ import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { classify, fromSync, recover } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { GitHubApp, makeGitHubApp } from '@/github/app.ts';
-import { GitHubTransport, githubRequest, readGitHubResource } from '@/github/transport.ts';
+import { GitHubTransport, githubEndpoint } from '@/github/transport.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
@@ -175,7 +175,7 @@ test('interruption aborts client, GitHub and registry transports', async () => {
 			const work = adapter === 'client'
 				? send(signal => transport('https://test', { signal }))
 				: adapter === 'github'
-				? githubRequest(transport, '/test', '')
+				? githubEndpoint(transport, '', 'GET /app')
 				: registryRequest(transport, 'https://test').pipe(Effect.scoped);
 			const fiber = yield* Effect.forkChild(work);
 			yield* Deferred.await(started);
@@ -271,10 +271,8 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	const supplied = Layer.mergeAll(
 		Layer.succeed(Database, sql),
 		Layer.succeed(GitHubTransport, {
-			endpoint: () => injectedGitHubCall('/unexpected-typed-endpoint'),
-			call: injectedGitHubCall,
-			read: (schema, path, token, method, body) =>
-				readGitHubResource(injectedGitHubCall, schema, path, token, method, body),
+			endpoint: (_token, route, ..._args) => injectedGitHubCall(route),
+			graphql: () => Effect.die('unexpected GraphQL'),
 		}),
 		Layer.succeed(HttpTransport, { fetch: http }),
 		Layer.effect(GitHubApp, makeGitHubApp({ GITHUB_APP_ID: 'test', GITHUB_APP_PRIVATE_KEY: '' }, 1)),
@@ -311,7 +309,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 	await Effect.runPromise(
 		Effect.gen(function*() {
 			const service = yield* Automation;
-			expect(yield* service.gateway.call('/injected', 'token')).toEqual({ injected: 'github' });
+			expect(yield* service.gateway.endpoint('token', 'GET /app')).toEqual({ injected: 'github' });
 			yield* service.authentication.ephemeralDocuments.open(
 				'login-flow',
 				'id',
@@ -324,7 +322,7 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 			Effect.provide(automationLayer.pipe(Layer.provide(authenticationLayer.pipe(Layer.provideMerge(supplied))))),
 		),
 	);
-	expect(calls).toEqual(['/injected']);
+	expect(calls).toEqual(['GET /app']);
 	expect(queries).toHaveLength(1);
 });
 

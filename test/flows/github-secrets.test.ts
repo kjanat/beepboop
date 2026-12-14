@@ -43,7 +43,9 @@ function fakeGitHub(publicKey: Uint8Array) {
 		const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
 		const body: unknown = init?.body == null ? undefined : JSON.parse(String(init.body));
 		exchanges.push({ method, path, token, body });
-		return method === 'GET' ? Response.json({ key: base64(publicKey), key_id: 'key-7' }) : new Response(null, { status: 204 });
+		return method === 'GET'
+			? Response.json({ key: base64(publicKey), key_id: 'key-7' })
+			: new Response(null, { status: 204 });
 	});
 	return { exchanges, github };
 }
@@ -57,8 +59,8 @@ for (
 		],
 		[
 			'an environment secret',
-			{ scope: 'environment', repositoryId: 42, environment: 'release/npm' },
-			'/repositories/42/environments/release%2Fnpm/secrets',
+			{ scope: 'environment', repository: 'octo/widget', environment: 'release/npm' },
+			'/repos/octo/widget/environments/release%2Fnpm/secrets',
 		],
 	] satisfies [string, SecretTarget, string][]
 ) {
@@ -121,7 +123,7 @@ test('delivering secrets writes each secret grant with its scope and records the
 	expect(tokens).toEqual([{ secrets: 'write', contents: 'read' }, { environments: 'write', contents: 'read' }]);
 	expect(fake.exchanges.filter(exchange => exchange.method === 'PUT').map(exchange => exchange.path)).toEqual([
 		'/repos/octo/widget/actions/secrets/NPM_TOKEN',
-		'/repositories/42/environments/release/secrets/NPM_TOKEN',
+		'/repos/octo/widget/environments/release/secrets/NPM_TOKEN',
 	]);
 	const deliveries = await Effect.runPromise(stores.deliveries.list());
 	expect([...deliveries].sort((left, right) => left.grantId.localeCompare(right.grantId))).toEqual([

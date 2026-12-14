@@ -1,7 +1,6 @@
-import type { Effect } from 'effect';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { GitHubRead } from '@/github/transport.ts';
 
 export interface VerificationContext {
 	repository: string;
-	github(path: string): Effect.Effect<unknown, DomainError>;
+	github: GitHubRead;
 }

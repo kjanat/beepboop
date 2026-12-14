@@ -14,7 +14,9 @@ export function requireImmutableReleases({ gateway, repository, token, required 
 	required?: boolean;
 }): Effect.Effect<void, DomainError> {
 	if (!required) return Effect.void;
-	return readEndpoint(gateway, immutableReleaseSettingsSchema, token, 'GET /repos/{owner}/{repo}/immutable-releases', { ...restRepository(repository) }).pipe(
+	return readEndpoint(gateway, immutableReleaseSettingsSchema, token, 'GET /repos/{owner}/{repo}/immutable-releases', {
+		...restRepository(repository),
+	}).pipe(
 		Effect.flatMap(settings =>
 			settings?.enabled === true
 				? Effect.void

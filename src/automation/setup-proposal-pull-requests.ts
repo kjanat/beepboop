@@ -39,7 +39,11 @@ function setupProposalBranchPolicy(
 		checkExistingBranchBeforeCommit: (branchHead, token) =>
 			Effect.gen(function*() {
 				if (!rewrite || rewrite.takeOver === true) return;
-				const changed = (yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(name), basehead: `${snapshot.sha}...${branchHead}` })).files;
+				const changed =
+					(yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
+						...restRepository(name),
+						basehead: `${snapshot.sha}...${branchHead}`,
+					})).files;
 				if (
 					changed.length >= 300
 					|| changed.some(file => !rewrite.previouslyGeneratedSetupEdits.some(edit => edit.path === file.filename))
@@ -57,7 +61,10 @@ function setupProposalBranchPolicy(
 		checkBeforeBranchUpdate: (branchHead, token) =>
 			Effect.gen(function*() {
 				if (rewrite?.existingPull === undefined) return;
-				const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: rewrite.existingPull });
+				const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+					...restRepository(name),
+					pull_number: rewrite.existingPull,
+				});
 				if (
 					pull.state !== 'open' || pull.head.sha !== branchHead || pull.head.ref !== branch
 					|| pull.head.repo.id !== id
@@ -114,8 +121,16 @@ export function refreshSetupProposalPullRequest(
 
 function generatedComparison(gateway: RepositoryGateway, name: string, head: string, token: string) {
 	return Effect.gen(function*() {
-		const base = (yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) })).default_branch;
-		const comparison = yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(name), basehead: `${base}...${head}` });
+		const base =
+			(yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) }))
+				.default_branch;
+		const comparison = yield* readEndpoint(
+			gateway,
+			comparisonSchema,
+			token,
+			'GET /repos/{owner}/{repo}/compare/{basehead}',
+			{ ...restRepository(name), basehead: `${base}...${head}` },
+		);
 		const commits = comparison.commits;
 		if (!commits.length || commits.length !== comparison.ahead_by || commits.at(-1)?.sha !== head) {
 			return undefined;
@@ -156,7 +171,13 @@ export function setupHead(
 ): Effect.Effect<string | null, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id);
-		const ref = yield* readEndpoint(gateway, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(name), ref: `heads/${branch}` });
+		const ref = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(gitRefSchema),
+			token,
+			'GET /repos/{owner}/{repo}/git/ref/{ref}',
+			{ ...restRepository(name), ref: `heads/${branch}` },
+		);
 		return ref ? ref.object.sha : null;
 	});
 }
@@ -170,7 +191,11 @@ export function openSetupPull(gateway: RepositoryGateway, name: string, id: numb
 		const rows: Decoded<typeof pullSchema>[] = [];
 		for (const branch of setupBranches) {
 			rows.push(
-				...yield* readEndpoint(gateway, mutableArray(pullSchema), token, 'GET /repos/{owner}/{repo}/pulls', { ...restRepository(name), state: "open", head: `${name.split('/')[0]}:${branch}` }),
+				...yield* readEndpoint(gateway, mutableArray(pullSchema), token, 'GET /repos/{owner}/{repo}/pulls', {
+					...restRepository(name),
+					state: 'open',
+					head: `${name.split('/')[0]}:${branch}`,
+				}),
 			);
 		}
 		if (rows.length > 1) return yield* precondition('Multiple open setup pull requests');
@@ -203,7 +228,10 @@ export function setupMerge(
 		const number = setupPullNumber(name, url);
 		if (number === undefined) return undefined;
 		const token = yield* gateway.token(name, id, { contents: 'read', pull_requests: 'read' });
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: number });
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(name),
+			pull_number: number,
+		});
 		if (pull.merged !== true || pull.head.repo.id !== id || !isSetupBranch(pull.head.ref)) {
 			return undefined;
 		}
@@ -234,14 +262,11 @@ export function proposalScope(
 		return structurallyEqual(rewritten, format) ? 'format' : 'settings';
 	});
 }
-const disableSchema = mutableStruct({
-	data: Schema.NullOr(mutableStruct({
-		disablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
-			pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
-		})),
+const disableSchema = Schema.NullOr(mutableStruct({
+	disablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
+		pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
 	})),
-	errors: Schema.optional(mutableArray(mutableStruct({ message: Schema.String }))),
-});
+}));
 export function revokeAutoMerge(
 	gateway: RepositoryGateway,
 	name: string,
@@ -250,25 +275,30 @@ export function revokeAutoMerge(
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id, { contents: 'write', pull_requests: 'write' });
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: number });
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(name),
+			pull_number: number,
+		});
 		const bot = yield* gateway.botIdentity;
 		if (pull.auto_merge?.enabled_by?.login !== bot.login) return;
-		const response = yield* gateway.read(disableSchema, '/graphql', token, 'POST', {
-			query:
-				'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{autoMergeRequest{mergeMethod}}}}',
-			variables: { id: pull.node_id },
-		});
-		if (
-			!response.data?.disablePullRequestAutoMerge
-			|| response.data.disablePullRequestAutoMerge.pullRequest.autoMergeRequest
-		) {
-			return yield* precondition(
-				`Auto-merge stays on for ${name}#${number}: ${
-					response.errors?.map(error => error.message).join('; ') || 'GitHub kept the auto-merge request'
-				}`,
-			);
+		const response = yield* gateway.graphql(
+			token,
+			'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{autoMergeRequest{mergeMethod}}}}',
+			disableSchema,
+			{ id: pull.node_id },
+		).pipe(Effect.mapError(error =>
+			error.problem.code === 'precondition'
+				? precondition(`Auto-merge stays on for ${name}#${number}: ${error.message}`)
+				: error
+		));
+		if (!response?.disablePullRequestAutoMerge || response.disablePullRequestAutoMerge.pullRequest.autoMergeRequest) {
+			return yield* precondition(`Auto-merge stays on for ${name}#${number}: GitHub kept the auto-merge request`);
 		}
-		yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...restRepository(name), issue_number: number, ...({ body: setupAutoMerge.revoked }) })
+		yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
+			...restRepository(name),
+			issue_number: number,
+			...({ body: setupAutoMerge.revoked }),
+		})
 			.pipe(
 				Effect.ignore,
 			);
@@ -287,10 +317,16 @@ export function autoMergeSetup(
 		if (number === undefined) return yield* precondition('Invalid setup PR identity');
 		const token = yield* gateway.token(name, id, { contents: 'write', pull_requests: 'write' });
 		const comment = (body: string) =>
-			gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...restRepository(name), issue_number: number, ...({ body }) }).pipe(Effect.ignore);
+			gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
+				...restRepository(name),
+				issue_number: number,
+				...({ body }),
+			}).pipe(Effect.ignore);
 		const scope = yield* proposalScope(edits, format);
 		if (scope !== 'format') return yield* comment(setupAutoMerge[scope]);
-		const settings = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) });
+		const settings = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', {
+			...restRepository(name),
+		});
 		const allowed = {
 			squash: settings.allow_squash_merge,
 			merge: settings.allow_merge_commit,
@@ -313,7 +349,10 @@ export function setupStatus(
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id, { pull_requests: 'write' });
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: number });
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(name),
+			pull_number: number,
+		});
 		if (pull.state !== 'open' || !isSetupBranch(pull.head.ref) || pull.head.repo.id !== id) return;
 		const current = typeof pull.body === 'string' ? pull.body : '';
 		const body = proposal === undefined
@@ -325,7 +364,11 @@ export function setupStatus(
 			);
 		const title = proposal && proposal.title !== pull.title ? { title: proposal.title } : {};
 		if (body !== current || 'title' in title) {
-			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: number, ...({ body, ...title }) });
+			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
+				...restRepository(name),
+				pull_number: number,
+				...({ body, ...title }),
+			});
 		}
 	});
 }

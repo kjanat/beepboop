@@ -1,5 +1,6 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
-import { Effect, Exit } from 'effect';
+import type { Schema } from 'effect';
+import { Effect, Exit, } from 'effect';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
@@ -21,13 +22,12 @@ import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
-import type { GitHubMethod } from '@/github/transport.ts';
-import { GitHubRejection, GitHubTransport, githubEndpoint, githubRequest, readEndpoint, readGitHubResource, restRepository } from '@/github/transport.ts';
+import type { GitHubAuth, GitHubRead } from '@/github/transport.ts';
+import { GitHubRejection, GitHubTransport, githubRequests, readEndpoint, restRepository } from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
-import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 
 export class RepositoryGateway {
 	constructor(
@@ -35,46 +35,32 @@ export class RepositoryGateway {
 		readonly ownerId: number,
 		private transport: Fetcher = platformFetch,
 		readonly defer?: (work: Promise<void>) => void,
-		private api?: GitHubTransport['Service'],
+		private api: GitHubTransport['Service'] = githubRequests(transport),
 		private app: GitHubApp['Service'] = Effect.runSync(makeGitHubApp(credentials, ownerId)),
 	) {}
 	private viaGateway<A>(work: Effect.Effect<A, DomainError, GitHubTransport>): Effect.Effect<A, DomainError> {
 		return Effect.provideService(work, GitHubTransport, this);
 	}
-	endpoint<R extends Route>(token: string, route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, DomainError> {
-		const sent = this.api
-			? this.api.endpoint(token, route, ...args)
-			: githubEndpoint(this.transport, token, route, ...args);
-		return sent.pipe(
+
+	private authenticated<A>(token: GitHubAuth, work: Effect.Effect<A, DomainError>) {
+		return work.pipe(
 			Effect.tapError(error =>
-				error instanceof GitHubRejection && error.status === 401 ? this.app.rejected(token) : Effect.void
+				typeof token === 'string' && error instanceof GitHubRejection && error.status === 401
+					? this.app.rejected(token)
+					: Effect.void
 			),
 		);
 	}
-	call(
-		path: string,
-		token: string,
-		method: GitHubMethod = 'GET',
-		body?: unknown,
-		readOnlyGraphql = false,
-	): Effect.Effect<unknown, DomainError> {
-		const sent = this.api
-			? this.api.call(path, token, method, body, readOnlyGraphql)
-			: githubRequest(this.transport, path, token, method, body, readOnlyGraphql);
-		return sent.pipe(
-			Effect.tapError(error =>
-				error instanceof GitHubRejection && error.status === 401 ? this.app.rejected(token) : Effect.void
-			),
-		);
+	endpoint<R extends Route>(token: GitHubAuth, route: R, ...args: ArgumentsOf<R>) {
+		return this.authenticated(token, this.api.endpoint(token, route, ...args));
 	}
-	read<S extends Contract>(
-		schema: S,
-		path: string,
+	graphql<A>(
 		token: string,
-		method: GitHubMethod = 'GET',
-		body?: unknown,
-	): Effect.Effect<Decoded<S>, DomainError> {
-		return readGitHubResource((...request) => this.call(...request), schema, path, token, method, body);
+		document: string,
+		schema: Schema.Decoder<A>,
+		variables?: Readonly<Record<string, unknown>>,
+	) {
+		return this.authenticated(token, this.api.graphql(token, document, schema, variables));
 	}
 	ensureIssue(name: string, id: number, issue: { title: string; body: string }): Effect.Effect<void, DomainError> {
 		return this.token(name, id, { issues: 'write' }).pipe(
@@ -139,7 +125,13 @@ export class RepositoryGateway {
 		return Effect.gen({ self: this }, function*() {
 			if ((yield* this.installation(name)) !== 'active') return undefined;
 			const token = yield* this.token(name, undefined, { contents: 'read' });
-			const repository = yield* readEndpoint(this, repositorySchema, token, 'GET /repos/{owner}/{repo}', restRepository(name));
+			const repository = yield* readEndpoint(
+				this,
+				repositorySchema,
+				token,
+				'GET /repos/{owner}/{repo}',
+				restRepository(name),
+			);
 			const branch = yield* readGitRef(this, name, 'heads', repository.default_branch, token);
 			if (branch?.object.type !== 'commit') return undefined;
 			const files = yield* revisionFiles(this, name, branch.object.sha, token);
@@ -160,13 +152,13 @@ export class RepositoryGateway {
 		name: string,
 		id: number,
 		permissions?: Permissions,
-	): { repository: string; github(path: string): Effect.Effect<unknown, DomainError> } {
+	): { repository: string; github: GitHubRead } {
 		const installation = Effect.runSync(
 			Effect.cachedWithTTL(this.token(name, id, permissions), exit => Exit.isSuccess(exit) ? Infinity : 0),
 		);
 		return {
 			repository: name,
-			github: path => installation.pipe(Effect.flatMap(issued => this.call(path, issued))),
+			github: (route, ...args) => installation.pipe(Effect.flatMap(issued => this.endpoint(issued, route, ...args))),
 		};
 	}
 	actionsSettingsReaderFactory(name: string, id: number): () => GitHubActionsSettings {

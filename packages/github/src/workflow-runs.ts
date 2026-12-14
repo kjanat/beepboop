@@ -12,7 +12,13 @@ export function workflowRun(
 	token: string,
 ): Effect.Effect<{ title: string; path: string }, DomainError> {
 	return Effect.gen(function*() {
-		const run = yield* readEndpoint(github, workflowRunSchema, token, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}', { ...restRepository(repository.name), run_id: runId });
+		const run = yield* readEndpoint(
+			github,
+			workflowRunSchema,
+			token,
+			'GET /repos/{owner}/{repo}/actions/runs/{run_id}',
+			{ ...restRepository(repository.name), run_id: runId },
+		);
 		if (run.repository.id !== repository.id) return yield* precondition('Run identity changed');
 		return { title: run.display_title, path: run.path };
 	});

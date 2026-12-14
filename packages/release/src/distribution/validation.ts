@@ -36,9 +36,15 @@ export function readDistributionMode(
 		let tree = ref;
 		const parts = path.split('/');
 		for (const [index, part] of parts.entries()) {
-			const entries = yield* readEndpoint(gateway, Schema.Struct({
+			const entries = yield* readEndpoint(
+				gateway,
+				Schema.Struct({
 					tree: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.String, sha: Schema.String })),
-				}), token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', { ...restRepository(repository), tree_sha: tree });
+				}),
+				token,
+				'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
+				{ ...restRepository(repository), tree_sha: tree },
+			);
 			const entry = entries.tree.find(entry => entry.path === part);
 			if (!entry) return undefined;
 			if (index === parts.length - 1) {
@@ -73,12 +79,24 @@ export function readDistributionFile(
 ): Effect.Effect<string, DomainError> {
 	if (encoding !== 'base64') return gateway.file(repository, path, ref, token).pipe(Effect.map(value => value ?? ''));
 	return Effect.gen(function*() {
-		const metadata = yield* readEndpoint(gateway, Schema.NullOr(Schema.Struct({ sha: Schema.String, type: Schema.String })), token, 'GET /repos/{owner}/{repo}/contents/{path}', { ...restRepository(repository), path, ref });
+		const metadata = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(Schema.Struct({ sha: Schema.String, type: Schema.String })),
+			token,
+			'GET /repos/{owner}/{repo}/contents/{path}',
+			{ ...restRepository(repository), path, ref },
+		);
 		if (metadata === null) return '';
 		if (metadata.type !== 'file' || !shaPattern.test(metadata.sha)) {
 			return yield* precondition(`Unsupported distribution source file: ${path}`);
 		}
-		const blob = yield* readEndpoint(gateway, Schema.Struct({ encoding: Schema.String, content: Schema.String }), token, 'GET /repos/{owner}/{repo}/git/blobs/{file_sha}', { ...restRepository(repository), file_sha: metadata.sha });
+		const blob = yield* readEndpoint(
+			gateway,
+			Schema.Struct({ encoding: Schema.String, content: Schema.String }),
+			token,
+			'GET /repos/{owner}/{repo}/git/blobs/{file_sha}',
+			{ ...restRepository(repository), file_sha: metadata.sha },
+		);
 		const content = blob.content.replace(/\s/g, '');
 		if (blob.encoding !== 'base64' || !canonicalBase64(content)) {
 			return yield* precondition(`Unsupported distribution source encoding: ${path}`);
@@ -129,13 +147,18 @@ export function createDistribution(
 		yield* validateFiles(paths, files);
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'write' });
 
-		const metadata = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(repository) });
+		const metadata = yield* readEndpoint(gateway, repositorySchema, token, 'GET /repos/{owner}/{repo}', {
+			...restRepository(repository),
+		});
 		if (metadata.id !== repositoryId || metadata.full_name.toLowerCase() !== repository.toLowerCase()) {
 			return yield* precondition('Distribution repository identity changed');
 		}
 		const branch = metadata.default_branch;
 
-		const assertHead = readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(repository), ref: `heads/${branch}` }).pipe(
+		const assertHead = readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
+			...restRepository(repository),
+			ref: `heads/${branch}`,
+		}).pipe(
 			Effect.flatMap(head =>
 				head.object.type === 'commit' && head.object.sha === sourceSha
 					? Effect.void
@@ -143,7 +166,13 @@ export function createDistribution(
 			),
 		);
 		yield* assertHead;
-		const source = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(repository), commit_sha: sourceSha });
+		const source = yield* readEndpoint(
+			gateway,
+			gitCommitSchema,
+			token,
+			'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+			{ ...restRepository(repository), commit_sha: sourceSha },
+		);
 		for (const file of files) {
 			if (
 				(yield* readDistributionFile(gateway, repository, file.path, sourceSha, file.encoding, token)) !== file.before
@@ -166,15 +195,24 @@ export function createDistribution(
 					parents.map(parent => `parent ${parent}\n`).join('')
 				}author ${tagger}\ncommitter ${tagger}\n\n${body}`;
 				const signature = yield* signer.sign(payload, `beepboop:${repository}`);
-				const created = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', { ...restRepository(repository), ...({
-					message: body,
-					tree,
-					parents,
-					author,
-					committer: author,
-					signature,
-				}) });
-				const verified = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(repository), commit_sha: created.sha });
+				const created = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', {
+					...restRepository(repository),
+					...({
+						message: body,
+						tree,
+						parents,
+						author,
+						committer: author,
+						signature,
+					}),
+				});
+				const verified = yield* readEndpoint(
+					gateway,
+					gitCommitSchema,
+					token,
+					'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+					{ ...restRepository(repository), commit_sha: created.sha },
+				);
 				if (verified.verification.verified !== true) {
 					return yield* precondition(`GitHub did not verify distribution signature on ${created.sha}`);
 				}
@@ -191,16 +229,22 @@ export function createDistribution(
 		const entries = yield* Effect.forEach(files, file => Effect.gen(function*() {
 			const entry = { path: file.path, mode: file.mode ?? '100644', type: 'blob' as const };
 			if (file.encoding !== 'base64') return { ...entry, content: file.after };
-			const blob = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/blobs', { ...restRepository(repository), ...({
-				encoding: 'base64',
-				content: file.after,
-			}) });
+			const blob = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/blobs', {
+				...restRepository(repository),
+				...({
+					encoding: 'base64',
+					content: file.after,
+				}),
+			});
 			return { ...entry, sha: blob.sha };
 		}));
-		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', { ...restRepository(repository), ...({
-			base_tree: source.tree.sha,
-			tree: entries,
-		}) });
+		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', {
+			...restRepository(repository),
+			...({
+				base_tree: source.tree.sha,
+				tree: entries,
+			}),
+		});
 		const commit = yield* signedCommit(tree.sha, [sourceSha], `Build ${version} distribution`);
 		const ancestryCommit = yield* signedCommit(
 			source.tree.sha,

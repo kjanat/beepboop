@@ -18,7 +18,10 @@ export function generateReleaseNotes(
 	token: string,
 	request: ReleaseNotesRequest,
 ): Effect.Effect<string, DomainError> {
-	return readEndpoint(github, releaseNotesSchema, token, 'POST /repos/{owner}/{repo}/releases/generate-notes', { ...restRepository(repository), ...request }).pipe(
+	return readEndpoint(github, releaseNotesSchema, token, 'POST /repos/{owner}/{repo}/releases/generate-notes', {
+		...restRepository(repository),
+		...request,
+	}).pipe(
 		Effect.map(generated => generated.body),
 	);
 }
@@ -29,7 +32,10 @@ export function readReleaseById(
 	releaseId: number,
 	token: string,
 ): Effect.Effect<GitHubRelease | undefined, DomainError> {
-	return readEndpoint(github, Schema.NullOr(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repository), release_id: releaseId }).pipe(
+	return readEndpoint(github, Schema.NullOr(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases/{release_id}', {
+		...restRepository(repository),
+		release_id: releaseId,
+	}).pipe(
 		Effect.map(found => found ?? undefined),
 	);
 }
@@ -40,7 +46,10 @@ export function readExistingReleaseById(
 	releaseId: number,
 	token: string,
 ): Effect.Effect<GitHubRelease, DomainError> {
-	return readEndpoint(github, releaseSchema, token, 'GET /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repository), release_id: releaseId });
+	return readEndpoint(github, releaseSchema, token, 'GET /repos/{owner}/{repo}/releases/{release_id}', {
+		...restRepository(repository),
+		release_id: releaseId,
+	});
 }
 
 export function releaseExists(
@@ -49,7 +58,10 @@ export function releaseExists(
 	releaseId: number,
 	token: string,
 ): Effect.Effect<boolean, DomainError> {
-	return github.endpoint(token, 'GET /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repository), release_id: releaseId }).pipe(Effect.map(found => found !== null));
+	return github.endpoint(token, 'GET /repos/{owner}/{repo}/releases/{release_id}', {
+		...restRepository(repository),
+		release_id: releaseId,
+	}).pipe(Effect.map(found => found !== null));
 }
 
 export function readReleaseByTag(
@@ -58,7 +70,10 @@ export function readReleaseByTag(
 	tag: string,
 	token: string,
 ): Effect.Effect<GitHubRelease | undefined, DomainError> {
-	return readEndpoint(github, Schema.NullOr(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases/tags/{tag}', { ...restRepository(repository), tag }).pipe(Effect.map(found => found ?? undefined));
+	return readEndpoint(github, Schema.NullOr(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases/tags/{tag}', {
+		...restRepository(repository),
+		tag,
+	}).pipe(Effect.map(found => found ?? undefined));
 }
 
 export function listReleases(
@@ -66,7 +81,10 @@ export function listReleases(
 	repository: string,
 	token: string,
 ): Effect.Effect<GitHubRelease[], DomainError> {
-	return readEndpoint(github, mutableArray(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases', { ...restRepository(repository), per_page: 100 });
+	return readEndpoint(github, mutableArray(releaseSchema), token, 'GET /repos/{owner}/{repo}/releases', {
+		...restRepository(repository),
+		per_page: 100,
+	});
 }
 
 export function createRelease(
@@ -75,7 +93,10 @@ export function createRelease(
 	token: string,
 	release: Omit<ArgumentsOf<'POST /repos/{owner}/{repo}/releases'>[0], 'owner' | 'repo'>,
 ): Effect.Effect<GitHubRelease, DomainError> {
-	return readEndpoint(github, releaseSchema, token, 'POST /repos/{owner}/{repo}/releases', { ...restRepository(repository), ...release });
+	return readEndpoint(github, releaseSchema, token, 'POST /repos/{owner}/{repo}/releases', {
+		...restRepository(repository),
+		...release,
+	});
 }
 
 export function updateRelease(
@@ -85,7 +106,11 @@ export function updateRelease(
 	token: string,
 	changes: Omit<ArgumentsOf<'PATCH /repos/{owner}/{repo}/releases/{release_id}'>[0], 'owner' | 'repo' | 'release_id'>,
 ): Effect.Effect<GitHubRelease, DomainError> {
-	return readEndpoint(github, releaseSchema, token, 'PATCH /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repository), release_id: releaseId, ...changes });
+	return readEndpoint(github, releaseSchema, token, 'PATCH /repos/{owner}/{repo}/releases/{release_id}', {
+		...restRepository(repository),
+		release_id: releaseId,
+		...changes,
+	});
 }
 
 export function deleteRelease(
@@ -94,5 +119,8 @@ export function deleteRelease(
 	releaseId: number,
 	token: string,
 ): Effect.Effect<unknown, DomainError> {
-	return github.endpoint(token, 'DELETE /repos/{owner}/{repo}/releases/{release_id}', { ...restRepository(repository), release_id: releaseId });
+	return github.endpoint(token, 'DELETE /repos/{owner}/{repo}/releases/{release_id}', {
+		...restRepository(repository),
+		release_id: releaseId,
+	});
 }

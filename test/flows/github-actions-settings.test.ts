@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
+import { testActionsSettings } from '@root/test/support/actions-settings.ts';
 import { Effect } from 'effect';
 import { decodeError } from '@/domain/problems/decoding.ts';
-import { githubActionsSettings } from '@/github/actions-settings.ts';
 
 function reader(responses: (path: string) => unknown) {
 	const paths: string[] = [];
-	const settings = githubActionsSettings(path => {
+	const settings = testActionsSettings(path => {
 		paths.push(path);
-		return Effect.succeed(responses(path));
+		return responses(path);
 	}, 'octo/tool');
 	return { settings, paths };
 }

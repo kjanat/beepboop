@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
 import { Effect, Result } from 'effect';
 import type { GitHubRunConclusion, GitHubRunEvent } from '@/github/run-values.ts';
-import { handledWebhookEvent, isInstallationWebhookEvent, repositoryInboxEvent, verifySignature } from '@/github/webhooks.ts';
+import {
+	handledWebhookEvent,
+	isInstallationWebhookEvent,
+	repositoryInboxEvent,
+	verifySignature,
+} from '@/github/webhooks.ts';
 import { requestBody } from '@/server/request-body.ts';
 
 const conclusion: GitHubRunConclusion = 'success';

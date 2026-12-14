@@ -11,14 +11,25 @@ export function defaultRevision(
 	token: string,
 ): Effect.Effect<{ ref: string; sha: string }, DomainError> {
 	return Effect.gen(function*() {
-		const { default_branch: branch } = yield* readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) });
-		const commit = yield* readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', { ...restRepository(name), ref: branch });
+		const { default_branch: branch } = yield* readEndpoint(
+			github,
+			repositorySchema,
+			token,
+			'GET /repos/{owner}/{repo}',
+			{ ...restRepository(name) },
+		);
+		const commit = yield* readEndpoint(github, commitSchema, token, 'GET /repos/{owner}/{repo}/commits/{ref}', {
+			...restRepository(name),
+			ref: branch,
+		});
 		return { ref: `refs/heads/${branch}`, sha: commit.sha };
 	});
 }
 
 export function repositoryId(github: GitHubRequests, name: string, token: string): Effect.Effect<number, DomainError> {
-	return readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) }).pipe(Effect.map(repository => repository.id));
+	return readEndpoint(github, repositorySchema, token, 'GET /repos/{owner}/{repo}', { ...restRepository(name) }).pipe(
+		Effect.map(repository => repository.id),
+	);
 }
 
 export function contains(
@@ -31,7 +42,13 @@ export function contains(
 	return Effect.gen(function*() {
 		const base = yield* Effect.fromResult(sha(commit));
 		const head = yield* Effect.fromResult(sha(target));
-		const comparison = yield* readEndpoint(github, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${base}...${head}` });
+		const comparison = yield* readEndpoint(
+			github,
+			comparisonSchema,
+			token,
+			'GET /repos/{owner}/{repo}/compare/{basehead}',
+			{ ...restRepository(repository), basehead: `${base}...${head}` },
+		);
 		return comparison.status === 'identical' || comparison.status === 'ahead';
 	});
 }

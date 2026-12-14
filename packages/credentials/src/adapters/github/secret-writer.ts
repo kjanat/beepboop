@@ -13,7 +13,7 @@ export interface SecretWriterGateway extends GitHubRequests {
 
 function secretTarget(grant: SecretGrant): SecretTarget {
 	return grant.delivery === 'environment'
-		? { scope: 'environment', repositoryId: grant.repositoryId, environment: grant.environment }
+		? { scope: 'environment', repository: grant.repository, environment: grant.environment }
 		: { scope: 'repository', repository: grant.repository };
 }
 

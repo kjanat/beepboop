@@ -4,7 +4,7 @@ import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
 import type { AutoMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
@@ -19,20 +19,15 @@ import {
 	pullSchema,
 	ruleSchema,
 } from '@/github/resources.ts';
-import { rateLimited, readEndpoint, restRepository } from '@/github/transport.ts';
+import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
-const autoMergeSchema = mutableStruct({
-	data: Schema.optional(Schema.NullOr(mutableStruct({
-		enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
-			pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
-		})),
-	}))),
-	errors: Schema.optional(
-		mutableArray(mutableStruct({ type: Schema.optional(Schema.String), message: Schema.String })),
-	),
-});
+const autoMergeSchema = Schema.NullOr(mutableStruct({
+	enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
+		pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
+	})),
+}));
 export type PullRequestSubject = 'version PR' | 'setup PR' | 'workflow recovery PR';
 
 function pullRequestNumber(
@@ -109,7 +104,13 @@ export function pullRequest<R = never>(
 				? { workflows: 'write' as const }
 				: {}),
 		});
-		const existing = yield* readEndpoint(gateway, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(name), ref: `heads/${branch}` });
+		const existing = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(gitRefSchema),
+			token,
+			'GET /repos/{owner}/{repo}/git/ref/{ref}',
+			{ ...restRepository(name), ref: `heads/${branch}` },
+		);
 		const base = existing ? existing.object.sha : snapshot.sha;
 		if (existing && (!expectedHead || expectedHead !== base)) {
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
@@ -125,12 +126,24 @@ export function pullRequest<R = never>(
 				? `${title}\n\n${coAuthorTrailer({ login: yield* gateway.ownerLogin(), id: gateway.ownerId })}`
 				: title,
 		);
-		const rules = yield* readEndpoint(gateway, Schema.NullOr(mutableArray(ruleSchema)), token, 'GET /repos/{owner}/{repo}/rules/branches/{branch}', { ...restRepository(name), branch: branch });
+		const rules = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(mutableArray(ruleSchema)),
+			token,
+			'GET /repos/{owner}/{repo}/rules/branches/{branch}',
+			{ ...restRepository(name), branch: branch },
+		);
 		if (rules === null) {
 			return yield* precondition('Branch rules unavailable; publication of the preparation branch stopped');
 		}
 		if (rules.some((rule) => rule.type === 'required_signatures')) {
-			const { verification } = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(name), commit_sha: head });
+			const { verification } = yield* readEndpoint(
+				gateway,
+				gitCommitSchema,
+				token,
+				'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+				{ ...restRepository(name), commit_sha: head },
+			);
 			if (verification.verified !== true) {
 				return yield* precondition('Preparation commit does not satisfy the branch signature requirement');
 			}
@@ -138,12 +151,19 @@ export function pullRequest<R = never>(
 		yield* branchPolicy.checkBeforeBranchUpdate(base, token);
 		if (checkpoint) yield* checkpoint(head);
 		if (existing) {
-			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', { ...restRepository(name), ref: `heads/${branch}`, ...({ sha: head, force: branchPolicy.forcePush }) });
+			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
+				...restRepository(name),
+				ref: `heads/${branch}`,
+				...({ sha: head, force: branchPolicy.forcePush }),
+			});
 		} else {
-			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', { ...restRepository(name), ...({
-				ref: `refs/heads/${branch}`,
-				sha: head,
-			}) });
+			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
+				...restRepository(name),
+				...({
+					ref: `refs/heads/${branch}`,
+					sha: head,
+				}),
+			});
 		}
 		return yield* finishPullRequest(gateway, snapshot, branch, title, body, head, token, branchPolicy);
 	});
@@ -157,7 +177,13 @@ function editCommit(
 	message: string,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		const commit = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(name), commit_sha: base });
+		const commit = yield* readEndpoint(
+			gateway,
+			gitCommitSchema,
+			token,
+			'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+			{ ...restRepository(name), commit_sha: base },
+		);
 		for (const edit of edits) {
 			const current = yield* gateway.file(name, edit.path, base, token);
 			if ((current ?? '') !== edit.before) return yield* precondition(`File changed: ${edit.path}`);
@@ -168,20 +194,26 @@ function editCommit(
 				return yield* precondition('Unsafe edit path');
 			}
 		}
-		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', { ...restRepository(name), ...({
-			base_tree: commit.tree.sha,
-			tree: edits.map((edit) => ({
-				path: edit.path,
-				mode: '100644',
-				type: 'blob',
-				content: edit.after,
-			})),
-		}) });
-		const { sha: head } = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', { ...restRepository(name), ...({
-			message,
-			tree: tree.sha,
-			parents: [base],
-		}) });
+		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', {
+			...restRepository(name),
+			...({
+				base_tree: commit.tree.sha,
+				tree: edits.map((edit) => ({
+					path: edit.path,
+					mode: '100644',
+					type: 'blob',
+					content: edit.after,
+				})),
+			}),
+		});
+		const { sha: head } = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', {
+			...restRepository(name),
+			...({
+				message,
+				tree: tree.sha,
+				parents: [base],
+			}),
+		});
 		return head;
 	});
 }
@@ -206,10 +238,16 @@ export function commitVersion<R = never>(
 			commit = yield* editCommit(gateway, name, token, snapshot.sha, edits, message);
 			yield* checkpoint(commit);
 		}
-		const current = yield* readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(name), ref: `heads/${branch}` });
+		const current = yield* readEndpoint(gateway, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
+			...restRepository(name),
+			ref: `heads/${branch}`,
+		});
 		const landed = current.object.sha === commit
 			|| (current.object.sha !== snapshot.sha
-				&& (yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(name), basehead: `${commit}...${current.object.sha}` }))
+				&& (yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
+					...restRepository(name),
+					basehead: `${commit}...${current.object.sha}`,
+				}))
 					.status === 'ahead');
 		if (!landed) {
 			if (current.object.sha !== snapshot.sha) {
@@ -219,7 +257,11 @@ export function commitVersion<R = never>(
 					} before the version commit landed. Start the release again.`,
 				);
 			}
-			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', { ...restRepository(name), ref: `heads/${branch}`, ...({ sha: commit, force: false }) })
+			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
+				...restRepository(name),
+				ref: `heads/${branch}`,
+				...({ sha: commit, force: false }),
+			})
 				.pipe(
 					Effect.catchIf(
 						error => error.problem.code === 'precondition',
@@ -243,7 +285,10 @@ function mergedPreparationPull(
 ): Effect.Effect<{ mergeSha: string; base: string; defaultBranch: string; head: string }, DomainError> {
 	return Effect.gen(function*() {
 		const number = yield* pullRequestNumber(repository, result.url, 'version PR');
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(repository), pull_number: number });
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(repository),
+			pull_number: number,
+		});
 		const base = pull.base;
 		const mergeSha = pull.merged === true ? yield* gateway.mergeCommit(repository, number, token) : undefined;
 		if (!mergeSha || base.repo.id !== repositoryId) {
@@ -287,12 +332,27 @@ export function preparationMerge(
 		if (pull.base !== pull.defaultBranch) return undefined;
 		const extended = pull.head !== result.head;
 		if (extended) {
-			const carried = yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${yield* Effect.fromResult(sha(result.head))}...${yield* Effect.fromResult(sha(pull.head))}` });
+			const carried = yield* readEndpoint(
+				gateway,
+				comparisonSchema,
+				token,
+				'GET /repos/{owner}/{repo}/compare/{basehead}',
+				{
+					...restRepository(repository),
+					basehead: `${yield* Effect.fromResult(sha(result.head))}...${yield* Effect.fromResult(sha(pull.head))}`,
+				},
+			);
 			if (carried.status !== 'ahead') {
 				return yield* precondition('The merged version PR no longer carries its version commit');
 			}
 		}
-		const comparison = yield* readEndpoint(gateway, comparisonSchema, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', { ...restRepository(repository), basehead: `${pull.mergeSha}...${yield* Effect.fromResult(sha(target))}` });
+		const comparison = yield* readEndpoint(
+			gateway,
+			comparisonSchema,
+			token,
+			'GET /repos/{owner}/{repo}/compare/{basehead}',
+			{ ...restRepository(repository), basehead: `${pull.mergeSha}...${yield* Effect.fromResult(sha(target))}` },
+		);
 		return comparison.status === 'identical' || comparison.status === 'ahead'
 			? { sha: pull.mergeSha, extended }
 			: undefined;
@@ -310,22 +370,43 @@ export function resumePreparation(
 	return Effect.gen(function*() {
 		const { name, id } = snapshot.repository;
 		const token = yield* gateway.token(name, id, { contents: 'write', pull_requests: 'write' });
-		const commit = yield* readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', { ...restRepository(name), commit_sha: yield* Effect.fromResult(sha(head)) });
+		const commit = yield* readEndpoint(
+			gateway,
+			gitCommitSchema,
+			token,
+			'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+			{ ...restRepository(name), commit_sha: yield* Effect.fromResult(sha(head)) },
+		);
 		const parents = commit.parents;
 		if (parents.length !== 1 || parents[0]?.sha !== snapshot.sha) {
 			return yield* precondition('Preparation commit ancestry changed');
 		}
-		const rules = yield* readEndpoint(gateway, Schema.NullOr(mutableArray(ruleSchema)), token, 'GET /repos/{owner}/{repo}/rules/branches/{branch}', { ...restRepository(name), branch: branch });
+		const rules = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(mutableArray(ruleSchema)),
+			token,
+			'GET /repos/{owner}/{repo}/rules/branches/{branch}',
+			{ ...restRepository(name), branch: branch },
+		);
 		if (rules === null) return yield* precondition('Branch rules unavailable');
 		if (rules.some(rule => rule.type === 'required_signatures') && commit.verification.verified !== true) {
 			return yield* precondition('Preparation commit signature is not verified');
 		}
-		const existing = yield* readEndpoint(gateway, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(name), ref: `heads/${branch}` });
+		const existing = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(gitRefSchema),
+			token,
+			'GET /repos/{owner}/{repo}/git/ref/{ref}',
+			{ ...restRepository(name), ref: `heads/${branch}` },
+		);
 		if (existing && existing.object.sha !== head) {
 			return yield* precondition('Preparation branch changed');
 		}
 		if (!existing) {
-			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', { ...restRepository(name), ...({ ref: `refs/heads/${branch}`, sha: head }) });
+			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
+				...restRepository(name),
+				...({ ref: `refs/heads/${branch}`, sha: head }),
+			});
 		}
 		return yield* finishPullRequest(
 			gateway,
@@ -354,7 +435,13 @@ export function refreshPullRequest(
 			contents: 'read',
 			pull_requests: 'write',
 		});
-		const current = yield* readEndpoint(gateway, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(snapshot.repository.name), ref: `heads/${branch}` });
+		const current = yield* readEndpoint(
+			gateway,
+			Schema.NullOr(gitRefSchema),
+			token,
+			'GET /repos/{owner}/{repo}/git/ref/{ref}',
+			{ ...restRepository(snapshot.repository.name), ref: `heads/${branch}` },
+		);
 		if (!current || current.object.sha !== expectedHead) {
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
 		}
@@ -372,27 +459,35 @@ export function enableAutoMerge(
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'write', pull_requests: 'write' });
 		const number = yield* pullRequestNumber(repository, url, subject);
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(repository), pull_number: number });
-		const response = yield* gateway.read(autoMergeSchema, '/graphql', token, 'POST', {
-			query:
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(repository),
+			pull_number: number,
+		});
+		const response = yield* Effect.result(
+			gateway.graphql(
+				token,
 				'mutation($id:ID!,$method:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$method}){pullRequest{autoMergeRequest{mergeMethod}}}}',
-			variables: { id: pull.node_id, method: method.toUpperCase() },
-		}).pipe(
-			Effect.catchIf(
-				error => error.problem.code === 'precondition' || error.problem.code === 'forbidden',
-				error => Effect.succeed<Decoded<typeof autoMergeSchema>>({ data: null, errors: [{ message: error.message }] }),
+				autoMergeSchema,
+				{ id: pull.node_id, method: method.toUpperCase() },
 			),
 		);
-		if (response.data?.enablePullRequestAutoMerge?.pullRequest.autoMergeRequest) {
+		if (response._tag === 'Success' && response.success?.enablePullRequestAutoMerge?.pullRequest.autoMergeRequest) {
 			return { method, state: 'enabled' as const };
 		}
-		const reason = response.errors?.map(error => error.message).join('; ') || 'GitHub returned no auto-merge request';
-		if (response.errors?.some(error => rateLimited(error.message, error.type))) {
-			return yield* upstream('github', `GitHub rate-limited auto-merge for ${repository}#${number}: ${reason}`);
+		if (
+			response._tag === 'Failure' && response.failure.problem.code !== 'precondition'
+			&& response.failure.problem.code !== 'forbidden'
+		) {
+			return yield* response.failure;
 		}
+		const reason = response._tag === 'Failure' ? response.failure.message : 'GitHub returned no auto-merge request';
 		const note =
 			`Beepboop could not turn on ${method} auto-merge for this ${subject}. GitHub said: ${reason}. The PR stays open until you merge it.`;
-		yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...restRepository(repository), issue_number: number, ...({ body: note }) }).pipe(
+		yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
+			...restRepository(repository),
+			issue_number: number,
+			...({ body: note }),
+		}).pipe(
 			Effect.asVoid,
 			logRecovered('pull-request.auto-merge-note-failed', { repository, number }),
 		);
@@ -410,10 +505,17 @@ export function restatePreparation(
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { pull_requests: 'write' });
 		const number = yield* pullRequestNumber(repository, url, 'version PR');
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(repository), pull_number: number });
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(repository),
+			pull_number: number,
+		});
 		const body = typeof pull.body === 'string' ? pull.body : '';
 		if (pull.state !== 'open' || !body.includes(previous)) return;
-		yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(repository), pull_number: number, ...({ body: body.replace(previous, next) }) });
+		yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(repository),
+			pull_number: number,
+			...({ body: body.replace(previous, next) }),
+		});
 	});
 }
 function finishPullRequest(
@@ -429,7 +531,11 @@ function finishPullRequest(
 	return Effect.gen(function*() {
 		const { name } = snapshot.repository;
 		const owner = name.split('/')[0];
-		const unmerged = (yield* readEndpoint(gateway, mutableArray(pullSchema), token, 'GET /repos/{owner}/{repo}/pulls', { ...restRepository(name), state: "all", head: `${owner}:${branch}` })).filter(pull => pull.merged !== true && typeof pull.merged_at !== 'string');
+		const unmerged = (yield* readEndpoint(gateway, mutableArray(pullSchema), token, 'GET /repos/{owner}/{repo}/pulls', {
+			...restRepository(name),
+			state: 'all',
+			head: `${owner}:${branch}`,
+		})).filter(pull => pull.merged !== true && typeof pull.merged_at !== 'string');
 		const pulls = branchPolicy.reusesOnlyOpenPullRequests ? unmerged.filter(pull => pull.state === 'open') : unmerged;
 		if (pulls.length > 1) {
 			return yield* precondition(`Several unmerged pull requests use ${branch}; keep one of them`);
@@ -447,19 +553,32 @@ function finishPullRequest(
 		if (existing) yield* validBase(existing);
 		const placedBody = yield* branchPolicy.pullRequestBody(body, existing, token);
 		const pull = existing
-			? yield* readEndpoint(gateway, pullSchema, token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', { ...restRepository(name), pull_number: existing.number, ...({
-				title,
-				body: placedBody,
-			}) })
-			: yield* readEndpoint(gateway, pullSchema, token, 'POST /repos/{owner}/{repo}/pulls', { ...restRepository(name), ...({
-				title,
-				body: placedBody,
-				head: branch,
-				base: snapshot.repository.defaultBranch,
-			}) });
+			? yield* readEndpoint(gateway, pullSchema, token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
+				...restRepository(name),
+				pull_number: existing.number,
+				...({
+					title,
+					body: placedBody,
+				}),
+			})
+			: yield* readEndpoint(gateway, pullSchema, token, 'POST /repos/{owner}/{repo}/pulls', {
+				...restRepository(name),
+				...({
+					title,
+					body: placedBody,
+					head: branch,
+					base: snapshot.repository.defaultBranch,
+				}),
+			});
 		yield* validBase(pull);
 		const metadata = Effect.gen(function*() {
-			const available = yield* readEndpoint(gateway, mutableArray(namedSchema), token, 'GET /repos/{owner}/{repo}/labels', { ...restRepository(name), per_page: 100 });
+			const available = yield* readEndpoint(
+				gateway,
+				mutableArray(namedSchema),
+				token,
+				'GET /repos/{owner}/{repo}/labels',
+				{ ...restRepository(name), per_page: 100 },
+			);
 			let labels = available
 				.map((label) => label.name)
 				.filter((name) =>
@@ -469,24 +588,41 @@ function finishPullRequest(
 				);
 			labels = labels.filter((name) => name !== 'dependencies');
 			if (!labels.length) {
-				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/labels', { ...restRepository(name), ...({
-					name: 'maintenance',
-					color: '527a67',
-					description: 'Repository maintenance and release automation',
-				}) });
+				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/labels', {
+					...restRepository(name),
+					...({
+						name: 'maintenance',
+						color: '527a67',
+						description: 'Repository maintenance and release automation',
+					}),
+				});
 				labels = ['maintenance'];
 			}
-			yield* readEndpoint(gateway, mutableArray(namedSchema), token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/labels', { ...restRepository(name), issue_number: pull.number, ...({ labels }) });
+			yield* readEndpoint(
+				gateway,
+				mutableArray(namedSchema),
+				token,
+				'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
+				{ ...restRepository(name), issue_number: pull.number, body: { labels } },
+			);
 			const maintainer = yield* gateway.ownerLogin();
 			if (!pull.assignees?.some(assignee => assignee.login === maintainer)) {
-				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/assignees', { ...restRepository(name), issue_number: pull.number, ...({
-					assignees: [maintainer],
-				}) });
+				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/assignees', {
+					...restRepository(name),
+					issue_number: pull.number,
+					...({
+						assignees: [maintainer],
+					}),
+				});
 			}
 			if (!pull.requested_reviewers?.some(reviewer => reviewer.login === maintainer)) {
-				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers', { ...restRepository(name), pull_number: pull.number, ...({
-					reviewers: [maintainer],
-				}) });
+				yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers', {
+					...restRepository(name),
+					pull_number: pull.number,
+					...({
+						reviewers: [maintainer],
+					}),
+				});
 			}
 		}).pipe(logRecovered('pull-request.metadata-failed', { repository: name, number: pull.number }));
 		if (gateway.defer) gateway.defer(Effect.runPromiseWith(yield* Effect.context())(metadata));

@@ -111,7 +111,10 @@ test('Action response readers cancel and release their locks on interruption', a
 				? exchange(modeRoutes.begin, Effect.succeed(response))
 				: path === 'failure'
 				? failureOf(response)
-				: pullRequestGitHub('token', () => Promise.resolve(response)).send('GET', '/test', undefined);
+				: pullRequestGitHub('token', () => Promise.resolve(response)).endpoint('GET /repos/{owner}/{repo}', {
+					owner: 'octo',
+					repo: 'widget',
+				});
 			const fiber = yield* Effect.forkChild(read);
 			yield* Deferred.await(started);
 			yield* Fiber.interrupt(fiber);
@@ -129,7 +132,7 @@ test('the pull-request Action aborts an in-flight request on interruption', asyn
 			signal = init?.signal;
 			Deferred.doneUnsafe(started, Exit.void);
 			return new Promise<Response>(() => {});
-		}).send('GET', '/test', undefined);
+		}).endpoint('GET /repos/{owner}/{repo}', { owner: 'octo', repo: 'widget' });
 		const fiber = yield* Effect.forkChild(request);
 		yield* Deferred.await(started);
 		yield* Fiber.interrupt(fiber);

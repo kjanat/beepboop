@@ -1,32 +1,55 @@
-import { Effect, Option, Result } from 'effect';
+import { GitHubError } from '@kjanat/effect-octokit';
+import { Effect, Option, Result, Stream } from 'effect';
 import { record } from '@/domain/parsing/schema-result.ts';
-import { githubRawContentOrigin, githubUserAgent, githubWebOrigin } from '@/github/origins.ts';
-import { responseBytes, scopedResponse } from '@/kernel/http/body.ts';
+import { makeGitHubClient } from '@/github/execute.ts';
+import { githubRawContentOrigin, githubWebOrigin } from '@/github/origins.ts';
+import { restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 
 const contentsLimit = 1_048_576;
 
-function rawFileUrl(repository: string, commit: string, path: string): string {
-	const segments = [...repository.split('/'), commit, ...path.split('/')];
-	return `${githubRawContentOrigin}/${segments.map(encodeURIComponent).join('/')}`;
-}
+// Public reads must not spend an installation's API quota. Git smart HTTP
+// and the raw content CDN use different origins and have no REST routes.
+const publicBytes = Effect.fnUntraced(
+	function*(transport: Fetcher, baseUrl: string, route: string, parameters: Record<string, unknown>, limit: number) {
+		const client = yield* makeGitHubClient(transport, {
+			baseUrl,
+			headers: { accept: '*/*' },
+			decodeErrorBody: () => Effect.undefined,
+			afterResponse: response =>
+				response.status === 200 && !(Number(response.headers['content-length']) > limit)
+					? Effect.void
+					: Effect.fail(new GitHubError({ message: 'Unexpected public GitHub response' })),
+		});
+		let size = 0;
+		const chunks = yield* client.bodyStream(route, parameters).pipe(
+			Stream.mapEffect(chunk => {
+				size += chunk.byteLength;
+				return size > limit
+					? Effect.fail(new GitHubError({ message: 'Public GitHub response too large' }))
+					: Effect.succeed(chunk);
+			}),
+			Stream.runCollect,
+		);
+		const bytes = new Uint8Array(size);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+		return bytes;
+	},
+);
 
 export const rawFile = Effect.fnUntraced(
 	function*(transport: Fetcher, repository: string, commit: string, path: string) {
 		if (!shaPattern.test(commit)) return Option.none<string>();
-		const response = yield* scopedResponse(Effect.tryPromise(signal =>
-			transport(rawFileUrl(repository, commit, path), {
-				redirect: 'manual',
-				signal,
-				headers: { 'User-Agent': githubUserAgent },
-			})
-		));
-		if (response.status !== 200 || Number(response.headers.get('content-length')) > contentsLimit) {
-			return Option.none<string>();
-		}
-		const bytes = yield* responseBytes(response, { maxBytes: contentsLimit + 1 });
-		if (bytes.byteLength > contentsLimit) return Option.none<string>();
+		const bytes = yield* publicBytes(transport, githubRawContentOrigin, 'GET /{owner}/{repo}/{commit}/{path}', {
+			...restRepository(repository),
+			commit,
+			path,
+		}, contentsLimit);
 		return Option.some(yield* Effect.try(() => new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
 	},
 	Effect.scoped,
@@ -60,32 +83,22 @@ const refCommit = Effect.fnUntraced(
 		if (ref !== undefined && shaPattern.test(ref)) return Option.some(ref);
 		const names = ref === undefined ? ['HEAD'] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
 		const listed = ref === undefined ? names : [...names, ref, `refs/${ref}`];
-		const response = yield* scopedResponse(
-			Effect.tryPromise(signal =>
-				transport(`${githubWebOrigin}/${repository.split('/').map(encodeURIComponent).join('/')}.git/git-upload-pack`, {
-					method: 'POST',
-					redirect: 'manual',
-					signal,
-					headers: {
-						'User-Agent': githubUserAgent,
-						'Git-Protocol': 'version=2',
-						'Content-Type': 'application/x-git-upload-pack-request',
-						Accept: 'application/x-git-upload-pack-result',
-					},
-					body: [
-						packetLine('command=ls-refs'),
-						packetLine('object-format=sha1'),
-						'0001',
-						packetLine('peel'),
-						...listed.map(name => packetLine(`ref-prefix ${name}`)),
-						'0000',
-					].join(''),
-				})
-			),
-		);
-		if (response.status !== 200) return Option.none<string>();
-		const bytes = yield* responseBytes(response, { maxBytes: refsLimit + 1 });
-		if (bytes.byteLength > refsLimit) return Option.none<string>();
+		const bytes = yield* publicBytes(transport, githubWebOrigin, 'POST /{owner}/{repo}.git/git-upload-pack', {
+			...restRepository(repository),
+			headers: {
+				'git-protocol': 'version=2',
+				'content-type': 'application/x-git-upload-pack-request',
+				accept: 'application/x-git-upload-pack-result',
+			},
+			data: [
+				packetLine('command=ls-refs'),
+				packetLine('object-format=sha1'),
+				'0001',
+				packetLine('peel'),
+				...listed.map(name => packetLine(`ref-prefix ${name}`)),
+				'0000',
+			].join(''),
+		}, refsLimit);
 		const matches = packetLines(bytes).flatMap(line => {
 			const [, oid, name = '', attributes = ''] = advertisedRef.exec(line) ?? [];
 			if (oid === undefined || !listed.includes(name)) return [];

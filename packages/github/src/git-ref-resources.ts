@@ -16,7 +16,10 @@ export function readGitRef(
 	name: string,
 	token: string,
 ): Effect.Effect<GitRef | undefined, DomainError> {
-	return readEndpoint(github, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(repository), ref: `${namespace}/${name}` }).pipe(
+	return readEndpoint(github, Schema.NullOr(gitRefSchema), token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
+		...restRepository(repository),
+		ref: `${namespace}/${name}`,
+	}).pipe(
 		Effect.map(found => found ?? undefined),
 	);
 }
@@ -28,5 +31,8 @@ export function readExistingGitRef(
 	name: string,
 	token: string,
 ): Effect.Effect<GitRef, DomainError> {
-	return readEndpoint(github, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', { ...restRepository(repository), ref: `${namespace}/${name}` });
+	return readEndpoint(github, gitRefSchema, token, 'GET /repos/{owner}/{repo}/git/ref/{ref}', {
+		...restRepository(repository),
+		ref: `${namespace}/${name}`,
+	});
 }

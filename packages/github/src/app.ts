@@ -1,10 +1,9 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
-import { appJwt } from '@kjanat/effect-octokit/app';
-import { Cache, Clock, Context, DateTime, Duration, Effect, Equal, Exit, Hash, Option, Redacted, Schema } from 'effect';
+import type { AppCredentials, InstallationScope } from '@kjanat/effect-octokit/app';
+import { Cache, Clock, Context, DateTime, Duration, Effect, Exit, Option, Redacted, Schema } from 'effect';
 import type { PermissionLevel } from '@/domain/github-app-permissions.ts';
 import { permissionLevels } from '@/domain/github-app-permissions.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { InstallationState } from '@/domain/repository.ts';
@@ -13,6 +12,7 @@ import type { BotIdentity } from '@/github/bot-identity.ts';
 import { botIdentityOf, botLogin } from '@/github/bot-identity.ts';
 import { githubWebOrigin } from '@/github/origins.ts';
 import { accessTokenSchema, appSchema, installationSchema, repositorySchema, userSchema } from '@/github/resources.ts';
+import type { GitHubAuth } from '@/github/transport.ts';
 import { GitHubTransport, readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
@@ -41,26 +41,11 @@ const installationsPerPage = 100;
 const expiryTimestamp = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/));
 const decodeExpiry = Schema.decodeUnknownOption(expiryTimestamp);
 
-class TokenKey implements Equal.Equal {
-	readonly canonical: string;
+interface TokenKey {
+	readonly installation: number;
+	readonly name: string;
+	readonly id: number | undefined;
 	readonly permissions: Permissions;
-	constructor(
-		readonly installation: number,
-		readonly name: string,
-		readonly id: number | undefined,
-		permissions: Permissions,
-	) {
-		const entries = Object.entries(permissions).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-		this.permissions = Object.freeze(Object.fromEntries(entries));
-		const granted = entries.map(([scope, level]) => `${scope}:${level}`);
-		this.canonical = JSON.stringify([installation, name, id ?? null, granted]);
-	}
-	[Equal.symbol](that: Equal.Equal): boolean {
-		return that instanceof TokenKey && that.canonical === this.canonical;
-	}
-	[Hash.symbol](): number {
-		return Hash.string(this.canonical);
-	}
 }
 
 interface IssuedToken {
@@ -105,7 +90,10 @@ export function isolateGitHubApp(
 }
 
 function read<S extends Contract, R extends Route>(
-	schema: S, token: string, route: R, ...args: ArgumentsOf<R>
+	schema: S,
+	token: GitHubAuth,
+	route: R,
+	...args: ArgumentsOf<R>
 ): Effect.Effect<Decoded<S>, DomainError, GitHubTransport> {
 	return GitHubTransport.use(github => readEndpoint(github, schema, token, route, ...args));
 }
@@ -122,39 +110,50 @@ function remembered<Key, A, E, R>(
 }
 
 export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppKey, ownerId: number) {
-	/** JWT for the configured App, never the workflow's GITHUB_TOKEN. */
-	const appToken = appJwt({
+	const app: AppCredentials = {
 		appId: credentials.GITHUB_APP_ID,
 		privateKey: Redacted.make(credentials.GITHUB_APP_PRIVATE_KEY),
-	}).pipe(Effect.map(Redacted.value), Effect.mapError(toDomainError));
+	};
+
+	// Workers can share completed grants across requests, but cannot wait on
+	// another request's in-flight I/O. Use the App client directly so we can
+	// enforce this boundary and our five-minute refresh margin.
+	const mint = (installation: number, scope: InstallationScope) =>
+		read(accessTokenSchema, app, 'POST /app/installations/{installation_id}/access_tokens', {
+			installation_id: installation,
+			...scope,
+		});
 
 	const appPage = Effect.gen(function*() {
-		const { slug } = yield* read(appSchema, yield* appToken, 'GET /app');
+		const { slug } = yield* read(appSchema, app, 'GET /app');
 		return `${githubWebOrigin}/apps/${encodeURIComponent(slug)}`;
 	});
 
-	const ownerInstallation = (jwt: string) =>
-		Effect.gen(function*() {
-			for (let page = 1;; page++) {
-				const installations = yield* read(
-					mutableArray(installationSchema),
-					jwt,
-					'GET /app/installations',
-					{ per_page: installationsPerPage, page },
-				);
-				const installation = installations.find(installation => installation.account.id === ownerId);
-				if (installation) return installation;
-				if (installations.length < installationsPerPage) {
-					return yield* precondition('The GitHub App is not installed on the owner account');
-				}
+	const ownerInstallation = Effect.gen(function*() {
+		for (let page = 1;; page++) {
+			const installations = yield* read(
+				mutableArray(installationSchema),
+				app,
+				'GET /app/installations',
+				{ per_page: installationsPerPage, page },
+			);
+			const installation = installations.find(installation => installation.account.id === ownerId);
+			if (installation) return installation;
+			if (installations.length < installationsPerPage) {
+				return yield* precondition('The GitHub App is not installed on the owner account');
 			}
-		});
+		}
+	});
 
 	const authorize = (name: string, permissions: Permissions) =>
 		Effect.gen(function*() {
 			if (!repositoryNamePattern.test(name)) return yield* precondition('Invalid repository');
-			const jwt = yield* appToken;
-			const installation = yield* read(installationSchema, jwt, 'GET /repos/{owner}/{repo}/installation', restRepository(name));
+			const installation = yield* read(
+				installationSchema,
+				app,
+				'GET /repos/{owner}/{repo}/installation',
+				restRepository(name),
+			);
 			if (installation.account.id !== ownerId) {
 				return yield* precondition('Owner mismatch');
 			}
@@ -178,16 +177,10 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppK
 			const { name, id, permissions } = key;
 			const parts = repositoryNameParts(name);
 			if (!parts) return yield* precondition('Invalid repository');
-			const issued = yield* read(
-				accessTokenSchema,
-				yield* appToken,
-				'POST /app/installations/{installation_id}/access_tokens',
-				{
-					installation_id: key.installation,
-					...(id === undefined ? { repositories: [parts.repository] } : { repository_ids: [id] }),
-					permissions,
-				},
-			);
+			const issued = yield* mint(key.installation, {
+				...(id === undefined ? { repositories: [parts.repository] } : { repository_ids: [id] }),
+				permissions,
+			});
 			const repository = yield* read(repositorySchema, issued.token, 'GET /repos/{owner}/{repo}', restRepository(name));
 			if (
 				(id !== undefined && repository.id !== id)
@@ -209,7 +202,7 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppK
 	const token = (name: string, id: number | undefined, permissions: Permissions, reuse: InstallationTokenReuse) =>
 		authorize(name, permissions).pipe(
 			Effect.flatMap(({ installation, suspended }) => {
-				const key = new TokenKey(installation, name, id, permissions);
+				const key = { installation, name, id, permissions: { ...permissions } };
 				if (suspended) return evict(cached => cached.installation === installation).pipe(Effect.andThen(issue(key)));
 				return reuse === 'reuse-cached-token' && id !== undefined ? remembered(tokens, key, issue(key)) : issue(key);
 			}),
@@ -236,22 +229,16 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppK
 	const rejected = (token: string) => evict((_, issued) => issued.token === token);
 
 	const ownerLogin = Effect.gen(function*() {
-		return (yield* ownerInstallation(yield* appToken)).account.login;
+		return (yield* ownerInstallation).account.login;
 	});
 
 	const botIdentity = Effect.gen(function*() {
-		const jwt = yield* appToken;
-		const { slug } = yield* read(appSchema, jwt, 'GET /app');
+		const { slug } = yield* read(appSchema, app, 'GET /app');
 		const named = botLogin(slug);
 		if (Option.isNone(named)) return yield* precondition('Invalid App slug');
 		const login = named.value;
-		const installation = yield* ownerInstallation(jwt);
-		const { token } = yield* read(
-			accessTokenSchema,
-			jwt,
-			'POST /app/installations/{installation_id}/access_tokens',
-			{ installation_id: installation.id, permissions: { metadata: 'read' } },
-		);
+		const installation = yield* ownerInstallation;
+		const { token } = yield* mint(installation.id, { permissions: { metadata: 'read' } });
 		const user = yield* read(userSchema, token, 'GET /users/{username}', { username: login });
 		if (user.login !== login || user.type !== 'Bot') return yield* precondition('App bot identity mismatch');
 		return botIdentityOf(login, user.id);
@@ -276,8 +263,9 @@ export const makeGitHubApp = Effect.fnUntraced(function*(credentials: GitHubAppK
 		installation: name =>
 			Effect.gen(function*() {
 				if (!repositoryNamePattern.test(name)) return yield* precondition('Invalid repository');
-				const jwt = yield* appToken;
-				const found = yield* GitHubTransport.use(github => github.endpoint(jwt, 'GET /repos/{owner}/{repo}/installation', restRepository(name)));
+				const found = yield* GitHubTransport.use(github =>
+					github.endpoint(app, 'GET /repos/{owner}/{repo}/installation', restRepository(name))
+				);
 				if (found === null) return 'uninstalled';
 				const installation = yield* Effect.fromResult(decode(installationSchema, found));
 				if (installation.account.id !== ownerId) return yield* precondition('Owner mismatch');

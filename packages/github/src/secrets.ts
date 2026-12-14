@@ -11,7 +11,7 @@ import { mutableStruct } from '@/kernel/schema/structs.ts';
 const secretPublicKey = mutableStruct({ key: textSchema, key_id: textSchema });
 
 export type SecretTarget =
-	| { readonly scope: 'environment'; readonly repositoryId: number; readonly environment: string }
+	| { readonly scope: 'environment'; readonly repository: string; readonly environment: string }
 	| { readonly scope: 'repository'; readonly repository: string };
 
 export function putSecret(
@@ -22,20 +22,34 @@ export function putSecret(
 	token: string,
 ): Effect.Effect<void, DomainError> {
 	return Effect.gen(function*() {
-		const path = target.scope === 'environment'
-			? `/repositories/${target.repositoryId}/environments/${encodeURIComponent(target.environment)}/secrets`
-			: undefined;
-		const publicKey = yield* (path
-			? github.read(secretPublicKey, `${path}/public-key`, token)
-			: readEndpoint(github, secretPublicKey, token, 'GET /repos/{owner}/{repo}/actions/secrets/public-key', restRepository(target.scope === 'repository' ? target.repository : '')));
+		const repository = restRepository(target.repository);
+		const publicKey = yield* (target.scope === 'environment'
+			? readEndpoint(
+				github,
+				secretPublicKey,
+				token,
+				'GET /repos/{owner}/{repo}/environments/{environment_name}/secrets/public-key',
+				{
+					...repository,
+					environment_name: target.environment,
+				},
+			)
+			: readEndpoint(
+				github,
+				secretPublicKey,
+				token,
+				'GET /repos/{owner}/{repo}/actions/secrets/public-key',
+				repository,
+			));
 		const encrypted = yield* fromSync(() => seal(new TextEncoder().encode(value), bytes(publicKey.key)));
-		const fields = { encrypted_value: base64(encrypted), key_id: publicKey.key_id };
+		const fields = { ...repository, secret_name: name, encrypted_value: base64(encrypted), key_id: publicKey.key_id };
 		if (target.scope === 'environment') {
-			yield* github.call(`${path}/${name}`, token, 'PUT', fields);
-		} else {
-			yield* github.endpoint(token, 'PUT /repos/{owner}/{repo}/actions/secrets/{secret_name}', {
-				...restRepository(target.repository), secret_name: name, ...fields,
+			yield* github.endpoint(token, 'PUT /repos/{owner}/{repo}/environments/{environment_name}/secrets/{secret_name}', {
+				...fields,
+				environment_name: target.environment,
 			});
+		} else {
+			yield* github.endpoint(token, 'PUT /repos/{owner}/{repo}/actions/secrets/{secret_name}', fields);
 		}
 	});
 }
