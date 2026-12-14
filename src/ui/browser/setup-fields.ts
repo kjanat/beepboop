@@ -14,7 +14,12 @@ import { parseStreamName } from '@/domain/stream-name.ts';
 import { generatedWorkflow } from '@/domain/workflow-setup.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
-import { preparationReasons, suggestedCommands, suggestedWorkflowFile } from '@/setup/editing/commands.ts';
+import {
+	commandsOptional,
+	preparationReasons,
+	suggestedCommands,
+	suggestedWorkflowFile,
+} from '@/setup/editing/commands.ts';
 import type { OfferedBinary } from '@/setup/editing/rules.ts';
 import {
 	binaryLabel,
@@ -332,7 +337,8 @@ export function workflow(
 		credentials.box.hidden = !preparing && commands.disabled && !selection().packages.length
 			&& !configured?.commands && !configured?.credentials;
 		credentials.box.disabled = credentials.box.hidden;
-		commands.required = needsCommands
+		const optional = commandsOptional(role, selection(), plan);
+		commands.required = needsCommands && !optional
 			&& (preparing || selection().actionRelease !== 'source' && selection().packages.length > 0);
 		if (!commandsEdited) {
 			commands.value = !preparing && selection().actionRelease === 'distribution'
@@ -348,6 +354,8 @@ export function workflow(
 			? ''
 			: commands.value
 			? 'Suggested commands for these packages. Review and edit them to match your project.'
+			: optional
+			? 'Go modules publish through Git tags. Leave this blank unless you need extra steps.'
 			: 'Use the same commands you would run locally to prepare or publish this project.';
 	}
 	function refreshMappings() {

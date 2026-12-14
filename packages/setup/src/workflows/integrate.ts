@@ -17,6 +17,7 @@ import {
 	ownedBinaryJob,
 } from '@/discovery/domain/workflow-analysis/owned-binary-job.ts';
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
+import { isLockfile } from '@/domain/catalog.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import {
@@ -40,7 +41,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
-import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { goModuleTags, ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
@@ -753,6 +754,7 @@ function integrate(
 	let emptied = false;
 	const blockers: string[] = [], notes: string[] = [];
 	const fail = (message: string) => blockers.push(`${choice.file}: ${message}`);
+	if (choice.commands.trim() === 'null') fail('remove the literal null command or replace it with a shell command');
 	const wired = original && !choice.binaries && operation !== prepareOperation
 		? wiredJobs(jobs, stream, operation)
 		: [];
@@ -1064,7 +1066,9 @@ function integrate(
 	if (operation === prepareOperation) {
 		const prepareSteps = steps.filter(step => actionRole(step.uses) === 'prepare');
 		if (!prepareSteps.length) {
-			if (!choice.commands.trim()) fail('supply preparation commands to update lockfiles, build and validate');
+			if (!choice.commands.trim() && (!goModuleTags(packages) || snapshot.paths.some(isLockfile))) {
+				fail('supply preparation commands to update lockfiles, build and validate');
+			}
 			steps.splice(approvedIndex + 1, 0, { uses: action('prepare'), with: { mode: 'apply', context } });
 			if (choice.commands.trim()) steps.push(...commandSteps({ name: 'Prepare and validate', run: choice.commands }));
 			steps.push({ uses: action('prepare'), with: { mode: 'submit', context } });

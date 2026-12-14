@@ -350,6 +350,9 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	const plain = await planned(stream({}));
 	expect(plain.blockers).toEqual([]);
 	expect(plain.choices.streams[0]?.release?.tagPrefix).toBe('v');
+	expect((await planned(stream({ commands: 'null' }))).blockers).toContain(
+		'publish.yml: remove the literal null command or replace it with a shell command',
+	);
 	const plan = await planned(stream({
 		binaries: {
 			builds: [{
