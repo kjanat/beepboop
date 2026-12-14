@@ -3,6 +3,7 @@
 	"files": {
 		"includes": [
 			"src/**",
+			"cloudflare.config.ts",
 			"scripts/**",
 			"test/**",
 			"browser/**",
@@ -10,7 +11,7 @@
 			"!packages/cli/cli.js",
 			"!test/fixtures",
 			"*.json",
-			"!worker-configuration.d.ts",
+			"!.cloudflare",
 			"!**/dist",
 			"!**/*.y*ml",
 			"!!**/.claude"

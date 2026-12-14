@@ -1,5 +1,5 @@
 node_modules/
-.dry-run/
+.cloudflare/
 /output/
 .wrangler/
 .dev.vars
@@ -14,7 +14,6 @@ app-manifest.json
 .astro/
 
 .playwright-cli/
-worker-configuration.d.ts
 
 # Publishable CLI bundle
 /packages/cli/cli.js

@@ -1,21 +1,11 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import cloudflare from '@root/cloudflare.config.ts';
 import { Schema } from 'effect';
-import { parse } from 'smol-toml';
-import { decodeSync, mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 const root = resolve(import.meta.dir, '../../..');
-const configuration = mutableStruct({
-	name: Schema.String,
-	account_id: Schema.String,
-	compatibility_date: Schema.String,
-	d1_databases: mutableArray(mutableStruct({
-		binding: Schema.String,
-		database_name: Schema.String,
-		database_id: Schema.String,
-	})),
-});
 
 const rowCount = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0));
 const backfillMessage = Schema.Union([
@@ -53,9 +43,9 @@ export async function migrateDatabase(
 	let result: { executions: number; releases: number } | undefined;
 	let directory: string | undefined;
 	try {
-		const source = decodeSync(configuration, parse(await Bun.file(join(root, 'wrangler.toml')).text()));
-		const database = source.d1_databases.find(binding => binding.binding === 'DB');
-		if (!database) throw new Error('Missing DB configuration');
+		const { accountId, worker: config } = cloudflare;
+		const { name: databaseName, id: databaseId } = config.env.DB;
+		if (!databaseName || !databaseId) throw new Error('Missing DB configuration');
 		const persistence = persistTo === undefined ? join(root, '.wrangler/state') : resolve(persistTo);
 		await mkdir(join(root, '.wrangler'), { recursive: true });
 		directory = await mkdtemp(join(root, '.wrangler/database-'));
@@ -64,11 +54,13 @@ export async function migrateDatabase(
 		await writeFile(
 			configPath,
 			JSON.stringify({
-				name: source.name,
-				account_id: source.account_id,
-				compatibility_date: source.compatibility_date,
+				name: config.name,
+				account_id: accountId,
+				compatibility_date: config.compatibilityDate,
 				d1_databases: [{
-					...database,
+					binding: 'DB',
+					database_name: databaseName,
+					database_id: databaseId,
 					migrations_dir: migrations,
 					...(mode === 'remote' ? { remote: true } : {}),
 				}],
@@ -84,7 +76,7 @@ export async function migrateDatabase(
 			'd1',
 			'migrations',
 			'apply',
-			database.database_name,
+			databaseName,
 			`--${mode}`,
 			'--config',
 			configPath,

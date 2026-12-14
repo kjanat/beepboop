@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import cloudflare from '@root/cloudflare.config.ts';
 import { call, cliTransport } from '@root/test/support/client.ts';
 import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/d1.ts';
 import { testNotifications } from '@root/test/support/notifications.ts';
@@ -9,7 +10,6 @@ import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Layer, Schema } from 'effect';
-import { parse as parseToml } from 'smol-toml';
 import { routes } from '@/contract/routes.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -423,26 +423,16 @@ test('stored secret problems become credential problems after the migration', as
 	}
 });
 
-test('the queue consumer configuration matches the retry budget and the dead-letter queue name', async () => {
-	const configuration = decodeSync(
-		mutableStruct({
-			queues: mutableStruct({
-				consumers: mutableArray(mutableStruct({
-					queue: Schema.String,
-					max_retries: Schema.Int,
-					dead_letter_queue: Schema.optional(Schema.String),
-				})),
-			}),
-		}),
-		parseToml(await Bun.file(join(import.meta.dir, '../../wrangler.toml')).text()),
-	);
-	expect(configuration.queues.consumers).toEqual([
+test('the queue consumer configuration matches the retry budget and the dead-letter queue name', () => {
+	const consumers = cloudflare.worker.triggers.filter(trigger => trigger.type === 'queue');
+	expect(consumers).toEqual([
 		{
-			queue: 'beepboop-notifications',
-			max_retries: notificationQueueMaxRetries,
-			dead_letter_queue: notificationDeadLetterQueue,
+			type: 'queue',
+			name: 'beepboop-notifications',
+			maxRetries: notificationQueueMaxRetries,
+			deadLetterQueue: notificationDeadLetterQueue,
 		},
-		{ queue: notificationDeadLetterQueue, max_retries: 0 },
+		{ type: 'queue', name: notificationDeadLetterQueue, maxRetries: 0 },
 	]);
 });
 
