@@ -18,6 +18,7 @@ import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { previewSetup } from '@/setup/draft.ts';
+import { generatedPublishers } from '@/setup/summary.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 function snapshot(files: Record<string, string>): Snapshot {
@@ -82,6 +83,9 @@ test('a new distribution workflow builds the action and publishes selected npm p
 		}],
 	});
 	expect(plan.blockers).toEqual([]);
+	expect(generatedPublishers(defined(plan.choices.streams[0]), plan).map(({ workflow }) => workflow.file)).toEqual([
+		'release.yml',
+	]);
 	const workflow = parse(defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after);
 	const steps = workflow.jobs.release.steps;
 	const build = steps.findIndex((step: { run?: string }) => step.run?.includes('bun run build'));

@@ -40,7 +40,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
-import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
@@ -1009,8 +1009,7 @@ function integrate(
 	const distributionScript = distributionFiles?.length
 		? choice.commands.split('\n').filter(line => line.trim() !== ledgerCommand).join('\n').trim()
 		: undefined;
-	const usesLedger = choice.commands.trim() === ledgerCommand || !!distributionFiles?.length
-			&& choice.commands.split('\n').some(line => line.trim() === ledgerCommand);
+	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const plainStep = operation !== prepareOperation && usesLedger
 		? steps.findIndex(step =>
 			step.id === 'beepboop_publish' && typeof step.run === 'string' && plainCrateNames(step.run)

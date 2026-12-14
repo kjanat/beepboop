@@ -6,7 +6,7 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { usesPublishLedger } from '@/setup/editing/commands.ts';
 
 type Stream = SetupChoices['streams'][number];
 
@@ -39,7 +39,12 @@ export function generatedPublishers(stream: Stream, plan: Pick<SetupPlan, 'inven
 		...(stream.operations ?? []).filter(entry => !entry.backfill),
 	];
 	return workflows.filter(workflow =>
-		workflow.commands.trim() === ledgerCommand
+		usesPublishLedger(
+			workflow.commands,
+			workflow.name === 'release' && stream.actionRelease?.kind === 'distribution'
+				? stream.actionRelease.files
+				: undefined,
+		)
 		&& plan.edits.some(edit => edit.path === workflowPath(workflow.file) && !edit.before)
 	).map(workflow => ({
 		workflow,
