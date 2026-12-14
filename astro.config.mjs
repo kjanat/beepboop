@@ -9,12 +9,6 @@ export default defineConfig({
 	server: { host: 'localhost', port: 4321 },
 	vite: {
 		server: { strictPort: true },
-		environments: {
-			ssr: {
-				// Run SimpleWebAuthn's Reflect polyfill before its X.509 dependency.
-				build: { rolldownOptions: { output: { strictExecutionOrder: true } } },
-			},
-		},
 	},
 	adapter: cloudflare({ imageService: 'passthrough', persistState: { path: '.wrangler/state' } }),
 });
