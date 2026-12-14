@@ -203,7 +203,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		<RecoverForm
 			id={execution.id}
 			recovery="redispatch"
-			label={`Release ${card.name} with the current workflow`}
+			label={`${recoveryActionLabels.redispatch} for ${card.name}`}
 		>
 			{recoveryActionLabels.redispatch}
 		</RecoverForm>

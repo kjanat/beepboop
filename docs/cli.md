@@ -175,9 +175,12 @@ nothing. See [Version selection and release refs](automation.md#version-selectio
 workflow. `executions recover` reconciles by default. Pass
 `--action retry` to retry. The server applies its usual publishing and
 dispatch rules. `--action redispatch` runs the current workflow of the default
-branch for a failed release whose version tag already targets its release
-commit, and follows that release to its end or for at most 60 minutes. Use it when the fix for the
-failure is in the workflow; a retry would run the old workflow again. See
+branch for the original release commit, including builds that failed before
+publication created any version tags. It follows the release for up to 60 minutes.
+If tags conflict, use `--action redispatch-anyway` to keep them or
+`--action redispatch-retag --tag-snapshot SNAPSHOT` to approve moving the
+listed tags at publication. Review the targets and use the conflict response's
+`problem.actual` value from `--json` as the snapshot. See
 [Publish through Beepboop](automation.md#publish-through-beepboop).
 `executions checks` resolves a release that its checks stop: `--choice rerun` reruns
 the failed checks and waits, `skip` releases it without them, and `always`

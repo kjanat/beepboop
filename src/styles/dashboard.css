@@ -363,6 +363,7 @@ article {
 	color: var(--muted);
 }
 .execution-card {
+	scroll-margin-top: 1rem;
 	border-left: 4px solid var(--rail);
 }
 .muted, .metadata, .hint {
@@ -1177,4 +1178,25 @@ dd {
 	flex-wrap: wrap;
 	gap: 0.5rem;
 	margin-bottom: 0.75rem;
+}
+.tag-conflict {
+	overflow-wrap: anywhere;
+}
+.tag-conflict p:first-child {
+	background: var(--metric);
+	border-radius: 6px;
+	padding: 0.75rem;
+}
+.tag-conflict .recovery-setup-actions {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	margin-bottom: 0;
+}
+.tag-conflict .danger {
+	background: var(--badge-red);
+	border-color: var(--red);
+	color: var(--ink);
+}
+.tag-conflict .danger:hover {
+	border-color: var(--ink);
 }

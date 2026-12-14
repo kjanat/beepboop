@@ -31,6 +31,8 @@ export const recoveryActionLabels: Record<RecoveryAction, string> = {
 	retry: 'Retry',
 	reconcile: 'Reconcile with GitHub',
 	redispatch: 'Release with the current workflow',
+	'redispatch-retag': 'Move tags and run the current workflow',
+	'redispatch-anyway': 'Run despite the tag conflict',
 };
 
 export const tones = ['ok', 'active', 'waiting', 'warn', 'error', 'neutral'] as const;

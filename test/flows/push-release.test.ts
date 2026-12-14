@@ -733,6 +733,51 @@ test('a retry of a tagged release refuses once its workflow branch no longer exi
 	expect([kept?.state, kept?.draftRelease, run.attempt]).toEqual(['failed', draft, 1]);
 }, 60_000);
 
+test('a redispatch after a build failure uses the fixed workflow to tag the original commit', async () => {
+	key = signingKey('Release Bot (CI) <release@example.com>');
+	world.env.SIGNER = fakeSigner(key);
+	const { repository, merged, draft } = await failedRelease(true);
+	const api = bearer(world, await world.cliSession());
+	const moved = changeWorkflow(repository, merged.sha);
+	const [failed] = await releaseExecutions(api);
+	if (!failed) throw new Error('Expected the failed release');
+	expect(repository.refs.has('tags/v1.0.0')).toBe(false);
+	const dispatched = await api('/api/executions/recover', { id: failed.id, recovery: 'redispatch' });
+	expect([dispatched.status, field(dispatched.body, 'state')]).toEqual([200, 'ready']);
+	await world.wait(16_000);
+	const current = repository.runs.find(run =>
+		run.inputs.beepboop_execution_id === failed.id && run.headSha === moved.sha
+	);
+	if (!current) throw new Error('Expected a new run with the fixed workflow');
+	current.status = 'in_progress';
+	const identity = runIdentity(repository, current, 'release.yml');
+	await begin(world, identity, failed.id, 'main', 'release');
+	const [running] = await releaseExecutions(api);
+	expect([running?.sourceSha, running?.draftRelease]).toEqual([merged.sha, draft]);
+	const changes = await pushRefs(identity, failed.id, repository);
+	expect(changes.map(change => [change.name, change.expected, change.commit])).toEqual([['v1.0.0', null, merged.sha]]);
+}, 60_000);
+
+for (const publication of ['npm package', 'GitHub release']) {
+	test(`a redispatch refuses a missing tag after the ${publication} is public`, async () => {
+		const { repository, merged, drafts } = await failedRelease(true);
+		const api = bearer(world, await world.cliSession());
+		changeWorkflow(repository, merged.sha);
+		if (publication === 'npm package') world.npm.publish('widget', '1.0.0');
+		else {
+			const [draft] = drafts();
+			if (!draft) throw new Error('Expected the draft release');
+			draft.draft = false;
+		}
+		const [failed] = await releaseExecutions(api);
+		if (!failed) throw new Error('Expected the failed release');
+		const refused = await api('/api/executions/recover', { id: failed.id, recovery: 'redispatch' });
+		expect(refused.status).toBe(422);
+		await world.wait(16_000);
+		expect(repository.runs.filter(run => run.inputs.beepboop_execution_id === failed.id)).toHaveLength(1);
+	}, 60_000);
+}
+
 test('a redispatch releases the tagged commit with the workflow of the moved branch', async () => {
 	const { repository, merged, run, draft } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
@@ -897,7 +942,7 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 	).toEqual(['main', 'trunk']);
 }, 60_000);
 
-test('a redispatch refuses a release whose version tag targets another commit', async () => {
+test('a redispatch requires confirmation when the version tag targets another commit', async () => {
 	const { repository, merged, run } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
 	const moved = world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the branch');
@@ -905,16 +950,79 @@ test('a redispatch refuses a release whose version tag targets another commit', 
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch' });
-	expect([refused.status, field(refused.body, 'error')]).toEqual([
-		422,
-		`The version tags of 1.0.0 do not all target ${merged.sha.slice(0, 12)}; retry the operation instead`,
-	]);
+	expect(refused.status).toBe(409);
+	const message = text(refused.body, 'error');
+	for (const part of ['v1.0.0', moved.sha.slice(0, 12), merged.sha.slice(0, 12)]) expect(message).toContain(part);
+	expect(field(refused.body, 'problem')).toMatchObject({
+		code: 'conflict',
+		kind: 'release-tag',
+		actual: expect.any(String),
+		expected: expect.any(String),
+	});
 	await world.wait(16_000);
 	expect([
 		run.attempt,
 		repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).length,
 	])
 		.toEqual([1, 1]);
+	const confirmed = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'redispatch-anyway' });
+	expect(confirmed.status).toBe(200);
+	await world.wait(16_000);
+	const runs = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id);
+	expect(runs.map(entry => entry.headSha)).toEqual([merged.sha, moved.sha]);
+	expect(repository.refs.get('tags/v1.0.0')).toBe(moved.sha);
+}, 60_000);
+
+async function approvedRetag() {
+	key = signingKey('Release Bot (CI) <release@example.com>');
+	world.env.SIGNER = fakeSigner(key);
+	const { repository, merged } = await failedRelease(true);
+	const api = bearer(world, await world.cliSession());
+	const moved = changeWorkflow(repository, merged.sha);
+	const [failed] = await releaseExecutions(api);
+	if (!failed) throw new Error('Expected the failed release');
+	const id = failed.id;
+	world.github.recordTag(repository, 'v1.0.0', 'a'.repeat(40), moved.sha, true);
+	const conflict = await api('/api/executions/recover', { id, recovery: 'redispatch' });
+	expect(conflict.status).toBe(409);
+	const snapshot = text(field(conflict.body, 'problem'), 'actual');
+	const retag = (tagSnapshot: string) =>
+		api('/api/executions/recover', { id, recovery: 'redispatch-retag', tagSnapshot });
+	const oid = 'b'.repeat(40);
+	world.github.recordTag(repository, 'v1.0.0', oid, moved.sha, true);
+	const stale = await retag(snapshot);
+	expect(stale.status).toBe(409);
+	const fresh = text(field(stale.body, 'problem'), 'actual');
+	expect(fresh).not.toBe(snapshot);
+	expect((await retag(fresh)).status).toBe(200);
+	await world.wait(16_000);
+	const runs = repository.runs.filter(run => run.inputs.beepboop_execution_id === id);
+	expect(runs.map(run => run.headSha)).toEqual([merged.sha, moved.sha]);
+	const current = runs[1];
+	if (!current) throw new Error('Expected a new workflow run');
+	current.status = 'in_progress';
+	const identity = runIdentity(repository, current, 'release.yml');
+	await begin(world, identity, id, 'main', 'release');
+	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
+	return { repository, identity, id, merged, moved, oid };
+}
+
+test('a redispatch refuses a version tag changed after approval but before planning', async () => {
+	const { repository, identity, id, moved } = await approvedRetag();
+	const replacement = 'c'.repeat(40);
+	world.github.recordTag(repository, 'v1.0.0', replacement, moved.sha, true);
+	await expect(runAction(world, 'refs-plan', identity, { EXECUTION_ID: id })).rejects.toThrow(
+		'A version tag changed after approval',
+	);
+	expect(repository.refs.get('tags/v1.0.0')).toBe(replacement);
+}, 60_000);
+
+test('a redispatch moves a version tag only at publication and only with a fresh confirmation', async () => {
+	const { repository, identity, id, merged, oid } = await approvedRetag();
+	const changes = await pushRefs(identity, id, repository);
+	expect(changes.map(change => [change.name, change.expected, change.commit, change.replaces])).toEqual([
+		['v1.0.0', oid, merged.sha, true],
+	]);
 }, 60_000);
 
 test('a redispatch refuses a release that has not failed', async () => {

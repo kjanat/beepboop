@@ -143,3 +143,17 @@ test('only a snapshot newer than the rendered page reloads it', async ({ page })
 	await page.clock.runFor(5000);
 	await expect.poll(() => navigations).toBe(2);
 });
+
+test('a newer execution waits for an open recovery dialog to close before refreshing', async ({ page }) => {
+	await page.route('**/api/executions**', route => route.fulfill({ json: snapshot(101) }));
+	await start(page);
+	await page.evaluate(() => document.body.appendChild(document.createElement('dialog')).showModal());
+	await page.clock.runFor(5000);
+	await armed(page, 2);
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await page.keyboard.press('Escape');
+	const reload = page.waitForEvent('load');
+	await page.clock.runFor(5000);
+	await reload;
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});

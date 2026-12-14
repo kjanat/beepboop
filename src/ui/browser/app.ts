@@ -81,6 +81,46 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 function storedVersions(form: HTMLFormElement): Effect.Effect<Record<string, number>, Refused> {
 	return dataset(mutableRecord(Schema.String, Schema.Finite), form.dataset.versions, '{}');
 }
+function chooseReleaseTags(message: string) {
+	return Effect.callback<'redispatch-anyway' | 'redispatch-retag' | undefined>(resume => {
+		const dialog = node('dialog');
+		dialog.className = 'recovery-setup tag-conflict';
+		const title = node('h2', 'Version tag conflict');
+		const details = node('div');
+		title.id = crypto.randomUUID();
+		details.id = crypto.randomUUID();
+		dialog.setAttribute('aria-labelledby', title.id);
+		dialog.setAttribute('aria-describedby', details.id);
+		details.append(
+			node('p', message),
+			node(
+				'p',
+				'Keeping these tags may block publication. If you choose to move them, the workflow updates them at the publish-refs step.',
+			),
+		);
+		const actions = node('form');
+		actions.method = 'dialog';
+		actions.className = 'recovery-setup-actions';
+		const cancel = node('button', 'Cancel');
+		cancel.autofocus = true;
+		const keep = node('button', 'Run and keep tags');
+		keep.value = 'redispatch-anyway';
+		const move = node('button', 'Run and move listed tags');
+		move.value = 'redispatch-retag';
+		move.className = 'danger';
+		actions.append(keep, move, cancel);
+		dialog.append(title, details, actions);
+		dialog.addEventListener('close', () => {
+			const choice = dialog.returnValue;
+			dialog.remove();
+			resume(Effect.succeed(choice === 'redispatch-anyway' || choice === 'redispatch-retag' ? choice : undefined));
+		}, { once: true });
+		document.body.append(dialog);
+		dialog.showModal();
+		return Effect.sync(() => dialog.remove());
+	});
+}
+
 function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Record<string, number>): boolean {
 	const version = versions[alias];
 	if (version === undefined || form.dataset.confirmed === 'true') {
@@ -393,6 +433,21 @@ repositorySelection?.addEventListener('change', () => {
 for (const picker of findAll(document, '[data-repository-picker]', HTMLElement)) enhanceRepositoryPicker(picker);
 
 rememberFolds(document, () => sessionStorage);
+
+// A recovered execution can move into a collapsed stage when its state changes.
+window.addEventListener('pageshow', () => {
+	const id = history.state?.recoveredExecution;
+	if (typeof id !== 'string') return;
+	history.replaceState({ ...history.state, recoveredExecution: undefined }, '');
+	const card = document.getElementById(id);
+	if (!card?.matches('.execution-card')) return;
+	for (let parent = card.parentElement; parent; parent = parent.parentElement) {
+		if (parent instanceof HTMLDetailsElement) parent.open = true;
+	}
+	card.tabIndex = -1;
+	card.focus({ preventScroll: true });
+	card.scrollIntoView({ block: 'start' });
+});
 for (const details of findAll(document, 'details[data-gates]', HTMLDetailsElement)) {
 	Effect.runFork(report(gates(details)));
 }
@@ -586,10 +641,36 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					),
 				);
 			} else {
-				yield* api(
+				const request = yield* routeRequestFromFormOrRefusal(
 					routes.executionsRecover,
-					yield* routeRequestFromFormOrRefusal(routes.executionsRecover, data, 'Choose a recovery action.'),
+					data,
+					'Choose a recovery action.',
 				);
+				const result = yield* Effect.result(api(routes.executionsRecover, request));
+				if (result._tag === 'Failure') {
+					const failure = result.failure;
+					if (
+						request.recovery !== 'redispatch' || failure._tag !== 'ApiFailure' || failure.status !== 409
+						|| failure.problem?.code !== 'conflict' || failure.problem.kind !== 'release-tag'
+						|| !failure.problem.actual
+					) return yield* failure;
+					const recovery = yield* chooseReleaseTags(failure.message);
+					if (!recovery) {
+						requestAnimationFrame(() => form.querySelector('button')?.focus());
+						return;
+					}
+					yield* api(routes.executionsRecover, {
+						...request,
+						recovery,
+						...(recovery === 'redispatch-retag' && { tagSnapshot: failure.problem.actual }),
+					});
+				}
+				const card = form.closest('.execution-card');
+				if (card?.id) {
+					const url = new URL(location.href);
+					url.hash = card.id;
+					history.replaceState({ ...history.state, recoveredExecution: card.id }, '', url);
+				}
 			}
 			yield* reload;
 		} else if (action === 'start-set') {

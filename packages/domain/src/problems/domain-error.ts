@@ -19,7 +19,14 @@ export const resources = [
 ] as const;
 export type Resource = (typeof resources)[number];
 
-export const conflictKinds = ['stale-plan', 'stale-revision', 'stale-version', 'override-digest', 'protocol'] as const;
+export const conflictKinds = [
+	'stale-plan',
+	'stale-revision',
+	'stale-version',
+	'override-digest',
+	'release-tag',
+	'protocol',
+] as const;
 export const identityIssuers = ['github-actions', 'openauth'] as const;
 export type IdentityIssuer = (typeof identityIssuers)[number];
 export const services = ['github', 'registry', 'd1', ...identityIssuers] as const;

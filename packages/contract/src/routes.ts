@@ -393,7 +393,11 @@ export const routes = {
 		path: '/api/executions/recover',
 		auth: 'admin',
 		idempotent: false,
-		request: mutableStruct({ ...executionRef.fields, recovery: Schema.Literals(recoveryActions) }),
+		request: mutableStruct({
+			...executionRef.fields,
+			recovery: Schema.Literals(recoveryActions),
+			tagSnapshot: Schema.optional(text),
+		}),
 		response: executionView,
 	}),
 	executionsRecoverySetupPreview: route({

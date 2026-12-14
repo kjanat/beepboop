@@ -21,6 +21,8 @@ const auditActionLabels = {
 	'execution.push.failed': 'Release from a push failed',
 	'execution.quarantined': 'Execution quarantined',
 	'execution.reconcile': 'Execution reconciled',
+	'execution.redispatch-anyway': 'Execution redispatched keeping tags',
+	'execution.redispatch-retag': 'Execution redispatched with tag moves approved',
 	'execution.redispatch': 'Execution redispatched',
 	'execution.release': 'Release execution created',
 	'execution.retry': 'Execution retried',

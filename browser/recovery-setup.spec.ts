@@ -38,3 +38,70 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	await expect(dialog.getByRole('link', { name: 'View PR · auto-merge enabled' })).toBeVisible();
 	expect(changes).toEqual([{ id: 'failed', head, delivery: 'pull-request' }]);
 });
+
+test('the release tag conflict requires a choice and only moving tags sends the reviewed snapshot', async ({ page }) => {
+	const requests: unknown[] = [];
+	const message = 'v2.0.1 points to 123456789abc. The release commit is 5392671d1e5a.';
+	const problem = { code: 'conflict', kind: 'release-tag', actual: 'reviewed-tag-snapshot', expected: '5392671d1e5a' };
+	await page.route('**/conflict-fixture*', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html><title>Release conflict</title>
+<div style="height:120vh"></div>
+<details><summary>Release</summary><details><summary>Stage</summary>
+<article class="execution-card" id="failed">
+<form data-action="recover"><input type="hidden" name="id" value="failed">
+<input type="hidden" name="recovery" value="redispatch"><button>Release with the current workflow</button></form>
+</article></details></details><div style="height:120vh"></div>
+<script type="module" src="/app.js"></script>`,
+	}));
+	await page.route('**/api/executions/recover', route => {
+		const request = route.request().postDataJSON();
+		requests.push(request);
+		if (request.recovery === 'redispatch') return route.fulfill({ status: 409, json: { error: message, problem } });
+		return route.fulfill({
+			json: {
+				id: 'failed',
+				repositoryId: 1,
+				repository: 'example/repo',
+				stream: 'main',
+				operation: 'release',
+				state: 'ready',
+				sourceSha: '5'.repeat(40),
+				updatedAt: 1,
+				publications: [],
+				requiredPublications: 0,
+			},
+		});
+	});
+	await page.setViewportSize({ width: 390, height: 840 });
+	await page.goto('/conflict-fixture?repository=example%2Frepo');
+	await page.getByText('Release', { exact: true }).click();
+	await page.getByText('Stage', { exact: true }).click();
+	const release = page.getByRole('button', { name: 'Release with the current workflow' });
+	const dialog = page.getByRole('dialog', { name: 'Version tag conflict' });
+	const initial = { id: 'failed', recovery: 'redispatch' };
+	await release.press('Enter');
+	await expect(dialog).toContainText(message);
+	await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(release).toBeFocused();
+	await release.click();
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(release).toBeFocused();
+	expect(requests).toEqual([initial, initial]);
+	for (
+		const [label, expected] of [
+			['Run and keep tags', { id: 'failed', recovery: 'redispatch-anyway' }],
+			['Run and move listed tags', { id: 'failed', recovery: 'redispatch-retag', tagSnapshot: problem.actual }],
+		] as const
+	) {
+		await release.click();
+		const reload = page.waitForEvent('load');
+		await dialog.getByRole('button', { name: label }).click();
+		await reload;
+		await expect(page).toHaveURL(/conflict-fixture\?repository=example%2Frepo#failed$/);
+		await expect(page.locator('#failed')).toBeFocused();
+		await expect(page.locator('#failed')).toBeInViewport();
+		expect(requests.slice(-2)).toEqual([initial, expected]);
+	}
+});

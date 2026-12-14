@@ -31,7 +31,13 @@ function subcommand(group: ExecutionsGroupName, name: string, current: string, d
 }
 
 const publishedSha = flag.string({ pattern: approvalShaPattern });
-const recoveryVerb = { reconcile: 'Reconciling', retry: 'Retrying', redispatch: 'Dispatching' } as const;
+const recoveryVerb = {
+	reconcile: 'Reconciling',
+	retry: 'Retrying',
+	redispatch: 'Dispatching',
+	'redispatch-anyway': 'Dispatching despite the tag conflict',
+	'redispatch-retag': 'Dispatching with tag moves approved',
+} as const;
 const checkVerb = {
 	rerun: 'Rerunning the checks of',
 	skip: 'Skipping the checks of',
@@ -319,14 +325,15 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.details(
 					[
 						'`reconcile` rereads the execution from GitHub. `retry` re-runs the failed jobs of its workflow run, or dispatches a new workflow run.',
-						'`redispatch` runs the workflow at the head of the stream workflow ref for a failed or cancelled release whose version tags already target its release commit. The workflow must check out the `sourceSha` from `actions/begin`. Use it when the fix for the failure is in the workflow and the version tag cannot move. The command follows the release.',
+						'`redispatch` runs the workflow at the head of the stream workflow ref for a failed or cancelled release before publication or when the version tags match. Use `redispatch-anyway` to run despite a tag conflict. This does not move tags. To move conflicting tags at publication, use `redispatch-retag` with `--tag-snapshot` from the conflict response. The workflow must check out the `sourceSha` from `actions/begin`. Use it when the fix for the failure is in the workflow and the version tag cannot move. The command follows the release.',
 					].join('\n\n'),
 				)
 				.example('beepboop executions recover EXECUTION_ID --action retry', 'Re-run the failed jobs')
 				.example(
 					'beepboop executions recover EXECUTION_ID --action redispatch',
-					'Release the tagged commit with the current workflow',
+					'Release the original commit with the current workflow',
 				)
+				.flag('tag-snapshot', flag.string().describe('Reviewed tag snapshot from the redispatch conflict'))
 				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
 					'action',
 					flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
@@ -338,10 +345,17 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 						const recovered = yield* step(
 							out,
 							`${recoveryVerb[flags.action]} ${look.id(args.id)}`,
-							client.call(routes.executionsRecover, { id: args.id, recovery: flags.action }),
+							client.call(routes.executionsRecover, {
+								id: args.id,
+								recovery: flags.action,
+								tagSnapshot: flags['tag-snapshot'],
+							}),
 							execution => `${look.id(execution.id)} is ${execution.state}`,
 						);
-						if (flags.action !== 'redispatch' || out.jsonMode || recovered.version === undefined) {
+						if (
+							(flags.action === 'retry' || flags.action === 'reconcile') || out.jsonMode
+							|| recovered.version === undefined
+						) {
 							return yield* executionView(out, recovered);
 						}
 						return yield* followRelease(client, out, {

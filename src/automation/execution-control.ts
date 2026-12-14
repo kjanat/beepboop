@@ -99,7 +99,12 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 	) => Effect.Effect<Execution, DomainError>;
 	readonly approvalReadiness: (id: string) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
-	readonly recover: (id: string, action: RecoveryAction, actor: Actor) => Effect.Effect<Execution, DomainError>;
+	readonly recover: (
+		id: string,
+		action: RecoveryAction,
+		actor: Actor,
+		tagSnapshot?: string,
+	) => Effect.Effect<Execution, DomainError>;
 	readonly cancel: (id: string, actor: Actor) => Effect.Effect<Execution, DomainError>;
 	readonly wake: Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/ExecutionControl') {
@@ -270,56 +275,62 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						return restart.execution;
 				}
 			});
-			const dispatchCurrentWorkflow = Effect.fnUntraced(function*(execution: Execution) {
-				const clock = yield* Clock.Clock;
-				if (!retiredStates.includes(execution.state)) {
-					return yield* precondition('Only a failed or cancelled release can run the current workflow');
-				}
-				const workflow = execution.workflow;
-				if (!currentWorkflowRedispatchable(execution) || !workflow) {
-					return yield* precondition(neverDispatched(execution)
-						? 'Publish this release first; it never ran'
-						: 'This execution has no tagged release to retry');
-				}
-				const record = yield* store.repositories.get(execution.repositoryId);
-				if (observedReleaseRecovery(execution)) {
-					if (!record) return yield* precondition('Repository is no longer enrolled');
-					const target = yield* observedRecoveryTarget(gateway, execution, record.defaultBranch);
-					if (!supportsTaggedRecovery(target.source)) {
-						return yield* precondition(`${workflow.file} needs a release-aware workflow_dispatch trigger`);
+			const dispatchCurrentWorkflow = Effect.fnUntraced(
+				function*(execution: Execution, action: RecoveryAction, tagSnapshot?: string) {
+					const clock = yield* Clock.Clock;
+					if (!retiredStates.includes(execution.state)) {
+						return yield* precondition('Only a failed or cancelled release can run the current workflow');
 					}
+					const workflow = execution.workflow;
+					if (!currentWorkflowRedispatchable(execution) || !workflow) {
+						return yield* precondition(
+							neverDispatched(execution)
+								? 'Publish this release first; it never ran'
+								: 'This execution has no tagged release to retry',
+						);
+					}
+					const record = yield* store.repositories.get(execution.repositoryId);
+					if (observedReleaseRecovery(execution)) {
+						if (!record) return yield* precondition('Repository is no longer enrolled');
+						const target = yield* observedRecoveryTarget(gateway, execution, record.defaultBranch);
+						if (!supportsTaggedRecovery(target.source)) {
+							return yield* precondition(`${workflow.file} needs a release-aware workflow_dispatch trigger`);
+						}
+						yield* executions.put({
+							...readyForFreshRun(execution, {
+								...workflow,
+								ref: `refs/heads/${target.branch}`,
+								inputs: { [releaseTagInput]: target.tag },
+							}),
+							refNamespace: 'heads',
+							titled: true,
+							recoveryTag: target.tag,
+							currentWorkflow: true,
+						});
+						yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
+						return;
+					}
+					const current = record
+						&& (record.configuration?.streams[execution.stream]?.release.workflow?.ref ?? record.defaultBranch);
+					const tagMoves = yield* refs.redispatchTags(execution, action, tagSnapshot);
 					yield* executions.put({
-						...readyForFreshRun(execution, {
-							...workflow,
-							ref: `refs/heads/${target.branch}`,
-							inputs: { [releaseTagInput]: target.tag },
-						}),
-						refNamespace: 'heads',
-						titled: true,
-						recoveryTag: target.tag,
+						...readyForFreshRun(execution, current ? { ...workflow, ref: current } : workflow),
+						tagMoves,
+						...(tagMoves !== undefined
+							? {
+								reclaims: undefined,
+								confirmedTagOid: undefined,
+								refPlan: execution.refPlan?.distribution ? execution.refPlan : undefined,
+							}
+							: {}),
 						currentWorkflow: true,
+						reason: `Dispatching the current ${execution.workflow?.file ?? 'workflow'} for ${
+							execution.sourceSha.slice(0, 12)
+						}`,
 					});
 					yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
-					return;
-				}
-				const current = record
-					&& (record.configuration?.streams[execution.stream]?.release.workflow?.ref ?? record.defaultBranch);
-				if (!(yield* refs.versionTagged(execution))) {
-					return yield* precondition(
-						`The version tags of ${execution.version ?? 'this release'} do not all target ${
-							execution.sourceSha.slice(0, 12)
-						}; retry the operation instead`,
-					);
-				}
-				yield* executions.put({
-					...readyForFreshRun(execution, current ? { ...workflow, ref: current } : workflow),
-					currentWorkflow: true,
-					reason: `Dispatching the current ${execution.workflow?.file ?? 'workflow'} for ${
-						execution.sourceSha.slice(0, 12)
-					}`,
-				});
-				yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
-			});
+				},
+			);
 
 			return ExecutionControl.of({
 				execution: executions.stored,
@@ -496,7 +507,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						})),
 					} satisfies BinaryProgress;
 				}),
-				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor) {
+				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor, tagSnapshot?: string) {
 					const clock = yield* Clock.Clock;
 					if (action === 'reconcile') yield* executions.releaseQuarantine(id);
 					const execution = yield* executions.get(id);
@@ -512,8 +523,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							`Release ${takeover.id} takes over the version tag of ${execution.version}; retry that release instead`,
 						);
 					}
-					if (action === 'redispatch') yield* dispatchCurrentWorkflow(execution);
-					else if (action === 'retry') {
+					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
+						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
+					} else if (action === 'retry') {
 						if (!retiredStates.includes(execution.state)) {
 							return yield* precondition('Only failed or cancelled executions can be retried');
 						}
