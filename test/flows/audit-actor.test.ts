@@ -4,6 +4,7 @@ import { TestD1 } from '@root/test/support/d1.ts';
 import { origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
+import { Window } from 'happy-dom';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -164,15 +165,20 @@ test('the audit table stores the parsed actor and the activity table renders it'
 		props: { data: { section: 'activity', activity } },
 		request: new Request(`${origin}/activity`),
 	});
-	expect(html).toContain('View workflow run');
-	expect(html).toContain('href="https://github.com/octo/widget/pull/42"');
-	expect(html).toContain('View version PR');
-	expect(html).toContain('View version commit');
-	expect(html).toContain(`href="${commit}"`);
-	expect(html).toContain(`href="/executions?execution=${executionId}#${executionId}"`);
-	expect(html).toContain('View release run');
-	expect(html.replace(/<[^>]*>/g, '')).not.toContain(executionId);
-	expect(html).toContain('https://github.com/octo/widget/actions/runs/7');
+	const page = new Window();
+	try {
+		page.document.body.innerHTML = html;
+		const links = [...page.document.querySelectorAll('a')].map(
+			link => [link.textContent.trim(), link.getAttribute('href')],
+		);
+		expect(links).toContainEqual(['View workflow run', 'https://github.com/octo/widget/actions/runs/7']);
+		expect(links).toContainEqual(['View version PR', 'https://github.com/octo/widget/pull/42']);
+		expect(links).toContainEqual(['View version commit', commit]);
+		expect(links).toContainEqual(['View release run', `/executions?execution=${executionId}#${executionId}`]);
+		expect(page.document.body.textContent).not.toContain(executionId);
+	} finally {
+		await page.happyDOM.close();
+	}
 	expect(html).toContain('Beepboop setup');
 	expect(html).not.toContain('Workflow run 9007199254740992');
 	expect(html).not.toContain('Infinity');
