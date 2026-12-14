@@ -97,7 +97,7 @@
 		"jose": "6.3.0",
 		"json-schema-to-typescript": "16.0.0",
 		"libsodium-wrappers": "0.8.4",
-		"miniflare": "5.20261019.0-beta",
+		"miniflare": "5.20261208.1",
 		"oxlint": "1.96.0",
 		"oxlint-tsgolint": "7.0.2009",
 		"rolldown": "1.4.0",
