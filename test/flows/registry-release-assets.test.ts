@@ -67,6 +67,7 @@ test('GitHub publication verifies the package from the completed npm operation b
 		inputs: {},
 	});
 	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), sourceSha, true);
+	expect(repository.releases).toHaveLength(0);
 	const coordinator = world.coordinator(repository);
 	await coordinator.enqueue(parent);
 	await world.wait(20_000);
@@ -82,22 +83,25 @@ test('GitHub publication verifies the package from the completed npm operation b
 	await begin(world, identity, id, 'main', configuredOperationNamed('github-release'));
 	const asset = 'widget-1.0.0.tgz';
 	let tarball = 'different bytes';
-	world.network.serve(
-		'registry.npmjs.org',
-		request =>
-			new URL(request.url).pathname === '/widget/-/' + asset ? new Response(tarball) : world.npm.handle(request),
-	);
+	const methods: string[] = [];
+	world.network.serve('registry.npmjs.org', request => {
+		methods.push(request.method);
+		return new URL(request.url).pathname === '/widget/-/' + asset ? new Response(tarball) : world.npm.handle(request);
+	});
 	const uploads: string[] = [];
 	world.network.serve('uploads.github.com', async request => {
 		const url = new URL(request.url);
 		expect(url.pathname).toBe('/repos/octo/widget/releases/' + draft.id + '/assets');
 		expect(url.searchParams.get('name')).toBe(asset);
 		uploads.push(await request.text());
+		if (uploads.length === 1) return new Response(null, { status: 422 });
+		// A replacement tag can point to the same commit but carry a different signature.
+		world.github.recordTag(repository, 'v1.0.0', 'c'.repeat(40), sourceSha, false);
 		draft.assets = [asset];
 		return Response.json({ id: 1, name: asset, state: 'uploaded', content_type: 'application/gzip' }, { status: 201 });
 	});
-	let digest = 'sha256:' + '0'.repeat(64);
 	const correctDigest = 'sha256:' + new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+	let digest = correctDigest;
 	world.network.serve('api.github.com', async request => {
 		const response = await world.github.handle(request);
 		if (
@@ -112,12 +116,21 @@ test('GitHub publication verifies the package from the completed npm operation b
 	expect(uploads).toEqual([]);
 	expect(draft.draft).toBe(true);
 	tarball = bytes;
-	await expect(publish()).rejects.toThrow('mismatched GitHub release asset');
+	await expect(publish()).rejects.toThrow('uploading release asset');
 	expect(uploads).toEqual([bytes]);
+	expect(draft.draft).toBe(true);
+	await expect(publish()).rejects.toThrow('Release tag changed');
+	expect(draft.draft).toBe(true);
+	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), sourceSha, true);
+	digest = 'sha256:' + '0'.repeat(64);
+	await expect(publish()).rejects.toThrow('mismatched GitHub release asset');
+	expect(uploads).toEqual([bytes, bytes]);
 	expect(draft.draft).toBe(true);
 	digest = correctDigest;
 	await publish();
-	expect(uploads).toEqual([bytes]);
+	expect(uploads).toEqual([bytes, bytes]);
+	expect(new Set(methods)).toEqual(new Set(['GET']));
+	expect(repository.releases).toEqual([draft]);
 	expect(draft.draft).toBe(false);
 });
 
