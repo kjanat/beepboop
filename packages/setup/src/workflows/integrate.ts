@@ -42,7 +42,7 @@ import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
+import { actionRefs, matchEnding, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
 	assetConflicts,
 	assetSteps,
@@ -918,10 +918,10 @@ function integrate(
 		const checkout = checkouts[0] ?? {};
 		steps = steps.filter(step => !checkouts.includes(step));
 		steps.unshift(
-			{ uses: pinned('checkout'), with: { ...object(checkout.with), 'persist-credentials': false } },
+			{ uses: actionRefs.checkout, with: { ...object(checkout.with), 'persist-credentials': false } },
 			{ uses: action('begin'), id, with: { 'execution-id': executionInput, stream, operation } },
 			{
-				uses: pinned('checkout'),
+				uses: actionRefs.checkout,
 				with: {
 					...object(checkout.with),
 					ref: expression(`fromJSON(steps.${id}.outputs.context).sourceSha`),
@@ -949,7 +949,7 @@ function integrate(
 			const checkout = checkouts[0] ?? {};
 			const bootstrap = {
 				...checkout,
-				uses: pinned('checkout'),
+				uses: actionRefs.checkout,
 				with: { ...object(checkout.with), 'persist-credentials': false },
 			};
 			const checkoutIndex = steps.indexOf(checkout);
@@ -959,7 +959,7 @@ function integrate(
 				steps.splice(steps.indexOf(existingBegin), 0, bootstrap);
 			}
 			steps.splice(steps.indexOf(existingBegin) + 1, 0, {
-				uses: pinned('checkout'),
+				uses: actionRefs.checkout,
 				with: { ...object(checkout.with), ref: sourceRef, 'persist-credentials': false },
 			});
 			notes.push(`${choice.file}: checks out the planned release commit after the existing begin step.`);
@@ -994,7 +994,7 @@ function integrate(
 		const manifest = rootPackageManifestFields(snapshot);
 		const bun = distributionFiles && manifest.packageManager?.startsWith('bun@') === true
 			&& !steps.some(entry => typeof entry.uses === 'string' && entry.uses.startsWith('oven-sh/setup-bun@'));
-		const toolchain = mise ? [{ uses: pinned('mise') }] : bun ? [{ uses: pinned('setupBun') }] : [];
+		const toolchain = mise ? [{ uses: actionRefs.mise }] : bun ? [{ uses: actionRefs.setupBun }] : [];
 		const script = typeof step.run === 'string' && step.run.includes('\n') && !step.run.endsWith('\n')
 			? { ...step, run: `${step.run}\n` }
 			: step;
@@ -1141,8 +1141,8 @@ function integrate(
 			steps.push(
 				...(ledger
 					? [
-						...(mise ? [{ uses: pinned('mise') }] : []),
-						...(cargo ? [{ id: 'beepboop_crates_auth', uses: pinned('cratesAuth'), 'continue-on-error': true }] : []),
+						...(mise ? [{ uses: actionRefs.mise }] : []),
+						...(cargo ? [{ id: 'beepboop_crates_auth', uses: actionRefs.cratesAuth, 'continue-on-error': true }] : []),
 						{
 							id: 'beepboop_publish',
 							...(cargo
@@ -1351,7 +1351,7 @@ function integrate(
 	const unchanged = original !== undefined
 		&& isDeepStrictEqual(yamlData(githubActionsYamlDocument(original)), yamlData(document));
 	return {
-		content: unchanged ? original : matchEnding(annotatePins(renderWorkflow(document)), original),
+		content: unchanged ? original : matchEnding(renderWorkflow(document), original),
 		blockers,
 		notes,
 	};

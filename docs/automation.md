@@ -1924,10 +1924,9 @@ When the job already uploads binaries, setup replaces its generated release
 steps, from the artifact download through `publish-release`. Unticking every
 build removes the `begin` and build jobs and the upload steps.
 
-Setup pins every third-party action it writes to a full commit SHA and adds the
-release version as a comment, for example
-`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. The
-pinned `anchore/sbom-action` installs the Syft release that its commit names.
+Setup uses major version references such as `actions/checkout@v7` and
+`rust-lang/crates-io-auth-action@v1` for new steps. Workflows pick up fixes
+when the action's maintainers update that reference.
 
 Each build names its files with `asset`. The default is
 `{name}-{go.os}-{go.arch}{ext}` for Go and `{name}-{rust.target}{ext}` for

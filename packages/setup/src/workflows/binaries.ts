@@ -7,7 +7,7 @@ import {
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryAssetName, platforms } from '@/domain/binary-platforms.ts';
 import { hostedRunners } from '@/domain/runners.ts';
-import { pinned } from '@/setup/workflows/actions.ts';
+import { actionRefs } from '@/setup/workflows/actions.ts';
 
 // GitHub expressions, evaluated by Actions rather than JavaScript.
 export const expression = (value: string) => `\${{ ${value} }}`;
@@ -55,7 +55,7 @@ function toolchain(build: BinaryBuild, targets: readonly BinaryTarget[]): Toolch
 				asset: binaryAssetName(build, target),
 			})),
 			setup: [{
-				uses: pinned('setupGo'),
+				uses: actionRefs.setupGo,
 				with: { 'go-version-file': `${build.module}/go.mod`, 'cache-dependency-path': `${build.module}/go.sum` },
 			}],
 			build: {
@@ -84,10 +84,10 @@ function toolchain(build: BinaryBuild, targets: readonly BinaryTarget[]): Toolch
 			asset: binaryAssetName(build, target),
 		})),
 		setup: [
-			{ uses: pinned('install'), with: { tool: `cargo-auditable@${cargoAuditable}`, fallback: 'none' } },
+			{ uses: actionRefs.install, with: { tool: `cargo-auditable@${cargoAuditable}`, fallback: 'none' } },
 			...(cross
 				? [{
-					uses: pinned('install'),
+					uses: actionRefs.install,
 					if: "matrix.builder == 'cross'",
 					with: { tool: 'cross', fallback: 'none' },
 				}]
@@ -144,7 +144,7 @@ export function binaryJobs(
 			permissions: { contents: 'read' },
 			strategy: { 'fail-fast': true, matrix: { include } },
 			steps: [
-				{ uses: pinned('checkout'), with: { ref: begunSource, 'persist-credentials': false } },
+				{ uses: actionRefs.checkout, with: { ref: begunSource, 'persist-credentials': false } },
 				...setup,
 				{
 					id: 'asset',
@@ -166,7 +166,7 @@ echo "name=\${TEMPLATE//\\{version\\}/\${VERSION}}" >> "\${GITHUB_OUTPUT}"
 					run: step.run,
 				},
 				{
-					uses: pinned('upload'),
+					uses: actionRefs.upload,
 					with: {
 						name: expression('steps.asset.outputs.name'),
 						path: `dist/${expression('steps.asset.outputs.name')}`,
@@ -183,7 +183,7 @@ echo "name=\${TEMPLATE//\\{version\\}/\${VERSION}}" >> "\${GITHUB_OUTPUT}"
 			'timeout-minutes': 10,
 			permissions: { contents: 'read', 'id-token': 'write' },
 			outputs: { sourceSha: expression(`${context}.sourceSha`), version: expression(`${context}.version`) },
-			steps: [{ uses: pinned('checkout'), with: { 'persist-credentials': false } }, begin],
+			steps: [{ uses: actionRefs.checkout, with: { 'persist-credentials': false } }, begin],
 		}],
 		...builds,
 	]);
@@ -199,7 +199,7 @@ export function releaseSteps(id: string, action: (name: string) => string): Reco
 export function assetSteps(id: string): Record<string, unknown>[] {
 	const sbom = `dist/${expression('github.event.repository.name')}.spdx.json`;
 	return [
-		{ uses: pinned('download'), with: { path: 'dist', 'merge-multiple': true } },
+		{ uses: actionRefs.download, with: { path: 'dist', 'merge-multiple': true } },
 		{
 			name: 'Write checksums',
 			shell: 'bash',
@@ -207,7 +207,7 @@ export function assetSteps(id: string): Record<string, unknown>[] {
 			run: 'sha256sum -- * > checksums.txt\n',
 		},
 		{
-			uses: pinned('sbom'),
+			uses: actionRefs.sbom,
 			env: {
 				SYFT_SOURCE_NAME: expression('github.event.repository.name'),
 				SYFT_SOURCE_VERSION: expression(`fromJSON(steps.${id}.outputs.context).version`),
@@ -222,8 +222,8 @@ export function assetSteps(id: string): Record<string, unknown>[] {
 				'upload-release-assets': false,
 			},
 		},
-		{ uses: pinned('attest'), with: { 'subject-checksums': 'dist/checksums.txt' } },
-		{ uses: pinned('attest'), with: { 'subject-checksums': 'dist/checksums.txt', 'sbom-path': sbom } },
+		{ uses: actionRefs.attest, with: { 'subject-checksums': 'dist/checksums.txt' } },
+		{ uses: actionRefs.attest, with: { 'subject-checksums': 'dist/checksums.txt', 'sbom-path': sbom } },
 		{
 			id: 'beepboop_binaries',
 			name: 'Upload binaries to the draft release',

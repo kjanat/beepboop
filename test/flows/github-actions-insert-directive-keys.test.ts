@@ -13,12 +13,12 @@ import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-
 import { usedActions } from '@/discovery/domain/workflow-analysis/workflow-references.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml, githubActionsYamlDocument, yaml } from '@/domain/parsing/yaml.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { describeEdits } from '@/setup/changes.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { annotatePins } from '@/setup/workflows/actions.ts';
+import { renderWorkflow } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
 import { releaseLevel } from '@/tooling/actions/release.ts';
 
@@ -130,7 +130,7 @@ test('workflow analysis reads workflows with repeated insert directive keys', ()
 		'invalid-manifest',
 	);
 	expect([...workflowActions(workflow)]).toEqual(['begin']);
-	expect(annotatePins(workflow).match(insertDirectiveKeyPattern)).toHaveLength(2);
+	expect(renderWorkflow(githubActionsYamlDocument(workflow)).match(insertDirectiveKeyPattern)).toHaveLength(2);
 });
 
 test('action analysis reads action manifests with repeated insert directive keys', () => {

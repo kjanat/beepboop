@@ -393,7 +393,7 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 	const workflow = parse(content);
 	const steps = workflow.jobs.release.steps;
 	expect(steps.find((step: { uses?: string }) => step.uses?.includes('oven-sh/setup-bun@'))).toEqual({
-		uses: 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6',
+		uses: 'oven-sh/setup-bun@v2',
 	});
 	const input = steps.find((step: { uses?: string }) => step.uses?.includes('/publish-refs@')).with.files;
 	const checkout = materialize(source.files);

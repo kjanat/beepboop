@@ -61,10 +61,9 @@ import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import { pinned } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';
 
-const checkout = pinned('checkout');
+const checkout = 'actions/checkout@v7';
 let world: World;
 eachWorld(created => {
 	world = created;
@@ -601,9 +600,9 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		version: '${{ fromJSON(steps.beepboop.outputs.context).version }}',
 	});
 	const uses = Object.values(jobs).flatMap(job => job.steps.flatMap(step => step.uses ?? []));
-	expect(uses.filter(action => !action.startsWith('kjanat/beepboop/') && !/@[0-9a-f]{40}$/.test(action))).toEqual([]);
-	for (const action of new Set(uses.filter(action => !action.startsWith('kjanat/beepboop/')))) {
-		expect(edit?.after).toContain(`uses: ${action} # v`);
+	for (const action of new Set(uses)) {
+		expect(action).toMatch(/@v[0-9]+$/);
+		expect(edit?.after).not.toContain(`uses: ${action} # v`);
 	}
 	expect(jobs['build-signer']?.['runs-on']).toBe('ubuntu-26.04');
 	expect(jobs['build-signer']?.strategy?.matrix.include).toEqual([
@@ -631,16 +630,16 @@ test('a release workflow builds each binary in a platform matrix and releases th
 			with: { ref: '${{ needs.begin.outputs.sourceSha }}', 'persist-credentials': false },
 		});
 		expect(steps.find(step => step.id === 'asset')?.env?.VERSION).toBe('${{ needs.begin.outputs.version }}');
-		expect(steps.at(-1)?.uses).toBe(pinned('upload'));
+		expect(steps.at(-1)?.uses).toBe('actions/upload-artifact@v7');
 	}
 	expect(jobs['build-signer']?.steps.find(step => step.run?.startsWith('go build'))?.env).toMatchObject({
 		GOOS: '${{ matrix.goos }}',
 		MODULE: 'client',
 		PACKAGE: './cmd/signer',
 	});
-	expect(jobs['build-signer']?.steps.some(step => step.uses === pinned('install'))).toBe(false);
+	expect(jobs['build-signer']?.steps.some(step => step.uses === 'taiki-e/install-action@v2')).toBe(false);
 	expect(jobs['build-tool']?.steps[1]).toEqual({
-		uses: pinned('install'),
+		uses: 'taiki-e/install-action@v2',
 		with: { tool: 'cargo-auditable@0.7.7', fallback: 'none' },
 	});
 	expect(jobs['build-tool']?.steps.find(step => step.name === 'Build tool')?.run).toContain(
@@ -652,11 +651,11 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		checkout,
 		'kjanat/beepboop/actions/begin@v1',
 		checkout,
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
@@ -664,7 +663,7 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		'kjanat/beepboop/actions/report@v1',
 	]);
 	const sbom = '${{ github.event.repository.name }}';
-	const sbomStep = jobs.publish?.steps.find(step => step.uses === pinned('sbom'));
+	const sbomStep = jobs.publish?.steps.find(step => step.uses === 'anchore/sbom-action@v0');
 	expect(sbomStep?.with).toEqual({
 		path: 'dist',
 		format: 'spdx-json',
@@ -678,7 +677,7 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		SYFT_FILE_METADATA_SELECTION: 'all',
 		SYFT_SELECT_CATALOGERS: '-pe-package',
 	});
-	expect(jobs.publish?.steps.filter(step => step.uses === pinned('attest')).map(step => step.with)).toEqual([
+	expect(jobs.publish?.steps.filter(step => step.uses === 'actions/attest@v4').map(step => step.with)).toEqual([
 		{ 'subject-checksums': 'dist/checksums.txt' },
 		{ 'subject-checksums': 'dist/checksums.txt', 'sbom-path': `dist/${sbom}.spdx.json` },
 	]);
@@ -836,11 +835,11 @@ test('binary builds join an existing publication workflow and stay stable on a r
 		'kjanat/beepboop/actions/begin@actions',
 		checkout,
 		'npm publish',
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
@@ -1264,11 +1263,11 @@ for (const [file, content] of [['mise.toml', '[tools]\nnode = "24"\n'], ['.tool-
 				step.uses ?? step.id
 			);
 		};
-		expect(await stepsOf()).not.toContain(pinned('mise'));
+		expect(await stepsOf()).not.toContain('jdx/mise-action@v5');
 		world.github.push(repository, { [file]: content }, 'Pin the toolchain');
 		const steps = await stepsOf();
-		expect(steps.slice(steps.indexOf(pinned('mise')), steps.indexOf('beepboop_publish') + 1)).toEqual([
-			pinned('mise'),
+		expect(steps.slice(steps.indexOf('jdx/mise-action@v5'), steps.indexOf('beepboop_publish') + 1)).toEqual([
+			'jdx/mise-action@v5',
 			'kjanat/beepboop/actions/credentials@v1',
 			'beepboop_publish',
 		]);
@@ -1568,7 +1567,7 @@ ${unpinnedBuild('signer')}${unpinnedBuild('tool')}  publish:
           publications: "[]"
 `;
 
-test('setup moves OIDC out of earlier build jobs and pins their release steps', async () => {
+test('setup moves OIDC out of earlier build jobs and uses major releases for new steps', async () => {
 	const repository = binaryRepository();
 	world.github.push(repository, { '.github/workflows/release.yml': unpinnedRelease }, 'Integrate binary builds');
 	const api = bearer(world, await world.cliSession());
@@ -1590,11 +1589,11 @@ test('setup moves OIDC out of earlier build jobs and pins their release steps', 
 		'actions/checkout@v7',
 		'kjanat/beepboop/actions/begin@v1',
 		'actions/checkout@v7',
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',

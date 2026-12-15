@@ -348,7 +348,7 @@ test('Cargo adoption generates one workflow and advanced renaming keeps the shar
 	expect(result.stdout.join('')).toContain('Cargo.lock must be updated');
 	const source = world.github.file(repository, '.github/workflows/my-release.yml', initialSetupBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
-	expect(source).toContain('uses: rust-lang/crates-io-auth-action@');
+	expect(source).toContain('uses: rust-lang/crates-io-auth-action@v1');
 	expect(source).toContain('${{ steps.beepboop_crates_auth.outputs.token }}');
 	expect(source).not.toContain('credentials: \'{"CARGO_REGISTRY_TOKEN"');
 	expect(source).toContain("inputs.beepboop_operation == 'prepare'");
