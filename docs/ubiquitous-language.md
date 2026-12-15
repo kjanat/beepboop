@@ -447,7 +447,7 @@ gate evaluation.
 - **bump** A version request, such as `patch` or `prerelease`.
   - *Owning context* Domain (`VersionRequest`)
 - **legacy version landing** `pr` or `commit`, the earlier spelling of `versionLands` that
-  `prepare.bump` and `--bump` keep.
+  `prepare.bump` and `--bump` accept.
   - *Owning context* Domain (`LegacyVersionLanding`)
 - **secret** A GitHub Actions secret that a grant delivers a credential to. Undecided, see
   [Undecided terms](#undecided-terms).
@@ -465,7 +465,7 @@ gate evaluation.
 ## Publication
 
 `packages/publication` publishes packages, verifies them on their registries and
-keeps the publication ledger.
+records publications in the ledger.
 
 - **publication** One package version that an execution publishes or reported, with its outcome.
   - *Code* `Publication` (`domain/publication.ts`)
@@ -592,7 +592,7 @@ that the contract and the configuration share.
   - *Code* `SetupEdit` (`types.ts`), `PendingSetupEditStore`
 - **previously generated setup edits** The file edits of the last setup proposal.
   - *Code* `previouslyGeneratedSetupEdits`
-- **setup option** A per-stream choice that a saved setup keeps and a setup PR body ticks, such as
+- **setup option** A per-stream choice saved in setup and checked in the setup PR, such as
   `publishWhen` or a binary target.
   - *Code* `SetupOption`, `setupOptionSchema`, `savedSetupOptionsCodec` (`types.ts`)
   - *Do not use* `versioning`, `approval`, `start`, `bump`, `triggers` kinds (deprecated aliases)
@@ -608,7 +608,7 @@ that the contract and the configuration share.
   - *Code* `actionReleaseOffer`, `actionReleaseWorkflowFile`, `actionAliasesWorkflowFile`
   - *Do not use* `actionRelease` (deprecated alias)
 - **legacy version landing** `pr` or `commit`, the earlier spelling of `versionLands`.
-  `prepare.bump`, `--bump` and saved setup options keep it.
+  `prepare.bump`, `--bump` and saved setup options accept it.
   - *Code* `LegacyVersionLanding`, `legacyVersionLandings`, `versionLandingOfLegacyBump`
   (`packages/domain/src/setup-terms.ts`)
   - *Do not use* `versionLandingRoute`
@@ -1005,7 +1005,7 @@ current name.
 ## Undecided terms
 
 These three questions are open. Code, copy and docs do not agree on them yet.
-Until a decision lands, new code keeps the name that its context already uses.
+Until a decision lands, use the existing name in each context.
 
 ### Credential, secret and authenticator
 
@@ -1044,7 +1044,7 @@ Status: undecided.
 
 Options:
 
-1. Keep `phase` as the ref policy term.
+1. Use `phase` as the ref policy term.
 2. Rename the configuration key, such as `refs.kind` or `refs.scope`, and read
    `phase` as a deprecated alias that warns.
 

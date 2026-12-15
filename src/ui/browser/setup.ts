@@ -112,11 +112,11 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		body.dataset.field = 'packages mustPublish';
 		const distributionChoice: [string, string] = [
 			'distribution',
-			'Publish generated files on version refs; keep the default branch source-only',
+			'Publish generated files on version refs only',
 		];
 		const action = plan.actionReleaseOffer
 			? select(body, 'GitHub Action release refs', [
-				['', 'Keep the current release setup'],
+				['', 'Use current release settings'],
 				['source', 'Immutable patch GitHub Releases and mutable major/minor refs'],
 				...(plan.actionReleaseOffer.files.length ? [distributionChoice] : []),
 			], value.actionRelease?.kind ?? '')
@@ -145,7 +145,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		observing.checked = !!value.observe?.length;
 		observing.disabled = !value.observe?.length;
 		const observers = value.observe ?? [];
-		label(body, 'Keep existing workflow triggers', observing).hidden = !observers.length;
+		label(body, 'Use existing workflow triggers', observing).hidden = !observers.length;
 		const observedWorkflows = element('ul');
 		observedWorkflows.className = 'observed-workflows';
 		body.append(observedWorkflows);
@@ -253,7 +253,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				afterMerge.disabled = unavailable;
 				afterMerge.hidden = unavailable;
 				afterMerge.textContent = direct && existingDirectMerge
-					? 'Keep current rule (direct version commits wait for approval)'
+					? 'Require approval for direct version commits'
 					: publishingLabels['version-pr-merged'];
 				if (unavailable && publishWhen.value === afterMerge.value) {
 					publishWhen.value = '';
@@ -548,7 +548,7 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 			warning.dataset.tone = 'error';
 			warning.append(`Force-pushing replaces the setup branch in ${plan.repository}`);
 			if (plan.setupHead) warning.append(' at ', commitLink(plan.repository, plan.setupHead));
-			warning.append(' with this proposal. Save any edits you want to keep before replacing those commits.');
+			warning.append(' with this proposal. Save any edits elsewhere before replacing those commits.');
 			result.append(warning);
 		}
 	}

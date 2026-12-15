@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - For unpublished releases, choose whether to leave conflicting tags in place or move them at publication.
-- `beepboop executions recover` accepts `--action redispatch-anyway` to keep tags and `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve a move.
+- `beepboop executions recover` accepts `--action redispatch-anyway` to leave tags unchanged and `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve a move.
 
 - `actions/prepare` supports `mode: combined`. Setup uses one step when no commands run between applying and submitting release changes.
 

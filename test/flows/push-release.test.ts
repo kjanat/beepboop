@@ -810,7 +810,7 @@ for (const evidence of ['a public npm package', 'a public GitHub release', 'an u
 	}, 60_000);
 }
 
-test('a redispatch keeps fully matching tags when a package is already public', async () => {
+test('a published package allows redispatch when all tags match', async () => {
 	const { repository, merged } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
 	changeWorkflow(repository, merged.sha);

@@ -18,7 +18,7 @@ async function render(name: string, data: unknown) {
 	});
 }
 
-test('a paused destination keeps its subscription and links directly to the destination settings', async () => {
+test('pausing preserves subscriptions and links directly to destination settings', async () => {
 	const shared = {
 		destinations: [{
 			id: 'paused',

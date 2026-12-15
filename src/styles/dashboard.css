@@ -492,7 +492,7 @@ input, select {
 	border-radius: 8px;
 	min-height: 42px;
 }
-input[type="checkbox"] {
+input[type="checkbox"], input[type="radio"] {
 	width: auto;
 	min-height: auto;
 }
@@ -504,6 +504,45 @@ fieldset {
 }
 legend {
 	padding: 0 8px;
+}
+.release-options {
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+}
+.release-options legend {
+	padding: 0;
+	margin-bottom: 8px;
+	font-weight: 600;
+}
+.release-options > div {
+	display: grid;
+	gap: 8px;
+	max-height: 22rem;
+	overflow: auto;
+}
+.release-option {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 12px;
+	align-items: center;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--field-line);
+	border-radius: 10px;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.release-option:hover, .release-option:has(:checked) {
+	background: var(--hover);
+	border-color: var(--blue);
+}
+.release-option span {
+	display: block;
+}
+.release-option strong {
+	color: var(--blue);
+	margin-right: 6px;
 }
 .check {
 	display: flex;

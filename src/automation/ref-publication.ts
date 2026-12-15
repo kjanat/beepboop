@@ -67,7 +67,7 @@ type ReclaimingRelease = Pick<Execution, 'repository' | 'repositoryId' | 'stream
 
 type RedispatchTags =
 	| { kind: 'preserve-plan' }
-	| { kind: 'keep-tags' }
+	| { kind: 'leave-tags-unchanged' }
 	| { kind: 'move-tags'; tags: RefState[] };
 
 export class RefPublication extends Context.Service<RefPublication, {
@@ -618,7 +618,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						const packages = publishablePackages(record.inventory.packages, stream.packages);
 						if (!(yield* registriesUnpublished(execution, version.data, packages, [execution]))) return yield* blocked;
 						if (!conflicts.length) return { kind: 'preserve-plan' } as const;
-						if (action === 'redispatch-anyway') return { kind: 'keep-tags' } as const;
+						if (action === 'redispatch-anyway') return { kind: 'leave-tags-unchanged' } as const;
 						const snapshot = yield* fromPromise(() =>
 							sha256Hex(JSON.stringify([execution.id, commit, conflicts.map(t => [t.name, t.oid, t.commit])]))
 						);

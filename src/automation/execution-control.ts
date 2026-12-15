@@ -318,7 +318,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						...(decision.kind === 'preserve-plan'
 							? { tagMoves: undefined }
 							: {
-								// Replan even when keeping tags so a prior approval cannot move them.
+								// A previous approval to move tags no longer applies.
 								tagMoves: decision.kind === 'move-tags' ? decision.tags : [],
 								reclaims: undefined,
 								confirmedTagOid: undefined,

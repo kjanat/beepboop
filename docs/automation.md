@@ -33,8 +33,7 @@ workflow. Those products stay out of the stream's required publications. **Left
 out** lists packages and workflows that no release publishes, with the reason.
 
 Select **Configure releases**, or **Edit release setup** for an existing
-configuration. Each inferred stream shows a checked **Keep … with their own
-triggers** option. Clear it to configure that stream's workflows yourself.
+configuration. Each inferred stream shows a checked **Use existing workflow triggers** option. Clear it to configure that stream's workflows yourself.
 Select the packages, then create a release workflow or pick an existing one.
 A new workflow gets an editable filename based on the package or repository
 name, a release job and the required dispatch trigger. Beepboop selects the
@@ -674,9 +673,9 @@ configured registries. A draft can be reused. Tags that already point at the
 release commit stay in place.
 
 For an unpublished release, the dashboard shows any conflicting tags and the
-release target. Beepboop checks publication again before accepting either choice. Cancel, keep the tags and run, or approve moving the listed tags
-when the workflow reaches `publish-refs`. Keeping conflicting tags can prevent
-publication. A move requires the exact tag objects you reviewed. If a tag changes,
+release target. Beepboop checks publication again before accepting either choice. You can cancel, run the workflow with tags on their current commits, or
+approve moving the listed tags when the workflow reaches `publish-refs`.
+Publication may fail if a tag still points to another commit. A move requires the exact tag objects you reviewed. If a tag changes,
 review the new targets before trying again.
 
 The workflow must check out the `sourceSha` that

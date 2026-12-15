@@ -40,7 +40,7 @@ const { data } = Astro.props;
 			<h2>{key.label}</h2>
 			<p>
 				{data.keys.length === 1
-					? 'Keep this authenticator. At least one must remain enrolled.'
+					? 'Add another authenticator before removing this one.'
 					: 'Removing this authenticator stops it from approving future changes.'}
 			</p>
 		</div>

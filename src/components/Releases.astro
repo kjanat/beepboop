@@ -8,6 +8,7 @@ import { routes } from '@/contract/routes.ts';
 import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
+import { packageLabel } from '@/domain/package-label.ts';
 import { readiness } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
@@ -107,21 +108,28 @@ const releaseAction = stream?.versionScope === 'per-package'
 	: capability?.kind === 'releases' && capability.automatic
 	? 'Start release'
 	: 'Prepare release';
-const preparations = data.executions.filter(e =>
+const preparations = data.executions.flatMap(e =>
 	e.state === 'succeeded' && e.repositoryId === repository?.id
-	&& e.preparation?.plan._tag === 'ReleaseSet'
+		&& e.preparation?.plan._tag === 'ReleaseSet'
+		? [{
+			id: e.id,
+			stream: e.stream,
+			createdAt: e.createdAt,
+			groups: e.preparation.plan.groups,
+		}]
+		: []
 );
 const preparationGroups = [
 	{
 		id: 'current-sets',
-		title: `Prepared release sets for ${streamName}`,
-		button: `Start workflows for ${streamName}`,
+		title: `Release packages from ${streamName}`,
+		button: `Start release workflows for ${streamName}`,
 		sets: preparations.filter(e => e.stream === streamName),
 	},
 	{
 		id: 'previous-sets',
-		title: 'Release sets from previous streams',
-		button: 'Start selected workflows',
+		title: 'Release packages from renamed or removed streams',
+		button: 'Start release workflows',
 		sets: preparations.filter(e => !capabilities.has(e.stream)),
 	},
 ].filter(group => group.sets.length);
@@ -341,22 +349,34 @@ const preparationGroups = [
 					 method="post"
 					 action={routes.releasesStartSet.path}
 				 >
-					 <label>
-						 Preparation
-						 <select name="preparationId" required>
-							 <option value="">Choose a preparation</option>
+					 <fieldset class="release-options">
+						 <legend>Packages and versions</legend>
+						 <div>
 							 {group.sets.map(e => (
-								 <option value={e.id}>
-									 {`${e.stream} · ${formatTime(e.createdAt)} · ${e.id.slice(0, 12)}`}
-								 </option>
+								 <label class="release-option">
+									 <input
+										 type="radio"
+										 name="preparationId"
+										 value={e.id}
+										 required
+									 >
+									 <span>
+										 <span class="hint">{e.stream} ·
+											 {formatTime(e.createdAt)}</span>
+										 {e.groups.map(g => (
+											 <span><strong>{g.version}</strong>
+												 {g.packages.map(name => packageLabel(name)).join(', ')}</span>
+										 ))}
+									 </span>
+								 </label>
 							 ))}
-						 </select>
-					 </label>
+						 </div>
+					 </fieldset>
 					 <label>
-						 Merge commit SHA (40 lowercase hex digits)
+						 Version PR merge commit (full SHA)
 						 <input name="sourceSha" pattern="[a-f0-9]{40}" required>
 					 </label>
-					 <button>{group.button}</button>
+					 <button class="primary">{group.button}</button>
 				 </form>
 			 </article>
 		 ))}

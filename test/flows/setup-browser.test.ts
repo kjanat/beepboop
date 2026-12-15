@@ -248,7 +248,7 @@ test('a setup takeover identifies the edited branch tip and expires when the pro
 	change(control(role(form, 'release'), 'Release workflow', window.HTMLSelectElement), 'new');
 	await act(form, 'preview');
 	await act(form, 'apply');
-	const edit = world.github.push(repository, { 'NOTES.md': 'keep me' }, 'Edit by hand', initialSetupBranch);
+	const edit = world.github.push(repository, { 'NOTES.md': 'manual edits' }, 'Edit by hand', initialSetupBranch);
 	edit.authorId = null;
 	await act(form, 'preview');
 	const replace = button(form, 'Force-push setup branch');
@@ -938,7 +938,7 @@ test('a tag publisher gets a Beepboop release workflow that only pushes the tag'
 	toggle(
 		control(
 			form,
-			'Keep existing workflow triggers',
+			'Use existing workflow triggers',
 			window.HTMLInputElement,
 		),
 		false,
@@ -953,7 +953,7 @@ test('an inferred stream keeps its workflow until observation is cleared', async
 	const form = await open('octo/plugin');
 	const keep = control(
 		form,
-		'Keep existing workflow triggers',
+		'Use existing workflow triggers',
 		window.HTMLInputElement,
 	);
 	expect(keep.checked).toBe(true);

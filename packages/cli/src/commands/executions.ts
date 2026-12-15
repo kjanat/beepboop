@@ -327,7 +327,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					[
 						'`reconcile` checks GitHub for updates. `retry` reruns failed jobs or starts a new run.',
 						'`redispatch` runs the latest workflow on the original release commit. The workflow must check out `sourceSha` from `actions/begin`.',
-						'For unpublished releases with conflicting tags, `redispatch-anyway` keeps the tags. Use `redispatch-retag --tag-snapshot SNAPSHOT` to move them at publication. Copy `problem.actual` from the conflict response with `--json`.',
+						'For unpublished releases with conflicting tags, `redispatch-anyway` leaves tags on their current commits. Use `redispatch-retag --tag-snapshot SNAPSHOT` to move them at publication. Copy `problem.actual` from the conflict response with `--json`.',
 						'The CLI follows releases. For other tasks, it prints the current status and exits.',
 					].join('\n\n'),
 				)

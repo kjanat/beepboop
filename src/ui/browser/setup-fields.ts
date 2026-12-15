@@ -429,7 +429,7 @@ export function workflow(
 			? 'A release job and the Beepboop integration will be generated automatically.'
 			: !selection().packages.length && tagPrefix?.value
 			? 'This job pushes the version tag.'
-			: 'Keep the commands from the existing workflow.';
+			: 'Run the commands in the existing workflow.';
 		explanation.dataset.tone = managed && reasons.length ? 'error' : 'info';
 		visible(filename, creating && !managed);
 		filename.required = creating && !managed;

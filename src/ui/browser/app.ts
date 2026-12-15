@@ -122,13 +122,13 @@ function chooseReleaseTags(
 		actions.method = 'dialog';
 		const cancel = node('button', 'Cancel');
 		cancel.autofocus = true;
-		const keep = node(
+		const leave = node(
 			'button',
 			single
 				? `Leave ${subject} at ${single.commit.slice(0, 12)}`
 				: `Leave all ${tags.length} tags on their current commits`,
 		);
-		keep.value = 'redispatch-anyway';
+		leave.value = 'redispatch-anyway';
 		const move = node('button', `Move ${subject} to ${destination}`);
 		move.value = 'redispatch-retag';
 		move.className = 'danger';
@@ -138,7 +138,7 @@ function chooseReleaseTags(
 			button.replaceChildren(label, hint);
 			actions.append(button);
 		};
-		note(keep, 'Publishing may fail if the tags must match.');
+		note(leave, 'Publication may fail if a tag points to another commit.');
 		note(
 			move,
 			'Tags move at publication. A failed build leaves them unchanged.',

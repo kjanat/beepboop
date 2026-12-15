@@ -178,7 +178,7 @@ dispatch rules. `--action redispatch` runs the current workflow of the default
 branch for the original release commit, including builds that failed before
 publication created any version tags. It follows the release for up to 60 minutes.
 Other operations print their current state and return immediately.
-For unpublished releases with conflicting tags, use `--action redispatch-anyway` to keep them or
+For unpublished releases with conflicting tags, use `--action redispatch-anyway` to leave tags unchanged or
 `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve moving the
 listed tags at publication. Review the targets and use the conflict response's
 `problem.actual` value from `--json` as the snapshot. See

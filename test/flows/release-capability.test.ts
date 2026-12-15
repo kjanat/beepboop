@@ -129,8 +129,8 @@ async function renderPage(component: 'Releases' | 'Repositories', query: string,
 	page.document.body.innerHTML = html;
 	const shown = {
 		links: [...page.document.querySelectorAll('a')].map(link => link.getAttribute('href')),
-		preparations: [...page.document.querySelectorAll('select[name="preparationId"]')].map(select =>
-			[...select.querySelectorAll('option')].map(option => option.value).filter(Boolean)
+		preparations: [...page.document.querySelectorAll('form[data-action="start-set"]')].map(form =>
+			[...form.querySelectorAll('input[name="preparationId"]')].map(input => input.getAttribute('value'))
 		),
 		text: page.document.body.textContent.replace(/\s+/g, ' '),
 		buttons: [...page.document.querySelectorAll('button, a.button')].map(element => element.textContent.trim()),
@@ -295,7 +295,7 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 		repository: record.name,
 		createdAt: 1,
 		state: 'succeeded',
-		preparation: { plan: { _tag: 'ReleaseSet' } },
+		preparation: { plan: { _tag: 'ReleaseSet', groups: [{ packages: ['widget'], version: '2.0.1' }] } },
 	});
 	const view = {
 		...data,
@@ -318,6 +318,7 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 	const form = await renderPage('Releases', '', view);
 	expect(form.preparations).toEqual([['current'], ['historical']]);
 	expect(form.text).toContain('formerly-main');
+	expect(form.text).toContain('2.0.1 widget');
 	const switched = await renderPage('Releases', '', { ...view, selectedStreamName: 'preview' });
 	expect(switched.preparations).toEqual([['other'], ['historical']]);
 	const onlyHistorical = await renderPage('Releases', '', {
@@ -325,7 +326,8 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 		executions: [preparation('historical', 'formerly-main')],
 	});
 	expect(onlyHistorical.preparations).toEqual([['historical']]);
-	expect(onlyHistorical.buttons).not.toContain('Start workflows for main');
+	expect(onlyHistorical.buttons).not.toContain('Start release workflows for main');
+	expect(onlyHistorical.buttons).toContain('Start release workflows');
 });
 
 test('a stream that prepares names where the version lands', async () => {
