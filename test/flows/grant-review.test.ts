@@ -203,3 +203,36 @@ test('a publisher run outside the recorded executions cannot retire a grant', as
 		expect(yield* service.grants.has('target')).toBe(true);
 	}));
 });
+
+test('a newer run from a different ref cannot hide matching trusted publication evidence', async () => {
+	const ready = await setup(true);
+	registry(false);
+	await world.db.prepare(`
+ INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+ SELECT 'other-ref',repository_id,state,
+ json_set(document,'$.id','other-ref','$.createdAt',json_extract(document,'$.createdAt')+1,'$.workflow.ref','release'),
+ updated_at+1,revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
+ `).bind(ready.id).run();
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});
+
+test('an audit write failure leaves the bootstrap grant available for the next sweep', async () => {
+	const ready = await setup(true);
+	registry(false);
+	world.db.sqlite.run(
+		"CREATE TRIGGER fail_revoke BEFORE INSERT ON audit WHEN NEW.action='grant.revoke' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",
+	);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* Effect.flip(reviewGrants(service, ready, epoch));
+		expect(yield* service.grants.has('target')).toBe(true);
+		world.db.sqlite.run('DROP TRIGGER fail_revoke');
+		yield* reviewGrants(service, ready, epoch + 1);
+		expect(yield* service.grants.has('target')).toBe(false);
+		expect((yield* service.store.activity()).filter(event => event.action === 'grant.revoke')).toHaveLength(1);
+	}));
+});

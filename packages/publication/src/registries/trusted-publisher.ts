@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect';
+import { upstream } from '@/domain/problems/domain-error.ts';
 import { base64 } from '@/kernel/crypto/base64.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -51,13 +52,21 @@ const crateVersion = Schema.Struct({
 	}),
 });
 
-/** A failed lookup or a missing version does not establish that the package needs bootstrapping. */
-export function unpublishedPackage(manager: 'npm' | 'cargo', name: string, request: Fetcher): Effect.Effect<boolean> {
-	return Effect.gen(function*() {
+export const checkUnpublishedPackage = Effect.fnUntraced(
+	function*(manager: 'npm' | 'cargo', name: string, request: Fetcher) {
 		const url = `${manager === 'npm' ? npm : cargo}/${encodeURIComponent(name)}`;
 		const response = yield* registryRequest(request, url);
-		return response.status === 404;
-	}).pipe(Effect.scoped, Effect.orElseSucceed(() => false));
+		if (response.status === 404) return true;
+		if (response.status === 200) return false;
+		return yield* upstream('registry', `Could not verify ${name} on ${manager} (HTTP ${response.status}).`);
+	},
+	Effect.scoped,
+	Effect.mapError(error => error.problem.code === 'upstream' ? error : upstream('registry', error.message)),
+);
+
+/** Only a confirmed 404 permits an offer or credential delivery. */
+export function unpublishedPackage(manager: 'npm' | 'cargo', name: string, request: Fetcher): Effect.Effect<boolean> {
+	return checkUnpublishedPackage(manager, name, request).pipe(Effect.orElseSucceed(() => false));
 }
 
 const metadata = Effect.fnUntraced(function*(request: Fetcher, url: string) {

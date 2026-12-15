@@ -590,7 +590,13 @@ test('a released Go module that tracks the stream tags is proposed as a companio
 	);
 });
 
-async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSetupBranch, after?: string) {
+async function mergedSetup(
+	tamper: boolean,
+	login = 'octo',
+	headRef = initialSetupBranch,
+	after?: string,
+	scenario?: 'retry' | 'mixed',
+) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
 	await world.sealCredential('crates-io');
@@ -601,11 +607,18 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 	const initial = await discoverSetup(api, repository.name);
 	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
 	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
+	if (scenario === 'mixed') {
+		await world.sealCredential('other-token');
+		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
+		crates.credentials = { OTHER_TOKEN: 'other-token' };
+	}
 	const plan = await previewSetup(api, repository.name, initial.choices);
 	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
 	expect(repository.pulls[0]?.body).toContain('first publication only');
+	expect(repository.pulls[0]?.body).toContain('before publishing `lint-core`');
+	expect(repository.pulls[0]?.body).toContain('after the first publication of `lint`');
 	const foreign = {
 		id: 'foreign',
 		alias: 'crates-io',
@@ -632,6 +645,7 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 			initialSetupBranch,
 		);
 	}
+	if (scenario === 'retry') world.network.serve('crates.io', () => new Response(null, { status: 503 }));
 	const merged = world.github.merge(repository, 1);
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
@@ -648,6 +662,15 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 	});
 	await world.wait(2_000);
+	if (scenario === 'retry') {
+		expect((await world.db.prepare('SELECT id FROM grants WHERE repository_id=?').bind(repository.id).all()).results)
+			.toEqual([]);
+		world.network.serve(
+			'crates.io',
+			request => new Response(null, { status: request.url.endsWith('/lint-core') ? 200 : 404 }),
+		);
+		await world.wait(65_000);
+	}
 	const rows = await world.db.prepare('SELECT document FROM grants WHERE repository_id=?').bind(repository.id).all();
 	return decodeSync(mutableArray(mutableStruct({ document: Schema.String })), rows.results).map(row =>
 		decodeSync(
@@ -656,16 +679,28 @@ async function mergedSetup(tamper: boolean, login = 'octo', headRef = initialSet
 				operation: Schema.String,
 				workflow: Schema.String,
 				ref: Schema.String,
-				bootstrap: mutableStruct({
+				bootstrap: Schema.optional(mutableStruct({
 					stream: Schema.String,
 					manager: Schema.String,
 					packages: mutableArray(Schema.String),
-				}),
+				})),
 			}),
 			JSON.parse(row.document),
 		)
 	);
 }
+
+test('retry the approved bootstrap grant when the registry recovers', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'retry')).toMatchObject([{
+		alias: 'crates-io',
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+
+test('a later workflow edit skips bootstrap but preserves the approved ordinary grant', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml', 'mixed'))
+		.toMatchObject([{ alias: 'other-token' }]);
+});
 
 test('merging the setup PR as the owner grants the credentials it requests', async () => {
 	expect(await mergedSetup(false)).toMatchObject([{

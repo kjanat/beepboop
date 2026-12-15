@@ -85,6 +85,7 @@ export const setupPlan = mutableStruct({
 		mutableStruct({ lockfiles: strings, versionFileStreams: strings, workflowStreams: strings }),
 	),
 	packageIds: strings,
+	releasePublications: Schema.optional(Schema.Record(Schema.String, strings)),
 	workflows: mutableArray(evidence),
 	edits: mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String })),
 	blockers: strings,

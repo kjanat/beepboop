@@ -995,6 +995,12 @@ test('the dashboard requests temporary access only after opt-in and previews the
 	expect(input.checked).toBe(false);
 	expect(input.disabled).toBe(false);
 	toggle(input, true);
+	const pending = act(form, 'preview');
+	toggle(input, false);
+	await pending;
+	expect(dom.find(form, '[data-field="bootstrap"] input', window.HTMLInputElement)?.checked).toBe(false);
+	await expect(act(form, 'apply')).rejects.toThrow('Preview these choices again');
+	toggle(input, true);
 	await act(form, 'preview');
 	expect(form.querySelector('.setup-result')?.textContent).toContain(
 		'Owner merge grants temporary cargo access via crates-io',

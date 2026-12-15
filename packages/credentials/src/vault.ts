@@ -66,7 +66,7 @@ export class Vault {
 		);
 	}
 	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
-		return this.stores.grants.delete(id).pipe(Effect.andThen(this.audit.record(actor, 'grant.revoke', id)));
+		return this.stores.grants.revoke(id, actor);
 	}
 	runtime(alias: string, operation: string, identity: RunIdentity): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {

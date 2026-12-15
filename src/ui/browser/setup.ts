@@ -65,6 +65,7 @@ const sessions = new WeakMap<
 		plan: SetupPlan;
 		refreshOffers: (plan: SetupPlan) => void;
 		choices: () => Result.Result<SetupChoices, Refused>;
+		revision: number;
 		reviewed?: string;
 		takeOver?: string;
 	}
@@ -512,6 +513,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			...(revision.value ? { actionsRevision: revision.value } : {}),
 		})));
 	sessions.set(form, {
+		revision: 0,
 		plan,
 		choices,
 		refreshOffers: proposal => {
@@ -521,6 +523,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 	function invalidate() {
 		const session = sessions.get(form);
 		if (session) {
+			session.revision++;
 			delete session.reviewed;
 			delete session.takeOver;
 		}
@@ -628,7 +631,9 @@ export function setup(form: HTMLFormElement, action: string) {
 		if (action !== 'apply' && action !== 'takeover') {
 			delete session.reviewed;
 			delete session.takeOver;
+			const revision = ++session.revision;
 			const plan = yield* api(routes.setupPreview, { repository, choices });
+			if (session.revision !== revision || sessions.get(form) !== session) return;
 			session.plan = plan;
 			session.refreshOffers(plan);
 			if (!plan.blockers.length) session.reviewed = identity;

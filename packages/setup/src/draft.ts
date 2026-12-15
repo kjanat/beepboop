@@ -982,6 +982,9 @@ function drafted(
 				workflowStreams: preparationStreams.filter(stream => stream.strategy === 'workflow').map(stream => stream.name),
 			},
 			packageIds: inventory.packages.map(packageId),
+			releasePublications: Object.fromEntries(
+				Object.entries(streams).map(([name, stream]) => [name, stream.release?.workflow?.publications ?? []]),
+			),
 			workflows,
 			edits,
 			blockers: [...new Set(blockers)],

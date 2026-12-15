@@ -33,9 +33,14 @@ function releasePackages(stream: Stream): string[] {
 	return stream.packages.filter(id => !observed.has(id) && !delegated.has(id));
 }
 
-export function generatedPublishers(stream: Stream, plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'edits'>) {
+export function generatedPublishers(
+	stream: Stream,
+	plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'edits' | 'releasePublications'>,
+) {
 	const workflows = [
-		...(stream.release ? [{ ...stream.release, name: 'release' as const, publications: releasePackages(stream) }] : []),
+		...(stream.release
+			? [{ ...stream.release, name: 'release' as const, publications: plan.releasePublications?.[stream.name] ?? [] }]
+			: []),
 		...(stream.operations ?? []).filter(entry => !entry.backfill),
 	];
 	return workflows.filter(workflow =>
@@ -91,11 +96,18 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
 					if (!requested) grants.add(`${grant} --bootstrap ${manager} -- ${plan.repository} ${offer.alias}`);
 				}
-				steps.push(
-					`Configure ${registry} trusted publishing for \`${plan.repository}\` and \`${workflow.file}\`${
-						offer ? ' after the first publication' : ' before publishing'
-					}.`,
-				);
+				const configure =
+					`Configure ${registry} trusted publishing for \`${plan.repository}\` and \`${workflow.file}\``;
+				if (!offer) steps.push(`${configure} before publishing.`);
+				else {
+					const existing = packages.flatMap(pkg =>
+						pkg?.manager === manager && !offer.packages.includes(pkg.name) ? [`\`${pkg.name}\``] : []
+					);
+					if (existing.length) steps.push(`${configure} before publishing ${listed(existing)}.`);
+					steps.push(
+						`${configure} after the first publication of ${listed(offer.packages.map(name => `\`${name}\``))}.`,
+					);
+				}
 			}
 			if (grants.size) steps.push(...(pullRequest ? [`\`\`\`sh\n${[...grants].join('\n')}\n\`\`\``] : grants));
 			const when = stream.publishWhen ?? plan.repositoryPolicies?.[stream.name]?.publishWhen;

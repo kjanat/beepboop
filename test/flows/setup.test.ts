@@ -987,6 +987,30 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 	};
 }
 
+test('bootstrap offers follow the generated release binding when npm is optional', async () => {
+	const packages = ['pkg:npm/widget', 'pkg:cargo/widget'];
+	const mustPublish = ['pkg:cargo/widget'];
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0'),
+		'Cargo.toml': '[package]\nname = "widget"\nversion = "1.0.0"\nedition = "2024"\n',
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['npm', 'cargo'],
+			streams: { main: { packages, mustPublish } },
+		}),
+	});
+	for (const host of ['registry.npmjs.org', 'crates.io']) {
+		world.network.serve(host, () => new Response(null, { status: 404 }));
+	}
+	const choices = credentialChoices('release.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	stream.packages = packages;
+	stream.mustPublish = mustPublish;
+	delete defined(stream.release).credentials;
+	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
+	expect(plan.releasePublications?.main).toEqual([...mustPublish, 'github-release:octo/widget']);
+	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
+});
+
 test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),

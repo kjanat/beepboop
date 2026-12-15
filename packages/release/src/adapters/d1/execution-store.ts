@@ -31,6 +31,7 @@ export interface UnreadableExecution {
 export interface ExecutionQueryFilter {
 	readonly publication?: {
 		readonly runId?: number;
+		readonly ref: string;
 		readonly workflow: string;
 		readonly manager: string;
 		readonly name: string;
@@ -191,6 +192,17 @@ export class ExecutionStore {
 			values.push(value);
 		}
 		if (filter.publication) {
+			const raw = validJson('$.workflow.ref');
+			const ref = `(CASE WHEN ${raw} GLOB 'refs/*' THEN ${raw} ELSE 'refs/heads/' || ${raw} END)`;
+			const pattern = filter.publication.ref;
+			if (pattern.endsWith('*')) {
+				conditions.push(`substr(${ref},1,length(?))=?`);
+				values.push(pattern.slice(0, -1), pattern.slice(0, -1));
+			} else {
+				conditions.push(`${ref}=?`);
+				values.push(pattern);
+			}
+
 			if (filter.publication.runId !== undefined) {
 				conditions.push(`${validJson('$.runId')}=?`);
 				values.push(filter.publication.runId);

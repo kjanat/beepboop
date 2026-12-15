@@ -60,7 +60,13 @@ const verifiedGrant = Effect.fnUntraced(function*(
 					operation: grant.operation,
 					states: ['succeeded'],
 					limit: 1,
-					publication: { workflow: grant.workflow, manager, name: pkg.name, ...(runId ? { runId } : {}) },
+					publication: {
+						ref: grant.ref,
+						workflow: grant.workflow,
+						manager,
+						name: pkg.name,
+						...(runId ? { runId } : {}),
+					},
 				}).pipe(Effect.map(([run]) => {
 					if (
 						!run || run.repositoryId !== repository.id || run.repository !== repository.name

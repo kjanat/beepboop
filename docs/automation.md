@@ -1222,8 +1222,26 @@ An existing package with a new version cannot use this grant.
 
 3. Publish the first version. Configure trusted publishing on the registry
    with the repository, workflow filename and job environment. The job needs
-   `id-token: write`. Generated Cargo workflows use
-   `rust-lang/crates-io-auth-action` for trusted publishing.
+   `id-token: write`. Setup adds the crates.io authentication step to new
+   Cargo workflows. In an existing workflow, add the authentication step
+   before `actions/publish` and pass its output to that step. Keep your
+   existing publish inputs.
+
+   ```yaml
+   - uses: rust-lang/crates-io-auth-action@v1
+     id: crates
+     continue-on-error: true
+   - uses: kjanat/beepboop/actions/publish@v1
+     with:
+       execution-id: ${{ steps.beepboop.outputs.execution-id }}
+     env:
+       CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+   ```
+
+   The authentication step can fail before the first publication. Bootstrap
+   access covers that first publication only. Later releases need the token
+   from the authentication step.
+
 4. Release the next version through that workflow. Beepboop checks successful
    releases daily. Once it verifies
    trusted publishing for every package covered by the grant, it revokes

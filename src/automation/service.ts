@@ -518,13 +518,21 @@ export class AutomationService {
 					current.sha,
 					generated.map(edit => edit.path),
 				);
-				if (generated.some(edit => head.files[edit.path] !== edit.after)) return;
-				const offers = yield* bootstrapOffers({
-					choices,
-					edits: generated,
-					inventory: current.inventory,
-					packageIds: current.inventory.packages.map(packageId),
-				}, this.publishingAccess(repository));
+				const offers = generated.some(edit => head.files[edit.path] !== edit.after) ? [] : yield* bootstrapOffers(
+					{
+						releasePublications: Object.fromEntries(
+							Object.entries(ready.configuration.streams).map((
+								[name, stream],
+							) => [name, stream.release.workflow?.publications ?? []]),
+						),
+						choices,
+						edits: generated,
+						inventory: current.inventory,
+						packageIds: current.inventory.packages.map(packageId),
+					},
+					this.publishingAccess(repository),
+					'activate',
+				);
 				for (const { stream, operation, alias, manager, stored, file, packages } of offers) {
 					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
 					if (
