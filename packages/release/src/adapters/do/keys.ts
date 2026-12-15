@@ -1,7 +1,7 @@
 import { Schema } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
-import { inboxEvent } from '@/github/webhooks.ts';
+import { inboxEvent, pullRequestMerged } from '@/github/webhooks.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { JournalLayout } from '@/persistence/durable/journal.ts';
@@ -43,7 +43,11 @@ export function wakeDue(wake: ReleaseWake): number {
 const inboxEntry = mutableStruct({
 	delivery: Schema.String.check(Schema.isMinLength(1)),
 	repositoryId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
-	event: Schema.Union([inboxEvent, mutableStruct({ kind: Schema.Literal('version-committed') })]),
+	event: Schema.Union([
+		inboxEvent,
+		mutableStruct({ kind: Schema.Literal('activate-bootstrap'), merge: pullRequestMerged }),
+		mutableStruct({ kind: Schema.Literal('version-committed') }),
+	]),
 	attempts: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 	due: Schema.Finite,
 	error: Schema.optional(Schema.String),

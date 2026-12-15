@@ -1023,6 +1023,36 @@ function integrate(
 		? choice.commands.split('\n').filter(line => line.trim() !== ledgerCommand).join('\n').trim()
 		: undefined;
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
+	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
+		const env = object(settings.env);
+		const cargo = !credentials.CARGO_REGISTRY_TOKEN && !env.CARGO_REGISTRY_TOKEN
+			&& !object(job.env).CARGO_REGISTRY_TOKEN && !object(root.env).CARGO_REGISTRY_TOKEN
+			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
+		const result: Record<string, unknown>[] = [];
+		if (cargo) {
+			if (steps.some(step => step.id === 'beepboop_crates_auth')) fail('step ID beepboop_crates_auth is already used');
+			result.push({
+				id: 'beepboop_crates_auth',
+				...(settings.if !== undefined ? { if: settings.if } : {}),
+				uses: actionRef(actionRepositories.cratesAuth),
+				'continue-on-error': true,
+			});
+		}
+		result.push({
+			id: 'beepboop_publish',
+			...settings,
+			...(cargo
+				? { env: { ...env, CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
+				: {}),
+			name: 'Publish selected packages',
+			uses: action('publish'),
+			with: {
+				'execution-id': expression(`steps.${id}.outputs.execution-id`),
+				...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+			},
+		});
+		return result;
+	};
 	const plainStep = operation !== prepareOperation && usesLedger
 		? steps.findIndex(step =>
 			step.id === 'beepboop_publish' && typeof step.run === 'string' && plainCrateNames(step.run)
@@ -1042,18 +1072,7 @@ function integrate(
 			const execution = expression(`steps.${id}.outputs.execution-id`);
 			const beyondSteps = { ...job, steps: undefined };
 			const migrated = steps.flatMap((step, index) => {
-				if (index === plainStep) {
-					return [{
-						id: 'beepboop_publish',
-						name: 'Publish selected packages',
-						...carried,
-						uses: action('publish'),
-						with: {
-							'execution-id': execution,
-							...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
-						},
-					}];
-				}
+				if (index === plainStep) return publishSteps(carried);
 				if (actionRole(step.uses) !== 'report') return [step];
 				const reported = object(step.with);
 				if (reported['execution-id'] !== execution || reported.service !== undefined) return [step];
@@ -1146,37 +1165,14 @@ function integrate(
 		}
 		if (choice.commands.trim()) {
 			if (steps.some(step => step.id === 'beepboop_publish')) fail('step ID beepboop_publish is already used');
-			const cargo = ledger && !credentials.CARGO_REGISTRY_TOKEN
-				&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
-			if (cargo && steps.some(step => step.id === 'beepboop_crates_auth')) {
-				fail('step ID beepboop_crates_auth is already used');
+			if (ledger) {
+				if (mise) steps.push({ uses: actionRef(actionRepositories.mise) });
+				steps.push(...publishSteps());
+			} else {
+				steps.push(
+					...commandSteps({ id: 'beepboop_publish', name: 'Publish selected packages', run: choice.commands }),
+				);
 			}
-			steps.push(
-				...(ledger
-					? [
-						...(mise ? [{ uses: actionRef(actionRepositories.mise) }] : []),
-						...(cargo
-							? [{
-								id: 'beepboop_crates_auth',
-								uses: actionRef(actionRepositories.cratesAuth),
-								'continue-on-error': true,
-							}]
-							: []),
-						{
-							id: 'beepboop_publish',
-							...(cargo
-								? { env: { CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
-								: {}),
-							name: 'Publish selected packages',
-							uses: action('publish'),
-							with: {
-								'execution-id': expression(`steps.${id}.outputs.execution-id`),
-								...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
-							},
-						},
-					]
-					: commandSteps({ id: 'beepboop_publish', name: 'Publish selected packages', run: choice.commands })),
-			);
 		}
 		if (binaries) steps.push(...releaseSteps(actionRef, id, action));
 		else if (choice.tagPrefix) steps.push(...refSteps(id, action));

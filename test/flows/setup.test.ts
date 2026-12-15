@@ -1033,6 +1033,13 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(body).toContain('### Registry publishing');
 	expect(body).toContain('npm trusted publishing');
 	expect(body).not.toContain('beepboop secrets list');
+	expect(body).toContain('moving major refs');
+	expect(body).toContain('actions/checkout@v7');
+	const old = await previewSetup(api, repository.name, { ...choices, actionsRevision: 'v1.17.7' });
+	expect(old.bootstrapOffers).toBeUndefined();
+	expect(old.notes.join(' ')).toContain('v1.17.8');
+	const pinned = await previewSetup(api, repository.name, { ...choices, actionsRevision: 'a'.repeat(40) });
+	expect(pinned.bootstrapOffers).toEqual(plan.bootstrapOffers);
 	expect(body).toContain('npm has no publication for `widget`');
 	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
 	expect(body).toContain(
@@ -2144,6 +2151,7 @@ const lintRepository = () =>
 	});
 
 type PlainVariant = {
+	tokenSource?: 'none' | 'secret';
 	publishIf?: string;
 	publishKeys?: string;
 	publishEnv?: string;
@@ -2230,10 +2238,19 @@ ${variant.reportWith ?? ''}          publications: ${
 		: stepped;
 	expect(seeded).toContain(variant.jobOutputs ?? 'cargo publish');
 	const content = variant.ending === undefined ? seeded : `${seeded.trimEnd()}${variant.ending}`;
-	world.github.push(repository, { '.github/workflows/publish-crates.yml': content }, 'Integrate crates workflow');
+	const choices = lintChoices(plainLines);
+	let source = content;
+	if (variant.tokenSource) {
+		delete defined(choices.streams[0]?.operations?.[0]).credentials;
+		source = content.replace(
+			/^          CARGO_REGISTRY_TOKEN: .*\n/m,
+			variant.tokenSource === 'secret' ? '          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_TOKEN }}\n' : '',
+		);
+	}
+	world.github.push(repository, { '.github/workflows/publish-crates.yml': source }, 'Integrate crates workflow');
 	const plan = await Effect.runPromise(
 		parseSetupPlan(
-			(await api('/api/repositories/setup/preview', { repository: repository.name, choices: lintChoices(plainLines) }))
+			(await api('/api/repositories/setup/preview', { repository: repository.name, choices }))
 				.body,
 		),
 	);
@@ -2259,6 +2276,30 @@ test('an integrated operation workflow with plain crate lines is rewritten to th
 		with: { credentials: JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
 	});
 	expect(publishStep(rewritten)).not.toHaveProperty('env');
+});
+
+test('migrating plain Cargo commands adds trusted publishing when no token is mapped', async () => {
+	const rewritten = await rewrittenPlain({
+		tokenSource: 'none',
+		publishIf: 'inputs.publish',
+		publishEnv: '          RUSTFLAGS: -D warnings\n',
+	});
+	const steps = crateSteps(rewritten);
+	expect(steps[steps.findIndex(step => step.id === 'beepboop_publish') - 1]).toMatchObject({
+		id: 'beepboop_crates_auth',
+		if: 'inputs.publish',
+		uses: 'rust-lang/crates-io-auth-action@v1',
+		'continue-on-error': true,
+	});
+	expect(publishStep(rewritten)).toMatchObject({
+		env: { RUSTFLAGS: '-D warnings', CARGO_REGISTRY_TOKEN: '${{ steps.beepboop_crates_auth.outputs.token }}' },
+	});
+});
+
+test('migrating plain Cargo commands preserves a carried token', async () => {
+	const rewritten = await rewrittenPlain({ tokenSource: 'secret' });
+	expect(rewritten).not.toContain('crates-io-auth-action');
+	expect(publishStep(rewritten)).toMatchObject({ env: { CARGO_REGISTRY_TOKEN: '${{ secrets.CARGO_TOKEN }}' } });
 });
 
 const pinnedStep = 'uses: acme/tool@0123456789abcdef0123456789abcdef01234567 # v9.9.9';

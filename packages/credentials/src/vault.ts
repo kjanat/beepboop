@@ -61,9 +61,7 @@ export class Vault {
 		});
 	}
 	grant(grant: Grant, actor: Actor): Effect.Effect<void, DomainError> {
-		return this.stores.grants.put(grant).pipe(
-			Effect.andThen(this.audit.record(actor, 'credential.grant', grant.id)),
-		);
+		return this.stores.grants.put(grant, actor);
 	}
 	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
 		return this.stores.grants.revoke(id, actor);

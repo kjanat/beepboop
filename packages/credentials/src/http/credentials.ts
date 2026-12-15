@@ -7,12 +7,16 @@ import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliv
 import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
 import type { Actor } from '@/domain/audit.ts';
-import type { GrantSelection } from '@/domain/credential-grants.ts';
+import type { GrantSelection, RegistryManager } from '@/domain/credential-grants.ts';
+import { packageId } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 
+import { ioConcurrency } from '@/kernel/http/retry.ts';
+
 export interface CredentialEndpoints {
+	readonly checkUnpublished: (manager: RegistryManager, name: string) => Effect.Effect<boolean, DomainError>;
 	readonly credentials: CredentialStore;
 	readonly grants: GrantStore;
 	readonly deliveries: SecretDeliveryStore;
@@ -73,9 +77,21 @@ export const grantCredential = Effect.fnUntraced(function*(
 	actor: Actor,
 ) {
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
-	const grant = yield* configuredGrant(ready, selection);
+	let grant = yield* configuredGrant(ready, selection);
 	if ((yield* endpoints.credentials.activeVersion(grant.alias)) === undefined) {
 		return yield* precondition('Store a value under this credential alias before granting access');
+	}
+	if (grant.delivery === 'runtime' && grant.bootstrap) {
+		const scope = grant.bootstrap;
+		const names = new Map(ready.inventory.packages.map(pkg => [packageId(pkg), pkg.name]));
+		const packages = yield* Effect.filter(scope.packages, id => {
+			const name = names.get(id);
+			return name ? endpoints.checkUnpublished(scope.manager, name) : Effect.succeed(false);
+		}, { concurrency: ioConcurrency });
+		if (!packages.length) {
+			return yield* precondition('This workflow has no unpublished packages on the selected registry');
+		}
+		grant = { ...grant, bootstrap: { ...scope, packages } };
 	}
 	return {
 		commit: endpoints.vault.grant(grant, actor).pipe(

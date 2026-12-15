@@ -1207,6 +1207,13 @@ grant. It allows `actions/publish` to fetch the token only after claiming a
 covered package and confirming that its **name** is absent from the registry.
 An existing package with a new version cannot use this grant.
 
+Setup checks the published Actions revision before offering temporary access.
+The first compatible release is `v1.17.8`. A moving tag or commit SHA must
+resolve to a compatible published release. The setup PR lists the approved
+names. At merge, Beepboop can remove names that have since been published
+but cannot add new ones. Ordinary grants activate independently of registry
+retries.
+
 1. Store a token with permission to publish new packages under an alias such as
    `crates-io` or `npm-token` using `beepboop secrets set`.
 2. Select bootstrap access during adoption. Review the requested grants and
@@ -1247,6 +1254,11 @@ An existing package with a new version cannot use this grant.
    trusted publishing for every package covered by the grant, it revokes
    the grant automatically. The stored credential and other grants remain
    available. A new package added later needs its own bootstrap access.
+
+A manual bootstrap grant also covers only names the registry confirms are
+unpublished. If the workflow, ref or package scope changes, check Activity
+and revoke any temporary access you no longer need. Automatic revocation
+still requires verified trusted publishing for every approved package.
 
 For existing permanent runtime grants named `npm-token` or `crates-io`, the
 same check records a review notice in Activity. Beepboop also flags runtime
@@ -1946,7 +1958,9 @@ When generating third-party steps, setup reads the action repository's public
 Git refs and selects the highest numbered `vN` tag or branch. For example,
 `v10` wins over `v9`. A release like `v11.0.0` alone does not imply that
 `v11` exists. Each setup plan looks up each needed action once using Git's
-`ls-refs` protocol without consuming GitHub API quota.
+`ls-refs` protocol without consuming GitHub API quota. Setup lists moving
+major refs in the review. Their maintainers can update the code future runs
+execute without changing the workflow file.
 
 Each build names its files with `asset`. The default is
 `{name}-{go.os}-{go.arch}{ext}` for Go and `{name}-{rust.target}{ext}` for

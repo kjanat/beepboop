@@ -923,6 +923,13 @@ test('a grant the server would refuse fails before any security-key prompt', asy
 test('a bootstrap grant names its stream and registry without requiring a permanent credential mapping', async () => {
 	const repository = await seed();
 	await world.sealCredential('first-release');
+	const refused = await run(['secrets', 'grant', repository.name, 'first-release', '--bootstrap', 'npm']);
+	expect(refused.stderr.join('')).toContain('no unpublished packages');
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 503 }));
+	const unavailable = await run(['secrets', 'grant', repository.name, 'first-release', '--bootstrap', 'npm']);
+	expect(unavailable.exitCode).not.toBe(0);
+	expect((await world.db.prepare('SELECT id FROM grants').all()).results).toEqual([]);
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 404 }));
 	await world.elevate();
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
 	const granted = await run(['secrets', 'grant', repository.name, 'first-release', '--bootstrap', 'npm']);

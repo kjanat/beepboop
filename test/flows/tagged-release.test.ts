@@ -595,7 +595,7 @@ async function mergedSetup(
 	login = 'octo',
 	headRef = initialSetupBranch,
 	after?: string,
-	scenario?: 'retry' | 'mixed',
+	scenario?: 'retry' | 'mixed' | 'newly-missing' | 'outage',
 ) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
@@ -607,7 +607,7 @@ async function mergedSetup(
 	const initial = await discoverSetup(api, repository.name);
 	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
 	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
-	if (scenario === 'mixed') {
+	if (scenario === 'mixed' || scenario === 'outage') {
 		await world.sealCredential('other-token');
 		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
 		crates.credentials = { OTHER_TOKEN: 'other-token' };
@@ -645,7 +645,10 @@ async function mergedSetup(
 			initialSetupBranch,
 		);
 	}
-	if (scenario === 'retry') world.network.serve('crates.io', () => new Response(null, { status: 503 }));
+	if (scenario === 'newly-missing') world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+	if (scenario === 'retry' || scenario === 'outage') {
+		world.network.serve('crates.io', () => new Response(null, { status: 503 }));
+	}
 	const merged = world.github.merge(repository, 1);
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
@@ -690,6 +693,16 @@ async function mergedSetup(
 	);
 }
 
+test('a newly missing package cannot widen the approved bootstrap scope', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'newly-missing')).toMatchObject([{
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+test('a sustained registry outage leaves ordinary grants active', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'outage')).toMatchObject([{
+		alias: 'other-token',
+	}]);
+});
 test('retry the approved bootstrap grant when the registry recovers', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'retry')).toMatchObject([{
 		alias: 'crates-io',
@@ -700,6 +713,21 @@ test('retry the approved bootstrap grant when the registry recovers', async () =
 test('a later workflow edit skips bootstrap but preserves the approved ordinary grant', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml', 'mixed'))
 		.toMatchObject([{ alias: 'other-token' }]);
+});
+
+test('an audit outage rolls back merge activation and the retry records the grant once', async () => {
+	world.db.sqlite.run(`
+		CREATE TRIGGER fail_grant_audit BEFORE INSERT ON audit WHEN NEW.action='credential.grant'
+		BEGIN SELECT RAISE(ABORT,'D1_ERROR: audit unavailable'); END
+	`);
+	expect(await mergedSetup(false)).toEqual([]);
+	world.db.sqlite.run('DROP TRIGGER fail_grant_audit');
+	await world.wait(65_000);
+	const activations = world.db.sqlite.query(`
+		SELECT grants.alias, audit.actor FROM grants JOIN audit ON audit.target=grants.id
+		WHERE audit.action='credential.grant'
+	`).all();
+	expect(activations).toEqual([{ alias: 'crates-io', actor: 'merge:octo' }]);
 });
 
 test('merging the setup PR as the owner grants the credentials it requests', async () => {

@@ -14,11 +14,13 @@ import {
 import { triageCredentialAlias, triageOperation, triageRefusal } from '@/credentials/triage.ts';
 import { forbidden } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
+import { checkUnpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
 import { admin, elevated, readyRepository, workflow } from '@/server/handlers/kit.ts';
 
 function endpoints(service: AutomationService): CredentialEndpoints {
 	return {
 		credentials: service.credentials,
+		checkUnpublished: (manager, name) => checkUnpublishedPackage(manager, name, service.dependencies.transport),
 		grants: service.grants,
 		deliveries: service.secretDeliveries,
 		vault: service.vault(),

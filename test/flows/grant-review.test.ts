@@ -253,3 +253,23 @@ test('a later skipped optional publication cannot hide a successful publication 
 		expect(yield* service.grants.has('target')).toBe(false);
 	}));
 });
+
+test('a stale bootstrap scope prompts review once and still retires after restoration and verification', async () => {
+	const ready = await setup(true);
+	const stale = {
+		...ready,
+		inventory: { ...ready.inventory, packages: ready.inventory.packages.filter(pkg => pkg.name !== 'helper') },
+	};
+	registry(false);
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, stale, epoch);
+		yield* reviewGrants(service, stale, epoch + day);
+		expect(yield* service.grants.has('target')).toBe(true);
+		const notices = (yield* service.store.activity()).filter(event => event.action === 'grant.review');
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.target).toContain('Review temporary access');
+		yield* reviewGrants(service, ready, epoch + day * 2);
+		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});

@@ -10,6 +10,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
+import { compareVersions } from '@/domain/semver.ts';
 import { githubActionsSettings } from '@/github/actions-settings.ts';
 import type { GitHubApp, GitHubAppKey, Permissions } from '@/github/app.ts';
 import { makeGitHubApp, missingInstallationPermissions } from '@/github/app.ts';
@@ -51,6 +52,7 @@ export class RepositoryGateway {
 	gitRemote(repository: string, token: string) {
 		return gitRepository(this.transport, repository, token);
 	}
+	readonly supportsBootstrap = (revision: string) => publishedBootstrapSupport(this.transport, revision);
 	readonly resolveAction = (repository: string) => latestActionRef(this.transport, repository);
 
 	private viaGateway<A>(work: Effect.Effect<A, DomainError, GitHubTransport>): Effect.Effect<A, DomainError> {
@@ -252,3 +254,20 @@ export const latestActionRef = Effect.fn('latestActionRef')(function*(transport:
 	if (latest < 0) return yield* upstream('github', `No major version tag or branch found for ${repository}.`);
 	return `${repository}@v${latest}`;
 });
+
+/** Check the distributed action commit, including annotated patch tags and moving aliases. */
+export const publishedBootstrapSupport = Effect.fn('publishedBootstrapSupport')(
+	function*(transport: Fetcher, revision: string) {
+		const { refs } = yield* listRefs(gitRepository(transport, 'kjanat/beepboop'), ['refs/tags/v']).pipe(
+			Effect.mapError(() => upstream('github', 'Could not check the published Beepboop Actions revision.')),
+		);
+		const selected = refs.get(`refs/tags/${revision}`);
+		const commit = selected?.peeled ?? selected?.oid ?? revision;
+		for (const [name, ref] of refs) {
+			if ((ref.peeled ?? ref.oid) !== commit) continue;
+			const tag = name.slice('refs/tags/'.length);
+			if (/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) && compareVersions(tag, 'v1.17.8') >= 0) return true;
+		}
+		return false;
+	},
+);

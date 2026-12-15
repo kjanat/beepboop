@@ -54,7 +54,10 @@ export function generatedPublishers(
 	).map(workflow => ({
 		workflow,
 		packages: workflow.publications.filter(id => !workflow.publicationSteps[id])
-			.map(id => plan.inventory.packages[plan.packageIds.indexOf(id)]),
+			.flatMap(id => {
+				const pkg = plan.inventory.packages[plan.packageIds.indexOf(id)];
+				return pkg ? [{ ...pkg, id }] : [];
+			}),
 	}));
 }
 

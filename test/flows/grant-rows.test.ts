@@ -5,6 +5,7 @@ import { migrationFiles, migrationsDirectory, TestD1 } from '@root/test/support/
 import { Cause, Effect, Exit } from 'effect';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { allowsRun, coversBinding, encodeGrant, parseGrant, requestGrant } from '@/credentials/grant.ts';
+import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
@@ -74,7 +75,7 @@ test('the grant store reads every row shape and writes the same documents back',
 	const store = new GrantStore(db);
 	const grants = await Effect.runPromise(store.list({ alias: 'npm-token', repositoryId: 42 }));
 	expect(grants.map(grant => grant.delivery)).toEqual(shapes.map(([, tag]) => tag));
-	await Effect.runPromise(Effect.forEach(grants, grant => store.put(grant)));
+	await Effect.runPromise(Effect.forEach(grants, grant => store.put(grant, beepboopActor)));
 	expect(stored()).toEqual(before);
 });
 

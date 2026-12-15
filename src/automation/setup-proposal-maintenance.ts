@@ -158,6 +158,24 @@ export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupCho
 	return saved?.choices === undefined ? {} : { saved: saved.choices };
 }
 const observationsKept = { observationsKept: true } as const;
+function approvedBootstrap(plan: SetupPlan): SetupDocument['approvedBootstrap'] {
+	return (plan.bootstrapOffers ?? []).flatMap(
+		({ stream, operation, file, manager, alias, packages, packageIds, stored }) => {
+			const selected = plan.choices.streams.find(entry => entry.name === stream);
+			if (
+				!stored
+				|| !selected?.bootstrap?.some(entry =>
+					entry.manager === manager && entry.operation === operation && entry.alias === alias
+				)
+			) return [];
+			const ids = packageIds.flatMap((id, index) => {
+				const name = packages[index];
+				return name ? [{ id, name }] : [];
+			});
+			return [{ stream, operation, file, manager, alias, packages: ids }];
+		},
+	);
+}
 export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot, previousEdits: readonly Edit[]) {
 	const generated = new Map(
 		previousEdits.flatMap(edit => {
@@ -170,6 +188,7 @@ export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot,
 		sourceSha: snapshot.sha,
 		content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? snapshot.files[configurationPath],
 		choices: plan.choices,
+		approvedBootstrap: approvedBootstrap(plan),
 		options: setupOptions(plan),
 		inferred: plan.releasePlanMarkdownLines !== undefined,
 		edits: [...generated.values()],
@@ -291,6 +310,7 @@ export function reconcileSetupProposalAfterDiscovery(
 			if (!requested && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined) return;
 			const applied = {
 				choices: plan.choices,
+				approvedBootstrap: approvedBootstrap(plan),
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,
@@ -317,7 +337,13 @@ export function reconcileSetupProposalAfterDiscovery(
 					}`,
 					pullRequestText,
 				);
-				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
+				yield* save({
+					...saved,
+					...applied,
+					approvedBootstrap: [],
+					maintenanceFingerprint: fingerprint,
+					checkedSha: snapshot.sha,
+				});
 				return;
 			}
 			// Even an unchanged source may need a newer generator's output. An identical proposal needs no commit.
@@ -454,6 +480,7 @@ function migrateSetup(
 				sourceSha: snapshot.sha,
 				content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
 				choices: plan.choices,
+				approvedBootstrap: approvedBootstrap(plan),
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				edits: plan.edits,

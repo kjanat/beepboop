@@ -49,6 +49,7 @@ export const setupPlan = mutableStruct({
 		stream: streamNameSchema,
 		file: Schema.String,
 		packages: strings,
+		packageIds: strings,
 		stored: Schema.Boolean,
 	}))),
 	publishingChecks: Schema.optional(mutableArray(mutableStruct({

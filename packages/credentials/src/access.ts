@@ -13,7 +13,7 @@ import type { ReadyRepository } from '@/domain/repository.ts';
 export function configuredGrant(
 	repository: ReadyRepository,
 	selection: GrantSelection,
-	unpublishedNames?: readonly string[],
+	unpublishedIds?: readonly string[],
 ): Effect.Effect<Grant, DomainError> {
 	return Effect.gen(function*() {
 		const stream = repository.configuration.streams[selection.stream];
@@ -23,7 +23,7 @@ export function configuredGrant(
 		const manager = selection.bootstrap;
 		const packages = manager
 			? publishablePackages(repository.inventory.packages, workflow.publications ?? stream.packages ?? [])
-				.filter(pkg => pkg.manager === manager && (!unpublishedNames || unpublishedNames.includes(pkg.name))).map(
+				.filter(pkg => pkg.manager === manager && (!unpublishedIds || unpublishedIds.includes(packageId(pkg)))).map(
 					packageId,
 				).sort()
 			: [];
