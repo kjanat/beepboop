@@ -10,9 +10,11 @@ import { streamName } from '@root/test/support/streams.ts';
 import { beginTagRun, frozenTagRun, tagObserver } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Effect, Schema, Struct } from 'effect';
+import { Effect, Fiber, Schema, Struct } from 'effect';
+import { TestClock } from 'effect/testing';
 import { Automation } from '@/automation/service.ts';
 import { addTaggedDispatch } from '@/automation/workflow-recovery.ts';
+import { domainError } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -40,6 +42,7 @@ import { Keys } from '@/release/adapters/do/keys.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { registerWhileParentRuns } from '@/server/handlers/release/workflow.ts';
 
 let world: World;
 eachWorld(created => {
@@ -770,6 +773,36 @@ test('a tag workflow that omits the version gets the tag version when it registe
 	const registered = await run.begin('release');
 	expect(registered.status).toBe(200);
 	expect(registered.body).toMatchObject({ operation: 'observe-release', version: '1.2.0' });
+});
+
+test.each([7999, 19000])('a registration retry taking %i ms shares the original deadline', async duration => {
+	await Effect.runPromise(
+		Effect.gen(function*() {
+			yield* TestClock.setTime(0);
+			let attempts = 0;
+			const register = Effect.gen(function*() {
+				const attempt = ++attempts;
+				if (attempt <= 2) {
+					yield* Effect.sleep(1000);
+					return yield* domainError({
+						code: 'upstream',
+						service: 'github',
+						retryable: true,
+						reason: 'release-workflow-running',
+					}, `Waiting on attempt ${attempt}`);
+				}
+				yield* Effect.sleep(duration);
+				return 'registered';
+			});
+			const fiber = yield* Effect.forkChild(
+				registerWhileParentRuns(register, 20000).pipe(Effect.catch(error => Effect.succeed(error.message))),
+			);
+			yield* TestClock.adjust(20000);
+			expect(attempts).toBe(3);
+			expect(fiber.pollUnsafe()).toBeDefined();
+			expect(yield* Fiber.join(fiber)).toBe(duration === 7999 ? 'registered' : 'Waiting on attempt 2');
+		}).pipe(Effect.provide(TestClock.layer())),
+	);
 });
 
 test('begin returns the retryable release status at the deadline without binding or re-enqueuing the tag run', async () => {

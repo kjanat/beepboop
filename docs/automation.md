@@ -407,7 +407,8 @@ can set `operation: publish` before updating the client.
 
 When a tag workflow needs a managed release that is still running or retrying,
 Beepboop keeps the registration request open and checks the release every five
-seconds for up to 20 seconds. This leaves time for the response within the
+seconds for up to 20 seconds, including time spent waiting for retries already
+in progress. This leaves time for the response within the
 30-second request timeout of pinned actions. Registration requires a successful
 release. If the release is still running, Beepboop returns the retryable
 `release-workflow-running` response. The action's retry limit depends on its

@@ -1,4 +1,4 @@
-import { Clock, Effect, Schedule } from 'effect';
+import { Clock, Effect, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import type { AutomationService } from '@/automation/service.ts';
@@ -188,6 +188,30 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 const registrationWaitMs = 20_000;
 const registrationPollMs = 5_000;
 
+export const registerWhileParentRuns = Effect.fnUntraced(
+	function*<A>(register: Effect.Effect<A, DomainError>, deadline: number) {
+		const clock = yield* Clock.Clock;
+		let result = yield* Effect.result(register);
+		while (Result.isFailure(result)) {
+			const last = result.failure;
+			const { problem } = last;
+			if (
+				problem.code !== 'upstream' || problem.service !== 'github' || problem.reason !== 'release-workflow-running'
+				|| clock.currentTimeMillisUnsafe() + registrationPollMs > deadline
+			) return yield* last;
+			yield* Effect.sleep(registrationPollMs);
+			// A slow poll or GitHub read must not extend the request's original budget.
+			const remaining = deadline - clock.currentTimeMillisUnsafe();
+			if (remaining <= 0) return yield* last;
+			result = yield* Effect.timeoutOrElse(Effect.result(register), {
+				duration: remaining,
+				orElse: () => Effect.fail(last),
+			});
+		}
+		return result.success;
+	},
+);
+
 export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
@@ -263,18 +287,14 @@ export const workflowEndpoints = {
 			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
 			// Wait outside the coordinator lock so the parent can report and finish. Only
 			// repeat registration, which revalidates the run and reconciles the dependency.
-			const registered = yield* context.service.coordinators.register(
-				context.identity.repositoryId,
-				id,
-				context.identity,
-			).pipe(Effect.retry({
-				schedule: Schedule.spaced(registrationPollMs),
-				times: registrationWaitMs / registrationPollMs,
-				while: ({ problem }) =>
-					problem.code === 'upstream' && problem.service === 'github'
-					&& problem.reason === 'release-workflow-running'
-					&& clock.currentTimeMillisUnsafe() + registrationPollMs <= deadline,
-			}));
+			const registered = yield* registerWhileParentRuns(
+				context.service.coordinators.register(
+					context.identity.repositoryId,
+					id,
+					context.identity,
+				),
+				deadline,
+			);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
