@@ -147,6 +147,7 @@ export function bindingWithRenamedReferences(
 		...value,
 		...('needs' in value ? { needs: renamedReferences(value.needs, operations) } : {}),
 		...('needsJobs' in value ? { needsJobs: renamedReferenceKeys(value.needsJobs, operations) } : {}),
+		...('releaseAssets' in value ? { releaseAssets: renamedReferences(value.releaseAssets, publications) } : {}),
 		...('publications' in value ? { publications: renamedReferences(value.publications, publications) } : {}),
 		...(Array.isArray(value.artifactInputs)
 			? {

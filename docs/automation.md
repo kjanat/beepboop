@@ -1806,6 +1806,39 @@ asks GitHub to generate them, then drops each `by @<name>[bot]` attribution and
 each bot entry under `New Contributors`. The notes replace the whole release
 body. A retried publication leaves one copy.
 
+### Attach a published package
+
+### Attaching published archives
+
+Use `releaseAssets` to select archives by versionless package URL. Each
+selector must have one direct upstream publisher. For example, if the
+release operation publishes both packages, add this entry under
+`streams.main.workflows`.
+
+```json
+{
+  "github-release": {
+    "file": "github-release.yml",
+    "mode": "dispatch",
+    "needs": ["release"],
+    "publications": ["pkg:github/example/widget"],
+    "releaseAssets": ["pkg:cargo/widget", "pkg:npm/%40example/widget"]
+  }
+}
+```
+
+The workflow calls `actions/begin` and `actions/publish-release`. Beepboop
+retrieves each archive for the completed publication in the same release,
+checks its recorded digest and attaches it to the draft. The crates.io
+adapter verifies SHA-256 for `widget-<version>.crate`. The public npm
+adapter verifies SHA-512 for `widget-<version>.tgz`. GitHub must report the
+matching SHA-256 for every upload before publication. Retries reuse matching
+uploads. A missing digest or different bytes stop publication.
+
+The Worker buffers up to 8 MiB per archive. For larger files, omit their
+selectors from `releaseAssets` and upload them directly to the draft with
+the asset upload action before calling `actions/publish-release`.
+
 ### Releases triggered by a tag
 
 If a tag-triggered workflow already builds its release assets, use
