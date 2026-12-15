@@ -34,7 +34,7 @@ Repository and execution lists print tables. Add `--json` to get the full API re
 Plans and other structured responses print as JSON. Every command has `--help`.
 When stdin is a terminal the CLI prompts for a missing repository, stream,
 version, plan or confirmation. Arguments you pass skip their prompts, and scripts
-must pass every required input. `auth login --server URL --no-browser` prints
+must pass every required input. `auth login --server URL --browser=false` prints
 the login link and leaves the browser closed.
 
 Flags use kebab-case, such as `--release-version`, `--source-sha` and
