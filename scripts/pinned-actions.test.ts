@@ -1,6 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { cpSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { actionOutputs, tokenHost, tokenRequest } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -9,10 +8,12 @@ import { frozenTagRun } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 
-const fixtures = process.env.PINNED_ACTIONS;
-if (!fixtures) throw new Error('Use bun scripts/test-pinned-actions.ts to fetch and isolate the pinned actions');
+const fixtures = process.cwd();
+if (!process.send) throw new Error('Use bun scripts/test-pinned-actions.ts to fetch and isolate the pinned actions');
 let passed = 0;
-afterAll(() => writeFileSync(join(tmpdir(), 'passed'), String(passed)));
+afterAll(() => {
+	process.send?.(passed);
+});
 
 let world: World, directory: string;
 eachWorld(created => {

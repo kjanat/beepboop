@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
@@ -52,20 +52,25 @@ try {
 	}
 
 	// Run archived actions without the deploy job's environment or .env files.
+	let passed = 0;
 	const child = Bun.spawn([
 		process.execPath,
 		'test',
 		'--no-env-file',
 		'--no-install',
-		'./scripts/pinned-actions.test.ts',
+		'--preload',
+		join(import.meta.dir, '../test/preload.ts'),
+		join(import.meta.dir, 'pinned-actions.test.ts'),
 	], {
-		env: { PATH: process.env.PATH, TMPDIR: directory, PINNED_ACTIONS: fixtures },
+		cwd: fixtures,
+		env: { PATH: process.env.PATH, TMPDIR: directory },
+		ipc(message) {
+			if (typeof message === 'number') passed = message;
+		},
 		stdio: ['inherit', 'inherit', 'inherit'],
 	});
 	const code = await child.exited;
 	if (code !== 0 || child.signalCode) throw new Error(`Pinned actions failed (${child.signalCode ?? code})`);
-	// Bun can exit successfully with zero tests.
-	const passed = Number(readFileSync(join(directory, 'passed'), 'utf8'));
 	if (!passed || passed !== commits.length * 2) throw new Error(`Incomplete pinned action matrix (${passed} cases)`);
 } finally {
 	rmSync(directory, { recursive: true, force: true });
