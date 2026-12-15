@@ -157,6 +157,7 @@ const cases: {
 		read: c => main(c).companionModules,
 		value: [id],
 	},
+	{ flags: ['bootstrap'], args: ['--bootstrap', '[]'], read: c => main(c).bootstrap, value: [] },
 	{ flags: ['observe'], args: ['--observe', '[]'], read: c => main(c).observe, value: [] },
 	{
 		flags: ['publication-needs'],

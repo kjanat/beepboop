@@ -1,11 +1,13 @@
 import type { ArgumentsOf, Route } from '@kjanat/effect-octokit';
 import type { GitHubOperation } from '@kjanat/effect-octokit/graphql';
+import { listRefs } from '@kjanat/effect-octokit/refs';
 import { Effect, Exit } from 'effect';
 import type { GraphQL } from 'effect/graphql';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { githubActionsSettings } from '@/github/actions-settings.ts';
@@ -49,6 +51,8 @@ export class RepositoryGateway {
 	gitRemote(repository: string, token: string) {
 		return gitRepository(this.transport, repository, token);
 	}
+	readonly resolveAction = (repository: string) => latestActionRef(this.transport, repository);
+
 	private viaGateway<A>(work: Effect.Effect<A, DomainError, GitHubTransport>): Effect.Effect<A, DomainError> {
 		return Effect.provideService(work, GitHubTransport, this);
 	}
@@ -233,3 +237,18 @@ export class RepositoryGateway {
 		return mergeCommit(this, repository, number, token);
 	}
 }
+
+export const latestActionRef = Effect.fn('latestActionRef')(function*(transport: Fetcher, repository: string) {
+	const { refs } = yield* listRefs(gitRepository(transport, repository), ['refs/tags/v', 'refs/heads/v']).pipe(
+		Effect.mapError(() => upstream('github', `Could not read Git refs for ${repository}.`)),
+	);
+	let latest = -1;
+	for (const ref of refs.keys()) {
+		const match = /^refs\/(?:tags|heads)\/v(0|[1-9][0-9]*)$/.exec(ref);
+		if (!match) continue;
+		const major = Number(match[1]);
+		if (Number.isSafeInteger(major)) latest = Math.max(latest, major);
+	}
+	if (latest < 0) return yield* upstream('github', `No major version tag or branch found for ${repository}.`);
+	return `${repository}@v${latest}`;
+});

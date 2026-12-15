@@ -650,7 +650,11 @@ export const routes = {
 		path: publishRunnerPaths.credentials,
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({ executionId: executionIdentifier, aliases: mutableArray(text) }),
+		request: mutableStruct({
+			executionId: executionIdentifier,
+			aliases: mutableArray(text),
+			purl: Schema.optional(text),
+		}),
 		response: mutableRecord(Schema.String, Schema.String),
 	}),
 	workflowTriage: route({

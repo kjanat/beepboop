@@ -57,6 +57,11 @@ export function suggestedWorkflowFile(
 	);
 }
 export const ledgerCommand = 'beepboop publish';
+export function usesPublishLedger(commands: string, distributionFiles?: readonly string[]): boolean {
+	return commands.trim() === ledgerCommand
+		|| !!distributionFiles?.length && commands.split('\n').some(line => line.trim() === ledgerCommand);
+}
+
 export function defaultTagPrefix(stream: StreamName, streams: number): string {
 	return streams === 1 || stream === defaultStreamName ? 'v' : `${stream}-v`;
 }

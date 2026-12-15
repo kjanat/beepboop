@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { testActionMajor } from '@root/test/support/action-refs.ts';
 import { materialize } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { npmManifest } from '@root/test/support/repositories.ts';
@@ -18,6 +19,7 @@ import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { previewSetup } from '@/setup/draft.ts';
+import { generatedPublishers } from '@/setup/summary.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 function snapshot(files: Record<string, string>): Snapshot {
@@ -30,7 +32,13 @@ function snapshot(files: Record<string, string>): Snapshot {
 }
 async function preview(source: Snapshot, choices?: SetupChoices) {
 	return Effect.runPromise(
-		previewSetup(source, discover(source), choices, { head: null }, await resolvedRepositoryConfiguration(source)),
+		previewSetup(
+			source,
+			discover(source),
+			choices,
+			{ resolveAction: testActionMajor, head: null },
+			await resolvedRepositoryConfiguration(source),
+		),
 	);
 }
 
@@ -82,6 +90,9 @@ test('a new distribution workflow builds the action and publishes selected npm p
 		}],
 	});
 	expect(plan.blockers).toEqual([]);
+	expect(generatedPublishers(defined(plan.choices.streams[0]), plan).map(({ workflow }) => workflow.file)).toEqual([
+		'release.yml',
+	]);
 	const workflow = parse(defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after);
 	const steps = workflow.jobs.release.steps;
 	const build = steps.findIndex((step: { run?: string }) => step.run?.includes('bun run build'));
@@ -389,7 +400,7 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 	const workflow = parse(content);
 	const steps = workflow.jobs.release.steps;
 	expect(steps.find((step: { uses?: string }) => step.uses?.includes('oven-sh/setup-bun@'))).toEqual({
-		uses: 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6',
+		uses: 'oven-sh/setup-bun@v2',
 	});
 	const input = steps.find((step: { uses?: string }) => step.uses?.includes('/publish-refs@')).with.files;
 	const checkout = materialize(source.files);

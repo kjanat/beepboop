@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Grant } from '@/domain/credential-grants.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { secretsPage } from '@/server/views/secrets.ts';
 
 test('the secrets view shows the first copy state of each grant for the active secret version', () => {
@@ -31,4 +32,30 @@ test('the secrets view shows the first copy state of each grant for the active s
 		['grant-2', undefined],
 	]]);
 	expect(page.versions).toBe('{"npm-token":2}');
+});
+
+test('the secrets view identifies the packages covered by temporary publishing access', () => {
+	const page = secretsPage({
+		section: 'secrets',
+		keys: [],
+		secrets: [{ alias: 'starter', version: 1, createdAt: 1 }],
+		grants: [{
+			id: 'grant-1',
+			alias: 'starter',
+			repositoryId: 42,
+			repository: 'octo/widget',
+			operation: 'release',
+			workflow: 'release.yml',
+			ref: 'refs/heads/main',
+			delivery: 'runtime',
+			bootstrap: { manager: 'cargo', stream: defaultStreamName, packages: ['pkg:cargo/foo', 'pkg:cargo/bar'] },
+		}],
+		deliveries: [],
+		repositories: [],
+	});
+	const secret = page.secrets[0];
+	expect(secret?.synchronized).toBe(false);
+	expect(secret?.grants[0]?.runtimeHint).toContain(
+		'cargo bootstrap only on main. First publication of pkg:cargo/foo, pkg:cargo/bar',
+	);
 });

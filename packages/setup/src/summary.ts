@@ -6,7 +6,7 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { usesPublishLedger } from '@/setup/editing/commands.ts';
 
 type Stream = SetupChoices['streams'][number];
 
@@ -33,45 +33,102 @@ function releasePackages(stream: Stream): string[] {
 	return stream.packages.filter(id => !observed.has(id) && !delegated.has(id));
 }
 
-export function npmPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
-	return plan.choices.streams.flatMap(stream => {
-		const workflow = stream.release;
-		if (
-			!workflow || workflow.commands !== ledgerCommand
-			|| !plan.edits.some(edit => edit.path === workflowPath(workflow.file) && !edit.before)
-		) return [];
-		const packages = releasePackages(stream)
-			.filter(id => !workflow.publicationSteps[id])
-			.map(id => plan.inventory.packages[plan.packageIds.indexOf(id)]);
-		if (!packages.some(pkg => pkg?.manager === 'npm')) return [];
+export function generatedPublishers(
+	stream: Stream,
+	plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'edits' | 'releasePublications'>,
+) {
+	const workflows = [
+		...(stream.release
+			? [{ ...stream.release, name: 'release' as const, publications: plan.releasePublications?.[stream.name] ?? [] }]
+			: []),
+		...(stream.operations ?? []).filter(entry => !entry.backfill),
+	];
+	return workflows.filter(workflow =>
+		usesPublishLedger(
+			workflow.commands,
+			workflow.name === 'release' && stream.actionRelease?.kind === 'distribution'
+				? stream.actionRelease.files
+				: undefined,
+		)
+		&& plan.edits.some(edit => edit.path === workflowPath(workflow.file) && !edit.before)
+	).map(workflow => ({
+		workflow,
+		packages: workflow.publications.filter(id => !workflow.publicationSteps[id])
+			.map(id => plan.inventory.packages[plan.packageIds.indexOf(id)]),
+	}));
+}
 
-		const tokens = [...new Set([workflow.credentials?.NODE_AUTH_TOKEN, workflow.credentials?.NPM_TOKEN])]
-			.filter(alias => alias !== undefined);
-		const grants = (tokens.length ? tokens : ['npm-token']).map(alias =>
-			`beepboop secrets grant --stream ${stream.name} --operation release -- ${plan.repository} ${alias}`
-		);
-		const steps = [
-			tokens.length
-				? `\`${workflow.file}\` requests ${listed(tokens.map(alias => `\`${alias}\``))} for stream \`${stream.name}\`.`
-				: `If npm trusted publishing covers \`${workflow.file}\` for all npm packages in stream \`${stream.name}\`, skip the token steps. Otherwise, add \`{"NODE_AUTH_TOKEN":"npm-token"}\` to the release credentials in Beepboop and refresh the setup PR before merging.`,
-			`Beepboop automatically grants access to stored tokens only when the repository owner merges the generated files unchanged. After merging, check \`beepboop secrets list\`. For each missing grant, run its command below before bumping the version.`,
-			...(pullRequest ? [`\`\`\`sh\n${grants.join('\n')}\n\`\`\``] : grants),
-		];
-		const when = stream.publishWhen ?? plan.repositoryPolicies?.[stream.name]?.publishWhen;
-		if (when === 'version-commit-pushed' && !stream.versionSource && stream.versionScope !== 'none') {
-			const pkg = packages[0];
-			const file = stream.packages.length === 1 && !stream.versionFiles?.length && pkg?.versionSource?.kind !== 'tags'
-				? pkg?.versionSource?.file ?? pkg?.manifest
-				: undefined;
-			const branch = pullRequest ? `\`${pullRequest.defaultBranch}\`` : 'the default branch';
-			steps.push(
-				`Push a signed commit to ${branch} that raises the version${
-					file ? ` in \`${file}\`` : ''
-				}. Beepboop publishes after checks pass.`,
-			);
+export function registryTokens(credentials: Record<string, string> | undefined, manager: 'npm' | 'cargo') {
+	const aliases = manager === 'npm'
+		? [credentials?.NODE_AUTH_TOKEN, credentials?.NPM_TOKEN]
+		: [credentials?.CARGO_REGISTRY_TOKEN];
+	return aliases.filter(alias => alias !== undefined);
+}
+
+export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
+	const steps: string[] = [];
+	for (const stream of plan.choices.streams) {
+		for (const { workflow, packages } of generatedPublishers(stream, plan)) {
+			const managers = (['npm', 'cargo'] as const).filter(manager => packages.some(pkg => pkg?.manager === manager));
+			if (!managers.length) continue;
+			const grants = new Set<string>();
+			for (const manager of managers) {
+				const tokens = registryTokens(workflow.credentials, manager);
+				const registry = registryLabel(manager);
+				const grant = `beepboop secrets grant --stream ${stream.name} --operation ${workflow.name}`;
+				if (tokens.length) {
+					for (const token of tokens) grants.add(`${grant} -- ${plan.repository} ${token}`);
+					continue;
+				}
+				const offer = plan.bootstrapOffers?.find(entry =>
+					entry.stream === stream.name && entry.manager === manager && entry.operation === workflow.name
+				);
+				if (offer) {
+					const names = listed(offer.packages.map(name => `\`${name}\``));
+					const requested = stream.bootstrap?.some(entry =>
+						entry.operation === workflow.name && entry.manager === manager && entry.alias === offer.alias
+					);
+					const instruction = requested
+						? `When the owner merges the generated files unchanged, Beepboop grants \`${offer.alias}\` to \`${stream.name}/${workflow.name}\` for first publication only.`
+						: `For first publication, ${
+							offer.stored ? '' : `store \`${offer.alias}\` in Beepboop and `
+						}grant temporary access after merging.`;
+					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
+					if (!requested) grants.add(`${grant} --bootstrap ${manager} -- ${plan.repository} ${offer.alias}`);
+				}
+				const configure =
+					`Configure ${registry} trusted publishing for \`${plan.repository}\` and \`${workflow.file}\``;
+				if (!offer) steps.push(`${configure} before publishing.`);
+				else {
+					const existing = packages.flatMap(pkg =>
+						pkg?.manager === manager && !offer.packages.includes(pkg.name) ? [`\`${pkg.name}\``] : []
+					);
+					if (existing.length) steps.push(`${configure} before publishing ${listed(existing)}.`);
+					steps.push(
+						`${configure} after the first publication of ${listed(offer.packages.map(name => `\`${name}\``))}.`,
+					);
+				}
+			}
+			if (grants.size) steps.push(...(pullRequest ? [`\`\`\`sh\n${[...grants].join('\n')}\n\`\`\``] : grants));
+			const when = stream.publishWhen ?? plan.repositoryPolicies?.[stream.name]?.publishWhen;
+			if (
+				workflow.name === 'release' && when === 'version-commit-pushed' && !stream.versionSource
+				&& stream.versionScope !== 'none'
+			) {
+				const pkg = packages[0];
+				const file = stream.packages.length === 1 && !stream.versionFiles?.length && pkg?.versionSource?.kind !== 'tags'
+					? pkg?.versionSource?.file ?? pkg?.manifest
+					: undefined;
+				const branch = pullRequest ? `\`${pullRequest.defaultBranch}\`` : 'the default branch';
+				steps.push(
+					`Push a signed commit to ${branch} that raises the version${
+						file ? ` in \`${file}\`` : ''
+					}. Beepboop publishes after checks pass.`,
+				);
+			}
 		}
-		return steps;
-	});
+	}
+	return steps;
 }
 
 export function streamSummary(

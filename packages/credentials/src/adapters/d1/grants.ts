@@ -1,5 +1,7 @@
 import { Effect } from 'effect';
 import { encodeGrant, parseGrant } from '@/credentials/grant.ts';
+import type { Actor } from '@/domain/audit.ts';
+import { formatActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -46,7 +48,21 @@ export class GrantStore {
 			),
 		);
 	}
-	delete(id: string): Effect.Effect<void, DomainError> {
-		return this.sql.run('DELETE FROM grants WHERE id=?', id).pipe(Effect.asVoid);
+	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
+		// D1 batches roll back together. A concurrent revocation finds no row to audit.
+		return Effect.clockWith(clock =>
+			this.sql.batch([
+				this.sql.statement(
+					`INSERT INTO audit(id,actor,actor_json,action,target,created_at)
+					 SELECT ?,?,?,'grant.revoke',id,? FROM grants WHERE id=?`,
+					crypto.randomUUID(),
+					formatActor(actor),
+					JSON.stringify(actor),
+					clock.currentTimeMillisUnsafe(),
+					id,
+				),
+				this.sql.statement('DELETE FROM grants WHERE id=?', id),
+			]).pipe(Effect.asVoid)
+		);
 	}
 }

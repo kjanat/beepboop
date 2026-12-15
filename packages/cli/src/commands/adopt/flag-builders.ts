@@ -47,6 +47,7 @@ export const describedSetupFlags = {
 	'version-source': flag.string().describe('Advanced: versionSource as JSON'),
 	'version-files': flag.string().describe('Advanced: versionFiles as JSON'),
 	'companion-module': flag.array(flag.string()).describe(`${companionModulesSentence.slice(0, -1)}; repeat it`),
+	bootstrap: flag.string().describe('First-publication grants as a JSON array of {operation, manager, alias}'),
 	observe: flag.string().describe('Advanced: observed workflows as JSON'),
 	'publication-needs': flag.string().describe(`Advanced: ${publicationNeedsSentence}, as JSON`),
 	needs: flag.string().deprecated('Use --publication-needs'),

@@ -57,6 +57,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
+import { bootstrapOffers } from '@/setup/bootstrap.ts';
 import {
 	fillSetupChoiceDefaultsFromRepository,
 	withDependencies,
@@ -75,6 +76,8 @@ import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import type { ResolveAction } from '@/setup/workflows/actions.ts';
+import { workflowRenderer } from '@/setup/workflows/actions.ts';
 import {
 	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
 	streamsConfiguringAnOperationNamedPromote,
@@ -86,6 +89,7 @@ export const branchConflictBlocker =
 	'Someone else committed to the setup branch, so Beepboop stopped updating it. Take over to replace their commits with this proposal.';
 export type WorkflowAccess = { readonly kind: 'granted' } | { readonly kind: 'missing'; readonly appPage: string };
 export interface SetupBaseline {
+	resolveAction: ResolveAction;
 	publishing?: PublishingAccess;
 	head: string | null;
 	workflowAccess?: WorkflowAccess;
@@ -133,6 +137,7 @@ function inferredSetupFromRepository(
 	});
 }
 export function inferredConfiguration(
+	resolveAction: ResolveAction,
 	snapshot: Snapshot,
 	inventory: Inventory,
 ): Effect.Effect<string | undefined, DomainError> {
@@ -144,7 +149,7 @@ export function inferredConfiguration(
 			}),
 		);
 		if (snapshot.files[configurationPath] !== undefined || !beginning.size) return undefined;
-		const baseline: SetupBaseline = { head: null };
+		const baseline: SetupBaseline = { head: null, resolveAction };
 		const { written, workflows, requested } = yield* inferredSetupFromRepository(snapshot, inventory, baseline);
 		const unbuilt: SetupChoices = {
 			...requested,
@@ -288,12 +293,28 @@ function draftSetup(
 		const publishingChecks = baseline.publishing
 			? yield* checkPublishing(snapshot, inventory, choices, baseline.publishing)
 			: [];
+		const offers = baseline.publishing ? yield* bootstrapOffers(drafts, baseline.publishing) : [];
+		const invalidBootstrap = choices.streams.flatMap(stream => (stream.bootstrap ?? []).flatMap(request => {
+			const matching = offers.find(offer =>
+				offer.stream === stream.name && offer.operation === request.operation && offer.manager === request.manager
+				&& offer.alias === request.alias
+			);
+			if (!matching) {
+				return [
+					`${stream.name}: bootstrap access requires an unpublished ${request.manager} package in a generated publishing workflow.`,
+				];
+			}
+			return matching.stored
+				? []
+				: [`${stream.name}: store ${request.alias} in Beepboop before requesting first-publication access.`];
+		}));
 		const plan = {
 			...drafts,
+			...(offers.length ? { bootstrapOffers: offers } : {}),
 			repositoryPolicies,
 			...(actionReleaseOffer(snapshot) ? { actionReleaseOffer: actionReleaseOffer(snapshot) } : {}),
 			...(publishingChecks.length ? { publishingChecks } : {}),
-			blockers: [...ineligible, ...unversioned, ...drafts.blockers],
+			blockers: [...invalidBootstrap, ...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
 				...policyNotes,
 				...added,
@@ -409,6 +430,7 @@ function drafted(
 	inferredChoices?: SetupChoices,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
+		const render = workflowRenderer(baseline.resolveAction);
 		const resolved = resolution?.configuration;
 		const configuration = structuredClone(written);
 		const streams = { ...configuration.streams };
@@ -691,20 +713,23 @@ function drafted(
 					: undefined;
 				const migrated = migration?.edits[0]?.after;
 				if (migration) notes.push(...migration.notes);
-				const generated = yield* Effect.fromResult(integrateWorkflow(
-					migrated ? { ...snapshot, files: { ...snapshot.files, [path]: migrated } } : snapshot,
-					selection.name,
-					operation,
-					workflow,
-					operation === releaseOperation ? releasedPackages : selected,
-					choices.actionsRevision,
-					required,
-					publishesGitHubRelease,
-					operation === releaseOperation && selection.actionRelease
-						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
-						: undefined,
-					previousStages[operation],
-				));
+				const generated = yield* render(actionRef =>
+					integrateWorkflow(
+						actionRef,
+						migrated ? { ...snapshot, files: { ...snapshot.files, [path]: migrated } } : snapshot,
+						selection.name,
+						operation,
+						workflow,
+						operation === releaseOperation ? releasedPackages : selected,
+						choices.actionsRevision,
+						required,
+						publishesGitHubRelease,
+						operation === releaseOperation && selection.actionRelease
+							? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
+							: undefined,
+						previousStages[operation],
+					)
+				);
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
@@ -746,8 +771,16 @@ function drafted(
 						refs: { phase: 'aliases', prefix: alias.tagPrefix, aliases: ['major', 'minor'] },
 					};
 					updated.workflows = bindings;
-					const generated = yield* Effect.fromResult(
-						integrateWorkflow(snapshot, selection.name, actionAliasesOperation, alias, [], choices.actionsRevision),
+					const generated = yield* render(actionRef =>
+						integrateWorkflow(
+							actionRef,
+							snapshot,
+							selection.name,
+							actionAliasesOperation,
+							alias,
+							[],
+							choices.actionsRevision,
+						)
 					);
 					blockers.push(...generated.blockers);
 					notes.push(...generated.notes);
@@ -769,47 +802,54 @@ function drafted(
 					blockers.push(`${workflow.file}: one workflow cannot be assigned to multiple release roles or streams.`);
 				}
 				selectedFiles.add(workflow.file);
-				const generated = yield* Effect.fromResult(integrateWorkflow(
-					snapshot,
-					selection.name,
-					operation,
-					workflow,
-					(backfill ? selected : published).filter(pkg => publications.includes(packageId(pkg))),
-					choices.actionsRevision,
-					required.filter(id => publications.includes(id)),
-					false,
-					undefined,
-					previous(
-						configuredStream?.workflows[operation],
-						savedStream?.operations?.find(entry => entry.name === operation),
-					),
-				));
+				const generated = yield* render(actionRef =>
+					integrateWorkflow(
+						actionRef,
+						snapshot,
+						selection.name,
+						operation,
+						workflow,
+						(backfill ? selected : published).filter(pkg => publications.includes(packageId(pkg))),
+						choices.actionsRevision,
+						required.filter(id => publications.includes(id)),
+						false,
+						undefined,
+						previous(
+							configuredStream?.workflows[operation],
+							savedStream?.operations?.find(entry => entry.name === operation),
+						),
+					)
+				);
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
 				const path = workflowPath(workflow.file), before = snapshot.files[path] ?? '';
 				if (generated.content !== before) edits.push({ path, before, after: generated.content });
 			}
 			if (shared && selection.prepare && selection.release) {
-				const generated = yield* Effect.fromResult(integrateReleaseWorkflow(
-					snapshot,
-					selection.name,
-					selection.prepare,
-					selection.release,
-					selected,
-					choices.actionsRevision,
-					required,
-					releasedPackages,
-					workflowPublishesGitHubRelease(
+				const { prepare, release } = selection;
+				const generated = yield* render(actionRef =>
+					integrateReleaseWorkflow(
+						actionRef,
 						snapshot,
-						selection,
-						selection.release,
-						current.release?.workflow?.publications,
-					),
-					selection.actionRelease
-						? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
-						: undefined,
-					previousStages,
-				));
+						selection.name,
+						prepare,
+						release,
+						selected,
+						choices.actionsRevision,
+						required,
+						releasedPackages,
+						workflowPublishesGitHubRelease(
+							snapshot,
+							selection,
+							release,
+							current.release?.workflow?.publications,
+						),
+						selection.actionRelease
+							? selection.actionRelease.kind === 'distribution' ? selection.actionRelease.files : []
+							: undefined,
+						previousStages,
+					)
+				);
 				blockers.push(...generated.blockers);
 				notes.push(...generated.notes);
 				const path = workflowPath(selection.release.file), before = snapshot.files[path] ?? '';
@@ -942,6 +982,9 @@ function drafted(
 				workflowStreams: preparationStreams.filter(stream => stream.strategy === 'workflow').map(stream => stream.name),
 			},
 			packageIds: inventory.packages.map(packageId),
+			releasePublications: Object.fromEntries(
+				Object.entries(streams).map(([name, stream]) => [name, stream.release?.workflow?.publications ?? []]),
+			),
 			workflows,
 			edits,
 			blockers: [...new Set(blockers)],

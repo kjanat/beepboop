@@ -28,6 +28,7 @@ import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { packageId } from '@/domain/package-identity.ts';
 import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromSync } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -83,6 +84,7 @@ import { PushReleaseStarts } from '@/release/services/push-release-starts.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
+import { bootstrapOffers } from '@/setup/bootstrap.ts';
 import type { SetupDocument } from '@/setup/document.ts';
 import { setupDocumentSchema } from '@/setup/document.ts';
 import { inferredConfiguration } from '@/setup/draft.ts';
@@ -273,13 +275,12 @@ export class AutomationService {
 	publishingAccess(repository: { name: string; id: number }): PublishingAccess {
 		return {
 			request: this.dependencies.transport,
+			credentialStored: alias =>
+				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
 			cargoToken: (file, secrets) => Effect.gen({ self: this }, function*() {
 				const grants = yield* this.grants.list({ repositoryId: repository.id });
-				const aliases = [...new Set([
-					...secretAliases(grants, file, secrets),
-					'crates-io',
-				])];
+				const aliases = secretAliases(grants, file, secrets);
 				for (const alias of aliases) {
 					if (yield* this.credentials.activeVersion(alias)) {
 						return (yield* this.vault().reveal(alias, { kind: 'setup-publishing' })).value;
@@ -297,7 +298,8 @@ export class AutomationService {
 			identify: name => this.gateway.identify(name),
 			snapshot: (name, id) => repositorySnapshot(this.gateway, name, id),
 			preset: file => this.gateway.publicJsonFile(file),
-			inferConfiguration: inferredConfiguration,
+			inferConfiguration: (snapshot, inventory) =>
+				inferredConfiguration(this.gateway.resolveAction, snapshot, inventory),
 			setupPullOpen: (name, id) => openSetupPull(this.gateway, name, id).pipe(Effect.map(Boolean)),
 			deprecatedBeginOperationDiagnostics: (snapshot, configuration) =>
 				Effect.gen({ self: this }, function*() {
@@ -507,6 +509,52 @@ export class AutomationService {
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
+			if (choices.streams.some(stream => stream.bootstrap?.length)) {
+				// Webhooks can arrive after an unrelated push. Recheck the approved files at the refreshed head.
+				const head = current.sha === pull.merge_commit_sha ? merged : yield* repositorySnapshot(
+					this.gateway,
+					repository.name,
+					repository.id,
+					current.sha,
+					generated.map(edit => edit.path),
+				);
+				const offers = generated.some(edit => head.files[edit.path] !== edit.after) ? [] : yield* bootstrapOffers(
+					{
+						releasePublications: Object.fromEntries(
+							Object.entries(ready.configuration.streams).map((
+								[name, stream],
+							) => [name, stream.release.workflow?.publications ?? []]),
+						),
+						choices,
+						edits: generated,
+						inventory: current.inventory,
+						packageIds: current.inventory.packages.map(packageId),
+					},
+					this.publishingAccess(repository),
+					'activate',
+				);
+				for (const { stream, operation, alias, manager, stored, file, packages } of offers) {
+					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
+					if (
+						!stored
+						|| !requests?.some(entry =>
+							entry.manager === manager && entry.operation === operation && entry.alias === alias
+						)
+					) continue;
+					const grant = yield* configuredGrant(ready, {
+						stream,
+						operation,
+						alias,
+						delivery: 'runtime',
+						bootstrap: manager,
+					}, packages);
+					if (grant.workflow !== file || [...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) {
+						continue;
+					}
+					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+					granted.push(grant);
+				}
+			}
 			for (const stream of choices.streams) {
 				const { requests: requested } = streamCredentialRequests(stream, merged.files);
 				const approved = ready.configuration.streams[stream.name]?.credentials ?? [];

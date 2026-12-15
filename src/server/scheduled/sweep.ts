@@ -14,6 +14,7 @@ import { streamEntries } from '@/domain/stream-name.ts';
 import { deliverPending } from '@/notifications/event-delivery.ts';
 import { pollPackages } from '@/notifications/package-watch.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
+import { reviewGrants } from '@/server/scheduled/grants.ts';
 
 const changeRetention = 7 * 24 * 60 * 60 * 1000;
 
@@ -66,6 +67,7 @@ const scheduledRepository = Effect.fnUntraced(function*(
 	const state = readiness(refreshed);
 	if (state.kind !== 'ready') return;
 	yield* scheduleStreams(automation, state.repository, clock.currentTimeMillisUnsafe());
+	yield* reviewGrants(automation, state.repository, clock.currentTimeMillisUnsafe());
 });
 
 export function sweep(automation: AutomationService): Effect.Effect<void, DomainError> {

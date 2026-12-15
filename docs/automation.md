@@ -199,10 +199,10 @@ that file with a single `release` job:
         "file": "prepare-release.yml",
         "commands": "cargo check --workspace --all-targets\ncargo test --workspace"
       },
+      "bootstrap": [{ "operation": "release", "manager": "cargo", "alias": "crates-io" }],
       "release": {
         "file": "publish-crates.yml",
         "commands": "beepboop publish",
-        "credentials": { "CARGO_REGISTRY_TOKEN": "crates-io" },
         "tagPrefix": "v"
       }
     }
@@ -228,7 +228,7 @@ that file with a single `release` job:
   example `{"pkg:cargo/example-core": "publish_core"}`. In a new file the map
   can stay empty. Use it for a dispatch-only job that has its own `run` steps.
   The `report` step submits the outcome of each mapped step.
-- `credentials` delivers a stored token to `beepboop_publish`. See
+- `bootstrap` requests a temporary grant for the first publication. See
   [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time).
 - `tagPrefix` adds `actions/token` and `actions/publish-refs` steps after
   `beepboop_publish`. They push the tag `v<version>` with a Beepboop App token.
@@ -534,7 +534,6 @@ checkout of `context.sourceSha`:
 - uses: kjanat/beepboop/actions/publish@v1
   with:
     execution-id: ${{ steps.beepboop.outputs.execution-id }}
-    credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'
 ```
 
 Beepboop plans the binding's `publications`, or the stream's `packages` when
@@ -1176,7 +1175,7 @@ Choose a delivery method:
 | `repository`  | Beepboop copies the value to a GitHub repository secret.                       |
 | `environment` | Beepboop copies the value to a GitHub environment secret.                      |
 
-Runtime retrieval also requires the alias in the stream's `credentials` list.
+Ordinary runtime retrieval also requires the alias in the stream's `credentials` list.
 `actions/credentials` masks the values before it writes its outputs.
 
 A workflow setup choice can map environment variables to aliases, for example
@@ -1188,7 +1187,7 @@ three changes:
 - It sets the variables on the step that runs the setup commands.
 
 [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time)
-walks through this mapping for a crates.io token.
+explains temporary grants for npm and crates.io.
 
 The preview names the `beepboop secrets grant` command for each alias. The
 dashboard shows the synchronization result for each destination and credential
@@ -1203,74 +1202,64 @@ enrollment.
 
 ### Publish a new crate for the first time
 
-crates.io trusted publishing works only for a crate that already exists. The
-first version of a new crate needs an API token. Create a crates.io API token
-with the `publish-new` and `publish-update` scopes, then follow these steps:
+If a registry requires a token to publish a new package, use a bootstrap
+grant. It allows `actions/publish` to fetch the token only after claiming a
+covered package and confirming that its **name** is absent from the registry.
+An existing package with a new version cannot use this grant.
 
-1. Store the token with
-   `printf %s "$TOKEN" | beepboop secrets set crates-io`.
-2. Add `"credentials": { "CARGO_REGISTRY_TOKEN": "crates-io" }` to the
-   `release` workflow choice. Setup adds this mapping for generated crate
-   publishing itself. It adds `crates-io` to the stream's `credentials` list.
-   With `beepboop publish`, setup passes the mapping to `actions/publish` as
-   its `credentials` input. With Bash `commands`, setup inserts a
-   `beepboop_credentials` step that runs `actions/credentials` before
-   `beepboop_publish`, and sets `CARGO_REGISTRY_TOKEN` on `beepboop_publish`
-   from that step's `values` output. The preview notes print the grant command.
-3. Merge the setup PR. A runtime grant requires the alias in the merged
-   `credentials` list.
-4. Grant the release workflow access:
+1. Store a token with permission to publish new packages under an alias such as
+   `crates-io` or `npm-token` using `beepboop secrets set`.
+2. Select bootstrap access during adoption. Review the requested grants and
+   merge the unchanged setup PR as the repository owner. For an existing
+   workflow using `actions/publish`, grant access directly instead. Choose the
+   command for your registry and pass `--environment NAME` if the job uses a
+   GitHub environment.
 
    ```sh
-   beepboop secrets grant owner/repo crates-io --stream main --operation release
+   beepboop secrets grant owner/repo crates-io --stream main --bootstrap cargo
+   beepboop secrets grant owner/repo npm-token --stream main --bootstrap npm
    ```
 
-`--operation` defaults to `release`, and `--stream` defaults to the only
-configured stream. `--delivery` defaults to `runtime`. A runtime grant covers
-the operation's workflow file and ref, and the job's GitHub environment. Pass
-`--environment <name>` when the release job sets `environment:`.
-`actions/publish` or `actions/credentials` then fetches the value during the
-run.
+3. Publish the first version. Configure trusted publishing on the registry
+   with the repository, workflow filename and job environment. The job needs
+   `id-token: write`. Setup adds the crates.io authentication step to new
+   Cargo workflows. In an existing workflow, add the authentication step
+   before `actions/publish` and pass its output to that step. Keep your
+   existing publish inputs.
 
-The other two deliveries copy the value into a GitHub secret:
+   ```yaml
+   - uses: rust-lang/crates-io-auth-action@v1
+     id: crates
+     continue-on-error: true
+   - uses: kjanat/beepboop/actions/publish@v1
+     with:
+       execution-id: ${{ steps.beepboop.outputs.execution-id }}
+     env:
+       CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+   ```
 
-- `--delivery repository --secret-name CARGO_REGISTRY_TOKEN` targets a
-  repository secret.
-- `--delivery environment --environment release --secret-name CARGO_REGISTRY_TOKEN`
-  targets an environment secret.
+   The authentication step can fail before the first publication. Bootstrap
+   access covers that first publication only. Later releases need the token
+   from the authentication step.
 
-Copy the value with **Copy latest value to GitHub** on the Secrets page.
-`actions/publish` and the generated `beepboop_credentials` step read only
-runtime grants. A workflow with a copied secret reads
-`${{ secrets.CARGO_REGISTRY_TOKEN }}` itself.
+4. Release the next version through that workflow. Beepboop checks successful
+   releases daily. Once it verifies
+   trusted publishing for every package covered by the grant, it revokes
+   the grant automatically. The stored credential and other grants remain
+   available. A new package added later needs its own bootstrap access.
 
-After the first release, set up trusted publishing on crates.io. Open the
-crate's **Settings**, then **Trusted Publishing**, and add a GitHub publisher:
+For existing permanent runtime grants named `npm-token` or `crates-io`, the
+same check records a review notice in Activity. Beepboop also flags runtime
+grants that no longer match the configured workflow, ref, and credential
+alias, including custom aliases. These grants may serve other
+purposes, so Beepboop leaves them in place.
 
-- the repository owner and the repository name
-- the workflow filename, such as `publish-crates.yml`
-- the job's environment, if the job sets one
-
-Then edit the release workflow. Add a `rust-lang/crates-io-auth-action@v1`
-step before `beepboop_publish`, remove the `credentials` input, and set
-`CARGO_REGISTRY_TOKEN` from the auth step's `token` output:
-
-```yaml
-- uses: rust-lang/crates-io-auth-action@v1
-  id: auth
-- id: beepboop_publish
-  name: Publish selected packages
-  uses: kjanat/beepboop/actions/publish@v1
-  with: { execution-id: "${{ steps.beepboop.outputs.execution-id }}" }
-  env: { CARGO_REGISTRY_TOKEN: "${{ steps.auth.outputs.token }}" }
-```
-
-The build commands of `actions/publish` see this variable too.
-
-The generated job already has `id-token: write`. `beepboop secrets list` prints
-the grant ID. Remove the grant with `beepboop secrets revoke <grant-id>`, and
-revoke the API token on crates.io. A crate that you add later needs a token for
-its first version again.
+Bootstrap grants require runtime delivery. Omit the bootstrap alias from the
+stream's `credentials` and the publish action's `credentials` input. Explicit
+credential mappings still request permanent access. To migrate, remove the
+mapping and any unused stream credential, then revoke the old grant by ID
+with `beepboop secrets revoke`. Check other consumers before revoking a shared
+token at the registry.
 
 ### Triage issues and pull requests
 
@@ -1953,10 +1942,11 @@ When the job already uploads binaries, setup replaces its generated release
 steps, from the artifact download through `publish-release`. Unticking every
 build removes the `begin` and build jobs and the upload steps.
 
-Setup pins every third-party action it writes to a full commit SHA and adds the
-release version as a comment, for example
-`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. The
-pinned `anchore/sbom-action` installs the Syft release that its commit names.
+When generating third-party steps, setup reads the action repository's public
+Git refs and selects the highest numbered `vN` tag or branch. For example,
+`v10` wins over `v9`. A release like `v11.0.0` alone does not imply that
+`v11` exists. Each setup plan looks up each needed action once using Git's
+`ls-refs` protocol without consuming GitHub API quota.
 
 Each build names its files with `asset`. The default is
 `{name}-{go.os}-{go.arch}{ext}` for Go and `{name}-{rust.target}{ext}` for

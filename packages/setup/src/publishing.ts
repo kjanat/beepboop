@@ -17,6 +17,7 @@ import { trustedPublisher } from '@/publication/setup/crates.ts';
 
 export interface PublishingAccess {
 	request: Fetcher;
+	credentialStored?(alias: string): Effect.Effect<boolean, DomainError>;
 	newActionsSettingsReader: () => GitHubActionsSettings;
 	cargoToken(file: string, secrets: string[]): Effect.Effect<string | undefined, DomainError>;
 }

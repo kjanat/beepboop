@@ -274,6 +274,7 @@ export function reconcileSetupProposalAfterDiscovery(
 			const access = yield* workflowAccess(gateway, name, id);
 			const { plan, migratedEdits } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 				yield* previewSetup(snapshot, inventory, repaired, {
+					resolveAction: gateway.resolveAction,
 					publishing,
 					...savedSetup(saved),
 					head: pull.head,
@@ -421,6 +422,7 @@ function migrateSetup(
 			: yield* workflowAccess(gateway, name, id);
 		const { plan } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
 			yield* previewSetup(snapshot, inventory, undefined, {
+				resolveAction: gateway.resolveAction,
 				publishing,
 				saved: choices,
 				head,
@@ -617,7 +619,7 @@ export function currentOptions(
 			snapshot,
 			yield* currentInventory(store, snapshot),
 			choices,
-			{ head: null, publishing },
+			{ head: null, publishing, resolveAction: gateway.resolveAction },
 			resolved,
 		);
 		return setupOptions(plan);

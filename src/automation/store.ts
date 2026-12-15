@@ -1,5 +1,4 @@
 import type { Effect } from 'effect';
-import type { ExecutionFilter } from '@/contract/routes.ts';
 import { RepositoryStore } from '@/discovery/adapters/d1/repositories.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -12,6 +11,7 @@ import { GateSkipStore } from '@/persistence/d1/gate-skips.ts';
 import { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import type { CompletionCandidate } from '@/release/adapters/d1/completions.ts';
 import { CompletionStore } from '@/release/adapters/d1/completions.ts';
+import type { ExecutionQueryFilter } from '@/release/adapters/d1/execution-store.ts';
 import { ExecutionStore } from '@/release/adapters/d1/execution-store.ts';
 import type { ActivityEntry } from '@/release/domain/execution/types.ts';
 
@@ -49,7 +49,7 @@ export class Store {
 	executions(repositoryId?: number) {
 		return this.executionStore.executions(repositoryId);
 	}
-	filteredExecutions(filter: ExecutionFilter) {
+	filteredExecutions(filter: ExecutionQueryFilter) {
 		return this.executionStore.filteredExecutions(filter);
 	}
 	succeededExecutions() {

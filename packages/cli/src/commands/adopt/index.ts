@@ -24,9 +24,10 @@ import {
 import type { SetupPlan, SetupPlanInput } from '@/domain/setup-plan.ts';
 import { parseSetupPlanInput, setupPlan } from '@/domain/setup-plan.ts';
 import { repositoryReference } from '@/github/repository-reference.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import { npmPublishingSteps, streamSummary } from '@/setup/summary.ts';
+import { registryPublishingSteps, streamSummary } from '@/setup/summary.ts';
 
 function readableChoices(choices: SetupChoices) {
 	return encodeSync(setupChoicesReadableCodec, choices);
@@ -114,7 +115,7 @@ function setupRepository(
 			}
 			if (plan.edits.length) out.log(`The setup PR writes ${listed(plan.edits.map(edit => edit.path))}.`);
 			for (const message of plan.blockers) out.log(look.state('failed', message));
-			for (const message of [...plan.notes, ...npmPublishingSteps(plan)]) out.log(message);
+			for (const message of [...plan.notes, ...registryPublishingSteps(plan)]) out.log(message);
 		};
 		const opened = (plan: SetupPlan) =>
 			step(
@@ -129,8 +130,41 @@ function setupRepository(
 				}),
 				result => `Setup PR ${look.link(result.url)}`,
 			);
-		const open = (plan: SetupPlan) =>
-			opened(plan).pipe(Effect.map(result => out.log(`Setup PR: ${look.link(result.url)}`)));
+		const open = Effect.fnUntraced(function*(plan: SetupPlan) {
+			const choices = structuredClone(plan.choices);
+			for (const offer of plan.bootstrapOffers ?? []) {
+				const { stream, manager, operation, alias, stored } = offer;
+				const target = choices.streams.find(entry => entry.name === stream);
+				if (
+					!stored || !target
+					|| target.bootstrap?.some(entry => entry.operation === operation && entry.manager === manager)
+				) continue;
+				const accepted = yield* unprompted(
+					prompted(() => ask({
+						kind: 'confirm',
+						message: `Grant ${alias} to ${stream}/${operation} on owner merge for the first publication of ${
+							listed(offer.packages)
+						} on ${manager === 'cargo' ? 'crates.io' : 'npm'}?`,
+						default: false,
+					})),
+					() => Effect.succeed(false),
+				);
+				if (accepted) target.bootstrap = [...target.bootstrap ?? [], { manager, operation, alias }];
+			}
+			if (!structurallyEqual(choices, plan.choices)) {
+				const updated = yield* client.call(routes.setupPreview, { repository, choices: readableChoices(choices) });
+				if (
+					updated.blockers.length || updated.sourceSha !== plan.sourceSha || updated.setupHead !== plan.setupHead
+					|| !structurallyEqual(updated.edits, plan.edits)
+					|| !structurallyEqual(updated.bootstrapOffers, plan.bootstrapOffers)
+				) {
+					return yield* Effect.fail(failure('The setup proposal changed. Preview it again.', 'PLAN_MISMATCH'));
+				}
+				plan = updated;
+			}
+			const result = yield* opened(plan);
+			out.log(`Setup PR: ${look.link(result.url)}`);
+		});
 		if (given && !flags.choices) {
 			const flagged = yield* applySetupFlags(initial.choices, given, initial);
 			const plan = yield* step(
@@ -200,7 +234,7 @@ function setupRepository(
 			out.log(`\n${look.heading(edit.path)}\nCurrent:\n${edit.before}\nProposed:\n${edit.after}`);
 		}
 		for (const message of plan.blockers) out.log(look.state('failed', message));
-		for (const message of [...plan.notes, ...npmPublishingSteps(plan)]) out.log(message);
+		for (const message of [...plan.notes, ...registryPublishingSteps(plan)]) out.log(message);
 		if (plan.blockers.length) return out.setExitCode(1);
 		if (!plan.edits.length) return out.log('Release setup already matches.');
 		if (
@@ -209,19 +243,7 @@ function setupRepository(
 				ask({ kind: 'confirm', message: 'Open or refresh the setup PR with these exact changes?', default: false })
 			))
 		) {
-			const result = yield* step(
-				out,
-				'Opening the setup PR',
-				client.call(routes.setupApply, {
-					repository,
-					choices: readableChoices(choices),
-					planId: plan.planId,
-					sourceSha: plan.sourceSha,
-					setupHead: plan.setupHead,
-				}),
-				applied => `Setup PR ${look.link(applied.url)}`,
-			);
-			out.log(look.link(result.url));
+			yield* open(plan);
 		}
 	});
 }

@@ -40,9 +40,10 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
-import { ledgerCommand } from '@/setup/editing/commands.ts';
+import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { annotatePins, matchEnding, pinned, renderWorkflow } from '@/setup/workflows/actions.ts';
+import type { ActionRef } from '@/setup/workflows/actions.ts';
+import { actionRepositories, matchEnding, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
 	assetConflicts,
 	assetSteps,
@@ -335,6 +336,7 @@ function acrossJobs(
 
 /** Patch only selected jobs and the dispatch contract; leave other YAML nodes and comments intact. */
 export function integrateWorkflow(
+	actionRef: ActionRef,
 	snapshot: Snapshot,
 	stream: StreamName,
 	operation: Operation,
@@ -354,6 +356,7 @@ export function integrateWorkflow(
 	return Result.try({
 		try: () =>
 			integrate(
+				actionRef,
 				document,
 				snapshot,
 				original,
@@ -388,6 +391,7 @@ function repeatedInsertStepBlocker(job: string): string {
 
 /** One workflow file, dispatched separately for preparation and publication. */
 export function integrateReleaseWorkflow(
+	actionRef: ActionRef,
 	snapshot: Snapshot,
 	stream: StreamName,
 	prepare: SetupWorkflow,
@@ -472,6 +476,7 @@ export function integrateReleaseWorkflow(
 		}
 		for (const [operation, choice] of [[prepareOperation, prepare], [releaseOperation, releaseWorkflow]] as const) {
 			const result = yield* integrateWorkflow(
+				actionRef,
 				{ ...snapshot, files: { ...snapshot.files, [path]: source } },
 				stream,
 				operation,
@@ -735,6 +740,7 @@ function setSteps(
 	return 'rewritten';
 }
 function integrate(
+	actionRef: ActionRef,
 	document: Document.Parsed,
 	snapshot: Snapshot,
 	original: string | undefined,
@@ -918,10 +924,13 @@ function integrate(
 		const checkout = checkouts[0] ?? {};
 		steps = steps.filter(step => !checkouts.includes(step));
 		steps.unshift(
-			{ uses: pinned('checkout'), with: { ...object(checkout.with), 'persist-credentials': false } },
+			{
+				uses: actionRef(actionRepositories.checkout),
+				with: { ...object(checkout.with), 'persist-credentials': false },
+			},
 			{ uses: action('begin'), id, with: { 'execution-id': executionInput, stream, operation } },
 			{
-				uses: pinned('checkout'),
+				uses: actionRef(actionRepositories.checkout),
 				with: {
 					...object(checkout.with),
 					ref: expression(`fromJSON(steps.${id}.outputs.context).sourceSha`),
@@ -949,7 +958,7 @@ function integrate(
 			const checkout = checkouts[0] ?? {};
 			const bootstrap = {
 				...checkout,
-				uses: pinned('checkout'),
+				uses: actionRef(actionRepositories.checkout),
 				with: { ...object(checkout.with), 'persist-credentials': false },
 			};
 			const checkoutIndex = steps.indexOf(checkout);
@@ -959,7 +968,7 @@ function integrate(
 				steps.splice(steps.indexOf(existingBegin), 0, bootstrap);
 			}
 			steps.splice(steps.indexOf(existingBegin) + 1, 0, {
-				uses: pinned('checkout'),
+				uses: actionRef(actionRepositories.checkout),
 				with: { ...object(checkout.with), ref: sourceRef, 'persist-credentials': false },
 			});
 			notes.push(`${choice.file}: checks out the planned release commit after the existing begin step.`);
@@ -994,7 +1003,11 @@ function integrate(
 		const manifest = rootPackageManifestFields(snapshot);
 		const bun = distributionFiles && manifest.packageManager?.startsWith('bun@') === true
 			&& !steps.some(entry => typeof entry.uses === 'string' && entry.uses.startsWith('oven-sh/setup-bun@'));
-		const toolchain = mise ? [{ uses: pinned('mise') }] : bun ? [{ uses: pinned('setupBun') }] : [];
+		const toolchain = mise
+			? [{ uses: actionRef(actionRepositories.mise) }]
+			: bun
+			? [{ uses: actionRef(actionRepositories.setupBun) }]
+			: [];
 		const script = typeof step.run === 'string' && step.run.includes('\n') && !step.run.endsWith('\n')
 			? { ...step, run: `${step.run}\n` }
 			: step;
@@ -1009,8 +1022,7 @@ function integrate(
 	const distributionScript = distributionFiles?.length
 		? choice.commands.split('\n').filter(line => line.trim() !== ledgerCommand).join('\n').trim()
 		: undefined;
-	const usesLedger = choice.commands.trim() === ledgerCommand || !!distributionFiles?.length
-			&& choice.commands.split('\n').some(line => line.trim() === ledgerCommand);
+	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const plainStep = operation !== prepareOperation && usesLedger
 		? steps.findIndex(step =>
 			step.id === 'beepboop_publish' && typeof step.run === 'string' && plainCrateNames(step.run)
@@ -1116,13 +1128,13 @@ function integrate(
 		const report = steps.findIndex(step => actionRole(step.uses) === 'report');
 		if (steps.some(step => step.id === 'beepboop_binaries')) {
 			if (download >= 0 && download < release) {
-				steps.splice(download, release - download + 1, ...releaseSteps(id, action));
+				steps.splice(download, release - download + 1, ...releaseSteps(actionRef, id, action));
 			}
 		} else if (tagging >= 0) {
-			steps.splice(tagging, 0, ...assetSteps(id));
+			steps.splice(tagging, 0, ...assetSteps(actionRef, id));
 		} else {
 			const published = steps.findIndex(step => actionRole(step.uses) === 'publish');
-			steps.splice(report >= 0 ? report : published + 1, 0, ...releaseSteps(id, action));
+			steps.splice(report >= 0 ? report : published + 1, 0, ...releaseSteps(actionRef, id, action));
 		}
 	} else if (!steps.some(step => ['report', 'publish'].includes(actionRole(step.uses) ?? ''))) {
 		if (!original && !choice.commands.trim() && !binaries && !choice.tagPrefix) fail('supply publication commands');
@@ -1134,21 +1146,39 @@ function integrate(
 		}
 		if (choice.commands.trim()) {
 			if (steps.some(step => step.id === 'beepboop_publish')) fail('step ID beepboop_publish is already used');
+			const cargo = ledger && !credentials.CARGO_REGISTRY_TOKEN
+				&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
+			if (cargo && steps.some(step => step.id === 'beepboop_crates_auth')) {
+				fail('step ID beepboop_crates_auth is already used');
+			}
 			steps.push(
 				...(ledger
-					? [...(mise ? [{ uses: pinned('mise') }] : []), {
-						id: 'beepboop_publish',
-						name: 'Publish selected packages',
-						uses: action('publish'),
-						with: {
-							'execution-id': expression(`steps.${id}.outputs.execution-id`),
-							...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+					? [
+						...(mise ? [{ uses: actionRef(actionRepositories.mise) }] : []),
+						...(cargo
+							? [{
+								id: 'beepboop_crates_auth',
+								uses: actionRef(actionRepositories.cratesAuth),
+								'continue-on-error': true,
+							}]
+							: []),
+						{
+							id: 'beepboop_publish',
+							...(cargo
+								? { env: { CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
+								: {}),
+							name: 'Publish selected packages',
+							uses: action('publish'),
+							with: {
+								'execution-id': expression(`steps.${id}.outputs.execution-id`),
+								...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+							},
 						},
-					}]
+					]
 					: commandSteps({ id: 'beepboop_publish', name: 'Publish selected packages', run: choice.commands })),
 			);
 		}
-		if (binaries) steps.push(...releaseSteps(id, action));
+		if (binaries) steps.push(...releaseSteps(actionRef, id, action));
 		else if (choice.tagPrefix) steps.push(...refSteps(id, action));
 		const tagged = (pkg: Package) => pkg.manager === 'go' && (binaries !== undefined || choice.tagPrefix !== undefined);
 		const recorded = (pkg: Package) =>
@@ -1304,7 +1334,7 @@ function integrate(
 	if (jobsMap && (!original || binaries)) jobsMap.flow = false;
 	if (binaries && jobsMap) {
 		const begin = { uses: action('begin'), id, with: { 'execution-id': executionInput, stream, operation } };
-		const builds = binaryJobs(binaries, begin, id);
+		const builds = binaryJobs(actionRef, binaries, begin, id);
 		for (const [name, build] of Object.entries(builds)) {
 			const kept = object(jobs[name])['timeout-minutes'];
 			if (kept !== undefined) build['timeout-minutes'] = kept;
@@ -1340,7 +1370,7 @@ function integrate(
 	const unchanged = original !== undefined
 		&& isDeepStrictEqual(yamlData(githubActionsYamlDocument(original)), yamlData(document));
 	return {
-		content: unchanged ? original : matchEnding(annotatePins(renderWorkflow(document)), original),
+		content: unchanged ? original : matchEnding(renderWorkflow(document), original),
 		blockers,
 		notes,
 	};

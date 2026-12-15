@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { Result, Schema } from 'effect';
 import { parse, stringify } from 'yaml';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -28,7 +29,7 @@ function integrate(source?: string, commands = '') {
 		files,
 		paths: Object.keys(files),
 	};
-	const result = integrateWorkflow(snapshot, defaultStreamName, 'prepare', {
+	const result = integrateWorkflow(testActionRef, snapshot, defaultStreamName, 'prepare', {
 		file,
 		existingTriggers: 'keep-and-report',
 		commands,

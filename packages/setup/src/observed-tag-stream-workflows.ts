@@ -169,7 +169,6 @@ function generatedWorkflowsForObservedTagStream(
 		existingTriggers: 'keep-and-report' as const,
 		commands: ledgerCommand,
 		publicationSteps: {},
-		credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 	};
 	const { versionSource, ...rest } = stream;
 	const completed: Stream = {

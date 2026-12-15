@@ -160,17 +160,16 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 			);
 		}
 		if (view.grants.length) {
-			const grant = looseStruct({ stream: Schema.optional(Schema.String), operation: Schema.optional(Schema.String) });
 			table(
 				out,
 				view.grants.map(row => {
-					const scope = safeDecode(grant, row);
+					const bootstrap = row.delivery === 'runtime' ? row.bootstrap : undefined;
 					return {
 						grant: look.id(row.id),
 						secret: look.pkg(row.alias),
 						repository: names.get(row.repositoryId) ?? String(row.repositoryId),
-						use: scope.success ? [scope.data.stream, scope.data.operation].filter(Boolean).join('/') : '',
-						delivery: row.delivery,
+						use: bootstrap ? `${bootstrap.stream}/${row.operation}` : row.operation,
+						delivery: bootstrap ? `runtime (${bootstrap.manager} bootstrap)` : row.delivery,
 					};
 				}),
 			);

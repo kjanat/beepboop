@@ -970,11 +970,42 @@ test('an inferred stream keeps its workflow until observation is cleared', async
 });
 
 function toolRepository() {
+	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	return world.github.create('octo/tool', {
 		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[dependencies]\nnix = "0.30"\n',
 		'src/main.rs': 'fn main() {}\n',
 	});
 }
+
+test('the dashboard requests temporary access only after opt-in and previews the grant', async () => {
+	const api = bearer(world, await world.cliSession());
+	await world.elevate();
+	expect(
+		(await api('/api/credentials/replace', {
+			alias: 'crates-io',
+			value: 'test-value',
+			proof: 'proof',
+			expectedVersion: null,
+		})).status,
+	).toBe(200);
+	const form = await open(toolRepository().name);
+	await act(form, 'preview');
+	const input = dom.find(form, '[data-field="bootstrap"] input', window.HTMLInputElement);
+	if (!input) throw new Error('Missing bootstrap choice');
+	expect(input.checked).toBe(false);
+	expect(input.disabled).toBe(false);
+	toggle(input, true);
+	const pending = act(form, 'preview');
+	toggle(input, false);
+	await pending;
+	expect(dom.find(form, '[data-field="bootstrap"] input', window.HTMLInputElement)?.checked).toBe(false);
+	await expect(act(form, 'apply')).rejects.toThrow('Preview these choices again');
+	toggle(input, true);
+	await act(form, 'preview');
+	expect(form.querySelector('.setup-result')?.textContent).toContain(
+		'Owner merge grants temporary cargo access via crates-io',
+	);
+});
 
 test('the dashboard renders a control for every stream and publication workflow field', async () => {
 	const form = await open(toolRepository().name);

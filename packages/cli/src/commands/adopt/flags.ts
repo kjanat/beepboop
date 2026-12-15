@@ -41,6 +41,7 @@ export const streamFlagKinds = {
 	startFrom: 'list',
 	versionLands: 'text',
 	versionPrMerge: 'text',
+	bootstrap: 'json',
 	actionRelease: 'json',
 	versionSource: 'json',
 	versionFiles: 'json',

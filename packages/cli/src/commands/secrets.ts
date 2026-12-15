@@ -128,6 +128,10 @@ export const secrets = group('secrets').description('Store secret values and lis
 					'runtime: fetched by the credentials action; repository or environment: copied into a GitHub secret',
 				),
 			)
+			.flag(
+				'bootstrap',
+				flag.enum(['npm', 'cargo']).describe('Allow actions/publish to use this runtime grant only for new packages'),
+			)
 			.flag('secret-name', secretNameFlag.describe('GitHub secret name'))
 			.flag('secretName', secretNameFlag.deprecated('Use --secret-name'))
 			.flag('environment', flag.string().describe('GitHub environment for environment delivery'))
@@ -151,7 +155,11 @@ export const secrets = group('secrets').description('Store secret values and lis
 						));
 					}
 					const secretName = flags['secret-name'] ?? flags.secretName;
-					out.log(`Granting ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}.`);
+					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
+					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
+					out.log(
+						`Granting ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}${scope}.`,
+					);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
 						proof,
 						selection: {
@@ -160,6 +168,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 							stream,
 							operation: flags.operation,
 							delivery: flags.delivery,
+							...bootstrap,
 							...(flags.environment ? { environment: flags.environment } : {}),
 							...(secretName ? { secretName } : {}),
 						},
@@ -170,12 +179,13 @@ export const secrets = group('secrets').description('Store secret values and lis
 							repository: target.name,
 							stream,
 							operation: flags.operation,
+							...bootstrap,
 						});
 					}
 					out.log(
 						`${look.mark('published')} ${look.pkg(target.name)} ${stream}/${flags.operation} can use ${
 							look.pkg(args.alias)
-						}.`,
+						}${scope}.`,
 					);
 				})
 			)),

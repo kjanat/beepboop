@@ -13,8 +13,14 @@ import type { Edit } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
-import { claimStep, nextStep, reportStep } from '@/domain/publication-ledger-protocol.ts';
+import type {
+	ClaimStep,
+	LedgerPackage,
+	NextStep,
+	PublishReport,
+	ReportStep,
+} from '@/domain/publication-ledger-protocol.ts';
+import { claimStep, ledgerPackage, nextStep, reportStep } from '@/domain/publication-ledger-protocol.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
@@ -55,6 +61,7 @@ export interface CoordinatorRpc {
 	releasePublished(tag: string): Promise<unknown>;
 	packagePublished(manager: ManagerName, name: string, version: string): Promise<unknown>;
 	publishNext(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
+	claimedPackage(id: ExecutionId, identity: RunIdentity, purl: string): Promise<unknown>;
 	publishClaim(id: ExecutionId, identity: RunIdentity, purl: string, digest: string): Promise<unknown>;
 	publishReport(id: ExecutionId, identity: RunIdentity, report: PublishReport): Promise<unknown>;
 	approve(id: ExecutionId, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
@@ -160,6 +167,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		id: ExecutionId,
 		identity: RunIdentity,
 	) => Effect.Effect<NextStep, DomainError>;
+	readonly claimedPackage: (
+		repositoryId: number,
+		id: ExecutionId,
+		identity: RunIdentity,
+		purl: string,
+	) => Effect.Effect<LedgerPackage, DomainError>;
 	readonly publishClaim: (
 		repositoryId: number,
 		id: ExecutionId,
@@ -314,6 +327,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			packagePublished: (repositoryId, manager, name, version) =>
 				send(repositoryId, rpc => rpc.packagePublished(manager, name, version)),
 			publishNext: (repositoryId, id, identity) => call(nextStep, repositoryId, rpc => rpc.publishNext(id, identity)),
+			claimedPackage: (repositoryId, id, identity, purl) =>
+				call(ledgerPackage, repositoryId, rpc => rpc.claimedPackage(id, identity, purl)),
 			publishClaim: (repositoryId, id, identity, purl, digest) =>
 				call(claimStep, repositoryId, rpc => rpc.publishClaim(id, identity, purl, digest)),
 			publishReport: (repositoryId, id, identity, report) =>

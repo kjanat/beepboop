@@ -228,6 +228,7 @@ function setupReview(input: { repository: string; choices?: SetupChoices | undef
 			&& !followsProposal(saved, open.body);
 		const choices = input.choices ?? (proposed ? saved?.choices : undefined);
 		const plan = yield* previewSetup(snapshot, inventory, choices, {
+			resolveAction: service.gateway.resolveAction,
 			publishing: service.publishingAccess(snapshot.repository),
 			...savedSetup(saved),
 			head,

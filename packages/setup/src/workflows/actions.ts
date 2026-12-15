@@ -1,44 +1,52 @@
+import type { Result } from 'effect';
+import { Effect } from 'effect';
 import type { Document, Scalar } from 'yaml';
-import { isScalar, visit } from 'yaml';
+import { visit } from 'yaml';
 import { githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 
-interface Pin {
-	repository: string;
-	sha: string;
-	version: string;
+export const actionRepositories = {
+	cratesAuth: 'rust-lang/crates-io-auth-action',
+	setupBun: 'oven-sh/setup-bun',
+	checkout: 'actions/checkout',
+	setupGo: 'actions/setup-go',
+	upload: 'actions/upload-artifact',
+	download: 'actions/download-artifact',
+	attest: 'actions/attest',
+	sbom: 'anchore/sbom-action',
+	mise: 'jdx/mise-action',
+	install: 'taiki-e/install-action',
+} as const;
+
+export type ActionRef = (repository: string) => string;
+export type ResolveAction = (repository: string) => Effect.Effect<string, DomainError>;
+
+export function workflowRenderer(resolve: ResolveAction) {
+	const resolved = new Map<string, string>();
+	return Effect.fnUntraced(function*<A>(render: (ref: ActionRef) => Result.Result<A, DomainError>) {
+		// Discover the actions actually generated, including conditional toolchains.
+		// Only the second render can leave this function when any refs are missing.
+		const missing = new Set<string>();
+		const draft = yield* Effect.fromResult(render(repository => {
+			const ref = resolved.get(repository);
+			if (ref) return ref;
+			missing.add(repository);
+			return `${repository}@HEAD`;
+		}));
+		if (!missing.size) return draft;
+		const refs = yield* Effect.forEach(
+			missing,
+			repository => resolve(repository).pipe(Effect.map(ref => [repository, ref] as const)),
+			{ concurrency: 4 },
+		);
+		for (const [repository, ref] of refs) resolved.set(repository, ref);
+		return yield* Effect.fromResult(render(repository => {
+			const ref = resolved.get(repository);
+			if (!ref) throw new Error(`Missing action reference for ${repository}`);
+			return ref;
+		}));
+	});
 }
-
-const pins = {
-	setupBun: { repository: 'oven-sh/setup-bun', sha: '0c5077e51419868618aeaa5fe8019c62421857d6', version: 'v2.2.0' },
-	checkout: { repository: 'actions/checkout', sha: '3d3c42e5aac5ba805825da76410c181273ba90b1', version: 'v7.0.1' },
-	setupGo: { repository: 'actions/setup-go', sha: 'b7ad1dad31e06c5925ef5d2fc7ad053ef454303e', version: 'v7.0.0' },
-	upload: {
-		repository: 'actions/upload-artifact',
-		sha: 'cf430e030ddbb5b0abf93d22962f4752f3646cd9',
-		version: 'v7.0.2',
-	},
-	download: {
-		repository: 'actions/download-artifact',
-		sha: '9000827ccba6bdab643e8b6fd33ac0654aef8333',
-		version: 'v8.0.2',
-	},
-	attest: { repository: 'actions/attest', sha: '1e69f48acb82d1966a394da916b4c1698aa569d6', version: 'v4.2.2' },
-	sbom: { repository: 'anchore/sbom-action', sha: '66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c', version: 'v0.24.3' },
-	mise: { repository: 'jdx/mise-action', sha: 'f5be966e4a917d54244728e6a5fdcd1d93a35e6c', version: 'v5.2.6' },
-	install: {
-		repository: 'taiki-e/install-action',
-		sha: '1e29709c0ec63babbe8f266397a465f29a825f91',
-		version: 'v2.87.31',
-	},
-} as const satisfies Record<string, Pin>;
-
-export type PinnedAction = keyof typeof pins;
-
-export function pinned(action: PinnedAction): string {
-	return `${pins[action].repository}@${pins[action].sha}`;
-}
-
-const versions = new Map<string, string>(Object.values(pins).map(pin => [`${pin.repository}@${pin.sha}`, pin.version]));
 
 export function renderWorkflow(document: Document): string {
 	return document.toString({ lineWidth: 0 });
@@ -60,16 +68,4 @@ export function matchEnding(rendered: string, original: string | undefined): str
 	if (original === undefined || endsInKeptBlock(rendered)) return rendered;
 	const body = rendered.replace(/\n+$/, '');
 	return original.endsWith('\n') ? `${body}\n` : body;
-}
-
-export function annotatePins(source: string): string {
-	const document = githubActionsYamlDocument(source);
-	visit(document, {
-		Pair(_, pair) {
-			if (!isScalar(pair.key) || pair.key.value !== 'uses' || !isScalar(pair.value)) return;
-			const version = typeof pair.value.value === 'string' ? versions.get(pair.value.value) : undefined;
-			if (version && !pair.value.comment) pair.value.comment = ` ${version}`;
-		},
-	});
-	return renderWorkflow(document);
 }

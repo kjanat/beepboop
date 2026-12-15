@@ -288,6 +288,68 @@ function classify(result: Command): Report {
 	return { outcome: 'failed', message: diagnostic(result.output) || `exited ${result.code}` };
 }
 
+const registryVariables = {
+	npm: ['NODE_AUTH_TOKEN', 'NPM_TOKEN'],
+	cargo: ['CARGO_REGISTRY_TOKEN'],
+	pypi: ['UV_PUBLISH_TOKEN'],
+} as const;
+
+const registryNames = new Set<string>(Object.values(registryVariables).flat());
+
+export function commandEnvironment(
+	argv: string[],
+	ambient: Record<string, string | undefined>,
+	mapped: Record<string, string> = {},
+) {
+	const env = { ...ambient };
+	for (const [manager, names] of Object.entries(registryVariables)) {
+		const tool = manager === 'pypi' ? 'uv' : manager;
+		if (argv[0] !== tool || argv[1] !== 'publish' || names.some(name => mapped[name] !== undefined)) {
+			for (const name of names) delete env[name];
+		}
+	}
+	return { ...env, ...mapped };
+}
+
+export const publicationEnvironment = Effect.fnUntraced(function*<E>(
+	runner: Pick<Runner<E>, 'executionId' | 'credentials' | 'call'>,
+	pkg: Pick<LedgerPackage, 'manager' | 'purl'>,
+) {
+	const variables = registryVariables[pkg.manager];
+	const mappings = Object.entries(runner.credentials).filter(([name]) =>
+		!registryNames.has(name)
+		|| variables.some(variable => variable === name)
+	);
+	const aliases = [...new Set(mappings.map(([, alias]) => alias))];
+	const env: Record<string, string> = {};
+	if (aliases.length) {
+		const granted = yield* runner.call(publishRunnerPaths.credentials, { executionId: runner.executionId, aliases });
+		const values = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		for (const value of Object.values(values)) yield* mask(value);
+		for (const [name, alias] of mappings) {
+			const value = values[alias];
+			if (value === undefined) return yield* fail(`No credential was returned for ${name}`);
+			env[name] = value;
+		}
+	}
+	// A bootstrap grant applies to one claimed package. Never reuse its value for the next package.
+	if (pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
+		const granted = yield* runner.call(publishRunnerPaths.credentials, {
+			executionId: runner.executionId,
+			aliases: [],
+			purl: pkg.purl,
+		});
+		const { bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		if (bootstrap) {
+			yield* mask(bootstrap);
+			env[variables[0]] = bootstrap;
+		}
+	}
+	const npm = env.NODE_AUTH_TOKEN ?? env.NPM_TOKEN;
+	if (npm) env['npm_config_//registry.npmjs.org/:_authToken'] = npm;
+	return env;
+});
+
 export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry[], E | RunnerFailure> {
 	const step = <S extends Contract>(path: `/api/workflow/publish/${string}`, schema: S, body: object) =>
 		runner.call(path, { executionId: runner.executionId, ...body }).pipe(
@@ -313,25 +375,6 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 			...(outcome.outcome === 'published' ? { moveOn: true } : {}),
 		});
 	const show = (entry: LedgerEntry) => `${entry.state}${'error' in entry ? ` (${entry.error})` : ''}`;
-	let secrets: Record<string, string> | undefined;
-	const environment = Effect.gen(function*() {
-		if (secrets) return secrets;
-		const aliases = [...new Set(Object.values(runner.credentials))];
-		const granted = aliases.length
-			? yield* runner.call(publishRunnerPaths.credentials, { executionId: runner.executionId, aliases })
-			: {};
-		const values = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
-		for (const value of Object.values(values)) yield* mask(value);
-		const env: Record<string, string> = {};
-		for (const [name, alias] of Object.entries(runner.credentials)) {
-			const value = values[alias];
-			if (value !== undefined) env[name] = value;
-		}
-		const npm = env.NODE_AUTH_TOKEN ?? env.NPM_TOKEN;
-		if (npm) env['npm_config_//registry.npmjs.org/:_authToken'] = npm;
-		secrets = env;
-		return env;
-	});
 	const deadline = runner.now() + longestWait;
 	const sleep = (until: number, reason: string) =>
 		Effect.gen(function*() {
@@ -376,7 +419,7 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 			}
 			const { command, cwd } = publishCommand(pkg, artifact, runner.provenance);
 			runner.log(`Publishing ${pkg.name} ${pkg.version}`);
-			const result = yield* runner.run(command, { cwd, env: yield* environment });
+			const result = yield* runner.run(command, { cwd, env: yield* publicationEnvironment(runner, pkg) });
 			const reported = yield* report(pkg, classify(result));
 			runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
 		}).pipe(Effect.scoped);
@@ -429,7 +472,7 @@ export function command(argv: string[], options: { cwd: string; env?: Record<str
 	return Effect.acquireUseRelease(
 		Effect.sync(() => attempt(() => Bun.spawn(argv, {
 			cwd: options.cwd,
-			env: { ...process.env, ...options.env },
+			env: commandEnvironment(argv, process.env, options.env),
 			stdout: 'pipe',
 			stderr: 'pipe',
 		}))).pipe(Effect.flatMap(Effect.fromResult)),

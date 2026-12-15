@@ -6,7 +6,13 @@ import { packageId, parseIdentityUpgradingLegacyTypes } from '@/domain/package-i
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import type { ClaimStep, NextStep, PublishReport, ReportStep } from '@/domain/publication-ledger-protocol.ts';
+import type {
+	ClaimStep,
+	LedgerPackage,
+	NextStep,
+	PublishReport,
+	ReportStep,
+} from '@/domain/publication-ledger-protocol.ts';
 import { publicationDependencyCycle } from '@/domain/publication-order.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -80,6 +86,11 @@ function owed(execution: LedgerExecution, ledger: Ledger | undefined): ledger is
 type Settled = Extract<ReportStep, { kind: 'settled' }>;
 
 export class PublicationLedger extends Context.Service<PublicationLedger, {
+	readonly claimedPackage: (
+		id: string,
+		identity: RunIdentity,
+		purl: string,
+	) => Effect.Effect<LedgerPackage, DomainError>;
 	readonly next: (id: string, identity: RunIdentity) => Effect.Effect<NextStep, DomainError>;
 	readonly claim: (
 		id: string,
@@ -220,6 +231,17 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 			});
 
 			return PublicationLedger.of({
+				claimedPackage: Effect.fnUntraced(function*(id: string, identity: RunIdentity, purl: string) {
+					const { execution, holder } = yield* publishing(id, identity);
+					const ledger = yield* store.get(id);
+					if (execution.state !== 'running' || !ledger) return yield* precondition('No active publication');
+					const record = yield* recordOf(ledger, purl);
+					const now = yield* Clock.currentTimeMillis;
+					if (record.status.state !== 'claimed' || record.status.holder !== holder || record.status.leaseUntil <= now) {
+						return yield* precondition('This run has no active claim for the package');
+					}
+					return view(record);
+				}),
 				next: Effect.fnUntraced(function*(id: string, identity: RunIdentity) {
 					const clock = yield* Clock.Clock;
 					const { execution, holder } = yield* publishing(id, identity);

@@ -920,6 +920,18 @@ test('a grant the server would refuse fails before any security-key prompt', asy
 	expect(elevated).not.toHaveBeenCalled();
 });
 
+test('a bootstrap grant names its stream and registry without requiring a permanent credential mapping', async () => {
+	const repository = await seed();
+	await world.sealCredential('first-release');
+	await world.elevate();
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const granted = await run(['secrets', 'grant', repository.name, 'first-release', '--bootstrap', 'npm']);
+	expect(granted.stderr).toEqual([]);
+	expect(granted.stdout.join('')).toContain('for npm bootstrap only');
+	const listed = await run(['secrets', 'list']);
+	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
+});
+
 test('an acceptable grant asks for the security key once and stores the grant', async () => {
 	const repository = await seed();
 	await world.sealCredential('npm-token');

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
@@ -61,10 +62,9 @@ import { ledgerCommand, suggestedCommands } from '@/setup/editing/commands.ts';
 import { offeredBinaries } from '@/setup/editing/rules.ts';
 import { bodyChoices, setupOptions } from '@/setup/options.ts';
 import { streamSummary } from '@/setup/summary.ts';
-import { pinned } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, publishMinutes } from '@/setup/workflows/integrate.ts';
 
-const checkout = pinned('checkout');
+const checkout = 'actions/checkout@v7';
 let world: World;
 eachWorld(created => {
 	world = created;
@@ -577,6 +577,46 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 	};
 }
 
+test('setup discovers major refs over Git once per action and refreshes them on the next preview', async () => {
+	const repository = binaryRepository();
+	const upstream = world.github.create('actions/checkout', {});
+	const oid = defined(upstream.refs.get('heads/main'));
+	for (const ref of ['tags/v9', 'tags/v10', 'tags/v11.0.0', 'heads/v12-beta', 'tags/v099']) upstream.refs.set(ref, oid);
+	const api = bearer(world, await world.cliSession());
+	const preview = async () => {
+		const result = await api('/api/repositories/setup/preview', {
+			repository: repository.name,
+			choices: binaryChoices(),
+		});
+		expect(result.status).toBe(200);
+		const plan = await Effect.runPromise(parseSetupPlan(result.body));
+		return defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
+	};
+	const first = await preview();
+	expect(first.match(/actions\/checkout@v10\b/g)?.length).toBeGreaterThan(1);
+	expect(world.network.log.filter(({ url }) => url.includes('/actions/checkout')).map(({ url }) => url)).toEqual([
+		'https://github.com/actions/checkout.git/info/refs?service=git-upload-pack',
+		'https://github.com/actions/checkout.git/git-upload-pack',
+	]);
+	upstream.refs.set('heads/v11', oid);
+	expect(await preview()).toBe(first.replaceAll('actions/checkout@v10', 'actions/checkout@v11'));
+});
+
+test('setup does not invent a major or query the GitHub API when only a patch tag exists', async () => {
+	const repository = binaryRepository();
+	const upstream = world.github.create('actions/checkout', {});
+	upstream.refs.set('tags/v42.0.0', defined(upstream.refs.get('heads/main')));
+	const api = bearer(world, await world.cliSession());
+	const result = await api('/api/repositories/setup/preview', {
+		repository: repository.name,
+		choices: binaryChoices(),
+	});
+	expect(result.status).toBe(502);
+	expect(world.network.log.some(({ host, url }) => host === 'api.github.com' && url.includes('actions/checkout'))).toBe(
+		false,
+	);
+});
+
 test('a release workflow builds each binary in a platform matrix and releases the assets', async () => {
 	const repository = binaryRepository();
 	const api = bearer(world, await world.cliSession());
@@ -601,9 +641,9 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		version: '${{ fromJSON(steps.beepboop.outputs.context).version }}',
 	});
 	const uses = Object.values(jobs).flatMap(job => job.steps.flatMap(step => step.uses ?? []));
-	expect(uses.filter(action => !action.startsWith('kjanat/beepboop/') && !/@[0-9a-f]{40}$/.test(action))).toEqual([]);
-	for (const action of new Set(uses.filter(action => !action.startsWith('kjanat/beepboop/')))) {
-		expect(edit?.after).toContain(`uses: ${action} # v`);
+	for (const action of new Set(uses)) {
+		expect(action).toMatch(/@v[0-9]+$/);
+		expect(edit?.after).not.toContain(`uses: ${action} # v`);
 	}
 	expect(jobs['build-signer']?.['runs-on']).toBe('ubuntu-26.04');
 	expect(jobs['build-signer']?.strategy?.matrix.include).toEqual([
@@ -631,16 +671,16 @@ test('a release workflow builds each binary in a platform matrix and releases th
 			with: { ref: '${{ needs.begin.outputs.sourceSha }}', 'persist-credentials': false },
 		});
 		expect(steps.find(step => step.id === 'asset')?.env?.VERSION).toBe('${{ needs.begin.outputs.version }}');
-		expect(steps.at(-1)?.uses).toBe(pinned('upload'));
+		expect(steps.at(-1)?.uses).toBe('actions/upload-artifact@v7');
 	}
 	expect(jobs['build-signer']?.steps.find(step => step.run?.startsWith('go build'))?.env).toMatchObject({
 		GOOS: '${{ matrix.goos }}',
 		MODULE: 'client',
 		PACKAGE: './cmd/signer',
 	});
-	expect(jobs['build-signer']?.steps.some(step => step.uses === pinned('install'))).toBe(false);
+	expect(jobs['build-signer']?.steps.some(step => step.uses === 'taiki-e/install-action@v2')).toBe(false);
 	expect(jobs['build-tool']?.steps[1]).toEqual({
-		uses: pinned('install'),
+		uses: 'taiki-e/install-action@v2',
 		with: { tool: 'cargo-auditable@0.7.7', fallback: 'none' },
 	});
 	expect(jobs['build-tool']?.steps.find(step => step.name === 'Build tool')?.run).toContain(
@@ -652,11 +692,11 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		checkout,
 		'kjanat/beepboop/actions/begin@v1',
 		checkout,
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
@@ -664,7 +704,7 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		'kjanat/beepboop/actions/report@v1',
 	]);
 	const sbom = '${{ github.event.repository.name }}';
-	const sbomStep = jobs.publish?.steps.find(step => step.uses === pinned('sbom'));
+	const sbomStep = jobs.publish?.steps.find(step => step.uses === 'anchore/sbom-action@v0');
 	expect(sbomStep?.with).toEqual({
 		path: 'dist',
 		format: 'spdx-json',
@@ -678,7 +718,7 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		SYFT_FILE_METADATA_SELECTION: 'all',
 		SYFT_SELECT_CATALOGERS: '-pe-package',
 	});
-	expect(jobs.publish?.steps.filter(step => step.uses === pinned('attest')).map(step => step.with)).toEqual([
+	expect(jobs.publish?.steps.filter(step => step.uses === 'actions/attest@v4').map(step => step.with)).toEqual([
 		{ 'subject-checksums': 'dist/checksums.txt' },
 		{ 'subject-checksums': 'dist/checksums.txt', 'sbom-path': `dist/${sbom}.spdx.json` },
 	]);
@@ -836,11 +876,11 @@ test('binary builds join an existing publication workflow and stay stable on a r
 		'kjanat/beepboop/actions/begin@actions',
 		checkout,
 		'npm publish',
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
@@ -947,6 +987,30 @@ function credentialChoices(file: string, commands: string): SetupChoices {
 	};
 }
 
+test('bootstrap offers follow the generated release binding when npm is optional', async () => {
+	const packages = ['pkg:npm/widget', 'pkg:cargo/widget'];
+	const mustPublish = ['pkg:cargo/widget'];
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0'),
+		'Cargo.toml': '[package]\nname = "widget"\nversion = "1.0.0"\nedition = "2024"\n',
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['npm', 'cargo'],
+			streams: { main: { packages, mustPublish } },
+		}),
+	});
+	for (const host of ['registry.npmjs.org', 'crates.io']) {
+		world.network.serve(host, () => new Response(null, { status: 404 }));
+	}
+	const choices = credentialChoices('release.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	stream.packages = packages;
+	stream.mustPublish = mustPublish;
+	delete defined(stream.release).credentials;
+	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
+	expect(plan.releasePublications?.main).toEqual([...mustPublish, 'github-release:octo/widget']);
+	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
+});
+
 test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
@@ -954,6 +1018,7 @@ test('generated npm setup explains the grant and publication trigger without add
 		LICENSE: licenseText,
 	}, 'master');
 	const api = bearer(world, await world.cliSession());
+	world.network.serve('registry.npmjs.org', () => new Response(null, { status: 404 }));
 	const choices = credentialChoices('release-widget.yml', 'beepboop publish');
 	const stream = defined(choices.streams[0]);
 	const release = defined(stream.release);
@@ -965,12 +1030,14 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(plan.blockers).toEqual([]);
 	expect(plan.edits.map(edit => edit.after).join('\n')).not.toContain('npm-token');
 	const body = setupBody(plan, context);
-	expect(body).toContain('### Publishing to npm');
+	expect(body).toContain('### Registry publishing');
 	expect(body).toContain('npm trusted publishing');
-	expect(body).toContain('beepboop secrets list');
-	expect(body).toContain('{"NODE_AUTH_TOKEN":"npm-token"}');
+	expect(body).not.toContain('beepboop secrets list');
+	expect(body).toContain('npm has no publication for `widget`');
 	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
-	expect(body).toContain(`${grant} npm-token`);
+	expect(body).toContain(
+		'beepboop secrets grant --stream main --operation release --bootstrap npm -- octo/widget npm-token',
+	);
 	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
 	expect(body).toContain('publishes after checks pass');
 
@@ -1108,6 +1175,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
 	const integrate = (source: string, job: string | undefined) => {
 		const integrated = integrateReleaseWorkflow(
+			testActionRef,
 			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
 			defaultStreamName,
 			prepare,
@@ -1117,7 +1185,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 		if (Result.isFailure(integrated)) throw integrated.failure;
 		return integrated.success;
 	};
-	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
+	const generated = integrateReleaseWorkflow(testActionRef, snapshot, defaultStreamName, prepare, release, packages);
 	if (Result.isFailure(generated)) throw generated.failure;
 	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
 	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
@@ -1149,6 +1217,7 @@ test('a shared workflow from the previous generator migrates its publish guard a
 	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
 	const integrate = (source: string, job: string | undefined) => {
 		const integrated = integrateReleaseWorkflow(
+			testActionRef,
 			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
 			defaultStreamName,
 			prepare,
@@ -1158,7 +1227,7 @@ test('a shared workflow from the previous generator migrates its publish guard a
 		if (Result.isFailure(integrated)) throw integrated.failure;
 		return integrated.success;
 	};
-	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
+	const generated = integrateReleaseWorkflow(testActionRef, snapshot, defaultStreamName, prepare, release, packages);
 	if (Result.isFailure(generated)) throw generated.failure;
 	const current = generated.success.content;
 	const releaseGuard = "${{ inputs.beepboop_operation == 'release' }}";
@@ -1225,7 +1294,7 @@ test('a crate script report keeps a failed publish step failed when the job is c
 		files: { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' },
 		paths: ['Cargo.toml'],
 	};
-	const integrated = integrateWorkflow(snapshot, defaultStreamName, 'release', {
+	const integrated = integrateWorkflow(testActionRef, snapshot, defaultStreamName, 'release', {
 		file: 'publish.yml',
 		existingTriggers: 'keep-and-report',
 		commands: cratePublishCommands(['lint']),
@@ -1261,11 +1330,11 @@ for (const [file, content] of [['mise.toml', '[tools]\nnode = "24"\n'], ['.tool-
 				step.uses ?? step.id
 			);
 		};
-		expect(await stepsOf()).not.toContain(pinned('mise'));
+		expect(await stepsOf()).not.toContain('jdx/mise-action@v5');
 		world.github.push(repository, { [file]: content }, 'Pin the toolchain');
 		const steps = await stepsOf();
-		expect(steps.slice(steps.indexOf(pinned('mise')), steps.indexOf('beepboop_publish') + 1)).toEqual([
-			pinned('mise'),
+		expect(steps.slice(steps.indexOf('jdx/mise-action@v5'), steps.indexOf('beepboop_publish') + 1)).toEqual([
+			'jdx/mise-action@v5',
 			'kjanat/beepboop/actions/credentials@v1',
 			'beepboop_publish',
 		]);
@@ -1565,7 +1634,7 @@ ${unpinnedBuild('signer')}${unpinnedBuild('tool')}  publish:
           publications: "[]"
 `;
 
-test('setup moves OIDC out of earlier build jobs and pins their release steps', async () => {
+test('setup moves OIDC out of earlier build jobs and uses major releases for new steps', async () => {
 	const repository = binaryRepository();
 	world.github.push(repository, { '.github/workflows/release.yml': unpinnedRelease }, 'Integrate binary builds');
 	const api = bearer(world, await world.cliSession());
@@ -1587,11 +1656,11 @@ test('setup moves OIDC out of earlier build jobs and pins their release steps', 
 		'actions/checkout@v7',
 		'kjanat/beepboop/actions/begin@v1',
 		'actions/checkout@v7',
-		pinned('download'),
+		'actions/download-artifact@v8',
 		'Write checksums',
-		pinned('sbom'),
-		pinned('attest'),
-		pinned('attest'),
+		'anchore/sbom-action@v0',
+		'actions/attest@v4',
+		'actions/attest@v4',
 		'beepboop_binaries',
 		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
@@ -2025,7 +2094,7 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 	);
 	expect(plan.blockers).toEqual([]);
 	const operation = plan.choices.streams[0]?.operations?.[0];
-	expect([operation?.commands, operation?.credentials]).toEqual([ledgerCommand, { CARGO_REGISTRY_TOKEN: 'crates-io' }]);
+	expect([operation?.commands, operation?.credentials]).toEqual([ledgerCommand, undefined]);
 	const workflow = plan.edits.find(edit => edit.path === '.github/workflows/publish-crates.yml')?.after ?? '';
 	expect(workflow).toContain('kjanat/beepboop/actions/publish@v1');
 	expect(workflow).not.toContain('cargo publish');
@@ -2060,6 +2129,7 @@ const lintChoices = (commands: string): SetupChoices => ({
 			existingTriggers: 'keep-and-report',
 			commands,
 			publicationSteps: {},
+			credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 			needs: ['release'],
 			publications: lintCrates,
 		}],
@@ -2569,7 +2639,7 @@ describe('a saved plain crate publish script', () => {
 	}
 });
 
-test('a refreshed crate setup publishes every selected crate in order, with a token, tags and a GitHub release', async () => {
+test('a refreshed crate setup publishes every selected crate in order, with trusted publishing, tags and a GitHub release', async () => {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
 		'Cargo.toml':
@@ -2614,12 +2684,12 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	);
 	expect(plan.blockers).toEqual([]);
 	expect(plan.choices.streams[0]?.publishWhen).toBe('approved-in-beepboop');
-	expect(plan.choices.streams[0]?.release?.credentials).toEqual({ CARGO_REGISTRY_TOKEN: 'crates-io' });
+	expect(plan.choices.streams[0]?.release?.credentials).toBeUndefined();
 	const configuration = decodeSync(
 		mutableStruct({
 			streams: mutableStruct({
 				main: mutableStruct({
-					credentials: mutableArray(Schema.String),
+					credentials: Schema.optional(mutableArray(Schema.String)),
 					release: mutableStruct({
 						publishWhen: Schema.String,
 						workflow: looseStruct({ publications: mutableArray(Schema.String) }),
@@ -2629,7 +2699,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 		}),
 		withDefaultPreset(plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? '{}'),
 	);
-	expect(configuration.streams.main.credentials).toEqual(['crates-io']);
+	expect(configuration.streams.main.credentials ?? []).toEqual([]);
 	expect(configuration.streams.main.release.publishWhen).toBe('approved-in-beepboop');
 	expect(configuration.streams.main.release.workflow).toMatchObject({
 		refs: { phase: 'version', prefix: 'v' },
@@ -2654,7 +2724,7 @@ test('a refreshed crate setup publishes every selected crate in order, with a to
 	expect(plan.choices.streams[0]?.release?.commands).toBe(ledgerCommand);
 	expect(steps.find(step => step.id === 'beepboop_publish')).toMatchObject({
 		uses: 'kjanat/beepboop/actions/publish@v1',
-		with: { credentials: JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
+		env: { CARGO_REGISTRY_TOKEN: '${{ steps.beepboop_crates_auth.outputs.token }}' },
 	});
 	expect(steps.map(step => step.uses ?? step.id).filter(step => /publish-(?:refs|release)|report/.test(step ?? '')))
 		.toEqual(['kjanat/beepboop/actions/publish-refs@v1', 'kjanat/beepboop/actions/publish-release@v1']);

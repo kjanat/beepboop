@@ -4,10 +4,10 @@ import type { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { Cipher } from '@/credentials/cipher.ts';
-import { allowsRun, isRuntimeGrant } from '@/credentials/grant.ts';
+import { allowsRun, isRuntimeGrant, matchesRun } from '@/credentials/grant.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
-import type { Grant, SecretDeliveryState, SecretGrant } from '@/domain/credential-grants.ts';
+import type { Grant, RegistryManager, SecretDeliveryState, SecretGrant } from '@/domain/credential-grants.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid, notFound } from '@/domain/problems/domain-error.ts';
@@ -66,7 +66,7 @@ export class Vault {
 		);
 	}
 	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
-		return this.stores.grants.delete(id).pipe(Effect.andThen(this.audit.record(actor, 'grant.revoke', id)));
+		return this.stores.grants.revoke(id, actor);
 	}
 	runtime(alias: string, operation: string, identity: RunIdentity): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
@@ -75,6 +75,30 @@ export class Vault {
 			);
 			if (!allowed) return yield* forbidden('Credential grant denied');
 			return (yield* this.reveal(alias, runAttemptActor(identity))).value;
+		});
+	}
+	bootstrap(
+		manager: RegistryManager,
+		id: string,
+		stream: string,
+		operation: string,
+		identity: RunIdentity,
+		verify: Effect.Effect<boolean>,
+	): Effect.Effect<string | undefined, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			const grants = yield* this.stores.grants.list({ repositoryId: identity.repositoryId });
+			const applicable = grants.filter(grant =>
+				isRuntimeGrant(grant) && grant.bootstrap?.manager === manager && grant.bootstrap.stream === stream
+				&& grant.bootstrap.packages.includes(id)
+				&& matchesRun(grant, operation, identity)
+			);
+			const [grant] = applicable;
+			if (!grant) return undefined;
+			if (applicable.some(other => other.alias !== grant.alias)) {
+				return yield* forbidden('Multiple bootstrap aliases match this package');
+			}
+			if (!(yield* verify) || !(yield* this.stores.grants.has(grant.id))) return undefined;
+			return (yield* this.reveal(grant.alias, runAttemptActor(identity))).value;
 		});
 	}
 	deliverSecrets(

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { commitAll, materialize } from '@root/test/support/actions.ts';
 import { Effect, Exit, Result } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
@@ -13,12 +14,12 @@ import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-
 import { usedActions } from '@/discovery/domain/workflow-analysis/workflow-references.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
-import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
+import { githubActionsYaml, githubActionsYamlDocument, yaml } from '@/domain/parsing/yaml.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { describeEdits } from '@/setup/changes.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { annotatePins } from '@/setup/workflows/actions.ts';
+import { renderWorkflow } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
 import { releaseLevel } from '@/tooling/actions/release.ts';
 
@@ -130,7 +131,7 @@ test('workflow analysis reads workflows with repeated insert directive keys', ()
 		'invalid-manifest',
 	);
 	expect([...workflowActions(workflow)]).toEqual(['begin']);
-	expect(annotatePins(workflow).match(insertDirectiveKeyPattern)).toHaveLength(2);
+	expect(renderWorkflow(githubActionsYamlDocument(workflow)).match(insertDirectiveKeyPattern)).toHaveLength(2);
 });
 
 test('action analysis reads action manifests with repeated insert directive keys', () => {
@@ -217,6 +218,7 @@ test('setup integrates a shared release workflow with repeated insert directive 
 		publicationSteps: {},
 	};
 	const integrated = integrateReleaseWorkflow(
+		testActionRef,
 		snapshot,
 		defaultStreamName,
 		{ ...choice, job: 'prepare', commands: 'npm ci' },
@@ -237,6 +239,7 @@ test('setup leaves a workflow unchanged when it needs to remove a step with repe
 		'      - id: beepboop_binaries\n        run: npm publish',
 	);
 	const result = integrateWorkflow(
+		testActionRef,
 		snapshotOf({ [path]: workflow }),
 		defaultStreamName,
 		releaseOperation,

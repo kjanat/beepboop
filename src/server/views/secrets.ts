@@ -25,6 +25,11 @@ export function secretsPage(data: ViewOf<'secrets'>) {
 		secrets: data.secrets.map(secret => {
 			const grants = (grantsByAlias.get(secret.alias) ?? []).map(grant => ({
 				...grant,
+				runtimeHint: grant.delivery === 'runtime' && grant.bootstrap
+					? `${grant.bootstrap.manager} bootstrap only on ${grant.bootstrap.stream}. First publication of ${
+						grant.bootstrap.packages.join(', ')
+					}. Beepboop retires this grant after verifying trusted publishing for every listed package.`
+					: 'Workflow fetches the value during its run',
 				copy: copyStateByGrantIdAndVersion.get(grant.id)?.get(secret.version),
 			}));
 			return { ...secret, grants, synchronized: grants.some(grant => grant.delivery !== 'runtime') };

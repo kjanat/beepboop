@@ -7,7 +7,9 @@ inputs:
     description: Execution ID from dispatch or the begin action
     required: false
   credential-env:
-    description: JSON object mapping environment variable names to granted credential aliases
+    description: >-
+      JSON object mapping environment variable names to granted credential aliases.
+      Explicit registry token mappings override automatic first-publish grants for npm and crates.io.
     default: "{}"
   credentials:
     description: Deprecated, use credential-env

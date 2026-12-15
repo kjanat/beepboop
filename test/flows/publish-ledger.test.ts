@@ -1075,7 +1075,7 @@ test('npm and PyPI packages publish through npm and uv and verify their integrit
 		['pkg:pypi/lint-py@1.1.0', 'published'],
 	]);
 	const npmAuth = { 'npm_config_//registry.npmjs.org/:_authToken': 'npm-secret' };
-	const secrets = { NODE_AUTH_TOKEN: 'npm-secret', UV_PUBLISH_TOKEN: 'pypi-secret', ...npmAuth };
+	const secrets = { NODE_AUTH_TOKEN: 'npm-secret', ...npmAuth };
 	expect(state.commands).toEqual([
 		{ command: 'npm pack --json --pack-destination', cwd: 'bindings/js', env: {} },
 		{ command: 'tar -xzOf package/package.json', cwd: '.', env: {} },
@@ -1084,7 +1084,7 @@ test('npm and PyPI packages publish through npm and uv and verify their integrit
 		{ command: 'tar -xzOf lint_py-1.1.0/PKG-INFO', cwd: '.', env: {} },
 		{ command: 'unzip -Z1', cwd: '.', env: {} },
 		{ command: 'tar -tzf', cwd: '.', env: {} },
-		{ command: 'uv publish --check-url https://pypi.org/simple/', cwd: '.', env: secrets },
+		{ command: 'uv publish --check-url https://pypi.org/simple/', cwd: '.', env: { UV_PUBLISH_TOKEN: 'pypi-secret' } },
 	]);
 	expect((await executionOf(repository, execution.id)).publications.map(p => [p.id, p.outcome, p.digest])).toEqual([
 		[npmId, 'succeeded', npmIntegrity(npm, '1.1.0')],
@@ -2547,3 +2547,73 @@ test(
 	},
 	60_000,
 );
+
+async function bootstrapCrates(packages: string[]) {
+	const { repository, api, begun } = await released({ main: packages }, { ...cargoLayout, secrets: {} });
+	const alias = 'first-publish';
+	await world.elevate();
+	expect(
+		(await api('/api/credentials/replace', { alias, value: 'test-value', proof: 'proof', expectedVersion: null }))
+			.status,
+	).toBe(200);
+	await world.elevate();
+	expect(
+		(await api('/api/credentials/grant', {
+			proof: 'proof',
+			selection: {
+				alias,
+				repositoryId: repository.id,
+				stream: 'main',
+				operation: 'release',
+				delivery: 'runtime',
+				bootstrap: 'cargo',
+			},
+		})).status,
+	).toBe(200);
+
+	return { ...started(begun, 'main'), alias };
+}
+
+test('the runner scopes bootstrap credentials to the new crate in a mixed publication', async () => {
+	const { execution, identity } = await bootstrapCrates([core, cli]);
+	registry.delete('lint-core@1.0.0');
+	world.network.serve(
+		'crates.io',
+		request =>
+			new URL(request.url).pathname === '/api/v1/crates/lint-core' && !registry.has('lint-core@1.1.0')
+				? new Response(null, { status: 404 })
+				: crateResponse(request, (name, version) => registry.get(`${name}@${version}`)),
+	);
+	const state: Cargo = { commands: [], outcomes: {} };
+	const { result } = await publishing(identity, execution.id, { run: cargo(state) });
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([
+		['pkg:cargo/lint-core@1.1.0', 'published'],
+		['pkg:cargo/lint@1.1.0', 'published'],
+	]);
+	expect(state.commands.filter(entry => entry.token)).toEqual([{ command: 'publish lint-core', token: 'test-value' }]);
+});
+
+test('bootstrap delivery requires an active package claim and confirmed registry absence', async () => {
+	const { execution, identity, alias } = await bootstrapCrates([core]);
+	const purl = 'pkg:cargo/lint-core@1.1.0';
+	const executionId = execution.id;
+	await withIdentity(world, identity, async () => {
+		const request = (aliases: string[] = []) =>
+			workflowCall(world, '/api/workflow/credentials', { executionId, purl, aliases });
+		expect((await Effect.runPromise(Effect.result(request())))._tag).toBe('Failure');
+		await Effect.runPromise(
+			workflowCall(world, '/api/workflow/publish/claim', { executionId, purl, digest: checksum('lint-core', '1.1.0') }),
+		);
+		expect((await Effect.runPromise(Effect.result(request([alias]))))._tag).toBe('Failure');
+		expect(await Effect.runPromise(request())).toEqual({});
+		world.network.serve('crates.io', () => new Response(null, { status: 503 }));
+		expect(await Effect.runPromise(request())).toEqual({});
+		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+		expect(await Effect.runPromise(request())).toEqual({ bootstrap: 'test-value' });
+		await Effect.runPromise(
+			workflowCall(world, '/api/workflow/publish/report', { executionId, purl, outcome: 'published' }),
+		);
+		expect((await Effect.runPromise(Effect.result(request())))._tag).toBe('Failure');
+	});
+});

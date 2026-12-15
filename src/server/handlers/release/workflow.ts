@@ -25,6 +25,7 @@ import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
+import { unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -388,6 +389,29 @@ export const workflowEndpoints = {
 	workflowCredentials: workflow(routes.workflowCredentials, (input, context) =>
 		Effect.gen(function*() {
 			const execution = yield* bound(context, input.executionId);
+			if (input.purl !== undefined) {
+				if (input.aliases.length) return yield* precondition('Request package access separately from aliases');
+				const { service, identity } = context;
+				const pkg = yield* service.coordinators.claimedPackage(
+					identity.repositoryId,
+					input.executionId,
+					identity,
+					input.purl,
+				);
+				const values: Record<string, string> = {};
+				if (pkg.manager === 'npm' || pkg.manager === 'cargo') {
+					const token = yield* service.vault().bootstrap(
+						pkg.manager,
+						pkg.id,
+						execution.stream,
+						execution.operation,
+						identity,
+						unpublishedPackage(pkg.manager, pkg.name, service.dependencies.transport),
+					);
+					if (token) values.bootstrap = token;
+				}
+				return values;
+			}
 			return yield* deliverCredentials(context.service.vault(), {
 				allowed: execution.configuration.streams[execution.stream]?.credentials ?? [],
 				aliases: input.aliases,

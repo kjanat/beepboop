@@ -2,9 +2,10 @@ import { Effect, Schema, Struct } from 'effect';
 import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
 import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
+import { credentialAlias } from '@/domain/credential-names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
-import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
+import { configuredOperation, operationName, reservedOperations } from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartOrigin } from '@/domain/release-start.ts';
 import { configurableStarts, startOriginSchema } from '@/domain/release-start.ts';
 import type { ExistingTriggersChoice, LegacyWorkflowTriggers } from '@/domain/setup-terms.ts';
@@ -112,7 +113,15 @@ export const actionRelease = Schema.Union([
 		),
 	}),
 ]);
+export const setupBootstrap = strictStruct(
+	mutableStruct({
+		operation: operationName,
+		manager: Schema.Literals(['npm', 'cargo']),
+		alias: credentialAlias,
+	}).fields,
+);
 const sharedStreamFields = {
+	bootstrap: Schema.optional(mutableArray(setupBootstrap)),
 	name: streamNameSchema,
 	packages: mutableArray(Schema.String),
 	versionPrMerge: Schema.optional(versionPrMergeSchema),
