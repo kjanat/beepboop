@@ -363,7 +363,9 @@ export function reconcileSetupProposalAfterDiscovery(
 			// Even an unchanged source may need a newer generator's output. An identical proposal needs no commit.
 			if (saved.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)) {
 				yield* current;
-				pullRequestText.body = yield* stageSetup(journal, id, pull.branch, { ...saved, ...applied }, saved)(
+				// Older documents only stored configuration content. Keep the edits verified against the open PR.
+				const refreshed = { ...saved, ...applied, edits: previous };
+				pullRequestText.body = yield* stageSetup(journal, id, pull.branch, refreshed, saved)(
 					pullRequestText.body,
 					pull.head,
 					pull.url,
@@ -377,7 +379,7 @@ export function reconcileSetupProposalAfterDiscovery(
 					pullRequestText,
 				);
 				if (!published) return;
-				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
+				yield* save({ ...refreshed, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
 				return;
 			}
 			const canonical = canonicalConfiguration(raw, inventory.packages);

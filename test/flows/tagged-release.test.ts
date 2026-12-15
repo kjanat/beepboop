@@ -609,6 +609,8 @@ async function mergedSetup(
 		| 'replacement'
 		| 'edited-text'
 		| 'release-checked'
+		| 'legacy-refresh'
+		| 'merge-mismatch'
 		| 'refresh-gap',
 ) {
 	const repository = lintRepository();
@@ -716,6 +718,11 @@ async function mergedSetup(
 		});
 	}
 	let merged: { sha: string } | undefined;
+	if (scenario === 'legacy-refresh') {
+		world.db.sqlite.run(
+			"UPDATE setup_documents SET document=json_remove(document,'$.edits','$.approvedBootstrap','$.revisioned')",
+		);
+	}
 	if (scenario === 'merge-before-status' || scenario === 'merge-during-status') {
 		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 		const method = scenario === 'merge-before-status' ? 'GET' : 'PATCH';
@@ -726,6 +733,9 @@ async function mergedSetup(
 			}
 			return world.github.handle(request);
 		});
+	}
+	if (scenario === 'legacy-refresh' || scenario === 'merge-before-status' || scenario === 'merge-during-status') {
+		const priorHead = repository.pulls[0]?.head.sha;
 		await world.run(withAutomation(service => Effect.gen(function*() {
 			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
 			yield* reconcileSetupProposalAfterDiscovery(
@@ -735,9 +745,19 @@ async function mergedSetup(
 				service.publishingAccess(repository),
 			);
 		})));
-		expect(merged).toBeDefined();
+		if (scenario === 'legacy-refresh') {
+			expect(repository.pulls[0]?.head.sha).toBe(priorHead);
+			reviewedBody = repository.pulls[0]?.body;
+		} else expect(merged).toBeDefined();
 	}
 	merged ??= world.github.merge(repository, 1);
+	if (scenario === 'merge-mismatch') {
+		merged = world.github.push(
+			repository,
+			{ '.github/workflows/publish-crates.yml': null },
+			'Resolve conflict by dropping the workflow',
+		);
+	}
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
 		action: 'closed',
@@ -872,12 +892,39 @@ test('merging the setup PR as the owner grants the credentials it requests', asy
 	}]);
 });
 
+test('a legacy setup refresh retains the verified files for activation', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'legacy-refresh')).toMatchObject([{
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+
+function expectFileNotice(when: string) {
+	const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all();
+	expect(notices).toHaveLength(1);
+	for (const part of [
+		'octo/lint#1',
+		when,
+		'lint/crates',
+		'crates-io',
+		'cargo',
+		'.github/workflows/publish-crates.yml',
+		'Run setup again',
+	]) {
+		expect(text(notices[0], 'target')).toContain(part);
+	}
+}
+test('a missing workflow in the merge snapshot records the skipped grant', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'merge-mismatch')).toEqual([]);
+	expectFileNotice('at merge');
+});
+
 test('delayed owner merges tolerate unrelated pushes but recheck approved files', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, 'README.md')).toHaveLength(1);
 });
 
 test('delayed owner merges reject subsequent workflow edits', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml')).toEqual([]);
+	expectFileNotice('after merge');
 });
 
 test('a setup PR merged by someone else grants nothing', async () => {
