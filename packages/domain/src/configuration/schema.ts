@@ -24,8 +24,8 @@ import { presetReferencePattern } from '@/domain/preset.ts';
 import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
-import { supportsReleaseArchive } from '@/domain/release-archives.ts';
 import { refPolicyValue } from '@/domain/refs.ts';
+import { supportsReleaseArchive } from '@/domain/release-archives.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import {
 	operationName,
