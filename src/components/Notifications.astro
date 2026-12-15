@@ -149,14 +149,9 @@ const { destinations, deliveries } = notificationsPage(data);
 		</RemoveForm>
 	</article>
 ))}
-<h2>Recent notifications</h2>
-{!deliveries.length && (
-	<p class="hint">
-		No notifications yet. New releases of watched packages will appear here.
-	</p>
-)}
 {deliveries.length > 0 && (
 	<div class="table-scroll notification-history">
+		<h2>Recent notifications</h2>
 		<table>
 			<thead>
 				<tr>

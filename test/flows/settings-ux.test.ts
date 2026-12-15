@@ -46,6 +46,7 @@ test('pausing preserves subscriptions and links directly to destination settings
 	expect(packages).toContain('href="/notifications#destination-paused"');
 	const notifications = await render('Notifications', { ...shared, keys: [], secrets: [], notifications: [] });
 	expect(notifications).toContain('id="destination-paused"');
+	expect(notifications).not.toContain('Recent notifications');
 	expect(notifications).toContain('href="/packages"');
 });
 
