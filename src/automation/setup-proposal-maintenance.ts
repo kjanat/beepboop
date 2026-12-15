@@ -316,6 +316,7 @@ export function reconcileSetupProposalAfterDiscovery(
 				...observationsKept,
 			};
 			const pullRequestText = {
+				head: pull.head,
 				title: setupTitle(pull.branch, plan.edits),
 				body: setupBody(plan, {
 					branch: pull.branch,
@@ -325,7 +326,7 @@ export function reconcileSetupProposalAfterDiscovery(
 			};
 			if (plan.blockers.length || !plan.edits.length) {
 				yield* current;
-				yield* setupStatus(
+				const published = yield* setupStatus(
 					gateway,
 					name,
 					id,
@@ -337,6 +338,7 @@ export function reconcileSetupProposalAfterDiscovery(
 					}`,
 					pullRequestText,
 				);
+				if (!published) return;
 				yield* save({
 					...saved,
 					...applied,
@@ -349,7 +351,15 @@ export function reconcileSetupProposalAfterDiscovery(
 			// Even an unchanged source may need a newer generator's output. An identical proposal needs no commit.
 			if (saved.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)) {
 				yield* current;
-				yield* setupStatus(gateway, name, id, pull.number, `${summary}\n\n${settled}`, pullRequestText);
+				const published = yield* setupStatus(
+					gateway,
+					name,
+					id,
+					pull.number,
+					`${summary}\n\n${settled}`,
+					pullRequestText,
+				);
+				if (!published) return;
 				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
 				return;
 			}

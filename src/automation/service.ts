@@ -599,9 +599,9 @@ export class AutomationService {
 					granted.push(grant);
 				}
 			}
+			yield* this.coordinators.wake(repository.id);
 			// Persist the bootstrap phase with its own retry budget after ordinary grants commit.
 			if (saved.approvedBootstrap?.length) return { kind: 'activate-bootstrap' as const, merge };
-			yield* this.coordinators.wake(repository.id);
 		});
 	}
 	private setupEdited(repository: RepositoryRecord, edit: PullRequestEdited): Effect.Effect<void, DomainError> {

@@ -2152,6 +2152,7 @@ const lintRepository = () =>
 
 type PlainVariant = {
 	tokenSource?: 'none' | 'secret';
+	jobToken?: string;
 	publishIf?: string;
 	publishKeys?: string;
 	publishEnv?: string;
@@ -2247,6 +2248,10 @@ ${variant.reportWith ?? ''}          publications: ${
 			variant.tokenSource === 'secret' ? '          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_TOKEN }}\n' : '',
 		);
 	}
+	if (variant.jobToken !== undefined) {
+		source = 'env:\n  CARGO_REGISTRY_TOKEN: workflow-token\n'
+			+ source.replace(/^  crates:\n/m, `  crates:\n    env:\n      CARGO_REGISTRY_TOKEN: '${variant.jobToken}'\n`);
+	}
 	world.github.push(repository, { '.github/workflows/publish-crates.yml': source }, 'Integrate crates workflow');
 	const plan = await Effect.runPromise(
 		parseSetupPlan(
@@ -2296,6 +2301,17 @@ test('migrating plain Cargo commands adds trusted publishing when no token is ma
 	});
 });
 
+test('an empty job token overrides the workflow token when migrating Cargo', async () => {
+	const rewritten = await rewrittenPlain({ tokenSource: 'none', jobToken: '' });
+	expect(rewritten).toContain('crates-io-auth-action');
+	expect(publishStep(rewritten)).toMatchObject({
+		env: { CARGO_REGISTRY_TOKEN: '${{ steps.beepboop_crates_auth.outputs.token }}' },
+	});
+});
+test('a nonempty job token supplies Cargo authentication when migrating', async () => {
+	const rewritten = await rewrittenPlain({ tokenSource: 'none', jobToken: 'job-token' });
+	expect(rewritten).not.toContain('crates-io-auth-action');
+});
 test('migrating plain Cargo commands preserves a carried token', async () => {
 	const rewritten = await rewrittenPlain({ tokenSource: 'secret' });
 	expect(rewritten).not.toContain('crates-io-auth-action');

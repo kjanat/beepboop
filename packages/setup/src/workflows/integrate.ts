@@ -1025,8 +1025,8 @@ function integrate(
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
 		const env = object(settings.env);
-		const cargo = !credentials.CARGO_REGISTRY_TOKEN && !env.CARGO_REGISTRY_TOKEN
-			&& !object(job.env).CARGO_REGISTRY_TOKEN && !object(root.env).CARGO_REGISTRY_TOKEN
+		const token = { ...object(root.env), ...object(job.env), ...env }.CARGO_REGISTRY_TOKEN;
+		const cargo = !credentials.CARGO_REGISTRY_TOKEN && !token
 			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
 		const result: Record<string, unknown>[] = [];
 		if (cargo) {

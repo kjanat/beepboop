@@ -1214,6 +1214,12 @@ names. At merge, Beepboop can remove names that have since been published
 but cannot add new ones. Ordinary grants activate independently of registry
 retries.
 
+If your setup PR predates saved package approvals, preview and apply setup
+again from the dashboard or with `beepboop repositories adopt owner/repo`.
+Confirm that bootstrap access is selected and review the package names in
+the refreshed PR before merging. Without a saved list, merging the older PR
+will grant no temporary access.
+
 1. Store a token with permission to publish new packages under an alias such as
    `crates-io` or `npm-token` using `beepboop secrets set`.
 2. Select bootstrap access during adoption. Review the requested grants and

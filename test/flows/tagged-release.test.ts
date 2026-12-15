@@ -31,6 +31,9 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { parse } from 'yaml';
+import { withAutomation } from '@/automation/service.ts';
+import { reconcileSetupProposalAfterDiscovery } from '@/automation/setup-proposal-maintenance.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -595,7 +598,7 @@ async function mergedSetup(
 	login = 'octo',
 	headRef = initialSetupBranch,
 	after?: string,
-	scenario?: 'retry' | 'mixed' | 'newly-missing' | 'outage',
+	scenario?: 'retry' | 'mixed' | 'newly-missing' | 'outage' | 'merge-before-status' | 'merge-during-status',
 ) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
@@ -646,10 +649,42 @@ async function mergedSetup(
 		);
 	}
 	if (scenario === 'newly-missing') world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+	let wokeAfterGrant = false;
+	if (scenario === 'outage') {
+		const coordinator = world.coordinator(repository);
+		const wake = coordinator.wake.bind(coordinator);
+		Object.defineProperty(coordinator, 'wake', {
+			value: async () => {
+				if (world.db.sqlite.query("SELECT id FROM grants WHERE alias='other-token'").get()) wokeAfterGrant = true;
+				return wake();
+			},
+		});
+	}
 	if (scenario === 'retry' || scenario === 'outage') {
 		world.network.serve('crates.io', () => new Response(null, { status: 503 }));
 	}
-	const merged = world.github.merge(repository, 1);
+	let merged: { sha: string } | undefined;
+	if (scenario === 'merge-before-status' || scenario === 'merge-during-status') {
+		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+		const method = scenario === 'merge-before-status' ? 'GET' : 'PATCH';
+		world.network.serve('api.github.com', request => {
+			if (!merged && request.method === method && new URL(request.url).pathname.endsWith('/pulls/1')) {
+				merged = world.github.merge(repository, 1);
+			}
+			return world.github.handle(request);
+		});
+		await world.run(withAutomation(service => Effect.gen(function*() {
+			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
+			yield* reconcileSetupProposalAfterDiscovery(
+				service.store,
+				service.gateway,
+				snapshot,
+				service.publishingAccess(repository),
+			);
+		})));
+		expect(merged).toBeDefined();
+	}
+	merged ??= world.github.merge(repository, 1);
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
 		action: 'closed',
@@ -665,6 +700,7 @@ async function mergedSetup(
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 	});
 	await world.wait(2_000);
+	if (scenario === 'outage') expect(wokeAfterGrant).toBe(true);
 	if (scenario === 'retry') {
 		expect((await world.db.prepare('SELECT id FROM grants WHERE repository_id=?').bind(repository.id).all()).results)
 			.toEqual([]);
@@ -693,6 +729,13 @@ async function mergedSetup(
 	);
 }
 
+for (const timing of ['merge-before-status', 'merge-during-status'] as const) {
+	test(`a closed setup PR keeps the reviewed package scope (${timing})`, async () => {
+		expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, timing)).toMatchObject([{
+			bootstrap: { packages: ['pkg:cargo/lint'] },
+		}]);
+	});
+}
 test('a newly missing package cannot widen the approved bootstrap scope', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'newly-missing')).toMatchObject([{
 		bootstrap: { packages: ['pkg:cargo/lint'] },
