@@ -209,10 +209,10 @@ export const workflowEndpoints = {
 				if (target !== undefined && target.toLowerCase() !== identity.repository.toLowerCase()) {
 					return yield* issueCrossRepositoryToken(identity, target, body, env.ownerId, service.gateway, log);
 				}
-				return yield* issueWorkflowToken(
-					identity, body, env.ownerId, service.gateway, log,
-					() => requireTaggedReleaseRun(service, identity, body.executionId),
-				);
+				return yield* issueWorkflowToken(identity, body, env.ownerId, service.gateway, log, {
+					autofixActorId: env.AUTOFIX_ACTOR_ID,
+					checkTaggedRelease: () => requireTaggedReleaseRun(service, identity, body.executionId),
+				});
 			}),
 	),
 	workflowStart: workflow(routes.workflowStart, (input, context) =>

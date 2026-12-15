@@ -1328,10 +1328,19 @@ start workflow runs.
 Pushes and pull requests that use `GITHUB_TOKEN` start none.
 
 The job needs `id-token: write`. The repository must belong to the owner
-account. For a token scoped to the calling repository, the owner account must
-have started the run or a Beepboop operation must have dispatched it. Push runs
-and same-repository `pull_request` runs qualify. Unenrolled repositories qualify
-too. Beepboop refuses `pull_request_target` runs.
+account. For a token scoped to the calling repository, the owner can start
+the run or a Beepboop operation can dispatch it. This includes owner pushes
+and same-repository `pull_request` runs. Unenrolled repositories qualify too.
+Beepboop refuses `pull_request_target` runs.
+
+A separate automation account can trigger autofix after merging a pull request.
+Set `AUTOFIX_ACTOR_ID` in the Worker configuration to its numeric GitHub user ID.
+An empty or absent value disables this exception. It applies across the owner's
+repositories to pushes by that account, including direct pushes. The run must
+use `.github/workflows/autofix.yml` or `.github/workflows/autofix.yaml` directly
+at the current default branch tip. The workflow and push SHAs must match.
+Only the exact `contents: write` and `pull_requests: write` pair used by
+`actions/pull-request@v1` qualifies, without a purpose or execution ID.
 
 ```yaml
 - uses: kjanat/beepboop/actions/token@v1

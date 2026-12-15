@@ -66,6 +66,30 @@ test('a run dispatched by Beepboop gets a token while its execution waits for th
 	expect(await issued(undefined)).toBe(false);
 });
 
+test('autofix requires an explicit actor and a direct workflow at the pushed revision', async () => {
+	const push: RunIdentity = {
+		...identity,
+		event: 'push',
+		actorId: 13,
+		workflowRef: 'octo/widget/.github/workflows/autofix.yaml@refs/heads/main',
+	};
+	const body = { permissions: { contents: 'write', pull_requests: 'write' }, includeBotIdentity: false } as const;
+	const log = { audit: () => Effect.void, execution: () => Effect.die('unused') };
+	const github = { ...issuer(''), defaultRevision: () => Effect.succeed({ ref: push.ref, sha: push.sha }) };
+	const allowed = (changes: Partial<RunIdentity>, policy: { autofixActorId?: string } = { autofixActorId: '13' }) =>
+		Effect.runPromise(issueWorkflowToken({ ...push, ...changes }, body, 7, github, log, policy).pipe(Effect.isSuccess));
+	expect(await allowed({})).toBe(true);
+	expect(await allowed({}, {})).toBe(false);
+	expect(await allowed({ reusableWorkflowSha: push.sha })).toBe(false);
+	expect(await allowed({ workflowSha: 'b'.repeat(40) })).toBe(false);
+	expect(
+		await allowed({
+			ref: 'refs/heads/topic',
+			workflowRef: 'octo/widget/.github/workflows/autofix.yaml@refs/heads/topic',
+		}),
+	).toBe(false);
+});
+
 test('the token check sees the run title and workflow of the execution', () => {
 	const execution = decodeExecutionV1({
 		id: 'exec-1-0123456789',

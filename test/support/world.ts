@@ -64,7 +64,7 @@ export interface FakeWorkflowRunIdentity {
 }
 
 export type Environment =
-	& Omit<Cloudflare.Env, 'DB' | 'SIGNER' | 'NOTIFICATION_QUEUE'>
+	& Omit<Cloudflare.Env, 'AUTOFIX_ACTOR_ID' | 'DB' | 'SIGNER' | 'NOTIFICATION_QUEUE'>
 	& AutomationBindings
 	& CoordinatorBindings;
 
@@ -98,6 +98,7 @@ export class World {
 			PUBLISH_BUDGET: this.budgets,
 			RELEASE_WORKFLOW: this.releaseWorkflow,
 			OWNER_ID: '6353477',
+			AUTOFIX_ACTOR_ID: '123456',
 			GITHUB_APP_ID: appId,
 			GITHUB_APP_PRIVATE_KEY: appKey,
 			GITHUB_WEBHOOK_SECRET: webhookSecret,

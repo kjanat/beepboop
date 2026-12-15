@@ -129,6 +129,7 @@ export type WebhookOutcome = 'invalid-signature' | 'missing-delivery' | 'ignored
 export interface AutomationBindings extends AuthBindings, GitHubAppKey, WinGetBindings {
 	AUTOMATION: DurableObjectNamespace<AutomationCoordinator>;
 	OWNER_ID: string;
+	AUTOFIX_ACTOR_ID?: string;
 	GITHUB_WEBHOOK_SECRET: string;
 	VAULT_KEYS: string;
 	VAULT_ACTIVE_KEY: string;

@@ -63,6 +63,35 @@ test('explicitly naming the calling repository preserves same-repository permiss
 	expect(world.github.tokenPermissions.at(-1)).toEqual({ contents: 'write' });
 });
 
+test('the configured autofix account can open a PR only from the current default branch workflow', async () => {
+	const repository = widget(world.github);
+	const sha = world.github.head(repository);
+	const actorId = Number(world.env.AUTOFIX_ACTOR_ID);
+	const push = { repository, runId: 17, sha, file: 'autofix.yml', event: 'push', actorId };
+	const permissions = { contents: 'write', pull_requests: 'write' };
+	async function request(run = push, extra = {}) {
+		const bearer = await world.runToken(run);
+		const response = await world.handle(
+			new Request(`${origin}/api/workflow/token`, {
+				method: 'POST',
+				headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ permissions, includeBotIdentity: true, ...extra }),
+			}),
+		);
+		return response.status;
+	}
+
+	expect(await request()).toBe(200);
+	expect(world.github.tokenPermissions.at(-1)).toEqual(permissions);
+	expect(await request({ ...push, actorId: actorId + 1 })).toBe(403);
+	expect(await request({ ...push, event: 'pull_request' })).toBe(403);
+	expect(await request({ ...push, file: 'release.yml' })).toBe(403);
+	expect(await request(push, { permissions: { ...permissions, issues: 'write' } })).toBe(403);
+	world.github.push(repository, { 'README.md': 'new head' }, 'Advance the default branch');
+	expect(await request()).toBe(403);
+	expect(issuedTokenAuditTargets()).toEqual(['octo/widget contents:write,pull_requests:write']);
+});
+
 const tokenReadersPath = '.github/beepboop-token-readers.json';
 const defaultBranchRef = 'refs/heads/main';
 const dependencyUpdateActorId = 42;

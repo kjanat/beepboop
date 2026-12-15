@@ -51,6 +51,7 @@ export default defineConfig({
 			OPENAUTH_ISSUER: bindings.text('https://auth.kjanat.com'),
 			OPENAUTH_CLIENT_ID: bindings.text('beepboop'),
 			OWNER_ID: bindings.text('6353477'),
+			AUTOFIX_ACTOR_ID: bindings.text(''),
 			ADMIN_SUBJECT: bindings.text('57513d5461547c30a38d12deeed83320'),
 			VAULT_ACTIVE_KEY: bindings.text('v1'),
 			GITHUB_APP_ID: bindings.secret(),

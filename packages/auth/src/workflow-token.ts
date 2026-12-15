@@ -169,13 +169,42 @@ export interface TokenRequest {
 	readonly executionId?: ExecutionId | undefined;
 }
 
+interface WorkflowTokenPolicy {
+	readonly autofixActorId?: string | undefined;
+	readonly checkTaggedRelease?: () => Effect.Effect<void, DomainError>;
+}
+
+const autofixPush = Effect.fnUntraced(function*(
+	identity: RunIdentity,
+	body: TokenRequest,
+	issuer: TokenIssuer,
+	actorId: string | undefined,
+): Effect.fn.Return<boolean, DomainError> {
+	if (
+		identity.event !== 'push' || String(identity.actorId) !== actorId
+		|| identity.reusableWorkflowSha !== null || identity.workflowSha !== identity.sha
+		|| body.purpose !== undefined || body.executionId !== undefined
+	) return false;
+	const permissions = body.permissions ?? {};
+	if (
+		Object.keys(permissions).length !== 2 || permissions.contents !== 'write'
+		|| permissions.pull_requests !== 'write'
+	) return false;
+	if (
+		identity.workflowRef !== workflowRef(identity.repository, 'autofix.yml', identity.ref)
+		&& identity.workflowRef !== workflowRef(identity.repository, 'autofix.yaml', identity.ref)
+	) return false;
+	const head = yield* issuer.defaultRevision(identity.repository, identity.repositoryId);
+	return identity.ref === head.ref && identity.sha === head.sha;
+});
+
 export function issueWorkflowToken(
 	identity: RunIdentity,
 	body: TokenRequest,
 	ownerId: number,
 	issuer: TokenIssuer,
 	log: TokenAudit,
-	checkTaggedRelease?: () => Effect.Effect<void, DomainError>,
+	{ autofixActorId, checkTaggedRelease }: WorkflowTokenPolicy = {},
 ): Effect.Effect<{ token: string; bot?: BotIdentity }, DomainError> {
 	return Effect.gen(function*() {
 		if (body.purpose === publishTaggedReleasePurpose) {
@@ -196,7 +225,10 @@ export function issueWorkflowToken(
 				{ contents: 'write' }, body.includeBotIdentity, issuer, log);
 		}
 		if (identity.actorId !== ownerId && body.purpose !== publishActionsPurpose) {
-			if (!(yield* dispatchedByBeepboop(identity, body.executionId, issuer, log))) {
+			if (
+				!(yield* dispatchedByBeepboop(identity, body.executionId, issuer, log))
+				&& !(yield* autofixPush(identity, body, issuer, autofixActorId))
+			) {
 				return yield* forbidden('Workflow run was not started by the owner or a Beepboop operation');
 			}
 		}
