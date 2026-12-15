@@ -7,6 +7,7 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import type { Readable } from '@/domain/problems/decoding.ts';
 import { isDecodingFailure, readableValues, readEach } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { Outcome } from '@/domain/publication-outcomes.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
@@ -31,6 +32,7 @@ export interface UnreadableExecution {
 export interface ExecutionQueryFilter {
 	readonly publication?: {
 		readonly runId?: number;
+		readonly outcome: Outcome;
 		readonly ref: string;
 		readonly workflow: string;
 		readonly manager: string;
@@ -210,8 +212,10 @@ export class ExecutionStore {
 			conditions.push(`${validJson('$.workflow.file')}=? AND EXISTS (
 				SELECT 1 FROM json_each(${validJson('$.publications')}) AS pub
 				WHERE json_extract(pub.value,'$.manager')=? AND json_extract(pub.value,'$.name')=?
+					AND json_extract(pub.value,'$.outcome')=?
 			)`);
-			values.push(filter.publication.workflow, filter.publication.manager, filter.publication.name);
+			const { workflow, manager, name, outcome } = filter.publication;
+			values.push(workflow, manager, name, outcome);
 		}
 		if (filter.states !== undefined) {
 			conditions.push(`state IN (${filter.states.map(() => '?').join(',')})`);

@@ -236,3 +236,20 @@ test('an audit write failure leaves the bootstrap grant available for the next s
 		expect((yield* service.store.activity()).filter(event => event.action === 'grant.revoke')).toHaveLength(1);
 	}));
 });
+
+test('a later skipped optional publication cannot hide a successful publication on the same ref', async () => {
+	const ready = await setup(true);
+	registry(false);
+	await world.db.prepare(`
+		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+		SELECT 'optional',repository_id,state,
+			json_set(document,'$.id','optional','$.createdAt',json_extract(document,'$.createdAt')+1,
+				'$.runId',200,'$.publications[0].required',json('false'),'$.publications[0].outcome','skipped'),
+			updated_at+1,revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
+	`).bind(ready.id).run();
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		yield* reviewGrants(service, ready, epoch);
+		expect(yield* service.grants.has('target')).toBe(false);
+	}));
+});

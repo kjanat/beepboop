@@ -61,6 +61,7 @@ const verifiedGrant = Effect.fnUntraced(function*(
 					states: ['succeeded'],
 					limit: 1,
 					publication: {
+						outcome: 'succeeded',
 						ref: grant.ref,
 						workflow: grant.workflow,
 						manager,
@@ -72,8 +73,10 @@ const verifiedGrant = Effect.fnUntraced(function*(
 						!run || run.repositoryId !== repository.id || run.repository !== repository.name
 						|| !run.workflow || !matchesRef(grant.ref, qualifiedRefName(run.workflow.ref))
 					) return undefined;
-					const publication = run.publications.find(pub => pub.manager === manager && matchesPublication(id, pub));
-					return publication?.outcome === 'succeeded' ? { publication, runId: run.runId } : undefined;
+					const publication = run.publications.find(pub =>
+						pub.outcome === 'succeeded' && pub.manager === manager && matchesPublication(id, pub)
+					);
+					return publication ? { publication, runId: run.runId } : undefined;
 				}));
 			const latest = yield* lookup();
 			if (!latest) return false;
