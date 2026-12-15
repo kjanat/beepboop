@@ -405,15 +405,19 @@ updated Actions client. Older pinned clients send `publish` when you omit
 the input. If several operations match, workflows that relied on that default
 can set `operation: publish` before updating the client.
 
-When a tag workflow needs a managed release that is still running or retrying,
-Beepboop keeps the registration request open and checks the release every five
-seconds for up to 20 seconds, including time spent waiting for retries already
-in progress. This leaves time for the response within the
-30-second request timeout of pinned actions. Registration requires a successful
-release. If the release is still running, Beepboop returns the retryable
-`release-workflow-running` response. The action's retry limit depends on its
-version. If it times out, rerun the tag job after the managed release succeeds.
-Beepboop reuses the original execution.
+A tag workflow that needs a managed release can only register after the release
+succeeds. Beepboop checks the release every five seconds, with a final check at
+20 seconds if it is still running. Overlapping registrations can share a check
+of the same release attempt. Each tag run must pass its own identity checks.
+
+The budget starts before workflow authentication. The coordinator stops
+registration work at 24 seconds and the server allows 26 seconds for the
+response, within the pinned actions’ 30-second request timeout. A disconnect
+cancels outstanding registration work. If the release is still running after
+the last check, Beepboop returns the retryable `release-workflow-running`
+response. The action's retry limit depends on its version. If it times out,
+rerun the tag job after the managed release succeeds. Beepboop reuses the
+original execution.
 
 For dashboard dispatch, set the binding to `mode: "dispatch"` with an exact ref.
 Add these workflow inputs and the run name, and pass `beepboop_execution_id` to

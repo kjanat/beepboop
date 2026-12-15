@@ -12,6 +12,7 @@ import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
+import { beforeRegistrationDeadline, registrationTiming } from '@/automation/registration.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
 import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
@@ -230,9 +231,11 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		work: CoordinatorEffect<A, E>,
 		operation: string,
 		fields: Record<string, string | number>,
+		signal?: AbortSignal,
 	): Promise<A> {
 		return this.#runtime.runPromise(
 			work.pipe(Effect.withSpan(operation, { attributes: fields }), Effect.annotateLogs(fields)),
+			{ signal },
 		);
 	}
 	private serial<A>(
@@ -384,10 +387,14 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			executionId: id,
 		});
 	}
-	register(id: ExecutionId, identity: RunIdentity): Promise<Execution> {
-		return this.serial(RunCallbacks.use(callbacks => callbacks.register(id, identity)), 'coordinator.register', {
-			executionId: id,
-		});
+	register(
+		id: ExecutionId,
+		identity: RunIdentity,
+		deadline = Date.now() + registrationTiming.workMs,
+		signal?: AbortSignal,
+	): Promise<Execution> {
+		const work = RunCallbacks.use(callbacks => callbacks.register(id, identity, deadline));
+		return this.run(beforeRegistrationDeadline(work, deadline), 'coordinator.register', { executionId: id }, signal);
 	}
 	refs(
 		id: ExecutionId,

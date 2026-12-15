@@ -46,7 +46,7 @@ import type { SetupEdit } from '@/setup/types.ts';
 export interface CoordinatorRpc {
 	execution(id: ExecutionId): Promise<unknown>;
 	enqueue(execution: Execution, inferredFromRef?: string): Promise<unknown>;
-	register(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
+	register(id: ExecutionId, identity: RunIdentity, deadline: number, signal: AbortSignal): Promise<unknown>;
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
 	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
 	refs(
@@ -127,6 +127,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		id: ExecutionId,
 		identity: RunIdentity,
+		deadline: number,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly prepared: (
 		repositoryId: number,
@@ -300,9 +301,9 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		const call = <S extends Schema.ConstraintDecoder<unknown>>(
 			schema: S,
 			repositoryId: number,
-			rpc: (stub: CoordinatorRpc) => Promise<unknown>,
+			rpc: (stub: CoordinatorRpc, signal: AbortSignal) => Promise<unknown>,
 		): Effect.Effect<S['Type'], DomainError> =>
-			fromPromise(() => rpc(coordinator(repositoryId))).pipe(
+			fromPromise(signal => rpc(coordinator(repositoryId), signal)).pipe(
 				Effect.filterOrElse(Schema.is(schema), value => fromSync(() => decodeSync(schema, value))),
 			);
 		const send = (
@@ -314,7 +315,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
 			enqueue: (repositoryId, execution, inferredFromRef) =>
 				call(executionSchema, repositoryId, rpc => rpc.enqueue(execution, inferredFromRef)),
-			register: (repositoryId, id, identity) => call(executionSchema, repositoryId, rpc => rpc.register(id, identity)),
+			register: (repositoryId, id, identity, deadline) =>
+				call(executionSchema, repositoryId, (rpc, signal) => rpc.register(id, identity, deadline, signal)),
 			prepared: (repositoryId, id, identity, edits) =>
 				call(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),
 			report: (repositoryId, id, identity, publications, artifacts) =>

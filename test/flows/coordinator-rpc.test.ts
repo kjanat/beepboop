@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('Durable Object RPC preserves domain refusals and hides unexpected server failures', async () => {
+test('Durable Object RPC forwards cancellation, preserves domain refusals and hides unexpected failures', async () => {
 	const built = await Bun.build({
 		entrypoints: [join(import.meta.dir, '../fixtures/rpc/worker.ts')],
 		target: 'browser',
@@ -61,6 +61,7 @@ test('Durable Object RPC preserves domain refusals and hides unexpected server f
 				problem: { code: 'internal', incident: expect.any(String) },
 			},
 		},
+		{ kind: 'abort', status: 200, body: { cancelled: true } },
 	]);
 	expect(stdout).not.toContain('server-only');
 }, 15_000);

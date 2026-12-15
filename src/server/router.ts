@@ -1,8 +1,9 @@
 import targetsSchema from '@root/schemas/targets.v1.json';
 import schema from '@root/schemas/v1.json' with { type: 'json' };
-import { Effect } from 'effect';
+import { Clock, Effect } from 'effect';
 import { authRoute } from '@/auth/http/dashboard.ts';
 import { AuthPages } from '@/auth/pages.ts';
+import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { Automation, AutomationService } from '@/automation/service.ts';
 import { withAutomation } from '@/automation/service.ts';
 import type { Method, RouteId } from '@/contract/routes.ts';
@@ -84,7 +85,12 @@ export function dispatch(
 			yield* Effect.logWarning('route.deprecated').pipe(Effect.annotateLogs({ path, replacement: route.path }));
 		}
 		const endpoint: Pick<Endpoint<never>, 'run'> = endpoints[id];
-		const body = yield* endpoint.run({ request, env, service }, input(request, route.method));
+		const startedAt = yield* Clock.currentTimeMillis;
+		const run = endpoint.run({ request, env, service, startedAt }, input(request, route.method));
+		// Include identity verification, enrollment and parsing in the client's response budget.
+		const body = yield* (id === 'workflowBegin'
+			? beforeRegistrationDeadline(run, startedAt + (yield* RegistrationTiming).responseMs)
+			: run);
 		return Response.json(
 			body,
 			deprecated ? { headers: { Deprecation: 'true', Link: `<${route.path}>; rel="successor-version"` } } : undefined,

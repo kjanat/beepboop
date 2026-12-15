@@ -17,7 +17,9 @@ function stub(name: string, target: object, calls: RpcCall[]): ReturnType<typeof
 				calls.push({ object: name, method: property, at: Date.now() });
 				const method: unknown = Reflect.get(target, property);
 				if (typeof method !== 'function') throw new TypeError(`RPC method ${property} does not exist`);
-				return cloned(await Reflect.apply(method, target, cloned(args)));
+				// Workerd forwards AbortSignal over RPC. Bun's structured clone does not.
+				const parameters = args.map(arg => arg instanceof AbortSignal ? AbortSignal.any([arg]) : cloned(arg));
+				return cloned(await Reflect.apply(method, target, parameters));
 			};
 		},
 	});

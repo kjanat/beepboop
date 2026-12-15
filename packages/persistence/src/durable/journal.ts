@@ -60,6 +60,7 @@ export class Journal extends Context.Service<Journal, {
 	readonly commit: (
 		entries: readonly [Committed, ...Committed[]],
 		extra?: readonly Write[],
+		beforeWrite?: Effect.Effect<void, DomainError>,
 	) => Effect.Effect<void, DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly project: Effect.Effect<void>;
@@ -88,6 +89,7 @@ export class Journal extends Context.Service<Journal, {
 				const commit = Effect.fnUntraced(function*(
 					entries: readonly [Committed, ...Committed[]],
 					extra: readonly Write[] = [],
+					beforeWrite?: Effect.Effect<void, DomainError>,
 				) {
 					const changes: Record<string, unknown>[] = [];
 					let at = 0;
@@ -107,6 +109,8 @@ export class Journal extends Context.Service<Journal, {
 						if (last && Object.keys(last).length + 2 <= 128) Object.assign(last, change);
 						else chunks.push({ ...change });
 					}
+					// Check after the sequence read, immediately before submitting the durable write.
+					if (beforeWrite) yield* beforeWrite;
 					const [only] = chunks;
 					if (chunks.length === 1 && only) yield* storage.writeAll(writes(only));
 					else yield* storage.transaction(chunks.map(writes));

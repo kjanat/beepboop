@@ -5,6 +5,14 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import { failure } from '@/server/failure.ts';
 
 export class Probe extends DurableObject {
+	async cancelled(signal: AbortSignal): Promise<boolean> {
+		const stop = AbortSignal.any([signal, AbortSignal.timeout(1000)]);
+		if (!stop.aborted) {
+			await new Promise<void>(resolve => stop.addEventListener('abort', () => resolve(), { once: true }));
+		}
+		return signal.aborted;
+	}
+
 	async check(kind: string): Promise<void> {
 		if (kind === 'precondition') {
 			throw new DomainError({
@@ -33,7 +41,15 @@ export class Probe extends DurableObject {
 export default {
 	async fetch(request: Request, env: { PROBE: DurableObjectNamespace<Probe> }): Promise<Response> {
 		try {
-			await env.PROBE.getByName('test').check(new URL(request.url).pathname.slice(1));
+			const probe = env.PROBE.getByName('test');
+			const kind = new URL(request.url).pathname.slice(1);
+			if (kind === 'abort') {
+				const controller = new AbortController();
+				const cancelled = probe.cancelled(controller.signal);
+				setTimeout(() => controller.abort(), 50);
+				return Response.json({ cancelled: await cancelled });
+			}
+			await probe.check(kind);
 			return new Response('Unexpected success');
 		} catch (error) {
 			return Effect.runPromise(failure(request, toDomainError(error)).pipe(Effect.provide(Logger.layer([]))));

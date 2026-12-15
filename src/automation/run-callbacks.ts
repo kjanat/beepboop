@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
+import { registrationTimeout } from '@/automation/registration.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -41,6 +42,7 @@ import {
 import { preparationBody } from '@/release/domain/managed.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
+import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
@@ -49,7 +51,7 @@ function awaitingParentRun(parent: Execution): boolean {
 }
 
 export class RunCallbacks extends Context.Service<RunCallbacks, {
-	readonly register: (id: string, identity: RunIdentity) => Effect.Effect<Execution, DomainError>;
+	readonly register: (id: string, identity: RunIdentity, deadline: number) => Effect.Effect<Execution, DomainError>;
 	readonly prepared: (
 		id: string,
 		identity: RunIdentity,
@@ -71,7 +73,15 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const commits = yield* ReleaseCommits;
 			const { bind: bindRun } = yield* RunBinder;
 			const reconciler = yield* Reconciler;
-			const bindTagDependency = Effect.fnUntraced(function*(execution: Execution, identity: RunIdentity) {
+			const lock = yield* CoordinatorLock;
+			// Only registrations already queued when a parent check finishes can share it.
+			// Each still verifies its own run and reads the current parent from the journal.
+			const queued = new Set<Set<string>>();
+			const bindTagDependency = Effect.fnUntraced(function*(
+				execution: Execution,
+				identity: RunIdentity,
+				checked: Set<string>,
+			) {
 				if (execution.trigger.kind !== 'observed') return execution;
 				const namespace = refNamespace(identity.ref);
 				if (execution.refNamespace !== undefined && namespace !== execution.refNamespace) {
@@ -103,8 +113,10 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					return yield* precondition('Expected one matching release execution for the observed tag');
 				}
 				let parent = matches[0];
-				if (awaitingParentRun(parent)) {
+				const probe = `${parent.id}:${parent.runId}:${parent.runAttempt}`;
+				if (awaitingParentRun(parent) && !checked.has(probe)) {
 					yield* reconciler.reconcile(parent.id);
+					for (const pending of queued) pending.add(probe);
 					parent = yield* executions.get(parent.id);
 				}
 				if (awaitingParentRun(parent)) {
@@ -137,8 +149,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 				}
 				return { ...tagged, dependencies: [...dependencies] };
 			});
-			return RunCallbacks.of({
-				register: Effect.fnUntraced(function*(id: string, identity: RunIdentity) {
+			const registerOnce = Effect.fnUntraced(
+				function*(id: string, identity: RunIdentity, checked: Set<string>, deadline: number) {
+					const checkDeadline = Clock.currentTimeMillis.pipe(
+						Effect.filterOrFail(now => now < deadline, registrationTimeout),
+						Effect.asVoid,
+					);
+					yield* checkDeadline;
 					const { execution, workflow } = yield* bindRun(id, identity, { _tag: 'NewRun' });
 					if (
 						execution.attempts === 0
@@ -174,8 +191,10 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					) {
 						return yield* precondition('Run identity mismatch');
 					}
-					if (execution.recoveryTag && (identity.event !== 'workflow_dispatch'
-						|| identity.actorId !== (yield* gateway.botIdentity).id)) {
+					if (
+						execution.recoveryTag && (identity.event !== 'workflow_dispatch'
+							|| identity.actorId !== (yield* gateway.botIdentity).id)
+					) {
 						return yield* precondition('Release recovery requires a Beepboop dispatch');
 					}
 					const tagProblem = yield* commits.recoveryTagProblem(execution, token);
@@ -191,7 +210,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
-					const bound = yield* bindTagDependency(execution, identity);
+					const bound = yield* bindTagDependency(execution, identity, checked);
 					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
 						concurrency: 'unbounded',
 					});
@@ -210,9 +229,21 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							...new Set([...(execution.helperShas ?? []), identity.reusableWorkflowSha ?? identity.workflowSha]),
 						],
 					}, 'running');
-					yield* executions.put(next);
+					yield* executions.put(next, [], checkDeadline);
 					return next;
-				}),
+				},
+			);
+			return RunCallbacks.of({
+				register: (id, identity, deadline) =>
+					Effect.acquireUseRelease(
+						Effect.sync(() => {
+							const checked = new Set<string>();
+							queued.add(checked);
+							return checked;
+						}),
+						checked => lock.serialized(registerOnce(id, identity, checked, deadline)),
+						checked => Effect.sync(() => queued.delete(checked)),
+					),
 				prepared: Effect.fnUntraced(function*(id: string, identity: RunIdentity, edits: Edit[]) {
 					const { execution } = yield* bindRun(id, identity, {
 						_tag: 'SameRun',
