@@ -1,4 +1,6 @@
 ---
+import Icon from '@/components/Icon.astro';
+
 interface Props {
 	href: string;
 	label: string;
@@ -6,4 +8,6 @@ interface Props {
 const { href, label } = Astro.props;
 const external = href.startsWith('https://') || href.startsWith('http://');
 ---
-<a class="arrow" href={href} aria-label={label}>{external ? '↗' : '→'}</a>
+<a class="arrow" href={href} aria-label={label}><Icon
+		name={external ? 'external' : 'next'}
+	/></a>

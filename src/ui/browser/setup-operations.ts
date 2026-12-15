@@ -288,6 +288,7 @@ export function operationEditors(parent: HTMLElement, plan: SetupPlan, stream: S
 		remove: 'Remove workflow',
 		values: stream.operations,
 	}, (row, initial) => operationRow(parent, row, plan, stream, publications, initial, delegated));
+	hint(rows.box, 'Removing a workflow here takes it out of the release plan after the setup PR merges.');
 	const operations = {
 		read: () => rows.read().pipe(Result.flatMap(entries => {
 			const names = entries?.map(entry => entry.name) ?? [];

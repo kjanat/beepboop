@@ -404,11 +404,12 @@ test('the overview counts only executions that still need the user and shows eac
 	const texts = (selector: string) =>
 		[...page.document.querySelectorAll(selector)].map(element => element.textContent.trim());
 	expect(texts('h2').slice(0, 2)).toEqual(['Needs your attention', 'Recent releases']);
-	expect(texts('.release-path li')).toContain('Publish commit');
+	expect(texts('.release-path li')).toContain('Publish the release');
+	expect(texts('.release-path li')).toContain('Review and merge any version PR');
 	expect(texts('.release-path li')).not.toContain('Approve commit');
 	const text = page.document.body.textContent;
-	expect(text).toContain('Release execution');
-	expect(text).toContain('Preparation execution');
+	expect(text).toContain('Release run');
+	expect(text).toContain('Version preparation');
 	expect(text).toContain('waiting for you to publish');
 	expect(texts('*')).not.toContain('release');
 	await page.happyDOM.close();
@@ -533,7 +534,7 @@ test('GitHub package links preserve literal tags while GoReleaser keeps its vers
 });
 
 test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
-	'the runs page preserves release tag %s in its publication table and run card',
+	'the runs page preserves release tag %s in its publication list and run card',
 	async tag => {
 		const { finished } = await finishedRelease('pending');
 		const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
@@ -601,18 +602,19 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 				['crates', 'active'],
 			]);
 		expect(words('.pipeline li small')).toEqual([
-			'succeeded ↗',
-			'succeeded, attempt 2 ↗',
-			'failed, attempt 2 ↗',
-			'running ↗',
+			'succeeded',
+			'succeeded, attempt 2',
+			'failed, attempt 2',
+			'running',
 		]);
+		expect(all('.pipeline li .arrow svg')).toHaveLength(4);
 		expect(all('.pipeline li .arrow').map(link => link.getAttribute('href')).slice(2)).toEqual([
 			'https://github.com/octo/widget/actions/runs/43',
 			'https://github.com/octo/widget/actions/runs/44',
 		]);
-		const table = all('.release-pipeline > .release-detail > .table-scroll tbody tr').map(row => [
-			row.querySelector('td')?.firstChild?.textContent?.trim(),
-			row.querySelector('.arrow')?.getAttribute('href'),
+		const table = all('.release-pipeline > .release-detail > .publications > li').map(row => [
+			row.querySelector('a')?.textContent?.trim(),
+			row.querySelector('a')?.getAttribute('href'),
 			row.querySelector('.badge')?.textContent,
 		]);
 		expect(table).toEqual([
@@ -873,11 +875,26 @@ test('a failed release that ran offers retry and the current workflow, and one t
 			form.querySelector('input[name="recovery"]')?.getAttribute('value'),
 			form.querySelector('button')?.textContent?.trim(),
 		]);
+		if (run.runId === 321 && run.workflow && run.workflowSha) {
+			const links = [...page.document.querySelectorAll('form[data-action="recover"] a')].map(link =>
+				link.getAttribute('href')
+			);
+			const repo = `https://github.com/${run.repository}`;
+			expect(links).toEqual([
+				`${repo}/actions/runs/321`,
+				`${repo}/blob/${run.workflowSha}/.github/workflows/${run.workflow.file}`,
+				`${repo}/commit/${run.workflowSha}`,
+				`${repo}/commit/${run.sourceSha}`,
+				`${repo}/actions/workflows/${run.workflow.file}`,
+			]);
+		}
 		await page.happyDOM.close();
 		return forms;
 	};
 	const ran: Execution = inState({
 		...finished,
+		runId: 321,
+		workflowSha: 'b'.repeat(40),
 		attempts: 1,
 		workflow: { ...defined(finished.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
 	}, 'failed');
@@ -889,7 +906,7 @@ test('a failed release that ran offers retry and the current workflow, and one t
 	delete neverRan.approvedAt;
 	expect(await recoveries(neverRan)).toEqual([[routes.executionsRecover.path, 'retry', recoveryActionLabels.retry]]);
 	expect(await recoveries(inState(finished, 'uncertain'))).toEqual([
-		[routes.executionsRecover.path, 'reconcile', 'Reconcile with GitHub'],
+		[routes.executionsRecover.path, 'reconcile', 'Sync with GitHub'],
 	]);
 });
 
@@ -1252,12 +1269,12 @@ test('the execution card note follows the wait, the approval, the failure and th
 		note(inState(finished, 'running')),
 	]).toEqual([
 		'publish running',
-		'Waiting for you to publish it.',
+		undefined,
 		'workflow failed',
-		'This execution completed.',
+		'Run complete.',
 		runFailedNote,
 		'The workflow finished. Beepboop is waiting for the registries to show every publication.',
-		'Follow the workflow and publication results below.',
+		undefined,
 	]);
 });
 
@@ -1377,7 +1394,7 @@ test('completed ordinary CI stays in history without inheriting stream publicati
 	const history = defined(page.document.querySelector('details.execution-history'));
 	expect(history.hasAttribute('open')).toBe(false);
 	expect(history.querySelectorAll('.execution-card')).toHaveLength(14);
-	expect(history.querySelector('#ci-0')?.textContent).toContain('ci execution');
+	expect(history.querySelector('#ci-0')?.textContent).toContain('ci run');
 	expect(history.querySelector('#ci-0')?.textContent).not.toContain('Still to publish');
 	expect(history.querySelector('#old-ci')).not.toBeNull();
 	expect(history.querySelector('#older-checks')).not.toBeNull();
@@ -2306,23 +2323,40 @@ test('repository filters render only their own readable and unreadable execution
 	}));
 	const gadget = {
 		...finished,
-		id: 'gadget-only',
+		id: 'b'.repeat(64),
 		repositoryId: 99,
 		repository: 'octo/gadget',
-		state: 'failed',
+		state: 'cancelled',
 		createdAt: 1,
 	};
 	await insert.bind(gadget.id, 99, gadget.state, JSON.stringify(gadget), 1).run();
 	await insert.bind('broken-only', 100, 'failed', '{bad', 1).run();
 	await Effect.runPromise(new ProjectionBackfill(world.db).drain());
-	const load = (name?: string) =>
-		world.run(loaders.executions({ env: world.env, actor: 'admin', query: name ? { repository: name } : {} }));
+	const load = (name?: string, execution?: string) =>
+		world.run(loaders.executions({
+			env: world.env,
+			actor: 'admin',
+			query: {
+				...(name && { repository: name }),
+				...(execution && { execution }),
+			},
+		}));
 	const all = await load();
 	expect(all.executions.readable).toHaveLength(200);
 	expect(all.repositories).toEqual(['octo/broken', 'octo/gadget', 'octo/widget']);
 	const component =
 		decodeSync(componentModule, await import(join(import.meta.dir, '../../src/components/Executions.astro'))).default;
 	const container = await experimental_AstroContainer.create();
+	const linked = await load(undefined, gadget.id);
+	expect(linked.executions.readable).toHaveLength(201);
+	const linkedHtml = await container.renderToString(component, {
+		props: { data: linked },
+		request: new Request(`${origin}/executions?execution=${gadget.id}`),
+	});
+	expect(linkedHtml).toContain(`id="${gadget.id}"`);
+	expect((await load('octo/gadget', gadget.id)).executions.readable).toHaveLength(1);
+	expect((await load('octo/widget', gadget.id)).executions.readable.some(entry => entry.id === gadget.id)).toBe(false);
+	expect((await load(undefined, 'broken-only')).executions.unreadable.map(row => row.id)).toEqual(['broken-only']);
 	for (const [name, ids, broken] of [['octo/widget', 210, 0], ['octo/gadget', 1, 0], ['octo/broken', 0, 1]] as const) {
 		const data = await load(name);
 		expect(data.executions.readable).toHaveLength(Math.min(ids, 200));

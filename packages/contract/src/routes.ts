@@ -269,6 +269,14 @@ export const routes = {
 		request: mutableStruct({ repositoryId: id, releaseEventId: text, preview: Schema.optional(Schema.Boolean) }),
 		response: hookUpdateReply,
 	}),
+	releasesSetTargets: route({
+		method: 'POST',
+		path: '/api/releases/set-targets',
+		auth: 'admin',
+		idempotent: true,
+		request: mutableStruct({ preparationId: executionIdentifier }),
+		response: mutableStruct({ repository: text, head: Schema.optional(sha), merged: Schema.optional(sha), number: id }),
+	}),
 	releasesStartSet: route({
 		method: 'POST',
 		path: '/api/releases/start-set',
@@ -393,7 +401,11 @@ export const routes = {
 		path: '/api/executions/recover',
 		auth: 'admin',
 		idempotent: false,
-		request: mutableStruct({ ...executionRef.fields, recovery: Schema.Literals(recoveryActions) }),
+		request: mutableStruct({
+			...executionRef.fields,
+			recovery: Schema.Literals(recoveryActions),
+			tagSnapshot: Schema.optional(text),
+		}),
 		response: executionView,
 	}),
 	executionsRecoverySetupPreview: route({

@@ -4,13 +4,10 @@ import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import ExecutionCard from '@/components/ExecutionCard.astro';
 import Field from '@/components/Field.astro';
+import Publications from '@/components/Publications.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RepositoryPicker from '@/components/RepositoryPicker.astro';
-import {
-	executionTone,
-	publicationTone,
-	recoveryActionLabels,
-} from '@/contract/views.ts';
+import { executionTone, recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import {
 	executionStateLabel,
@@ -34,7 +31,8 @@ import {
 interface Props {
 	data: ViewOf<'executions'>;
 }
-const { repositories, selected, tagDispatch } = Astro.props.data;
+const { repositories, selected, platformParents, tagDispatch } =
+	Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
 const { now } = Astro.props.data;
 const latest = Math.max(0, ...executions.map(execution => execution.updatedAt));
@@ -71,7 +69,7 @@ const history = new Set(
 			{selected}
 			empty="All repositories"
 		/>
-		<button type="submit">Apply</button>
+		<button type="submit">Filter runs</button>
 	</form>
 )}
 {releaseSetSummaries(executions).map(release => (
@@ -87,8 +85,7 @@ const history = new Set(
 			/>
 		</div>
 		<p>
-			{release.complete} of {release.total} executions complete. Each package
-			group keeps its own version.
+			{release.complete} of {release.total} runs complete.
 		</p>
 		<dl class="fields metadata">
 			<Field label="Source">
@@ -105,7 +102,7 @@ const history = new Set(
 					<tr>
 						<th>Package group</th>
 						<th>Version</th>
-						<th>Execution</th>
+						<th>Task</th>
 						<th>Progress</th>
 					</tr>
 				</thead>
@@ -135,7 +132,7 @@ const history = new Set(
 			<RecoverForm
 				id={release.recoveryId}
 				recovery="reconcile"
-				label={`Reconcile the ${release.repository} release set with GitHub`}
+				label={`${recoveryActionLabels.reconcile} for the ${release.repository} release set`}
 			>
 				{recoveryActionLabels.reconcile}
 			</RecoverForm>
@@ -153,7 +150,7 @@ const history = new Set(
 		<div class="section-heading">
 			<div>
 				<p class="eyebrow">Repository {row.repositoryId}</p>
-				<h2>Execution <code>{row.id.slice(0, 12)}</code></h2>
+				<h2>Run <code>{row.id.slice(0, 12)}</code></h2>
 			</div>
 			<Badge tone="error" label="record unreadable" />
 		</div>
@@ -162,7 +159,7 @@ const history = new Set(
 ))}
 {!executions.length && !unreadable.length && (
 	<article class="empty">
-		<h2>No executions yet</h2>
+		<h2>No runs yet</h2>
 		<p>
 			Prepare a release or connect an existing release workflow to start
 			tracking its results.
@@ -173,7 +170,12 @@ const history = new Set(
 {pipelines.filter(release => !history.has(release)).map(release => {
 	const view = pipeline(release, now);
 	if (!view) return release.executions.map(execution => (
-	 <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />
+	 <ExecutionCard
+		 execution={execution}
+		 now={now}
+		 parents={platformParents?.get(execution.repositoryId)}
+		 tagDispatch={tagDispatch?.get(execution.repositoryId)}
+	 />
  ));
 	return (
 	 <article class="execution-card release-pipeline">
@@ -216,40 +218,12 @@ const history = new Set(
 			 	release.latest.releaseSet?.group ?? ''
 			 }`}
 		 >
-			 <summary class="release-summary">Publications and executions</summary>
-			 {!!view.publications.length && (
-				 <div class="table-scroll">
-					 <table>
-						 <thead>
-							 <tr>
-								 <th>Publication</th>
-								 <th>Version</th>
-								 <th>Result</th>
-							 </tr>
-						 </thead>
-						 <tbody>
-							 {view.publications.map(p => (
-								 <tr>
-									 <td>
-										 {p.label}
-										 {p.href && (
-											 <Arrow href={p.href} label={`Open ${p.label}`} />
-										 )}
-										 <small>{p.required ? 'required' : 'optional'}</small>
-									 </td>
-									 <td>{p.version}</td>
-									 <td>
-										 <Badge
-											 tone={publicationTone[p.outcome]}
-											 label={p.outcome}
-										 />
-									 </td>
-								 </tr>
-							 ))}
-						 </tbody>
-					 </table>
-				 </div>
-			 )}
+			 <summary class="release-summary">Publications and runs</summary>
+			 <Publications
+				 rows={view.publications}
+				 version={release.version}
+				 parents={platformParents?.get(release.latest.repositoryId)}
+			 />
 			 {view.stages.flatMap(stage => stage.executions).map(entry => (
 				 <details
 					 class="stage-detail"
@@ -259,13 +233,18 @@ const history = new Set(
 					 <summary class="stage-summary">
 						 {executionLabel(entry.execution.operation)}
 						 {entry.execution.package && ` ${packageLabel(entry.execution.package.id)}`}
-						 {entry.earlier && ' (earlier execution)'}
+						 {entry.earlier && ' (earlier run)'}
 						 <Badge
 							 tone={executionTone[entry.execution.state]}
 							 label={executionStateLabel(entry.execution)}
 						 />
 					 </summary>
-					 <ExecutionCard execution={entry.execution} now={now} tagDispatch={tagDispatch?.get(entry.execution.repositoryId)} grouped />
+					 <ExecutionCard
+						 execution={entry.execution}
+						 now={now}
+						 tagDispatch={tagDispatch?.get(entry.execution.repositoryId)}
+						 grouped
+					 />
 				 </details>
 			 ))}
 		 </details>
@@ -279,7 +258,14 @@ const history = new Set(
 	>
 		<summary>Workflow history</summary>
 		{[...history].flatMap(release => [...release.executions].reverse()).map(
-			execution => <ExecutionCard execution={execution} now={now} tagDispatch={tagDispatch?.get(execution.repositoryId)} />,
+			execution => (
+			 <ExecutionCard
+				 execution={execution}
+				 now={now}
+				 parents={platformParents?.get(execution.repositoryId)}
+				 tagDispatch={tagDispatch?.get(execution.repositoryId)}
+			 />
+		 ),
 		)}
 	</details>
 )}

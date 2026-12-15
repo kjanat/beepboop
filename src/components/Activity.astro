@@ -1,11 +1,12 @@
 ---
-import Arrow from '@/components/Arrow.astro';
+import Icon from '@/components/Icon.astro';
 import Time from '@/components/Time.astro';
 import type { Actor } from '@/domain/audit.ts';
 import { actorLabel } from '@/domain/audit.ts';
 import { repositoryNameText } from '@/domain/repository-name.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
+import { executionHref } from '@/server/sections.ts';
 import { auditActionLabel } from '@/server/views/activity.ts';
 
 interface Props {
@@ -17,6 +18,26 @@ const runTarget = new RegExp(
 );
 function runRepository(target: string): string | undefined {
 	return runTarget.exec(target)?.[1];
+}
+function activityTarget(action: string, target: string) {
+	if (
+		action === 'execution.prepared' && target.startsWith('https://github.com/')
+	) {
+		return {
+			href: target,
+			label: target.includes('/pull/')
+				? 'View version PR'
+				: 'View version commit',
+		};
+	}
+	if (!action.startsWith('execution.')) return undefined;
+	const id = /^([a-f0-9]{64})(?=:|$)/.exec(target)?.[1];
+	if (!id) return undefined;
+	const detail = target.slice(id.length).replace(
+		/^:(?:[a-f0-9]{40}(?=[: ]|$):?)?/,
+		'',
+	).trim();
+	return { href: executionHref(id), label: 'View release run', detail };
 }
 function activityActor(
 	actor: Actor,
@@ -48,6 +69,7 @@ function activityActor(
 		<tbody>
 			{data.activity.map(entry => {
 				const actor = activityActor(entry.actor, entry.target);
+				const target = activityTarget(entry.action, entry.target);
 				return (
 				 <tr>
 					 <td>
@@ -55,18 +77,34 @@ function activityActor(
 					 </td>
 					 <td>{auditActionLabel(entry.action)}</td>
 					 <td>
-						 {actor.label}
-						 {actor.href && (
-							 <Arrow href={actor.href} label={`Open ${actor.label}`} />
-						 )}
+						 {actor.href ? (
+							 <a href={actor.href} target="_blank" rel="noopener noreferrer">
+								 View workflow run <Icon name="external" />
+							 </a>
+						 ) : actor.label}
 					 </td>
-					 <td class="break">{entry.target}</td>
+					 <td class="break">
+						 {target ? (
+							 <>
+								 {target.href.startsWith('https://') ? (
+									 <a
+										 href={target.href}
+										 target="_blank"
+										 rel="noopener noreferrer"
+									 >
+										 {target.label} <Icon name="external" />
+									 </a>
+								 ) : <a href={target.href}>{target.label}</a>}
+								 {target.detail && ` · ${target.detail}`}
+							 </>
+						 ) : entry.target}
+					 </td>
 				 </tr>
 			 );
 			})}{!data.activity.length && (
 				<tr>
 					<td colspan="4">
-						No activity yet. Release and access changes will appear here.
+						No activity yet.
 					</td>
 				</tr>
 			)}

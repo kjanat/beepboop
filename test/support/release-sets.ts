@@ -17,7 +17,7 @@ const buildThenRelease: PlannedOperations = [
 	{ id: releaseOperation, group: 'widget', needs: ['build'] },
 ];
 
-export async function releaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
+export async function prepareReleaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
 	const token = await world.cliSession();
 	const transport = cliTransport(world, token);
 	const repository = await discoveredWidget(world, token);
@@ -55,6 +55,11 @@ export async function releaseSet(world: World, operations: PlannedOperations = b
 	await world.wait(16_000);
 	const [pull] = repository.pulls;
 	if (!pull) throw new Error('The release set opened no PR');
+	return { repository, transport, preparation, pull };
+}
+
+export async function releaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
+	const { repository, transport, preparation, pull } = await prepareReleaseSet(world, operations);
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	const started = await call(
@@ -115,7 +120,7 @@ export async function publish(
 ): Promise<Run> {
 	const run = lastRun(repository, 'publish.yml');
 	run.status = 'in_progress';
-	const identity = runIdentity(repository, run, 'publish.yml');
+	const identity = { ...runIdentity(repository, run, 'publish.yml'), ref: `refs/heads/${run.headBranch}` };
 	await begin(world, identity, execution, 'main', releaseOperation);
 	await runAction(world, 'report', identity, {
 		EXECUTION_ID: execution,

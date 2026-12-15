@@ -27,7 +27,10 @@ export function pollChanges({ rendered, load, changed }: Changes): () => void {
 		const timeout = setTimeout(() => controller.abort(), 20_000);
 		try {
 			const latest = await load(controller.signal);
-			if (!controller.signal.aborted && visible() && latest > rendered) {
+			if (
+				!controller.signal.aborted && visible() && latest > rendered
+				&& !document.querySelector('dialog[open], form[data-busy="true"]')
+			) {
 				stopped = true;
 				changed();
 			}

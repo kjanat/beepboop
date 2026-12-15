@@ -33,8 +33,7 @@ workflow. Those products stay out of the stream's required publications. **Left
 out** lists packages and workflows that no release publishes, with the reason.
 
 Select **Configure releases**, or **Edit release setup** for an existing
-configuration. Each inferred stream shows a checked **Keep … with their own
-triggers** option. Clear it to configure that stream's workflows yourself.
+configuration. Each inferred stream shows a checked **Use existing workflow triggers** option. Clear it to configure that stream's workflows yourself.
 Select the packages, then create a release workflow or pick an existing one.
 A new workflow gets an editable filename based on the package or repository
 name, a release job and the required dispatch trigger. Beepboop selects the
@@ -668,8 +667,18 @@ When the cause of the failure is in the workflow itself, re-running the failed
 jobs repeats it, because a re-run keeps the workflow file of the original
 commit. `beepboop executions recover ID --action redispatch` dispatches the workflow
 at the head of the stream's workflow ref instead, such as the default branch,
-for a failed or cancelled release whose version tags already target its
-release commit. The workflow must check out the `sourceSha` that
+for a failed or cancelled release. If a build failed before publication, missing
+version tags are fine. Beepboop checks publication records, GitHub releases and
+configured registries. A draft can be reused. Tags that already point at the
+release commit stay in place.
+
+For an unpublished release, the dashboard shows any conflicting tags and the
+release target. Beepboop checks publication again before accepting either choice. You can cancel, run the workflow with tags on their current commits, or
+approve moving the listed tags when the workflow reaches `publish-refs`.
+Publication may fail if a tag still points to another commit. A move requires the exact tag objects you reviewed. If a tag changes,
+review the new targets before trying again.
+
+The workflow must check out the `sourceSha` that
 `actions/begin` returns before it builds. The checkout that setup generates
 does this, and Beepboop cannot check what a hand-written workflow builds.
 Beepboop accepts the run while the ref contains the release commit, and the
@@ -677,13 +686,13 @@ release keeps its version tag, its draft and its published packages. Outputs
 of the superseded run are dropped. The command follows the release like
 `beepboop release`.
 
-For a failed observed tag workflow, **Release with the current workflow** uses
+For a failed observed tag workflow, **Run latest workflow** uses
 the observer's own workflow on the default branch. The workflow accepts
 `beepboop_execution_id` for `actions/begin`, `beepboop_release_tag` for the original
 tag and `beepboop_title` for `run-name`. It uses the begin context's `sourceSha` for checkout. Beepboop
 will not move or create a tag as part of this retry.
 
-If dispatch is missing, the same button opens setup. For compatible tag
+If dispatch is missing, **Enable manual runs** opens setup. For compatible tag
 publishers, choose a default-branch commit with PR fallback, or a PR with
 GitHub auto-merge when available. Required checks and reviews still apply.
 Applying the workflow edit does not retry or publish the release.

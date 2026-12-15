@@ -4,6 +4,7 @@ import { TestD1 } from '@root/test/support/d1.ts';
 import { origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
+import { Window } from 'happy-dom';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { actorLabel, formatActor, parseActor } from '@/domain/audit.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -127,9 +128,14 @@ test('a run actor carries its repository and attempt together or not at all', ()
 test('the audit table stores the parsed actor and the activity table renders it', async () => {
 	const db = new TestD1();
 	const store = new AuditStore(db);
+	const executionId = 'c'.repeat(64);
 	const records: readonly (readonly [Actor, AuditAction, string])[] = [
-		[{ kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 }, 'credential.reveal', 'octo/widget'],
-		[{ kind: 'admin', subject: 'run:9007199254740993' }, 'credential.reveal', 'octo/widget'],
+		[
+			{ kind: 'run', runId: 7, repositoryId: 12, runAttempt: 2 },
+			'execution.prepared',
+			'https://github.com/octo/widget/pull/42',
+		],
+		[{ kind: 'admin', subject: 'run:9007199254740993' }, 'execution.publish', `${executionId}:${'a'.repeat(40)}`],
 		[{ kind: 'setup', execution: 'exec-1' }, 'credential.reveal', 'octo/widget'],
 	];
 	for (const [actor, action, target] of records) await Effect.runPromise(store.record(actor, action, target));
@@ -147,12 +153,32 @@ test('the audit table stores the parsed actor and the activity table renders it'
 	});
 	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Activity.astro'));
 	const activity = await Effect.runPromise(store.recent());
+	const commit = `https://github.com/octo/widget/commit/${'f'.repeat(40)}`;
+	activity.push({
+		id: 'direct',
+		actor: { kind: 'run', runId: 8 },
+		action: 'execution.prepared',
+		target: commit,
+		createdAt: 1,
+	});
 	const html = await (await experimental_AstroContainer.create()).renderToString(decodeSync(module, loaded).default, {
 		props: { data: { section: 'activity', activity } },
 		request: new Request(`${origin}/activity`),
 	});
-	expect(html).toContain('Workflow run 7');
-	expect(html).toContain('https://github.com/octo/widget/actions/runs/7');
+	const page = new Window();
+	try {
+		page.document.body.innerHTML = html;
+		const links = [...page.document.querySelectorAll('a')].map(
+			link => [link.textContent.trim(), link.getAttribute('href')],
+		);
+		expect(links).toContainEqual(['View workflow run', 'https://github.com/octo/widget/actions/runs/7']);
+		expect(links).toContainEqual(['View version PR', 'https://github.com/octo/widget/pull/42']);
+		expect(links).toContainEqual(['View version commit', commit]);
+		expect(links).toContainEqual(['View release run', `/executions?execution=${executionId}#${executionId}`]);
+		expect(page.document.body.textContent).not.toContain(executionId);
+	} finally {
+		await page.happyDOM.close();
+	}
 	expect(html).toContain('Beepboop setup');
 	expect(html).not.toContain('Workflow run 9007199254740992');
 	expect(html).not.toContain('Infinity');
@@ -187,7 +213,7 @@ test('recent activity prefers the stored actor JSON and parses the actor text of
 
 test('an activity entry shows the label of its action, and an unknown stored action as stored', () => {
 	expect([auditActionLabel('execution.start'), auditActionLabel('hooks.update'), auditActionLabel('release.legacy')])
-		.toEqual(['Execution started', 'Hook references updated', 'release.legacy']);
+		.toEqual(['Workflow started', 'Hook references updated', 'release.legacy']);
 });
 
 test('credential reads and grants by setup, merges, notifications and action starts keep their own actor', () => {

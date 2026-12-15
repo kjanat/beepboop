@@ -1,0 +1,38 @@
+---
+const paths = {
+	overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+	repositories: 'M5 18V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12v-4 M9 7h6',
+	packages: 'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',
+	notifications:
+		'M5 11a7 7 0 0 1 14 0c0 3 1 5 2 6H3c1-1 2-3 2-6 M10 20q2 3 4 0',
+	releases: 'M3 4h9l9 9-8 8-10-10z M8 8h.1',
+	executions: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M10 8l6 4-6 4z',
+	winget: 'M3 5l8-1v7H3z M14 3.5l7-1V11h-7z M3 14h8v6l-8-1z M14 14h7v8l-7-1z',
+	secrets: 'M14 13a5.5 5.5 0 1 0-3-3L3 18v3h4v-3h3z M17 7h.1',
+	activity: 'M2 12h5l3-9 4 18 3-9h5',
+	security: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M9 12l2 2 4-5',
+	refresh: 'M20 5v6h-6 M20 11a8 8 0 1 0-1 6',
+	exit: 'M10 4H4v16h6 M9 12h12l-5-5 M21 12l-5 5',
+	menu: 'M3 6h18 M3 12h18 M3 18h18',
+	external: 'M6 18 18 6 M7 6h11v11',
+	next: 'M4 12h16 M14 6l6 6-6 6',
+	retry: 'M4 5v6h6 M4 11a8 8 0 1 1 1 6',
+};
+interface Props {
+	name: keyof typeof paths;
+}
+---
+<svg
+	class="icon"
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width="1.8"
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	aria-hidden="true"
+	width="18"
+	height="18"
+>
+	<path d={paths[Astro.props.name]} />
+</svg>

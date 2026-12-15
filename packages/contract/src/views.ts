@@ -27,11 +27,11 @@ import {
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const recoveryActionLabels: Record<RecoveryAction, string> = {
+export const recoveryActionLabels = {
 	retry: 'Retry',
-	reconcile: 'Reconcile with GitHub',
-	redispatch: 'Release with the current workflow',
-};
+	reconcile: 'Sync with GitHub',
+	redispatch: 'Run latest workflow',
+} as const satisfies Partial<Record<RecoveryAction, string>>;
 
 export const tones = ['ok', 'active', 'waiting', 'warn', 'error', 'neutral'] as const;
 export type Tone = (typeof tones)[number];

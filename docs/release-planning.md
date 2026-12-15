@@ -1,9 +1,9 @@
 # Independent releases and platform planning
 
-The dashboard's Releases tab offers release-set preview, preparation, and start
-controls. Paste a plan containing `groups` and `operations`, review the returned
-edits, and prepare that reviewed plan. Changing the request requires another
-preview. Once the version PR is merged, enter its merge revision to start.
+In **Prepare a release**, select the packages, versions and workflows. After
+preparation, open **Choose release commit** on the version PR. You can release
+the prepared commit without merging. After a merge you can also select the
+merge commit. Starting a release does not merge the PR.
 
 `POST /api/releases/plan-set` previews multiple version groups against one repository
 revision. It uses the administrator authentication required by the release API.
@@ -84,26 +84,26 @@ Workflow submissions use the same commit checkpoint and interruption recovery as
 direct preparation. A changed submission is rejected after it has been journaled.
 Preparation is successful only after the PR result is recorded and the workflow
 completes successfully. Starting a release set verifies all submitted generated
-files against the merged revision as well as the planned version edits.
+files against the selected commit as well as the planned version edits.
 
-Preparation opens the combined version-change PR. After it is merged, start the
-operation graph with `POST /api/releases/start-set`:
+Send the preparation ID to `POST /api/releases/set-targets` to get the prepared
+commit (`head`) and, when available, the merge commit (`merged`). Pass your choice
+to `POST /api/releases/start-set`.
 
 ```json
 {
   "preparationId": "<execution ID returned by prepare-set>",
-  "sourceSha": "<40-character merge commit SHA>"
+  "sourceSha": "<prepared or merged commit SHA>"
 }
 ```
 
 Each planned operation ID must match a configured operation in the stream.
-Operations receive their group's version and the merged source SHA. Configured
+Operations receive their group's version and the selected SHA. Configured
 workflow dependencies are combined with the plan's dependencies; the plan cannot
 remove a release gate. Include every configured dependency in the plan, including
 `release` where required. Release stays blocked until `publishWhen` publishes it.
 
-Beepboop verifies the version PR's merged status, head, target branch, and
-merge commit. The target must contain every planned file edit and package version.
+For a merge commit, Beepboop verifies the PR head, base branch and merge result. The target must contain every planned file edit and package version.
 It then journals the complete operation graph atomically before dispatch. Repeating
 `start-set` returns the same execution IDs; a different target is rejected.
 

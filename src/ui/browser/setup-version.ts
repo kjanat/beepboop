@@ -51,7 +51,7 @@ function companionEditor(parent: HTMLElement, plan: SetupPlan, initial: Stream['
 	const box = element('fieldset');
 	box.dataset.field = 'companionModules';
 	box.append(element('legend', 'Tag companion Go modules'));
-	hint(box, 'Push the selected modules’ version tags on the same release commit.');
+	hint(box, 'Each release pushes a version tag for every selected Go module at the release commit.');
 	const choices = [...new Set([...initial ?? [], ...modules.keys()])].map(id => {
 		const input = element('input');
 		input.type = 'checkbox';

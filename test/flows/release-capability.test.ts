@@ -110,11 +110,15 @@ async function release(repository: Repository, stream = 'main') {
 }
 
 async function rendered(component: 'Releases' | 'Repositories', query: string) {
-	const section = component === 'Releases' ? 'prepare' : 'repositories';
 	const context = { env: world.env, actor: adminSubject, query: Object.fromEntries(new URLSearchParams(query)) };
 	const data = component === 'Releases'
 		? await world.run(loaders.releases(context))
 		: await world.run(loaders.repositories(context));
+	return renderPage(component, query, data);
+}
+
+async function renderPage(component: 'Releases' | 'Repositories', query: string, data: unknown) {
+	const section = component === 'Releases' ? 'prepare' : 'repositories';
 	const loaded: unknown = await import(join(import.meta.dir, `../../src/components/${component}.astro`));
 	const container = await experimental_AstroContainer.create();
 	const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
@@ -124,6 +128,10 @@ async function rendered(component: 'Releases' | 'Repositories', query: string) {
 	const page = new Window();
 	page.document.body.innerHTML = html;
 	const shown = {
+		links: [...page.document.querySelectorAll('a')].map(link => link.getAttribute('href')),
+		preparations: [...page.document.querySelectorAll('form[data-action="start-set"]')].map(form =>
+			[...form.querySelectorAll('input[name="preparationId"]')].map(input => input.getAttribute('value'))
+		),
 		text: page.document.body.textContent.replace(/\s+/g, ' '),
 		buttons: [...page.document.querySelectorAll('button, a.button')].map(element => element.textContent.trim()),
 	};
@@ -154,7 +162,7 @@ test('a stream that only observes offers no release and every surface says what 
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(observed);
 	expect(form.text).toContain('Releases start on GitHub');
-	expect(form.buttons).toEqual(['Choose']);
+	expect(form.buttons).toEqual(['Apply stream']);
 	const list = await rendered('Repositories', '');
 	expect(list.text).toContain(observed);
 	expect(list.buttons).not.toContain('Prepare a release');
@@ -193,6 +201,7 @@ test('the form names the last release an observing stream recorded', async () =>
 	expect(recorded?.version).toBe('0.13.1');
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain('Last recorded release: 0.13.1');
+	expect(form.links).toContain(`/executions?execution=${recorded?.id}#${recorded?.id}`);
 });
 
 test('a tag-versioned stream with a publishing workflow goes straight to a release execution', async () => {
@@ -224,7 +233,7 @@ test('a tag-versioned stream with a publishing workflow goes straight to a relea
 
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Release']);
+	expect(form.buttons).toEqual(['Apply stream', 'Start release for main']);
 	expect((await rendered('Repositories', '')).buttons).toContain('Prepare a release');
 
 	const cli = await runCli(['release', 'minor', '--repository', repository.name], [false]);
@@ -245,6 +254,8 @@ test('a tag-versioned stream whose workflow publishes no version tag waits for y
 	const planned = await api('/api/releases/plan', request);
 	expect(planned.status).toBe(200);
 	expect(decodeSync(looseStruct({ starts: Schema.Boolean }), planned.body)).toMatchObject({ starts: false });
+	const form = await rendered('Releases', `?repository=${repository.id}`);
+	expect(form.buttons).toEqual(['Apply stream', 'Prepare release for main']);
 	const forced = await api('/api/releases/prepare', {
 		...request,
 		sourceSha: text(planned.body, 'sourceSha'),
@@ -270,6 +281,59 @@ async function configuredWidget(change: (main: Record<string, unknown>) => void)
 	return repository;
 }
 
+test('prepared sets from renamed streams stay separate from the selected stream', async () => {
+	const repository = await configuredWidget(() => {});
+	const context = { env: world.env, actor: adminSubject, query: { repository: String(repository.id), stream: 'main' } };
+	const data = await world.run(loaders.releases(context));
+	const [record] = data.repositories;
+	if (!record?.configuration) throw new Error('Missing repository configuration');
+	const { streams } = record.configuration;
+	const preparation = (id: string, stream: string) => ({
+		id,
+		stream,
+		repositoryId: record.id,
+		repository: record.name,
+		createdAt: 1,
+		state: 'succeeded',
+		preparation: {
+			result: { kind: 'pull-request', url: `https://github.com/${record.name}/pull/${id === 'historical' ? 42 : 43}` },
+			plan: { _tag: 'ReleaseSet', groups: [{ packages: ['widget'], version: '2.0.1' }] },
+		},
+	});
+	const view = {
+		...data,
+		repositories: [{
+			...record,
+			configuration: {
+				...record.configuration,
+				streams: { ...streams, preview: Object.values(streams)[0] },
+			},
+		}],
+		executions: [
+			preparation('current', 'main'),
+			preparation('other', 'preview'),
+			preparation('historical', 'formerly-main'),
+			{ ...preparation('failed', 'formerly-main'), state: 'failed' },
+			{ ...preparation('unrelated', 'legacy'), repositoryId: record.id + 1 },
+			{ ...preparation('single', 'legacy'), preparation: { plan: { _tag: 'Single' } } },
+		],
+	};
+	const form = await renderPage('Releases', '', view);
+	expect(form.preparations).toEqual([['current'], ['historical']]);
+	expect(form.text).toContain('formerly-main');
+	expect(form.text).toContain('widget2.0.1');
+	expect(form.links).toContain('https://github.com/octo/widget/pull/42');
+	const switched = await renderPage('Releases', '', { ...view, selectedStreamName: 'preview' });
+	expect(switched.preparations).toEqual([['other'], ['historical']]);
+	const onlyHistorical = await renderPage('Releases', '', {
+		...view,
+		executions: [preparation('historical', 'formerly-main')],
+	});
+	expect(onlyHistorical.preparations).toEqual([['historical']]);
+	expect(onlyHistorical.links).not.toContain('https://github.com/octo/widget/pull/43');
+	expect(onlyHistorical.buttons).toContain('Choose release commit');
+});
+
 test('a stream that prepares names where the version lands', async () => {
 	const repository = await configuredWidget(() => {});
 	const summary = 'Beepboop opens a version PR that writes the new version of main to the package manifests.';
@@ -281,7 +345,7 @@ test('a stream that prepares names where the version lands', async () => {
 	});
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Release']);
+	expect(form.buttons).toEqual(['Apply stream', 'Prepare release for main']);
 });
 
 test('a stream that commits its version says so', async () => {
@@ -350,7 +414,7 @@ test('a stream without any workflow asks for a publishing workflow', async () =>
 	expect([planned.status, refusal(planned.body)]).toEqual([422, summary]);
 	const form = await rendered('Releases', `?repository=${repository.id}`);
 	expect(form.text).toContain(summary);
-	expect(form.buttons).toEqual(['Choose', 'Open release setup']);
+	expect(form.buttons).toEqual(['Apply stream', 'Open release setup']);
 	const cli = await runCli(['release', '1.1.0', '--repository', repository.name, '--json']);
 	expect(cli.exitCode).not.toBe(0);
 	expect(cli.stdout.join('')).toContain(summary);
