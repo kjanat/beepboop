@@ -1518,3 +1518,41 @@ form[inert] {
 	color: #fff;
 	border-color: #938ec7;
 }
+@media (max-width: 700px) {
+	.notification-history table, .notification-history tbody {
+		display: block;
+	}
+	.notification-history thead {
+		position: absolute;
+		clip-path: inset(50%);
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+	.notification-history tr {
+		display: grid;
+		padding: 12px;
+		margin-bottom: 12px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 12px;
+	}
+	.notification-history td {
+		display: grid;
+		grid-template-columns: 6rem minmax(0, 1fr);
+		gap: 6px;
+		align-items: baseline;
+		justify-items: start;
+		padding: 5px 0;
+		border: 0;
+		overflow-wrap: anywhere;
+	}
+	.notification-history td::before {
+		content: attr(data-label);
+		color: var(--muted);
+		font-size: 13px;
+	}
+	.notification-history small {
+		grid-column: 2;
+	}
+}
