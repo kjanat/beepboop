@@ -23,7 +23,7 @@ export const sectionPages = {
 	overview: {
 		path: '/',
 		nav: 'Overview',
-		title: 'What needs to ship?',
+		title: 'Release overview',
 		description: 'Follow releases from preparation to every required publication.',
 	},
 	repositories: {
@@ -48,13 +48,13 @@ export const sectionPages = {
 		path: '/releases',
 		nav: 'Prepare a release',
 		title: 'Prepare a release',
-		description: 'Choose what to release, review the changes, then open a version PR.',
+		description: 'Select a repository and release stream to prepare a version change or start a release.',
 	},
 	executions: {
 		path: '/executions',
-		nav: 'Executions',
-		title: 'Executions',
-		description: 'See what shipped, what is waiting, and what needs your attention.',
+		nav: 'Workflow runs',
+		title: 'Workflow runs',
+		description: 'Track workflow runs, review publication failures and retry releases.',
 	},
 	winget: {
 		path: '/winget',
@@ -72,13 +72,13 @@ export const sectionPages = {
 		path: '/activity',
 		nav: 'Activity',
 		title: 'Activity',
-		description: 'The history of executions, grant changes, and workflow requests.',
+		description: 'Review workflow runs and access changes.',
 	},
 	security: {
 		path: '/security',
 		nav: 'Authenticators',
-		title: 'Authenticators',
-		description: 'Use an authenticator to approve credential changes and grants.',
+		title: 'Authenticators and CLI sessions',
+		description: 'Manage authenticators and sign out CLI sessions.',
 	},
 } as const satisfies Record<Section, SectionPage>;
 
@@ -88,3 +88,8 @@ export function sectionAt(path: string): Section | undefined {
 }
 
 export const dashboardPaths: ReadonlySet<string> = new Set(sections.map(entry => sectionPages[entry].path));
+
+export function executionHref(id: string): string {
+	const encoded = encodeURIComponent(id);
+	return `${sectionPages.executions.path}?execution=${encoded}#${encoded}`;
+}

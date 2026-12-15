@@ -255,7 +255,7 @@ export const executionEndpoints = {
 					service.coordinators.recover(found.repositoryId, found.id, input.recovery, {
 						kind: 'admin',
 						subject: actor,
-					})
+					}, input.tagSnapshot)
 				),
 				Effect.map(executionViewOf),
 			),

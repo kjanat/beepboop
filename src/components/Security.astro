@@ -40,8 +40,8 @@ const { data } = Astro.props;
 			<h2>{key.label}</h2>
 			<p>
 				{data.keys.length === 1
-					? 'Keep this authenticator. At least one must remain enrolled.'
-					: 'Available to authorize credential and grant changes.'}
+					? 'Add another authenticator before removing this one.'
+					: 'Removing this authenticator stops it from approving future changes.'}
 			</p>
 		</div>
 		{data.keys.length > 1 && (
@@ -63,6 +63,7 @@ const { data } = Astro.props;
 		{!!data.cliSessions.length && (
 			<form
 				data-action="cli-revoke-all"
+				data-count={data.cliSessions.length}
 				method="post"
 				action={routes.cliSessionsRevokeAll.path}
 			>
@@ -70,7 +71,11 @@ const { data } = Astro.props;
 			</form>
 		)}
 	</div>
-	<p>Each login lasts until it is revoked here or with beepboop auth logout.</p>
+	<p>
+		Revoke a login here or run <code>beepboop auth logout</code> to end that
+		terminal’s access immediately. Run
+		<code>beepboop auth login</code> to reconnect.
+	</p>
 	{data.cliSessions.length ? (
 		<ul class="session-list">
 			{data.cliSessions.map(session => (

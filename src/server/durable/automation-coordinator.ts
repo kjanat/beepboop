@@ -523,10 +523,14 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		);
 	}
 
-	recover(id: ExecutionId, action: RecoveryAction, actor: Actor): Promise<Execution> {
-		return this.serial(ExecutionControl.use(control => control.recover(id, action, actor)), 'coordinator.recover', {
-			executionId: id,
-		});
+	recover(id: ExecutionId, action: RecoveryAction, actor: Actor, tagSnapshot?: string): Promise<Execution> {
+		return this.serial(
+			ExecutionControl.use(control => control.recover(id, action, actor, tagSnapshot)),
+			'coordinator.recover',
+			{
+				executionId: id,
+			},
+		);
 	}
 	cancel(id: ExecutionId, actor: Actor): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.cancel(id, actor)), 'coordinator.cancel', {

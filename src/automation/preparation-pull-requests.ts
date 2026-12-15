@@ -276,6 +276,48 @@ export function commitVersion<R = never>(
 		return { url: `https://github.com/${name}/commit/${commit}`, head: commit, kind: 'commit' as const };
 	});
 }
+function versionPull(
+	gateway: RepositoryGateway,
+	repository: string,
+	repositoryId: number,
+	result: { url: string },
+	token: string,
+) {
+	return Effect.gen(function*() {
+		const number = yield* pullRequestNumber(repository, result.url, 'version PR');
+		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+			...restRepository(repository),
+			pull_number: number,
+		});
+		if (pull.base.repo.id !== repositoryId) {
+			return yield* precondition('The version PR belongs to a different repository.');
+		}
+		return pull;
+	});
+}
+
+export function releaseSetTargets(
+	gateway: RepositoryGateway,
+	repository: string,
+	repositoryId: number,
+	result: { url: string; head: string },
+) {
+	return Effect.gen(function*() {
+		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
+		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
+		if (pull.head.sha !== result.head) return yield* precondition('The version PR changed. Prepare the release again.');
+		const merged = pull.merged && pull.base.ref === pull.base.repo.default_branch
+			? yield* gateway.mergeCommit(repository, pull.number, token)
+			: undefined;
+		const branch = pull.head.repo.id === repositoryId
+			? yield* readGitRef(gateway, repository, 'heads', pull.head.ref, token)
+			: undefined;
+		const head = branch?.object.sha === result.head ? result.head : undefined;
+		if (!head && !merged) return yield* precondition('The prepared branch is unavailable. Prepare a new version PR.');
+		return { repository, number: pull.number, head, merged, branch: pull.head.ref };
+	});
+}
+
 /** Bind release execution to the merged version PR. */
 function mergedPreparationPull(
 	gateway: RepositoryGateway,
@@ -285,14 +327,10 @@ function mergedPreparationPull(
 	token: string,
 ): Effect.Effect<{ mergeSha: string; base: string; defaultBranch: string; head: string }, DomainError> {
 	return Effect.gen(function*() {
-		const number = yield* pullRequestNumber(repository, result.url, 'version PR');
-		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
-			...restRepository(repository),
-			pull_number: number,
-		});
-		const base = pull.base;
+		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
+		const { number, base } = pull;
 		const mergeSha = pull.merged === true ? yield* gateway.mergeCommit(repository, number, token) : undefined;
-		if (!mergeSha || base.repo.id !== repositoryId) {
+		if (!mergeSha) {
 			return yield* precondition('The version PR is not merged');
 		}
 		return { mergeSha, base: base.ref, defaultBranch: base.repo.default_branch, head: pull.head.sha };
@@ -305,19 +343,14 @@ export function preparedSnapshot(
 	result: { url: string; head: string },
 	target: string,
 	extraPaths: string[] = [],
-): Effect.Effect<Snapshot, DomainError> {
+) {
 	return Effect.gen(function*() {
-		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
-		const pull = yield* mergedPreparationPull(gateway, repository, repositoryId, result, token);
-		if (pull.head !== result.head) return yield* precondition('The version PR is not merged');
-		if (pull.mergeSha !== (yield* Effect.fromResult(sha(target)))) {
-			return yield* precondition('Target is not the merged preparation revision');
+		const { head, merged, branch } = yield* releaseSetTargets(gateway, repository, repositoryId, result);
+		if (target !== head && target !== merged) {
+			return yield* precondition('Choose the prepared PR commit or its merge commit.');
 		}
 		const snapshot = yield* repositorySnapshot(gateway, repository, repositoryId, target, extraPaths);
-		if (pull.base !== snapshot.repository.defaultBranch) {
-			return yield* precondition('Preparation was merged into a different branch');
-		}
-		return snapshot;
+		return { snapshot, workflowBranch: target === merged ? undefined : branch };
 	});
 }
 export function preparationMerge(

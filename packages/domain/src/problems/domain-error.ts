@@ -19,7 +19,14 @@ export const resources = [
 ] as const;
 export type Resource = (typeof resources)[number];
 
-export const conflictKinds = ['stale-plan', 'stale-revision', 'stale-version', 'override-digest', 'protocol'] as const;
+export const conflictKinds = [
+	'stale-plan',
+	'stale-revision',
+	'stale-version',
+	'override-digest',
+	'release-tag',
+	'protocol',
+] as const;
 export const identityIssuers = ['github-actions', 'openauth'] as const;
 export type IdentityIssuer = (typeof identityIssuers)[number];
 export const services = ['github', 'registry', 'd1', ...identityIssuers] as const;
@@ -49,6 +56,12 @@ export const apiError = Schema.Union([
 		kind: Schema.Literals(conflictKinds),
 		expected: Schema.optional(Schema.String),
 		actual: Schema.optional(Schema.String),
+		tagConflict: Schema.optional(mutableStruct({
+			tags: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })),
+			repository: Schema.String,
+			commit: Schema.String,
+			distribution: Schema.Boolean,
+		})),
 	}),
 	mutableStruct({ code: Schema.Literal('precondition'), diagnostics: mutableArray(diagnostic) }),
 	mutableStruct({

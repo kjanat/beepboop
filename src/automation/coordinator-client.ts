@@ -69,7 +69,7 @@ export interface CoordinatorRpc {
 	approvalReadiness(id: ExecutionId): Promise<unknown>;
 	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
 	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<unknown>;
-	recover(id: ExecutionId, action: RecoveryAction, actor: Actor): Promise<unknown>;
+	recover(id: ExecutionId, action: RecoveryAction, actor: Actor, tagSnapshot?: string): Promise<unknown>;
 	cancel(id: ExecutionId, actor: Actor): Promise<unknown>;
 	wake(): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
@@ -210,6 +210,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		id: ExecutionId,
 		action: RecoveryAction,
 		actor: Actor,
+		tagSnapshot?: string,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly cancel: (repositoryId: number, id: ExecutionId, actor: Actor) => Effect.Effect<Execution, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
@@ -340,8 +341,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
 			resolveChecks: (repositoryId, id, choice, actor) =>
 				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),
-			recover: (repositoryId, id, action, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor)),
+			recover: (repositoryId, id, action, actor, tagSnapshot) =>
+				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor, tagSnapshot)),
 			cancel: (repositoryId, id, actor) => call(executionSchema, repositoryId, rpc => rpc.cancel(id, actor)),
 			wake: repositoryId => send(repositoryId, rpc => rpc.wake()),
 			receive: (repositoryId, delivery, event) => send(repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),

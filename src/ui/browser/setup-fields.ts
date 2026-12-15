@@ -211,7 +211,7 @@ export function workflow(
 	existingTriggers.dataset.field = 'existingTriggers';
 	const triggerHelp = hint(
 		controls,
-		'Replacing triggers stops this workflow from running automatically on pushes or tags. Preview shows the exact changes.',
+		'Replacing triggers removes automatic runs on pushes and tags. Review the trigger changes in the setup PR preview.',
 	);
 	const mappings = element('div');
 	mappings.dataset.field = 'publicationSteps';
@@ -429,7 +429,7 @@ export function workflow(
 			? 'A release job and the Beepboop integration will be generated automatically.'
 			: !selection().packages.length && tagPrefix?.value
 			? 'This job pushes the version tag.'
-			: 'Keep the commands from the existing workflow.';
+			: 'Run the commands in the existing workflow.';
 		explanation.dataset.tone = managed && reasons.length ? 'error' : 'info';
 		visible(filename, creating && !managed);
 		filename.required = creating && !managed;

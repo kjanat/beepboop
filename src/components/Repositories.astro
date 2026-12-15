@@ -3,6 +3,7 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
+import Icon from '@/components/Icon.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
 import { winget } from '@/domain/destinations.ts';
@@ -34,6 +35,12 @@ const selected = data.selectedRepositoryName;
 const repositories = [...data.repositories.readable].sort((left, right) =>
 	Number(right.name === selected) - Number(left.name === selected)
 );
+function setupLabel(repository: RepositoryRecord) {
+	if (repository.configuration) return 'Edit release setup';
+	return data.setupPullRequestUrls.has(repository.id)
+		? 'Edit setup proposal'
+		: 'Configure releases';
+}
 function listsPackages(repository: RepositoryRecord) {
 	return repository.inventory.packages.some(publishable)
 		|| Boolean(repository.configuration?.winget)
@@ -77,9 +84,9 @@ function wingetDestination(repository: RepositoryRecord) {
 <article>
 	<h2>Connect a repository</h2>
 	<p>
-		First install the Beepboop GitHub App on the repository. Inspection reads
-		its packages and workflows; the setup pull request lets you review its
-		release configuration.
+		Install the Beepboop GitHub App first. Inspecting a repository saves its
+		package and workflow inventory in Beepboop. You can then preview release
+		settings before opening a pull request.
 	</p>
 	<form
 		data-action="discover"
@@ -160,9 +167,9 @@ function wingetDestination(repository: RepositoryRecord) {
 					<a
 						class="button"
 						href={data.setupPullRequestUrls.get(repository.id)}
-						aria-label={`Review setup PR of ${repository.name}`}
+						aria-label={`Review setup PR for ${repository.name}`}
 					>
-						Review setup PR ↗
+						Review setup PR <Icon name="external" />
 					</a>
 				)}
 				{starting(repository) !== undefined && (
@@ -183,12 +190,11 @@ function wingetDestination(repository: RepositoryRecord) {
 				data-repository={repository.name}
 				class="release-setup"
 			>
-				<button class="primary">
-					{repository.configuration
-						? 'Edit release setup'
-						: data.setupPullRequestUrls.get(repository.id)
-						? 'Refresh setup proposal'
-						: 'Configure releases'}
+				<button
+					class="primary"
+					aria-label={`${setupLabel(repository)} for ${repository.name}`}
+				>
+					{setupLabel(repository)}
 				</button>
 			</form>
 			<div class="repository-grid">
@@ -413,13 +419,18 @@ function wingetDestination(repository: RepositoryRecord) {
 				<details
 					data-gates
 					data-repository-id={repository.id}
+					data-repository={repository.name}
 					data-stream={stream}
 				>
-					<summary aria-label={`Release gates of ${repository.name} ${stream}`}>
+					<summary aria-label={`Release gates: ${stream} for ${repository.name}`}>
 						Release gates: {stream}
 					</summary>
 					<form>
-						<p class="gate-commit hint">Loading…</p>
+						<p class="hint">
+							Skipping a gate lets releases on this stream proceed without
+							passing that check until you restore it.
+						</p>
+						<p class="gate-commit hint">Loading release gates…</p>
 						<table hidden>
 							<thead>
 								<tr>

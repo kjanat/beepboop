@@ -55,8 +55,8 @@ export class Store {
 	succeededExecutions() {
 		return this.executionStore.succeededExecutions();
 	}
-	readExecutions(repositoryId?: number) {
-		return this.executionStore.readExecutions(repositoryId);
+	readExecutions(repositoryId?: number, linkedId?: string) {
+		return this.executionStore.readExecutions(repositoryId, linkedId);
 	}
 	activity(): Effect.Effect<ActivityEntry[], DomainError> {
 		return this.auditLog.recent();

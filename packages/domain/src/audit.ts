@@ -48,6 +48,8 @@ export const auditActions = [
 	'execution.quarantined',
 	'execution.reconcile',
 	'execution.redispatch',
+	'execution.redispatch-anyway',
+	'execution.redispatch-retag',
 	'execution.release',
 	'execution.retry',
 	'execution.start',

@@ -85,10 +85,10 @@ export function releaseStatus(release: ReleaseSummary): Status {
 
 export function executionLabel(operation: string): string {
 	return operation === prepareOperation
-		? 'Preparation execution'
+		? 'Version preparation'
 		: operation === releaseOperation
-		? 'Release execution'
-		: `${operation} execution`;
+		? 'Release run'
+		: `${operation} run`;
 }
 
 const repositoryStatuses = {

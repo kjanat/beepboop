@@ -104,28 +104,31 @@ test('the repository page lists the release gates of a stream and switches one o
 	details.open = true;
 	details.dispatchEvent(new window.Event('toggle'));
 	await settled(() => details.querySelectorAll('tbody tr').length > 0);
-	expect(details.querySelector('.gate-commit')?.textContent).toBe(`Commit ${raised.sha.slice(0, 7)} · 1.1.0`);
+	expect(details.querySelector('.gate-commit')?.textContent).toBe(`Commit ${raised.sha.slice(0, 12)} · 1.1.0`);
+	const commitLink = details.querySelector('.gate-commit a');
+	expect(commitLink?.getAttribute('href')).toBe(`https://github.com/${repository.name}/commit/${raised.sha}`);
+	expect(commitLink?.getAttribute('target')).toBe('_blank');
 	expect(rows(details)).toEqual([
-		['commit signature', 'verified', 'Switch off'],
-		['check test', 'running', 'Switch off'],
-		['package metadata', 'incomplete (titled)', 'Switch off'],
+		['commit signature', 'verified', 'Skip gate'],
+		['check test', 'running', 'Skip gate'],
+		['package metadata', 'incomplete (titled)', 'Skip gate'],
 	]);
 	expect(details.querySelectorAll('tbody tr')[2]?.querySelector('.badge')?.getAttribute('title')).toBe(
 		'widget (package.json) lacks license',
 	);
 
-	const off = details.querySelector('button[aria-label="Switch off check test"]');
+	const off = details.querySelector('button[aria-label="Skip gate for check test on octo/widget / main"]');
 	if (!(off instanceof window.HTMLButtonElement)) throw new Error('Expected a switch');
 	off.click();
 	await settled(() => rows(details)[1]?.[1] !== 'running');
-	expect(rows(details)[1]).toEqual(['check test', 'off (titled)', 'Switch on']);
+	expect(rows(details)[1]).toEqual(['check test', 'off (titled)', 'Restore gate']);
 	expect(details.querySelectorAll('tbody tr')[1]?.querySelector('.badge')?.getAttribute('title')).toMatch(
 		/^Switched off by .+ on \d{4}-\d\d-\d\dT.+Z\. Gate: running$/,
 	);
 
-	const on = details.querySelector('button[aria-label="Switch on check test"]');
+	const on = details.querySelector('button[aria-label="Restore gate for check test on octo/widget / main"]');
 	if (!(on instanceof window.HTMLButtonElement)) throw new Error('Expected a switch');
 	on.click();
-	await settled(() => rows(details)[1]?.[2] === 'Switch off');
-	expect(rows(details)[1]).toEqual(['check test', 'running', 'Switch off']);
+	await settled(() => rows(details)[1]?.[2] === 'Skip gate');
+	expect(rows(details)[1]).toEqual(['check test', 'running', 'Skip gate']);
 }, 60_000);

@@ -15,6 +15,7 @@ import type { ExecutionState, ExecutionView } from '@/contract/views.ts';
 import { executionStates, recoveryActions, retiredStates } from '@/contract/views.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
 import type { Operation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -31,7 +32,13 @@ function subcommand(group: ExecutionsGroupName, name: string, current: string, d
 }
 
 const publishedSha = flag.string({ pattern: approvalShaPattern });
-const recoveryVerb = { reconcile: 'Reconciling', retry: 'Retrying', redispatch: 'Dispatching' } as const;
+const recoveryVerb = {
+	reconcile: 'Reconciling',
+	retry: 'Retrying',
+	redispatch: 'Dispatching',
+	'redispatch-anyway': 'Dispatching despite the tag conflict',
+	'redispatch-retag': 'Dispatching with tag moves approved',
+} as const;
 const checkVerb = {
 	rerun: 'Rerunning the checks of',
 	skip: 'Skipping the checks of',
@@ -314,19 +321,22 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				group,
 				'recover',
 				'recover',
-				'Reconcile an execution, retry it, or run the current workflow for its release commit',
+				'Sync a run with GitHub, retry it or run the latest workflow',
 			)
 				.details(
 					[
-						'`reconcile` rereads the execution from GitHub. `retry` re-runs the failed jobs of its workflow run, or dispatches a new workflow run.',
-						'`redispatch` runs the workflow at the head of the stream workflow ref for a failed or cancelled release whose version tags already target its release commit. The workflow must check out the `sourceSha` from `actions/begin`. Use it when the fix for the failure is in the workflow and the version tag cannot move. The command follows the release.',
+						'`reconcile` checks GitHub for updates. `retry` reruns failed jobs or starts a new run.',
+						'`redispatch` runs the latest workflow on the original release commit. The workflow must check out `sourceSha` from `actions/begin`.',
+						'For unpublished releases with conflicting tags, `redispatch-anyway` leaves tags on their current commits. Use `redispatch-retag --tag-snapshot SNAPSHOT` to move them at publication. Copy `problem.actual` from the conflict response with `--json`.',
+						'The CLI follows releases. For other tasks, it prints the current status and exits.',
 					].join('\n\n'),
 				)
 				.example('beepboop executions recover EXECUTION_ID --action retry', 'Re-run the failed jobs')
 				.example(
 					'beepboop executions recover EXECUTION_ID --action redispatch',
-					'Release the tagged commit with the current workflow',
+					'Release the original commit with the current workflow',
 				)
+				.flag('tag-snapshot', flag.string().describe('Reviewed tag snapshot from the redispatch conflict'))
 				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
 					'action',
 					flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
@@ -338,10 +348,17 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 						const recovered = yield* step(
 							out,
 							`${recoveryVerb[flags.action]} ${look.id(args.id)}`,
-							client.call(routes.executionsRecover, { id: args.id, recovery: flags.action }),
+							client.call(routes.executionsRecover, {
+								id: args.id,
+								recovery: flags.action,
+								tagSnapshot: flags['tag-snapshot'],
+							}),
 							execution => `${look.id(execution.id)} is ${execution.state}`,
 						);
-						if (flags.action !== 'redispatch' || out.jsonMode || recovered.version === undefined) {
+						if (
+							(flags.action === 'retry' || flags.action === 'reconcile') || out.jsonMode
+							|| recovered.operation !== releaseOperation || recovered.version === undefined
+						) {
 							return yield* executionView(out, recovered);
 						}
 						return yield* followRelease(client, out, {

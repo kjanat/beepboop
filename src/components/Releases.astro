@@ -3,11 +3,13 @@ import { Effect } from 'effect';
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
+import Icon from '@/components/Icon.astro';
 import RepositoryPicker from '@/components/RepositoryPicker.astro';
 import { routes } from '@/contract/routes.ts';
 import type { Status } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId, publishablePackages } from '@/domain/package-identity.ts';
+import { packageLabel } from '@/domain/package-label.ts';
 import { readiness } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import type { SemanticVersionIncrement } from '@/domain/version-request.ts';
@@ -21,7 +23,7 @@ import {
 import { bumpedVersion, recommendedVersion } from '@/release/domain/version.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
-import { sectionPages } from '@/server/sections.ts';
+import { executionHref, sectionPages } from '@/server/sections.ts';
 import { workflowChoices } from '@/server/views/workflows.ts';
 import { primaryStatus } from '@/ui/destinations.ts';
 
@@ -102,17 +104,48 @@ function packageStatuses(pkg: Package): Status[] {
 		? [published, { tone: 'neutral', label: `Manifest ${pkg.version}` }]
 		: [published];
 }
-const preparations = data.executions.filter(e =>
-	e.state === 'succeeded' && e.repositoryId === repository?.id
-	&& e.preparation?.plan._tag === 'ReleaseSet'
+const releaseAction = stream?.versionScope === 'per-package'
+	? 'Prepare release set'
+	: capability?.kind === 'releases' && capability.automatic
+	? 'Start release'
+	: 'Prepare release';
+const started = new Map(
+	data.executions.flatMap(e =>
+		e.releaseSet ? [[e.releaseSet.preparationId, e.id] as const] : []
+	),
 );
+const preparations = data.executions.flatMap(e => {
+	const result = e.preparation?.result;
+	if (
+		e.state !== 'succeeded' || e.repositoryId !== repository?.id
+		|| e.preparation?.plan._tag !== 'ReleaseSet'
+		|| result?.kind !== 'pull-request'
+		|| (e.stream !== streamName && capabilities.has(e.stream))
+	) return [];
+	const number = URL.parse(result.url)?.pathname.split('/').at(-1);
+	return [{
+		id: e.id,
+		stream: e.stream,
+		createdAt: e.createdAt,
+		groups: e.preparation.plan.groups,
+		number,
+		url: result.url,
+		run: started.get(e.id),
+	}];
+});
+const sections = [
+	{ title: `Version PRs for ${streamName}`, current: true },
+	{ title: 'Previous streams', current: false },
+].map(section => ({
+	...section,
+	sets: preparations.filter(e => (e.stream === streamName) === section.current),
+})).filter(section => section.sets.length);
 ---
 {!repository ? (
 	<article class="empty">
 		<h2>Configure a repository first</h2>
 		<p>
-			A release needs a repository configuration that describes its packages and
-			workflows.
+			Choose the packages and workflows to release.
 		</p>
 		<a class="button primary" href={sectionPages.repositories.path}
 		>Set up a repository</a>
@@ -134,11 +167,10 @@ const preparations = data.executions.filter(e =>
 					 ))}
 				 </select>
 			 </label>
-			 <button>Choose</button>
+			 <button>Apply stream</button>
 		 </form>
 		 <p class="hint">
-			 A release stream groups packages and workflows that release together.
-			 These choices come from this repository's configuration.
+			 Apply a stream to preview its packages and workflows.
 		 </p>
 		 {capability && !releasable(capability) && (
 			 <article data-release={capability.kind}>
@@ -152,8 +184,8 @@ const preparations = data.executions.filter(e =>
 					 <p>
 						 Last recorded release: {recorded.version}
 						 <Arrow
-							 href={`${sectionPages.executions.path}#${encodeURIComponent(recorded.id)}`}
-							 label={`Open the execution of ${recorded.version}`}
+							 href={executionHref(recorded.id)}
+							 label={`View release run for ${recorded.version}`}
 						 />
 					 </p>
 				 )}
@@ -169,16 +201,18 @@ const preparations = data.executions.filter(e =>
 		 )}
 		 {capability && releasable(capability) && (
 			 <article data-release={capability.kind}>
-				 <h2>Choose the next version</h2>
+				 <h2>Next version for {repository.name} / {streamName}</h2>
 				 <p>
-					 Releases
+					 Commit
 					 <Commit
 						 repository={repository.name}
 						 sha={repository.sha}
 						 label="Open commit on GitHub"
-					 />. {summary}
+					 />. {stream?.versionScope !== 'per-package' && summary}
 				 </p>
 				 <form
+					 data-source-sha={repository.sha}
+					 data-repository={repository.name}
 					 data-action={stream?.versionScope === 'per-package' ? 'release-set' : 'release-prepare'}
 					 method="post"
 					 action={stream?.versionScope === 'per-package'
@@ -190,8 +224,9 @@ const preparations = data.executions.filter(e =>
 					 {stream?.versionScope === 'per-package' ? (
 						 <>
 							 <p>
-								 Packages sharing a version source are selected together. Choose
-								 a version for each group you want to release.
+								 Select groups and set their versions. Packages with the same
+								 version source stay together. Start workflows after the version
+								 PR merges.
 							 </p>
 							 {groups.map(group => (
 								 <fieldset
@@ -226,8 +261,7 @@ const preparations = data.executions.filter(e =>
 							 ))}
 							 <h3>Workflows for this release</h3>
 							 <p class="hint">
-								 Assign each workflow to a selected version group. Required
-								 dependencies must also be assigned.
+								 Assign workflows and their dependencies to selected groups.
 							 </p>
 							 {workflows.filter(w => w.operation !== 'prepare').map(w => (
 								 <label>
@@ -261,13 +295,13 @@ const preparations = data.executions.filter(e =>
 										Version change
 										<select name="versionMode">
 											<option value="explicit">Set a version</option>
-											<option value="patch">
+											<option value="patch" data-version={bumps.patch}>
 												Patch — bug fixes{bump('patch')}
 											</option>
-											<option value="minor">
+											<option value="minor" data-version={bumps.minor}>
 												Minor — new features{bump('minor')}
 											</option>
-											<option value="major">
+											<option value="major" data-version={bumps.major}>
 												Major — breaking changes{bump('major')}
 											</option>
 											<option value="prerelease">Start a prerelease</option>
@@ -303,42 +337,51 @@ const preparations = data.executions.filter(e =>
 						)}
 					 <div class="actions">
 						 <button class="primary" name="step" value="prepare">
-							 Release
+							 {releaseAction} for {streamName}
 						 </button>
 					 </div>
 				 </form>
 			 </article>
 		 )}
-		 {!!preparations.length && (
-			 <article>
-				 <h2>Start a prepared release set</h2>
-				 <p>
-					 After merging its version PR, select the preparation and the full
-					 merged commit SHA. Beepboop verifies that the prepared contents match
-					 that commit.
-				 </p>
-				 <form
-					 data-action="start-set"
-					 method="post"
-					 action={routes.releasesStartSet.path}
-				 >
-					 <label>
-						 Preparation
-						 <select name="preparationId">
-							 {preparations.map(e => (
-								 <option value={e.id}>
-									 {`${e.repository} (${e.stream}) ${formatTime(e.createdAt)}`}
-								 </option>
-							 ))}
-						 </select>
-					 </label>
-					 <label>
-						 Merged commit
-						 <input name="sourceSha" pattern="[a-f0-9]{40}" required>
-					 </label>
-					 <button>Start prepared workflows</button>
-				 </form>
-			 </article>
-		 )}
+		 {sections.map(section => (
+			 <details class="version-prs" open={section.current}>
+				 <summary>{section.title} ({section.sets.length})</summary>
+				 {section.sets.map(e => (
+					 <article class="version-pr">
+						 <header>
+							 <h2>
+								 <a
+									 href={e.url}
+									 target="_blank"
+									 rel="noopener noreferrer"
+								 >Version PR #{e.number} <Icon name="external" /></a>
+							 </h2>
+							 <span class="hint">{e.stream} · {formatTime(e.createdAt)}</span>
+						 </header>
+						 <ul>
+							 {e.groups.flatMap(g => g.packages.map(name => (
+								 <li>
+									 <span>{packageLabel(name)}</span><code>{g.version}</code>
+								 </li>
+							 )))}
+						 </ul>
+						 {e.run ? <a href={executionHref(e.run)}>View workflow runs</a> : (
+								<form
+									data-action="start-set"
+									method="post"
+									action={routes.releasesSetTargets.path}
+								>
+									<input type="hidden" name="preparationId" value={e.id}>
+									<span class="hint"
+									>You can release directly from this PR without merging.</span>
+									<button class="primary">
+										Choose release commit
+									</button>
+								</form>
+							)}
+					 </article>
+				 ))}
+			 </details>
+		 ))}
 	 </>
  )}

@@ -253,8 +253,25 @@ export class ExecutionStore {
 			),
 		);
 	}
-	readExecutions(repositoryId?: number): Effect.Effect<(Readable<Execution> | UnreadableExecution)[], DomainError> {
+	readExecutions(
+		repositoryId?: number,
+		linkedId?: string,
+	): Effect.Effect<(Readable<Execution> | UnreadableExecution)[], DomainError> {
 		return this.executionRows(repositoryId).pipe(
+			Effect.filterOrElse(
+				rows => !linkedId || rows.some(row => row.id === linkedId),
+				rows =>
+					this.sql.all(
+						`SELECT ${executionColumns} FROM executions WHERE id=?${
+							repositoryId === undefined ? '' : ' AND repository_id=?'
+						}`,
+						linkedId,
+						...(repositoryId === undefined ? [] : [repositoryId]),
+					).pipe(
+						Effect.flatMap(extra => parse(mutableArray(executionRow), extra)),
+						Effect.map(extra => [...rows, ...extra]),
+					),
+			),
 			Effect.map(rows => {
 				const entries = readEach(
 					rows,

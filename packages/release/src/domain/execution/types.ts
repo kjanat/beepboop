@@ -113,6 +113,7 @@ export interface ExecutionCommonFields {
 	refPlan?: RefPlan;
 	confirmedTagOid?: string;
 	reclaims?: RefState[];
+	tagMoves?: RefState[];
 	discoveredPublicationIds?: string[];
 	moduleTags?: ModuleTag[];
 	packageTags?: FrozenPackageTag[];

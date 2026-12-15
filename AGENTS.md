@@ -51,3 +51,8 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 ## Some commands
 
 Format the code with `bunx @kjanat/fmt` from the project root.
+
+## CHANGELOG
+
+THIS REPO DOES NOT KEEP A FUCKING CHANGELOG.
+

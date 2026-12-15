@@ -4,6 +4,7 @@ import type { GateView, StreamGates } from '@/contract/views.ts';
 import { gateTone } from '@/contract/views.ts';
 import { formatActor } from '@/domain/audit.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
+import { githubHref } from '@/publication/domain/links.ts';
 import { api } from '@/ui/browser/api.ts';
 import { element, listen, node, Refused, report } from '@/ui/browser/dom.ts';
 import { decodeRouteRequestFromFormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
@@ -34,12 +35,23 @@ export function gates(details: HTMLDetailsElement): Effect.Effect<void, unknown>
 			{ repositoryId: details.dataset.repositoryId, stream: details.dataset.stream },
 		).pipe(Effect.mapError(() => new Refused({ message: 'The dashboard sent a malformed release gate target.' })));
 		const render = (view: StreamGates) => {
-			commit.textContent = `Commit ${view.commit.slice(0, 7)}${view.version ? ` · ${view.version}` : ''}`;
+			const repository = details.dataset.repository;
+			const link = node('a', view.commit.slice(0, 12));
+			if (repository) {
+				link.href = githubHref(repository, 'commit', view.commit);
+				link.target = '_blank';
+				link.rel = 'noopener noreferrer';
+				link.setAttribute('aria-label', `Open commit ${link.textContent} in ${repository} on GitHub in a new tab`);
+			}
+			commit.replaceChildren('Commit ', link, view.version ? ` · ${view.version}` : '');
 			body.replaceChildren(...view.gates.map(entry => {
 				const row = node('tr');
-				const toggle = node('button', entry.skipped ? 'Switch on' : 'Switch off');
+				const toggle = node('button', entry.skipped ? 'Restore gate' : 'Skip gate');
 				toggle.type = 'button';
-				toggle.setAttribute('aria-label', `${toggle.textContent} ${gateLabel(entry.gate)}`);
+				toggle.setAttribute(
+					'aria-label',
+					`${toggle.textContent} for ${gateLabel(entry.gate)} on ${details.dataset.repository} / ${stream}`,
+				);
 				listen(toggle, 'click', () =>
 					Effect.sync(() => {
 						toggle.disabled = true;

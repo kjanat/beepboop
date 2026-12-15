@@ -1,8 +1,10 @@
 ---
+import Icon from '@/components/Icon.astro';
 import { routes } from '@/contract/routes.ts';
-import { recoveryActionLabels } from '@/contract/views.ts';
 
-interface Props { id: string }
+interface Props {
+	id: string;
+}
 const { id } = Astro.props;
 const dialog = `recovery-setup-${id}`;
 ---
@@ -12,15 +14,20 @@ const dialog = `recovery-setup-${id}`;
 	data-recovery-setup={dialog}
 	aria-haspopup="dialog"
 	aria-controls={dialog}
-	aria-label={`${recoveryActionLabels.redispatch}: add workflow dispatch`}
+	aria-label="Enable manual runs"
 	aria-describedby={`${dialog}-hint`}
 >
-	<span aria-hidden="true">⚠</span>
-	{recoveryActionLabels.redispatch}
-	<span class="recovery-setup-hint" id={`${dialog}-hint`} role="tooltip">Add workflow dispatch</span>
+	<Icon name="executions" />
+	Enable manual runs
+	<span class="recovery-setup-hint" id={`${dialog}-hint`} role="tooltip"
+	>Review the workflow change before retrying</span>
 </button>
 <dialog id={dialog} class="recovery-setup" aria-labelledby={`${dialog}-title`}>
-	<h2 id={`${dialog}-title`}>Enable retry from the default branch</h2>
+	<h2 id={`${dialog}-title`}>Enable manual runs</h2>
+	<p>
+		Add a manual trigger to the default branch. Once merged, refresh this page
+		to restart the release.
+	</p>
 	<form
 		data-action="recovery-setup"
 		method="post"
@@ -30,8 +37,10 @@ const dialog = `recovery-setup-${id}`;
 		<input type="hidden" name="head" value="">
 		<p data-recovery-target aria-live="polite"></p>
 		<div class="recovery-setup-actions" data-recovery-options hidden>
-			<button name="delivery" value="direct">Commit directly</button>
-			<button name="delivery" value="pull-request">Open PR with auto-merge</button>
+			<button name="delivery" value="direct">Commit to default branch</button>
+			<button name="delivery" value="pull-request">
+				Open PR and request auto-merge
+			</button>
 		</div>
 		<p data-recovery-result hidden><a></a></p>
 		<button type="button" data-recovery-close>Close</button>
