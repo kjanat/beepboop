@@ -18,7 +18,7 @@ import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.
 import { configurationPath } from '@/domain/configuration/path.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
-import { parseIdentityUpgradingLegacyTypes } from '@/domain/package-identity.ts';
+import { parseIdentityUpgradingLegacyTypes, selectorKey } from '@/domain/package-identity.ts';
 import { textSchema as nonempty, stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import { presetReferencePattern } from '@/domain/preset.ts';
 import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
@@ -84,6 +84,7 @@ export const dispatchMode: BindingMode = 'dispatch';
 export const managerNameSchema = Schema.Literals(managerNames);
 
 const binding = {
+	releaseAssets: Schema.optional(strings),
 	outputs: Schema.optional(mutableArray(outputSchema)),
 	artifactInputs: Schema.optional(mutableArray(inputSchema)),
 	platform: Schema.optional(platformSchema),
@@ -279,6 +280,10 @@ function bindingSchema() {
 		}),
 		schedule: Schema.optional(cron),
 		publications: Schema.optional(packageReferences),
+		releaseAssets: Schema.optional(packageReferences).annotate({
+			description:
+				'Attach these npm publications from direct dependencies to the GitHub release after verifying their recorded digests',
+		}),
 		mode: Schema.optional(Schema.Literals(bindingModes)),
 		backfill: Schema.optional(Schema.Boolean).annotate({
 			description: 'Allow this standalone dispatch operation to run for an existing published release',
@@ -321,6 +326,7 @@ function bindingSchema() {
 		if (new Set(ids).size !== ids.length) issue(ctx, 'duplicate-identity', 'Duplicate output', ['outputs']);
 	});
 	return mapped(checked, Schema.toType(bindingValue), binding => ({
+		...(binding.releaseAssets ? { releaseAssets: binding.releaseAssets } : {}),
 		...(binding.outputs ? { outputs: binding.outputs } : {}),
 		...(binding.artifactInputs ? { artifactInputs: binding.artifactInputs } : {}),
 		...(binding.platform ? { platform: binding.platform } : {}),
@@ -546,6 +552,32 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 	const approved = (name: string): boolean =>
 		name === releaseOperation || (bindingOf(name)?.needs ?? []).some(approved);
 	for (const [name, operation] of operationsOf) {
+		if (operation.releaseAssets?.length) {
+			const location = [...where(name), 'releaseAssets'];
+			if (
+				operation.mode === observeMode || !approved(name)
+				|| !operation.publications?.some(id => id.startsWith('pkg:github/') || id.startsWith('github-release:'))
+			) {
+				issue(ctx, 'unknown-reference', 'Release assets require a dispatched GitHub release operation', location);
+			}
+			const seen = new Set<string>();
+			for (const [index, id] of operation.releaseAssets.entries()) {
+				const key = selectorKey(id);
+				const producers = (operation.needs ?? []).filter(need =>
+					bindingOf(need)?.publications?.some(ref => selectorKey(ref) === key)
+				);
+				if (!key.startsWith('pkg:npm/') || producers.length !== 1 || (id.startsWith('pkg:') && id !== key)) {
+					issue(
+						ctx,
+						'unknown-reference',
+						'Expected a versionless npm package published by exactly one direct dependency',
+						[...location, index],
+					);
+				}
+				if (seen.has(key)) issue(ctx, 'duplicate-identity', 'Duplicate release asset', [...location, index]);
+				seen.add(key);
+			}
+		}
 		for (const needed of operation.needs ?? []) {
 			if (bindingOf(needed)?.backfill) {
 				issue(ctx, 'reserved-operation', `Operation ${name} cannot depend on backfill ${needed}`, [

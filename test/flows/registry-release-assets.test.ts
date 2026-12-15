@@ -1,0 +1,142 @@
+import { expect, test } from 'bun:test';
+import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { one } from '@root/test/support/lists.ts';
+import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
+import type { World } from '@root/test/support/world.ts';
+import { eachWorld } from '@root/test/support/world.ts';
+import { Result } from 'effect';
+import { Automation } from '@/automation/service.ts';
+import { parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { releaseSchema } from '@/github/resources.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
+import { createExecution } from '@/release/domain/execution/execution.ts';
+
+let world: World;
+eachWorld(created => {
+	world = created;
+});
+
+test('GitHub publication verifies the package from the completed npm operation before publishing its draft', async () => {
+	const config = editableConfiguration();
+	config.streams.main.workflows = {
+		'github-release': {
+			file: 'github-release.yml',
+			mode: 'dispatch',
+			needs: ['release'],
+			releaseAssets: ['pkg:npm/widget'],
+			publications: ['pkg:github/octo/widget'],
+		},
+	};
+	const repository = world.github.create('octo/widget', {
+		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
+		'.github/beepboop.json': JSON.stringify(config),
+		'.github/workflows/publish.yml': publishWorkflow,
+		'.github/workflows/github-release.yml': publishWorkflow,
+	});
+	const bytes = 'published widget';
+	const integrity = 'sha512-' + new Bun.CryptoHasher('sha512').update(bytes).digest('base64');
+	world.npm.publish('widget', '1.0.0', 'latest', integrity);
+	const app = await world.run(Automation);
+	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
+	const sourceSha = ready.sha, version = '1.0.0';
+	const parent = await world.run(
+		createExecution(ready, {
+			stream: defaultStreamName,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version },
+			sourceSha,
+			version,
+		}),
+	);
+	parent.state = 'running';
+	parent.runId = 9001;
+	parent.runAttempt = 1;
+	repository.runs.push({
+		id: 9001,
+		path: '.github/workflows/publish.yml',
+		event: 'workflow_dispatch',
+		headSha: sourceSha,
+		headBranch: 'main',
+		status: 'completed',
+		conclusion: 'success',
+		attempt: 1,
+		title: 'Check',
+		inputs: {},
+	});
+	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), sourceSha, true);
+	const coordinator = world.coordinator(repository);
+	await coordinator.enqueue(parent);
+	await world.wait(20_000);
+	const draft = one(repository.releases, 'draft');
+	const run = one(
+		repository.runs.filter(run => run.path === '.github/workflows/github-release.yml'),
+		'GitHub release run',
+	);
+	run.status = 'in_progress';
+	const identity = runIdentity(repository, run, 'github-release.yml');
+	const id = run.inputs.beepboop_execution_id;
+	if (typeof id !== 'string') throw new Error('Missing execution');
+	await begin(world, identity, id, 'main', configuredOperationNamed('github-release'));
+	const asset = 'widget-1.0.0.tgz';
+	let tarball = 'different bytes';
+	world.network.serve(
+		'registry.npmjs.org',
+		request =>
+			new URL(request.url).pathname === '/widget/-/' + asset ? new Response(tarball) : world.npm.handle(request),
+	);
+	const uploads: string[] = [];
+	world.network.serve('uploads.github.com', async request => {
+		const url = new URL(request.url);
+		expect(url.pathname).toBe('/repos/octo/widget/releases/' + draft.id + '/assets');
+		expect(url.searchParams.get('name')).toBe(asset);
+		uploads.push(await request.text());
+		draft.assets = [asset];
+		return Response.json({ id: 1, name: asset, state: 'uploaded', content_type: 'application/gzip' }, { status: 201 });
+	});
+	let digest = 'sha256:' + '0'.repeat(64);
+	const correctDigest = 'sha256:' + new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+	world.network.serve('api.github.com', async request => {
+		const response = await world.github.handle(request);
+		if (
+			request.method !== 'GET' || !new URL(request.url).pathname.endsWith('/releases/' + draft.id)
+			|| !draft.assets?.length
+		) return response;
+		const release = decodeSync(releaseSchema, await response.json());
+		return Response.json({ ...release, assets: release.assets.map(entry => ({ ...entry, digest })) });
+	});
+	const publish = () => runAction(world, 'publish-release', identity, { EXECUTION_ID: id });
+	await expect(publish()).rejects.toThrow('Registry digest mismatch');
+	expect(uploads).toEqual([]);
+	expect(draft.draft).toBe(true);
+	tarball = bytes;
+	await expect(publish()).rejects.toThrow('mismatched GitHub release asset');
+	expect(uploads).toEqual([bytes]);
+	expect(draft.draft).toBe(true);
+	digest = correctDigest;
+	await publish();
+	expect(uploads).toEqual([bytes]);
+	expect(draft.draft).toBe(false);
+});
+
+test('release assets require one upstream publisher and a dispatched GitHub destination', () => {
+	const config = editableConfiguration();
+	const release = {
+		file: 'github-release.yml',
+		mode: 'dispatch',
+		needs: ['release'],
+		releaseAssets: ['pkg:npm/widget'],
+		publications: ['pkg:github/octo/widget'],
+	};
+	const valid = (change: Partial<typeof release>) => {
+		config.streams.main.workflows = { 'github-release': { ...release, ...change } };
+		return Result.isSuccess(parseRepositoryConfiguration(config));
+	};
+	expect(valid({})).toBe(true);
+	expect(valid({ mode: 'observe' })).toBe(false);
+	expect(valid({ needs: [] })).toBe(false);
+	expect(valid({ publications: [] })).toBe(false);
+	expect(valid({ releaseAssets: ['pkg:npm/other'] })).toBe(false);
+	expect(valid({ releaseAssets: ['pkg:npm/widget', 'pkg:npm/widget'] })).toBe(false);
+});

@@ -1797,6 +1797,33 @@ asks GitHub to generate them, then drops each `by @<name>[bot]` attribution and
 each bot entry under `New Contributors`. The notes replace the whole release
 body. A retried publication leaves one copy.
 
+### Attach a published package
+
+A dispatched GitHub release can list npm packages in `releaseAssets`. Each
+package must appear in the publications of exactly one direct dependency.
+For example, after `observe-release` publishes `@example/widget`, configure
+the following operation under `streams.main.workflows`.
+
+```json
+{
+  "github-release": {
+    "file": "github-release.yml",
+    "mode": "dispatch",
+    "needs": ["observe-release"],
+    "publications": ["pkg:github/example/widget"],
+    "releaseAssets": ["pkg:npm/%40example/widget"]
+  }
+}
+```
+
+The workflow calls `actions/begin` and `actions/publish-release`. Beepboop
+downloads the exact public npm version on the server and checks its SHA-512
+against the successful publication from the same release. It attaches
+`widget-<version>.tgz` to the draft and checks GitHub's SHA-256 before
+publishing. Retries reuse matching assets. Missing digests or different bytes
+stop publication. Each tarball is limited to 8 MiB to bound Worker memory.
+Use the direct upload action for larger files.
+
 ### Releases triggered by a tag
 
 If a tag-triggered workflow already builds its release assets, use

@@ -52,7 +52,20 @@ export function copyReleaseAsset(
 			}
 			content = yield* responseBytes(signed).pipe(Effect.mapError(({ cause }) => toDomainError(cause)));
 		}
-		// Copying only needs the acceptance status, not the upload response body.
+		yield* uploadReleaseAsset(transport, repository, asset, content, releaseId, token);
+	}).pipe(Effect.scoped);
+}
+
+export function uploadReleaseAsset(
+	transport: Fetcher,
+	repository: string,
+	asset: { name: string; contentType: string },
+	content: Uint8Array,
+	releaseId: number,
+	token: string,
+): Effect.Effect<void, DomainError> {
+	return Effect.gen(function*() {
+		const options = { auth: token, timeoutMs: 60_000, decodeErrorBody: () => Effect.undefined };
 		const received = new GitHubError({ message: 'Release asset accepted' });
 		const upload = yield* makeGitHubClient(transport, {
 			...options,

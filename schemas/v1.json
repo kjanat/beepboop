@@ -513,6 +513,14 @@
 												"minLength": 1
 											}
 										},
+										"releaseAssets": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Attach these npm publications from direct dependencies to the GitHub release after verifying their recorded digests"
+										},
 										"mode": {
 											"type": "string",
 											"enum": [
@@ -1041,6 +1049,7 @@
 											"needsJobs",
 											"schedule",
 											"publications",
+											"releaseAssets",
 											"mode",
 											"backfill",
 											"each",
@@ -1204,6 +1213,14 @@
 												"minLength": 1
 											}
 										},
+										"releaseAssets": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Attach these npm publications from direct dependencies to the GitHub release after verifying their recorded digests"
+										},
 										"mode": {
 											"type": "string",
 											"enum": [
@@ -1732,6 +1749,7 @@
 											"needsJobs",
 											"schedule",
 											"publications",
+											"releaseAssets",
 											"mode",
 											"backfill",
 											"each",
@@ -1863,6 +1881,14 @@
 												"minLength": 1
 											}
 										},
+										"releaseAssets": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Attach these npm publications from direct dependencies to the GitHub release after verifying their recorded digests"
+										},
 										"mode": {
 											"type": "string",
 											"enum": [
@@ -2391,6 +2417,7 @@
 											"needsJobs",
 											"schedule",
 											"publications",
+											"releaseAssets",
 											"mode",
 											"backfill",
 											"each",
@@ -2682,6 +2709,14 @@
 												"minLength": 1
 											}
 										},
+										"releaseAssets": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Attach these npm publications from direct dependencies to the GitHub release after verifying their recorded digests"
+										},
 										"mode": {
 											"type": "string",
 											"enum": [
@@ -3210,6 +3245,7 @@
 											"needsJobs",
 											"schedule",
 											"publications",
+											"releaseAssets",
 											"mode",
 											"backfill",
 											"each",
