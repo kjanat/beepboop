@@ -1,6 +1,7 @@
 import { Clock, Effect, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { deliverCredentials } from '@/credentials/http/credentials.ts';
@@ -184,29 +185,27 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	}
 });
 
-// Pinned actions abort each POST after 30 seconds. Leave time for GitHub and the response.
-const registrationWaitMs = 20_000;
-const registrationPollMs = 5_000;
-
 export const registerWhileParentRuns = Effect.fnUntraced(
-	function*<A>(register: Effect.Effect<A, DomainError>, deadline: number) {
+	function*<A>(register: Effect.Effect<A, DomainError>, deadline: number, observeUntil = deadline) {
+		const { pollMs, observationMs } = yield* RegistrationTiming;
 		const clock = yield* Clock.Clock;
-		let result = yield* Effect.result(register);
+		let result = yield* Effect.result(beforeRegistrationDeadline(register, deadline));
+		let probes = 0;
 		while (Result.isFailure(result)) {
 			const last = result.failure;
 			const { problem } = last;
+			const remaining = observeUntil - clock.currentTimeMillisUnsafe();
 			if (
 				problem.code !== 'upstream' || problem.service !== 'github' || problem.reason !== 'release-workflow-running'
-				|| clock.currentTimeMillisUnsafe() + registrationPollMs > deadline
+				|| remaining <= 0 || probes >= Math.ceil(observationMs / pollMs)
 			) return yield* last;
-			yield* Effect.sleep(registrationPollMs);
-			// A slow poll or GitHub read must not extend the request's original budget.
-			const remaining = deadline - clock.currentTimeMillisUnsafe();
-			if (remaining <= 0) return yield* last;
-			result = yield* Effect.timeoutOrElse(Effect.result(register), {
-				duration: remaining,
-				orElse: () => Effect.fail(last),
-			});
+			// A final probe at the end of the observation window still has time to read and bind.
+			yield* Effect.sleep(Math.min(pollMs, remaining));
+			probes++;
+			result = yield* beforeRegistrationDeadline(Effect.result(register), deadline, last);
+			// The coordinator can reach the same deadline before the local timer fires.
+			if (Result.isFailure(result) && result.failure.problem.code === 'upstream'
+				&& clock.currentTimeMillisUnsafe() >= deadline) return yield* last;
 		}
 		return result.success;
 	},
@@ -278,13 +277,14 @@ export const workflowEndpoints = {
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>
 		Effect.gen(function*() {
-			const clock = yield* Clock.Clock;
-			const deadline = clock.currentTimeMillisUnsafe() + registrationWaitMs;
+			const timing = yield* RegistrationTiming;
+			const deadline = context.startedAt + timing.workMs;
 			const id = 'executionId' in input
 				? input.executionId
 				: yield* observed(context, input.stream, input.operation, input.version);
 			const execution = yield* owned(context, id);
 			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
+			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			// Wait outside the coordinator lock so the parent can report and finish. Only
 			// repeat registration, which revalidates the run and reconciles the dependency.
 			const registered = yield* registerWhileParentRuns(
@@ -292,10 +292,11 @@ export const workflowEndpoints = {
 					context.identity.repositoryId,
 					id,
 					context.identity,
+					deadline,
 				),
 				deadline,
+				context.startedAt + timing.observationMs,
 			);
-			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
 				file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'

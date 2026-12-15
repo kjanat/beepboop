@@ -54,7 +54,11 @@ export class Executions extends Context.Service<Executions, {
 	readonly all: Effect.Effect<Execution[], DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
-	readonly put: (execution: Execution, writes?: readonly Write[]) => Effect.Effect<void, DomainError>;
+	readonly put: (
+		execution: Execution,
+		writes?: readonly Write[],
+		beforeWrite?: Effect.Effect<void, DomainError>,
+	) => Effect.Effect<void, DomainError>;
 	readonly commit: (
 		entries: readonly [Committed, ...Committed[]],
 		extra?: readonly Write[],
@@ -100,8 +104,11 @@ export class Executions extends Context.Service<Executions, {
 						() => precondition('Unknown execution'),
 					),
 				);
-			const commit = (entries: readonly [Committed, ...Committed[]], extra?: readonly Write[]) =>
-				journal.commit(entries, extra).pipe(Effect.andThen(history.record(entries)));
+			const commit = (
+				entries: readonly [Committed, ...Committed[]],
+				extra?: readonly Write[],
+				beforeWrite?: Effect.Effect<void, DomainError>,
+			) => journal.commit(entries, extra, beforeWrite).pipe(Effect.andThen(history.record(entries)));
 			const missingContinuations = Effect.fnUntraced(function*(observed: Execution) {
 				if (observed.state !== 'succeeded' || observed.trigger.kind !== 'observed') return [];
 				const bindings = Object.entries(observed.configuration.streams[observed.stream]?.workflows ?? {}).filter((
@@ -139,7 +146,11 @@ export class Executions extends Context.Service<Executions, {
 				}
 				return next;
 			});
-			const put = Effect.fnUntraced(function*(execution: Execution, writes: readonly Write[] = []) {
+			const put = Effect.fnUntraced(function*(
+				execution: Execution,
+				writes: readonly Write[] = [],
+				beforeWrite?: Effect.Effect<void, DomainError>,
+			) {
 				Object.assign(execution, identifyExecution(execution));
 				const previous = yield* stored(execution.id);
 				const following = yield* continuations(execution);
@@ -188,6 +199,7 @@ export class Executions extends Context.Service<Executions, {
 						})),
 					],
 					extra,
+					beforeWrite,
 				);
 				for (const listener of yield* Ref.get(listeners)) yield* listener({ execution, previous });
 			});

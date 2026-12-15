@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
 
-// The published minor tags move. Fetch specific distribution commits for reproducible compatibility tests.
+// The published minor tags move. Rebuild only from these reviewed distribution commits.
 const snapshots = {
 	'v1.0': '45d5e5b84a319bc066cc3239ee1c6d79e737ec3c',
 	'v1.1': '90bcde2f0a83748b49aace6710cba55f4273b75f',
@@ -25,18 +25,20 @@ const snapshots = {
 	'v1.17': 'b972df1e0e6b206ac4b3cfda9d81c3838e115ead',
 };
 
-const directory = mkdtempSync(join(tmpdir(), 'beepboop-pinned-actions-'));
-const archive = join(directory, 'distributions.git');
-const fixtures = join(directory, 'fixtures');
-try {
+const bundle = join(import.meta.dir, '../test/fixtures/pinned-actions.tar.zst');
+const expectedDigest = '3318de4e3e2cb37e763d432f23638af2f62e3c18e1bb69adc0d9e4e3b5d74478';
+
+async function regenerate(directory: string) {
+	const archive = join(directory, 'distributions.git');
+	const source = join(directory, 'source');
+	mkdirSync(source);
 	await $`git init --quiet --bare ${archive}`;
-	const commits = Object.values(snapshots);
-	await $`git -C ${archive} fetch --quiet --depth=1 --no-tags https://github.com/kjanat/beepboop.git ${commits}`;
+	await $`git -C ${archive} fetch --quiet --depth=1 --no-tags https://github.com/kjanat/beepboop.git ${
+		Object.values(snapshots)
+	}`;
 	for (const [tag, commit] of Object.entries(snapshots)) {
-		const destination = join(fixtures, tag);
-		mkdirSync(destination, { recursive: true });
 		// v1.0 shipped TypeScript modules. Later clients are self-contained bundles.
-		const files = ['actions/runtime/client.ts*'];
+		const files = ['actions/begin/action.yml', 'actions/runtime/client.ts*'];
 		if (tag === 'v1.0') {
 			files.push(
 				'actions/runtime/protocol.ts',
@@ -48,8 +50,25 @@ try {
 				'tsconfig.json',
 			);
 		}
-		await $`git -C ${archive} archive ${commit} ${files} | tar -xf - -C ${destination}`;
+		await $`git -C ${archive} archive --prefix=${tag}/ ${commit} ${files} | tar -xf - -C ${source}`;
 	}
+	// Normalize metadata so a rebuild yields the same archive in a clean checkout.
+	const tar =
+		await $`tar -C ${source} --format=ustar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w -cf - .`
+			.quiet();
+	return Bun.zstdCompressSync(tar.stdout, { level: 19 });
+}
+
+const directory = mkdtempSync(join(tmpdir(), 'beepboop-pinned-actions-'));
+const fixtures = join(directory, 'fixtures');
+try {
+	const rebuild = process.argv[2] === '--regenerate';
+	const bytes = rebuild ? await regenerate(directory) : readFileSync(bundle);
+	const digest = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+	if (digest !== expectedDigest) throw new Error(`Pinned actions SHA-256 mismatch (got ${digest})`);
+	if (rebuild) writeFileSync(bundle, bytes);
+	mkdirSync(fixtures);
+	await new Bun.Archive(Bun.zstdDecompressSync(bytes)).extract(fixtures);
 
 	// Run archived actions without the deploy job's environment or .env files.
 	let passed = 0;
@@ -71,7 +90,8 @@ try {
 	});
 	const code = await child.exited;
 	if (code !== 0 || child.signalCode) throw new Error(`Pinned actions failed (${child.signalCode ?? code})`);
-	if (!passed || passed !== commits.length * 2) throw new Error(`Incomplete pinned action matrix (${passed} cases)`);
+	const expected = Object.keys(snapshots).length * 2 + 3; // Two cases per snapshot plus three wall-clock cases.
+	if (passed !== expected) throw new Error(`Incomplete pinned action matrix (${passed}/${expected} cases)`);
 } finally {
 	rmSync(directory, { recursive: true, force: true });
 }

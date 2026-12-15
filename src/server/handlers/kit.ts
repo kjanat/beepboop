@@ -16,6 +16,7 @@ import type { Contract, Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 
 export interface Context {
+	startedAt: number;
 	request: Request;
 	env: ParsedAutomationBindings;
 	service: AutomationService;

@@ -15,6 +15,8 @@ import { Clock, Duration, Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import { cliToken } from '@/auth/session-secrets.ts';
+import type { registrationTiming } from '@/automation/registration.ts';
+import { RegistrationTiming } from '@/automation/registration.ts';
 import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
 import type { Automation, AutomationBindings } from '@/automation/service.ts';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
@@ -160,10 +162,14 @@ export class World {
 	run<A, E>(work: Effect.Effect<A, E, Automation>): Promise<A> {
 		return Effect.runPromise(work.pipe(Effect.provide(this.application)));
 	}
+	registrationTiming?: typeof registrationTiming;
 	onRegistrationPoll?: (milliseconds: number) => void;
 	async handle(request: Request): Promise<Response> {
 		const poll = this.onRegistrationPoll;
 		let application = this.application;
+		if (this.registrationTiming) {
+			application = Layer.merge(application, Layer.succeed(RegistrationTiming, this.registrationTiming));
+		}
 		if (poll && new URL(request.url).pathname === '/api/workflow/begin') {
 			const live = Effect.runSync(Clock.Clock);
 			const clock: Clock.Clock = Object.create(live);
