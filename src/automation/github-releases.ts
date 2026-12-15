@@ -80,11 +80,23 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					},
 				})));
 
-			const releaseBody = (execution: Execution, tag: string, token: string) =>
-				generateReleaseNotes(automation.gateway, execution.repository, token, {
+			const verifiedReleaseBody = Effect.fnUntraced(function*(
+				execution: Execution,
+				tag: string,
+				token: string,
+				tagOid: string,
+			) {
+				const notes = yield* generateReleaseNotes(automation.gateway, execution.repository, token, {
 					tag_name: tag,
 					target_commitish: releaseCommit(execution),
-				}).pipe(Effect.map(releaseNotes));
+				});
+				// Asset transfers and note generation can outlive the tag we validated.
+				const current = yield* readGitRef(automation.gateway, execution.repository, 'tags', tag, token);
+				if (current?.object.type !== 'tag' || current.object.sha !== tagOid) {
+					return yield* precondition('Release tag changed before GitHub publication');
+				}
+				return releaseNotes(notes);
+			});
 
 			const ensureAssets = Effect.fnUntraced(function*(execution: Execution, release: GitHubRelease, token: string) {
 				const requested = execution.workflow?.releaseAssets;
@@ -129,6 +141,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				draft: { id: number; tag: string },
 				target: ReleaseTarget,
 				token: string,
+				tagOid: string,
 			) {
 				const gateway = automation.gateway;
 				const release = yield* readReleaseById(gateway, execution.repository, draft.id, token);
@@ -166,7 +179,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				yield* ensureAssets(execution, current, token);
 				return yield* updateRelease(gateway, execution.repository, draft.id, token, {
 					draft: false,
-					body: yield* releaseBody(execution, target.tag, token),
+					body: yield* verifiedReleaseBody(execution, target.tag, token, tagOid),
 				});
 			});
 
@@ -314,13 +327,13 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						return yield* precondition('Release assets require a planned draft');
 					}
 					const release = execution.draftRelease
-						? yield* publishDraft(execution, execution.draftRelease, target, write)
+						? yield* publishDraft(execution, execution.draftRelease, target, write, object.sha)
 						: (yield* readReleaseByTag(gateway, execution.repository, tag, read))
 							?? (yield* createRelease(gateway, execution.repository, write, {
 								tag_name: tag,
 								target_commitish: releaseCommit(execution),
 								name: tag,
-								body: yield* releaseBody(execution, tag, write),
+								body: yield* verifiedReleaseBody(execution, tag, write, object.sha),
 								prerelease,
 							}));
 					if (release.tag_name !== tag || release.draft !== false || release.prerelease !== prerelease) {
