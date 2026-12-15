@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { testActionMajor } from '@root/test/support/action-refs.ts';
 import { materialize } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { npmManifest } from '@root/test/support/repositories.ts';
@@ -31,7 +32,13 @@ function snapshot(files: Record<string, string>): Snapshot {
 }
 async function preview(source: Snapshot, choices?: SetupChoices) {
 	return Effect.runPromise(
-		previewSetup(source, discover(source), choices, { head: null }, await resolvedRepositoryConfiguration(source)),
+		previewSetup(
+			source,
+			discover(source),
+			choices,
+			{ resolveAction: testActionMajor, head: null },
+			await resolvedRepositoryConfiguration(source),
+		),
 	);
 }
 

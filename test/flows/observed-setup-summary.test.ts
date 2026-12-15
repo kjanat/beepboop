@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { testActionMajor } from '@root/test/support/action-refs.ts';
 import { testActionsSettings } from '@root/test/support/actions-settings.ts';
 import { resolvedRepositoryConfiguration } from '@root/test/support/setup.ts';
 import { Effect } from 'effect';
@@ -39,7 +40,7 @@ test('observed release publishing is described without inventing tag triggers or
 				observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/*', publications: ['pkg:npm/example'] }],
 			}],
 		}),
-		{ head: null },
+		{ resolveAction: testActionMajor, head: null },
 		await resolvedRepositoryConfiguration(snapshot),
 	));
 	const stream = plan.choices.streams[0];
@@ -111,7 +112,7 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 			snapshot,
 			inventory,
 			undefined,
-			{ head: null, publishing: missingCrates() },
+			{ resolveAction: testActionMajor, head: null, publishing: missingCrates() },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
@@ -170,7 +171,7 @@ test('saved plans without workflow tag evidence do not infer triggers from obser
 			snapshot,
 			discover(snapshot),
 			undefined,
-			{ head: null },
+			{ resolveAction: testActionMajor, head: null },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
@@ -199,7 +200,7 @@ test('metadata remains advisory when no publishing workflow is selected', async 
 					versioning: 'workspace',
 				}],
 			}),
-			{ head: null },
+			{ resolveAction: testActionMajor, head: null },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
@@ -233,7 +234,7 @@ async function checkedCargo(access: PublishingAccess, snapshot = cargoSnapshot()
 			snapshot,
 			discover(snapshot),
 			undefined,
-			{ head: null, publishing: access },
+			{ resolveAction: testActionMajor, head: null, publishing: access },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);
@@ -595,7 +596,7 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 			snapshot,
 			discover(snapshot),
 			choices,
-			{ head: null, publishing: missingCrates() },
+			{ resolveAction: testActionMajor, head: null, publishing: missingCrates() },
 			await resolvedRepositoryConfiguration(snapshot),
 		),
 	);

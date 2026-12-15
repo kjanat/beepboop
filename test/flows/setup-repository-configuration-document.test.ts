@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { testActionMajor } from '@root/test/support/action-refs.ts';
 import { licenseText, npmManifest, publishWorkflow } from '@root/test/support/repositories.ts';
 import { resolvedRepositoryConfiguration } from '@root/test/support/setup.ts';
 import { streamName } from '@root/test/support/streams.ts';
@@ -83,7 +84,7 @@ test('setup writes the chosen settings under their readable names over a file wi
 				release: { file: 'publish.yml', existingTriggers: 'replace-with-dispatch', commands: '', publicationSteps: {} },
 			}],
 		},
-		{ head: null },
+		{ head: null, resolveAction: testActionMajor },
 		await resolvedRepositoryConfiguration(snapshot),
 	));
 	const edit = plan.edits.find(entry => entry.path === configurationPath);

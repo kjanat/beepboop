@@ -1924,9 +1924,11 @@ When the job already uploads binaries, setup replaces its generated release
 steps, from the artifact download through `publish-release`. Unticking every
 build removes the `begin` and build jobs and the upload steps.
 
-Setup uses major version references such as `actions/checkout@v7` and
-`rust-lang/crates-io-auth-action@v1` for new steps. Workflows pick up fixes
-when the action's maintainers update that reference.
+When generating third-party steps, setup reads the action repository's public
+Git refs and selects the highest numbered `vN` tag or branch. For example,
+`v10` wins over `v9`. A release like `v11.0.0` alone does not imply that
+`v11` exists. Each setup plan looks up each needed action once using Git's
+`ls-refs` protocol without consuming GitHub API quota.
 
 Each build names its files with `asset`. The default is
 `{name}-{go.os}-{go.arch}{ext}` for Go and `{name}-{rust.target}{ext}` for

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
@@ -252,6 +253,7 @@ function integration(
 		paths: ['package.json', '.github/workflows/publish.yml'],
 	};
 	const result = integrateWorkflow(
+		testActionRef,
 		snapshot,
 		defaultStreamName,
 		'release',

@@ -298,7 +298,8 @@ export class AutomationService {
 			identify: name => this.gateway.identify(name),
 			snapshot: (name, id) => repositorySnapshot(this.gateway, name, id),
 			preset: file => this.gateway.publicJsonFile(file),
-			inferConfiguration: inferredConfiguration,
+			inferConfiguration: (snapshot, inventory) =>
+				inferredConfiguration(this.gateway.resolveAction, snapshot, inventory),
 			setupPullOpen: (name, id) => openSetupPull(this.gateway, name, id).pipe(Effect.map(Boolean)),
 			deprecatedBeginOperationDiagnostics: (snapshot, configuration) =>
 				Effect.gen({ self: this }, function*() {

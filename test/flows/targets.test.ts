@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Validator } from '@cfworker/json-schema';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { discoverNpmTargets } from '@/discovery/domain/managers/npm-targets.ts';
@@ -367,7 +368,7 @@ test('new Go platforms generate executable cross-build jobs and retain existing 
 			'aix-ppc64',
 		],
 	});
-	const jobs = binaryJobs(release, {}, 'release');
+	const jobs = binaryJobs(testActionRef, release, {}, 'release');
 	expect(jobs['build-tool']).toMatchObject({
 		'runs-on': 'ubuntu-26.04',
 		strategy: {
@@ -388,7 +389,7 @@ test('Rust Android and BSD targets install cross and preserve native auditable b
 		builds: [cargo],
 		targets: ['linux-amd64', 'android-arm64', 'freebsd-amd64', 'netbsd-amd64'],
 	});
-	const job = binaryJobs(release, {}, 'release')['build-tool'];
+	const job = binaryJobs(testActionRef, release, {}, 'release')['build-tool'];
 	expect(job).toMatchObject({
 		strategy: {
 			matrix: {

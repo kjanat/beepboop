@@ -1,3 +1,4 @@
+import { actionVersions } from '@root/test/support/action-refs.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 
 export const ownerId = 6353477;
@@ -828,7 +829,16 @@ export class FakeGitHub {
 	async lsRefs(request: Request): Promise<Response> {
 		const [, owner, name] =
 			/^\/([^/]+)\/([^/]+)\.git\/(?:info\/refs|git-upload-pack)$/.exec(new URL(request.url).pathname) ?? [];
-		const repository = this.repositories.get(`${owner}/${name}`);
+		const slug = `${owner}/${name}`;
+		const version = actionVersions.get(slug);
+		const repository = this.repositories.get(slug) ?? (version
+			? {
+				private: false,
+				defaultBranch: 'main',
+				tagObjects: new Map<string, { commit: string }>(),
+				refs: new Map([[(owner === 'rust-lang' ? 'heads/' : 'tags/') + version, 'a'.repeat(40)]]),
+			}
+			: undefined);
 		if (!repository) return new Response('Repository not found.', { status: 401 });
 		if (repository.private) {
 			const header = request.headers.get('authorization');

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { commitAll, materialize } from '@root/test/support/actions.ts';
 import { Effect, Exit, Result } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
@@ -217,6 +218,7 @@ test('setup integrates a shared release workflow with repeated insert directive 
 		publicationSteps: {},
 	};
 	const integrated = integrateReleaseWorkflow(
+		testActionRef,
 		snapshot,
 		defaultStreamName,
 		{ ...choice, job: 'prepare', commands: 'npm ci' },
@@ -237,6 +239,7 @@ test('setup leaves a workflow unchanged when it needs to remove a step with repe
 		'      - id: beepboop_binaries\n        run: npm publish',
 	);
 	const result = integrateWorkflow(
+		testActionRef,
 		snapshotOf({ [path]: workflow }),
 		defaultStreamName,
 		releaseOperation,

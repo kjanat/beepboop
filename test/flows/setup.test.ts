@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { testActionRef } from '@root/test/support/action-refs.ts';
 import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
@@ -576,6 +577,46 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 	};
 }
 
+test('setup discovers major refs over Git once per action and refreshes them on the next preview', async () => {
+	const repository = binaryRepository();
+	const upstream = world.github.create('actions/checkout', {});
+	const oid = defined(upstream.refs.get('heads/main'));
+	for (const ref of ['tags/v9', 'tags/v10', 'tags/v11.0.0', 'heads/v12-beta', 'tags/v099']) upstream.refs.set(ref, oid);
+	const api = bearer(world, await world.cliSession());
+	const preview = async () => {
+		const result = await api('/api/repositories/setup/preview', {
+			repository: repository.name,
+			choices: binaryChoices(),
+		});
+		expect(result.status).toBe(200);
+		const plan = await Effect.runPromise(parseSetupPlan(result.body));
+		return defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
+	};
+	const first = await preview();
+	expect(first.match(/actions\/checkout@v10\b/g)?.length).toBeGreaterThan(1);
+	expect(world.network.log.filter(({ url }) => url.includes('/actions/checkout')).map(({ url }) => url)).toEqual([
+		'https://github.com/actions/checkout.git/info/refs?service=git-upload-pack',
+		'https://github.com/actions/checkout.git/git-upload-pack',
+	]);
+	upstream.refs.set('heads/v11', oid);
+	expect(await preview()).toBe(first.replaceAll('actions/checkout@v10', 'actions/checkout@v11'));
+});
+
+test('setup does not invent a major or query the GitHub API when only a patch tag exists', async () => {
+	const repository = binaryRepository();
+	const upstream = world.github.create('actions/checkout', {});
+	upstream.refs.set('tags/v42.0.0', defined(upstream.refs.get('heads/main')));
+	const api = bearer(world, await world.cliSession());
+	const result = await api('/api/repositories/setup/preview', {
+		repository: repository.name,
+		choices: binaryChoices(),
+	});
+	expect(result.status).toBe(502);
+	expect(world.network.log.some(({ host, url }) => host === 'api.github.com' && url.includes('actions/checkout'))).toBe(
+		false,
+	);
+});
+
 test('a release workflow builds each binary in a platform matrix and releases the assets', async () => {
 	const repository = binaryRepository();
 	const api = bearer(world, await world.cliSession());
@@ -1110,6 +1151,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
 	const integrate = (source: string, job: string | undefined) => {
 		const integrated = integrateReleaseWorkflow(
+			testActionRef,
 			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
 			defaultStreamName,
 			prepare,
@@ -1119,7 +1161,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 		if (Result.isFailure(integrated)) throw integrated.failure;
 		return integrated.success;
 	};
-	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
+	const generated = integrateReleaseWorkflow(testActionRef, snapshot, defaultStreamName, prepare, release, packages);
 	if (Result.isFailure(generated)) throw generated.failure;
 	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
 	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
@@ -1151,6 +1193,7 @@ test('a shared workflow from the previous generator migrates its publish guard a
 	const release = { ...workflow, commands: cratePublishCommands(['lint']) };
 	const integrate = (source: string, job: string | undefined) => {
 		const integrated = integrateReleaseWorkflow(
+			testActionRef,
 			{ ...snapshot, files: { ...files, '.github/workflows/release.yml': source }, paths: [...snapshot.paths] },
 			defaultStreamName,
 			prepare,
@@ -1160,7 +1203,7 @@ test('a shared workflow from the previous generator migrates its publish guard a
 		if (Result.isFailure(integrated)) throw integrated.failure;
 		return integrated.success;
 	};
-	const generated = integrateReleaseWorkflow(snapshot, defaultStreamName, prepare, release, packages);
+	const generated = integrateReleaseWorkflow(testActionRef, snapshot, defaultStreamName, prepare, release, packages);
 	if (Result.isFailure(generated)) throw generated.failure;
 	const current = generated.success.content;
 	const releaseGuard = "${{ inputs.beepboop_operation == 'release' }}";
@@ -1227,7 +1270,7 @@ test('a crate script report keeps a failed publish step failed when the job is c
 		files: { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' },
 		paths: ['Cargo.toml'],
 	};
-	const integrated = integrateWorkflow(snapshot, defaultStreamName, 'release', {
+	const integrated = integrateWorkflow(testActionRef, snapshot, defaultStreamName, 'release', {
 		file: 'publish.yml',
 		existingTriggers: 'keep-and-report',
 		commands: cratePublishCommands(['lint']),

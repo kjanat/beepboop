@@ -1,19 +1,52 @@
+import type { Result } from 'effect';
+import { Effect } from 'effect';
 import type { Document, Scalar } from 'yaml';
 import { visit } from 'yaml';
 import { githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 
-export const actionRefs = {
-	cratesAuth: 'rust-lang/crates-io-auth-action@v1',
-	setupBun: 'oven-sh/setup-bun@v2',
-	checkout: 'actions/checkout@v7',
-	setupGo: 'actions/setup-go@v7',
-	upload: 'actions/upload-artifact@v7',
-	download: 'actions/download-artifact@v8',
-	attest: 'actions/attest@v4',
-	sbom: 'anchore/sbom-action@v0',
-	mise: 'jdx/mise-action@v5',
-	install: 'taiki-e/install-action@v2',
+export const actionRepositories = {
+	cratesAuth: 'rust-lang/crates-io-auth-action',
+	setupBun: 'oven-sh/setup-bun',
+	checkout: 'actions/checkout',
+	setupGo: 'actions/setup-go',
+	upload: 'actions/upload-artifact',
+	download: 'actions/download-artifact',
+	attest: 'actions/attest',
+	sbom: 'anchore/sbom-action',
+	mise: 'jdx/mise-action',
+	install: 'taiki-e/install-action',
 } as const;
+
+export type ActionRef = (repository: string) => string;
+export type ResolveAction = (repository: string) => Effect.Effect<string, DomainError>;
+
+export function workflowRenderer(resolve: ResolveAction) {
+	const resolved = new Map<string, string>();
+	return Effect.fnUntraced(function*<A>(render: (ref: ActionRef) => Result.Result<A, DomainError>) {
+		// Discover the actions actually generated, including conditional toolchains.
+		// Only the second render can leave this function when any refs are missing.
+		const missing = new Set<string>();
+		const draft = yield* Effect.fromResult(render(repository => {
+			const ref = resolved.get(repository);
+			if (ref) return ref;
+			missing.add(repository);
+			return `${repository}@HEAD`;
+		}));
+		if (!missing.size) return draft;
+		const refs = yield* Effect.forEach(
+			missing,
+			repository => resolve(repository).pipe(Effect.map(ref => [repository, ref] as const)),
+			{ concurrency: 4 },
+		);
+		for (const [repository, ref] of refs) resolved.set(repository, ref);
+		return yield* Effect.fromResult(render(repository => {
+			const ref = resolved.get(repository);
+			if (!ref) throw new Error(`Missing action reference for ${repository}`);
+			return ref;
+		}));
+	});
+}
 
 export function renderWorkflow(document: Document): string {
 	return document.toString({ lineWidth: 0 });
