@@ -1052,6 +1052,45 @@ async function approvedRetag() {
 	return { repository, identity, id, merged, moved, oid };
 }
 
+test('a companion module on the Go proxy prevents a tag move even after it leaves discovery', async () => {
+	const { repository, merged } = await failedRelease(true);
+	const api = bearer(world, await world.cliSession());
+	const [failed] = await releaseExecutions(api);
+	const stream = failed?.configuration.streams[defaultStreamName];
+	if (!failed || !stream) throw new Error('Expected the failed release');
+	const module = 'pkg:golang/github.com/octo/widget/go';
+	const id = executionIdOf('companion');
+	await world.coordinator(repository).enqueue({
+		...failed,
+		id,
+		moduleTags: [{ id: module, prefix: 'go/v' }],
+		configuration: {
+			...failed.configuration,
+			streams: { [defaultStreamName]: { ...stream, companionModules: [module] } },
+		},
+	});
+	const moved = changeWorkflow(repository, merged.sha);
+	repository.refs.set('tags/go/v1.0.0', moved.sha);
+	const probes: string[] = [];
+	world.network.serve('proxy.golang.org', request => {
+		probes.push(new URL(request.url).pathname);
+		return Response.json({ Version: 'v1.0.0' });
+	});
+	const refused = await api('/api/executions/recover', { id, recovery: 'redispatch' });
+	expect(probes).toContain('/github.com/octo/widget/go/@v/v1.0.0.info');
+	expect(refused.status).toBe(422);
+	expect(text(refused.body, 'error')).toContain('Publication may have already started');
+}, 60_000);
+
+test('a package published after approval prevents planning the tag move', async () => {
+	const { repository, identity, id, oid } = await approvedRetag();
+	world.npm.publish('widget', '1.0.0');
+	await expect(runAction(world, 'refs-plan', identity, { EXECUTION_ID: id })).rejects.toThrow(
+		'Publication may have already started',
+	);
+	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
+}, 60_000);
+
 test('a redispatch refuses a version tag changed after approval but before planning', async () => {
 	const { repository, identity, id, moved } = await approvedRetag();
 	const replacement = 'c'.repeat(40);

@@ -304,6 +304,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const frozen = execution.configuration.streams[execution.stream];
 					const references = [
 						...(frozen?.packages ?? []),
+						...(frozen?.companionModules ?? []),
 						...(frozen?.mustPublish ?? []),
 						...(execution.workflow?.publications ?? []),
 					];
@@ -389,6 +390,32 @@ export class RefPublication extends Context.Service<RefPublication, {
 				return { rows: rows(refs), check };
 			});
 
+			const requireUnpublished = Effect.fnUntraced(function*(execution: Execution, version: string, tag: string) {
+				const { gateway, store } = automation;
+				const blocked = precondition(
+					`Publication may have already started. Check GitHub Releases and package registries for ${version}.`,
+				);
+				if (
+					execution.operation !== releaseOperation || execution.release || execution.confirmedTagOid
+					|| execution.publications.some(p => p.outcome === 'succeeded' || p.outcome === 'uncertain')
+				) {
+					return yield* blocked;
+				}
+				const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
+				const release = yield* readReleaseByTag(gateway, execution.repository, tag, token);
+				if (release && !release.draft) return yield* blocked;
+				const record = yield* store.repositories.get(execution.repositoryId);
+				const stream = execution.configuration.streams[execution.stream];
+				if (!record || !stream) return yield* precondition('Release stream is unavailable');
+				const packages = publishablePackages(
+					record.inventory.packages,
+					stream.packages && [
+						...stream.packages,
+						...stream.companionModules ?? [],
+					],
+				);
+				if (!(yield* registriesUnpublished(execution, version, packages, [execution]))) return yield* blocked;
+			});
 			const publishRefs = Effect.fnUntraced(function*(id: string, identity: RunIdentity, request: RefsRequest) {
 				const { execution, workflow } = yield* binder.bind(id, identity, {
 					_tag: 'SameRunAndName',
@@ -435,6 +462,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 						return yield* precondition('A version tag changed after approval. Review the tags again.');
 					}
 					if (complete) return yield* precondition('Ref plan has not been authorized');
+					if (execution.tagMoves?.length) {
+						yield* requireUnpublished(execution, version, `${policy.prefix}${version}`);
+					}
 					const read = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 					yield* requireImmutableReleases({
 						gateway,
@@ -589,7 +619,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						if (policy?.phase !== 'version' || !version.success) {
 							return yield* precondition('Expected a versioned release');
 						}
-						const { gateway, store } = automation;
+						const { gateway } = automation;
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 						const prefixes = yield* modulePrefixes(execution);
 						const commit = releaseCommit(execution);
@@ -599,24 +629,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						}
 						if (versionTagged(policy, version.data, commit, refs, prefixes)) return { kind: 'preserve-plan' } as const;
 
-						// Publication can change while the operator reviews the conflict.
-						const blocked = precondition(
-							`Check the version tags for ${version.data} before redispatch. Publication may have already started.`,
-						);
-						if (
-							execution.operation !== releaseOperation || execution.release || execution.confirmedTagOid
-							|| execution.publications.some(p => p.outcome === 'succeeded' || p.outcome === 'uncertain')
-						) {
-							return yield* blocked;
-						}
-						const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
-						const release = yield* readReleaseByTag(gateway, execution.repository, tagFor(policy, version.data), token);
-						if (release && !release.draft) return yield* blocked;
-						const record = yield* store.repositories.get(execution.repositoryId);
-						const stream = execution.configuration.streams[execution.stream];
-						if (!record || !stream) return yield* precondition('Release stream is unavailable');
-						const packages = publishablePackages(record.inventory.packages, stream.packages);
-						if (!(yield* registriesUnpublished(execution, version.data, packages, [execution]))) return yield* blocked;
+						yield* requireUnpublished(execution, version.data, tagFor(policy, version.data));
 						if (!conflicts.length) return { kind: 'preserve-plan' } as const;
 						if (action === 'redispatch-anyway') return { kind: 'leave-tags-unchanged' } as const;
 						const snapshot = yield* fromPromise(() =>
