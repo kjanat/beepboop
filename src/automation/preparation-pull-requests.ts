@@ -67,8 +67,9 @@ export interface PullRequestBranchPolicy {
 		body: string,
 		existing: OpenOrUpdatedPullRequest | undefined,
 		token: string,
+		head: string,
 	) => Effect.Effect<string, DomainError>;
-	readonly reusesOnlyOpenPullRequests: boolean;
+	readonly kind: 'setup' | 'version';
 }
 export const versionPullRequestBranchPolicy: PullRequestBranchPolicy = {
 	editsAlreadyOnBranch: [],
@@ -77,7 +78,7 @@ export const versionPullRequestBranchPolicy: PullRequestBranchPolicy = {
 	forcePush: false,
 	checkBeforeBranchUpdate: () => Effect.void,
 	pullRequestBody: body => Effect.succeed(body),
-	reusesOnlyOpenPullRequests: false,
+	kind: 'version',
 };
 export interface PullRequestDraft<R = never> {
 	readonly snapshot: Snapshot;
@@ -539,6 +540,25 @@ export function restatePreparation(
 		});
 	});
 }
+// GitHub can accept a body edit even when a merge raced the request.
+export function publishedPullRequest(
+	pull: OpenOrUpdatedPullRequest,
+	expected: {
+		repositoryId: number;
+		branch: string;
+		head: string;
+		base: string;
+		body: string;
+		number?: number | undefined;
+	},
+): boolean {
+	return pull.state === 'open' && !pull.merged && pull.merged_at === null
+		&& (expected.number === undefined || pull.number === expected.number)
+		&& pull.head.repo.id === expected.repositoryId && pull.base.repo.id === expected.repositoryId
+		&& pull.head.ref === expected.branch && pull.head.sha === expected.head && pull.base.ref === expected.base
+		&& (pull.body ?? '').replaceAll('\r\n', '\n') === expected.body.replaceAll('\r\n', '\n');
+}
+
 function finishPullRequest(
 	gateway: RepositoryGateway,
 	snapshot: Snapshot,
@@ -557,7 +577,7 @@ function finishPullRequest(
 			state: 'all',
 			head: `${owner}:${branch}`,
 		})).filter(pull => pull.merged !== true && typeof pull.merged_at !== 'string');
-		const pulls = branchPolicy.reusesOnlyOpenPullRequests ? unmerged.filter(pull => pull.state === 'open') : unmerged;
+		const pulls = branchPolicy.kind === 'setup' ? unmerged.filter(pull => pull.state === 'open') : unmerged;
 		if (pulls.length > 1) {
 			return yield* precondition(`Several unmerged pull requests use ${branch}; keep one of them`);
 		}
@@ -572,7 +592,7 @@ function finishPullRequest(
 				`The version PR #${pull.number} targets ${pull.base.ref}; retarget it to ${snapshot.repository.defaultBranch} to continue this release.`,
 			);
 		if (existing) yield* validBase(existing);
-		const placedBody = yield* branchPolicy.pullRequestBody(body, existing, token);
+		const placedBody = yield* branchPolicy.pullRequestBody(body, existing, token, head);
 		const pull = existing
 			? yield* readEndpoint(gateway, pullSchema, token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
 				...restRepository(name),
@@ -592,6 +612,20 @@ function finishPullRequest(
 				}),
 			});
 		yield* validBase(pull);
+		if (
+			branchPolicy.kind === 'setup' && !publishedPullRequest(pull, {
+				repositoryId: snapshot.repository.id,
+				branch,
+				head,
+				base: snapshot.repository.defaultBranch,
+				body: placedBody,
+				number: existing?.number,
+			})
+		) {
+			return yield* precondition(
+				`Pull request #${pull.number} changed or closed during the update. Review it before trying again.`,
+			);
+		}
 		const metadata = Effect.gen(function*() {
 			const available = yield* readEndpoint(
 				gateway,

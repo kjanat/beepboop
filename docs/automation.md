@@ -1211,8 +1211,15 @@ Setup checks the published Actions revision before offering temporary access.
 The first compatible release is `v1.17.8`. A moving tag or commit SHA must
 resolve to a compatible published release. The setup PR lists the approved
 names. At merge, Beepboop can remove names that have since been published
-but cannot add new ones. Ordinary grants activate independently of registry
-retries.
+but cannot add new ones. Beepboop matches the proposal text and branch
+commit from the merge to the saved approval. Ticking **Release after merge**
+does not change that approval.
+
+Each workflow and registry retries independently using the original approval,
+even if you open another setup PR. Ordinary grants activate separately.
+Beepboop checks the publish action again before granting temporary access.
+If a moving ref no longer supports it, check Activity and run setup again
+with a supported release.
 
 If your setup PR predates saved package approvals, preview and apply setup
 again from the dashboard or with `beepboop repositories adopt owner/repo`.
@@ -1263,8 +1270,10 @@ will grant no temporary access.
 
 A manual bootstrap grant also covers only names the registry confirms are
 unpublished. If the workflow, ref or package scope changes, check Activity
-and revoke any temporary access you no longer need. Automatic revocation
-still requires verified trusted publishing for every approved package.
+and revoke any temporary access you no longer need. Activity also reports
+missing, invalid or temporarily unavailable repository configuration.
+Automatic revocation still requires verified trusted publishing for every
+approved package.
 
 For existing permanent runtime grants named `npm-token` or `crates-io`, the
 same check records a review notice in Activity. Beepboop also flags runtime

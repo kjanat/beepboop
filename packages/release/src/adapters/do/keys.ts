@@ -45,7 +45,11 @@ const inboxEntry = mutableStruct({
 	repositoryId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
 	event: Schema.Union([
 		inboxEvent,
-		mutableStruct({ kind: Schema.Literal('activate-bootstrap'), merge: pullRequestMerged }),
+		mutableStruct({
+			kind: Schema.Literal('activate-bootstrap'),
+			merge: pullRequestMerged,
+			scope: Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
+		}),
 		mutableStruct({ kind: Schema.Literal('version-committed') }),
 	]),
 	attempts: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),

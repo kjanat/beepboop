@@ -4,6 +4,7 @@ import { companionProposals } from '@/discovery/domain/analysis/companions.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { ReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { code, inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
+import { beepboopActionReference } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import { validateAgainst } from '@/discovery/validation/validate.ts';
 import { candidateOf, leftOut, unbuildable } from '@/domain/binary-platforms.ts';
@@ -980,12 +981,14 @@ function drafted(
 				versionFileCount: stream.versionFiles?.length ?? 0,
 				strategy: stream.prepare?.strategy,
 			}));
+		const revision = choices.actionsRevision ?? 'v1';
+		if (/^v\d+(?:\.\d+)?$/.test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
 		const moving = [...actionRefs].filter(ref =>
 			edits.some(edit => isWorkflowPath(edit.path) && edit.after.includes(ref))
 		).sort();
 		if (moving.length) {
 			notes.push(
-				`Setup uses moving major refs for ${
+				`Setup uses moving refs for ${
 					moving.join(', ')
 				}. These refs do not pin a commit. Maintainers can change the code future runs execute without a workflow edit.`,
 			);

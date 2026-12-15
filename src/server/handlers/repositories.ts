@@ -14,6 +14,7 @@ import {
 	setupHead,
 	setupProposalPullRequest,
 } from '@/automation/setup-proposal-pull-requests.ts';
+import { stageSetup } from '@/automation/setup-revision.ts';
 import { routes } from '@/contract/routes.ts';
 import type { StreamGates } from '@/contract/views.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
@@ -165,13 +166,16 @@ export const repositoryEndpoints = {
 				const blockers = plan.blockers.filter(blocker => !takeOver || blocker !== branchConflictBlocker);
 				if (blockers.length) return yield* precondition(blockers.join('\n'));
 				if (!plan.edits.length) return yield* precondition('Release setup already matches the reviewed configuration');
+				const fields = proposedSetupDocumentFields(plan, snapshot, previous);
+				const stage = stageSetup(service.setupDocuments, id, branch, fields, saved);
 				const result = head && !takeOver && saved?.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)
-					? yield* refreshSetupProposalPullRequest(service.gateway, snapshot, branch, title, body, head)
+					? yield* refreshSetupProposalPullRequest(service.gateway, snapshot, branch, title, body, head, stage)
 					: yield* setupProposalPullRequest(service.gateway, {
 						snapshot,
 						branch,
 						title,
 						body,
+						stage,
 						edits: plan.edits,
 						expectedHead: head ?? undefined,
 						previouslyGeneratedSetupEdits: previous,
@@ -180,7 +184,7 @@ export const repositoryEndpoints = {
 					});
 				yield* service.setupDocuments.save(
 					id,
-					encodeSetupDocumentForStorage({ ...result, ...proposedSetupDocumentFields(plan, snapshot, previous) }),
+					encodeSetupDocumentForStorage({ ...result, ...fields }),
 				);
 				yield* service.store.audit(adminActor, 'repository.setup', String(id));
 				return { url: result.url, ...(warnings.length ? { warnings } : {}) };

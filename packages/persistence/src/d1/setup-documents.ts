@@ -19,6 +19,21 @@ export class SetupDocumentStore {
 			Effect.flatMap(optionalColumn(documentRow, row => row.document)),
 		);
 	}
+	stage(repositoryId: number, revision: string, document: unknown) {
+		return this.sql.run(
+			'INSERT INTO setup_revisions(repository_id, revision, document) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+			repositoryId,
+			revision,
+			JSON.stringify(document),
+		).pipe(Effect.asVoid);
+	}
+	revision(repositoryId: number, revision: string) {
+		return this.sql.first(
+			'SELECT document FROM setup_revisions WHERE repository_id=? AND revision=?',
+			repositoryId,
+			revision,
+		).pipe(Effect.flatMap(optionalColumn(documentRow, row => row.document)));
+	}
 	pullRequestUrls(): Effect.Effect<Map<number, string>, DomainError> {
 		return this.sql.all('SELECT repository_id, document FROM setup_documents').pipe(
 			Effect.flatMap(rows => fromSync(() => decodeSync(mutableArray(setupDocumentRow), rows))),

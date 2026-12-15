@@ -3,6 +3,7 @@ import type { Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import {
 	applyChoices,
+	applySetup,
 	editPull,
 	previewSetup,
 	saveSetupDocument,
@@ -79,6 +80,25 @@ const stored = mutableStruct({
 function configuration(repository: Repository, ref?: string) {
 	return decodeSync(stored, JSON.parse(world.github.file(repository, '.github/beepboop.json', ref) ?? '{}'));
 }
+
+test('explicit setup refresh keeps the saved proposal when the owner merges during the body update', async () => {
+	const repository = toolRepository();
+	const api = bearer(world, await world.cliSession());
+	const choices = toolChoices();
+	await applyChoices(api, repository.name, choices);
+	const before = await storedSetupDocument(world, repository.id);
+	const plan = await previewSetup(api, repository.name, choices);
+	world.network.serve('api.github.com', request => {
+		if (request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/pulls/1')) {
+			world.github.merge(repository, 1);
+		}
+		return world.github.handle(request);
+	});
+	const result = await applySetup(api, repository.name, plan, choices);
+	expect(world.github.pull(repository, 1).merged).toBe(true);
+	expect(result.status).toBe(422);
+	expect(await storedSetupDocument(world, repository.id)).toEqual(before);
+});
 
 test('the setup PR writes each workflow setup input into its binding in beepboop.json', async () => {
 	const repository = toolRepository();

@@ -273,3 +273,30 @@ test('a stale bootstrap scope prompts review once and still retires after restor
 		expect(yield* service.grants.has('target')).toBe(false);
 	}));
 });
+
+test('the sweep distinguishes unavailable, invalid and missing configuration for temporary grants', async () => {
+	const ready = await setup(true);
+	const repository = world.github.repository(ready.name);
+	const tick = () => world.run(Automation.use(service => service.scheduled));
+	let unavailable = true;
+	world.network.serve(
+		'api.github.com',
+		request => unavailable ? new Response(null, { status: 503 }) : world.github.handle(request),
+	);
+	await tick();
+	unavailable = false;
+	world.github.push(repository, { '.github/beepboop.json': '{' }, 'Break configuration');
+	await tick();
+	world.github.push(repository, { '.github/beepboop.json': null }, 'Remove configuration');
+	await tick();
+	await tick();
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		expect(yield* service.grants.has('target')).toBe(true);
+		const notices = (yield* service.store.activity()).filter(event => event.action === 'grant.review');
+		expect(notices).toHaveLength(3);
+		for (const reason of ['could not inspect', 'is invalid', 'is unconfigured']) {
+			expect(notices.some(event => event.target.includes('(target)') && event.target.includes(reason))).toBe(true);
+		}
+	}));
+});

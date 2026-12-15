@@ -41,14 +41,20 @@ export const pullRequestEdited = mutableStruct({
 export type PullRequestEdited = Decoded<typeof pullRequestEdited>;
 
 export const pullRequestMerged = mutableStruct({
+	revision: Schema.optional(Schema.String),
 	action: Schema.Literal('closed'),
 	pull_request: mutableStruct({
 		number: positiveInteger,
 		merged: Schema.Literal(true),
+		body: Schema.optional(Schema.NullOr(Schema.String)),
 		merge_commit_sha: Schema.String.check(matchesPattern(shaPattern)),
 		user: mutableStruct({ id: Schema.Finite }),
 		merged_by: mutableStruct({ id: Schema.Finite, login: Schema.String }),
-		head: mutableStruct({ ref: Schema.String, repo: repositoryReference }),
+		head: mutableStruct({
+			ref: Schema.String,
+			sha: Schema.optional(Schema.String.check(matchesPattern(shaPattern))),
+			repo: repositoryReference,
+		}),
 		base: mutableStruct({ repo: repositoryReference }),
 	}),
 });

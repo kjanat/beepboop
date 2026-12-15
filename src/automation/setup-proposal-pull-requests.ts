@@ -1,8 +1,14 @@
 import { Effect, Schema } from 'effect';
 import { GraphQL } from 'effect/graphql';
 import type { PullRequestBranchPolicy, PullRequestDraft } from '@/automation/preparation-pull-requests.ts';
-import { enableAutoMerge, pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
+import {
+	enableAutoMerge,
+	publishedPullRequest,
+	pullRequest,
+	refreshPullRequest,
+} from '@/automation/preparation-pull-requests.ts';
 import { previousRender } from '@/automation/previous-pull-request-render.ts';
+import type { StageSetup } from '@/automation/setup-revision.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { decode, textSchema } from '@/domain/parsing/schema-result.ts';
@@ -25,6 +31,7 @@ import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
 import { editOnlyMigratesBeginOperationFromPromoteToRelease } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
 export interface SetupProposalRewrite {
+	readonly stage?: StageSetup;
 	readonly previouslyGeneratedSetupEdits: Edit[];
 	readonly existingPull?: number | undefined;
 	readonly takeOver?: boolean;
@@ -35,6 +42,7 @@ function setupProposalBranchPolicy(
 	snapshot: Snapshot,
 	branch: string,
 	rewrite: SetupProposalRewrite | undefined,
+	stage?: StageSetup,
 ): PullRequestBranchPolicy {
 	const { name, id } = snapshot.repository;
 	return {
@@ -73,8 +81,9 @@ function setupProposalBranchPolicy(
 					|| pull.head.repo.id !== id
 				) return yield* precondition('Setup pull request changed during refresh');
 			}),
-		pullRequestBody: (body, existing, token) =>
+		pullRequestBody: (raw, existing, token, head) =>
 			Effect.gen(function*() {
+				const body = stage ? yield* stage(raw, head, existing?.html_url) : raw;
 				if (!existing) return `${setupBlock(body)}\n`;
 				const previousBody = typeof existing.body === 'string' ? existing.body : '';
 				return placeBlock(
@@ -83,7 +92,7 @@ function setupProposalBranchPolicy(
 					yield* previousRender(gateway, name, existing.number, previousBody, token),
 				);
 			}),
-		reusesOnlyOpenPullRequests: true,
+		kind: 'setup',
 	};
 }
 
@@ -91,14 +100,14 @@ export function setupProposalPullRequest<R = never>(
 	gateway: RepositoryGateway,
 	draft: Omit<PullRequestDraft<R>, 'branchPolicy'> & SetupProposalRewrite,
 ): Effect.Effect<{ url: string; head: string }, DomainError, R> {
-	const { previouslyGeneratedSetupEdits, existingPull, takeOver, ...pull } = draft;
+	const { previouslyGeneratedSetupEdits, existingPull, takeOver, stage, ...pull } = draft;
 	return pullRequest(gateway, {
 		...pull,
 		branchPolicy: setupProposalBranchPolicy(gateway, draft.snapshot, draft.branch, {
 			previouslyGeneratedSetupEdits,
 			existingPull,
 			...(takeOver === undefined ? {} : { takeOver }),
-		}),
+		}, stage),
 	});
 }
 
@@ -110,6 +119,7 @@ export function refreshSetupProposalPullRequest(
 	title: string,
 	body: string,
 	expectedHead: string,
+	stage?: StageSetup,
 ): Effect.Effect<{ url: string; head: string }, DomainError> {
 	return refreshPullRequest(
 		gateway,
@@ -118,7 +128,7 @@ export function refreshSetupProposalPullRequest(
 		title,
 		body,
 		expectedHead,
-		setupProposalBranchPolicy(gateway, snapshot, branch, undefined),
+		setupProposalBranchPolicy(gateway, snapshot, branch, undefined, stage),
 	);
 }
 
@@ -370,8 +380,8 @@ export function setupStatus(
 				yield* previousRender(gateway, name, number, current, token),
 			);
 		const title = proposal && proposal.title !== pull.title ? { title: proposal.title } : {};
-		if (body !== current || 'title' in title) {
-			const updated = yield* readEndpoint(
+		const updated = body !== current || 'title' in title
+			? yield* readEndpoint(
 				gateway,
 				pullSchema,
 				token,
@@ -381,11 +391,15 @@ export function setupStatus(
 					pull_number: number,
 					...({ body, ...title }),
 				},
-			);
-			// A merge can race the PATCH even if GitHub accepts the body edit.
-			return updated.state === 'open' && updated.head.sha === pull.head.sha && updated.head.repo.id === id
-				&& updated.head.ref === pull.head.ref && updated.body === body;
-		}
-		return true;
+			)
+			: pull;
+		return publishedPullRequest(updated, {
+			repositoryId: id,
+			branch: pull.head.ref,
+			head: pull.head.sha,
+			base: pull.base.repo.default_branch,
+			body,
+			number,
+		});
 	});
 }

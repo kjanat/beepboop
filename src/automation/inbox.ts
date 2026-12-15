@@ -14,7 +14,7 @@ function deprecatedKindWarning({ delivery, event }: InboxEntry): Effect.Effect<v
 }
 
 export class InboxRouter extends Context.Service<InboxRouter, {
-	readonly route: (entry: InboxEntry) => Effect.Effect<InboxEntry['event'] | undefined, DomainError>;
+	readonly route: (entry: InboxEntry) => Effect.Effect<InboxEntry['event'][] | undefined, DomainError>;
 }>()('beepboop/automation/InboxRouter') {
 	static readonly layer = Layer.effect(
 		InboxRouter,
@@ -49,17 +49,18 @@ export class Inbox extends Context.Service<Inbox, {
 					yield* queue.add(delivery, { delivery, repositoryId, event, attempts: 0, due: now });
 					yield* planner.arm(now);
 				}),
-				drain: now => queue.drain(now, entry => router.route(entry).pipe(Effect.map(event =>
-					event
-						? {
-							delivery: entry.delivery,
-							repositoryId: entry.repositoryId,
-							event,
-							attempts: 0,
-							due: now,
+				drain: now => queue.drain(now, entry => Effect.gen(function*() {
+					const events = yield* router.route(entry);
+					if (!events) return;
+					// Persist each scope before acknowledging its parent. A retried parent must not reset a child's budget.
+					for (const [index, event] of events.entries()) {
+						const delivery = `${entry.delivery}:bootstrap:${index}`;
+						if (!(yield* queue.has(delivery))) {
+							yield* queue.add(delivery, { delivery, repositoryId: entry.repositoryId, event, attempts: 0, due: now });
 						}
-						: undefined
-				))),
+					}
+					return undefined;
+				})),
 			});
 		}),
 	);

@@ -14,7 +14,7 @@ import { streamEntries } from '@/domain/stream-name.ts';
 import { deliverPending } from '@/notifications/event-delivery.ts';
 import { pollPackages } from '@/notifications/package-watch.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
-import { reviewGrants } from '@/server/scheduled/grants.ts';
+import { reviewGrants, reviewUninspectedGrants } from '@/server/scheduled/grants.ts';
 
 const changeRetention = 7 * 24 * 60 * 60 * 1000;
 
@@ -55,7 +55,15 @@ const scheduledRepository = Effect.fnUntraced(function*(
 	repository: { name: string; id: number },
 ) {
 	const clock = yield* Clock.Clock;
-	const refreshed = yield* automation.catalog.refresh(repository.name, repository.id);
+	const promptReview = (reason: 'unconfigured' | 'invalid' | 'unavailable') =>
+		reviewUninspectedGrants(automation, repository, reason, clock.currentTimeMillisUnsafe()).pipe(
+			logRecovered('grant.review.failed', { repositoryId: repository.id }),
+		);
+	const refreshed = yield* automation.catalog.refresh(repository.name, repository.id).pipe(
+		Effect.tapError(() => promptReview('unavailable')),
+	);
+	const state = readiness(refreshed);
+	if (state.kind !== 'ready') yield* promptReview(state.kind === 'suspended' ? 'unavailable' : state.kind);
 	yield* automation.winget().automatic(refreshed).pipe(
 		automation.store.auditFailure(wingetActor, 'winget.failed', repository.name),
 	);
@@ -64,7 +72,6 @@ const scheduledRepository = Effect.fnUntraced(function*(
 		Effect.provideService(CoordinatorClient, automation.coordinators),
 		Effect.provideService(ReleaseEventSink, ReleaseEventSink.of({ deliver: event => automation.event(event) })),
 	);
-	const state = readiness(refreshed);
 	if (state.kind !== 'ready') return;
 	yield* scheduleStreams(automation, state.repository, clock.currentTimeMillisUnsafe());
 	yield* reviewGrants(automation, state.repository, clock.currentTimeMillisUnsafe());

@@ -685,7 +685,7 @@ function lintProposal(repository: { name: string }, sha: string) {
 		'lint (crates/cli/Cargo.toml) lacks README, description, license, repository. Beepboop holds its release until the package has them.',
 		'lint-core (crates/core/Cargo.toml) lacks README, description, license, repository. Beepboop holds its release until the package has them.',
 		'@octo/lint (bindings/js/package.json) lacks README, description, license, a license file, repository. Beepboop holds its release until the package has them.',
-		'Setup uses moving major refs for actions/checkout@v7, jdx/mise-action@v5, rust-lang/crates-io-auth-action@v1. These refs do not pin a commit. Maintainers can change the code future runs execute without a workflow edit.',
+		'Setup uses moving refs for actions/checkout@v7, jdx/mise-action@v5, kjanat/beepboop/actions/publish@v1, rust-lang/crates-io-auth-action@v1. These refs do not pin a commit. Maintainers can change the code future runs execute without a workflow edit.',
 		'Configure crates.io trusted publishing for `octo/lint` and `publish-crates.yml` before publishing.',
 	];
 }
