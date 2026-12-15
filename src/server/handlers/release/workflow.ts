@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Clock, Effect, Schedule } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import type { AutomationService } from '@/automation/service.ts';
@@ -184,6 +184,10 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	}
 });
 
+// Pinned actions abort each POST after 30 seconds. Leave time for GitHub and the response.
+const registrationWaitMs = 20_000;
+const registrationPollMs = 5_000;
+
 export const workflowEndpoints = {
 	workflowToken: workflowToken(
 		routes.workflowToken,
@@ -250,16 +254,27 @@ export const workflowEndpoints = {
 		})),
 	workflowBegin: workflow(routes.workflowBegin, (input, context) =>
 		Effect.gen(function*() {
+			const clock = yield* Clock.Clock;
+			const deadline = clock.currentTimeMillisUnsafe() + registrationWaitMs;
 			const id = 'executionId' in input
 				? input.executionId
 				: yield* observed(context, input.stream, input.operation, input.version);
 			const execution = yield* owned(context, id);
 			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
+			// Wait outside the coordinator lock so the parent can report and finish. Only
+			// repeat registration, which revalidates the run and reconciles the dependency.
 			const registered = yield* context.service.coordinators.register(
 				context.identity.repositoryId,
 				id,
 				context.identity,
-			);
+			).pipe(Effect.retry({
+				schedule: Schedule.spaced(registrationPollMs),
+				times: registrationWaitMs / registrationPollMs,
+				while: ({ problem }) =>
+					problem.code === 'upstream' && problem.service === 'github'
+					&& problem.reason === 'release-workflow-running'
+					&& clock.currentTimeMillisUnsafe() + registrationPollMs <= deadline,
+			}));
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({

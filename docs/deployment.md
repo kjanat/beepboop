@@ -97,9 +97,13 @@ bun run deploy
 ```
 
 For Cloudflare Workers Builds, set the deploy command to `bun run deploy`.
-The build-command field can stay empty: the deploy script runs `astro build`
-first, applies pending D1 migrations to the production `beepboop` database,
-then drains legacy execution-state and release-completion metadata in bounded
+The build-command field can stay empty. After `astro build`, the deploy script
+runs `bun run test:pinned-actions`, the same compatibility check as CI. It uses
+Git to fetch pinned distribution commits from GitHub and runs their `begin`
+clients against the local test server with a completed release and one that
+finishes during registration. A fetch or test failure stops deployment before
+any database changes. The script then applies pending D1 migrations to the
+production `beepboop` database and drains legacy execution-state and release-completion metadata in bounded
 pages before running `cf deploy --prebuilt` with the build output in `.cloudflare/output/v1/`.
 The Worker and existing bindings retain their deployed names. Durable Object lifecycle
 declarations describe the two live SQLite classes; already-applied Wrangler migrations are not replayed.
