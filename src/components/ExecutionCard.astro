@@ -29,6 +29,13 @@ interface Props {
 }
 const { execution, now, grouped = false, tagDispatch } = Astro.props;
 const card = executionCard(execution, now);
+const workflowPage = execution.workflow
+	&& githubHref(
+		execution.repository,
+		'actions',
+		'workflows',
+		execution.workflow.file,
+	);
 const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 	&& !tagDispatch?.has(execution.workflow.file);
 ---
@@ -199,9 +206,35 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				recovery="retry"
 				label={`${recoveryActionLabels.retry} for ${card.name}`}
 			>
-				{card.redispatchable && (
+				{card.redispatchable && execution.workflow && (
 					<p slot="detail">
-						Uses the original workflow.
+						{execution.runId ? (
+							<>Retry failed jobs from <a
+									href={githubHref(execution.repository, 'actions', 'runs', String(execution.runId))}
+									target="_blank"
+									rel="noopener noreferrer"
+								>run #{execution.runId}</a>.</>
+						) : 'Start a new run.'}
+						<br>
+						{execution.workflowSha ? (
+							<>
+								<a
+									href={githubHref(
+										execution.repository,
+										'blob',
+										execution.workflowSha,
+										'.github/workflows',
+										execution.workflow.file,
+									)}
+									target="_blank"
+									rel="noopener noreferrer"
+								>{execution.workflow.file}</a> at <Commit
+									repository={execution.repository}
+									sha={execution.workflowSha}
+									label="Open workflow commit on GitHub"
+								/>
+							</>
+						) : <code>{execution.workflow.file}</code>}
 					</p>
 				)}
 				{recoveryActionLabels.retry}
@@ -216,11 +249,19 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				 label={`${recoveryActionLabels.redispatch} for ${card.name}`}
 			 >
 				 <p slot="detail">
-					 Runs the updated workflow on <Commit
+					 Start a new run for <Commit
 						 repository={execution.repository}
 						 sha={execution.sourceSha}
 						 label="Open source commit on GitHub"
 					 />.
+					 <br>
+					 {execution.workflow && (
+						 <>Latest <a
+								 href={workflowPage}
+								 target="_blank"
+								 rel="noopener noreferrer"
+							 >{execution.workflow.file}</a></>
+					 )}
 				 </p>
 				 {recoveryActionLabels.redispatch}
 			 </RecoverForm>

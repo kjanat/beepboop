@@ -875,11 +875,26 @@ test('a failed release that ran offers retry and the current workflow, and one t
 			form.querySelector('input[name="recovery"]')?.getAttribute('value'),
 			form.querySelector('button')?.textContent?.trim(),
 		]);
+		if (run.runId === 321 && run.workflow && run.workflowSha) {
+			const links = [...page.document.querySelectorAll('form[data-action="recover"] a')].map(link =>
+				link.getAttribute('href')
+			);
+			const repo = `https://github.com/${run.repository}`;
+			expect(links).toEqual([
+				`${repo}/actions/runs/321`,
+				`${repo}/blob/${run.workflowSha}/.github/workflows/${run.workflow.file}`,
+				`${repo}/commit/${run.workflowSha}`,
+				`${repo}/commit/${run.sourceSha}`,
+				`${repo}/actions/workflows/${run.workflow.file}`,
+			]);
+		}
 		await page.happyDOM.close();
 		return forms;
 	};
 	const ran: Execution = inState({
 		...finished,
+		runId: 321,
+		workflowSha: 'b'.repeat(40),
 		attempts: 1,
 		workflow: { ...defined(finished.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
 	}, 'failed');
