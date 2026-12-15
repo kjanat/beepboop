@@ -165,7 +165,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					if (!prepared || !result) return yield* precondition('Preparation result unavailable');
 					const generated = prepared._tag === 'Delegated' ? prepared.edits : undefined;
 					const revision = yield* Effect.fromResult(sha(target));
-					const snapshot = yield* preparedSnapshot(
+					const { snapshot, workflowBranch } = yield* preparedSnapshot(
 						automation.gateway,
 						preparation.repository,
 						preparation.repositoryId,
@@ -179,6 +179,11 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						}
 					}
 					const members = yield* compileReleaseSet(preparation, snapshot);
+					if (workflowBranch) {
+						for (const member of members) {
+							if (member.workflow) member.workflow = { ...member.workflow, ref: workflowBranch };
+						}
+					}
 					const workflowId = releaseSetWorkflowId(preparationId);
 					const compiled = members.map(execution =>
 						execution.releaseSet

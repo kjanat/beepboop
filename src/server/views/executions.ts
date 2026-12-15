@@ -21,6 +21,7 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
+import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, executionStateLabel, publishesAutomatically } from '@/release/domain/summaries.ts';
@@ -105,14 +106,14 @@ function releaseLink(execution: Execution): { tag: string; href: string } | unde
 	return tag ? { tag, href: githubHref(execution.repository, 'releases', 'tag', tag) } : undefined;
 }
 
-function stateNote(execution: Execution): string {
+function stateNote(execution: Execution): string | undefined {
 	switch (execution.state) {
 		case 'verifying':
 			return 'The workflow finished. Beepboop is waiting for the registries to show every publication.';
 		case 'succeeded':
 			return 'Run complete.';
 		default:
-			return 'Follow the workflow and publication results below.';
+			return undefined;
 	}
 }
 
@@ -138,7 +139,7 @@ export function executionCard(execution: Execution, now: number) {
 		missing: missingPublications(execution),
 		reason,
 		wait,
-		note: wait?.fact ?? (approving ? 'Waiting for you to publish it.' : shownFailure || stateNote(execution)),
+		note: wait?.fact ?? (shownFailure || stateNote(execution)),
 		workflowCommit: execution.workflowSha
 			? undefined
 			: execution.trigger.kind === 'observed'
@@ -152,6 +153,7 @@ export function executionCard(execution: Execution, now: number) {
 			: versionPrMergeSentences[preparation.autoMerge.method].replaceAll('`', ''),
 		publications: execution.publications.map(publication => ({
 			...publication,
+			npmName: publication.manager === 'npm' ? publication.name : undefined,
 			label: publicationName(execution, publication),
 			href: publicationHref(execution, publication, publication.outcome === 'succeeded'),
 		})),
@@ -215,19 +217,27 @@ export function pipeline(release: ReleaseSummary, now: number) {
 		execution.publications.map(publication => ({ execution, publication }))
 	);
 	const shown = (execution: Execution, publication: Publication, outcome: Publication['outcome'] | 'waiting') => ({
+		npmName: publication.manager === 'npm' ? publication.name : undefined,
 		label: publicationName(execution, publication),
 		href: publicationHref(execution, publication, outcome === 'succeeded'),
 		version: publication.version,
 		outcome,
 	});
 	const required = release.publications.map(({ id, outcome }) => {
+		const probe = referenceProbe(id, release.version);
 		const reports = reported.filter(entry => matchesPublication(id, entry.publication));
 		const report = reports.find(entry => entry.publication.outcome === 'succeeded') ?? reports.at(-1);
 		return {
 			required: true,
 			...(report
 				? shown(report.execution, report.publication, outcome)
-				: { label: packageLabel(id), href: undefined, version: release.version, outcome }),
+				: {
+					npmName: probe?.manager === 'npm' ? probe.name : undefined,
+					label: packageLabel(id),
+					href: undefined,
+					version: release.version,
+					outcome,
+				}),
 		};
 	});
 	const requiredIds = release.publications.map(publication => publication.id);

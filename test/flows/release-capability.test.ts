@@ -295,7 +295,10 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 		repository: record.name,
 		createdAt: 1,
 		state: 'succeeded',
-		preparation: { plan: { _tag: 'ReleaseSet', groups: [{ packages: ['widget'], version: '2.0.1' }] } },
+		preparation: {
+			result: { kind: 'pull-request', url: `https://github.com/${record.name}/pull/${id === 'historical' ? 42 : 43}` },
+			plan: { _tag: 'ReleaseSet', groups: [{ packages: ['widget'], version: '2.0.1' }] },
+		},
 	});
 	const view = {
 		...data,
@@ -318,7 +321,8 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 	const form = await renderPage('Releases', '', view);
 	expect(form.preparations).toEqual([['current'], ['historical']]);
 	expect(form.text).toContain('formerly-main');
-	expect(form.text).toContain('2.0.1 widget');
+	expect(form.text).toContain('widget2.0.1');
+	expect(form.links).toContain('https://github.com/octo/widget/pull/42');
 	const switched = await renderPage('Releases', '', { ...view, selectedStreamName: 'preview' });
 	expect(switched.preparations).toEqual([['other'], ['historical']]);
 	const onlyHistorical = await renderPage('Releases', '', {
@@ -326,8 +330,8 @@ test('prepared sets from renamed streams stay separate from the selected stream'
 		executions: [preparation('historical', 'formerly-main')],
 	});
 	expect(onlyHistorical.preparations).toEqual([['historical']]);
-	expect(onlyHistorical.buttons).not.toContain('Start release workflows for main');
-	expect(onlyHistorical.buttons).toContain('Start release workflows');
+	expect(onlyHistorical.links).not.toContain('https://github.com/octo/widget/pull/43');
+	expect(onlyHistorical.buttons).toContain('Choose release commit');
 });
 
 test('a stream that prepares names where the version lands', async () => {

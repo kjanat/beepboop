@@ -64,3 +64,59 @@ test('readiness outage offers a recheck without changing approval to force', asy
 	await expect(page.getByRole('button', { name: /publish/i })).toHaveCount(0);
 	await expect(page.locator('[name=force]')).toHaveValue('false');
 });
+
+test('choose a PR commit without typing a SHA, then land on its run with the heading visible', async ({ page }) => {
+	const head = 'a'.repeat(40);
+	const merged = 'b'.repeat(40);
+	const starts: unknown[] = [];
+	await page.setViewportSize({ width: 320, height: 680 });
+	await page.route('**/release-options', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>
+<form data-action="start-set"><input type="hidden" name="preparationId" value="prep">
+<button>Choose release commit</button></form><script type="module" src="/app.js"></script>`,
+	}));
+	await page.route(
+		'**/api/releases/set-targets',
+		route => route.fulfill({ json: { repository: 'example/repo', number: 5, head, merged } }),
+	);
+	await page.route('**/api/releases/start-set', route => {
+		starts.push(route.request().postDataJSON());
+		return route.fulfill({
+			json: [{
+				id: 'build',
+				repositoryId: 1,
+				repository: 'example/repo',
+				stream: 'main',
+				operation: 'build',
+				state: 'ready',
+				sourceSha: head,
+				updatedAt: 1,
+				publications: [],
+				requiredPublications: 0,
+			}],
+		});
+	});
+	await page.route('**/executions?*', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>
+<div style="height:120vh"></div><details class="stage-detail"><summary>Build run</summary>
+<article class="execution-card" id="build">Ready</article></details><div style="height:120vh"></div>
+<script type="module" src="/app.js"></script>`,
+	}));
+	await page.goto('/release-options');
+	const choose = page.getByRole('button', { name: 'Choose release commit' });
+	await choose.click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('link')).toHaveCount(2);
+	await expect(dialog.getByRole('button', { name: /Release merge commit/ })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(choose).toBeFocused();
+	expect(starts).toEqual([]);
+	await choose.press('Enter');
+	await dialog.getByRole('button', { name: /Release PR commit/ }).click();
+	await expect(page).toHaveURL(/executions\?execution=build#build$/);
+	await expect(page.locator('#build')).toBeFocused();
+	await expect(page.locator('summary')).toBeInViewport();
+	expect(starts).toEqual([{ preparationId: 'prep', sourceSha: head }]);
+});

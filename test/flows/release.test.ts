@@ -534,7 +534,7 @@ test('GitHub package links preserve literal tags while GoReleaser keeps its vers
 });
 
 test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
-	'the runs page preserves release tag %s in its publication table and run card',
+	'the runs page preserves release tag %s in its publication list and run card',
 	async tag => {
 		const { finished } = await finishedRelease('pending');
 		const run = (id: string, at: number, { state = finished.state, ...changes }: ExecutionChanges): Execution => ({
@@ -612,9 +612,9 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 			'https://github.com/octo/widget/actions/runs/43',
 			'https://github.com/octo/widget/actions/runs/44',
 		]);
-		const table = all('.release-pipeline > .release-detail > .table-scroll tbody tr').map(row => [
-			row.querySelector('td')?.firstChild?.textContent?.trim(),
-			row.querySelector('.arrow')?.getAttribute('href'),
+		const table = all('.release-pipeline > .release-detail > .publications > li').map(row => [
+			row.querySelector('a')?.textContent?.trim(),
+			row.querySelector('a')?.getAttribute('href'),
 			row.querySelector('.badge')?.textContent,
 		]);
 		expect(table).toEqual([
@@ -1269,12 +1269,12 @@ test('the execution card note follows the wait, the approval, the failure and th
 		note(inState(finished, 'running')),
 	]).toEqual([
 		'publish running',
-		'Waiting for you to publish it.',
+		undefined,
 		'workflow failed',
 		'Run complete.',
 		runFailedNote,
 		'The workflow finished. Beepboop is waiting for the registries to show every publication.',
-		'Follow the workflow and publication results below.',
+		undefined,
 	]);
 });
 

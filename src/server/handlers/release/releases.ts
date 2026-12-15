@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { pullRequest } from '@/automation/preparation-pull-requests.ts';
+import { pullRequest, releaseSetTargets } from '@/automation/preparation-pull-requests.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discovery/domain/managers/precommit.ts';
@@ -329,6 +329,22 @@ export const releaseEndpoints = {
 			yield* context.service.store.audit(context.adminActor, 'execution.prepare-set', execution.id);
 			return executionViewOf(yield* context.service.enqueue(repository, execution));
 		})),
+	releasesSetTargets: admin(routes.releasesSetTargets, (input, { service }) => Effect.gen(function*() {
+		const execution = yield* service.store.execution(input.preparationId);
+		if (!execution) return yield* notFound('execution', 'Unknown preparation', input.preparationId);
+		const prepared = execution.preparation;
+		if (
+			execution.state !== 'succeeded' || prepared?.plan._tag !== 'ReleaseSet'
+			|| prepared.result?.kind !== 'pull-request'
+		) return yield* precondition('Prepare a version PR before starting this release.');
+		const { repository, number, head, merged } = yield* releaseSetTargets(
+			service.gateway,
+			execution.repository,
+			execution.repositoryId,
+			prepared.result,
+		);
+		return { repository, number, head, merged };
+	})),
 	releasesStartSet: admin(routes.releasesStartSet, (input, { service, adminActor }) =>
 		Effect.gen(function*() {
 			const preparation = yield* service.store.execution(input.preparationId);

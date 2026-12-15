@@ -4,15 +4,12 @@ import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
 import Icon from '@/components/Icon.astro';
+import Publications from '@/components/Publications.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RecoverySetup from '@/components/RecoverySetup.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
-import {
-	executionTone,
-	publicationTone,
-	recoveryActionLabels,
-} from '@/contract/views.ts';
+import { executionTone, recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import { observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
@@ -25,9 +22,10 @@ interface Props {
 	execution: Execution;
 	now: number;
 	grouped?: boolean;
+	parents?: ReadonlyMap<string, string | undefined> | undefined;
 	tagDispatch?: ReadonlySet<string> | undefined;
 }
-const { execution, now, grouped = false, tagDispatch } = Astro.props;
+const { execution, now, grouped = false, parents, tagDispatch } = Astro.props;
 const card = executionCard(execution, now);
 const workflowPage = execution.workflow
 	&& githubHref(
@@ -54,9 +52,8 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			/>
 		</div>
 	)}
-	{(!grouped || card.note !== executionStateLabel(execution)) && (
-		<p class="execution-note" title={card.wait?.detail}>{card.note}</p>
-	)}
+	{card.note && (!grouped || card.note !== executionStateLabel(execution))
+		&& <p class="execution-note" title={card.wait?.detail}>{card.note}</p>}
 	{card.autoMerge && <p class="notice">{card.autoMerge}</p>}
 	{card.until && (
 		<p class="notice">
@@ -71,7 +68,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		{execution.package && (
 			<Field label="Package">{packageLabel(execution.package.id)}</Field>
 		)}
-		<Field label="Commit">
+		<Field label={card.approving ? 'Publish from' : 'Commit'}>
 			<Commit
 				repository={execution.repository}
 				sha={execution.sourceSha}
@@ -100,33 +97,12 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				name="external"
 			/></a>
 	)}
-	{!!card.publications.length && (
-		<div class="table-scroll">
-			<table>
-				<thead>
-					<tr>
-						<th>Publication</th>
-						<th>Version</th>
-						<th>Result</th>
-					</tr>
-				</thead>
-				<tbody>
-					{card.publications.map(p => (
-						<tr>
-							<td>
-								{p.label}
-								{p.href && <Arrow href={p.href} label={`Open ${p.label}`} />}
-								<small>{p.required ? 'required' : 'optional'}</small>
-							</td>
-							<td>{p.version}</td>
-							<td>
-								<Badge tone={publicationTone[p.outcome]} label={p.outcome} />
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+	{!grouped && (
+		<Publications
+			rows={card.publications}
+			version={execution.version}
+			parents={parents}
+		/>
 	)}
 	{!grouped && !!card.missing.length && (
 		<div class="notice">
@@ -146,17 +122,6 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			<input type="hidden" name="id" value={execution.id}>
 			<input type="hidden" name="sourceSha" value={execution.sourceSha}>
 			<input type="hidden" name="force" value="false">
-			<p>
-				{card.automatic
-					? 'Checks on commit'
-					: 'Publish from commit'}
-				<Commit
-					full
-					repository={execution.repository}
-					sha={execution.sourceSha}
-					label="Open commit on GitHub"
-				/>
-			</p>
 			<ul class="approval-status" aria-live="polite">
 				<li>Checking the commit signature and checks…</li>
 			</ul>
@@ -295,6 +260,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 		<summary aria-label={`Run details for ${card.name}`}>
 			Run details
 		</summary>
+		{grouped && <Publications rows={card.publications} parents={parents} />}
 		<dl>
 			<dt>Configuration commit</dt>
 			<dd>

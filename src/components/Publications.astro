@@ -1,0 +1,77 @@
+---
+import Badge from '@/components/Badge.astro';
+import { publicationTone } from '@/contract/views.ts';
+import type { PublicationRow } from '@/server/views/publications.ts';
+import { publicationGroups } from '@/server/views/publications.ts';
+
+interface Props {
+	rows: readonly PublicationRow[];
+	version?: string | undefined;
+	parents?: ReadonlyMap<string, string | undefined> | undefined;
+}
+const { rows, parents, version } = Astro.props;
+const groups = publicationGroups(rows, parents);
+const mixed = rows.some(row => row.required) && rows.some(row => !row.required);
+---
+{rows.length > 0 && (
+	<ul class="publications">
+		{groups.map(({ row, variants, counts }) => (
+			<li class="pub-entry">
+				<div class="pub-line">
+					<span>{row.href ? (
+							<a
+								href={row.href}
+								target="_blank"
+								rel="noopener noreferrer"
+							>{row.label}</a>
+						) : row.label}
+						{(mixed || !row.required) && (
+							<small>{row.required ? 'Required' : 'Optional'}</small>
+						)}
+					</span>
+					{row.version && row.version !== version && <code>{row.version}</code>}
+					<Badge tone={publicationTone[row.outcome]} label={row.outcome} />
+				</div>
+				{variants.length > 0 && (
+					<details class="platforms">
+						<summary>
+							{variants.length} platform
+							{variants.length === 1 ? 'package' : 'packages'}
+							{[...counts].map(([state, count]) => (
+								<Badge
+									tone={publicationTone[state]}
+									label={`${count} ${state}`}
+								/>
+							))}
+						</summary>
+						<ul>
+							{variants.map(child => (
+								<li class="pub-line">
+									<span>{child.href ? (
+											<a
+												href={child.href}
+												title={child.npmName}
+												aria-label={child.npmName}
+												target="_blank"
+												rel="noopener noreferrer"
+											>{child.npmName?.startsWith(row.npmName + '-')
+												? child.npmName.slice((row.npmName?.length ?? 0) + 1)
+												: child.npmName}</a>
+										) : child.npmName}
+										{(mixed || !child.required) && (
+											<small>{child.required ? 'Required' : 'Optional'}</small>
+										)}
+									</span>
+									<Badge
+										tone={publicationTone[child.outcome]}
+										label={child.outcome}
+									/>
+								</li>
+							))}
+						</ul>
+					</details>
+				)}
+			</li>
+		))}
+	</ul>
+)}

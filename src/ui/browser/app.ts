@@ -85,6 +85,57 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 function storedVersions(form: HTMLFormElement): Effect.Effect<Record<string, number>, Refused> {
 	return dataset(mutableRecord(Schema.String, Schema.Finite), form.dataset.versions, '{}');
 }
+function chooseReleaseCommit(targets: Decoded<typeof routes.releasesSetTargets.response>) {
+	return Effect.callback<string | undefined>(resume => {
+		const dialog = node('dialog');
+		dialog.className = 'recovery-setup tag-conflict';
+		const title = node('h2', `Release from PR #${targets.number}`);
+		title.id = crypto.randomUUID();
+		dialog.setAttribute('aria-labelledby', title.id);
+		const caption = node('span', targets.repository);
+		caption.className = 'eyebrow';
+		const comparison = node('section');
+		comparison.className = 'tag-comparison';
+		const actions = node('form');
+		actions.method = 'dialog';
+		const add = (name: string, sha: string, detail: string) => {
+			const row = node('div');
+			const short = sha.slice(0, 12);
+			row.append(node('span', name), githubLink(short, githubHref(targets.repository, 'commit', sha)));
+			comparison.append(row);
+			const button = node('button');
+			button.value = sha;
+			button.append(
+				node('strong', `Release ${name === 'PR commit' ? 'PR commit' : 'merge commit'} ${short}`),
+				node('span', detail),
+			);
+			actions.append(button);
+		};
+		if (targets.merged) {
+			add('Merge commit', targets.merged, 'Use the changes as merged into the default branch.');
+		}
+		if (targets.head && targets.head !== targets.merged) {
+			add(
+				'PR commit',
+				targets.head,
+				targets.merged ? 'Use the prepared PR branch.' : 'Run workflows on the PR branch without merging.',
+			);
+		}
+		const cancel = node('button', 'Cancel');
+		cancel.autofocus = true;
+		actions.append(cancel);
+		dialog.append(caption, title, comparison, actions);
+		dialog.addEventListener('close', () => {
+			const choice = dialog.returnValue;
+			dialog.remove();
+			resume(Effect.succeed(choice || undefined));
+		}, { once: true });
+		document.body.append(dialog);
+		dialog.showModal();
+		return Effect.sync(() => dialog.remove());
+	});
+}
+
 function chooseReleaseTags(
 	{ tags, repository, commit, distribution }: NonNullable<Extract<ApiError, { code: 'conflict' }>['tagConflict']>,
 ) {
@@ -529,7 +580,7 @@ window.addEventListener('pageshow', event => {
 	}
 	card.tabIndex = -1;
 	card.focus({ preventScroll: true });
-	card.scrollIntoView({ block: 'start' });
+	(card.closest('.stage-detail') ?? card).scrollIntoView({ block: 'start' });
 });
 for (const details of findAll(document, 'details[data-gates]', HTMLDetailsElement)) {
 	Effect.runFork(report(gates(details)));
@@ -778,15 +829,19 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			}
 			yield* reload;
 		} else if (action === 'start-set') {
-			yield* api(
-				routes.releasesStartSet,
-				yield* routeRequestFromFormOrRefusal(
-					routes.releasesStartSet,
-					data,
-					'The dashboard sent no release set or commit.',
-				),
+			const request = yield* routeRequestFromFormOrRefusal(
+				routes.releasesSetTargets,
+				data,
+				'Choose a version PR to release.',
 			);
-			yield* navigate(sectionPages.executions.path);
+			const targets = yield* api(routes.releasesSetTargets, request);
+			const sourceSha = yield* chooseReleaseCommit(targets);
+			if (!sourceSha) {
+				requestAnimationFrame(() => form.querySelector('button')?.focus());
+				return;
+			}
+			const [first] = yield* api(routes.releasesStartSet, { ...request, sourceSha });
+			yield* navigate(first ? executionHref(first.id) : sectionPages.executions.path);
 		} else if (action === 'secret-save') {
 			const versions = yield* storedVersions(form);
 			const request = yield* routeRequestFromFormOrRefusal(

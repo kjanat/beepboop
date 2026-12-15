@@ -1,17 +1,61 @@
 import { expect, test } from 'bun:test';
 import { call } from '@root/test/support/client.ts';
-import { finish, lastRun, loaded, publish, releaseSet } from '@root/test/support/release-sets.ts';
+import { finish, lastRun, loaded, prepareReleaseSet, publish, releaseSet } from '@root/test/support/release-sets.ts';
+import { passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { roundName, untilSlotHeld } from '@/automation/release-set-workflow-driver.ts';
 import { routes } from '@/contract/routes.ts';
+import { releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 
 let world: World;
 eachWorld(created => {
 	world = created;
 	world.runReleaseWorkflows();
 });
+
+for (const merge of [false, true]) {
+	test(`release a prepared PR ${merge ? 'from its merge commit' : 'without merging it'}`, async () => {
+		const { repository, transport, preparation, pull } = await prepareReleaseSet(world);
+		const preparationId = preparation.id;
+		const start = (sourceSha: string) => call(routes.releasesStartSet, { preparationId, sourceSha }, transport);
+		const expected = merge ? world.github.merge(repository, pull.number).sha : pull.head.sha;
+		passChecks(repository, expected);
+		const targets = await call(routes.releasesSetTargets, { preparationId }, transport);
+		expect(targets.head).toBe(pull.head.sha);
+		expect(targets.merged).toBe(merge ? expected : undefined);
+		const newer = world.github.push(repository, { 'NOTES.md': 'new work' }, 'Later change');
+		await expect(start(newer.sha)).rejects.toThrow(
+			'Choose the prepared PR commit or its merge commit.',
+		);
+		const runs = await start(expected);
+		expect(runs.map(run => run.sourceSha)).toEqual([expected, expected]);
+		expect((await start(expected)).map(run => run.id)).toEqual(runs.map(run => run.id));
+		await world.wait(1000);
+		await world.releaseWorkflow.idle(releaseSetWorkflowId(preparationId));
+		const build = lastRun(repository, 'build.yml');
+		expect(build.headSha).toBe(merge ? newer.sha : expected);
+		expect(build.inputs.beepboop_execution_id).toBe(runs.find(run => run.operation === 'build')?.id);
+		if (!merge) {
+			const idle = () => world.releaseWorkflow.idle(releaseSetWorkflowId(preparationId));
+			await finish(world, repository, build, 'success');
+			await idle();
+			const release = runs.find(run => run.operation === 'release');
+			if (!release) throw new Error('Missing release');
+			await call(routes.executionsPublish, { id: release.id, sourceSha: expected }, transport);
+			await world.wait(1000);
+			await idle();
+			world.npm.publish('widget', '1.1.0');
+			const run = await publish(world, repository, release.id, { outcome: 'succeeded' });
+			expect(run.headSha).toBe(expected);
+			await finish(world, repository, run, 'success');
+			await idle();
+			expect((await world.coordinator(repository).execution(release.id))?.state).toBe('succeeded');
+		}
+		expect(pull.merged).toBe(merge);
+	});
+}
 
 test('a release workflow advances each operation after its dependencies and completes the release', async () => {
 	const { repository, workflowId, idle, operation, stored, approve } = await releaseSet(world);

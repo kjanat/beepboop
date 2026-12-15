@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Choose the prepared PR commit or the merge commit when releasing packages from the dashboard.
+- Expand an npm package to see its platform builds and their publication results.
+
 - For unpublished releases, choose whether to leave conflicting tags in place or move them at publication.
 - `beepboop executions recover` accepts `--action redispatch-anyway` to leave tags unchanged and `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve a move.
 

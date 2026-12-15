@@ -20,6 +20,7 @@ import { watchedPackages } from '@/notifications/package-watch.ts';
 import type { UnreadableExecution } from '@/release/adapters/d1/execution-store.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { Section } from '@/server/sections.ts';
+import { platformParents } from '@/server/views/publications.ts';
 
 export interface LoaderContext {
 	env: AutomationBindings;
@@ -189,6 +190,9 @@ export const loaders = {
 						now: clock.currentTimeMillisUnsafe(),
 						executions: executionRows,
 						repositories: repositoryRows.readable.map(entry => entry.name).sort(),
+						platformParents: new Map(
+							repositoryRows.readable.map(entry => [entry.id, platformParents(entry.inventory.packages)]),
+						),
 						tagDispatch: new Map(repositoryRows.readable.map(entry => [
 							entry.id,
 							new Set(

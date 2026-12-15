@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
+import Icon from '@/components/Icon.astro';
 import RepositoryPicker from '@/components/RepositoryPicker.astro';
 import { routes } from '@/contract/routes.ts';
 import type { Status } from '@/contract/views.ts';
@@ -108,31 +109,37 @@ const releaseAction = stream?.versionScope === 'per-package'
 	: capability?.kind === 'releases' && capability.automatic
 	? 'Start release'
 	: 'Prepare release';
-const preparations = data.executions.flatMap(e =>
-	e.state === 'succeeded' && e.repositoryId === repository?.id
-		&& e.preparation?.plan._tag === 'ReleaseSet'
-		? [{
-			id: e.id,
-			stream: e.stream,
-			createdAt: e.createdAt,
-			groups: e.preparation.plan.groups,
-		}]
-		: []
+const started = new Map(
+	data.executions.flatMap(e =>
+		e.releaseSet ? [[e.releaseSet.preparationId, e.id] as const] : []
+	),
 );
-const preparationGroups = [
-	{
-		id: 'current-sets',
-		title: `Release packages from ${streamName}`,
-		button: `Start release workflows for ${streamName}`,
-		sets: preparations.filter(e => e.stream === streamName),
-	},
-	{
-		id: 'previous-sets',
-		title: 'Release packages from renamed or removed streams',
-		button: 'Start release workflows',
-		sets: preparations.filter(e => !capabilities.has(e.stream)),
-	},
-].filter(group => group.sets.length);
+const preparations = data.executions.flatMap(e => {
+	const result = e.preparation?.result;
+	if (
+		e.state !== 'succeeded' || e.repositoryId !== repository?.id
+		|| e.preparation?.plan._tag !== 'ReleaseSet'
+		|| result?.kind !== 'pull-request'
+		|| (e.stream !== streamName && capabilities.has(e.stream))
+	) return [];
+	const number = URL.parse(result.url)?.pathname.split('/').at(-1);
+	return [{
+		id: e.id,
+		stream: e.stream,
+		createdAt: e.createdAt,
+		groups: e.preparation.plan.groups,
+		number,
+		url: result.url,
+		run: started.get(e.id),
+	}];
+});
+const sections = [
+	{ title: `Version PRs for ${streamName}`, current: true },
+	{ title: 'Previous streams', current: false },
+].map(section => ({
+	...section,
+	sets: preparations.filter(e => (e.stream === streamName) === section.current),
+})).filter(section => section.sets.length);
 ---
 {!repository ? (
 	<article class="empty">
@@ -336,49 +343,45 @@ const preparationGroups = [
 				 </form>
 			 </article>
 		 )}
-		 {preparationGroups.map(group => (
-			 <article>
-				 <h2 id={group.id}>{group.title}</h2>
-				 <p>
-					 After the version PR merges, enter the merge commit SHA. Beepboop
-					 checks the commit before running workflows that can publish packages.
-				 </p>
-				 <form
-					 data-action="start-set"
-					 aria-labelledby={group.id}
-					 method="post"
-					 action={routes.releasesStartSet.path}
-				 >
-					 <fieldset class="release-options">
-						 <legend>Packages and versions</legend>
-						 <div>
-							 {group.sets.map(e => (
-								 <label class="release-option">
-									 <input
-										 type="radio"
-										 name="preparationId"
-										 value={e.id}
-										 required
-									 >
-									 <span>
-										 <span class="hint">{e.stream} ·
-											 {formatTime(e.createdAt)}</span>
-										 {e.groups.map(g => (
-											 <span><strong>{g.version}</strong>
-												 {g.packages.map(name => packageLabel(name)).join(', ')}</span>
-										 ))}
-									 </span>
-								 </label>
-							 ))}
-						 </div>
-					 </fieldset>
-					 <label>
-						 Version PR merge commit (full SHA)
-						 <input name="sourceSha" pattern="[a-f0-9]{40}" required>
-					 </label>
-					 <button class="primary">{group.button}</button>
-				 </form>
-			 </article>
+		 {sections.map(section => (
+			 <details class="version-prs" open={section.current}>
+				 <summary>{section.title} ({section.sets.length})</summary>
+				 {section.sets.map(e => (
+					 <article class="version-pr">
+						 <header>
+							 <h2>
+								 <a
+									 href={e.url}
+									 target="_blank"
+									 rel="noopener noreferrer"
+								 >Version PR #{e.number} <Icon name="external" /></a>
+							 </h2>
+							 <span class="hint">{e.stream} · {formatTime(e.createdAt)}</span>
+						 </header>
+						 <ul>
+							 {e.groups.flatMap(g => g.packages.map(name => (
+								 <li>
+									 <span>{packageLabel(name)}</span><code>{g.version}</code>
+								 </li>
+							 )))}
+						 </ul>
+						 {e.run ? <a href={executionHref(e.run)}>View workflow runs</a> : (
+								<form
+									data-action="start-set"
+									method="post"
+									action={routes.releasesSetTargets.path}
+								>
+									<input type="hidden" name="preparationId" value={e.id}>
+									<span class="hint"
+									>You can release directly from this PR without merging.</span>
+									<button class="primary">
+										Choose release commit
+									</button>
+								</form>
+							)}
+					 </article>
+				 ))}
+			 </details>
 		 ))}
 	 </>
  )}
