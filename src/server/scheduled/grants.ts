@@ -26,14 +26,16 @@ function configured(grant: RuntimeGrant, repository: ReadyRepository) {
 	});
 }
 
-const verifiedGrant = Effect.fnUntraced(function*(
+const grantReview = Effect.fnUntraced(function*(
 	grant: RuntimeGrant,
 	repository: ReadyRepository,
 	store: AutomationService['store'],
 	request: Fetcher,
 ) {
 	const manager = registry(grant);
-	if (!manager || grant.repositoryId !== repository.id || grant.repository !== repository.name) return false;
+	if (!manager || grant.repositoryId !== repository.id || grant.repository !== repository.name) {
+		return grant.bootstrap ? 'stale' : 'unverified';
+	}
 	let checked = false;
 	for (const [stream, configuration] of streamEntries(repository.configuration.streams)) {
 		if (grant.bootstrap && stream !== grant.bootstrap.stream) continue;
@@ -48,11 +50,14 @@ const verifiedGrant = Effect.fnUntraced(function*(
 		)
 			.filter(pkg => pkg.manager === manager);
 		const ids = grant.bootstrap?.packages ?? current.map(packageId);
-		if (!ids.length) return false;
+		const byId = new Map(current.map(pkg => [packageId(pkg), pkg]));
+		// A missing binding needs attention even if another package still lacks evidence.
+		if (grant.bootstrap && ids.some(id => !byId.has(id))) return 'stale';
+		if (!ids.length) return 'unverified';
 		// Different packages can ship on different runs. Only consider the newest success for each.
 		for (const id of ids) {
-			const pkg = current.find(pkg => packageId(pkg) === id);
-			if (!pkg) return false;
+			const pkg = byId.get(id);
+			if (!pkg) return 'unverified';
 			const lookup = (runId?: number) =>
 				store.filteredExecutions({
 					repository: repository.name,
@@ -79,21 +84,23 @@ const verifiedGrant = Effect.fnUntraced(function*(
 					return publication ? { publication, runId: run.runId } : undefined;
 				}));
 			const latest = yield* lookup();
-			if (!latest) return false;
+			if (!latest) return 'unverified';
 			const publisher = yield* trustedPublisherRun(latest.publication, repository.name, grant.workflow, request);
-			if (!publisher) return false;
+			if (!publisher) return 'unverified';
 			// A later release may reuse the same version. Attribute it to the registry's original publishing run.
 			if (publisher !== latest.runId) {
 				const original = yield* lookup(publisher);
 				if (!original || original.runId !== publisher || original.publication.version !== latest.publication.version) {
-					return false;
+					return 'unverified';
 				}
-				if (original.publication.digest && original.publication.digest !== latest.publication.digest) return false;
+				if (original.publication.digest && original.publication.digest !== latest.publication.digest) {
+					return 'unverified';
+				}
 			}
 			checked = true;
 		}
 	}
-	return checked;
+	return checked ? 'verified' : grant.bootstrap ? 'stale' : 'unverified';
 });
 
 const day = 24 * 60 * 60 * 1000;
@@ -108,17 +115,21 @@ export const reviewGrants = Effect.fnUntraced(
 		for (const grant of candidates) {
 			const notice = `grant-review:${grant.id}`;
 			if (!grant.bootstrap && (yield* automation.schedules.cursor(notice)) !== undefined) continue;
-			const verified = yield* verifiedGrant(grant, repository, automation.store, automation.dependencies.transport);
-			if (!verified && (grant.bootstrap || configured(grant, repository))) continue;
-			if (grant.bootstrap) {
+			const result = yield* grantReview(grant, repository, automation.store, automation.dependencies.transport);
+			if (result === 'unverified' && (grant.bootstrap || configured(grant, repository))) continue;
+			if (grant.bootstrap && result === 'verified') {
 				yield* automation.vault().revoke(grant.id, beepboopActor);
 			} else {
+				if (grant.bootstrap && (yield* automation.schedules.cursor(notice)) !== undefined) continue;
+				const reason = result === 'stale'
+					? 'Review temporary access. The workflow, ref or package scope changed. Revoke this grant if no longer needed.'
+					: result === 'verified'
+					? 'trusted publishing verified'
+					: 'no matching credential binding in the current configuration';
 				yield* automation.store.audit(
 					beepboopActor,
 					'grant.review',
-					`${repository.name} ${grant.operation} ${grant.alias} (${grant.id}) — ${
-						verified ? 'trusted publishing verified' : 'no matching credential binding in the current configuration'
-					}`,
+					`${repository.name} ${grant.operation} ${grant.alias} (${grant.id}) — ${reason}`,
 				);
 				yield* automation.schedules.start(notice, now);
 			}

@@ -2551,6 +2551,13 @@ test(
 async function bootstrapCrates(packages: string[]) {
 	const { repository, api, begun } = await released({ main: packages }, { ...cargoLayout, secrets: {} });
 	const alias = 'first-publish';
+	world.network.serve(
+		'crates.io',
+		request =>
+			new URL(request.url).pathname === '/api/v1/crates/lint-core'
+				? new Response(null, { status: 404 })
+				: crateResponse(request, (name, version) => registry.get(`${name}@${version}`)),
+	);
 	await world.elevate();
 	expect(
 		(await api('/api/credentials/replace', { alias, value: 'test-value', proof: 'proof', expectedVersion: null }))
@@ -2571,6 +2578,11 @@ async function bootstrapCrates(packages: string[]) {
 		})).status,
 	).toBe(200);
 
+	const row = await world.db.prepare(
+		"SELECT json_extract(document,'$.bootstrap.packages') AS packages FROM grants WHERE alias=?",
+	).bind(alias).first();
+	expect(row).toEqual({ packages: JSON.stringify([core]) });
+	serveCrates();
 	return { ...started(begun, 'main'), alias };
 }
 

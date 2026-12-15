@@ -349,15 +349,18 @@ export function setupStatus(
 	id: number,
 	number: number,
 	status: string,
-	proposal?: { title: string; body: string },
-): Effect.Effect<void, DomainError> {
+	proposal?: { title: string; body: string; head: string },
+): Effect.Effect<boolean, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(name, id, { pull_requests: 'write' });
 		const pull = yield* readEndpoint(gateway, pullSchema, token, 'GET /repos/{owner}/{repo}/pulls/{pull_number}', {
 			...restRepository(name),
 			pull_number: number,
 		});
-		if (pull.state !== 'open' || !isSetupBranch(pull.head.ref) || pull.head.repo.id !== id) return;
+		if (
+			pull.state !== 'open' || !isSetupBranch(pull.head.ref) || pull.head.repo.id !== id
+			|| (proposal && proposal.head !== pull.head.sha)
+		) return false;
 		const current = typeof pull.body === 'string' ? pull.body : '';
 		const body = proposal === undefined
 			? withStatus(current, status)
@@ -368,11 +371,21 @@ export function setupStatus(
 			);
 		const title = proposal && proposal.title !== pull.title ? { title: proposal.title } : {};
 		if (body !== current || 'title' in title) {
-			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
-				...restRepository(name),
-				pull_number: number,
-				...({ body, ...title }),
-			});
+			const updated = yield* readEndpoint(
+				gateway,
+				pullSchema,
+				token,
+				'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
+				{
+					...restRepository(name),
+					pull_number: number,
+					...({ body, ...title }),
+				},
+			);
+			// A merge can race the PATCH even if GitHub accepts the body edit.
+			return updated.state === 'open' && updated.head.sha === pull.head.sha && updated.head.repo.id === id
+				&& updated.head.ref === pull.head.ref && updated.body === body;
 		}
+		return true;
 	});
 }

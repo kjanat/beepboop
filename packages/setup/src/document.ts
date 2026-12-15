@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import { setupChoicesLegacyCodec } from '@/domain/setup-choices-and-requests.ts';
+import { setupBootstrap, setupChoicesLegacyCodec } from '@/domain/setup-choices-and-requests.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { encodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { savedSetupOptionsCodec } from '@/setup/types.ts';
@@ -21,6 +21,12 @@ export const setupDocumentSchema = looseStruct({
 	inferred: Schema.optional(Schema.Boolean),
 	observationsKept: Schema.optional(Schema.Boolean),
 	choices: Schema.optional(setupChoicesLegacyCodec),
+	approvedBootstrap: Schema.optional(mutableArray(mutableStruct({
+		...setupBootstrap.fields,
+		stream: Schema.String,
+		file: Schema.String,
+		packages: mutableArray(mutableStruct({ id: Schema.String, name: Schema.String })),
+	}))),
 	edits: Schema.optional(previouslyGeneratedSetupEditsSchema),
 	options: Schema.optional(savedSetupOptionsCodec),
 	deprecatedBeginOperationRename: Schema.optional(mutableStruct({

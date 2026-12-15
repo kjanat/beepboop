@@ -293,12 +293,21 @@ function draftSetup(
 		const publishingChecks = baseline.publishing
 			? yield* checkPublishing(snapshot, inventory, choices, baseline.publishing)
 			: [];
-		const offers = baseline.publishing ? yield* bootstrapOffers(drafts, baseline.publishing) : [];
+		const candidatesForBootstrap = baseline.publishing ? yield* bootstrapOffers(drafts, baseline.publishing) : [];
+		const revision = choices.actionsRevision ?? 'v1';
+		const supported = !candidatesForBootstrap.length
+			|| (yield* (baseline.publishing?.supportsBootstrap?.(revision) ?? Effect.succeed(false)).pipe(
+				Effect.orElseSucceed(() => false),
+			));
+		const unavailable =
+			`Cannot verify first-publish support for actions/publish@${revision}. Choose a published Beepboop Actions revision from v1.17.8 or later to use temporary access.`;
+		const offers = supported ? candidatesForBootstrap : [];
 		const invalidBootstrap = choices.streams.flatMap(stream => (stream.bootstrap ?? []).flatMap(request => {
 			const matching = offers.find(offer =>
 				offer.stream === stream.name && offer.operation === request.operation && offer.manager === request.manager
 				&& offer.alias === request.alias
 			);
+			if (!supported) return [unavailable];
 			if (!matching) {
 				return [
 					`${stream.name}: bootstrap access requires an unpublished ${request.manager} package in a generated publishing workflow.`,
@@ -316,6 +325,7 @@ function draftSetup(
 			...(publishingChecks.length ? { publishingChecks } : {}),
 			blockers: [...invalidBootstrap, ...ineligible, ...unversioned, ...drafts.blockers],
 			notes: [
+				...(!supported && !invalidBootstrap.length ? [unavailable] : []),
 				...policyNotes,
 				...added,
 				...failing,
@@ -430,7 +440,13 @@ function drafted(
 	inferredChoices?: SetupChoices,
 ): Effect.Effect<{ plan: Omit<SetupPlan, 'planId'>; proposedConfiguration: Configuration | undefined }, DomainError> {
 	return Effect.gen(function*() {
-		const render = workflowRenderer(baseline.resolveAction);
+		const actionRefs = new Set<string>();
+		const render = workflowRenderer(repository =>
+			baseline.resolveAction(repository).pipe(Effect.map(ref => {
+				actionRefs.add(ref);
+				return ref;
+			}))
+		);
 		const resolved = resolution?.configuration;
 		const configuration = structuredClone(written);
 		const streams = { ...configuration.streams };
@@ -964,6 +980,16 @@ function drafted(
 				versionFileCount: stream.versionFiles?.length ?? 0,
 				strategy: stream.prepare?.strategy,
 			}));
+		const moving = [...actionRefs].filter(ref =>
+			edits.some(edit => isWorkflowPath(edit.path) && edit.after.includes(ref))
+		).sort();
+		if (moving.length) {
+			notes.push(
+				`Setup uses moving major refs for ${
+					moving.join(', ')
+				}. These refs do not pin a commit. Maintainers can change the code future runs execute without a workflow edit.`,
+			);
+		}
 		const access = baseline.workflowAccess;
 		if (access?.kind === 'missing' && edits.some(edit => isWorkflowPath(edit.path))) {
 			blockers.push(

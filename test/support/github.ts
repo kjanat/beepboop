@@ -830,13 +830,15 @@ export class FakeGitHub {
 		const [, owner, name] =
 			/^\/([^/]+)\/([^/]+)\.git\/(?:info\/refs|git-upload-pack)$/.exec(new URL(request.url).pathname) ?? [];
 		const slug = `${owner}/${name}`;
-		const version = actionVersions.get(slug);
+		const version = slug === 'kjanat/beepboop' ? 'v1' : actionVersions.get(slug);
 		const repository = this.repositories.get(slug) ?? (version
 			? {
 				private: false,
 				defaultBranch: 'main',
 				tagObjects: new Map<string, { commit: string }>(),
-				refs: new Map([[(owner === 'rust-lang' ? 'heads/' : 'tags/') + version, 'a'.repeat(40)]]),
+				refs: slug === 'kjanat/beepboop'
+					? new Map([['tags/v1', 'a'.repeat(40)], ['tags/v1.17.8', 'a'.repeat(40)], ['tags/v1.17.7', 'b'.repeat(40)]])
+					: new Map([[(owner === 'rust-lang' ? 'heads/' : 'tags/') + version, 'a'.repeat(40)]]),
 			}
 			: undefined);
 		if (!repository) return new Response('Repository not found.', { status: 401 });

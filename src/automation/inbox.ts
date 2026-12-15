@@ -14,7 +14,7 @@ function deprecatedKindWarning({ delivery, event }: InboxEntry): Effect.Effect<v
 }
 
 export class InboxRouter extends Context.Service<InboxRouter, {
-	readonly route: (entry: InboxEntry) => Effect.Effect<void, DomainError>;
+	readonly route: (entry: InboxEntry) => Effect.Effect<InboxEntry['event'] | undefined, DomainError>;
 }>()('beepboop/automation/InboxRouter') {
 	static readonly layer = Layer.effect(
 		InboxRouter,
@@ -49,7 +49,17 @@ export class Inbox extends Context.Service<Inbox, {
 					yield* queue.add(delivery, { delivery, repositoryId, event, attempts: 0, due: now });
 					yield* planner.arm(now);
 				}),
-				drain: now => queue.drain(now, entry => router.route(entry).pipe(Effect.as(undefined))),
+				drain: now => queue.drain(now, entry => router.route(entry).pipe(Effect.map(event =>
+					event
+						? {
+							delivery: entry.delivery,
+							repositoryId: entry.repositoryId,
+							event,
+							attempts: 0,
+							due: now,
+						}
+						: undefined
+				))),
 			});
 		}),
 	);

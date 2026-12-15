@@ -275,6 +275,7 @@ export class AutomationService {
 	publishingAccess(repository: { name: string; id: number }): PublishingAccess {
 		return {
 			request: this.dependencies.transport,
+			supportsBootstrap: this.gateway.supportsBootstrap,
 			credentialStored: alias =>
 				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
@@ -449,12 +450,21 @@ export class AutomationService {
 			Effect.annotateLogs({ deliveryId: delivered.delivery ?? '' }),
 		);
 	}
-	receive(delivery: string, repositoryId: number, event: InboxEntry['event']): Effect.Effect<void, DomainError> {
+	receive(
+		delivery: string,
+		repositoryId: number,
+		event: InboxEntry['event'],
+	): Effect.Effect<InboxEntry['event'] | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const repository = yield* this.store.repositories.get(repositoryId);
 			if (!repository) return;
-			if (event.kind === 'pull_request') return yield* this.setupEdited(repository, event.edit);
-			if (event.kind === 'pull_request_merged') return yield* this.setupMerged(repository, event.merge);
+			if (event.kind === 'pull_request') {
+				yield* this.setupEdited(repository, event.edit);
+				return;
+			}
+			if (event.kind === 'pull_request_merged' || event.kind === 'activate-bootstrap') {
+				return yield* this.setupMerged(repository, event.merge, event.kind);
+			}
 			if (event.kind === 'release') {
 				if (event.action !== 'published') return;
 				const tag = event.tag;
@@ -468,7 +478,10 @@ export class AutomationService {
 				return;
 			}
 			const { action, run } = event;
-			if (action !== 'completed') return yield* this.coordinators.trackRun(repository.id, run.id);
+			if (action !== 'completed') {
+				yield* this.coordinators.trackRun(repository.id, run.id);
+				return;
+			}
 			yield* this.coordinators.observeRun(repository.id, run.id);
 			if (
 				run.conclusion === 'success' && ['push', 'release', 'workflow_dispatch', 'schedule'].includes(run.event)
@@ -483,7 +496,11 @@ export class AutomationService {
 			}
 		});
 	}
-	private setupMerged(repository: RepositoryRecord, merge: PullRequestMerged): Effect.Effect<void, DomainError> {
+	private setupMerged(
+		repository: RepositoryRecord,
+		merge: PullRequestMerged,
+		phase: 'pull_request_merged' | 'activate-bootstrap',
+	): Effect.Effect<InboxEntry['event'] | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const { pull_request: pull } = merge;
 			if (pull.head.repo.id !== repository.id || pull.base.repo.id !== repository.id) return;
@@ -509,7 +526,8 @@ export class AutomationService {
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
-			if (choices.streams.some(stream => stream.bootstrap?.length)) {
+			if (phase === 'activate-bootstrap') {
+				if (!saved.approvedBootstrap?.length) return;
 				// Webhooks can arrive after an unrelated push. Recheck the approved files at the refreshed head.
 				const head = current.sha === pull.merge_commit_sha ? merged : yield* repositorySnapshot(
 					this.gateway,
@@ -531,9 +549,9 @@ export class AutomationService {
 						packageIds: current.inventory.packages.map(packageId),
 					},
 					this.publishingAccess(repository),
-					'activate',
+					saved.approvedBootstrap,
 				);
-				for (const { stream, operation, alias, manager, stored, file, packages } of offers) {
+				for (const { stream, operation, alias, manager, stored, file, packageIds } of offers) {
 					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
 					if (
 						!stored
@@ -547,13 +565,15 @@ export class AutomationService {
 						alias,
 						delivery: 'runtime',
 						bootstrap: manager,
-					}, packages);
+					}, packageIds);
 					if (grant.workflow !== file || [...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) {
 						continue;
 					}
 					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
 					granted.push(grant);
 				}
+				yield* this.coordinators.wake(repository.id);
+				return;
 			}
 			for (const stream of choices.streams) {
 				const { requests: requested } = streamCredentialRequests(stream, merged.files);
@@ -580,6 +600,8 @@ export class AutomationService {
 				}
 			}
 			yield* this.coordinators.wake(repository.id);
+			// Persist the bootstrap phase with its own retry budget after ordinary grants commit.
+			if (saved.approvedBootstrap?.length) return { kind: 'activate-bootstrap' as const, merge };
 		});
 	}
 	private setupEdited(repository: RepositoryRecord, edit: PullRequestEdited): Effect.Effect<void, DomainError> {

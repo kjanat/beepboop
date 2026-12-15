@@ -31,6 +31,9 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import { parse } from 'yaml';
+import { withAutomation } from '@/automation/service.ts';
+import { reconcileSetupProposalAfterDiscovery } from '@/automation/setup-proposal-maintenance.ts';
+import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -595,7 +598,7 @@ async function mergedSetup(
 	login = 'octo',
 	headRef = initialSetupBranch,
 	after?: string,
-	scenario?: 'retry' | 'mixed',
+	scenario?: 'retry' | 'mixed' | 'newly-missing' | 'outage' | 'merge-before-status' | 'merge-during-status',
 ) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
@@ -607,7 +610,7 @@ async function mergedSetup(
 	const initial = await discoverSetup(api, repository.name);
 	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
 	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
-	if (scenario === 'mixed') {
+	if (scenario === 'mixed' || scenario === 'outage') {
 		await world.sealCredential('other-token');
 		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
 		crates.credentials = { OTHER_TOKEN: 'other-token' };
@@ -645,8 +648,43 @@ async function mergedSetup(
 			initialSetupBranch,
 		);
 	}
-	if (scenario === 'retry') world.network.serve('crates.io', () => new Response(null, { status: 503 }));
-	const merged = world.github.merge(repository, 1);
+	if (scenario === 'newly-missing') world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+	let wokeAfterGrant = false;
+	if (scenario === 'outage') {
+		const coordinator = world.coordinator(repository);
+		const wake = coordinator.wake.bind(coordinator);
+		Object.defineProperty(coordinator, 'wake', {
+			value: async () => {
+				if (world.db.sqlite.query("SELECT id FROM grants WHERE alias='other-token'").get()) wokeAfterGrant = true;
+				return wake();
+			},
+		});
+	}
+	if (scenario === 'retry' || scenario === 'outage') {
+		world.network.serve('crates.io', () => new Response(null, { status: 503 }));
+	}
+	let merged: { sha: string } | undefined;
+	if (scenario === 'merge-before-status' || scenario === 'merge-during-status') {
+		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+		const method = scenario === 'merge-before-status' ? 'GET' : 'PATCH';
+		world.network.serve('api.github.com', request => {
+			if (!merged && request.method === method && new URL(request.url).pathname.endsWith('/pulls/1')) {
+				merged = world.github.merge(repository, 1);
+			}
+			return world.github.handle(request);
+		});
+		await world.run(withAutomation(service => Effect.gen(function*() {
+			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
+			yield* reconcileSetupProposalAfterDiscovery(
+				service.store,
+				service.gateway,
+				snapshot,
+				service.publishingAccess(repository),
+			);
+		})));
+		expect(merged).toBeDefined();
+	}
+	merged ??= world.github.merge(repository, 1);
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
 		action: 'closed',
@@ -662,6 +700,7 @@ async function mergedSetup(
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 	});
 	await world.wait(2_000);
+	if (scenario === 'outage') expect(wokeAfterGrant).toBe(true);
 	if (scenario === 'retry') {
 		expect((await world.db.prepare('SELECT id FROM grants WHERE repository_id=?').bind(repository.id).all()).results)
 			.toEqual([]);
@@ -690,6 +729,23 @@ async function mergedSetup(
 	);
 }
 
+for (const timing of ['merge-before-status', 'merge-during-status'] as const) {
+	test(`a closed setup PR keeps the reviewed package scope (${timing})`, async () => {
+		expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, timing)).toMatchObject([{
+			bootstrap: { packages: ['pkg:cargo/lint'] },
+		}]);
+	});
+}
+test('a newly missing package cannot widen the approved bootstrap scope', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'newly-missing')).toMatchObject([{
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+test('a sustained registry outage leaves ordinary grants active', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'outage')).toMatchObject([{
+		alias: 'other-token',
+	}]);
+});
 test('retry the approved bootstrap grant when the registry recovers', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'retry')).toMatchObject([{
 		alias: 'crates-io',
@@ -700,6 +756,21 @@ test('retry the approved bootstrap grant when the registry recovers', async () =
 test('a later workflow edit skips bootstrap but preserves the approved ordinary grant', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml', 'mixed'))
 		.toMatchObject([{ alias: 'other-token' }]);
+});
+
+test('an audit outage rolls back merge activation and the retry records the grant once', async () => {
+	world.db.sqlite.run(`
+		CREATE TRIGGER fail_grant_audit BEFORE INSERT ON audit WHEN NEW.action='credential.grant'
+		BEGIN SELECT RAISE(ABORT,'D1_ERROR: audit unavailable'); END
+	`);
+	expect(await mergedSetup(false)).toEqual([]);
+	world.db.sqlite.run('DROP TRIGGER fail_grant_audit');
+	await world.wait(65_000);
+	const activations = world.db.sqlite.query(`
+		SELECT grants.alias, audit.actor FROM grants JOIN audit ON audit.target=grants.id
+		WHERE audit.action='credential.grant'
+	`).all();
+	expect(activations).toEqual([{ alias: 'crates-io', actor: 'merge:octo' }]);
 });
 
 test('merging the setup PR as the owner grants the credentials it requests', async () => {
