@@ -10,7 +10,7 @@ import { parseSemVer } from '@/domain/version.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
-import { affectedLockfiles } from '@/release/domain/planning/lockfiles.ts';
+import { planLockfileEdits } from '@/release/domain/planning/lockfiles.ts';
 
 export function fileEdits(
 	original: Readonly<Record<string, string>>,
@@ -75,7 +75,7 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 	const files = { ...snapshot.files };
 	yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));
-	const requiresPreparation = affectedLockfiles(Object.keys(files).filter(isLockfile), edits).length > 0
+	const requiresPreparation = planLockfileEdits(snapshot, edits, Object.keys(files).filter(isLockfile)).length > 0
 		&& !preservesSinglePackagePnpmLockfile(snapshot, edits);
 	return planned(snapshot, version, edits, requiresPreparation);
 });

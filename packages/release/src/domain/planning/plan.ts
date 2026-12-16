@@ -14,7 +14,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
-import { affectedLockfiles } from '@/release/domain/planning/lockfiles.ts';
+import { planLockfileEdits } from '@/release/domain/planning/lockfiles.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
@@ -99,7 +99,16 @@ export function planReleaseSet(
 		for (const group of [...groups.values()].sort((a, b) => a.id.localeCompare(b.id))) {
 			const packages = groupPackages.get(group.id);
 			if (!packages) return yield* precondition(`Unknown planned group: ${group.id}`);
-			const plan = yield* planReleaseFiles({ ...snapshot, files }, inventory, packages, group.version, true);
+			const plan = yield* planReleaseFiles(
+				{ ...snapshot, files },
+				inventory,
+				packages,
+				group.version,
+				true,
+				undefined,
+				[],
+				true,
+			);
 			for (const edit of plan.edits) files[edit.path] = edit.after;
 			for (const diagnostic of plan.diagnostics) diagnostics.add(diagnostic);
 		}
@@ -114,7 +123,7 @@ export function planReleaseSet(
 			Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
 		);
 		const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-		const requiresPreparation = affectedLockfiles(lockfiles, edits).length > 0;
+		const requiresPreparation = planLockfileEdits(snapshot, edits, lockfiles).length > 0;
 		if (requiresPreparation) {
 			diagnostics.add(
 				'Preparation workflow must regenerate lockfiles and generated version carriers before the release',

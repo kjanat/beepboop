@@ -241,6 +241,7 @@ function referencedScripts(
 export function buildSnapshot(
 	source: SnapshotSource,
 	extraPaths: readonly string[] = [],
+	readCargoLocks = false,
 ): Effect.Effect<Snapshot, DomainError> {
 	return Effect.gen(function*() {
 		if (extraPaths.some(path => !repositoryRelativePath(path))) return yield* precondition('Unsafe version file path');
@@ -251,7 +252,9 @@ export function buildSnapshot(
 			return yield* precondition('Version file missing or not a regular file');
 		}
 		const included = blobs.filter(path => !excluded.test(path) && (marker(path) || content(path)));
-		const blank = new Set(included.filter(path => marker(path) && !extraPaths.includes(path)));
+		const markerOnly = (path: string) =>
+			marker(path) && !extraPaths.includes(path) && !(readCargoLocks && /(?:^|\/)Cargo\.lock$/.test(path));
+		const blank = new Set(included.filter(markerOnly));
 		const fetched = [...new Set([...extraPaths, ...included.filter(path => !blank.has(path))])];
 		if (fetched.length > discoveryFileLimit) return yield* precondition('Discovery file limit exceeded');
 		const read = new Map<string, string>();
@@ -277,7 +280,7 @@ export function buildSnapshot(
 			for (const path of claimed) {
 				requested.add(path);
 				included.push(path);
-				if (marker(path)) blank.add(path);
+				if (markerOnly(path)) blank.add(path);
 			}
 			yield* readAll(claimed.filter(path => !blank.has(path)));
 		}

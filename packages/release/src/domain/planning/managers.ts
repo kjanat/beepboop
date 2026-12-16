@@ -13,7 +13,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
-import { affectedLockfiles } from '@/release/domain/planning/lockfiles.ts';
+import { planLockfileEdits } from '@/release/domain/planning/lockfiles.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export function selectedReleasePackages(
@@ -36,7 +36,7 @@ export function selectedReleasePackages(
 	});
 }
 
-/** Changes only version-bearing lines. Lockfiles and generated files remain preparation-workflow work. */
+/** Plans version-bearing edits without invoking a package manager. */
 export function planRelease(
 	snapshot: Snapshot,
 	inventory: Inventory,
@@ -69,6 +69,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	selected: boolean,
 	registry: DiscoveryRegistry = discoveryRegistry,
 	versionFiles: VersionFile[] = [],
+	deferLocks = false,
 ): Effect.fn.Return<ReleasePlan, DomainError> {
 	const diagnostics: string[] = [],
 		changed = new Map<string, string>();
@@ -99,7 +100,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 
 	const edits = yield* fileEdits(snapshot.files, changed);
 	const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-	const requiresPreparation = affectedLockfiles(lockfiles, edits).length > 0;
+	const requiresPreparation = !deferLocks && planLockfileEdits(snapshot, edits, lockfiles).length > 0;
 	if (requiresPreparation) {
 		diagnostics.push(
 			'Preparation workflow must regenerate lockfiles and generated version carriers before the release',
