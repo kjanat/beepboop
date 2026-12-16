@@ -100,6 +100,7 @@ export type GitHubPull = Decoded<typeof pullSchema>;
 export const issueEventSchema = mutableStruct({ event: Schema.String, commit_id: Schema.NullOr(Schema.String) });
 export const workflowRunSchema = mutableStruct({
 	id: countSchema,
+	name: Schema.optional(Schema.NullOr(Schema.String)),
 	created_at: Schema.optional(Schema.DateTimeUtcFromString),
 	repository: identified,
 	head_repository: Schema.optional(Schema.NullOr(identified)),

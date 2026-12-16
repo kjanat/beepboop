@@ -23,14 +23,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import type { CheckChoice, GateFinding, GateSkip, ReleaseGate } from '@/domain/release-gates.ts';
-import {
-	currentGateFindings,
-	gatedRelease,
-	gateFindingsReason,
-	gateFindingText,
-	gateLabel,
-	sameGate,
-} from '@/domain/release-gates.ts';
+import { currentGateFindings, gatedRelease, gateFindingsReason, gateLabel, sameGate } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -46,7 +39,12 @@ import {
 } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { CommitGates, GateOutcome } from '@/release/domain/gate-evaluation.ts';
-import { commitGateFindings, mergedOutcomes, stoppedByGateFindings } from '@/release/domain/gate-evaluation.ts';
+import {
+	approvalChecks,
+	commitGateFindings,
+	mergedOutcomes,
+	stoppedByGateFindings,
+} from '@/release/domain/gate-evaluation.ts';
 import { manifestProblems } from '@/release/domain/version.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -59,7 +57,7 @@ type GateSubject =
 export type ReconcileStep = 'continue' | 'stop';
 
 export class ApprovalGate extends Context.Service<ApprovalGate, {
-	readonly problems: (execution: Execution) => Effect.Effect<string[], DomainError>;
+	readonly checks: (execution: Execution) => Effect.Effect<ReturnType<typeof approvalChecks>, DomainError>;
 	readonly metadataBlocks: (execution: Execution) => Effect.Effect<string[], DomainError>;
 	readonly forced: (id: string, pkg: LedgerPackage) => Effect.Effect<LedgerPackage, DomainError>;
 	readonly approve: (
@@ -138,10 +136,16 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							.flatMap(binding => binding ? [workflowPath(binding.file)] : [])
 					),
 				);
-				const paths = new Map(workflowRuns.map(run => [String(run.id), run.path]));
-				const statuses = new Map(workflowRuns.map(run => [String(run.id), run]));
-				const runOf = (run: (typeof runs)[number]) => /\/actions\/runs\/(\d+)\//.exec(String(run.details_url))?.[1];
-				const pathOf = (run: (typeof runs)[number]) => paths.get(runOf(run) ?? '');
+				const workflows = new Map(workflowRuns.map(run => [run.id, run]));
+				const runOf = (run: (typeof runs)[number]) => {
+					const match = /\/actions\/runs\/([1-9]\d*)(?:[/?#]|$)/.exec(run.details_url ?? '');
+					const id = Number(match?.[1]);
+					return Number.isSafeInteger(id) ? id : undefined;
+				};
+				const pathOf = (run: (typeof runs)[number]) => {
+					const id = runOf(run);
+					return id === undefined ? undefined : workflows.get(id)?.path;
+				};
 				const unfinished = runs.filter(run => run.status !== 'completed');
 				const deploying = new Map<string, CheckJob[]>();
 				for (const path of new Set(unfinished.flatMap(run => pathOf(run) ?? []))) {
@@ -158,22 +162,19 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				for (const run of gating) {
 					const conclusion = String(run.conclusion);
 					const runId = runOf(run);
-					const workflowRun = statuses.get(runId ?? '');
+					const workflowRun = runId === undefined ? undefined : workflows.get(runId);
 					const runDone = workflowRun === undefined || workflowRun.status === 'completed';
 					const failed = run.status === 'completed' && !passingConclusions.includes(conclusion);
-					const requested = subject.reruns?.find(rerun => rerun.id === Number(runId));
+					const requested = subject.reruns?.find(rerun => rerun.id === runId);
 					const rerunning = failed && requested !== undefined
 						&& (!runDone || (workflowRun?.run_attempt ?? requested.attempt) < requested.attempt);
+					const context: GateOutcome['run'] = runId ? { id: runId, done: runDone } : undefined;
+					if (context && workflowRun) {
+						context.attempt = workflowRun.run_attempt;
+						context.workflow = workflowRun.name || workflowRun.path.slice(workflowRun.path.lastIndexOf('/') + 1);
+					}
 					outcomes.push({
-						...(runId
-							? {
-								run: {
-									id: Number(runId),
-									done: runDone,
-									...(workflowRun ? { attempt: workflowRun.run_attempt } : {}),
-								},
-							}
-							: {}),
+						...(context ? { run: context } : {}),
 						gate: { kind: 'check', name: String(run.name) },
 						state: run.status !== 'completed' || rerunning ? 'waiting' : failed ? 'failed' : 'passed',
 						fact: rerunning ? 'rerunning' : run.status === 'completed' ? conclusion : 'running',
@@ -363,10 +364,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 
 			return ApprovalGate.of({
-				problems: execution =>
-					commitChecks(execution).pipe(
-						Effect.map(({ pending, failed }) => [...failed, ...pending].map(gateFindingText)),
-					),
+				checks: execution => commitChecks(execution).pipe(Effect.map(approvalChecks)),
 				metadataBlocks,
 				forced: Effect.fnUntraced(function*(id: string, pkg: LedgerPackage) {
 					const execution = yield* executions.get(id);

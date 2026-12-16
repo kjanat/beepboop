@@ -1,4 +1,6 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 
 test('a stream change disables the previous release and a revised plan requires review', async ({ page }) => {
 	const source = 'a'.repeat(40);
@@ -48,18 +50,87 @@ test('a stream change disables the previous release and a revised plan requires 
 	expect(submitted).toBe(false);
 });
 
-test('readiness outage offers a recheck without changing approval to force', async ({ page }) => {
-	await page.route('**/approval-fixture', route =>
-		route.fulfill({
-			contentType: 'text/html',
-			body:
-				`<!doctype html><form data-action="publish"><input type="hidden" name="id" value="failed"><input type="hidden" name="force" value="false"><ul class="approval-status"></ul><button disabled>Publish</button></form><script type="module" src="/app.js"></script>`,
-		}));
+const release = { id: 'release', sourceSha: 'a'.repeat(40) };
+const running = { message: 'Waiting for check Deploy Site / publish', runId: 123 };
+
+async function approval(page: Page, mode: 'automatic' | 'manual', readiness: ApprovalReadiness | 'unavailable') {
+	const automatic = mode === 'automatic';
+	await page.route('**/approval-fixture', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>
+<form data-action="publish" data-repository="example/repo" ${automatic ? 'data-automatic="true"' : ''}>
+<input type="hidden" name="id" value="${release.id}">
+<input type="hidden" name="sourceSha" value="${release.sourceSha}">
+<input type="hidden" name="force" value="false">
+<input type="hidden" name="queue" value="false" disabled>
+<ul class="approval-status" aria-live="polite"></ul>
+<button disabled ${automatic ? 'hidden' : ''}>Publish 1.1.0</button></form>
+<script type="module" src="/app.js"></script>`,
+	}));
 	await page.route(
 		'**/api/executions/approval-readiness',
-		route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }),
+		route =>
+			route.fulfill(
+				readiness === 'unavailable' ? { status: 503, json: { error: 'Unavailable' } } : { json: readiness },
+			),
 	);
 	await page.goto('/approval-fixture');
+}
+
+async function publish(page: Page, name: string | RegExp) {
+	await page.route('**/api/executions/publish', route => route.abort());
+	const [request] = await Promise.all([
+		page.waitForRequest('**/api/executions/publish'),
+		page.getByRole('button', { name, exact: true }).click(),
+	]);
+	return request.postDataJSON();
+}
+
+test('an automatic release links to a running check without offering to force publication', async ({ page }) => {
+	await approval(page, 'automatic', { pending: [running], failed: [], blocked: [] });
+	const status = page.locator('.approval-status');
+	await expect(status).toContainText(running.message);
+	await expect(status.getByRole('link')).toHaveAttribute('href', 'https://github.com/example/repo/actions/runs/123');
+	await expect(page.getByRole('button')).toHaveCount(0);
+	await expect(page.locator('[name=force]')).toHaveValue('false');
+});
+
+test('an automatic release still needs no action when checks pass', async ({ page }) => {
+	await approval(page, 'automatic', { pending: [], failed: [], blocked: [] });
+	await expect(page.locator('.approval-status')).toContainText(/checks passed/i);
+	await expect(page.getByRole('button')).toHaveCount(0);
+	await expect(page.locator('[name=force]')).toHaveValue('false');
+});
+
+test('publishing manually while a check runs queues the release without forcing it', async ({ page }) => {
+	await approval(page, 'manual', { pending: [running], failed: [], blocked: [] });
+	expect(await publish(page, 'Publish when checks pass')).toEqual({ ...release, force: false, queue: true });
+});
+
+test('publishing manually after checks pass publishes immediately', async ({ page }) => {
+	await approval(page, 'manual', { pending: [], failed: [], blocked: [] });
+	expect(await publish(page, 'Publish 1.1.0')).toEqual({ ...release, force: false });
+});
+
+for (const mode of ['automatic', 'manual'] as const) {
+	test(`${mode} releases offer an explicit override for a failed check`, async ({ page }) => {
+		const failed = { message: 'Check test failed', runId: 456 };
+		await approval(page, mode, { pending: [], failed: [failed], blocked: [] });
+		await expect(page.locator('.approval-status')).toContainText(failed.message);
+		expect(await publish(page, /despite these problems/)).toEqual({ ...release, force: true });
+	});
+}
+
+test('a hard blocker prevents publishing or forcing the release', async ({ page }) => {
+	const blocker = 'widget (package.json) lacks license';
+	await approval(page, 'manual', { pending: [], failed: [], blocked: [blocker] });
+	await expect(page.locator('.approval-status')).toContainText(blocker);
+	await expect(page.getByRole('button')).toHaveCount(0);
+	await expect(page.locator('[name=force]')).toHaveValue('false');
+});
+
+test('readiness outage offers a recheck without changing approval to force', async ({ page }) => {
+	await approval(page, 'manual', 'unavailable');
 	await expect(page.getByRole('button', { name: 'Recheck signature and release checks' })).toBeVisible();
 	await expect(page.getByRole('button', { name: /publish/i })).toHaveCount(0);
 	await expect(page.locator('[name=force]')).toHaveValue('false');

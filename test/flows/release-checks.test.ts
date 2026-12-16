@@ -10,7 +10,13 @@ import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
 import { streamGates } from '@/contract/views.ts';
 import type { GateFinding } from '@/domain/release-gates.ts';
-import { gateFindingsReason, legacyGateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import {
+	gateFindingsReason,
+	legacyGateFindings,
+	rerunnable,
+	stoppedByGates,
+	waitingCheckNames,
+} from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { executionCard } from '@/server/views/executions.ts';
 
@@ -201,18 +207,39 @@ const choices: { chooseChecks(id: string, clicked: string): Effect.Effect<unknow
 	new URL('../../src/ui/browser/checks.ts', import.meta.url).href
 );
 
+async function renderReleaseCard(api: Api) {
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
+	const container = await experimental_AstroContainer.create();
+	const [execution] = await releaseExecutions(api);
+	return container.renderToString(decodeSync(componentModule, loaded).default, {
+		props: { execution, now: Date.now() },
+		request: new Request(`${origin}/executions`),
+	});
+}
+
+test('the card distinguishes a check named publish from the undispatched release workflow', async () => {
+	const { api } = await stopped({
+		checks: [{ name: 'publish', status: 'in_progress', conclusion: null, runId: 7 }],
+		runs: [{ id: 7, status: 'in_progress' }],
+		reason: 'publish running',
+	});
+	const html = await renderReleaseCard(api);
+	expect(html).toContain('waiting for checks');
+	expect(html).not.toContain('publish running');
+	expect(html).toContain('https://github.com/octo/widget/actions/workflows/publish.yml');
+	expect(html).toContain('Not dispatched yet');
+	expect(html).not.toContain('GitHub workflow run');
+	expect(html).toContain('data-repository="octo/widget"');
+	expect(html).toContain('data-automatic="true"');
+	expect(html).not.toContain('name="choice"');
+});
+
 test(
 	'the card of a release that the checks stop offers the choices, and the dashboard choice releases it',
 	async () => {
 		const { api, id } = await stopped();
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
-		const container = await experimental_AstroContainer.create();
 		const buttons = async () => {
-			const [execution] = await releaseExecutions(api);
-			const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-				props: { execution, now: Date.now() },
-				request: new Request(`${origin}/executions`),
-			});
+			const html = await renderReleaseCard(api);
 			return [...html.matchAll(/name="choice" value="(\w+)"/g)].map(match => match[1]);
 		};
 		expect(await buttons()).toEqual(['rerun', 'skip', 'always']);
@@ -255,6 +282,15 @@ test.each(
 	const gateFindings = legacyGateFindings(reason);
 	expect(stoppedByGates({ reason, gateFindings })).toBe(expected);
 	if (reason !== undefined && gateFindings.length) expect(gateFindingsReason(gateFindings)).toBe(reason);
+});
+
+test('a stored check named publish is a wait and cannot mask a failure or a newer reason', () => {
+	const reason = 'publish, build running';
+	const gateFindings = legacyGateFindings(reason);
+	expect(waitingCheckNames({ reason, gateFindings })).toEqual(['publish', 'build']);
+	expect(waitingCheckNames({ reason: 'Superseded', gateFindings })).toEqual([]);
+	const failed = 'checks failed: test; publish running';
+	expect(waitingCheckNames({ reason: failed, gateFindings: legacyGateFindings(failed) })).toEqual([]);
 });
 
 test('gate findings stop a release only while its reason still shows them', () => {

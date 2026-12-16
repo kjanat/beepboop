@@ -748,6 +748,16 @@ metadata.
 
 ### Release gates
 
+While the dashboard shows **waiting for checks**, the release workflow has
+yet to start. Follow a check's link to its GitHub Actions run. For example,
+`Deploy Site / publish` means the `publish` job in the `Deploy Site` workflow.
+The release gets its own run link when GitHub starts it.
+
+Automatic releases continue when the checks pass. For a manual release,
+**Publish when checks pass** queues approval for the displayed commit. If a
+check fails, Beepboop drops the queued approval. A running check alone never
+prompts you to override it.
+
 The repositories page lists the release gates of each stream under **Release
 gates**: the commit signature, each check on the commit, the commit status and
 the package metadata. It shows each gate's state on the commit of the waiting

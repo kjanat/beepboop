@@ -1,6 +1,7 @@
+import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { formatActor } from '@/domain/audit.ts';
 import type { GateFinding, GateSkip, ReleaseGate } from '@/domain/release-gates.ts';
-import { gateFindingsReason, gateLabel, sameGate } from '@/domain/release-gates.ts';
+import { gateFindingsReason, gateFindingText, gateLabel, sameGate } from '@/domain/release-gates.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 export interface GateOutcome {
@@ -8,7 +9,7 @@ export interface GateOutcome {
 	state: 'passed' | 'waiting' | 'failed';
 	fact: string;
 	detail?: string;
-	run?: { id: number; done: boolean; attempt?: number };
+	run?: { id: number; done: boolean; attempt?: number; workflow?: string };
 }
 export interface CommitGates {
 	manifest: string[];
@@ -16,10 +17,16 @@ export interface CommitGates {
 	runs: number;
 	outcomes: GateOutcome[];
 }
+interface CheckOutcome {
+	name: string;
+	run: GateOutcome['run'];
+}
 export interface CommitGateFindings {
 	pending: GateFinding[];
 	failed: GateFinding[];
 	skipped: string[];
+	runningChecks: CheckOutcome[];
+	failedChecks: CheckOutcome[];
 }
 
 const gateRank = { passed: 0, waiting: 1, failed: 2 } as const;
@@ -59,12 +66,13 @@ export function commitGateFindings(
 	const checks = kept.flatMap(outcome =>
 		outcome.gate.kind === 'check' ? [{ ...outcome, name: outcome.gate.name }] : []
 	);
-	const running = checks.filter(check => check.state === 'waiting').map(check => check.name);
-	if (running.length) pending.push({ kind: 'checks-running', checks: running });
-	const failing = checks.flatMap(check =>
-		check.state !== 'failed' ? [] : [check.fact === 'failure' ? check.name : `${check.name} (${check.fact})`]
-	);
-	if (failing.length) failed.push({ kind: 'checks-failed', checks: failing });
+	const runningChecks = checks.filter(check => check.state === 'waiting').map(({ name, run }) => ({ name, run }));
+	if (runningChecks.length) pending.push({ kind: 'checks-running', checks: runningChecks.map(check => check.name) });
+	const failedChecks = checks.filter(check => check.state === 'failed').map(({ name, fact, run }) => ({
+		name: fact === 'failure' ? name : `${name} (${fact})`,
+		run,
+	}));
+	if (failedChecks.length) failed.push({ kind: 'checks-failed', checks: failedChecks.map(check => check.name) });
 	const status = kept.find(outcome => outcome.gate.kind === 'status');
 	if (status && status.state !== 'passed') {
 		const waits = status.state === 'waiting';
@@ -76,7 +84,27 @@ export function commitGateFindings(
 	});
 	const metadata = skipOf({ kind: 'metadata' });
 	if (metadata && metadataIncomplete) skipped.push(skippedNote({ kind: 'metadata' }, 'incomplete', metadata));
-	return { pending, failed, skipped };
+	return { pending, failed, skipped, runningChecks, failedChecks };
+}
+
+// Keep workflow names and links out of stored gate identities. Different workflows
+// can have a job with the same name and each one should link to its own run.
+export function approvalChecks(findings: CommitGateFindings): Pick<ApprovalReadiness, 'pending' | 'failed'> {
+	function messages(entries: GateFinding[]) {
+		return entries.flatMap(entry => {
+			if (entry.kind !== 'checks-running' && entry.kind !== 'checks-failed') {
+				return [{ message: gateFindingText(entry) }];
+			}
+			const waiting = entry.kind === 'checks-running';
+			const checks = waiting ? findings.runningChecks : findings.failedChecks;
+			return checks.map(({ name, run }) => {
+				const label = run?.workflow ? `${run.workflow} / ${name}` : name;
+				const message = waiting ? `Waiting for check ${label}` : `Check failed: ${label}`;
+				return run ? { message, runId: run.id } : { message };
+			});
+		});
+	}
+	return { pending: messages(findings.pending), failed: messages(findings.failed) };
 }
 
 export function stoppedByGateFindings(execution: Execution, findings: GateFinding[]): Execution {

@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import type { Repository } from '@root/test/support/github.ts';
+import type { CheckRun, Repository, Run } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
-import { releaseExecutions } from '@root/test/support/releases.ts';
-import { npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
+import { only, releaseExecutions } from '@root/test/support/releases.ts';
+import { npmManifest, passChecks, runWorkflow, widget } from '@root/test/support/repositories.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -12,6 +12,7 @@ import { Schema } from 'effect';
 import { streamGates } from '@/contract/views.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gatedRelease } from '@/domain/release-gates.ts';
+import type { PublishWhen } from '@/domain/setup-terms.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
@@ -22,23 +23,25 @@ eachWorld(created => {
 
 const auditRows = mutableArray(mutableStruct({ actor: Schema.String, action: Schema.String, target: Schema.String }));
 
-function configuration(approval: 'push' | 'required') {
+function configuration(publishWhen: PublishWhen) {
 	return JSON.stringify({
 		managers: ['npm', 'workflow'],
 		streams: {
 			main: {
 				packages: ['pkg:npm/widget'],
-				required: ['pkg:npm/widget'],
+				mustPublish: ['pkg:npm/widget'],
 				prepare: { strategy: 'managed' },
-				release: { approval, workflow: { file: 'publish.yml', publications: ['pkg:npm/widget'] } },
+				release: { publishWhen, workflow: { file: 'publish.yml', publications: ['pkg:npm/widget'] } },
 			},
 		},
 	});
 }
 
-async function enrolled(approval: 'push' | 'required' = 'push'): Promise<{ repository: Repository; api: Api }> {
+async function enrolled(
+	publishWhen: PublishWhen = 'version-commit-pushed',
+): Promise<{ repository: Repository; api: Api }> {
 	const repository = widget(world.github, { configured: false });
-	world.github.push(repository, { '.github/beepboop.json': configuration(approval) }, 'Configure releases');
+	world.github.push(repository, { '.github/beepboop.json': configuration(publishWhen) }, 'Configure releases');
 	passChecks(repository, world.github.head(repository));
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
@@ -58,6 +61,107 @@ async function audit(action: string) {
 		.bind(action).all();
 	return decodeSync(auditRows, rows.results);
 }
+
+async function deployingSite(publishWhen: PublishWhen, name?: string) {
+	const { repository, api } = await enrolled(publishWhen);
+	const path = '.github/workflows/deploy-site.yml';
+	const title = 'Release widget 1.1.0';
+	const { sha: sourceSha } = world.github.push(repository, {
+		'package.json': npmManifest('widget', '1.1.0'),
+		[path]: (name ? `name: ${name}\n` : '') + runWorkflow('push', 'npm run deploy-site'),
+	}, title);
+	const run: Run = {
+		id: 77,
+		...(name ? { name } : {}),
+		path,
+		event: 'push',
+		headSha: sourceSha,
+		headBranch: repository.defaultBranch,
+		status: 'in_progress',
+		conclusion: null,
+		attempt: 1,
+		title,
+		inputs: {},
+	};
+	repository.runs.push(run);
+	const publish: CheckRun = { name: 'publish', status: 'in_progress', conclusion: null, runId: run.id };
+	const checks = [publish];
+	repository.checks.set(sourceSha, checks);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	const { id } = await only(api, 'release');
+	function finish(conclusion: 'success' | 'failure') {
+		for (const entry of [run, publish]) {
+			entry.status = 'completed';
+			entry.conclusion = conclusion;
+		}
+	}
+	return { api, checks, id, sourceSha, finish };
+}
+
+test('a push waits for Deploy Site / publish and dispatches the release once that check passes', async () => {
+	const { api, id, finish } = await deployingSite('version-commit-pushed', 'Deploy Site');
+	const waiting = await api('/api/executions/get', { id });
+	expect(waiting.body).toMatchObject({ state: 'awaiting-approval', workflowFile: 'publish.yml' });
+	expect(waiting.body).not.toHaveProperty('runId');
+	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
+		pending: [{ message: 'Waiting for check Deploy Site / publish', runId: 77 }],
+		failed: [],
+		blocked: [],
+	});
+	expect(world.github.dispatches).toEqual([]);
+	finish('success');
+	await world.wait(60_000);
+	expect(world.github.dispatches.map(({ file, inputs }) => [file, inputs.beepboop_execution_id]))
+		.toEqual([['publish.yml', id]]);
+}, 60_000);
+
+test('a manual release shows the workflow file and still needs approval after checks pass', async () => {
+	const { api, id, sourceSha, finish } = await deployingSite('approved-in-beepboop');
+	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
+		pending: [{ message: 'Waiting for check deploy-site.yml / publish', runId: 77 }],
+		failed: [],
+		blocked: [],
+	});
+	expect((await api('/api/executions/publish', { id, sourceSha })).status).toBe(422);
+	finish('success');
+	await world.wait(60_000);
+	expect(world.github.dispatches).toEqual([]);
+	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
+		pending: [],
+		failed: [],
+		blocked: [],
+	});
+	expect((await api('/api/executions/publish', { id, sourceSha })).body).toMatchObject({ state: 'ready' });
+}, 60_000);
+
+test('a failed check stops queued approval even when another check with the same name is running', async () => {
+	const { api, checks, id, sourceSha, finish } = await deployingSite('approved-in-beepboop', 'Deploy Site');
+	const request = { id, sourceSha, queue: true };
+	const queued = await api('/api/executions/publish', request);
+	expect(queued.body).toMatchObject({ state: 'awaiting-approval', approvalRequest: { sourceSha } });
+	finish('failure');
+	checks.push(
+		{ name: 'publish', status: 'in_progress', conclusion: null, runId: 78 },
+		{ name: 'External CI', status: 'in_progress', conclusion: null },
+	);
+	await world.wait(60_000);
+	const stopped = await api('/api/executions/get', { id });
+	expect(stopped.body).toMatchObject({ state: 'awaiting-approval' });
+	expect(stopped.body).not.toHaveProperty('approvalRequest');
+	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
+		pending: [{ message: 'Waiting for check publish', runId: 78 }, { message: 'Waiting for check External CI' }],
+		failed: [{ message: 'Check failed: Deploy Site / publish', runId: 77 }],
+		blocked: [],
+	});
+	expect((await api('/api/executions/publish', request)).status).toBe(422);
+	expect(world.github.dispatches).toEqual([]);
+	const forced = await api('/api/executions/publish', { id, sourceSha, force: true });
+	expect(forced.body).toMatchObject({ state: 'ready' });
+	expect((await audit('execution.publish')).map(row => row.target)).toEqual([
+		`${id}:${sourceSha} overriding: checks failed: publish; publish, External CI running`,
+	]);
+}, 60_000);
 
 test.each(
 	[
@@ -119,7 +223,7 @@ test.each(
 test(
 	'the gate list shows each gate of the waiting release once, and a release approval names each ignored gate once',
 	async () => {
-		const { repository, api } = await enrolled('required');
+		const { repository, api } = await enrolled('approved-in-beepboop');
 		const raised = world.github.push(repository, { 'package.json': npmManifest('widget', '1.1.0') }, 'Release 1.1.0');
 		repository.checks.set(raised.sha, [
 			{ name: 'test', status: 'completed', conclusion: 'success', runId: 1 },
@@ -171,7 +275,8 @@ test(
 		expect(switched.gates.at(-1)?.fact).toBe('not on this commit');
 		expect(switched.gates.at(-1)?.skipped?.actor).toEqual({ kind: 'admin', subject: world.env.ADMIN_SUBJECT });
 		expect((await api('/api/executions/approval-readiness', { id: waiting.id })).body).toEqual({
-			problems: [],
+			pending: [],
+			failed: [],
 			blocked: [],
 		});
 		const [skip] = await audit('stream.gate.skip');

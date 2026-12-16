@@ -21,6 +21,7 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 export function publishesAutomatically(execution: Execution): boolean {
 	return execution.state === 'awaiting-approval'
 		&& (execution.configuration.streams[execution.stream]?.release.publishWhen === 'version-commit-pushed'
+			|| execution.approvalRequest?.sourceSha === execution.sourceSha
 			|| execution.approvedBy !== undefined);
 }
 

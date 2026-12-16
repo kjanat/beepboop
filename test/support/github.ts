@@ -36,6 +36,7 @@ export interface Pull {
 }
 export interface Run {
 	id: number;
+	name?: string;
 	createdAt?: string;
 	path: string;
 	event: string;
@@ -625,7 +626,9 @@ export class FakeGitHub {
 					name: run.name,
 					status: run.status,
 					conclusion: run.conclusion,
-					details_url: `https://github.com/${repository.name}/actions/runs/${run.runId ?? 0}/job/1`,
+					details_url: run.runId === undefined
+						? null
+						: `https://github.com/${repository.name}/actions/runs/${run.runId}/job/1`,
 				})),
 			});
 		});
@@ -1127,6 +1130,7 @@ export class FakeGitHub {
 	private runJson(repository: Repository, run: Run) {
 		return {
 			id: run.id,
+			name: run.name,
 			created_at: run.createdAt,
 			path: run.path,
 			event: run.event,

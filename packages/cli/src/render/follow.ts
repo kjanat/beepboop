@@ -10,7 +10,7 @@ import type { BinaryProgress, ExecutionView } from '@/contract/views.ts';
 import { retiredStates, undispatchedStates } from '@/contract/views.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
-import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import { rerunnable, stoppedByGates, waitingCheckNames } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 
@@ -234,7 +234,13 @@ export function followRelease(
 			if (releaseExecution?.operation !== releaseOperation) continue;
 			const sha = look.sha(releaseExecution.sourceSha);
 			if (releaseExecution.state === 'awaiting-approval') {
-				spinner.update(releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`);
+				const checks = waitingCheckNames(releaseExecution);
+				if (checks.length) spinner.update(`Waiting for checks on ${sha}: ${checks.join(', ')}`);
+				else {
+					spinner.update(
+						releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`,
+					);
+				}
 				continue;
 			}
 			if (undispatchedStates.includes(releaseExecution.state)) {

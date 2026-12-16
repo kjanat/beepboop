@@ -181,6 +181,8 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 				{ kind: 'checks-running', checks: ['build'] },
 				{ kind: 'commit-status', state: 'pending', waiting: true },
 			],
+			runningChecks: [{ name: 'build', run: undefined }],
+			failedChecks: [{ name: 'test', run: undefined }, { name: 'lint (cancelled)', run: undefined }],
 			skipped: ['commit signature unverified, skipped by octo', 'package metadata incomplete, skipped by octo'],
 		});
 	expect(commitGateFindings({ manifest: [], truncated: false, runs: 0, outcomes: [] }, [], false).pending).toEqual([
@@ -200,6 +202,8 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 	).toEqual({
 		failed: [{ kind: 'commit-status', state: 'error', waiting: false }],
 		pending: [{ kind: 'no-verification-check-yet' }],
+		runningChecks: [],
+		failedChecks: [],
 		skipped: [],
 	});
 	const building: GateOutcome = { gate: { kind: 'check', name: 'build' }, state: 'waiting', fact: 'running' };

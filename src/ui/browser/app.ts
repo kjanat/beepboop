@@ -482,28 +482,39 @@ each('form[data-action="publish"]', form =>
 		const approve = find(form, 'button', HTMLButtonElement);
 		const id = (yield* field(form, 'id')).value;
 		const force = yield* field(form, 'force');
+		const queue = yield* field(form, 'queue');
 		const automatic = form.dataset.automatic === 'true';
-		const override = () => {
-			force.value = 'true';
-			if (!approve) return;
-			approve.textContent = `${
-				automatic ? 'Publish now' : approve.textContent?.trim() ?? 'Publish'
-			} despite these problems`;
-			approve.hidden = false;
-		};
+		const repository = form.dataset.repository;
 		yield* Effect.forkDetach(
 			api(routes.executionsApprovalReadiness, { id }).pipe(
 				Effect.matchCause({
-					onSuccess: ({ problems, blocked }) => {
-						status?.replaceChildren(
-							...(blocked.length ? blocked : problems.length ? problems : ['Signature verified and checks passed.'])
-								.map(
-									text => node('li', text),
-								),
-						);
+					onSuccess: ({ pending, failed, blocked }) => {
 						if (blocked.length) {
+							status?.replaceChildren(...blocked.map(text => node('li', text)));
 							if (approve) approve.hidden = true;
-						} else if (problems.length) override();
+							return;
+						}
+						const items = [...failed, ...pending].map(({ message, runId }) => {
+							const item = node('li');
+							item.append(
+								runId && repository
+									? githubLink(message, githubHref(repository, 'actions', 'runs', String(runId)))
+									: message,
+							);
+							return item;
+						});
+						if (!items.length) items.push(node('li', 'Signature verified and checks passed.'));
+						status?.replaceChildren(...items);
+						if (!approve) return;
+						if (failed.length) {
+							force.value = 'true';
+							approve.textContent = `${automatic ? 'Publish now' : approve.textContent?.trim()} despite these problems`;
+							approve.hidden = false;
+						} else if (pending.length && !automatic) {
+							queue.disabled = false;
+							queue.value = 'true';
+							approve.textContent = 'Publish when checks pass';
+						}
 					},
 					onFailure: cause => {
 						const error = Cause.squash(cause);

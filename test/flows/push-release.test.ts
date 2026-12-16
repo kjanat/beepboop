@@ -1300,7 +1300,7 @@ test(
 			{ 'package.json': npmManifest('widget', '1.1.0', { license: undefined }) },
 			'Release 1.1.0',
 		);
-		passChecks(repository, unlicensed.sha);
+		repository.checks.set(unlicensed.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(60_000);
 		const [blocked] = await releaseExecutions(api);
@@ -1312,7 +1312,8 @@ test(
 		]);
 		expect(world.github.dispatches).toEqual([]);
 		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
-			problems: [],
+			pending: [],
+			failed: [],
 			blocked: ['widget (package.json) lacks license'],
 		});
 		world.network.serve('api.github.com', request =>
@@ -1320,7 +1321,8 @@ test(
 				? new Response(null, { status: 500 })
 				: world.github.handle(request));
 		expect((await api('/api/executions/approval-readiness', { id: blocked.id })).body).toEqual({
-			problems: [],
+			pending: [],
+			failed: [],
 			blocked: ['widget (package.json) lacks license'],
 		});
 		world.network.serve('api.github.com', request => world.github.handle(request));
