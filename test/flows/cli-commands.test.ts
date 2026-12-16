@@ -352,6 +352,7 @@ test('auth login shows the wait for browser approval, then signs in, as JSON and
 				: Response.json({ token: fresh }, { headers }))
 			: world.handle(request));
 	const pauses = spyOn(client, 'pause').mockReturnValue(Effect.void);
+	const spawn = spyOn(Bun, 'spawn');
 	const tty = await runCli(['auth', 'login', '--browser=false']);
 	expect([tty.exitCode, tty.stderr.join('')]).toEqual([
 		0,
@@ -374,6 +375,7 @@ test('auth login shows the wait for browser approval, then signs in, as JSON and
 	expect(piped.exitCode).toBe(0);
 	expect([...piped.stdout, ...piped.stderr].join('')).not.toContain('Waiting for you');
 	expect(piped.stdout.join('')).toBe(`✔ Signed in to ${origin}.\n`);
+	expect(spawn).not.toHaveBeenCalled();
 });
 
 test('secrets set reads the value from stdin, shows its read spinner and keeps none open for the security key', async () => {
