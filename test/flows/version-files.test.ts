@@ -117,6 +117,55 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 	]);
 });
 
+test('release preparation ignores a separate preview lockfile but keeps a workspace lockfile', async () => {
+	const preview = {
+		'.github/preview/package.json': '{"name":"preview","private":true,"dependencies":{"pkg-pr-new":"1.0.0"}}',
+		'.github/preview/package-lock.json': '{"name":"preview","lockfileVersion":3}',
+	};
+	const repository = { id: 1, name: 'octo/widget', defaultBranch: 'main' };
+	const sha = 'a'.repeat(40);
+	const rootFiles = {
+		...preview,
+		'package.json': '{"name":"widget","version":"1.0.0"}',
+		'CHANGELOG.md': changelog,
+	};
+	const root = { repository, sha, files: rootFiles, paths: Object.keys(rootFiles) };
+	const { plan, execution } = await Effect.runPromise(
+		Effect.gen(function*() {
+			const inventory = discover(root, ['npm']);
+			const configuration = decodeSync(configurationSchema, { streams: { main: {} } });
+			const ready = yield* requireReady({
+				...repository,
+				sha,
+				configuration,
+				inventory,
+				access: { kind: 'active' },
+				presetShas: {},
+				diagnostics: [],
+				updatedAt: 0,
+			});
+			const plan = yield* planRelease(root, inventory, { version: '1.1.0' }, undefined, undefined, [changelogRule]);
+			const execution = yield* createReleasePreparation(ready, defaultStreamName, plan);
+			return { plan, execution };
+		}).pipe(Effect.provide(TestClock.layer())),
+	);
+	expect(plan.edits.map(edit => edit.path)).toEqual(['package.json', 'CHANGELOG.md']);
+	expect(execution.preparation?._tag).toBe('Managed');
+
+	const memberFiles = {
+		...preview,
+		'package.json': '{"name":"workspace","private":true,"workspaces":["packages/*"]}',
+		'packages/widget/package.json': '{"name":"widget","version":"1.0.0"}',
+		'package-lock.json': '{"name":"workspace","lockfileVersion":3,"packages":{"packages/widget":{"version":"1.0.0"}}}',
+	};
+	const workspace = { repository, sha, files: memberFiles, paths: Object.keys(memberFiles) };
+	const memberPlan = await Effect.runPromise(
+		planRelease(workspace, discover(workspace, ['npm']), { version: '1.1.0' }),
+	);
+	expect(memberPlan.edits.map(edit => edit.path)).toEqual(['packages/widget/package.json']);
+	expect(memberPlan.requiresPreparation).toBe(true);
+});
+
 test('one version plan dates the changelog in UTC and updates source version files', async () => {
 	const result = await planChangelog(changelog, '1.1.0');
 	expect(Result.isSuccess(result) && result.success.edits.map(edit => [edit.path, edit.after])).toEqual([

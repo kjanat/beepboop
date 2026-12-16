@@ -453,7 +453,7 @@ test('a plan whose lockfiles need regenerating names the missing preparation wor
 	expect(field(plan.body, 'requiresPreparation')).toBe(true);
 	expect([prepared.status, refusal(prepared.body)]).toEqual([
 		422,
-		'Lockfiles need regenerating and main has no preparation workflow. Add one in release setup.',
+		'Lockfiles need regenerating (Cargo.lock) and main has no preparation workflow. Add one in release setup.',
 	]);
 });
 

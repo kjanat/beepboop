@@ -13,6 +13,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
+import { affectedLockfiles } from '@/release/domain/planning/lockfiles.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export function selectedReleasePackages(
@@ -97,8 +98,8 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	for (const [path, after] of Object.entries(files)) if (after !== snapshot.files[path]) changed.set(path, after);
 
 	const edits = yield* fileEdits(snapshot.files, changed);
-	const requiresPreparation = edits.length > 0
-		&& Object.keys(snapshot.files).some(isLockfile);
+	const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
+	const requiresPreparation = affectedLockfiles(lockfiles, edits).length > 0;
 	if (requiresPreparation) {
 		diagnostics.push(
 			'Preparation workflow must regenerate lockfiles and generated version carriers before the release',
@@ -107,7 +108,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	if (!edits.length) diagnostics.push(alreadyPrepared(version, snapshot.sha));
 	return {
 		_tag: 'Release',
-		lockfiles: Object.keys(snapshot.files).filter(isLockfile),
+		lockfiles,
 		version,
 		sourceSha: snapshot.sha,
 		packages,
