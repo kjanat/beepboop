@@ -44,9 +44,9 @@ function uvWorkspace(snapshot: Snapshot, directory: string) {
 	}
 }
 
-function uvWorkspaceTarget(snapshot: Snapshot, directory: string, name: string): string | undefined {
+function uvWorkspaceTarget(snapshot: Snapshot, directory: string, name: string, external = false): string | undefined {
 	const workspace = uvWorkspace(snapshot, directory);
-	if (!workspace) return undefined;
+	if (!workspace || (external && workspace.root !== directory)) return undefined;
 	for (const [path, contents] of Object.entries(snapshot.files)) {
 		const candidate = parentDirectory(path);
 		if (path !== pyproject(candidate) || !workspace.includes(candidate)) continue;
@@ -98,6 +98,14 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 				(Array.isArray(source) ? source : [source]).flatMap(source => {
 					const { path, workspace } = object(source);
 					if (workspace === true) return [uvWorkspaceTarget(snapshot, base, name)];
+					if (typeof workspace === 'string') {
+						const root = walkRelative(base, workspace);
+						return [
+							root.escaped || workspace.startsWith('/')
+								? undefined
+								: uvWorkspaceTarget(snapshot, root.path, name, true),
+						];
+					}
 					if (typeof path !== 'string' || path.startsWith('/')) return [];
 					const target = walkRelative(base, path);
 					return target.escaped ? [] : [target.path];
@@ -107,7 +115,17 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 		}
 		return targets.some(target => target === undefined || visit(target, seen));
 	};
-	return locks.filter(path => /(?:^|\/)uv\.lock$/.test(path) && visit(parentDirectory(path), new Set()));
+	return locks.filter(path => {
+		if (!/(?:^|\/)uv\.lock$/.test(path)) return false;
+		const directory = parentDirectory(path);
+		const seen = new Set<string>();
+		if (visit(directory, seen)) return true;
+		const workspace = uvWorkspace(snapshot, directory);
+		return workspace?.root === directory && Object.keys(snapshot.files).some(path => {
+			const member = parentDirectory(path);
+			return path === pyproject(member) && workspace.includes(member) && visit(member, seen);
+		});
+	});
 }
 
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {

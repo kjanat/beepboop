@@ -139,3 +139,33 @@ test('uv path-linked members inherit sources relative to the workspace root unle
 			.toEqual(['consumer/uv.lock']);
 	}
 });
+
+test('uv workspace locks cover external paths declared only by included members', () => {
+	const widget = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const path = 'libs/widget/pyproject.toml';
+	const dep = '[tool.uv.sources]\nwidget = { path = "../../../libs/widget" }\n';
+	const input = snapshot({
+		[path]: widget,
+		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/ignored"]\n',
+		'app/packages/lib/pyproject.toml': dep,
+		'control/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/ignored"]\n',
+		'control/packages/ignored/pyproject.toml': dep,
+	});
+	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['app/uv.lock', 'control/uv.lock'])).toEqual(['app/uv.lock']);
+});
+
+test('uv workspace source paths resolve to the named member of an external workspace', () => {
+	const widget = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const path = 'workspace/packages/widget/pyproject.toml';
+	const input = snapshot({
+		[path]: widget,
+		'workspace/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\n',
+		'consumer/pyproject.toml': '[tool.uv.sources]\nmy_widget = { workspace = "../workspace" }\n',
+	});
+	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'workspace/uv.lock'])).toEqual([
+		'workspace/uv.lock',
+		'consumer/uv.lock',
+	]);
+});
