@@ -79,3 +79,40 @@ test('unreadable optional Cargo lock contents remain a marker for delegated prep
 		)),
 	).rejects.toThrow('Read failed');
 });
+
+test('Cargo does not infer package identity from a lock entry for an unread path dependency', () => {
+	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
+	const lock = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'Cargo.toml': manifest,
+		'Cargo.lock': lock,
+		'example/Cargo.toml':
+			'[package]\nname = "example"\nversion = "0.1.0"\n[dependencies]\nwidget = { path = "../fixtures/widget" }\n',
+		'example/Cargo.lock': lock,
+	});
+	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['Cargo.lock', 'example/Cargo.lock'])).toEqual(['example/Cargo.lock']);
+	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
+});
+
+test('uv follows named workspace members from a separate consumer', () => {
+	const manifest = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'pyproject.toml':
+			'[project]\nname = "root"\n[tool.uv.workspace]\nmembers = ["lib/*"]\n[tool.uv.sources]\nmy_widget = { workspace = true }\n',
+		'lib/actual/pyproject.toml': manifest,
+		'lib/other/pyproject.toml': '[project]\nname = "other"\nversion = "1.0.0"\n',
+		'uv.lock': '',
+		'consumer/pyproject.toml': '[tool.uv.sources]\nroot = { path = ".." }\n',
+		'consumer/uv.lock': '',
+	});
+	const locks = ['uv.lock', 'consumer/uv.lock'];
+	const release = (path: string, before: string): Edit[] => [
+		{ path, before, after: before.replace('1.0.0', '1.1.0') },
+	];
+	expect(planLockfileEdits(input, release('lib/actual/pyproject.toml', manifest), locks)).toEqual(locks);
+	expect(
+		planLockfileEdits(input, release('lib/other/pyproject.toml', input.files['lib/other/pyproject.toml'] ?? ''), locks),
+	)
+		.toEqual(['uv.lock']);
+});
