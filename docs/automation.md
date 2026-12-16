@@ -1221,6 +1221,9 @@ If Beepboop cannot verify first-publish support, Activity shows the pending
 grant. Beepboop retries after one minute, doubling the interval up to an
 hour. When support returns, it checks the workflow and package bindings
 again and activates the approved access automatically.
+If a generated workflow changes before the retry, Beepboop records the
+skipped grant in Activity and stops retrying that grant. Review the Activity
+notice and run setup again to approve the updated workflow.
 
 Beepboop upgrades older open setup PRs during scheduled refresh. If you merge
 before that happens, it uses the package names listed in the merged PR for
