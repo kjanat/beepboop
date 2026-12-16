@@ -10,7 +10,7 @@ import {
 	setupProposalPullRequest,
 	setupStatus,
 } from '@/automation/setup-proposal-pull-requests.ts';
-import { stageSetup } from '@/automation/setup-revision.ts';
+import { missingApprovals, stageSetup } from '@/automation/setup-revision.ts';
 import type { Store } from '@/automation/store.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
@@ -307,14 +307,24 @@ export function reconcileSetupProposalAfterDiscovery(
 				resolved,
 				access,
 			);
+			const approvals = approvedBootstrap(plan);
+			// A failed availability check for one registry must not erase the other approvals.
+			if (
+				!requested && saved.head === pull.head && saved.sourceSha === snapshot.sha && plan.blockers.length
+				&& saved.choices && missingApprovals(saved.choices, approvals).length && sameEdits(previous, plan.edits)
+			) return;
 			const fingerprint = yield* fromPromise(() =>
 				sha256Hex(JSON.stringify({ plan, head: pull.head, marked: marked(pull.body) }))
 			);
-			if (!requested && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined) return;
+			// A cached plan from before approval revisions still needs to be published once.
+			const pendingMigration = !saved.revisioned && plan.choices.streams.some(stream => stream.bootstrap?.length);
+			if (
+				!requested && !pendingMigration && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined
+			) return;
 			const applied = {
 				choices: plan.choices,
 				revisioned: true,
-				approvedBootstrap: approvedBootstrap(plan),
+				approvedBootstrap: approvals,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,

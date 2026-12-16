@@ -1217,15 +1217,15 @@ does not change that approval.
 
 Each workflow and registry retries independently using the original approval,
 even if you open another setup PR. Ordinary grants activate separately.
-Beepboop checks the publish action again before granting temporary access.
-If a moving ref no longer supports it, check Activity and run setup again
-with a supported release.
+If Beepboop cannot verify first-publish support, Activity shows the pending
+grant. Beepboop retries after one minute, doubling the interval up to an
+hour. When support returns, it checks the workflow and package bindings
+again and activates the approved access automatically.
 
-If your setup PR predates saved package approvals, preview and apply setup
-again from the dashboard or with `beepboop repositories adopt owner/repo`.
-Confirm that bootstrap access is selected and review the package names in
-the refreshed PR before merging. Without a saved list, merging the older PR
-will grant no temporary access.
+Beepboop upgrades older open setup PRs during scheduled refresh. If you merge
+before that happens, it uses the package names listed in the merged PR for
+the selected workflow and registry. If the lists disagree, Activity flags
+the affected grant for review.
 
 1. Store a token with permission to publish new packages under an alias such as
    `crates-io` or `npm-token` using `beepboop secrets set`.

@@ -10,15 +10,21 @@ export const bootstrapRevisionSupported = Effect.fn('bootstrapRevisionSupported'
 	number: number,
 	revision = 'v1',
 	scope?: { file: string; manager: string },
+	alreadyWaiting = false,
 ) {
-	// Let GitHub transport failures reach the activation retry queue.
-	if (yield* service.gateway.supportsBootstrap(revision)) return true;
+	// An unavailable GitHub ref listing is also temporary. Keep the approved scope pending.
+	if (
+		yield* service.gateway.supportsBootstrap(revision).pipe(
+			Effect.catchIf(error => error.problem.code === 'upstream', () => Effect.succeed(false)),
+		)
+	) return true;
+	if (alreadyWaiting) return false;
 	const action = beepboopActionReference('publish', revision);
 	const target = scope ? ` for ${scope.manager} in ${scope.file}` : '';
 	yield* service.store.audit(
 		beepboopActor,
 		'grant.review',
-		`${repository}#${number} — Temporary access${target} was skipped. ${action} no longer resolves to a supported release. Run setup again with Beepboop Actions v1.17.8 or later.`,
+		`${repository}#${number} — Temporary access${target} is pending. Beepboop will retry automatically when ${action} resolves to a supported release.`,
 	);
 	return false;
 });

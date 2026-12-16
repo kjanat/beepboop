@@ -1026,7 +1026,7 @@ test('activation reports a moving publish tag that lost first-publish support', 
 		expect(notices).toHaveLength(1);
 		expect(notices[0]?.target).toContain('octo/widget#42');
 		expect(notices[0]?.target).toContain('actions/publish@v1');
-		expect(notices[0]?.target).toContain('Run setup again');
+		expect(notices[0]?.target).toContain('retry automatically');
 	}));
 });
 

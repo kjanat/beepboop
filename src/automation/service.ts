@@ -11,7 +11,13 @@ import {
 	reconcileSetupProposalAfterDiscovery,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
-import { pinLegacySetup, readSetupRevision, setupRevision } from '@/automation/setup-revision.ts';
+import {
+	legacyApprovals,
+	missingApprovals,
+	pinLegacySetup,
+	readSetupRevision,
+	setupRevision,
+} from '@/automation/setup-revision.ts';
 import { Store } from '@/automation/store.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { configuredGrant } from '@/credentials/access.ts';
@@ -79,7 +85,7 @@ import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
-import type { InboxEntry } from '@/release/adapters/do/keys.ts';
+import type { InboxEntry, InboxOutcome } from '@/release/adapters/do/keys.ts';
 import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
@@ -447,7 +453,21 @@ export class AutomationService {
 			if (received && inboxEventConcernsAutomation(received)) {
 				if (received.kind === 'pull_request_merged') {
 					const pull = received.merge.pull_request;
-					const revision = yield* setupRevision(pull.body ?? '', pull.head.ref, pull.head.sha ?? '');
+					let revision = yield* setupRevision(pull.body ?? '', pull.head.ref, pull.head.sha ?? '');
+					if (
+						!revision && pull.body && pull.head.sha && pull.head.repo.id === repository.id
+						&& pull.base.repo.id === repository.id
+					) {
+						const saved = yield* this.setupDocument(repository.id);
+						if (
+							saved?.head === pull.head.sha && saved.url === `https://github.com/${repository.name}/pull/${pull.number}`
+							&& !saved.revisioned && saved.approvedBootstrap === undefined
+							&& saved.choices?.streams.some(stream => stream.bootstrap?.length)
+						) {
+							const approvedBootstrap = legacyApprovals(saved, repository, pull.body);
+							revision = yield* pinLegacySetup(this.setupDocuments, repository.id, { ...saved, approvedBootstrap });
+						}
+					}
 					delete pull.body;
 					if (revision) received.merge.revision = revision;
 					else delete received.merge.revision;
@@ -464,7 +484,7 @@ export class AutomationService {
 		delivery: string,
 		repositoryId: number,
 		event: InboxEntry['event'],
-	): Effect.Effect<InboxEntry['event'][] | undefined, DomainError> {
+	): Effect.Effect<InboxOutcome, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const repository = yield* this.store.repositories.get(repositoryId);
 			if (!repository) return;
@@ -478,6 +498,7 @@ export class AutomationService {
 					event.merge,
 					event.kind === 'activate-bootstrap' ? event.scope : undefined,
 					event.kind,
+					event.kind === 'activate-bootstrap' && !!event.actionChecks,
 				);
 			}
 			if (event.kind === 'release') {
@@ -516,7 +537,8 @@ export class AutomationService {
 		merge: PullRequestMerged,
 		scopeIndex: number | undefined,
 		phase: 'pull_request_merged' | 'activate-bootstrap',
-	): Effect.Effect<InboxEntry['event'][] | undefined, DomainError> {
+		alreadyWaiting: boolean,
+	): Effect.Effect<InboxOutcome, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const { pull_request: pull } = merge;
 			if (pull.head.repo.id !== repository.id || pull.base.repo.id !== repository.id) return;
@@ -541,6 +563,18 @@ export class AutomationService {
 			}
 			if (!saved?.choices) return;
 			const choices = saved.choices;
+			if (phase === 'pull_request_merged' && !saved.revisioned) {
+				const missing = missingApprovals(choices, saved.approvedBootstrap);
+				if (missing.length) {
+					yield* this.store.audit(
+						beepboopActor,
+						'grant.review',
+						`${repository.name}#${pull.number} — Temporary access skipped for ${
+							missing.join(', ')
+						}. The merged proposal has no matching package list. Review those packages before granting access.`,
+					);
+				}
+			}
 			const generated = previouslyGeneratedSetupEdits(saved);
 			const workflowPaths = (file: string | undefined) => file === undefined ? [] : [workflowPath(file)];
 			const workflows = choices.streams.flatMap(stream => [
@@ -594,8 +628,17 @@ export class AutomationService {
 			if (phase === 'activate-bootstrap' && scopeIndex !== undefined) {
 				const scope = saved.approvedBootstrap?.[scopeIndex];
 				if (!scope) return;
-				if (!(yield* bootstrapRevisionSupported(this, repository.name, pull.number, choices.actionsRevision, scope))) {
-					return;
+				if (
+					!(yield* bootstrapRevisionSupported(
+						this,
+						repository.name,
+						pull.number,
+						choices.actionsRevision,
+						scope,
+						alreadyWaiting,
+					))
+				) {
+					return 'wait-for-publish-action' as const;
 				}
 				const offers = yield* bootstrapOffers(
 					{

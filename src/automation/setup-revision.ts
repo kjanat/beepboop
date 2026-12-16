@@ -1,7 +1,11 @@
 import { Effect } from 'effect';
+import { registryLabel } from '@/domain/catalog.ts';
+import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { packageId } from '@/domain/package-identity.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromPromise } from '@/domain/problems/classify.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { listed } from '@/kernel/text/listing.ts';
 import type { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import { proposalText } from '@/setup/blocks.ts';
 import type { SetupDocument } from '@/setup/document.ts';
@@ -63,3 +67,55 @@ export const pinLegacySetup = Effect.fnUntraced(
 		return key;
 	},
 );
+
+// Before setup revisions, the bot printed the approved names twice in the PR
+// but saved only the selected grant. Recover that exact intersection on a
+// merge racing the first maintenance pass. Never infer names from the registry.
+export function legacyApprovals(saved: SetupDocument, repository: RepositoryRecord, body: string) {
+	const approvals: NonNullable<SetupDocument['approvedBootstrap']> = [];
+	const lines = proposalText(body.replaceAll('\r\n', '\n'))?.split('### Registry publishing\n\n')[1]?.split('\n');
+	if (!lines || !saved.choices) return approvals;
+	for (const stream of saved.choices.streams) {
+		for (const request of stream.bootstrap ?? []) {
+			const { operation, manager, alias } = request;
+			const workflow = operation === 'release'
+				? stream.release
+				: stream.operations?.find(item => item.name === operation);
+			if (!workflow) continue;
+			const registry = registryLabel(manager);
+			const start = `${registry} has no publication for `;
+			const end =
+				`. When the owner merges the generated files unchanged, Beepboop grants \`${alias}\` to \`${stream.name}/${operation}\` for first publication only.`;
+			const matches = lines.filter(line => line.startsWith(start) && line.endsWith(end));
+			if (matches.length !== 1 || !matches[0]) continue;
+			const names = matches[0].slice(start.length, -end.length);
+			const configure =
+				`Configure ${registry} trusted publishing for \`${repository.name}\` and \`${workflow.file}\` after the first publication of ${names}.`;
+			if (!lines.includes(configure)) continue;
+			const approved = Array.from(names.matchAll(/`([^`]+)`/g), match => match[0]);
+			if (!approved.length || listed(approved) !== names) continue;
+			const packages = repository.inventory.packages.filter(pkg =>
+				pkg.manager === manager && approved.includes(`\`${pkg.name}\``) && stream.packages.includes(packageId(pkg))
+			).map(pkg => ({ id: packageId(pkg), name: pkg.name }));
+			if (packages.length !== approved.length) continue;
+			approvals.push({ ...request, stream: stream.name, file: workflow.file, packages });
+		}
+	}
+	return approvals;
+}
+
+export function missingApprovals(
+	choices: NonNullable<SetupDocument['choices']>,
+	approved: SetupDocument['approvedBootstrap'],
+) {
+	return choices.streams.flatMap(stream =>
+		(stream.bootstrap ?? []).flatMap(request =>
+			approved?.some(scope =>
+					scope.stream === stream.name && scope.operation === request.operation && scope.manager === request.manager
+					&& scope.alias === request.alias
+				)
+				? []
+				: [`${stream.name}/${request.operation} (${request.manager}, ${request.alias})`]
+		)
+	);
+}
