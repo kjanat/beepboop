@@ -74,8 +74,14 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 	const after = versions({ ...snapshot.files, ...Object.fromEntries(manifests.map(edit => [edit.path, edit.after])) });
 	const counts = new Map<string, number>();
 	const byPath = new Map<string, VersionChange>();
+	for (const [path, source] of Object.entries(snapshot.files)) {
+		if (!isManifest(path)) continue;
+		const manifest = tomlTable(source);
+		if (!manifest) return undefined;
+		const { name } = object(manifest.package);
+		if (typeof name === 'string') counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
 	for (const [path, [name, old]] of before) {
-		counts.set(name, (counts.get(name) ?? 0) + 1);
 		const next = after.get(path)?.[1];
 		if (old === undefined || next === undefined) return undefined;
 		if (old !== next) {

@@ -22,6 +22,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
+import { isUnsupportedFile } from '@/github/contents.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { parentDirectory, repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
@@ -46,6 +47,7 @@ const releaseEvidence: readonly RegExp[] = [
 	/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+$/,
 ];
 const discoveryFileLimit = 400;
+const optionalCargoLockLimit = 32;
 const contents: readonly RegExp[] = [
 	new RegExp(`^${escapeRegExp(configurationPath)}$`),
 	/^pnpm-workspace\.ya?ml$/,
@@ -252,19 +254,27 @@ export function buildSnapshot(
 			return yield* precondition('Version file missing or not a regular file');
 		}
 		const included = blobs.filter(path => !excluded.test(path) && (marker(path) || content(path)));
-		const markerOnly = (path: string) =>
-			marker(path) && !extraPaths.includes(path) && !(readCargoLocks && /(?:^|\/)Cargo\.lock$/.test(path));
+		const markerOnly = (path: string) => marker(path) && !extraPaths.includes(path);
 		const blank = new Set(included.filter(markerOnly));
 		const fetched = [...new Set([...extraPaths, ...included.filter(path => !blank.has(path))])];
 		if (fetched.length > discoveryFileLimit) return yield* precondition('Discovery file limit exceeded');
 		const read = new Map<string, string>();
-		const readAll = (paths: readonly string[]) =>
-			Effect.forEach(paths, path =>
-				source.read(path).pipe(Effect.tap(text =>
-					Effect.sync(() => {
-						if (text !== null) read.set(path, text);
-					})
-				)), { concurrency: ioConcurrency, discard: true });
+		const readAll = (paths: readonly string[], optional = false) =>
+			Effect.forEach(
+				paths,
+				path =>
+					source.read(path).pipe(
+						Effect.catch(error => optional && isUnsupportedFile(error) ? Effect.succeed(null) : Effect.fail(error)),
+						Effect.tap(text =>
+							Effect.sync(() => {
+								if (text === null) return;
+								read.set(path, text);
+								blank.delete(path);
+							})
+						),
+					),
+				{ concurrency: ioConcurrency, discard: true },
+			);
 		yield* readAll(fetched);
 		const requested = new Set(fetched);
 		for (;;) {
@@ -293,6 +303,13 @@ export function buildSnapshot(
 			if (!batch.length) break;
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch);
+		}
+		if (readCargoLocks) {
+			const optional = [...blank]
+				.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
+				.slice(0, Math.min(optionalCargoLockLimit, Math.max(0, discoveryFileLimit - requested.size)));
+			yield* readAll(optional, true);
+			for (const path of optional) requested.add(path);
 		}
 		const files: Record<string, string> = {};
 		for (const path of blobs) {

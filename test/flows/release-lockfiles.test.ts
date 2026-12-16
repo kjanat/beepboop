@@ -1,0 +1,81 @@
+import { expect, test } from 'bun:test';
+import { Effect } from 'effect';
+import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
+import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { planLockfileEdits } from '@/release/domain/planning/lockfiles.ts';
+
+function snapshot(files: Snapshot['files']): Snapshot {
+	return {
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	};
+}
+
+test('managed Cargo edits refuse an ambiguous nested inherited crate', () => {
+	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
+	const lock = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'Cargo.toml': manifest,
+		'Cargo.lock': lock,
+		'example/Cargo.toml': '[workspace]\nmembers = ["widget"]\n[workspace.package]\nversion = "1.0.0"\n',
+		'example/widget/Cargo.toml': '[package]\nname = "widget"\nversion.workspace = true\n',
+		'example/Cargo.lock': lock,
+	});
+	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['Cargo.lock', 'example/Cargo.lock'])).toEqual([
+		'Cargo.lock',
+		'example/Cargo.lock',
+	]);
+	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
+});
+
+test('uv preparation keeps locks for transitive path consumers but not independent projects', () => {
+	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'pyproject.toml': manifest,
+		'consumer/pyproject.toml': '[tool.uv.sources]\nwidget = { path = ".." }\n',
+		'consumer/uv.lock': '',
+		'transitive/pyproject.toml':
+			'[tool.uv.sources]\nconsumer = [{ path = "../consumer", marker = "sys_platform == \'linux\'" }]\n',
+		'transitive/uv.lock': '',
+		'preview/pyproject.toml': '[tool.uv.sources]\ntool = { git = "https://example.invalid/tool" }\n',
+		'preview/uv.lock': '',
+	});
+	const edits: Edit[] = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'transitive/uv.lock', 'preview/uv.lock'])).toEqual([
+		'consumer/uv.lock',
+		'transitive/uv.lock',
+	]);
+});
+
+test('unreadable optional Cargo lock contents remain a marker for delegated preparation', async () => {
+	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': '' });
+	const source = {
+		...input,
+		entries: input.paths.map(path => ({ path, type: 'blob', mode: '100644' })),
+		read: (path: string) =>
+			path === 'Cargo.lock'
+				? Effect.fail(precondition('Unsupported file'))
+				: Effect.succeed(input.files[path] ?? null),
+		tags: () => Effect.succeed([]),
+	};
+	const loaded = await Effect.runPromise(buildSnapshot(source, [], true));
+	expect(loaded.files['Cargo.lock']).toBe('');
+	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(loaded, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
+	await expect(Effect.runPromise(buildSnapshot(source, ['Cargo.lock'], true))).rejects.toThrow('Unsupported file');
+	await expect(
+		Effect.runPromise(buildSnapshot(
+			{
+				...source,
+				read: path => path === 'Cargo.lock' ? Effect.fail(precondition('Read failed')) : source.read(path),
+			},
+			[],
+			true,
+		)),
+	).rejects.toThrow('Read failed');
+});

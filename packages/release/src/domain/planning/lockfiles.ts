@@ -1,5 +1,7 @@
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { cargoVersionChanges, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
 
 const lockfileManagers = managerNames.map(managerSpec).filter(spec => spec.lockfiles.length > 0);
@@ -18,8 +20,34 @@ export function affectedLockfiles(lockfiles: readonly string[], edits: readonly 
 	});
 }
 
+function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: readonly string[]): string[] {
+	const changed = new Set(edits.filter(edit => /(?:^|\/)pyproject\.toml$/.test(edit.path)).map(edit => edit.path));
+	if (!changed.size) return [];
+	const links = new Map<string, string[]>();
+	const visit = (directory: string, seen: Set<string>): boolean => {
+		if (seen.has(directory)) return false;
+		seen.add(directory);
+		const path = directory ? `${directory}/pyproject.toml` : 'pyproject.toml';
+		if (changed.has(path)) return true;
+		let targets = links.get(directory);
+		if (!targets) {
+			const sources = object(object(object(tomlTable(snapshot.files[path])?.tool).uv).sources);
+			targets = Object.values(sources).flatMap(source => Array.isArray(source) ? source : [source])
+				.flatMap(source => {
+					const { path } = object(source);
+					if (typeof path !== 'string' || path.startsWith('/')) return [];
+					const target = walkRelative(directory, path);
+					return target.escaped ? [] : [target.path];
+				});
+			links.set(directory, targets);
+		}
+		return targets.some(target => visit(target, seen));
+	};
+	return locks.filter(path => /(?:^|\/)uv\.lock$/.test(path) && visit(parentDirectory(path), new Set()));
+}
+
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
-	const affected = new Set(affectedLockfiles(lockfiles, edits));
+	const affected = new Set([...affectedLockfiles(lockfiles, edits), ...uvPathConsumers(snapshot, edits, lockfiles)]);
 	const cargoLocks = lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path));
 	if (!cargoLocks.length || !edits.some(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path))) return [...affected];
 
