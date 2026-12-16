@@ -27,30 +27,60 @@ const strings = (value: unknown): string[] =>
 		: [];
 const normalizePythonName = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
 
-function uvWorkspaceTarget(snapshot: Snapshot, directory: string, name: string): string | undefined {
+const uvSettings = (project: Record<string, unknown> | undefined) => object(object(project?.tool).uv);
+
+function uvWorkspace(snapshot: Snapshot, directory: string) {
 	for (let root = directory;; root = parentDirectory(root)) {
-		const workspace = object(object(object(tomlTable(snapshot.files[pyproject(root)])?.tool).uv).workspace);
+		const uv = uvSettings(tomlTable(snapshot.files[pyproject(root)]));
+		const workspace = object(uv.workspace);
+		const prefix = root ? `${root}/` : '';
 		const members = strings(workspace.members);
 		const excludes = strings(workspace.exclude);
-		const prefix = root ? `${root}/` : '';
-		if (members.length && (root === directory || inWorkspace(directory.slice(prefix.length), members, excludes))) {
-			for (const [path, contents] of Object.entries(snapshot.files)) {
-				const candidate = parentDirectory(path);
-				if (path !== pyproject(candidate)) continue;
-				if (
-					candidate !== root && (
-						!candidate.startsWith(prefix) || !inWorkspace(candidate.slice(prefix.length), members, excludes)
-					)
-				) continue;
-				const project = object(tomlTable(contents)?.project);
-				if (typeof project.name === 'string' && normalizePythonName(project.name) === normalizePythonName(name)) {
-					return candidate;
-				}
-			}
-			return undefined;
-		}
+		const includes = (candidate: string) =>
+			candidate === root
+			|| (candidate.startsWith(prefix) && inWorkspace(candidate.slice(prefix.length), members, excludes));
+		if (Array.isArray(workspace.members) && includes(directory)) return { root, includes, uv };
 		if (!root) return undefined;
 	}
+}
+
+function uvWorkspaceTarget(snapshot: Snapshot, directory: string, name: string): string | undefined {
+	const workspace = uvWorkspace(snapshot, directory);
+	if (!workspace) return undefined;
+	for (const [path, contents] of Object.entries(snapshot.files)) {
+		const candidate = parentDirectory(path);
+		if (path !== pyproject(candidate) || !workspace.includes(candidate)) continue;
+		const project = object(tomlTable(contents)?.project);
+		if (typeof project.name === 'string' && normalizePythonName(project.name) === name) return candidate;
+	}
+	return undefined;
+}
+
+function uvSources(snapshot: Snapshot, directory: string) {
+	const manifest = tomlTable(snapshot.files[pyproject(directory)]);
+	const project = object(manifest?.project);
+	const uv = uvSettings(manifest);
+	const workspace = uvWorkspace(snapshot, directory);
+	const sources = new Map<string, { base: string; source: unknown }>();
+	if (workspace && workspace.root !== directory) {
+		const requirements = [
+			...strings(project.dependencies),
+			...strings(uv['dev-dependencies']),
+			...Object.values(object(project['optional-dependencies'])).flatMap(strings),
+			...Object.values(object(manifest?.['dependency-groups'])).flatMap(strings),
+		];
+		const names = new Set(
+			requirements.map(requirement => normalizePythonName(/^[a-z0-9_.-]+/i.exec(requirement.trim())?.[0] ?? '')),
+		);
+		for (const [name, source] of Object.entries(object(workspace.uv.sources))) {
+			const normalized = normalizePythonName(name);
+			if (names.has(normalized)) sources.set(normalized, { base: workspace.root, source });
+		}
+	}
+	for (const [name, source] of Object.entries(object(uv.sources))) {
+		sources.set(normalizePythonName(name), { base: directory, source });
+	}
+	return sources;
 }
 
 function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: readonly string[]): string[] {
@@ -64,13 +94,12 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 		if (changed.has(path)) return true;
 		let targets = links.get(directory);
 		if (!targets) {
-			const sources = object(object(object(tomlTable(snapshot.files[path])?.tool).uv).sources);
-			targets = Object.entries(sources).flatMap(([name, source]) =>
+			targets = [...uvSources(snapshot, directory)].flatMap(([name, { base, source }]) =>
 				(Array.isArray(source) ? source : [source]).flatMap(source => {
 					const { path, workspace } = object(source);
-					if (workspace === true) return [uvWorkspaceTarget(snapshot, directory, name)];
+					if (workspace === true) return [uvWorkspaceTarget(snapshot, base, name)];
 					if (typeof path !== 'string' || path.startsWith('/')) return [];
-					const target = walkRelative(directory, path);
+					const target = walkRelative(base, path);
 					return target.escaped ? [] : [target.path];
 				})
 			);

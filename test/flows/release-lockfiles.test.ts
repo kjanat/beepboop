@@ -116,3 +116,26 @@ test('uv follows named workspace members from a separate consumer', () => {
 	)
 		.toEqual(['uv.lock']);
 });
+
+test('uv path-linked members inherit sources relative to the workspace root unless overridden', () => {
+	const widget = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'pyproject.toml':
+			'[tool.uv.workspace]\nmembers = ["packages/*"]\n[tool.uv.sources]\nmy_widget = { workspace = true }\nhelper = { path = "vendor/helper" }\n',
+		'packages/lib/pyproject.toml': '[project]\nname = "lib"\ndependencies = ["my-widget>=1", "helper"]\n',
+		'packages/widget/pyproject.toml': widget,
+		'packages/other/pyproject.toml':
+			'[project]\nname = "other"\ndependencies = ["my-widget"]\n[tool.uv.sources]\nmy-widget = { index = "alternate" }\n',
+		'vendor/helper/pyproject.toml': '[project]\nname = "helper"\nversion = "1.0.0"\n',
+		'consumer/pyproject.toml': '[tool.uv.sources]\nlib = { path = "../packages/lib" }\n',
+		'consumer/uv.lock': '',
+		'override/pyproject.toml': '[tool.uv.sources]\nother = { path = "../packages/other" }\n',
+		'override/uv.lock': '',
+	});
+	const locks = ['consumer/uv.lock', 'override/uv.lock'];
+	for (const path of ['packages/widget/pyproject.toml', 'vendor/helper/pyproject.toml']) {
+		const before = input.files[path] ?? '';
+		expect(planLockfileEdits(input, [{ path, before, after: before.replace('1.0.0', '1.1.0') }], locks))
+			.toEqual(['consumer/uv.lock']);
+	}
+});
