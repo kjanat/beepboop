@@ -10,6 +10,7 @@ import {
 	setupProposalPullRequest,
 	setupStatus,
 } from '@/automation/setup-proposal-pull-requests.ts';
+import { missingApprovals, stageSetup } from '@/automation/setup-revision.ts';
 import type { Store } from '@/automation/store.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
@@ -39,6 +40,7 @@ import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { parse, replaceDocument, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
+import { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import { marked, releasePlanHeading, statusText } from '@/setup/blocks.ts';
 import { releaseAfterMerge, releaseAfterMergeBox, setupBody } from '@/setup/body.ts';
 import { changeDetails, setupBranch, setupTitle } from '@/setup/changes.ts';
@@ -188,6 +190,7 @@ export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot,
 		sourceSha: snapshot.sha,
 		content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? snapshot.files[configurationPath],
 		choices: plan.choices,
+		revisioned: true,
 		approvedBootstrap: approvedBootstrap(plan),
 		options: setupOptions(plan),
 		inferred: plan.releasePlanMarkdownLines !== undefined,
@@ -304,17 +307,31 @@ export function reconcileSetupProposalAfterDiscovery(
 				resolved,
 				access,
 			);
+			const approvals = approvedBootstrap(plan);
+			// A failed availability check for one registry must not erase the other approvals.
+			if (
+				!requested && saved.head === pull.head && saved.sourceSha === snapshot.sha && plan.blockers.length
+				&& saved.choices && missingApprovals(saved.choices, approvals).length && sameEdits(previous, plan.edits)
+			) return;
 			const fingerprint = yield* fromPromise(() =>
 				sha256Hex(JSON.stringify({ plan, head: pull.head, marked: marked(pull.body) }))
 			);
-			if (!requested && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined) return;
+			// A cached plan from before approval revisions still needs to be published once.
+			const pendingMigration = !saved.revisioned && plan.choices.streams.some(stream => stream.bootstrap?.length);
+			if (
+				!requested && !pendingMigration && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined
+			) return;
 			const applied = {
 				choices: plan.choices,
-				approvedBootstrap: approvedBootstrap(plan),
+				revisioned: true,
+				approvedBootstrap: approvals,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,
 			};
+			const journal = new SetupDocumentStore(db);
+			const fields = proposedSetupDocumentFields(plan, snapshot, previous);
+			const stage = stageSetup(journal, id, pull.branch, fields, saved);
 			const pullRequestText = {
 				head: pull.head,
 				title: setupTitle(pull.branch, plan.edits),
@@ -326,6 +343,11 @@ export function reconcileSetupProposalAfterDiscovery(
 			};
 			if (plan.blockers.length || !plan.edits.length) {
 				yield* current;
+				pullRequestText.body = yield* stageSetup(journal, id, pull.branch, {
+					...saved,
+					...applied,
+					approvedBootstrap: [],
+				}, saved)(pullRequestText.body, pull.head, pull.url);
 				const published = yield* setupStatus(
 					gateway,
 					name,
@@ -351,6 +373,13 @@ export function reconcileSetupProposalAfterDiscovery(
 			// Even an unchanged source may need a newer generator's output. An identical proposal needs no commit.
 			if (saved.sourceSha === snapshot.sha && sameEdits(previous, plan.edits)) {
 				yield* current;
+				// Older documents only stored configuration content. Keep the edits verified against the open PR.
+				const refreshed = { ...saved, ...applied, edits: previous };
+				pullRequestText.body = yield* stageSetup(journal, id, pull.branch, refreshed, saved)(
+					pullRequestText.body,
+					pull.head,
+					pull.url,
+				);
 				const published = yield* setupStatus(
 					gateway,
 					name,
@@ -360,7 +389,7 @@ export function reconcileSetupProposalAfterDiscovery(
 					pullRequestText,
 				);
 				if (!published) return;
-				yield* save({ ...saved, ...applied, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
+				yield* save({ ...refreshed, maintenanceFingerprint: fingerprint, checkedSha: snapshot.sha });
 				return;
 			}
 			const canonical = canonicalConfiguration(raw, inventory.packages);
@@ -373,6 +402,7 @@ export function reconcileSetupProposalAfterDiscovery(
 			const result = yield* setupProposalPullRequest(gateway, {
 				snapshot,
 				branch: pull.branch,
+				stage,
 				title: pullRequestText.title,
 				body: pullRequestText.body,
 				edits: plan.edits,
@@ -385,7 +415,7 @@ export function reconcileSetupProposalAfterDiscovery(
 			yield* save({
 				...saved,
 				...result,
-				...proposedSetupDocumentFields(plan, snapshot, previous),
+				...fields,
 				checkedSha: snapshot.sha,
 				...(format === undefined ? {} : { formatMigration: format }),
 				maintenanceFingerprint: undefined,
@@ -476,6 +506,11 @@ function migrateSetup(
 			body: setupBody(plan, { branch, defaultBranch: snapshot.repository.defaultBranch }),
 			edits: plan.edits,
 			expectedHead: head ?? undefined,
+			stage: stageSetup(new SetupDocumentStore(store.db), id, branch, {
+				choices: plan.choices,
+				approvedBootstrap: approvedBootstrap(plan),
+				edits: plan.edits,
+			}, saved),
 			previouslyGeneratedSetupEdits: [],
 			coAuthored: true,
 		});
@@ -489,6 +524,7 @@ function migrateSetup(
 				...result,
 				sourceSha: snapshot.sha,
 				content: plan.edits.find(edit => edit.path === configurationPath)?.after ?? source,
+				revisioned: true,
 				choices: plan.choices,
 				approvedBootstrap: approvedBootstrap(plan),
 				options: setupOptions(plan),

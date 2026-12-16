@@ -9,6 +9,7 @@ export const previouslyGeneratedSetupEditsSchema = mutableArray(
 );
 export const setupDocumentSchema = looseStruct({
 	url: Schema.optional(Schema.String),
+	revisioned: Schema.optional(Schema.Boolean),
 	head: Schema.optional(Schema.String),
 	content: Schema.optional(Schema.String),
 	sourceSha: Schema.optional(Schema.String),

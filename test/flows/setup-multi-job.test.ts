@@ -75,10 +75,11 @@ async function mergedGrants(repository: Repository) {
 		pull_request: {
 			number: 1,
 			merged: true,
+			body: repository.pulls[0]?.body,
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login: 'octo' },
-			head: { ref: initialSetupBranch, repo: { id: repository.id } },
+			head: { ref: initialSetupBranch, sha: repository.pulls[0]?.head.sha, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },

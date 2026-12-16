@@ -17,6 +17,14 @@ function block(body: string): { from: number; to: number } | undefined {
 function statusSection(status: string): string {
 	return `${statusStart}\n${status}\n${statusEnd}`;
 }
+/** The proposal excludes author comments and the bot's changing progress report. */
+export function proposalText(body: string): string | undefined {
+	const range = block(body);
+	if (!range) return;
+	const text = body.slice(range.from + start.length, range.to - end.length);
+	const status = text.indexOf(statusStart);
+	return (status < 0 ? text : text.slice(0, status)).trim();
+}
 export function marked(body: string): boolean {
 	return block(body) !== undefined;
 }

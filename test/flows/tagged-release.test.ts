@@ -598,7 +598,25 @@ async function mergedSetup(
 	login = 'octo',
 	headRef = initialSetupBranch,
 	after?: string,
-	scenario?: 'retry' | 'mixed' | 'newly-missing' | 'outage' | 'merge-before-status' | 'merge-during-status',
+	scenario?:
+		| 'retry'
+		| 'mixed'
+		| 'newly-missing'
+		| 'outage'
+		| 'merge-before-status'
+		| 'merge-during-status'
+		| 'registries'
+		| 'replacement'
+		| 'edited-text'
+		| 'release-checked'
+		| 'scheduled-upgrade'
+		| 'legacy-merge'
+		| 'legacy-conflict'
+		| 'action-returns'
+		| 'action-changed'
+		| 'legacy-refresh'
+		| 'merge-mismatch'
+		| 'refresh-gap',
 ) {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
@@ -610,6 +628,16 @@ async function mergedSetup(
 	const initial = await discoverSetup(api, repository.name);
 	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
 	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
+	if (scenario === 'registries') {
+		await world.sealCredential('npm-token');
+		const npm = 'pkg:npm/%40octo/lint';
+		const observe = one(stream.observe ?? [], 'observe');
+		observe.publications = observe.publications.filter(id => id !== npm);
+		const operation = configuredOperationNamed('publish-js');
+		const crates = one(stream.operations ?? [], 'crates');
+		stream.operations = [crates, { ...crates, name: operation, file: 'publish-js.yml', publications: [npm] }];
+		stream.bootstrap.push({ operation, alias: 'npm-token', manager: 'npm' });
+	}
 	if (scenario === 'mixed' || scenario === 'outage') {
 		await world.sealCredential('other-token');
 		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
@@ -622,6 +650,68 @@ async function mergedSetup(
 	expect(repository.pulls[0]?.body).toContain('first publication only');
 	expect(repository.pulls[0]?.body).toContain('before publishing `lint-core`');
 	expect(repository.pulls[0]?.body).toContain('after the first publication of `lint`');
+	if (scenario === 'refresh-gap') {
+		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+		const refreshed = await previewSetup(api, repository.name, initial.choices);
+		const head = repository.pulls[0]?.head.sha;
+		// Simulate a merge after GitHub accepted the update, before the current document write.
+		world.db.sqlite.run(
+			'CREATE TRIGGER defer_current BEFORE UPDATE ON setup_documents BEGIN SELECT RAISE(IGNORE); END',
+		);
+		expect((await applySetup(api, repository.name, refreshed, refreshed.choices)).status).toBe(200);
+		expect(repository.pulls[0]?.head.sha).toBe(head);
+		expect(repository.pulls[0]?.body).toContain('after the first publication of `lint-core`');
+		world.db.sqlite.run('DROP TRIGGER defer_current');
+	}
+	const tick = () => world.run(withAutomation(service => service.scheduled));
+	const pull = one(repository.pulls, 'setup PR');
+	if (scenario === 'scheduled-upgrade' || scenario === 'legacy-merge' || scenario === 'legacy-conflict') {
+		if (scenario === 'scheduled-upgrade') await tick();
+		const head = pull.head.sha;
+		world.db.sqlite.run(
+			"UPDATE setup_documents SET document=json_remove(document,'$.approvedBootstrap','$.revisioned')",
+		);
+		pull.body = pull.body.replace(/\n\n<!-- beepboop:approval:[a-f0-9]+ -->/, '');
+		expect(pull.body).not.toContain('beepboop:approval:');
+		if (scenario === 'scheduled-upgrade') {
+			await tick();
+			expect(pull.head.sha).toBe(head);
+			expect(pull.body).toContain('beepboop:approval:');
+		} else {
+			world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+		}
+	}
+	const actions = scenario === 'action-returns' || scenario === 'action-changed'
+		? world.github.create('kjanat/beepboop', {})
+		: undefined;
+	if (actions) {
+		actions.refs.set('tags/v1.17.8', 'a'.repeat(40));
+		actions.refs.set('tags/v1', 'b'.repeat(40));
+		if (scenario === 'action-returns') {
+			const original = pull.body;
+			await tick();
+			expect(pull.body).toBe(original);
+		}
+	}
+	let reviewedBody = pull.body;
+	if (scenario === 'legacy-conflict') {
+		reviewedBody = reviewedBody.replace(
+			'after the first publication of `lint`',
+			'after the first publication of `lint-core`',
+		);
+	}
+	if (scenario === 'edited-text') {
+		reviewedBody = reviewedBody?.replace(
+			'after the first publication of `lint`',
+			'after the first publication of `different`',
+		);
+	}
+	if (scenario === 'release-checked') {
+		reviewedBody = reviewedBody?.replace(
+			'- [ ] <!-- beepboop:release-after-merge -->',
+			'- [x] <!-- beepboop:release-after-merge -->',
+		).replaceAll('\n', '\r\n');
+	}
 	const foreign = {
 		id: 'foreign',
 		alias: 'crates-io',
@@ -660,19 +750,39 @@ async function mergedSetup(
 			},
 		});
 	}
-	if (scenario === 'retry' || scenario === 'outage') {
-		world.network.serve('crates.io', () => new Response(null, { status: 503 }));
+	let registryFailures = 0;
+	const retry = scenario === 'retry' || scenario === 'replacement' || scenario === 'registries';
+	if (retry || scenario === 'outage') {
+		world.network.serve('crates.io', () => {
+			registryFailures++;
+			return new Response(null, { status: 503 });
+		});
+	}
+	if (scenario === 'registries') {
+		const before = pull.body;
+		await tick();
+		expect(pull.body).toBe(before);
+		registryFailures = 0;
 	}
 	let merged: { sha: string } | undefined;
+	if (scenario === 'legacy-refresh') {
+		world.db.sqlite.run(
+			"UPDATE setup_documents SET document=json_remove(document,'$.edits','$.approvedBootstrap','$.revisioned')",
+		);
+	}
 	if (scenario === 'merge-before-status' || scenario === 'merge-during-status') {
 		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 		const method = scenario === 'merge-before-status' ? 'GET' : 'PATCH';
 		world.network.serve('api.github.com', request => {
 			if (!merged && request.method === method && new URL(request.url).pathname.endsWith('/pulls/1')) {
+				reviewedBody = pull.body;
 				merged = world.github.merge(repository, 1);
 			}
 			return world.github.handle(request);
 		});
+	}
+	if (scenario === 'legacy-refresh' || scenario === 'merge-before-status' || scenario === 'merge-during-status') {
+		const priorHead = repository.pulls[0]?.head.sha;
 		await world.run(withAutomation(service => Effect.gen(function*() {
 			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
 			yield* reconcileSetupProposalAfterDiscovery(
@@ -682,9 +792,19 @@ async function mergedSetup(
 				service.publishingAccess(repository),
 			);
 		})));
-		expect(merged).toBeDefined();
+		if (scenario === 'legacy-refresh') {
+			expect(repository.pulls[0]?.head.sha).toBe(priorHead);
+			reviewedBody = pull.body;
+		} else expect(merged).toBeDefined();
 	}
 	merged ??= world.github.merge(repository, 1);
+	if (scenario === 'merge-mismatch') {
+		merged = world.github.push(
+			repository,
+			{ '.github/workflows/publish-crates.yml': null },
+			'Resolve conflict by dropping the workflow',
+		);
+	}
 	if (after) world.github.push(repository, { [after]: 'updated' }, 'Advance before webhook delivery');
 	await world.webhook('pull_request', {
 		action: 'closed',
@@ -694,16 +814,37 @@ async function mergedSetup(
 			merge_commit_sha: merged.sha,
 			user: { id: botId },
 			merged_by: { id: ownerId, login },
-			head: { ref: headRef, repo: { id: repository.id } },
+			body: reviewedBody,
+			head: { ref: headRef, sha: repository.pulls[0]?.head.sha, repo: { id: repository.id } },
 			base: { repo: { id: repository.id } },
 		},
 		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 	});
 	await world.wait(2_000);
+	if (actions) {
+		await world.wait(65_000);
+		expect(world.db.sqlite.query('SELECT alias FROM grants WHERE repository_id=?').all(repository.id)).toEqual([]);
+		const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all();
+		expect(notices).toHaveLength(1);
+		expect(text(notices[0], 'target')).toContain('automatically');
+		if (scenario === 'action-changed') {
+			world.github.push(repository, { '.github/workflows/publish-crates.yml': 'changed' }, 'Edit pending workflow');
+		}
+		actions.refs.set('tags/v1', 'a'.repeat(40));
+		await world.wait(130_000);
+		expect(repository.pulls).toHaveLength(1);
+	}
 	if (scenario === 'outage') expect(wokeAfterGrant).toBe(true);
-	if (scenario === 'retry') {
-		expect((await world.db.prepare('SELECT id FROM grants WHERE repository_id=?').bind(repository.id).all()).results)
-			.toEqual([]);
+	if (retry) {
+		expect(registryFailures).toBeGreaterThan(0);
+		expect(world.db.sqlite.query('SELECT alias FROM grants WHERE repository_id=?').all(repository.id)).toEqual(
+			scenario === 'registries' ? [{ alias: 'npm-token' }] : [],
+		);
+		if (scenario === 'replacement') {
+			world.db.sqlite.run(
+				"UPDATE setup_documents SET document=json_set(document,'$.url','https://github.com/octo/lint/pull/2','$.approvedBootstrap',json('[]'))",
+			);
+		}
 		world.network.serve(
 			'crates.io',
 			request => new Response(null, { status: request.url.endsWith('/lint-core') ? 200 : 404 }),
@@ -736,6 +877,34 @@ for (const timing of ['merge-before-status', 'merge-during-status'] as const) {
 		}]);
 	});
 }
+test('altering the displayed package list invalidates the approval even with the original marker', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'edited-text')).toEqual([]);
+	expect(world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").get()).toMatchObject({
+		target: expect.stringContaining('did not match a saved approval'),
+	});
+});
+test('ticking release after merge leaves the approved package scope intact', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'release-checked')).toHaveLength(1);
+});
+test('activation uses the reviewed revision when a merge precedes the current document write', async () => {
+	const grants = await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'refresh-gap');
+	expect(grants[0]?.bootstrap?.packages.sort()).toEqual(['pkg:cargo/lint', 'pkg:cargo/lint-core']);
+});
+test('a newer setup proposal does not cancel the previous merge retry', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'replacement')).toMatchObject([{
+		alias: 'crates-io',
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+test('npm activates during a crates.io outage and recovery audits each grant once', async () => {
+	const grants = await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'registries');
+	expect(grants.map(grant => grant.alias).sort()).toEqual(['crates-io', 'npm-token']);
+	expect(
+		world.db.sqlite.query(
+			"SELECT grants.alias FROM grants JOIN audit ON audit.target=grants.id WHERE audit.action='credential.grant' ORDER BY grants.alias",
+		).all(),
+	).toEqual([{ alias: 'crates-io' }, { alias: 'npm-token' }]);
+});
 test('a newly missing package cannot widen the approved bootstrap scope', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'newly-missing')).toMatchObject([{
 		bootstrap: { packages: ['pkg:cargo/lint'] },
@@ -783,12 +952,58 @@ test('merging the setup PR as the owner grants the credentials it requests', asy
 	}]);
 });
 
+test('scheduled refresh upgrades an unchanged proposal even when its fingerprint is cached', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'scheduled-upgrade')).toHaveLength(1);
+});
+test('a legacy approval merged before maintenance covers only the names shown to the owner', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'legacy-merge')).toMatchObject([{
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+test('a legacy approval with contradictory package lists requires review', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'legacy-conflict')).toEqual([]);
+	const notice = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").get();
+	expect(text(notice, 'target')).toContain('package list');
+});
+test('temporary access activates once when action support returns without another setup PR', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'action-returns')).toHaveLength(1);
+});
+test('a workflow changed while action support is unavailable cannot inherit the old grant', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'action-changed')).toEqual([]);
+});
+test('a legacy setup refresh retains the verified files for activation', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'legacy-refresh')).toMatchObject([{
+		bootstrap: { packages: ['pkg:cargo/lint'] },
+	}]);
+});
+
+function expectFileNotice(when: string) {
+	const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all();
+	expect(notices).toHaveLength(1);
+	for (const part of [
+		'octo/lint#1',
+		when,
+		'lint/crates',
+		'crates-io',
+		'cargo',
+		'.github/workflows/publish-crates.yml',
+		'Run setup again',
+	]) {
+		expect(text(notices[0], 'target')).toContain(part);
+	}
+}
+test('a missing workflow in the merge snapshot records the skipped grant', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'merge-mismatch')).toEqual([]);
+	expectFileNotice('at merge');
+});
+
 test('delayed owner merges tolerate unrelated pushes but recheck approved files', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, 'README.md')).toHaveLength(1);
 });
 
 test('delayed owner merges reject subsequent workflow edits', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, '.github/workflows/publish-crates.yml')).toEqual([]);
+	expectFileNotice('after merge');
 });
 
 test('a setup PR merged by someone else grants nothing', async () => {

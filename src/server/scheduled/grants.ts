@@ -138,3 +138,31 @@ export const reviewGrants = Effect.fnUntraced(
 		else yield* automation.schedules.advance(key, now);
 	},
 );
+
+const inspectionReasons = {
+	unconfigured: 'The repository is unconfigured.',
+	invalid: 'The repository configuration is invalid.',
+	unavailable: 'Beepboop could not inspect the repository configuration.',
+};
+
+export const reviewUninspectedGrants = Effect.fnUntraced(function*(
+	automation: AutomationService,
+	repository: { name: string; id: number },
+	reason: keyof typeof inspectionReasons,
+	now: number,
+) {
+	for (const grant of yield* automation.grants.list({ repositoryId: repository.id })) {
+		if (!isRuntimeGrant(grant) || !grant.bootstrap) continue;
+		// A temporary inspection failure must not suppress a later notice about a missing binding.
+		const notice = `grant-review:${grant.id}:${reason}`;
+		if ((yield* automation.schedules.cursor(notice)) !== undefined) continue;
+		yield* automation.store.audit(
+			beepboopActor,
+			'grant.review',
+			`${repository.name} ${grant.operation} ${grant.alias} (${grant.id}) — Review temporary access. ${
+				inspectionReasons[reason]
+			} Revoke this grant if no longer needed.`,
+		);
+		yield* automation.schedules.start(notice, now);
+	}
+});

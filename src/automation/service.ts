@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts';
 import { Authentication, authentication } from '@/auth/service.ts';
+import { bootstrapRevisionSupported } from '@/automation/bootstrap-revision.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
@@ -10,6 +11,13 @@ import {
 	reconcileSetupProposalAfterDiscovery,
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
+import {
+	legacyApprovals,
+	missingApprovals,
+	pinLegacySetup,
+	readSetupRevision,
+	setupRevision,
+} from '@/automation/setup-revision.ts';
 import { Store } from '@/automation/store.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { configuredGrant } from '@/credentials/access.ts';
@@ -23,6 +31,7 @@ import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { RepositoryCatalog } from '@/discovery/repositories/catalog.ts';
+import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
@@ -76,7 +85,7 @@ import { setUpJsrPackages } from '@/publication/setup/jsr.ts';
 import type { WinGetBindings } from '@/publication/winget/service.ts';
 import { WinGetService } from '@/publication/winget/service.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
-import type { InboxEntry } from '@/release/adapters/do/keys.ts';
+import type { InboxEntry, InboxOutcome } from '@/release/adapters/do/keys.ts';
 import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
@@ -442,6 +451,27 @@ export class AutomationService {
 			if (!delivered.delivery) return 'missing-delivery';
 			const received = yield* Effect.fromResult(repositoryInboxEvent(event, payload));
 			if (received && inboxEventConcernsAutomation(received)) {
+				if (received.kind === 'pull_request_merged') {
+					const pull = received.merge.pull_request;
+					let revision = yield* setupRevision(pull.body ?? '', pull.head.ref, pull.head.sha ?? '');
+					if (
+						!revision && pull.body && pull.head.sha && pull.head.repo.id === repository.id
+						&& pull.base.repo.id === repository.id
+					) {
+						const saved = yield* this.setupDocument(repository.id);
+						if (
+							saved?.head === pull.head.sha && saved.url === `https://github.com/${repository.name}/pull/${pull.number}`
+							&& !saved.revisioned && saved.approvedBootstrap === undefined
+							&& saved.choices?.streams.some(stream => stream.bootstrap?.length)
+						) {
+							const approvedBootstrap = legacyApprovals(saved, repository, pull.body);
+							revision = yield* pinLegacySetup(this.setupDocuments, repository.id, { ...saved, approvedBootstrap });
+						}
+					}
+					delete pull.body;
+					if (revision) received.merge.revision = revision;
+					else delete received.merge.revision;
+				}
 				yield* this.coordinators.receive(repository.id, delivered.delivery, received);
 			}
 			return 'accepted';
@@ -454,7 +484,7 @@ export class AutomationService {
 		delivery: string,
 		repositoryId: number,
 		event: InboxEntry['event'],
-	): Effect.Effect<InboxEntry['event'] | undefined, DomainError> {
+	): Effect.Effect<InboxOutcome, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const repository = yield* this.store.repositories.get(repositoryId);
 			if (!repository) return;
@@ -463,7 +493,13 @@ export class AutomationService {
 				return;
 			}
 			if (event.kind === 'pull_request_merged' || event.kind === 'activate-bootstrap') {
-				return yield* this.setupMerged(repository, event.merge, event.kind);
+				return yield* this.setupMerged(
+					repository,
+					event.merge,
+					event.kind === 'activate-bootstrap' ? event.scope : undefined,
+					event.kind,
+					event.kind === 'activate-bootstrap' && !!event.actionChecks,
+				);
 			}
 			if (event.kind === 'release') {
 				if (event.action !== 'published') return;
@@ -499,16 +535,46 @@ export class AutomationService {
 	private setupMerged(
 		repository: RepositoryRecord,
 		merge: PullRequestMerged,
+		scopeIndex: number | undefined,
 		phase: 'pull_request_merged' | 'activate-bootstrap',
-	): Effect.Effect<InboxEntry['event'] | undefined, DomainError> {
+		alreadyWaiting: boolean,
+	): Effect.Effect<InboxOutcome, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const { pull_request: pull } = merge;
 			if (pull.head.repo.id !== repository.id || pull.base.repo.id !== repository.id) return;
 			const bot = yield* this.gateway.botIdentity;
 			if (pull.user.id !== bot.id || pull.merged_by.login !== (yield* this.gateway.ownerLogin())) return;
-			const proposed = yield* this.proposedSetup(repository, pull.number);
-			if (!proposed) return;
-			const { saved, choices } = proposed;
+			const saved = merge.revision
+				? yield* readSetupRevision(this.setupDocuments, repository.id, merge.revision)
+				: yield* this.setupDocument(repository.id);
+			const url = `https://github.com/${repository.name}/pull/${pull.number}`;
+			if (!merge.revision && saved?.url !== url) return;
+			if (
+				merge.revision
+					? !saved || (saved.url && saved.url !== url)
+					: saved?.revisioned && saved.approvedBootstrap?.length
+			) {
+				yield* this.store.audit(
+					beepboopActor,
+					'grant.review',
+					`${repository.name}#${pull.number} — Setup grants were skipped because the merged proposal did not match a saved approval. Run setup again and review the package list.`,
+				);
+				return;
+			}
+			if (!saved?.choices) return;
+			const choices = saved.choices;
+			if (phase === 'pull_request_merged' && !saved.revisioned) {
+				const missing = missingApprovals(choices, saved.approvedBootstrap);
+				if (missing.length) {
+					yield* this.store.audit(
+						beepboopActor,
+						'grant.review',
+						`${repository.name}#${pull.number} — Temporary access skipped for ${
+							missing.join(', ')
+						}. The merged proposal has no matching package list. Review those packages before granting access.`,
+					);
+				}
+			}
 			const generated = previouslyGeneratedSetupEdits(saved);
 			const workflowPaths = (file: string | undefined) => file === undefined ? [] : [workflowPath(file)];
 			const workflows = choices.streams.flatMap(stream => [
@@ -516,27 +582,65 @@ export class AutomationService {
 				...workflowPaths(stream.release?.file),
 				...(stream.operations ?? []).flatMap(entry => workflowPaths(entry.file)),
 			]);
-			const merged = yield* repositorySnapshot(this.gateway, repository.name, repository.id, pull.merge_commit_sha, [
-				...new Set([...generated.map(edit => edit.path), ...workflows]),
-			]);
-			if (!generated.length || generated.some(edit => merged.files[edit.path] !== edit.after)) return;
+			const generatedPaths = generated.map(edit => edit.path);
+			// Let the approval check identify missing files instead of failing snapshot construction.
+			const setupSnapshot = (sha: string, paths: string[]) =>
+				this.gateway.snapshotSource(repository.name, repository.id, sha).pipe(Effect.flatMap(source => {
+					const regular = new Set(
+						source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry => entry.path),
+					);
+					return buildSnapshot(source, paths.filter(path => regular.has(path)));
+				}));
+			const merged = yield* setupSnapshot(pull.merge_commit_sha, [...new Set([...generatedPaths, ...workflows])]);
+			const approvedFilesMatch = (files: Record<string, string>, when: 'at merge' | 'after merge') => {
+				const changed = new Set(generated.filter(edit => files[edit.path] !== edit.after).map(edit => edit.path));
+				if (when === 'at merge') {
+					for (const path of workflows) if (!Object.hasOwn(files, path)) changed.add(path);
+				}
+				if (generated.length && !changed.size) return Effect.succeed(true);
+				const approvals = saved.approvedBootstrap ?? [];
+				const affected = scopeIndex === undefined ? approvals : approvals.slice(scopeIndex, scopeIndex + 1);
+				const scopes = affected.map(scope =>
+					`${scope.stream}/${scope.operation} (${scope.manager}, ${scope.alias}, ${scope.file})`
+				);
+				const reason = changed.size
+					? `Generated files changed ${when}: ${[...changed].join(', ')}`
+					: 'No generated files were saved for verification';
+				return this.store.audit(
+					beepboopActor,
+					'grant.review',
+					`${repository.name}#${pull.number} — Setup grants skipped for ${
+						scopes.join(', ') || 'the setup proposal'
+					}. ${reason}. Run setup again and review the changes.`,
+				).pipe(Effect.as(false));
+			};
+			if (!(yield* approvedFilesMatch(merged.files, 'at merge'))) return;
 			yield* this.catalog.refresh(repository.name, repository.id);
 			const current = yield* this.store.repositories.get(repository.id);
 			if (!current) return;
+			if (phase === 'activate-bootstrap' && scopeIndex !== undefined && current.sha !== pull.merge_commit_sha) {
+				const head = yield* setupSnapshot(current.sha, generatedPaths);
+				if (!(yield* approvedFilesMatch(head.files, 'after merge'))) return;
+			}
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
-			if (phase === 'activate-bootstrap') {
-				if (!saved.approvedBootstrap?.length) return;
-				// Webhooks can arrive after an unrelated push. Recheck the approved files at the refreshed head.
-				const head = current.sha === pull.merge_commit_sha ? merged : yield* repositorySnapshot(
-					this.gateway,
-					repository.name,
-					repository.id,
-					current.sha,
-					generated.map(edit => edit.path),
-				);
-				const offers = generated.some(edit => head.files[edit.path] !== edit.after) ? [] : yield* bootstrapOffers(
+			if (phase === 'activate-bootstrap' && scopeIndex !== undefined) {
+				const scope = saved.approvedBootstrap?.[scopeIndex];
+				if (!scope) return;
+				if (
+					!(yield* bootstrapRevisionSupported(
+						this,
+						repository.name,
+						pull.number,
+						choices.actionsRevision,
+						scope,
+						alreadyWaiting,
+					))
+				) {
+					return 'wait-for-publish-action' as const;
+				}
+				const offers = yield* bootstrapOffers(
 					{
 						releasePublications: Object.fromEntries(
 							Object.entries(ready.configuration.streams).map((
@@ -549,7 +653,7 @@ export class AutomationService {
 						packageIds: current.inventory.packages.map(packageId),
 					},
 					this.publishingAccess(repository),
-					saved.approvedBootstrap,
+					[scope],
 				);
 				for (const { stream, operation, alias, manager, stored, file, packageIds } of offers) {
 					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
@@ -575,33 +679,47 @@ export class AutomationService {
 				yield* this.coordinators.wake(repository.id);
 				return;
 			}
-			for (const stream of choices.streams) {
-				const { requests: requested } = streamCredentialRequests(stream, merged.files);
-				const approved = ready.configuration.streams[stream.name]?.credentials ?? [];
-				for (const { operation, alias, environment } of requested) {
-					if (!approved.includes(alias) || environment?.includes('${{')) {
-						yield* Effect.logWarning('setup.grant.skipped').pipe(
-							Effect.annotateLogs({ repository: repository.name, stream: stream.name, operation, alias, environment }),
-						);
-						continue;
+			if (phase === 'pull_request_merged') {
+				for (const stream of choices.streams) {
+					const { requests: requested } = streamCredentialRequests(stream, merged.files);
+					const approved = ready.configuration.streams[stream.name]?.credentials ?? [];
+					for (const { operation, alias, environment } of requested) {
+						if (!approved.includes(alias) || environment?.includes('${{')) {
+							yield* Effect.logWarning('setup.grant.skipped').pipe(
+								Effect.annotateLogs({
+									repository: repository.name,
+									stream: stream.name,
+									operation,
+									alias,
+									environment,
+								}),
+							);
+							continue;
+						}
+						if ((yield* this.credentials.activeVersion(alias)) === undefined) continue;
+						const selection = yield* decodeRequest(GrantSelection, {
+							stream: stream.name,
+							operation,
+							alias,
+							delivery: 'runtime',
+							...(environment === undefined ? {} : { environment }),
+						});
+						const grant = yield* configuredGrant(ready, selection);
+						if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
+						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+						granted.push(grant);
 					}
-					if ((yield* this.credentials.activeVersion(alias)) === undefined) continue;
-					const selection = yield* decodeRequest(GrantSelection, {
-						stream: stream.name,
-						operation,
-						alias,
-						delivery: 'runtime',
-						...(environment === undefined ? {} : { environment }),
-					});
-					const grant = yield* configuredGrant(ready, selection);
-					if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
-					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
-					granted.push(grant);
 				}
+				yield* this.coordinators.wake(repository.id);
 			}
-			yield* this.coordinators.wake(repository.id);
-			// Persist the bootstrap phase with its own retry budget after ordinary grants commit.
-			if (saved.approvedBootstrap?.length) return { kind: 'activate-bootstrap' as const, merge };
+			// Upgrade queued pre-revision events before starting independent registry retries.
+			if (!saved.approvedBootstrap?.length) return;
+			const revision = merge.revision ?? (yield* pinLegacySetup(this.setupDocuments, repository.id, saved));
+			return saved.approvedBootstrap.map((_, scope) => ({
+				kind: 'activate-bootstrap' as const,
+				merge: { ...merge, revision },
+				scope,
+			}));
 		});
 	}
 	private setupEdited(repository: RepositoryRecord, edit: PullRequestEdited): Effect.Effect<void, DomainError> {

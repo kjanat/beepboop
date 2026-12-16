@@ -26,6 +26,8 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result, Schema, Struct } from 'effect';
 import { parse, parseDocument } from 'yaml';
+import { bootstrapRevisionSupported } from '@/automation/bootstrap-revision.ts';
+import { Automation } from '@/automation/service.ts';
 import { rebuildingStatus } from '@/automation/setup-proposal-maintenance.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { BinaryBuild } from '@/domain/binary-platforms.ts';
@@ -1011,6 +1013,23 @@ test('bootstrap offers follow the generated release binding when npm is optional
 	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
 });
 
+test('activation reports a moving publish tag that lost first-publish support', async () => {
+	const actions = world.github.create('kjanat/beepboop', {});
+	actions.refs.set('tags/v1.17.8', 'a'.repeat(40));
+	actions.refs.set('tags/v1', 'a'.repeat(40));
+	await world.run(Effect.gen(function*() {
+		const service = yield* Automation;
+		expect(yield* bootstrapRevisionSupported(service, 'octo/widget', 42)).toBe(true);
+		actions.refs.set('tags/v1', 'b'.repeat(40));
+		expect(yield* bootstrapRevisionSupported(service, 'octo/widget', 42)).toBe(false);
+		const notices = (yield* service.store.activity()).filter(event => event.action === 'grant.review');
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.target).toContain('octo/widget#42');
+		expect(notices[0]?.target).toContain('actions/publish@v1');
+		expect(notices[0]?.target).toContain('retry automatically');
+	}));
+});
+
 test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
@@ -1033,13 +1052,15 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(body).toContain('### Registry publishing');
 	expect(body).toContain('npm trusted publishing');
 	expect(body).not.toContain('beepboop secrets list');
-	expect(body).toContain('moving major refs');
+	expect(body).toContain('moving refs');
+	expect(plan.notes.join(' ')).toContain('kjanat/beepboop/actions/publish@v1');
 	expect(body).toContain('actions/checkout@v7');
 	const old = await previewSetup(api, repository.name, { ...choices, actionsRevision: 'v1.17.7' });
 	expect(old.bootstrapOffers).toBeUndefined();
 	expect(old.notes.join(' ')).toContain('v1.17.8');
 	const pinned = await previewSetup(api, repository.name, { ...choices, actionsRevision: 'a'.repeat(40) });
 	expect(pinned.bootstrapOffers).toEqual(plan.bootstrapOffers);
+	expect(pinned.notes.join(' ')).not.toContain('kjanat/beepboop/actions/publish@');
 	expect(body).toContain('npm has no publication for `widget`');
 	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
 	expect(body).toContain(

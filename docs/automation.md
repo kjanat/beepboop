@@ -1221,14 +1221,24 @@ Setup checks the published Actions revision before offering temporary access.
 The first compatible release is `v1.17.8`. A moving tag or commit SHA must
 resolve to a compatible published release. The setup PR lists the approved
 names. At merge, Beepboop can remove names that have since been published
-but cannot add new ones. Ordinary grants activate independently of registry
-retries.
+but cannot add new ones. Beepboop matches the proposal text and branch
+commit from the merge to the saved approval. Ticking **Release after merge**
+does not change that approval.
 
-If your setup PR predates saved package approvals, preview and apply setup
-again from the dashboard or with `beepboop repositories adopt owner/repo`.
-Confirm that bootstrap access is selected and review the package names in
-the refreshed PR before merging. Without a saved list, merging the older PR
-will grant no temporary access.
+Each workflow and registry retries independently using the original approval,
+even if you open another setup PR. Ordinary grants activate separately.
+If Beepboop cannot verify first-publish support, Activity shows the pending
+grant. Beepboop retries after one minute, doubling the interval up to an
+hour. When support returns, it checks the workflow and package bindings
+again and activates the approved access automatically.
+If a generated workflow changes before the retry, Beepboop records the
+skipped grant in Activity and stops retrying that grant. Review the Activity
+notice and run setup again to approve the updated workflow.
+
+Beepboop upgrades older open setup PRs during scheduled refresh. If you merge
+before that happens, it uses the package names listed in the merged PR for
+the selected workflow and registry. If the lists disagree, Activity flags
+the affected grant for review.
 
 1. Store a token with permission to publish new packages under an alias such as
    `crates-io` or `npm-token` using `beepboop secrets set`.
@@ -1273,8 +1283,10 @@ will grant no temporary access.
 
 A manual bootstrap grant also covers only names the registry confirms are
 unpublished. If the workflow, ref or package scope changes, check Activity
-and revoke any temporary access you no longer need. Automatic revocation
-still requires verified trusted publishing for every approved package.
+and revoke any temporary access you no longer need. Activity also reports
+missing, invalid or temporarily unavailable repository configuration.
+Automatic revocation still requires verified trusted publishing for every
+approved package.
 
 For existing permanent runtime grants named `npm-token` or `crates-io`, the
 same check records a review notice in Activity. Beepboop also flags runtime

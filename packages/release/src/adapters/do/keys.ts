@@ -45,7 +45,12 @@ const inboxEntry = mutableStruct({
 	repositoryId: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)),
 	event: Schema.Union([
 		inboxEvent,
-		mutableStruct({ kind: Schema.Literal('activate-bootstrap'), merge: pullRequestMerged }),
+		mutableStruct({
+			kind: Schema.Literal('activate-bootstrap'),
+			actionChecks: Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
+			merge: pullRequestMerged,
+			scope: Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
+		}),
 		mutableStruct({ kind: Schema.Literal('version-committed') }),
 	]),
 	attempts: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
@@ -53,6 +58,7 @@ const inboxEntry = mutableStruct({
 	error: Schema.optional(Schema.String),
 });
 export type InboxEntry = Decoded<typeof inboxEntry>;
+export type InboxOutcome = InboxEntry['event'][] | 'wait-for-publish-action' | undefined;
 const quarantine = mutableStruct({ error: Schema.String, at: Schema.Finite });
 const marker = Schema.Literal(true);
 
