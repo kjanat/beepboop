@@ -47,7 +47,6 @@ const releaseEvidence: readonly RegExp[] = [
 	/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+$/,
 ];
 const discoveryFileLimit = 400;
-const optionalCargoLockLimit = 32;
 const contents: readonly RegExp[] = [
 	new RegExp(`^${escapeRegExp(configurationPath)}$`),
 	/(?:^|\/)pnpm-workspace\.ya?ml$/,
@@ -243,7 +242,7 @@ function referencedScripts(
 export function buildSnapshot(
 	source: SnapshotSource,
 	extraPaths: readonly string[] = [],
-	readCargoLocks = false,
+	readLocks = false,
 ): Effect.Effect<Snapshot, DomainError> {
 	return Effect.gen(function*() {
 		if (extraPaths.some(path => !repositoryRelativePath(path))) return yield* precondition('Unsafe version file path');
@@ -308,10 +307,10 @@ export function buildSnapshot(
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch);
 		}
-		if (readCargoLocks) {
+		if (readLocks) {
 			const optional = [...blank]
-				.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
-				.slice(0, Math.min(optionalCargoLockLimit, Math.max(0, discoveryFileLimit - requested.size)));
+				.filter(isLockfile)
+				.slice(0, Math.max(0, discoveryFileLimit - requested.size));
 			yield* readAll(optional, 'unsupported');
 			for (const path of optional) requested.add(path);
 		}

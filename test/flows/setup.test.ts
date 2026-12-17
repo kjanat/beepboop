@@ -387,7 +387,7 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	if (!main) throw new Error('Missing stream');
 	main.packages = [...main.packages, 'pkg:npm/tagged-web'];
 	main.mustPublish = main.packages;
-	expect((await planned(mixed)).blockers).toEqual(['main: select a preparation workflow to regenerate lockfiles.']);
+	expect((await planned(mixed)).blockers).toEqual([]);
 });
 
 for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
@@ -479,19 +479,19 @@ test('tag-only packages with a version file can use managed preparation', async 
 	).toBe(200);
 });
 
-test('managed setup still requires a workflow to regenerate lockfiles', async () => {
+test('a package lock alone does not require a preparation workflow', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, { 'package-lock.json': '{"lockfileVersion":3}\n' }, 'Add a lockfile');
 	const api = bearer(world, await world.cliSession());
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name });
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
-	expect(plan.blockers).toContain('main: select a preparation workflow to regenerate lockfiles.');
+	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
-	expect(applied.status).toBe(422);
-	expect(repository.pulls).toHaveLength(0);
+	expect(applied.status).toBe(200);
+	expect(repository.pulls).toHaveLength(1);
 });
 
-test('a uv lockfile needs a preparation workflow that runs uv lock', async () => {
+test('uv lock is available when preparation is explicitly selected', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, { 'bindings/python/uv.lock': 'version = 1\n' }, 'Add a uv lockfile');
 	const api = bearer(world, await world.cliSession());
@@ -499,7 +499,7 @@ test('a uv lockfile needs a preparation workflow that runs uv lock', async () =>
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
 	));
 	expect(plan.preparation?.lockfiles).toEqual(['bindings/python/uv.lock']);
-	expect(plan.blockers).toContain('main: select a preparation workflow to regenerate lockfiles.');
+	expect(plan.blockers).toEqual([]);
 	const widgetPackage: Selection['packages'][number] = {
 		id: 'pkg:npm/widget',
 		name: 'widget',

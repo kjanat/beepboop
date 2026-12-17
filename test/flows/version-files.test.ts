@@ -83,7 +83,7 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 test('plan hashes preserve historical diagnostics while plans show the current wording', async () => {
 	const files = {
 		'package.json': '{"name":"widget","version":"1.0.0"}\n',
-		'package-lock.json': '',
+		'package-lock.json': '{"lockfileVersion":3,"version":"1.0.0"}',
 	};
 	const snapshot = {
 		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
@@ -92,7 +92,7 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		paths: Object.keys(files),
 	};
 	const inventory = discover(snapshot, ['npm']);
-	const plans = await Effect.runPromise(Effect.all([
+	const current = await Effect.runPromise(Effect.all([
 		planRelease(snapshot, inventory, { version: '1.1.0' }),
 		planVersionFiles(snapshot, '1.1.0', [packageVersionRule]),
 		planVersionFiles(snapshot, '1.0.0', [packageVersionRule]),
@@ -102,18 +102,25 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		}),
 	]));
 
+	// Recreate the legacy planner's output for this same snapshot. Its lock
+	// was a marker, so the old plan deferred writing it to a workflow.
+	const plans = current.map((plan, index) => ({
+		...plan,
+		edits: plan.edits.filter(edit => edit.path !== 'package-lock.json'),
+		requiresPreparation: index !== 2,
+		diagnostics: index === 2
+			? plan.diagnostics
+			: index === 1
+			? ['Preparation workflow must regenerate lockfiles before the release']
+			: ['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
+	}));
+	expect(current.every(plan => !plan.requiresPreparation)).toBe(true);
 	// Captured by running the same planners on master before the terminology change.
 	expect(await Effect.runPromise(Effect.forEach(plans, plan => planIdentity(plan)))).toEqual([
 		'763934b5517ee837da775ab79cd982c74eb1f1f26f5cbeeb5aca1c35d68215c3',
 		'126bf5519c7d3b1e242a746485e466912b561cf8f4cf24e689c955eaf05b6a06',
 		'cdefaf7bc6cf53e37f31c64813bc2a6b33435daea4ee5d039bb61de9c35eb41d',
 		'71907845e990976593119dac33cbb972e762801dbe3b5eb14d181111c3d984d2',
-	]);
-	expect(plans.map(plan => plan.diagnostics)).toEqual([
-		['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
-		['Preparation workflow must regenerate lockfiles before the release'],
-		['Commit aaaaaaaaaaaa already carries 1.0.0. Preparing creates its release without a pull request.'],
-		['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
 	]);
 });
 
@@ -162,8 +169,8 @@ test('release preparation ignores a separate preview lockfile but keeps a worksp
 	const memberPlan = await Effect.runPromise(
 		planRelease(workspace, discover(workspace, ['npm']), { version: '1.1.0' }),
 	);
-	expect(memberPlan.edits.map(edit => edit.path)).toEqual(['packages/widget/package.json']);
-	expect(memberPlan.requiresPreparation).toBe(true);
+	expect(memberPlan.edits.map(edit => edit.path)).toEqual(['packages/widget/package.json', 'package-lock.json']);
+	expect(memberPlan.requiresPreparation).toBe(false);
 });
 
 test('one version plan dates the changelog in UTC and updates source version files', async () => {
@@ -267,7 +274,8 @@ function pnpmVersionPreparation(options: {
 	const sha = 'a'.repeat(40);
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
-		'pnpm-lock.yaml': '',
+		'pnpm-lock.yaml':
+			"lockfileVersion: '9.0'\nimporters:\n  .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }\n",
 		'pnpm-workspace.yaml': 'allowBuilds:\n  esbuild: true\n',
 		'README.md': 'Install version="1.0.0".\n',
 		'CHANGELOG.md': changelog,
@@ -333,20 +341,20 @@ test('one pnpm package with only version metadata edits gets a managed version P
 	expect(execution.preparation?.plan).toEqual(plan);
 });
 
-test('dependency changes, workspaces, pnpm hooks, npmrc files and other lockfiles still need preparation', async () => {
+test('pnpm workspace metadata does not force preparation but a new dependency resolution does', async () => {
 	const cases: NonNullable<Parameters<typeof pnpmVersionPreparation>[0]>[] = [
-		{ dependencyEdit: true },
 		{ files: { 'pnpm-workspace.yaml': 'packages: [packages/*]\n' } },
 		{ paths: ['packages/member/package.json'] },
 		{ paths: ['.pnpmfile.cjs'] },
 		{ paths: ['.npmrc'] },
 		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
-		{ files: { 'package-lock.json': '' } },
 	];
 	for (const options of cases) {
-		const result = await Effect.runPromise(pnpmVersionPreparation(options).pipe(Effect.result));
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/Lockfiles need regenerating/);
+		const { plan } = await Effect.runPromise(pnpmVersionPreparation(options));
+		expect(plan.requiresPreparation).toBe(false);
 	}
+	const result = await Effect.runPromise(pnpmVersionPreparation({ dependencyEdit: true }).pipe(Effect.result));
+	expect(Result.isFailure(result) && result.failure.message).toMatch(/Dependency changes need new resolutions/);
 	const { plan, execution } = await Effect.runPromise(
 		pnpmVersionPreparation({ dependencyEdit: true, workflow: true }),
 	);

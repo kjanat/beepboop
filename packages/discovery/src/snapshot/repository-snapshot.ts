@@ -10,9 +10,9 @@ export function repositorySnapshot(
 	id: number,
 	revision?: string,
 	extraPaths: string[] = [],
-	readCargoLocks = false,
+	readLocks = false,
 ): Effect.Effect<Snapshot, DomainError> {
 	return gateway.snapshotSource(name, id, revision).pipe(
-		Effect.flatMap(source => buildSnapshot(source, extraPaths, readCargoLocks)),
+		Effect.flatMap(source => buildSnapshot(source, extraPaths, readLocks)),
 	);
 }

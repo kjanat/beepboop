@@ -7,7 +7,7 @@ import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
 type VersionChange = { before: string; after: string };
-type PackageChange = VersionChange & { manifest: string };
+type PackageChange = VersionChange & { name: string };
 const isManifest = (path: string) => /(?:^|\/)Cargo\.toml$/.test(path);
 
 function withoutVersion(value: unknown): Record<string, unknown> {
@@ -75,25 +75,17 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 	}
 	const before = versions(snapshot.files);
 	const after = versions({ ...snapshot.files, ...Object.fromEntries(manifests.map(edit => [edit.path, edit.after])) });
-	const counts = new Map<string, number>();
 	const byPath = new Map<string, VersionChange>();
-	for (const [path, source] of Object.entries(snapshot.files)) {
-		if (!isManifest(path)) continue;
-		const manifest = tomlTable(source);
-		if (!manifest) return undefined;
-		const { name } = object(manifest.package);
-		if (typeof name === 'string') counts.set(name, (counts.get(name) ?? 0) + 1);
-	}
 	for (const [path, [name, old]] of before) {
 		const next = after.get(path)?.[1];
 		if (old === undefined || next === undefined) return undefined;
 		if (old !== next) {
-			const change = { before: old, after: next, manifest: path };
-			changes.set(name, change);
+			const change = { before: old, after: next, name };
+			changes.set(path, change);
 			byPath.set(parentDirectory(path), change);
 		}
 	}
-	if (!changes.size || [...changes.keys()].some(name => counts.get(name) !== 1)) return undefined;
+	if (!changes.size) return undefined;
 	for (const [path, source] of Object.entries(snapshot.files)) {
 		if (!isManifest(path)) continue;
 		const manifest = tomlTable(source);
@@ -167,50 +159,60 @@ export function updateCargoLock(
 	lockfile: string,
 ): string | undefined {
 	const lock = tomlTable(source);
-	if (!lock || (lock.version !== 3 && lock.version !== 4) || !Array.isArray(lock.package) || lock.patch) {
+	if (
+		!lock || (lock.version !== undefined && ![1, 2, 3, 4].includes(Number(lock.version)))
+		|| (!Array.isArray(lock.package) && !lock.root)
+	) {
 		return undefined;
 	}
-	const entries = lock.package.map(object);
-	const hasCandidate = entries.some(entry =>
-		typeof entry.name === 'string' && entry.source === undefined && changes.has(entry.name)
-	);
-	if (!hasCandidate) return source;
-	const { reached, complete } = localCargoGraph(snapshot, lockfile);
-	if (!complete) return undefined;
-	const applicable = new Map([...changes].filter(([, change]) => reached.has(change.manifest)));
-	const expected = entries.map(entry => {
-		const change = typeof entry.name === 'string' && entry.source === undefined
-			? applicable.get(entry.name)
-			: undefined;
-		return change ? { ...entry, version: change.after } : entry;
-	});
-	const matches = entries.filter(entry =>
-		typeof entry.name === 'string' && entry.source === undefined && applicable.has(entry.name)
-	);
-	if (!matches.length) return source;
-	for (const { name, version } of matches) {
-		if (typeof name !== 'string' || applicable.get(name)?.before !== version) return undefined;
-		// Other versions of the same crate can require rewriting disambiguated dependency references.
-		if (entries.filter(entry => entry.name === name).length !== 1) return undefined;
-		if (
-			entries.some(entry =>
-				Array.isArray(entry.dependencies)
-				&& entry.dependencies.some(dep => typeof dep === 'string' && dep.startsWith(`${name} `))
-			)
-		) return undefined;
+	const entries = [
+		...(lock.root ? [object(lock.root)] : []),
+		...(Array.isArray(lock.package) ? lock.package.map(object) : []),
+	];
+	const names = new Set([...changes.values()].map(change => change.name));
+	if (!entries.some(entry => typeof entry.name === 'string' && entry.source === undefined && names.has(entry.name))) {
+		return source;
 	}
-	const next = source.split(/(?=^\[\[package\]\][ \t]*\r?$)/m).map(block => {
-		const pkg = tomlTable(block)?.package;
-		const entry = Array.isArray(pkg) ? object(pkg[0]) : {};
+	const { reached, complete } = localCargoGraph(snapshot, lockfile);
+	if (!complete) return;
+	const applicable = new Map<string, PackageChange>();
+	for (const [manifest, change] of changes) {
+		if (!reached.has(manifest)) continue;
+		if (applicable.has(change.name)) return;
+		applicable.set(change.name, change);
+	}
+	const refs = new Map<string, string>();
+	for (const [name, change] of applicable) {
+		const local = entries.filter(entry =>
+			entry.name === name && entry.source === undefined && entry.version === change.before
+		);
+		const entry = local[0];
+		if (local.length !== 1 || !entry) return;
+		entry.version = change.after;
+		refs.set(`${name} ${change.before}`, `${name} ${change.after}`);
+	}
+	for (const entry of entries) {
+		if (Array.isArray(entry.dependencies)) {
+			entry.dependencies = entry.dependencies.map(value =>
+				typeof value === 'string' ? refs.get(value) ?? value : value
+			);
+		}
+	}
+	if (lock.root) lock.root = entries[0];
+	if (Array.isArray(lock.package)) lock.package = entries.slice(lock.root ? 1 : 0);
+	const next = source.split(/(?=^(?:\[\[package\]\]|\[root\])[ \t]*\r?$)/m).map(block => {
+		const table = tomlTable(block);
+		const entry = object(Array.isArray(table?.package) ? table.package[0] : table?.root);
 		const change = typeof entry.name === 'string' && entry.source === undefined
+				&& applicable.get(entry.name)?.before === entry.version
 			? applicable.get(entry.name)
 			: undefined;
 		return change
-			? block.replace(
-				/^(version = ")[^"\r\n]+("[ \t]*\r?)$/m,
-				(_, prefix: string, tail: string) => `${prefix}${change.after}${tail}`,
-			)
+			? block.replace(/^(version[ \t]*=[ \t]*["'])[^"'\r\n]+(["'])/m, (_, prefix, tail) => prefix + change.after + tail)
 			: block;
-	}).join('');
-	return structurallyEqual(tomlTable(next), { ...lock, package: expected }) ? next : undefined;
+	}).join('').replace(
+		/(["'])([\w-]+ [^"'\r\n ]+)\1/g,
+		(match, quote, ref) => refs.has(ref) ? quote + refs.get(ref) + quote : match,
+	);
+	return structurallyEqual(tomlTable(next), lock) ? next : undefined;
 }

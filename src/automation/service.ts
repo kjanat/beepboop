@@ -248,6 +248,7 @@ export class AutomationService {
 				repository.id,
 				execution.sourceSha,
 				(stream?.versionFiles ?? []).map(rule => rule.path),
+				true,
 			);
 			if (!versionsInFiles(repository.inventory)) return execution;
 			const plan = yield* planRelease(

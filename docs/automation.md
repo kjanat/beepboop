@@ -77,8 +77,7 @@ appear only for existing workflows with automatic triggers.
 choices as a JSON file.
 
 Select **Beepboop opens the version PR (no preparation job)** when preparation
-only edits versions in manifests or in configured `versionFiles`. Repositories
-with lockfiles need a preparation workflow to regenerate them. See
+only changes versions in manifests, lockfiles or configured `versionFiles`. See
 [Release a shared version with lockfiles](#release-a-shared-version-with-lockfiles).
 Tag-only packages
 without a version file also need a preparation workflow.
@@ -881,8 +880,9 @@ the manifests, also when the two version commits differ.
 This walkthrough releases a `workspace` stream in a repository with
 `Cargo.lock`, `package-lock.json` and `uv.lock`. Beepboop treats `Cargo.lock`,
 `package-lock.json`, `bun.lock`, `pnpm-lock.yaml`, `yarn.lock` and `uv.lock`
-as lockfiles. Unless the stream observes a workflow, setup blocks the proposal
-until the stream has a `prepare` workflow choice.
+as lockfiles. Beepboop updates local versions in the same commit as the
+manifests. When a lockfile omits the project version, it can stay unchanged.
+Choose a preparation job if dependencies need resolving or you want to run checks.
 
 Setup suggests preparation commands only when every selected package is a Cargo
 crate or every one is an npm package:
@@ -897,9 +897,8 @@ crate or every one is an npm package:
 - It appends `uv lock` to either suggestion when the repository has a
   `uv.lock`.
 
-A mixed workspace needs its own commands.
-Beepboop edits versions in `Cargo.toml` and `package.json` and has no Python
-manager. Add `pyproject.toml` as a version file to carry the version there.
+For a custom preparation job in a mixed workspace, supply the commands to run.
+This example also carries the shared version in `pyproject.toml`.
 These fields go in the stream's entry in the choices file:
 
 ```json

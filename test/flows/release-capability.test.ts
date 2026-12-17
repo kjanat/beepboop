@@ -482,7 +482,29 @@ test.each([
 	},
 );
 
-test('a plan whose lockfiles need regenerating names the missing preparation workflow', async () => {
+test('managed preparation reads npm lock contents and commits them with the manifest', async () => {
+	const repository = widget(world.github);
+	world.npm.publish('widget', '1.0.0');
+	const lock =
+		'{"name":"widget","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"widget","version":"1.0.0"}}}';
+	const commit = world.github.push(repository, { 'package-lock.json': lock }, 'Lock dependencies');
+	passChecks(repository, commit.sha);
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	const { plan, prepared } = await prepareRelease(api, {
+		repositoryId: repository.id,
+		stream: 'main',
+		version: '1.1.0',
+	});
+	expect(field(plan.body, 'requiresPreparation')).toBe(false);
+	expect(prepared.status).toBe(200);
+	await world.wait(20_000);
+	const [pull] = repository.pulls;
+	if (!pull) throw new Error('No version PR');
+	expect(world.github.file(repository, 'package-lock.json', pull.head.sha)).toBe(lock.replaceAll('1.0.0', '1.1.0'));
+	expect(world.github.dispatches).toEqual([]);
+});
+
+test('a Cargo lock with no package entries reports the affected file', async () => {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/gear', {
 		'Cargo.toml': `[package]\nname = "gear"\nversion = "1.0.0"\n${crateMetadata}`,
@@ -507,16 +529,12 @@ test('a plan whose lockfiles need regenerating names the missing preparation wor
 	});
 	passChecks(repository, world.github.head(repository));
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-	const { plan, prepared } = await prepareRelease(api, {
-		repositoryId: repository.id,
-		stream: 'main',
-		version: '1.1.0',
-	});
-	expect(field(plan.body, 'requiresPreparation')).toBe(true);
-	expect([prepared.status, refusal(prepared.body)]).toEqual([
+	const plan = await api('/api/releases/plan', { repositoryId: repository.id, stream: 'main', version: '1.1.0' });
+	expect([plan.status, refusal(plan.body)]).toEqual([
 		422,
-		'Lockfiles need regenerating (Cargo.lock). Commit a regenerated lockfile or add a preparation workflow in release setup.',
+		'Cannot update Cargo.lock. Check that the lockfiles are readable and match the manifests.',
 	]);
+	expect(world.github.dispatches).toEqual([]);
 });
 
 test('a direct release under version-commit-pushed says that it publishes without another approval', async () => {

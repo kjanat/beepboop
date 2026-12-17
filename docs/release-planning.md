@@ -64,8 +64,11 @@ version whose preparation failed or was cancelled restarts it.
 The response is a preparation execution. Its immutable plan includes all groups
 and the operation graph. With `prepare.workflow`, the repository workflow applies
 the plan. Otherwise, Beepboop creates the version PR or commit through the GitHub API.
-A version-only bump updates existing local Cargo.lock entries without running
-Cargo, including separate projects that lock a local path dependency.
+Beepboop updates local versions in `Cargo.lock`, `package-lock.json`, `bun.lock`
+and `uv.lock` without running package managers. It updates workspace specifiers
+in `pnpm-lock.yaml` and `yarn.lock` when their local targets stay the same.
+A lockfile that records no changed version stays untouched. Registry versions
+and integrity hashes stay tied to their original artifacts.
 `preparationResult` carries the `url` of the PR or commit, its `head` commit,
 and a `kind` of `via-version-pr` or `via-direct-commit`.
 
@@ -234,10 +237,8 @@ regular files inside the repository; symbolic links are rejected during snapshot
 loading. Duplicate rules and conflicts with ecosystem version edits fail instead
 of silently overwriting a different version. For text rules, conflict checks
 cover every selected occurrence, including changes to the number of matches.
-Rules become part of the immutable preparation plan. Beepboop can open a version
-PR directly for a single pnpm package when the rules edit only its root manifest
-version and Markdown and the repository has no `.npmrc`. Plans that change
-dependencies or require lockfile regeneration use a preparation workflow.
+Rules become part of the immutable preparation plan. Version-only edits use the same lockfile planning as package releases.
+A change that needs new dependency resolutions requires a preparation workflow.
 
 ## Durable release coordination
 

@@ -345,7 +345,7 @@ test('Cargo adoption generates one workflow and advanced renaming keeps the shar
 		],
 	);
 	expect(result.exitCode).toBe(0);
-	expect(result.stdout.join('')).toContain('Cargo.lock must be updated');
+	expect(result.stdout.join('')).toContain('without a preparation job');
 	const source = world.github.file(repository, '.github/workflows/my-release.yml', initialSetupBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).toContain('uses: rust-lang/crates-io-auth-action@v1');

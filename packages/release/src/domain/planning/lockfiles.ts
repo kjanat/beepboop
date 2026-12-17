@@ -1,11 +1,15 @@
-import { Result } from 'effect';
+import { Effect, Result } from 'effect';
+import { updateJavascriptLock } from '@/discovery/domain/managers/javascript-lock.ts';
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { cargoVersionChanges, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
+import { updateUvLock } from '@/release/domain/planning/uv-lock.ts';
 
 const lockfileManagers = managerNames.map(managerSpec).filter(spec => spec.lockfiles.length > 0);
 
@@ -227,29 +231,83 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 		...uvPathConsumers(snapshot, edits, lockfiles),
 		...npmPathConsumers(snapshot, edits, lockfiles),
 	]);
-	const cargoLocks = lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path));
-	if (!cargoLocks.length || !edits.some(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path))) return [...affected];
-
-	const cargoOnly = edits.filter(edit => !/(?:^|\/)Cargo\.toml$/.test(edit.path));
-	const otherEdits = new Set(affectedLockfiles(cargoLocks, cargoOnly));
-	const versions = cargoVersionChanges(snapshot, edits);
+	const cargoLocks = edits.some(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path))
+		? lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
+		: [];
+	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
 	const extra: Edit[] = [];
-	for (const path of cargoLocks) {
+	for (const path of new Set([...affected, ...cargoLocks])) {
 		const before = snapshot.files[path];
-		const after = versions && before !== undefined ? updateCargoLock(before, versions, snapshot, path) : undefined;
-		// Promotion must read managed edits back through GitHub Contents (1 MiB limit).
-		if (
-			after === undefined || before === undefined
-			|| (after !== before && new TextEncoder().encode(after).length > 1_048_576)
-		) {
-			// A lock rooted elsewhere can still record a local package via a path dependency.
+		if (before === undefined) {
 			affected.add(path);
-		} else if (after !== before && !otherEdits.has(path)) {
-			affected.delete(path);
-			extra.push({ path, before, after });
+			continue;
 		}
+		const cargo = /(?:^|\/)Cargo\.lock$/.test(path);
+		if (cargo && !cargoLocks.length) {
+			affected.delete(path);
+			continue;
+		}
+		const after = cargo
+			? versions && updateCargoLock(before, versions, snapshot, path)
+			: path.endsWith('uv.lock')
+			? updateUvLock(path, before, edits)
+			: updateJavascriptLock(path, before, edits);
+		// Managed preparation reads the edited file back through GitHub Contents.
+		if (after === undefined || (after !== before && new TextEncoder().encode(after).length > 1_048_576)) {
+			affected.add(path);
+			continue;
+		}
+		if (cargo && after === before && affected.has(path)) continue;
+		affected.delete(path);
+		if (after !== before) extra.push({ path, before, after });
 	}
-	// If a project needs a resolver, let the delegated workflow own lockfile edits as before.
 	if (!affected.size) edits.push(...extra);
 	return [...affected];
 }
+
+// Invalid lock data is a source error. Running a preparation job is only
+// necessary when a changed constraint needs a new dependency resolution.
+function constraintsChanged(edit: Edit) {
+	const manifest = lockfileManagers.find(spec => spec.manifests.some(pattern => pattern.test(edit.path)));
+	if (!manifest) return false;
+	function constraints(text: string) {
+		const parsed = packageJson.test(edit.path) ? object(JSON.parse(text)) : tomlTable(text);
+		if (!parsed) return;
+		const data = object(parsed);
+		const project = object(data.project);
+		const workspace = object(data.workspace);
+		return [
+			data.dependencies,
+			data.devDependencies,
+			data.optionalDependencies,
+			data.peerDependencies,
+			data.overrides,
+			data.resolutions,
+			data.workspaces,
+			data['dev-dependencies'],
+			data['build-dependencies'],
+			data.target,
+			data.patch,
+			data.replace,
+			workspace.dependencies,
+			workspace.members,
+			project.dependencies,
+			project['optional-dependencies'],
+			project['requires-python'],
+			data['dependency-groups'],
+			object(data.tool).uv,
+		];
+	}
+	return !structurallyEqual(constraints(edit.before), constraints(edit.after));
+}
+export const planLocks = Effect.fn('planLocks')(
+	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]) {
+		const unresolved = planLockfileEdits(snapshot, edits, lockfiles);
+		if (!unresolved.length) return false;
+		const changed = Result.try(() => edits.some(constraintsChanged));
+		if (Result.isSuccess(changed) && changed.success) return true;
+		return yield* precondition(
+			`Cannot update ${unresolved.join(', ')}. Check that the lockfiles are readable and match the manifests.`,
+		);
+	},
+);
