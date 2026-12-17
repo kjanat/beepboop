@@ -54,7 +54,7 @@ const queuedRun: Observation = { repositoryId: 1, runId: 7 };
 const inboxEntry: InboxEntry = {
 	delivery: 'd',
 	repositoryId: 1,
-	event: { kind: 'push', ref: 'main' },
+	event: { kind: 'push', ref: 'master' },
 	attempts: 0,
 	due: 0,
 };

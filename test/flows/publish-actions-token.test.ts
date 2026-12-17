@@ -23,7 +23,7 @@ eachWorld(created => {
 const root = join(import.meta.dir, '../..');
 const workflow = [
 	'name: Verify and publish Actions',
-	'on: { push: { branches: [main] } }',
+	'on: { push: { branches: [master] } }',
 	'jobs:',
 	'  verify:',
 	'    uses: $/.github/workflows/ci.yml',
@@ -102,15 +102,15 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 		runAttempt: 1,
 		sha: run,
 		workflowSha: run,
-		workflowRef: 'octo/widget/.github/workflows/publish-actions.yml@refs/heads/main',
-		ref: 'refs/heads/main',
+		workflowRef: 'octo/widget/.github/workflows/publish-actions.yml@refs/heads/master',
+		ref: 'refs/heads/master',
 		event: 'push',
 		reusableWorkflowSha: null,
 		deploymentEnvironment: null,
 	};
 	const issuer: TokenIssuer = {
 		botIdentity: Effect.succeed({ login: 'beepboop[bot]', id: 9, email: 'bot@example.com' }),
-		defaultRevision: () => Effect.succeed({ ref: 'refs/heads/main', sha: head }),
+		defaultRevision: () => Effect.succeed({ ref: 'refs/heads/master', sha: head }),
 		revisionFiles: (name, _id, sha) => {
 			const files = trees[sha] ?? {};
 			const response = (path: string): unknown => {

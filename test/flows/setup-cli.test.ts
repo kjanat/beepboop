@@ -219,7 +219,7 @@ test('interactive distribution adoption preserves reviewed assets and new comman
 					workflows: {
 						aliases: {
 							file: 'action-aliases.yml',
-							ref: 'main',
+							ref: 'master',
 							needs: ['release'],
 							publications: [],
 							refs: { phase: 'aliases', aliases: ['major', 'minor'] },

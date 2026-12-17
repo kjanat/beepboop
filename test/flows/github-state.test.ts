@@ -52,7 +52,7 @@ function execution(): Execution {
 		attempts: 1,
 		runId: 10,
 		runAttempt: 1,
-		workflow: { file: 'publish.yml', ref: 'main', inputs: {}, publications: ['pkg:npm/widget'] },
+		workflow: { file: 'publish.yml', ref: 'master', inputs: {}, publications: ['pkg:npm/widget'] },
 		publications: [],
 		artifacts: [],
 		createdAt: 1,

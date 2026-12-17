@@ -39,8 +39,8 @@ test('a runtime grant allows only the run of its workflow, ref, environment and 
 	expect(allowsRun(runtime, releaseOperation, { ...run, repository: 'octo/gadget' })).toBe(false);
 	expect(allowsRun(runtime, releaseOperation, {
 		...run,
-		ref: 'refs/heads/main',
-		workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',
+		ref: 'refs/heads/master',
+		workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/master',
 	})).toBe(false);
 	expect(allowsRun(runtime, releaseOperation, { ...run, deploymentEnvironment: 'staging' })).toBe(false);
 	expect(allowsRun(runtime, releaseOperation, { ...run, deploymentEnvironment: null })).toBe(false);
@@ -60,7 +60,7 @@ test('runtime grants cover a stream when one grant matches one of its workflow b
 	expect(coversBinding([runtime], [{ ...binding, file: 'publish.yml' }], 'octo/widget')).toBe(false);
 	expect(coversBinding([runtime], [{ ...binding, operation: prepareOperation }], 'octo/widget')).toBe(false);
 	expect(coversBinding([runtime], [binding], 'octo/gadget')).toBe(false);
-	expect(coversBinding([runtime], [{ ...binding, ref: 'refs/heads/main' }], 'octo/widget')).toBe(false);
+	expect(coversBinding([runtime], [{ ...binding, ref: 'refs/heads/master' }], 'octo/widget')).toBe(false);
 	expect(coversBinding([secret], [binding], 'octo/widget')).toBe(false);
 	expect(coversBinding([], [binding], 'octo/widget')).toBe(false);
 });

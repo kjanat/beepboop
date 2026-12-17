@@ -58,7 +58,7 @@ function execution(fields: Record<string, unknown>): Execution {
 		dependencies: [],
 		attempts: 1,
 		artifacts: [{ id: 1, runId: 7, name: 'dist', digest: 'd', expiresAt: '2030-01-01T00:00:00Z' }],
-		workflow: { file: 'release.yml', ref: 'main', required: true, inputs: {} },
+		workflow: { file: 'release.yml', ref: 'master', required: true, inputs: {} },
 		runId: 7,
 		runAttempt: 2,
 		createdAt: 1,

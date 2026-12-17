@@ -42,7 +42,7 @@ function follow(executions: unknown[], poll: Duration.Duration) {
 			yield* followRelease(client, out, {
 				repository: 'octo/widget',
 				repositoryId: 1,
-				defaultBranch: 'main',
+				defaultBranch: 'master',
 				stream: defaultStreamName,
 				version: '1.0.1',
 				execution: { id: 'prepare-1' },

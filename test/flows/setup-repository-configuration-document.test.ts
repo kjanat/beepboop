@@ -34,7 +34,7 @@ function widgetSnapshot(configuration: unknown): Snapshot {
 		[configurationPath]: `${JSON.stringify(configuration, null, '\t')}\n`,
 	};
 	return {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),

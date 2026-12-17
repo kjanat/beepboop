@@ -59,7 +59,7 @@ test('GitHub publication verifies the package from the completed npm operation b
 		path: '.github/workflows/publish.yml',
 		event: 'workflow_dispatch',
 		headSha: sourceSha,
-		headBranch: 'main',
+		headBranch: 'master',
 		status: 'completed',
 		conclusion: 'success',
 		attempt: 1,

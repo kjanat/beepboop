@@ -32,7 +32,7 @@ function claims(kind: Identity): JWTPayload {
 	const registered = {
 		iss: kind === 'administrator' ? issuer : 'https://token.actions.githubusercontent.com',
 		aud: kind === 'administrator' ? 'beepboop' : origin,
-		sub: kind === 'administrator' ? adminSubject : 'repo:octo/widget:ref:refs/heads/main',
+		sub: kind === 'administrator' ? adminSubject : 'repo:octo/widget:ref:refs/heads/master',
 		iat: epoch / 1000,
 		exp: epoch / 1000 + 600,
 	};
@@ -48,9 +48,9 @@ function claims(kind: Identity): JWTPayload {
 			run_attempt: '1',
 			sha: 'a'.repeat(40),
 			workflow_sha: 'a'.repeat(40),
-			workflow_ref: 'octo/widget/.github/workflows/publish.yml@refs/heads/main',
-			job_workflow_ref: 'octo/widget/.github/workflows/publish.yml@refs/heads/main',
-			ref: 'refs/heads/main',
+			workflow_ref: 'octo/widget/.github/workflows/publish.yml@refs/heads/master',
+			job_workflow_ref: 'octo/widget/.github/workflows/publish.yml@refs/heads/master',
+			ref: 'refs/heads/master',
 			event_name: 'workflow_dispatch',
 		};
 }

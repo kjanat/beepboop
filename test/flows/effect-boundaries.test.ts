@@ -198,7 +198,7 @@ test('invalid YAML inputs remain recoverable before and after an edit', async ()
 			const result = await Effect.runPromise(
 				applyVersionFiles(
 					{
-						repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+						repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 						sha: 'a'.repeat(40),
 						files: { 'version.yml': original },
 						paths: ['version.yml'],

@@ -808,7 +808,7 @@ test('releasing the version a delegated stream already carries creates its relea
 	const previewed = await run(['release', '1.2.4', '--repository', repository.name, '--dry-run']);
 	expect([previewed.exitCode, previewed.stderr.join('')]).toEqual([0, '']);
 	const output = previewed.stdout.join('');
-	expect(output).toContain('main already carries 1.2.4. Starting publishes it.');
+	expect(output).toContain('master already carries 1.2.4. Starting publishes it.');
 	expect(output).not.toContain('determined by preparation workflow');
 	const released = await run(['release', '1.2.4', '--repository', repository.name, '--json', '--yes']);
 	expect([released.exitCode, released.stderr.join('')]).toEqual([0, '']);
@@ -1204,7 +1204,7 @@ test('release follows a started release through the bump, checks, dispatch and p
 	expect(started.exitCode).toBe(0);
 	const output = started.stdout.join('');
 	expect(output).toContain(
-		'Beepboop commits the version bump to main, then publishes once that commit is verified and its checks pass.',
+		'Beepboop commits the version bump to master, then publishes once that commit is verified and its checks pass.',
 	);
 	expect(output).not.toContain('Failing checks or package metadata problems');
 	expect(output).not.toContain('runs publish');
@@ -1221,11 +1221,11 @@ test('release follows a started release through the bump, checks, dispatch and p
 	);
 	expect(activity).toEqual(expect.arrayContaining([
 		['spinner:start', 'Reading octo/widget from Beepboop'],
-		['spinner:succeed', 'octo/widget releases from main'],
+		['spinner:succeed', 'octo/widget releases from master'],
 		['spinner:start', 'Planning patch of octo/widget / main on the server'],
 		['spinner:start', 'Starting the release'],
 		['spinner:start', 'Applying the 1.0.1 version bump'],
-		['spinner:update', `Version commit ${commit} is on main. Waiting for Beepboop to see it`],
+		['spinner:update', `Version commit ${commit} is on master. Waiting for Beepboop to see it`],
 		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
 		['progress:start', 'Publishing'],
 	]));
@@ -1328,7 +1328,7 @@ test('an already raised version with the cli start publishes once after one conf
 	expect([started.exitCode, started.stderr.join('')]).toEqual([0, '']);
 	expect(prompts).toEqual([`Start this release? ${startFromEffect}`]);
 	const output = started.stdout.join('');
-	expect(output).toContain('main already carries 1.0.1. Starting publishes it.');
+	expect(output).toContain('master already carries 1.0.1. Starting publishes it.');
 	expect(output).toContain('Beepboop publishes once the commit is verified and its checks pass.');
 	expect(output).toContain('Released 1.0.1 of octo/widget');
 	expect(output).not.toContain('runs publish');
@@ -1717,13 +1717,13 @@ test('release stops with the reason when the version bump fails', async () => {
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
 	expect(result.activity.map(event => event.type)).toContain('spinner:fail');
-	expect(result.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on main');
+	expect(result.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on master');
 	const piped = await app.execute(['release', 'patch', '--repository', repository.name, '--yes'], {
 		isTTY: false,
 		env: {},
 	});
 	expect(piped.exitCode).toBe(1);
-	expect(piped.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on main');
+	expect(piped.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on master');
 });
 
 test('release reports a failed release run with its link', async () => {

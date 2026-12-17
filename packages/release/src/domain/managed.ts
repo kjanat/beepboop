@@ -64,7 +64,7 @@ function createManagedPreparation(
 			const lockfiles = affectedLockfiles(plan.lockfiles ?? [], plan.edits);
 			const detail = lockfiles.length ? ` (${lockfiles.join(', ')})` : '';
 			return yield* precondition(
-				`Lockfiles need regenerating${detail} and ${stream} has no preparation workflow. Add one in release setup.`,
+				`Lockfiles need regenerating${detail}. Commit a regenerated lockfile or add a preparation workflow in release setup.`,
 			);
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');

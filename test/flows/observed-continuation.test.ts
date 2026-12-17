@@ -55,7 +55,7 @@ async function observed(count = 1) {
 		path: '.github/workflows/check.yml',
 		event: 'push',
 		headSha: stored.sha,
-		headBranch: 'main',
+		headBranch: 'master',
 		status: 'completed',
 		conclusion: 'success',
 		attempt: 1,

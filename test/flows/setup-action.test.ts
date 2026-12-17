@@ -24,7 +24,7 @@ import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 function snapshot(files: Record<string, string>): Snapshot {
 	return {
-		repository: { id: 1, name: 'octo/action', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/action', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -293,7 +293,7 @@ test('adopting action aliases blocks an unrelated aliases operation without repl
 	const config = JSON.parse(defined(files['.github/beepboop.json']));
 	const ownerAliases = {
 		file: 'owner-other.yml',
-		ref: 'main',
+		ref: 'master',
 		needs: ['release'],
 		publications: [],
 		refs: { phase: 'aliases', prefix: 'custom-', aliases: ['major'] },

@@ -104,11 +104,11 @@ test('repositories list, show and discover render tables and keep JSON for scrip
 	expect(listed.tty).toBe(
 		'repository   branch  commit        streams  problems\n'
 			+ '-----------  ------  ------------  -------  --------\n'
-			+ `octo/widget  main    ${head.slice(0, 12)}  main     none    \n`,
+			+ `octo/widget  master  ${head.slice(0, 12)}  main     none    \n`,
 	);
 	expect(listed.parsed).toEqual([expect.objectContaining({ name: 'octo/widget', sha: head })]);
 	const shown = await modes(['repositories', 'show', repository.name], 'Reading octo/widget');
-	expect(shown.tty).toContain(`octo/widget on main at ${head.slice(0, 12)}\n`);
+	expect(shown.tty).toContain(`octo/widget on master at ${head.slice(0, 12)}\n`);
 	expect(shown.tty).toContain('stream  start workflow  version lands   publish when        \n');
 	expect(shown.tty).toContain('widget   npm       1.0.0    1.0.0      ✔ published\n');
 	const discovered = await modes(['repositories', 'discover', repository.name], 'Inspecting octo/widget on GitHub');
@@ -170,7 +170,7 @@ test('executions list, cancel and recover show each operation with its state', a
 	const short = prepared.id.slice(0, 12);
 	const cwd = spyOn(process, 'cwd').mockReturnValue(directory);
 	const listed = await modes(['executions', 'list'], 'Listing executions').finally(() => cwd.mockRestore());
-	expect(listed.tty).toContain(`${short}  octo/widget  main    prepare    1.0.1`);
+	expect(listed.tty).toContain(`${short}  octo/widget  master  prepare    1.0.1`);
 	expect(listed.parsed).toEqual([expect.objectContaining({ id: prepared.id })]);
 	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
@@ -537,7 +537,7 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	expect(started.stdout.join('')).toMatch(
 		/^id {12}repository {3}stream {2}operation {2}version {2}commit {8}state\s*\n/,
 	);
-	expect(started.stdout.join('')).toContain('octo/widget  main    release    1.1.0    ');
+	expect(started.stdout.join('')).toContain('octo/widget  master  release    1.1.0    ');
 	const json = await runCli([...startArgs, '--json']);
 	expect(Array.isArray(JSON.parse(json.stdout.join('')))).toBe(true);
 	const piped = await app.execute(startArgs, { isTTY: false, env: {} });

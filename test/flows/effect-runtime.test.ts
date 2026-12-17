@@ -74,7 +74,7 @@ test('invalid original and edited TOML version files remain recoverable input fa
 		const result = await Effect.runPromise(
 			applyVersionFiles(
 				{
-					repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+					repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 					sha: 'a'.repeat(40),
 					files: { 'Cargo.toml': original },
 					paths: ['Cargo.toml'],

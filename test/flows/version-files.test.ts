@@ -64,7 +64,7 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 			yield* TestClock.setTime(Date.parse('2026-06-15T00:30:00+02:00'));
 			return yield* planVersionFiles(
 				{
-					repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+					repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 					sha: 'a'.repeat(40),
 					files,
 					paths: Object.keys(files),
@@ -86,7 +86,7 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		'package-lock.json': '',
 	};
 	const snapshot = {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -122,7 +122,7 @@ test('release preparation ignores a separate preview lockfile but keeps a worksp
 		'.github/preview/package.json': '{"name":"preview","private":true,"dependencies":{"pkg-pr-new":"1.0.0"}}',
 		'.github/preview/package-lock.json': '{"name":"preview","lockfileVersion":3}',
 	};
-	const repository = { id: 1, name: 'octo/widget', defaultBranch: 'main' };
+	const repository = { id: 1, name: 'octo/widget', defaultBranch: 'master' };
 	const sha = 'a'.repeat(40);
 	const rootFiles = {
 		...preview,
@@ -228,7 +228,7 @@ test('package and release set plans rotate the changelog with the manager versio
 		'package.json': '{"name":"tool","version":"1.0.0"}\n',
 	};
 	const snapshot = {
-		repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -263,7 +263,7 @@ function pnpmVersionPreparation(options: {
 	dependencyEdit?: boolean;
 	workflow?: boolean;
 } = {}) {
-	const repository = { id: 1, name: 'octo/tool', defaultBranch: 'main' };
+	const repository = { id: 1, name: 'octo/tool', defaultBranch: 'master' };
 	const sha = 'a'.repeat(40);
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
@@ -385,7 +385,7 @@ async function update(original: string, rules: unknown[], current = original) {
 	const result = await Effect.runPromise(
 		applyVersionFiles(
 			{
-				repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+				repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 				sha: 'a'.repeat(40),
 				files: { 'README.md': original },
 				paths: ['README.md'],
@@ -520,7 +520,7 @@ function patternEdit(expression: string) {
 	const files = { 'README.md': original };
 	const effect = applyVersionFiles(
 		{
-			repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 			sha: 'a'.repeat(40),
 			files: { ...files },
 			paths: ['README.md'],

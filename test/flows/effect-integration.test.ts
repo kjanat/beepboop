@@ -341,10 +341,10 @@ test('durable inbox timestamps and alarms use the supplied clock across RPC call
 				Layer.merge(world.application, Layer.succeed(Clock.Clock, clock)),
 			);
 			yield* TestClock.setTime(5000);
-			yield* Effect.promise(() => coordinator.receive('first', 1, { kind: 'push', ref: 'refs/heads/main' }));
+			yield* Effect.promise(() => coordinator.receive('first', 1, { kind: 'push', ref: 'refs/heads/master' }));
 			expect(storage.alarm).toBe(5000);
 			yield* TestClock.adjust(1000);
-			yield* Effect.promise(() => coordinator.receive('second', 1, { kind: 'push', ref: 'refs/heads/main' }));
+			yield* Effect.promise(() => coordinator.receive('second', 1, { kind: 'push', ref: 'refs/heads/master' }));
 			expect(storage.snapshot().get('inbox:first')).toMatchObject({ due: 5000 });
 			expect(storage.snapshot().get('inbox:second')).toMatchObject({ due: 6000 });
 		}).pipe(Effect.provide(TestClock.layer())),

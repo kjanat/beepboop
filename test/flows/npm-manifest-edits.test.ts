@@ -22,7 +22,7 @@ const site = '{\n  "name": "site",\n  "private": true,\n  "devDependencies": { "
 function snapshot(): Snapshot {
 	const files = { 'package.json': root, 'packages/lib/package.json': lib, 'site/package.json': site };
 	return {
-		repository: { id: 1, name: 'example/app', defaultBranch: 'main' },
+		repository: { id: 1, name: 'example/app', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),

@@ -34,7 +34,7 @@ const files: Record<string, string> = {
 	'version.json': '{ "version": "1.2.0" }\n',
 };
 const snapshot: Snapshot = {
-	repository: { id: 1, name: 'octo/crates', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/crates', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),
@@ -233,27 +233,27 @@ test('a release begins by restarting, releasing, or preparing through Beepboop o
 test('only the configured workflow_dispatch run on the default branch starts a release', () => {
 	const run = {
 		event: 'workflow_dispatch',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		repository: 'octo/crates',
-		workflowRef: 'octo/crates/.github/workflows/start-release.yml@refs/heads/main',
+		workflowRef: 'octo/crates/.github/workflows/start-release.yml@refs/heads/master',
 	};
 	const startable = stream(main => {
 		main.startFrom = [{ via: 'action', workflow: 'start-release.yml' }];
 	});
-	expect(startingWorkflowFile(run, 'main')).toBe('start-release.yml');
-	expect(startingWorkflowFile({ ...run, workflowRef: 'other/repo/.github/workflows/x.yml@refs/heads/main' }, 'main'))
+	expect(startingWorkflowFile(run, 'master')).toBe('start-release.yml');
+	expect(startingWorkflowFile({ ...run, workflowRef: 'other/repo/.github/workflows/x.yml@refs/heads/master' }, 'master'))
 		.toBeUndefined();
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, startable)).toBeUndefined();
-	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'main', defaultStreamName, startable)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, startable)).toBeUndefined();
+	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'master', defaultStreamName, startable)).toBe(
 		'A release starts only from a workflow_dispatch run',
 	);
-	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'main', defaultStreamName, startable)).toBe(
-		'Start the release from main',
+	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'master', defaultStreamName, startable)).toBe(
+		'Start the release from master',
 	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, stream())).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, stream())).toBe(
 		'start-release.yml cannot start releases of main',
 	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, undefined)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, undefined)).toBe(
 		'start-release.yml cannot start releases of main',
 	);
 });
