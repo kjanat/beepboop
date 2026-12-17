@@ -106,6 +106,10 @@ function npmPackNotes(
 }
 const runName = expression('inputs.beepboop_title || github.workflow');
 
+function managedPublishSteps(steps: Record<string, unknown>[]): Record<string, unknown>[] {
+	return steps.filter(step => actionRole(step.uses) === 'publish' && !disabled(step));
+}
+
 function jobsOf(source: string | undefined): Record<string, unknown> {
 	return object(Result.getOrElse(githubActionsYaml(source ?? ''), (): Record<string, unknown> => ({})).jobs);
 }
@@ -815,6 +819,13 @@ function integrate(
 		}
 		if (!blockers.length) {
 			notes.push(`${choice.file}: runs Beepboop in jobs ${wired.join(', ')}; setup leaves the workflow unchanged.`);
+			const skipped = skippedJobs(jobs);
+			for (const name of wired) {
+				if (skipped.has(name)) continue;
+				for (const publish of managedPublishSteps(stepsOf(jobs[name]))) {
+					notes.push(...npmPackNotes(snapshot, packages, choice, name, publish));
+				}
+			}
 		}
 		return { content: original ?? '', blockers, notes };
 	}
@@ -1397,9 +1408,10 @@ function integrate(
 			operation === prepareOperation ? prepareMinutes : publishMinutes(packages.length),
 		);
 	}
-	if (!blockers.length && operation === releaseOperation) {
-		const publish = steps.find(step => actionRole(step.uses) === 'publish');
-		if (publish) notes.push(...npmPackNotes(snapshot, packages, choice, jobName, publish));
+	if (!blockers.length) {
+		for (const publish of managedPublishSteps(steps)) {
+			notes.push(...npmPackNotes(snapshot, packages, choice, jobName, publish));
+		}
 	}
 	const unchanged = original !== undefined
 		&& isDeepStrictEqual(yamlData(githubActionsYamlDocument(original)), yamlData(document));

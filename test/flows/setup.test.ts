@@ -1129,6 +1129,34 @@ test('setup warns in the publishing job for npm packages that need pack hooks', 
 	]);
 });
 
+test('setup warns when a custom operation packs an npm package from source', async () => {
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0', { scripts: { prepack: 'npm run build' } }),
+		'README.md': '# widget\n',
+		LICENSE: licenseText,
+	});
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release.yml', 'npm publish');
+	const stream = defined(choices.streams[0]);
+	delete defined(stream.release).credentials;
+	stream.operations = [{
+		name: configuredOperationNamed('publish-npm'),
+		file: 'npm.yml',
+		job: 'publish',
+		existingTriggers: 'replace-with-dispatch',
+		commands: 'beepboop publish',
+		publicationSteps: {},
+		backfill: true,
+		needs: [],
+		publications: stream.packages,
+	}];
+	const plan = await previewSetup(api, repository.name, choices);
+	expect(plan.blockers).toEqual([]);
+	expect(plan.notes.filter(note => note.includes('declares prepack'))).toEqual([
+		'widget (package.json) declares prepack. In npm.yml, job publish, make its required tools and dependencies available after the planned source checkout and before publishing.',
+	]);
+});
+
 test('setup delivers selected credentials to the publishing commands', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
