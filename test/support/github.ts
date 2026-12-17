@@ -9,6 +9,11 @@ export const botId = 41898282;
 export const botLogin = `${appSlug}[bot]`;
 export const installationId = 77;
 
+// Keep suite IDs distinct from run IDs in both GitHub responses.
+function checkSuiteId(runId: number): number {
+	return 100_000 + runId;
+}
+
 export interface Commit {
 	sha: string;
 	tree: string;
@@ -36,6 +41,7 @@ export interface Pull {
 }
 export interface Run {
 	id: number;
+	workflowId?: number;
 	name?: string;
 	createdAt?: string;
 	path: string;
@@ -57,10 +63,12 @@ export interface Run {
 	}[];
 }
 export interface CheckRun {
+	id?: number;
 	name: string;
 	status: 'queued' | 'in_progress' | 'waiting' | 'completed';
 	conclusion: string | null;
 	runId?: number;
+	detailsUrl?: string | null;
 }
 export interface Release {
 	id: number;
@@ -623,10 +631,13 @@ export class FakeGitHub {
 			return json({
 				total_count: runs.length,
 				check_runs: runs.map(run => ({
+					id: run.id,
+					head_sha: match[2],
+					check_suite: run.runId === undefined ? null : { id: checkSuiteId(run.runId) },
 					name: run.name,
 					status: run.status,
 					conclusion: run.conclusion,
-					details_url: run.runId === undefined
+					details_url: run.detailsUrl !== undefined ? run.detailsUrl : run.runId === undefined
 						? null
 						: `https://github.com/${repository.name}/actions/runs/${run.runId}/job/1`,
 				})),
@@ -1130,6 +1141,8 @@ export class FakeGitHub {
 	private runJson(repository: Repository, run: Run) {
 		return {
 			id: run.id,
+			check_suite_id: checkSuiteId(run.id),
+			workflow_id: run.workflowId ?? run.id,
 			name: run.name,
 			created_at: run.createdAt,
 			path: run.path,

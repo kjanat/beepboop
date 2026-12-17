@@ -10,7 +10,8 @@ export interface GateOutcome {
 	state: 'passed' | 'waiting' | 'failed';
 	fact: string;
 	detail?: string;
-	run?: { id: number; done: boolean; attempt?: number; workflow?: string };
+	run?: { id: number; done: boolean; attempt: number; workflow: string };
+	checkSource?: string;
 }
 export interface CommitGates {
 	manifest: string[];
@@ -21,6 +22,7 @@ export interface CommitGates {
 interface CheckOutcome {
 	name: string;
 	checkName: string | undefined;
+	checkSource?: string;
 	run: GateOutcome['run'];
 }
 export interface CommitGateFindings {
@@ -33,6 +35,18 @@ export interface CommitGateFindings {
 }
 
 const gateRank = { passed: 0, waiting: 1, failed: 2 } as const;
+
+/** Count every job before merging same-name gates or applying stream skips. */
+export function ambiguousChecks(outcomes: readonly GateOutcome[]): ReadonlySet<string> {
+	const seen = new Set<string>();
+	const ambiguous = new Set<string>();
+	for (const { gate } of outcomes) {
+		if (gate.kind !== 'check') continue;
+		if (seen.has(gate.name)) ambiguous.add(gate.name);
+		seen.add(gate.name);
+	}
+	return ambiguous;
+}
 
 export function mergedOutcomes(outcomes: readonly GateOutcome[]): GateOutcome[] {
 	const merged: GateOutcome[] = [];
@@ -69,24 +83,16 @@ export function commitGateFindings(
 	const checks = kept.flatMap(outcome =>
 		outcome.gate.kind === 'check' ? [{ ...outcome, name: outcome.gate.name }] : []
 	);
-	// Stream policy identifies a check by its raw name. Do not offer an individual
-	// toggle when multiple observed checks share that name.
-	const counts = new Map<string, number>();
-	for (const { gate } of outcomes) {
-		if (gate.kind === 'check') counts.set(gate.name, (counts.get(gate.name) ?? 0) + 1);
-	}
-	const checkNameOf = (name: string) => counts.get(name) === 1 ? name : undefined;
-	const runningChecks = checks.filter(check => check.state === 'waiting').map(({ name, run }) => ({
-		name,
-		checkName: checkNameOf(name),
+	const ambiguous = ambiguousChecks(outcomes);
+	const summarize = ({ name, fact, state, run, checkSource }: (typeof checks)[number]): CheckOutcome => ({
+		name: state === 'failed' && fact !== 'failure' ? `${name} (${fact})` : name,
+		checkName: ambiguous.has(name) ? undefined : name,
+		...(checkSource && !truncated && !ambiguous.has(name) ? { checkSource } : {}),
 		run,
-	}));
+	});
+	const runningChecks = checks.filter(check => check.state === 'waiting').map(summarize);
 	if (runningChecks.length) pending.push({ kind: 'checks-running', checks: runningChecks.map(check => check.name) });
-	const failedChecks = checks.filter(check => check.state === 'failed').map(({ name, fact, run }) => ({
-		name: fact === 'failure' ? name : `${name} (${fact})`,
-		checkName: checkNameOf(name),
-		run,
-	}));
+	const failedChecks = checks.filter(check => check.state === 'failed').map(summarize);
 	if (failedChecks.length) failed.push({ kind: 'checks-failed', checks: failedChecks.map(check => check.name) });
 	const status = kept.find(outcome => outcome.gate.kind === 'status');
 	if (status && status.state !== 'passed') {
@@ -99,8 +105,7 @@ export function commitGateFindings(
 	});
 	const metadata = skipOf({ kind: 'metadata' });
 	if (metadata && metadataIncomplete) skipped.push(skippedNote({ kind: 'metadata' }, 'incomplete', metadata));
-	const ambiguousCheckNames = [...counts].flatMap(([name, count]) => count > 1 ? [name] : []);
-	return { pending, failed, skipped, runningChecks, failedChecks, ambiguousCheckNames };
+	return { pending, failed, skipped, runningChecks, failedChecks, ambiguousCheckNames: [...ambiguous] };
 }
 
 // Keep workflow names and links out of stored gate identities. Different workflows
@@ -113,10 +118,15 @@ export function approvalChecks(findings: CommitGateFindings): Pick<ApprovalReadi
 			}
 			const waiting = entry.kind === 'checks-running';
 			const checks = waiting ? findings.runningChecks : findings.failedChecks;
-			return checks.map(({ name, run, checkName }) => {
+			return checks.map(({ name, run, checkName, checkSource }) => {
 				const label = run?.workflow ? `${run.workflow} / ${name}` : name;
 				const message = waiting ? `Waiting for check ${label}` : `Check failed: ${label}`;
-				return { message, ...(run ? { runId: run.id } : {}), ...(checkName ? { checkName } : {}) };
+				return {
+					message,
+					...(run ? { runId: run.id } : {}),
+					...(checkName ? { checkName } : {}),
+					...(checkSource ? { checkSource } : {}),
+				};
 			});
 		});
 	}

@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
-import { gateTone } from '@/contract/views.ts';
+import { currentCheck, gateTone } from '@/contract/views.ts';
 import { formatActor } from '@/domain/audit.ts';
 import type { ReleaseGate } from '@/domain/release-gates.ts';
-import { gateLabel, sameGate } from '@/domain/release-gates.ts';
+import { gateLabel } from '@/domain/release-gates.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import { api } from '@/ui/browser/api.ts';
 import { element, findAll, listen, node, Refused, report } from '@/ui/browser/dom.ts';
@@ -94,10 +94,10 @@ export function gates(details: HTMLDetailsElement): Effect.Effect<void, unknown>
 	});
 }
 
-/** Apply the existing stream setting, rather than a one-off publication override. */
+/** Release cards can edit the stream setting only for an identifiable current check. */
 export function releaseCheckControls(form: HTMLFormElement) {
 	return Effect.gen(function*() {
-		const rows = findAll(form, '[data-release-check]', HTMLElement);
+		const rows = findAll(form, '[data-release-check][data-check-source]', HTMLElement);
 		if (!rows.length) return;
 		const target = yield* decodeRouteRequestFromFormStrings(routes.repositoriesGates, {
 			repositoryId: form.dataset.repositoryId,
@@ -105,16 +105,18 @@ export function releaseCheckControls(form: HTMLFormElement) {
 		});
 		const view = yield* api(routes.repositoriesGates, target);
 		for (const row of rows) {
-			const name = row.dataset.releaseCheck;
-			if (!name) continue;
+			const { releaseCheck: name, checkSource: source } = row.dataset;
+			if (!name || !source) continue;
 			const gate: ReleaseGate = { kind: 'check', name };
-			const skipped = view.gates.some(entry => sameGate(entry.gate, gate) && entry.skipped !== undefined);
+			const entry = currentCheck(view, gate, source);
+			if (!entry) continue;
+			const skipped = entry.skipped !== undefined;
 			const toggle = node('button', skipped ? 'Restore gate' : 'Skip gate');
 			toggle.type = 'button';
 			toggle.setAttribute('aria-label', `${toggle.textContent} for check ${name} on ${target.stream}`);
 			toggle.title = skipped
-				? 'Require this check again for this stream'
-				: 'Stop waiting for this check on releases of this stream until restored';
+				? 'Require checks with this name again for this stream'
+				: 'Skip checks with this name on releases of this stream until restored';
 			listen(toggle, 'click', () =>
 				Effect.sync(() => {
 					toggle.disabled = true;
@@ -122,6 +124,7 @@ export function releaseCheckControls(form: HTMLFormElement) {
 					Effect.andThen(api(skipped ? routes.repositoriesGateRestore : routes.repositoriesGateSkip, {
 						...target,
 						gate,
+						expectedCheck: { commit: view.commit, source },
 					})),
 					Effect.tap(() => Effect.sync(() => location.reload())),
 					Effect.tapError(() => Effect.sync(() => {

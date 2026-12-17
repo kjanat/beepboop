@@ -17,6 +17,7 @@ import {
 import { stageSetup } from '@/automation/setup-revision.ts';
 import { routes } from '@/contract/routes.ts';
 import type { StreamGates } from '@/contract/views.ts';
+import { currentCheck } from '@/contract/views.ts';
 import { encodeRepository } from '@/discovery/adapters/d1/codec-v1.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -29,7 +30,6 @@ import { fromJson } from '@/domain/problems/classify.ts';
 import { messages } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, domainError, invalid, precondition } from '@/domain/problems/domain-error.ts';
-import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import type { SetupChoices, SetupChoicesInput } from '@/domain/setup-choices-and-requests.ts';
 import {
@@ -38,8 +38,8 @@ import {
 	setupPreviewRequestInput,
 } from '@/domain/setup-choices-and-requests.ts';
 import { setupPlan } from '@/domain/setup-plan.ts';
-import type { StreamName } from '@/domain/stream-name.ts';
 import { repositoryName, repositoryReference } from '@/github/repository-reference.ts';
+import type { Decoded } from '@/kernel/schema/structs.ts';
 import { encodeSync } from '@/kernel/schema/structs.ts';
 import { streamReleases } from '@/release/domain/capability.ts';
 import type { AdminContext, Context } from '@/server/handlers/kit.ts';
@@ -56,13 +56,23 @@ function reference(input: string) {
 }
 
 function changeGate(
-	input: { repositoryId: number; stream: StreamName; gate: ReleaseGate },
+	input: Decoded<typeof routes.repositoriesGateRestore.request>,
 	{ service, adminActor }: AdminContext,
 	change: 'skip' | 'restore',
 ): Effect.Effect<StreamGates, DomainError> {
 	return Effect.gen(function*() {
 		const repository = yield* storedRepository(service, input.repositoryId, 'Repository is not enrolled');
 		yield* configuredStream(repository.configuration, input.stream);
+		if (input.expectedCheck) {
+			const { commit, source } = input.expectedCheck;
+			const view = yield* service.coordinators.gates(repository.id, input.stream);
+			if (commit !== view.commit || !currentCheck(view, input.gate, source)) {
+				return yield* conflict(
+					'stale-revision',
+					'The release checks changed. Refresh the page and review the current gates.',
+				);
+			}
+		}
 		const skips = service.store.gateSkips;
 		yield* change === 'skip'
 			? skips.skip(repository.id, input.stream, input.gate, adminActor)

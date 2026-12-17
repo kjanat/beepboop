@@ -154,7 +154,10 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 							'',
 						);
 						return (
-						 <li data-release-check={check.checkName}>
+						 <li
+							 data-release-check={check.checkName}
+							 data-check-source={check.checkSource}
+						 >
 							 {check.runId ? (
 								 <a
 									 href={githubHref(execution.repository, 'actions', 'runs', String(check.runId))}

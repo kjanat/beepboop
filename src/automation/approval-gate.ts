@@ -28,6 +28,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import type { StreamName } from '@/domain/stream-name.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit } from '@/github/commit-resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { listWorkflowRunsForCommit, rerunFailedWorkflowRunJobs } from '@/github/workflow-run-resources.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
@@ -40,6 +41,7 @@ import {
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { CommitGates, GateOutcome } from '@/release/domain/gate-evaluation.ts';
 import {
+	ambiguousChecks,
 	approvalChecks,
 	commitGateFindings,
 	mergedOutcomes,
@@ -137,48 +139,53 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							.flatMap(binding => binding ? [workflowPath(binding.file)] : [])
 					),
 				);
-				const workflows = new Map(workflowRuns.map(run => [run.id, run]));
-				const runOf = (run: (typeof runs)[number]) => {
-					const match = /\/actions\/runs\/([1-9]\d*)(?:[/?#]|$)/.exec(run.details_url ?? '');
-					const id = Number(match?.[1]);
-					return Number.isSafeInteger(id) ? id : undefined;
-				};
-				const pathOf = (run: (typeof runs)[number]) => {
-					const id = runOf(run);
-					return id === undefined ? undefined : workflows.get(id)?.path;
-				};
-				const unfinished = runs.filter(run => run.status !== 'completed');
-				const deploying = new Map<string, CheckJob[]>();
-				for (const path of new Set(unfinished.flatMap(run => pathOf(run) ?? []))) {
-					if (releaseFiles.has(path)) continue;
-					const source = yield* gateway.file(subject.repository, path, subject.sourceSha, token);
-					deploying.set(path, source === null ? [] : checkJobs(source));
-				}
-				const gating = runs.filter(run => {
-					const path = pathOf(run);
-					if (!path) return true;
-					if (releaseFiles.has(path)) return false;
-					return run.status === 'completed' || !deploys(String(run.name), deploying.get(path) ?? []);
-				});
-				for (const run of gating) {
-					const conclusion = String(run.conclusion);
-					const runId = runOf(run);
-					const workflowRun = runId === undefined ? undefined : workflows.get(runId);
-					const runDone = workflowRun === undefined || workflowRun.status === 'completed';
-					const failed = run.status === 'completed' && !passingConclusions.includes(conclusion);
-					const requested = subject.reruns?.find(rerun => rerun.id === runId);
-					const rerunning = failed && requested !== undefined
-						&& (!runDone || (workflowRun?.run_attempt ?? requested.attempt) < requested.attempt);
-					const context: GateOutcome['run'] = runId ? { id: runId, done: runDone } : undefined;
-					if (context && workflowRun) {
-						context.attempt = workflowRun.run_attempt;
-						context.workflow = workflowRun.name || workflowRun.path.slice(workflowRun.path.lastIndexOf('/') + 1);
+				// GitHub assigns the suite. A check's details URL is supplied by its
+				// producer and cannot establish which workflow, if any, ran it.
+				const bySuite = new Map<number, GitHubWorkflowRun | undefined>();
+				for (const workflow of workflowRuns) {
+					const suite = workflow.check_suite_id;
+					if (!suite || workflow.repository.id !== subject.repositoryId || workflow.head_sha !== subject.sourceSha) {
+						continue;
 					}
+					bySuite.set(suite, bySuite.has(suite) ? undefined : workflow);
+				}
+				const deploying = new Map<string, CheckJob[]>();
+				for (const check of runs) {
+					const workflow = check.head_sha === subject.sourceSha && check.check_suite
+						? bySuite.get(check.check_suite.id)
+						: undefined;
+					const path = workflow?.path;
+					if (path && releaseFiles.has(path)) continue;
+					if (path && check.status !== 'completed') {
+						if (!deploying.has(path)) {
+							const source = yield* gateway.file(subject.repository, path, subject.sourceSha, token);
+							deploying.set(path, source === null ? [] : checkJobs(source));
+						}
+						if (deploys(check.name, deploying.get(path) ?? [])) continue;
+					}
+					const run = workflow && {
+						id: workflow.id,
+						done: workflow.status === 'completed',
+						attempt: workflow.run_attempt,
+						workflow: workflow.name || workflow.path.slice(workflow.path.lastIndexOf('/') + 1),
+					};
+					const requested = run && subject.reruns?.find(rerun => rerun.id === run.id);
+					const conclusion = String(check.conclusion);
+					const failed = check.status === 'completed' && !passingConclusions.includes(conclusion);
+					const rerunning = failed && run && requested && (!run.done || run.attempt < requested.attempt);
+					// External checks can only match the exact check run. Actions jobs
+					// can also match the same workflow on a later commit.
+					const checkSource = workflow?.workflow_id
+						? `workflow:${workflow.workflow_id}`
+						: check.id
+						? `check:${check.id}`
+						: undefined;
 					outcomes.push({
-						...(context ? { run: context } : {}),
-						gate: { kind: 'check', name: String(run.name) },
-						state: run.status !== 'completed' || rerunning ? 'waiting' : failed ? 'failed' : 'passed',
-						fact: rerunning ? 'rerunning' : run.status === 'completed' ? conclusion : 'running',
+						...(run ? { run } : {}),
+						...(checkSource ? { checkSource } : {}),
+						gate: { kind: 'check', name: check.name },
+						state: check.status !== 'completed' || rerunning ? 'waiting' : failed ? 'failed' : 'passed',
+						fact: rerunning ? 'rerunning' : check.status === 'completed' ? conclusion : 'running',
 					});
 				}
 				if (Number(status.total_count) > 0) {
@@ -444,11 +451,12 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const release = gatedRelease(yield* executions.all, stream);
 					const subject: GateSubject = release
 						?? { repository: record.name, repositoryId, sourceSha: record.sha, configuration, stream };
-					const [{ outcomes }, skips, metadata] = yield* Effect.all([
+					const [{ outcomes, truncated }, skips, metadata] = yield* Effect.all([
 						commitGates(subject),
 						store.gateSkips.list(repositoryId, stream),
 						metadataProblemsOf(subject),
 					], { concurrency: 'unbounded' });
+					const ambiguous = ambiguousChecks(outcomes);
 					const merged = mergedOutcomes([...outcomes, {
 						gate: { kind: 'metadata' },
 						state: metadata.length ? 'failed' : 'passed',
@@ -458,8 +466,13 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const skipOf = (gate: ReleaseGate) => skips.find(skip => sameGate(skip.gate, gate));
 					const gates: GateView[] = merged.map(outcome => {
 						const skip = skipOf(outcome.gate);
-						const { run: _run, ...shown } = outcome;
-						return { ...shown, ...(skip ? { skipped: { actor: skip.actor, at: skip.at } } : {}) };
+						const { run: _run, checkSource, ...shown } = outcome;
+						const unique = outcome.gate.kind === 'check' && !truncated && !ambiguous.has(outcome.gate.name);
+						return {
+							...shown,
+							...(unique && checkSource ? { checkSource } : {}),
+							...(skip ? { skipped: { actor: skip.actor, at: skip.at } } : {}),
+						};
 					});
 					for (const skip of skips) {
 						if (merged.some(outcome => sameGate(outcome.gate, skip.gate))) continue;
@@ -510,7 +523,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							outcomes.flatMap(outcome =>
 								outcome.state === 'failed' && outcome.run?.done === true
 									&& stopping.some(entry => sameGate(entry.gate, outcome.gate))
-									? [[outcome.run.id, (outcome.run.attempt ?? 1) + 1] as const]
+									? [[outcome.run.id, outcome.run.attempt + 1] as const]
 									: []
 							),
 						);

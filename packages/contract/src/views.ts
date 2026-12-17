@@ -12,7 +12,7 @@ import { githubJobKinds } from '@/domain/github-run-state.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.ts';
-import { gateFindings, releaseGate } from '@/domain/release-gates.ts';
+import { gateFindings, releaseGate, sameGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
@@ -202,6 +202,7 @@ export const approvalReadiness = looseStruct(approvalReadinessFields);
 export const gateStates = ['passed', 'waiting', 'failed', 'absent'] as const;
 export const gateView = mutableStruct({
 	gate: releaseGate,
+	checkSource: Schema.optional(Schema.String),
 	state: Schema.Literals(gateStates),
 	fact: Schema.String,
 	detail: Schema.optional(Schema.String),
@@ -221,6 +222,15 @@ export const streamGates = mutableStruct({
 	gates: mutableArray(gateView),
 });
 export type StreamGates = Decoded<typeof streamGates>;
+
+/** A workflow-labelled row can only act on the same, unambiguous check. */
+export function currentCheck(view: StreamGates, gate: GateView['gate'], source: string): GateView | undefined {
+	if (gate.kind !== 'check') return undefined;
+	const matches = view.gates.filter(entry => sameGate(entry.gate, gate));
+	const [entry] = matches;
+	return matches.length === 1 && entry?.state !== 'absent' && entry?.checkSource === source ? entry : undefined;
+}
+
 export const securityChallenge = looseStruct({ id: Schema.String, options: Schema.Unknown });
 export const securityProof = looseStruct({ proof: Schema.optional(Schema.String) });
 export const acknowledged = looseStruct({ ok: Schema.Boolean });

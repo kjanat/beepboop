@@ -100,6 +100,8 @@ export type GitHubPull = Decoded<typeof pullSchema>;
 export const issueEventSchema = mutableStruct({ event: Schema.String, commit_id: Schema.NullOr(Schema.String) });
 export const workflowRunSchema = mutableStruct({
 	id: countSchema,
+	check_suite_id: Schema.optional(Schema.NullOr(countSchema)),
+	workflow_id: Schema.optional(countSchema),
 	name: Schema.optional(Schema.NullOr(Schema.String)),
 	created_at: Schema.optional(Schema.DateTimeUtcFromString),
 	repository: identified,
@@ -175,10 +177,12 @@ export const checkRunsSchema = mutableStruct({
 	total_count: Schema.Finite,
 	check_runs: mutableArray(
 		mutableStruct({
+			id: Schema.optional(countSchema),
+			head_sha: Schema.optional(shaSchema),
+			check_suite: Schema.optional(Schema.NullOr(mutableStruct({ id: countSchema }))),
 			name: Schema.String,
 			status: githubRunStatus,
 			conclusion: Schema.NullOr(githubRunConclusion),
-			details_url: Schema.NullOr(Schema.String),
 		}),
 	),
 });

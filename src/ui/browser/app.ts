@@ -494,9 +494,10 @@ each('form[data-action="publish"]', form =>
 							if (approve) approve.hidden = true;
 							return;
 						}
-						const items = [...failed, ...pending].map(({ message, runId, checkName }) => {
+						const items = [...failed, ...pending].map(({ message, runId, checkName, checkSource }) => {
 							const item = node('li');
 							if (checkName) item.dataset.releaseCheck = checkName;
+							if (checkSource) item.dataset.checkSource = checkSource;
 							item.append(
 								runId && repository
 									? githubLink(message, githubHref(repository, 'actions', 'runs', String(runId)))
@@ -506,7 +507,6 @@ each('form[data-action="publish"]', form =>
 						});
 						if (!items.length) items.push(node('li', 'Signature verified and checks passed.'));
 						status?.replaceChildren(...items);
-						Effect.runFork(report(releaseCheckControls(form), form));
 						if (!approve) return;
 						if (failed.length) {
 							force.value = 'true';
@@ -533,6 +533,7 @@ each('form[data-action="publish"]', form =>
 				Effect.ensuring(Effect.sync(() => {
 					if (approve) approve.disabled = Boolean(approve.hidden);
 				})),
+				Effect.andThen(report(releaseCheckControls(form), form)),
 			),
 		);
 	}));

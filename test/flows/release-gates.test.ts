@@ -72,6 +72,7 @@ async function deployingSite(publishWhen: PublishWhen, name?: string) {
 	}, title);
 	const run: Run = {
 		id: 77,
+		workflowId: 42,
 		...(name ? { name } : {}),
 		path,
 		event: 'push',
@@ -96,7 +97,7 @@ async function deployingSite(publishWhen: PublishWhen, name?: string) {
 			entry.conclusion = conclusion;
 		}
 	}
-	return { api, checks, id, sourceSha, finish };
+	return { api, repository, run, checks, id, sourceSha, finish };
 }
 
 test('a push waits for Deploy Site / publish and dispatches the release once that check passes', async () => {
@@ -105,7 +106,12 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 	expect(waiting.body).toMatchObject({ state: 'awaiting-approval', workflowFile: 'publish.yml' });
 	expect(waiting.body).not.toHaveProperty('runId');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check Deploy Site / publish', runId: 77, checkName: 'publish' }],
+		pending: [{
+			message: 'Waiting for check Deploy Site / publish',
+			runId: 77,
+			checkName: 'publish',
+			checkSource: 'workflow:42',
+		}],
 		failed: [],
 		blocked: [],
 	});
@@ -113,7 +119,12 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 	finish('success');
 	await world.wait(60_000);
 	const history = (await releaseExecutions(api)).find(execution => execution.id === id)?.waitedChecks;
-	expect(history).toEqual([{ message: 'Waiting for check Deploy Site / publish', runId: 77, checkName: 'publish' }]);
+	expect(history).toEqual([{
+		message: 'Waiting for check Deploy Site / publish',
+		runId: 77,
+		checkName: 'publish',
+		checkSource: 'workflow:42',
+	}]);
 	expect(world.github.dispatches.map(({ file, inputs }) => [file, inputs.beepboop_execution_id]))
 		.toEqual([['publish.yml', id]]);
 }, 60_000);
@@ -121,7 +132,12 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 test('a manual release shows the workflow file and still needs approval after checks pass', async () => {
 	const { api, id, sourceSha, finish } = await deployingSite('approved-in-beepboop');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check deploy-site.yml / publish', runId: 77, checkName: 'publish' }],
+		pending: [{
+			message: 'Waiting for check deploy-site.yml / publish',
+			runId: 77,
+			checkName: 'publish',
+			checkSource: 'workflow:42',
+		}],
 		failed: [],
 		blocked: [],
 	});
@@ -145,14 +161,17 @@ test('a failed check stops queued approval even when another check with the same
 	finish('failure');
 	checks.push(
 		{ name: 'publish', status: 'in_progress', conclusion: null, runId: 78 },
-		{ name: 'External CI', status: 'in_progress', conclusion: null },
+		{ name: 'External CI', status: 'in_progress', conclusion: null, id: 55 },
 	);
 	await world.wait(60_000);
 	const stopped = await api('/api/executions/get', { id });
 	expect(stopped.body).toMatchObject({ state: 'awaiting-approval' });
 	expect(stopped.body).not.toHaveProperty('approvalRequest');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check publish', runId: 78 }, { message: 'Waiting for check External CI', checkName: 'External CI' }],
+		pending: [
+			{ message: 'Waiting for check publish' },
+			{ message: 'Waiting for check External CI', checkName: 'External CI', checkSource: 'check:55' },
+		],
 		failed: [{ message: 'Check failed: Deploy Site / publish', runId: 77 }],
 		blocked: [],
 	});
@@ -164,6 +183,43 @@ test('a failed check stops queued approval even when another check with the same
 		`${id}:${sourceSha} overriding: checks failed: publish; publish, External CI running`,
 	]);
 }, 60_000);
+
+test('a release card can only change a unique check from the workflow it displayed', async () => {
+	const { api, repository, run, sourceSha, checks } = await deployingSite('approved-in-beepboop', 'Deploy Site');
+	const stream = { repositoryId: repository.id, stream: 'main' };
+	const view = async () => decodeSync(streamGates, (await api('/api/repositories/gates', stream)).body);
+	const gate = { kind: 'check', name: 'publish' };
+	const expectedCheck = { commit: sourceSha, source: 'workflow:42' };
+	const action = { ...stream, gate, expectedCheck };
+	const skip = '/api/repositories/gates/skip';
+	const restore = '/api/repositories/gates/restore';
+	expect((await view()).gates.find(entry => entry.gate.kind === 'check')?.checkSource).toBe(expectedCheck.source);
+
+	// The page is already open when the checks change. The server must
+	// recheck the source even if a same-name gate is still listed.
+	expect((await api(skip, { ...action, expectedCheck: { ...expectedCheck, commit: 'a'.repeat(40) } })).status).toBe(
+		409,
+	);
+	run.workflowId = 43;
+	expect((await api(skip, action)).status).toBe(409);
+	run.workflowId = 42;
+	checks.push({ name: 'publish', status: 'completed', conclusion: 'success', runId: 78 });
+	const merged = (await view()).gates.filter(entry => entry.gate.kind === 'check');
+	expect(merged).toHaveLength(1);
+	expect(merged[0]).not.toHaveProperty('checkSource');
+	expect((await api(skip, action)).status).toBe(409);
+	expect(await audit('stream.gate.skip')).toEqual([]);
+
+	checks.pop();
+	expect((await api(skip, action)).status).toBe(200);
+	run.workflowId = 43;
+	expect((await api(restore, action)).status).toBe(409);
+	expect(await audit('stream.gate.restore')).toEqual([]);
+	run.workflowId = 42;
+	expect((await api(restore, action)).status).toBe(200);
+	expect(await audit('stream.gate.skip')).toHaveLength(1);
+	expect(await audit('stream.gate.restore')).toHaveLength(1);
+});
 
 test.each(
 	[
