@@ -70,6 +70,40 @@ const credentialAliasesInput = Schema.fromJsonString(
 	Schema.Union([mutableArray(Schema.Unknown), Schema.Record(Schema.String, Schema.Unknown)]),
 );
 const distributionFilesInput = Schema.fromJsonString(mutableArray(Schema.String));
+const npmPackHooks = ['prepack', 'prepare', 'postpack'] as const;
+const npmPackManifest = Schema.fromJsonString(looseStruct({
+	scripts: Schema.optional(looseStruct({
+		prepack: Schema.optional(Schema.String),
+		prepare: Schema.optional(Schema.String),
+		postpack: Schema.optional(Schema.String),
+	})),
+}));
+function npmPackNotes(
+	snapshot: Snapshot,
+	packages: Package[],
+	choice: SetupWorkflow,
+	job: string,
+	publish: Record<string, unknown>,
+): string[] {
+	const tarballs = object(publish.with)['npm-tarballs'];
+	const fallback = typeof tarballs === 'string' && tarballs.trim()
+		? 'if npm-tarballs has no archive for this package and version, '
+		: '';
+	return packages.flatMap(pkg => {
+		if (pkg.manager !== 'npm' || pkg.generated || choice.publicationSteps[packageId(pkg)]) return [];
+		const manifest = snapshot.files[pkg.manifest];
+		if (!manifest) return [];
+		const scripts = safeDecode(npmPackManifest, manifest).data?.scripts;
+		const hooks = npmPackHooks.filter(hook => scripts?.[hook]?.trim());
+		return hooks.length
+			? [
+				`${pkg.name} (${pkg.manifest}) declares ${
+					hooks.join(', ')
+				}. In ${choice.file}, job ${job}, ${fallback}make its required tools and dependencies available after the planned source checkout and before publishing.`,
+			]
+			: [];
+	});
+}
 const runName = expression('inputs.beepboop_title || github.workflow');
 
 function jobsOf(source: string | undefined): Record<string, unknown> {
@@ -1362,6 +1396,10 @@ function integrate(
 			['jobs', jobName, 'timeout-minutes'],
 			operation === prepareOperation ? prepareMinutes : publishMinutes(packages.length),
 		);
+	}
+	if (!blockers.length && operation === releaseOperation) {
+		const publish = steps.find(step => actionRole(step.uses) === 'publish');
+		if (publish) notes.push(...npmPackNotes(snapshot, packages, choice, jobName, publish));
 	}
 	const unchanged = original !== undefined
 		&& isDeepStrictEqual(yamlData(githubActionsYamlDocument(original)), yamlData(document));

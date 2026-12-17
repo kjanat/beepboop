@@ -1084,6 +1084,51 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(setupBody(shared, context).match(/beepboop secrets grant /g)).toHaveLength(1);
 });
 
+test('setup warns in the publishing job for npm packages that need pack hooks', async () => {
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0', { scripts: { prepack: 'npm run build', build: 'emcmake cmake' } }),
+		'packages/plain/package.json': npmManifest('plain', '1.0.0', { scripts: { prepublishOnly: 'npm test' } }),
+		'README.md': '# widget\n',
+		LICENSE: licenseText,
+	});
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	delete defined(stream.release).credentials;
+	stream.packages.push('pkg:npm/plain');
+	stream.mustPublish.push('pkg:npm/plain');
+	stream.prepare = {
+		file: 'release.yml',
+		job: 'prepare',
+		existingTriggers: 'keep-and-report',
+		commands: 'npm ci',
+		publicationSteps: {},
+	};
+	const preview = () => previewSetup(api, repository.name, choices);
+	const note =
+		'widget (package.json) declares prepack. In release.yml, job publish, make its required tools and dependencies available after the planned source checkout and before publishing.';
+	const plan = await preview();
+	expect(plan.blockers).toEqual([]);
+	expect(plan.notes.filter(entry => entry.includes('declares pre'))).toEqual([note]);
+	expect(setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch })).toContain(
+		note.replace('widget (package.json)', '`widget` (`package.json`)'),
+	);
+	const source = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
+	expect(source.match(/npm ci/g)).toHaveLength(1);
+	expect(source).not.toContain('emcmake');
+	const withTarballs = source.replace(
+		'uses: kjanat/beepboop/actions/publish@v1, with: {',
+		'uses: kjanat/beepboop/actions/publish@v1, with: { npm-tarballs: tarballs,',
+	);
+	expect(withTarballs).not.toBe(source);
+	world.github.push(repository, { '.github/workflows/release.yml': withTarballs }, 'Supply prebuilt tarballs');
+	const prebuilt = await preview();
+	expect(prebuilt.blockers).toEqual([]);
+	expect(prebuilt.notes.filter(entry => entry.includes('declares pre'))).toEqual([
+		note.replace('make its', 'if npm-tarballs has no archive for this package and version, make its'),
+	]);
+});
+
 test('setup delivers selected credentials to the publishing commands', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
