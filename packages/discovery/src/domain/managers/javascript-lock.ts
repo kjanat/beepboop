@@ -1,6 +1,6 @@
 import type { ParseError } from 'jsonc-parser';
 import { applyEdits, findNodeAtLocation, getNodeValue, parseTree } from 'jsonc-parser';
-import { isScalar, parseDocument } from 'yaml';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import { inWorkspace, object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -146,6 +146,7 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 	if (doc.errors.length) return;
 	const data = object(doc.toJS({ maxAliasCount: 0 }));
 	const edits: { offset: number; length: number; content: string }[] = [];
+	const descriptors = new Map<string, string>();
 	const entries = yarn ? data : data.importers ? object(data.importers) : { '.': data };
 	for (const [key, value] of Object.entries(entries)) {
 		const entry = object(value);
@@ -175,24 +176,7 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 				if (!binding || !String(object(binding[1]).resolution).startsWith(`${pin.name}@workspace:`)) return;
 				const target = String(object(binding[1]).resolution).split('@workspace:')[1];
 				if (!target || resolve(root, target) !== pin.target) return;
-				const mapKey = doc.contents;
-				if (!mapKey || !('items' in mapKey)) return;
-				for (const pair of mapKey.items) {
-					if (!pair || !('key' in pair) || !isScalar(pair.key) || pair.key.value !== binding[0] || !pair.key.range) {
-						continue;
-					}
-					const [start, end] = pair.key.range;
-					if (!edits.some(edit => edit.offset === start)) {
-						edits.push({
-							offset: start,
-							length: end - start,
-							content: JSON.stringify(
-								binding[0].split(', ').map(item => item === descriptor ? `${pin.name}@${protocol}${pin.next}` : item)
-									.join(', '),
-							),
-						});
-					}
-				}
+				descriptors.set(descriptor, `${pin.name}@${protocol}${pin.next}`);
 			} else {
 				const link = entry.specifiers ? field : object(field).version;
 				if (typeof link !== 'string' || !link.startsWith('link:') || resolve(directory, link.slice(5)) !== pin.target) {
@@ -202,6 +186,17 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 			const [start, end] = node.range;
 			const quote = source[start] === '"' || source[start] === "'" ? source[start] : '';
 			edits.push({ offset: start, length: end - start, content: quote + protocol + pin.next + quote });
+		}
+	}
+	// Yarn groups multiple consumers' descriptors under one resolution key.
+	if (descriptors.size) {
+		if (!isMap(doc.contents)) return;
+		for (const { key } of doc.contents.items) {
+			if (!isScalar(key) || typeof key.value !== 'string' || !key.range) return;
+			const updated = key.value.split(', ').map(item => descriptors.get(item) ?? item).join(', ');
+			if (updated === key.value) continue;
+			const [start, end] = key.range;
+			edits.push({ offset: start, length: end - start, content: JSON.stringify(updated) });
 		}
 	}
 	const next = applyEdits(source, edits);

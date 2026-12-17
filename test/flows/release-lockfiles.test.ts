@@ -416,3 +416,31 @@ test('Yarn Classic omits local workspace pins but retains external resolutions',
 		]),
 	).toEqual(['yarn.lock']);
 });
+
+test('Yarn combines both consumers’ range changes in one workspace resolution key', () => {
+	const source = `__metadata:
+  version: 8
+"a@workspace:a":
+  resolution: "a@workspace:a"
+  dependencies:
+    lib: "npm:^1.0.0"
+"b@workspace:b":
+  resolution: "b@workspace:b"
+  dependencies:
+    lib: "npm:~1.0.0"
+"lib@npm:^1.0.0, lib@npm:~1.0.0, lib@workspace:lib":
+  version: 0.0.0-use.local
+  resolution: "lib@workspace:lib"
+`;
+	const files = managedBump(
+		{
+			'a/package.json': '{"name":"a","dependencies":{"lib":"^1.0.0"}}',
+			'b/package.json': '{"name":"b","dependencies":{"lib":"~1.0.0"}}',
+			'lib/package.json': '{"name":"lib","version":"1.0.0"}',
+			'yarn.lock': source,
+		},
+		['a/package.json', 'b/package.json', 'lib/package.json'],
+		['yarn.lock'],
+	);
+	expect(files['yarn.lock']).toBe(source.replaceAll('1.0.0', '1.1.0'));
+});
