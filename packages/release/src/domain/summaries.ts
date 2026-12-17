@@ -304,7 +304,9 @@ export function releaseProgress(release: ReleaseSummary): ReleaseProgress {
 	if (publishesAutomatically(latest)) return { kind: 'publishing-automatically' };
 	if (latest.state === 'awaiting-approval') return { kind: 'awaiting-approval' };
 	if (release.attention) return { kind: 'attention' };
-	if (latest.releaseCancelledBy || latest.cancelledBy) return { kind: 'cancelled' };
+	if (latest.releaseCancelledBy || latest.cancelledBy) {
+		return release.unfinished ? { kind: 'in-progress' } : { kind: 'cancelled' };
+	}
 	if (activeStates.includes(latest.state)) return { kind: 'in-progress' };
 	if (latest.state === 'pending') return { kind: 'waiting-to-start' };
 	if (release.publications.length && release.verified === release.publications.length) return { kind: 'verified' };

@@ -388,7 +388,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (!anchor.releaseCancelledBy) {
 					yield* executions.commit(
 						[first, ...rest],
-						[Keyspace.write(Keys.releaseStopped, scope, { events: [...events] })],
+						yield* executions.stopWrites(scope, members, [...events]),
 					);
 				}
 				const stops: Effect.Effect<void, DomainError>[] = [...runs].map(id => stopGitHubRun(anchor, id));
@@ -406,7 +406,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			return ExecutionControl.of({
 				execution: executions.stored,
 				releaseStopped: (repositoryId, stream, version) =>
-					storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version)).pipe(Effect.map(Boolean)),
+					storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version)).pipe(
+						Effect.map(holds => Boolean(holds?.length)),
+					),
 				preparationVersions: stream =>
 					executions.all.pipe(
 						Effect.map(all => [

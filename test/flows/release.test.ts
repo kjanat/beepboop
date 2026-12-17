@@ -487,6 +487,14 @@ test('a stopped release needs attention only when a package reached a registry',
 	expect([quiet.attention, quiet.cancellable, releaseStatus(quiet).label]).toEqual([false, false, 'Cancelled']);
 	expect(pipeline(quiet, Date.now())?.stages[0]?.tone).toBe('neutral');
 	expect(quiet.publications).toEqual([{ id: 'pkg:npm/widget', outcome: 'skipped' }]);
+	const active = defined(
+		releaseSummaries([
+			{ ...inState(sibling, 'running'), publications: [] },
+			{ ...stopped, releaseCancelledBy: undefined, createdAt: sibling.createdAt + 1 },
+		])[0],
+	);
+	expect(releaseStatus(active).label).toBe('In progress');
+	expect(active.cancellable).toBe(true);
 	expect(view([stopped, { ...sibling, version: '1.0.0' }]).attention).toBe(0);
 	expect(view([stopped, { ...sibling, stream: streamName('other') }]).attention).toBe(0);
 	const release = { ...published, manager: 'github-release' as const, id: 'github-release:octo/widget' };

@@ -33,7 +33,7 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 					// Leave undelivered events in the outbox until Retry lifts the stop.
 					// An acknowledgement can still remove an event already in flight.
 					const stops = yield* storage.list(Keys.releaseStopped);
-					const held = new Set(stops.flatMap(stop => stop.value?.events ?? []));
+					const held = new Set(stops.flatMap(stop => stop.value.flatMap(hold => hold.events)));
 					if (entries.length === limit && entries.some(entry => held.has(entry.id))) {
 						entries = yield* storage.list(Keys.releaseEventOutbox, limit + held.size);
 					}

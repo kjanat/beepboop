@@ -61,6 +61,11 @@ function wakeMembers(wake: ReleaseWake | undefined, member: string): string[] | 
 export class Executions extends Context.Service<Executions, {
 	readonly read: Effect.Effect<Journaled, DomainError>;
 	readonly all: Effect.Effect<Execution[], DomainError>;
+	readonly stopWrites: (
+		owner: string,
+		members: readonly Execution[],
+		events?: string[],
+	) => Effect.Effect<Write[], DomainError>;
 	readonly releaseStopped: (execution: Execution, observed?: readonly Package[]) => Effect.Effect<boolean, DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
@@ -158,6 +163,24 @@ export class Executions extends Context.Service<Executions, {
 				}
 				return next;
 			});
+			// Pushes and observations carry a version but no release-set ID. Index the
+			// frozen group versions too, retaining any other stop for the same version.
+			const stopWrites = Effect.fnUntraced(function*(owner: string, members: readonly Execution[], events?: string[]) {
+				const scopes = new Set([owner]);
+				for (const member of members) {
+					const plan = member.preparation?.plan;
+					if (plan?._tag !== 'ReleaseSet') continue;
+					for (const group of plan.groups) {
+						scopes.add(versionScope(member.repositoryId, member.stream, group.version));
+					}
+				}
+				return yield* Effect.forEach(scopes, scope => Effect.gen(function*() {
+					const prior = (yield* storage.get(Keys.releaseStopped, scope)) ?? [];
+					const holds = prior.filter(hold => hold.owner !== owner);
+					if (events) holds.push({ owner, events: scope === owner ? events : [] });
+					return Keyspace.write(Keys.releaseStopped, scope, holds);
+				}));
+			});
 			const put = Effect.fnUntraced(function*(
 				execution: Execution,
 				writes: readonly Write[] = [],
@@ -185,9 +208,10 @@ export class Executions extends Context.Service<Executions, {
 					// Lift the release-wide block atomically with the selected retry. Other
 					// cancelled runs stay cancelled until explicitly retried.
 					const scope = releaseScope(previous);
-					extra.push(Keyspace.write(Keys.releaseStopped, scope, null));
-					for (const sibling of (yield* read).executions) {
-						if (sibling.id === execution.id || !sibling.releaseCancelledBy || releaseScope(sibling) !== scope) continue;
+					const members = (yield* read).executions.filter(run => run.releaseCancelledBy && releaseScope(run) === scope);
+					extra.push(...yield* stopWrites(scope, members));
+					for (const sibling of members) {
+						if (sibling.id === execution.id) continue;
 						const { releaseCancelledBy: _stopped, ...value } = sibling;
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
@@ -249,8 +273,9 @@ export class Executions extends Context.Service<Executions, {
 			return Executions.of({
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
+				stopWrites,
 				releaseStopped: Effect.fnUntraced(function*(execution: Execution, observed?: readonly Package[]) {
-					if (yield* storage.get(Keys.releaseStopped, releaseScope(execution))) return true;
+					if ((yield* storage.get(Keys.releaseStopped, releaseScope(execution)))?.length) return true;
 					if (execution.version || execution.trigger.kind !== 'observed' || execution.refNamespace !== 'heads') {
 						return false;
 					}
@@ -259,7 +284,7 @@ export class Executions extends Context.Service<Executions, {
 					const references = execution.workflow?.publications;
 					if (!observed?.length && !references?.length) return false;
 					const stops = new Set(
-						(yield* storage.list(Keys.releaseStopped)).filter(stop => stop.value).map(stop => stop.id),
+						(yield* storage.list(Keys.releaseStopped)).filter(stop => stop.value.length).map(stop => stop.id),
 					);
 					if (!stops.size) return false;
 					const packages = observed ?? publishablePackages(

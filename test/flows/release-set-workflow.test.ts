@@ -106,10 +106,15 @@ test('a release workflow advances each operation after its dependencies and comp
 test('a cancelled preparation cannot launch a release set when the version PR merges later', async () => {
 	const { repository, preparation, pull, transport } = await prepareReleaseSet(world);
 	await call(routes.executionsCancel, { id: preparation.id, scope: 'release' }, transport);
+	const stopped = (version: string) =>
+		world.coordinator(repository).releaseStopped(repository.id, preparation.stream, version);
+	expect(await stopped('1.1.0')).toBe(true);
+	expect(await stopped('1.2.0')).toBe(false);
 	const sourceSha = world.github.merge(repository, pull.number).sha;
 	const start = () => call(routes.releasesStartSet, { preparationId: preparation.id, sourceSha }, transport);
 	await expect(start()).rejects.toThrow('This release was cancelled');
 	await call(routes.executionsRecover, { id: preparation.id, recovery: 'retry' }, transport);
+	expect(await stopped('1.1.0')).toBe(false);
 	expect(await start()).toHaveLength(2);
 });
 
