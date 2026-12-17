@@ -105,13 +105,15 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 	expect(waiting.body).toMatchObject({ state: 'awaiting-approval', workflowFile: 'publish.yml' });
 	expect(waiting.body).not.toHaveProperty('runId');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check Deploy Site / publish', runId: 77 }],
+		pending: [{ message: 'Waiting for check Deploy Site / publish', runId: 77, checkName: 'publish' }],
 		failed: [],
 		blocked: [],
 	});
 	expect(world.github.dispatches).toEqual([]);
 	finish('success');
 	await world.wait(60_000);
+	const history = (await releaseExecutions(api)).find(execution => execution.id === id)?.waitedChecks;
+	expect(history).toEqual([{ message: 'Waiting for check Deploy Site / publish', runId: 77, checkName: 'publish' }]);
 	expect(world.github.dispatches.map(({ file, inputs }) => [file, inputs.beepboop_execution_id]))
 		.toEqual([['publish.yml', id]]);
 }, 60_000);
@@ -119,7 +121,7 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 test('a manual release shows the workflow file and still needs approval after checks pass', async () => {
 	const { api, id, sourceSha, finish } = await deployingSite('approved-in-beepboop');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check deploy-site.yml / publish', runId: 77 }],
+		pending: [{ message: 'Waiting for check deploy-site.yml / publish', runId: 77, checkName: 'publish' }],
 		failed: [],
 		blocked: [],
 	});
@@ -150,7 +152,7 @@ test('a failed check stops queued approval even when another check with the same
 	expect(stopped.body).toMatchObject({ state: 'awaiting-approval' });
 	expect(stopped.body).not.toHaveProperty('approvalRequest');
 	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
-		pending: [{ message: 'Waiting for check publish', runId: 78 }, { message: 'Waiting for check External CI' }],
+		pending: [{ message: 'Waiting for check publish', runId: 78 }, { message: 'Waiting for check External CI', checkName: 'External CI' }],
 		failed: [{ message: 'Check failed: Deploy Site / publish', runId: 77 }],
 		blocked: [],
 	});

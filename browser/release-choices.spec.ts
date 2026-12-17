@@ -58,7 +58,7 @@ async function approval(page: Page, mode: 'automatic' | 'manual', readiness: App
 	await page.route('**/approval-fixture', route => route.fulfill({
 		contentType: 'text/html',
 		body: `<!doctype html>
-<form data-action="publish" data-repository="example/repo" ${automatic ? 'data-automatic="true"' : ''}>
+<form data-action="publish" data-repository="example/repo" data-repository-id="1" data-stream="main" ${automatic ? 'data-automatic="true"' : ''}>
 <input type="hidden" name="id" value="${release.id}">
 <input type="hidden" name="sourceSha" value="${release.sourceSha}">
 <input type="hidden" name="force" value="false">
@@ -190,4 +190,40 @@ test('choose a PR commit without typing a SHA, then land on its run with the hea
 	await expect(page.locator('#build')).toBeFocused();
 	await expect(page.locator('summary')).toBeInViewport();
 	expect(starts).toEqual([{ preparationId: 'prep', sourceSha: head }]);
+});
+
+test('a per-check toggle updates the stream policy and never submits publication', async ({ page }) => {
+	await approval(page, 'automatic', { pending: [{ ...running, checkName: 'publish' }], failed: [], blocked: [] });
+	let skipped = false;
+	const calls: unknown[] = [];
+	let publishRequests = 0;
+	await page.route('**/api/executions/publish', route => {
+		publishRequests++;
+		return route.abort();
+	});
+	const response = () => ({
+		stream: 'main',
+		commit: release.sourceSha,
+		gates: [{
+			gate: { kind: 'check', name: 'publish' },
+			state: 'waiting',
+			fact: 'running',
+			...(skipped ? { skipped: { at: 1, actor: { kind: 'admin', subject: 'tester' } } } : {}),
+		}],
+	});
+	await page.route('**/api/repositories/gates', route => route.fulfill({ json: response() }));
+	for (const operation of ['skip', 'restore']) {
+		await page.route(`**/api/repositories/gates/${operation}`, route => {
+			calls.push([operation, route.request().postDataJSON()]);
+			skipped = operation === 'skip';
+			return route.fulfill({ json: response() });
+		});
+	}
+	await page.reload();
+	const target = { repositoryId: 1, stream: 'main', gate: { kind: 'check', name: 'publish' } };
+	await page.getByRole('button', { name: 'Skip gate for check publish on main' }).click();
+	await page.getByRole('button', { name: 'Restore gate for check publish on main' }).click();
+	await expect(page.getByRole('button', { name: 'Skip gate for check publish on main' })).toBeVisible();
+	expect(calls).toEqual([['skip', target], ['restore', target]]);
+	expect(publishRequests).toBe(0);
 });

@@ -41,7 +41,7 @@ import {
 	watchValidity,
 } from '@/ui/browser/dom.ts';
 import { rememberFolds } from '@/ui/browser/folds.ts';
-import { gates } from '@/ui/browser/gates.ts';
+import { gates, releaseCheckControls } from '@/ui/browser/gates.ts';
 import { pollChanges } from '@/ui/browser/polling.ts';
 import { checkPreview, submitRelease } from '@/ui/browser/release.ts';
 import { enhanceRepositoryPicker } from '@/ui/browser/repository-picker.ts';
@@ -494,8 +494,9 @@ each('form[data-action="publish"]', form =>
 							if (approve) approve.hidden = true;
 							return;
 						}
-						const items = [...failed, ...pending].map(({ message, runId }) => {
+						const items = [...failed, ...pending].map(({ message, runId, checkName }) => {
 							const item = node('li');
+							if (checkName) item.dataset.releaseCheck = checkName;
 							item.append(
 								runId && repository
 									? githubLink(message, githubHref(repository, 'actions', 'runs', String(runId)))
@@ -505,6 +506,7 @@ each('form[data-action="publish"]', form =>
 						});
 						if (!items.length) items.push(node('li', 'Signature verified and checks passed.'));
 						status?.replaceChildren(...items);
+						Effect.runFork(report(releaseCheckControls(form), form));
 						if (!approve) return;
 						if (failed.length) {
 							force.value = 'true';
@@ -534,6 +536,20 @@ each('form[data-action="publish"]', form =>
 			),
 		);
 	}));
+for (const details of findAll(document, 'details[data-release-check-history]', HTMLDetailsElement)) {
+	const form = find(details, 'form', HTMLFormElement);
+	if (!form) continue;
+	let loaded = false;
+	const load = Effect.suspend(() => {
+		if (!details.open || loaded) return Effect.void;
+		loaded = true;
+		return releaseCheckControls(form).pipe(Effect.tapError(() => Effect.sync(() => {
+			loaded = false;
+		})));
+	});
+	listen(details, 'toggle', () => load, form);
+	Effect.runFork(report(load, form));
+}
 const streamSelection = find(document, '.selection select[name="stream"]', HTMLSelectElement);
 function streamChanged() {
 	return streamSelection

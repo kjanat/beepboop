@@ -43,6 +43,7 @@ import {
 	approvalChecks,
 	commitGateFindings,
 	mergedOutcomes,
+	rememberWaitingChecks,
 	stoppedByGateFindings,
 } from '@/release/domain/gate-evaluation.ts';
 import { manifestProblems } from '@/release/domain/version.ts';
@@ -244,17 +245,21 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				if (conflict) return yield* precondition(conflict);
 				const incomplete = yield* metadataBlocks(execution);
 				if (incomplete.length) return yield* precondition(incomplete.join('; '));
-				const { pending, failed, skipped } = yield* commitChecks(execution);
+				const findings = yield* commitChecks(execution);
+				const { pending, failed, skipped } = findings;
+				const checked = rememberWaitingChecks(execution, findings);
 				const problems = [...failed, ...pending];
 				if (mode !== 'force' && problems.length) {
 					const reason = gateFindingsReason(problems);
 					if (mode !== 'queue' || failed.length) return yield* precondition(reason);
 					const prior = execution.approvalRequest;
-					if (prior?.sourceSha === execution.sourceSha && execution.reason === reason) return execution;
+					if (prior?.sourceSha === execution.sourceSha && execution.reason === reason && checked === execution) {
+						return execution;
+					}
 					const request = prior?.sourceSha === execution.sourceSha
 						? prior
 						: { actor, sourceSha: execution.sourceSha };
-					const stopped = stoppedByGateFindings(execution, problems);
+					const stopped = stoppedByGateFindings(checked, problems);
 					const next: Execution = stopped.state === 'awaiting-approval'
 						? { ...stopped, approvalRequest: request }
 						: stopped;
@@ -264,7 +269,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const target = `${execution.id}:${execution.sourceSha}`;
 				const override = problems.length ? ` overriding: ${gateFindingsReason(problems)}` : '';
 				const skips = skipped.length ? ` skipping: ${skipped.join('; ')}` : '';
-				return yield* admit(execution, actor, target + override + skips);
+				return yield* admit(checked, actor, target + override + skips);
 			});
 			const ungranted = Effect.fnUntraced(function*(execution: Execution) {
 				const stream = execution.configuration.streams[execution.stream];
@@ -339,22 +344,22 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					return false;
 				}
 				const forced = execution.started?.force === true;
-				const { pending, failed, skipped } = forced
-					? { pending: [], failed: [], skipped: [] }
-					: yield* commitChecks(execution);
+				const findings = forced ? undefined : yield* commitChecks(execution);
+				const { pending, failed, skipped } = findings ?? { pending: [], failed: [], skipped: [] };
+				const checked = findings ? rememberWaitingChecks(execution, findings) : execution;
 				if (execution.approvedBy === startApprover && failed.length) {
-					yield* executions.put(inState(stoppedByGateFindings(execution, failed), 'failed'));
+					yield* executions.put(inState(stoppedByGateFindings(checked, failed), 'failed'));
 					return true;
 				}
 				const problems = [...failed, ...pending];
 				if (problems.length) {
-					if (execution.reason !== gateFindingsReason(problems)) {
-						yield* executions.put(stoppedByGateFindings(execution, problems));
+					if (execution.reason !== gateFindingsReason(problems) || checked !== execution) {
+						yield* executions.put(stoppedByGateFindings(checked, problems));
 					}
 					return false;
 				}
 				yield* admit(
-					execution,
+					checked,
 					{ kind: 'system', component: 'beepboop' },
 					`${execution.id}:${execution.sourceSha}:${execution.approvedBy ?? 'push'}${forced ? ':forced' : ''}${
 						skipped.length ? ` skipping: ${skipped.join('; ')}` : ''

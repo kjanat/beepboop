@@ -124,6 +124,8 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			method="post"
 			action={routes.executionsPublish.path}
 			data-repository={execution.repository}
+			data-repository-id={execution.repositoryId}
+			data-stream={execution.stream}
 			data-automatic={card.automatic ? 'true' : undefined}
 		>
 			<input type="hidden" name="id" value={execution.id}>
@@ -137,6 +139,35 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				{execution.version ? `Publish ${execution.version}` : 'Publish this commit'}
 			</button>
 		</form>
+	)}
+	{!card.approving && !!execution.waitedChecks?.length && (
+		<details data-release-check-history>
+			<summary>Checks this release waited for</summary>
+			<form
+				data-repository-id={execution.repositoryId}
+				data-stream={execution.stream}
+			>
+				<ul class="approval-status">
+					{execution.waitedChecks.map(check => {
+						const name = check.message.replace(
+							/^(?:Waiting for check |Check failed: )/,
+							'',
+						);
+						return (
+						 <li data-release-check={check.checkName}>
+							 {check.runId ? (
+								 <a
+									 href={githubHref(execution.repository, 'actions', 'runs', String(check.runId))}
+								 >
+									 {name}
+								 </a>
+							 ) : name}
+						 </li>
+					 );
+					})}
+				</ul>
+			</form>
+		</details>
 	)}
 	{card.checksStop && (
 		<form
