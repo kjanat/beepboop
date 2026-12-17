@@ -58,7 +58,17 @@ export function workspaceMembers(read: Read, paths: readonly string[]): (path: s
 	const npm = Result.try(() => object(JSON.parse(read('package.json') ?? '{}')));
 	const workspaces = Result.isSuccess(npm) ? npm.success.workspaces : undefined;
 	const pnpm = yaml(read('pnpm-workspace.yaml') ?? read('pnpm-workspace.yml') ?? '{}');
-	const uv = object(object(object(tomlTable(read('pyproject.toml'))?.tool).uv).workspace);
+	const uvWorkspaces = paths.flatMap(manifest => {
+		if (!/(?:^|\/)pyproject\.toml$/.test(manifest)) return [];
+		const workspace = object(object(object(tomlTable(read(manifest))?.tool).uv).workspace);
+		const directory = parentDirectory(manifest);
+		if (!Array.isArray(workspace.members)) return [];
+		return [{
+			prefix: directory ? `${directory}/` : '',
+			members: strings(workspace.members),
+			exclude: strings(workspace.exclude),
+		}];
+	});
 	const globs = [
 		...strings(Array.isArray(workspaces) ? workspaces : object(workspaces).packages),
 		...strings(Result.isSuccess(pnpm) ? pnpm.success.packages : undefined),
@@ -70,5 +80,7 @@ export function workspaceMembers(read: Read, paths: readonly string[]): (path: s
 	return path =>
 		!/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(path)
 		&& (cargo(path) || inWorkspace(path, included, negated)
-			|| inWorkspace(path, strings(uv.members), strings(uv.exclude)));
+			|| uvWorkspaces.some(({ prefix, members, exclude }) =>
+				path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, exclude)
+			));
 }

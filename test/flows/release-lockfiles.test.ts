@@ -169,3 +169,37 @@ test('uv workspace source paths resolve to the named member of an external works
 		'consumer/uv.lock',
 	]);
 });
+
+test('uv preparation selects consumers with direct local-file requirements', () => {
+	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'pyproject.toml': manifest,
+		'consumer/pyproject.toml': '[project]\ndependencies = ["widget @ file://${PROJECT_ROOT}/.."]\n',
+		'consumer/uv.lock': '',
+		'remote/pyproject.toml': '[project]\ndependencies = ["widget @ https://example.invalid/widget.whl"]\n',
+		'remote/uv.lock': '',
+	});
+	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'remote/uv.lock'])).toEqual(['consumer/uv.lock']);
+});
+
+test('snapshot recovers excluded members claimed by a nested uv workspace', async () => {
+	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const input = snapshot({
+		'pyproject.toml': manifest,
+		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["fixtures/*"]\nexclude = ["fixtures/ignored"]\n',
+		'app/fixtures/demo/pyproject.toml': '[tool.uv.sources]\nwidget = { path = "../../.." }\n',
+		'app/fixtures/ignored/pyproject.toml': '[project]\nname = "ignored"\n',
+		'app/uv.lock': '',
+	});
+	const loaded = await Effect.runPromise(buildSnapshot({
+		repository: input.repository,
+		sha: input.sha,
+		entries: Object.keys(input.files).map(path => ({ path, type: 'blob' as const, mode: '100644' })),
+		read: path => Effect.succeed(input.files[path] ?? ''),
+	}));
+	expect(loaded.files['app/fixtures/demo/pyproject.toml']).toBeDefined();
+	expect(loaded.files['app/fixtures/ignored/pyproject.toml']).toBeUndefined();
+	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(loaded, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
+});

@@ -56,21 +56,43 @@ function uvWorkspaceTarget(snapshot: Snapshot, directory: string, name: string, 
 	return undefined;
 }
 
+function uvRequirements(manifest: Record<string, unknown> | undefined): string[] {
+	const project = object(manifest?.project);
+	return [
+		...strings(project.dependencies),
+		...strings(uvSettings(manifest)['dev-dependencies']),
+		...Object.values(object(project['optional-dependencies'])).flatMap(strings),
+		...Object.values(object(manifest?.['dependency-groups'])).flatMap(strings),
+	];
+}
+
+function uvDirectPaths(manifest: Record<string, unknown> | undefined, directory: string): (string | undefined)[] {
+	return uvRequirements(manifest).flatMap(requirement => {
+		const ref = /^[a-z0-9_.-]+(?:\[[^\]]+\])?\s*@\s*(file:[^\s;]+)/i.exec(requirement.trim())?.[1];
+		if (!ref) return [];
+		const local = /^file:\/\/\$\{PROJECT_ROOT\}(?:\/(.*))?$/i.exec(ref);
+		// Unresolvable local references are not evidence that the lock is independent.
+		if (!local) return [undefined];
+		try {
+			const relative = decodeURIComponent(local[1] ?? '');
+			const target = walkRelative(directory, relative);
+			return [target.escaped || /[\\\0]/.test(relative) ? undefined : target.path];
+		} catch {
+			return [undefined];
+		}
+	});
+}
+
 function uvSources(snapshot: Snapshot, directory: string) {
 	const manifest = tomlTable(snapshot.files[pyproject(directory)]);
-	const project = object(manifest?.project);
 	const uv = uvSettings(manifest);
 	const workspace = uvWorkspace(snapshot, directory);
 	const sources = new Map<string, { base: string; source: unknown }>();
 	if (workspace && workspace.root !== directory) {
-		const requirements = [
-			...strings(project.dependencies),
-			...strings(uv['dev-dependencies']),
-			...Object.values(object(project['optional-dependencies'])).flatMap(strings),
-			...Object.values(object(manifest?.['dependency-groups'])).flatMap(strings),
-		];
 		const names = new Set(
-			requirements.map(requirement => normalizePythonName(/^[a-z0-9_.-]+/i.exec(requirement.trim())?.[0] ?? '')),
+			uvRequirements(manifest).map(requirement =>
+				normalizePythonName(/^[a-z0-9_.-]+/i.exec(requirement.trim())?.[0] ?? '')
+			),
 		);
 		for (const [name, source] of Object.entries(object(workspace.uv.sources))) {
 			const normalized = normalizePythonName(name);
@@ -111,6 +133,7 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 					return target.escaped ? [] : [target.path];
 				})
 			);
+			targets.push(...uvDirectPaths(tomlTable(snapshot.files[path]), directory));
 			links.set(directory, targets);
 		}
 		return targets.some(target => target === undefined || visit(target, seen));
