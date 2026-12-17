@@ -68,7 +68,7 @@ function uvRequirements(manifest: Record<string, unknown> | undefined): string[]
 
 function uvDirectPaths(manifest: Record<string, unknown> | undefined, directory: string): (string | undefined)[] {
 	return uvRequirements(manifest).flatMap(requirement => {
-		const ref = /^[a-z0-9_.-]+(?:\[[^\]]+\])?\s*@\s*(file:[^\s;]+)/i.exec(requirement.trim())?.[1];
+		const ref = /^[a-z0-9_.-]+(?:\s*\[[^\]]+\])?\s*@\s*(file:[^\s;]+)/i.exec(requirement.trim())?.[1];
 		if (!ref) return [];
 		const local = /^file:\/\/\$\{PROJECT_ROOT\}(?:\/(.*))?$/i.exec(ref);
 		// Unresolvable local references are not evidence that the lock is independent.
@@ -109,11 +109,12 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 	const changed = new Set(edits.filter(edit => /(?:^|\/)pyproject\.toml$/.test(edit.path)).map(edit => edit.path));
 	if (!changed.size) return [];
 	const links = new Map<string, (string | undefined)[]>();
-	const visit = (directory: string, seen: Set<string>): boolean => {
+	const visit = (directory: string, seen: Set<string>, referenced = false): boolean => {
 		if (seen.has(directory)) return false;
 		seen.add(directory);
 		const path = pyproject(directory);
 		if (changed.has(path)) return true;
+		if (referenced && !tomlTable(snapshot.files[path])) return true;
 		let targets = links.get(directory);
 		if (!targets) {
 			targets = [...uvSources(snapshot, directory)].flatMap(([name, { base, source }]) =>
@@ -128,25 +129,26 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 								: uvWorkspaceTarget(snapshot, root.path, name, true),
 						];
 					}
-					if (typeof path !== 'string' || path.startsWith('/')) return [];
+					if (typeof path !== 'string') return [];
+					if (path.startsWith('/')) return [undefined];
 					const target = walkRelative(base, path);
-					return target.escaped ? [] : [target.path];
+					return [target.escaped ? undefined : target.path];
 				})
 			);
 			targets.push(...uvDirectPaths(tomlTable(snapshot.files[path]), directory));
 			links.set(directory, targets);
 		}
-		return targets.some(target => target === undefined || visit(target, seen));
+		return targets.some(target => target === undefined || visit(target, seen, true));
 	};
 	return locks.filter(path => {
 		if (!/(?:^|\/)uv\.lock$/.test(path)) return false;
 		const directory = parentDirectory(path);
 		const seen = new Set<string>();
-		if (visit(directory, seen)) return true;
+		if (visit(directory, seen, snapshot.paths.includes(pyproject(directory)))) return true;
 		const workspace = uvWorkspace(snapshot, directory);
-		return workspace?.root === directory && Object.keys(snapshot.files).some(path => {
+		return workspace?.root === directory && snapshot.paths.some(path => {
 			const member = parentDirectory(path);
-			return path === pyproject(member) && workspace.includes(member) && visit(member, seen);
+			return path === pyproject(member) && workspace.includes(member) && visit(member, seen, true);
 		});
 	});
 }
@@ -163,7 +165,11 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 	for (const path of cargoLocks) {
 		const before = snapshot.files[path];
 		const after = versions && before !== undefined ? updateCargoLock(before, versions, snapshot, path) : undefined;
-		if (after === undefined || before === undefined) {
+		// Promotion must read managed edits back through GitHub Contents (1 MiB limit).
+		if (
+			after === undefined || before === undefined
+			|| (after !== before && new TextEncoder().encode(after).length > 1_048_576)
+		) {
 			// A lock rooted elsewhere can still record a local package via a path dependency.
 			affected.add(path);
 		} else if (after !== before && !otherEdits.has(path)) {

@@ -174,13 +174,23 @@ test('uv preparation selects consumers with direct local-file requirements', () 
 	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
 	const input = snapshot({
 		'pyproject.toml': manifest,
-		'consumer/pyproject.toml': '[project]\ndependencies = ["widget @ file://${PROJECT_ROOT}/.."]\n',
+		'consumer/pyproject.toml': '[project]\ndependencies = ["widget[extra] @ file://${PROJECT_ROOT}/.."]\n',
 		'consumer/uv.lock': '',
+		'spaced/pyproject.toml': '[project]\ndependencies = ["widget [extra] @ file://${PROJECT_ROOT}/.."]\n',
+		'bridge-consumer/pyproject.toml':
+			'[project]\ndependencies = ["bridge @ file://${PROJECT_ROOT}/../fixtures/bridge"]\n',
 		'remote/pyproject.toml': '[project]\ndependencies = ["widget @ https://example.invalid/widget.whl"]\n',
 		'remote/uv.lock': '',
 	});
 	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
-	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'remote/uv.lock'])).toEqual(['consumer/uv.lock']);
+	expect(
+		planLockfileEdits(input, edits, [
+			'consumer/uv.lock',
+			'spaced/uv.lock',
+			'bridge-consumer/uv.lock',
+			'remote/uv.lock',
+		]),
+	).toEqual(['consumer/uv.lock', 'spaced/uv.lock', 'bridge-consumer/uv.lock']);
 });
 
 test('snapshot recovers excluded members claimed by a nested uv workspace', async () => {
@@ -189,17 +199,40 @@ test('snapshot recovers excluded members claimed by a nested uv workspace', asyn
 		'pyproject.toml': manifest,
 		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["fixtures/*"]\nexclude = ["fixtures/ignored"]\n',
 		'app/fixtures/demo/pyproject.toml': '[tool.uv.sources]\nwidget = { path = "../../.." }\n',
+		'app/fixtures/demo/bun.lock': '',
 		'app/fixtures/ignored/pyproject.toml': '[project]\nname = "ignored"\n',
 		'app/uv.lock': '',
 	});
-	const loaded = await Effect.runPromise(buildSnapshot({
+	const source = {
 		repository: input.repository,
 		sha: input.sha,
 		entries: Object.keys(input.files).map(path => ({ path, type: 'blob' as const, mode: '100644' })),
-		read: path => Effect.succeed(input.files[path] ?? ''),
-	}));
+		read: (path: string) => Effect.succeed(input.files[path] ?? null),
+		tags: () => Effect.succeed([]),
+	};
+	const loaded = await Effect.runPromise(buildSnapshot(source));
 	expect(loaded.files['app/fixtures/demo/pyproject.toml']).toBeDefined();
 	expect(loaded.files['app/fixtures/ignored/pyproject.toml']).toBeUndefined();
+	expect(loaded.files['app/fixtures/demo/bun.lock']).toBeUndefined();
 	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
 	expect(planLockfileEdits(loaded, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
+	const incomplete = await Effect.runPromise(buildSnapshot({
+		...source,
+		read: path =>
+			path === 'app/fixtures/demo/pyproject.toml'
+				? Effect.fail(precondition('Read failed'))
+				: source.read(path),
+	}));
+	expect(incomplete.files['app/fixtures/demo/pyproject.toml']).toBeUndefined();
+	expect(planLockfileEdits(incomplete, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
+});
+
+test('managed Cargo lock rewrite must fit the GitHub Contents read limit', () => {
+	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
+	const header = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const lock = header + '#' + 'a'.repeat(1_048_576 - header.length - 2) + '\n';
+	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': lock });
+	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.10.0') }];
+	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
+	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
 });

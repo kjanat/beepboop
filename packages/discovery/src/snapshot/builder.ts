@@ -2,7 +2,7 @@ import { Effect, Result } from 'effect';
 import { goMainSources } from '@/discovery/domain/analysis/binary-candidates.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { pkgbuildFile } from '@/discovery/domain/managers/pkgbuild.ts';
-import { workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
+import { nestedUvMembers, workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
 import { bindInputs, matrixCombinations, substitute } from '@/discovery/domain/release-graph/bindings.ts';
 import {
 	actionBindings,
@@ -259,12 +259,16 @@ export function buildSnapshot(
 		const fetched = [...new Set([...extraPaths, ...included.filter(path => !blank.has(path))])];
 		if (fetched.length > discoveryFileLimit) return yield* precondition('Discovery file limit exceeded');
 		const read = new Map<string, string>();
-		const readAll = (paths: readonly string[], optional = false) =>
+		const readAll = (paths: readonly string[], optional?: 'unsupported' | 'any') =>
 			Effect.forEach(
 				paths,
 				path =>
 					source.read(path).pipe(
-						Effect.catch(error => optional && isUnsupportedFile(error) ? Effect.succeed(null) : Effect.fail(error)),
+						Effect.catch(error =>
+							optional === 'any' || (optional === 'unsupported' && isUnsupportedFile(error))
+								? Effect.succeed(null)
+								: Effect.fail(error)
+						),
 						Effect.tap(text =>
 							Effect.sync(() => {
 								if (text === null) return;
@@ -308,8 +312,19 @@ export function buildSnapshot(
 			const optional = [...blank]
 				.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
 				.slice(0, Math.min(optionalCargoLockLimit, Math.max(0, discoveryFileLimit - requested.size)));
-			yield* readAll(optional, true);
+			yield* readAll(optional, 'unsupported');
 			for (const path of optional) requested.add(path);
+		}
+		// Nested uv claims provide dependency evidence, not new lockfile write targets.
+		while (requested.size < discoveryFileLimit) {
+			const member = nestedUvMembers(path => read.get(path), [...read.keys()]);
+			const batch = blobs.filter(path =>
+				!requested.has(path) && excluded.test(path) && path.endsWith('/pyproject.toml')
+				&& member(parentDirectory(path))
+			).slice(0, discoveryFileLimit - requested.size);
+			if (!batch.length) break;
+			for (const path of batch) requested.add(path);
+			yield* readAll(batch, 'any');
 		}
 		const files: Record<string, string> = {};
 		for (const path of blobs) {
