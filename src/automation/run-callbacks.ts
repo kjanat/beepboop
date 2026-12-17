@@ -125,7 +125,9 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						'Waiting for the release workflow to finish before registering its tag workflow',
 					);
 				}
-				if (parent.state !== 'succeeded') return yield* precondition('Execution dependencies have not succeeded');
+				if (parent.releaseCancelledBy || parent.state !== 'succeeded') {
+					return yield* precondition('Execution dependencies have not succeeded');
+				}
 				const sameRunRelease = yield* executionId(
 					execution.repositoryId,
 					execution.stream,

@@ -16,6 +16,7 @@ import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { wakeDue } from '@/release/adapters/do/keys.ts';
+import { releaseCancelled, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
@@ -53,6 +54,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 	/** Persist wake-ups separately so failed delivery survives Worker restarts. */
 	readonly wake: Effect.Effect<void, DomainError>;
 	readonly deliver: (now: number) => Effect.Effect<void, DomainError>;
+	readonly cancel: (preparationId: ExecutionId) => Effect.Effect<void, DomainError>;
 	readonly resume: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly rateLimited: (
 		execution: Execution,
@@ -71,6 +73,11 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 			const launcher = yield* ReleaseSetWorkflowLauncher;
 
 			const record = sets.get;
+			// A queued Workflow step can outlive termination. Check the durable preparation on replay.
+			const cancelled = (id: ExecutionId) =>
+				executions.stored(id).pipe(
+					Effect.map(preparation => preparation?.releaseCancelledBy !== undefined),
+				);
 			const put = Effect.fnUntraced(function*(preparationId: ExecutionId, value: ReleaseSetRecord) {
 				const preparation = yield* executions.get(preparationId);
 				yield* executions.commit([
@@ -82,6 +89,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				if (!release || release.workflowId !== workflowId) {
 					return yield* precondition('Release Workflow identity mismatch');
 				}
+				if (yield* cancelled(preparationId)) return yield* precondition(releaseCancelled);
 				return yield* Effect.forEach(
 					release.ids,
 					id =>
@@ -152,6 +160,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				start: Effect.fnUntraced(function*(preparationId: ExecutionId, target: string) {
 					const now = yield* Clock.currentTimeMillis;
 					const preparation = yield* executions.get(preparationId);
+					if (preparation.releaseCancelledBy) return yield* precondition(releaseCancelled);
 					if (yield* automation.suspended(preparation.repositoryId)) {
 						return yield* precondition('Repository is suspended');
 					}
@@ -245,7 +254,9 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						Effect.andThen(executions.get(id)),
 						Effect.map(execution => execution.state),
 					),
-				interrupted: (preparationId, workflowId) => workflowError(preparationId, workflowId, interruption),
+				interrupted: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
+					if (!(yield* cancelled(preparationId))) yield* workflowError(preparationId, workflowId, interruption);
+				}),
 				complete: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
 					for (const operation of yield* operations(preparationId, workflowId)) {
 						if ((yield* executions.get(operation.id)).state !== 'succeeded') {
@@ -258,8 +269,13 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				}),
 				wake: Effect.gen(function*() {
 					const now = yield* Clock.currentTimeMillis;
-					const active = (yield* sets.all).filter(({ record: release }) => release.workflowId && !release.completed);
-					yield* sets.wakeAll(active.map(({ preparationId }) => preparationId), now);
+					const active: ExecutionId[] = [];
+					for (const { preparationId, record: release } of yield* sets.all) {
+						if (release.workflowId && !release.completed && !(yield* cancelled(preparationId))) {
+							active.push(preparationId);
+						}
+					}
+					yield* sets.wakeAll(active, now);
 				}),
 				deliver: Effect.fnUntraced(function*(now: number) {
 					for (const entry of yield* sets.wakes) {
@@ -272,7 +288,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						if (wakeDue(wake) > now) continue;
 						const release = yield* record(preparationId);
 						const workflowId = release?.workflowId;
-						if (!release || !workflowId || release.completed) {
+						if (!release || !workflowId || release.completed || (yield* cancelled(preparationId))) {
 							yield* sets.clearWake(preparationId);
 							continue;
 						}
@@ -290,14 +306,24 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						);
 					}
 				}),
+				cancel: Effect.fnUntraced(function*(preparationId: ExecutionId) {
+					yield* sets.clearWake(preparationId);
+					const release = yield* record(preparationId);
+					if (!release?.started || !release.workflowId || release.completed) return;
+					const instance = yield* launcher.get(release.workflowId);
+					if ((yield* instance.status) === 'active') yield* instance.terminate;
+				}),
 				resume: Effect.fnUntraced(function*(execution: Execution) {
-					const releaseSet = execution.releaseSet;
-					const workflowId = releaseSet?.workflowId;
-					if (!releaseSet || !workflowId) return;
+					const preparationId = releaseSetPreparationId(execution);
+					if (!preparationId || (yield* cancelled(preparationId))) return;
+					const release = yield* record(preparationId);
+					const workflowId = release?.workflowId;
+					if (!release || !workflowId || release.completed) return;
+					if (!release.started) return yield* sets.wakeAll([preparationId], yield* Clock.currentTimeMillis);
 					const instance = yield* launcher.get(workflowId);
 					if ((yield* instance.status) === 'interrupted') {
 						yield* instance.restart;
-						yield* workflowError(releaseSet.preparationId, workflowId, undefined);
+						yield* workflowError(preparationId, workflowId, undefined);
 					}
 				}),
 				rateLimited: Effect.fnUntraced(function*(execution: Execution, runId: number, limited: readonly number[]) {

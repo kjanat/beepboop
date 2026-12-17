@@ -357,6 +357,7 @@ export class AutomationService {
 				unchangedSince(this.gateway, repository, repositoryId, commit, target, paths),
 			preparationResults: (repositoryId, stream, version) =>
 				this.coordinators.preparationResults(repositoryId, stream, version),
+			releaseStopped: this.coordinators.releaseStopped,
 			preparationVersions: (repositoryId, stream) => this.coordinators.preparationVersions(repositoryId, stream),
 			releaseExecutions: (repositoryId, stream, version) =>
 				this.coordinators.releaseExecutions(repositoryId, stream, version),

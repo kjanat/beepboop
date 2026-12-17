@@ -75,8 +75,10 @@ export interface ExecutionActions {
 
 export function executionActions(execution: Execution): ExecutionActions {
 	return {
-		retryable: Boolean(execution.workflow) && retiredStates.includes(execution.state)
-			&& !(execution.operation === prepareOperation && !execution.preparation),
+		retryable: (execution.state === 'succeeded' && Boolean(execution.releaseCancelledBy))
+			|| (execution.preparation?._tag === 'Managed' && Boolean(execution.cancelledBy))
+			|| (Boolean(execution.workflow) && retiredStates.includes(execution.state)
+				&& !(execution.operation === prepareOperation && !execution.preparation)),
 		checksStop: execution.operation === releaseOperation && stoppedByGates(execution)
 			&& (execution.state === 'awaiting-approval'
 				|| (execution.state === 'failed' && execution.attempts === 0 && execution.approvedAt === undefined)),

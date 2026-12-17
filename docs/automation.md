@@ -853,6 +853,19 @@ An ambiguous workflow dispatch offers reconciliation. If a release was
 cancelled before its first dispatch, retrying it waits for you to publish it
 again.
 
+In **Workflow runs**, use **Cancel run** to stop one operation or **Cancel
+release** to stop the whole version in that repository and stream. For a
+monorepo release, **Cancel release** covers all package groups prepared
+together. Beepboop stops queued work and asks GitHub to cancel active runs.
+Later pushes, tag registrations and delayed callbacks cannot restart the
+stopped release. GitHub may still start workflows from its own triggers.
+
+An explicit cancellation shows **Cancelled**. If a package has already reached
+a public registry, the release keeps **Needs attention** because cancellation
+cannot undo publication. **Retry** reopens the release for new work and retries
+the selected run. Other cancelled runs stay cancelled. Retrying a completed
+stage resumes downstream work without publishing that stage again.
+
 A release is the commit that set its version: the merge of the version PR, the
 version commit Beepboop pushed, or the first pushed commit with the new
 version. Commits you add to the version PR before you merge it belong to that
@@ -870,8 +883,9 @@ the workflow commit. A later commit that changes one of those gets its own
 release, and the earlier release can no longer publish while the later one
 still matches the head. The merge of the version PR or the start of the
 release does not publish that new release; with `version-pr-merged` it waits
-for you to publish it. A cancelled or failed release does not hold its
-version, so the next push creates a new one, which can take over its tag. A
+for you to publish it. A failed or individually cancelled run does not hold its
+version, so the next push can create a new release that takes over its tag.
+**Cancel release** blocks this until you explicitly resume the release. A
 stream whose packages depend on another
 stream's package waits for that stream's pending release of the version in
 the manifests, also when the two version commits differ.

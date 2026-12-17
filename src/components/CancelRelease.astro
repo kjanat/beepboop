@@ -1,0 +1,21 @@
+---
+import { routes } from '@/contract/routes.ts';
+
+interface Props {
+	id: string;
+	target: string;
+}
+const { id, target } = Astro.props;
+---
+<form
+	data-action="cancel"
+	data-target={target}
+	method="post"
+	action={routes.executionsCancel.path}
+>
+	<input type="hidden" name="id" value={id}>
+	<input type="hidden" name="scope" value="release">
+	<button aria-label={`Cancel release for ${target}`} aria-haspopup="dialog">
+		Cancel release
+	</button>
+</form>

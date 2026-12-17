@@ -31,6 +31,7 @@ export interface ReleaseSetWorkflowInstance {
 	readonly status: Effect.Effect<ReleaseSetWorkflowStatus, DomainError>;
 	readonly notify: (execution: ExecutionId) => Effect.Effect<void, DomainError>;
 	readonly restart: Effect.Effect<void, DomainError>;
+	readonly terminate: Effect.Effect<void, DomainError>;
 }
 
 export class ReleaseSetWorkflowLauncher extends Context.Service<ReleaseSetWorkflowLauncher, {
@@ -47,6 +48,7 @@ export class ReleaseSetWorkflowLauncher extends Context.Service<ReleaseSetWorkfl
 					),
 					notify: execution => fromPromise(() => instance.sendEvent({ type: execution, payload: {} })),
 					restart: fromPromise(() => instance.restart()),
+					terminate: fromPromise(() => instance.terminate()),
 				}))),
 		});
 	}

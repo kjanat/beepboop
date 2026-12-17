@@ -37,6 +37,7 @@ export const auditActions = [
 	'credential.reveal',
 	'execution.backfill',
 	'execution.cancel',
+	'execution.cancel-release',
 	'execution.checks.rerun',
 	'execution.checks.skip',
 	'execution.prepare',

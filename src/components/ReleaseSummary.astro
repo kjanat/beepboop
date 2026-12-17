@@ -3,12 +3,12 @@ import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import Commit from '@/components/Commit.astro';
 import Field from '@/components/Field.astro';
-import { executionTone, publicationTone } from '@/contract/views.ts';
+import { publicationTone } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import { executionHref } from '@/server/sections.ts';
-import { executionLabel, releaseStatus } from '@/server/views/tone.ts';
+import { executionLabel, releaseStatus, runTone } from '@/server/views/tone.ts';
 
 interface Props {
 	releases: ReleaseSummary[];
@@ -50,7 +50,7 @@ const { releases } = Astro.props;
 				<li class="execution-link">
 					{executionLabel(execution.operation)}
 					<Badge
-						tone={executionTone[execution.state]}
+						tone={runTone(execution)}
 						label={executionStateLabel(execution)}
 					/>
 					<Arrow

@@ -36,6 +36,12 @@ import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
+import {
+	releaseCancelled,
+	releaseScope,
+	releaseSetPreparationId,
+	versionScope,
+} from '@/release/domain/cancellation.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
 	currentWorkflowRedispatchable,
@@ -54,11 +60,13 @@ import {
 	withoutApprovalRequest,
 } from '@/release/domain/execution/transitions.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
+import { releaseEventId } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
+import { canCancelRelease } from '@/release/domain/summaries.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
-import { Executions, RepositoryRevisions } from '@/release/services/coordinator/executions.ts';
+import { Executions, RepositoryRevisions, ResumingExecution } from '@/release/services/coordinator/executions.ts';
 import { SubscriptionIssues } from '@/release/services/coordinator/subscription-issues.ts';
 
 function startedPreparation(prior: Execution, started: ReleaseStarted): Execution {
@@ -76,6 +84,11 @@ function startedPreparation(prior: Execution, started: ReleaseStarted): Executio
 
 export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly execution: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
+	readonly releaseStopped: (
+		repositoryId: number,
+		stream: StreamName,
+		version: string,
+	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
 		stream: StreamName,
@@ -105,7 +118,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		actor: Actor,
 		tagSnapshot?: string,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly cancel: (id: string, actor: Actor) => Effect.Effect<Execution, DomainError>;
+	readonly cancel: (id: string, actor: Actor, scope?: 'release') => Effect.Effect<Execution, DomainError>;
 	readonly wake: Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/ExecutionControl') {
 	static readonly layer = Layer.effect(
@@ -333,14 +346,71 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				},
 			);
 
+			const stopGitHubRun = Effect.fnUntraced(function*(execution: Execution, runId: number) {
+				const token = yield* gateway.token(execution.repository, execution.repositoryId, {
+					contents: 'read',
+					actions: 'write',
+				});
+				const read = readWorkflowRunById(gateway, execution.repository, runId, token);
+				if ((yield* read).status === 'completed') return;
+				const cancelled = yield* Effect.result(cancelWorkflowRun(gateway, execution.repository, runId, token));
+				// Completion may have raced the cancellation request.
+				if (cancelled._tag === 'Failure' && (yield* read).status !== 'completed') return yield* cancelled.failure;
+			});
+			const cancelRelease = Effect.fnUntraced(function*(anchor: Execution, actor: Actor) {
+				const scope = releaseScope(anchor);
+				const members = (yield* executions.all).filter(entry => releaseScope(entry) === scope);
+				const preparationId = releaseSetPreparationId(anchor);
+				if (!anchor.releaseCancelledBy && !canCancelRelease(members)) {
+					return yield* precondition('This release has no remaining work to cancel');
+				}
+				const now = yield* Clock.currentTimeMillis;
+				// Commit the stop before contacting GitHub. Even a failed cancellation request
+				// must leave every sibling and future registration unable to start work.
+				const [first, ...rest] = members.map((entry): Committed => {
+					const stopped = entry.state === 'succeeded' || entry.cancelledBy ? entry : cancelledBy(entry, actor);
+					return {
+						entity: 'execution',
+						id: entry.id,
+						repositoryId: entry.repositoryId,
+						value: { ...stopped, releaseCancelledBy: entry.releaseCancelledBy ?? actor, updatedAt: now },
+					};
+				});
+				if (!first) return yield* precondition('Unknown release');
+				if (!anchor.releaseCancelledBy) {
+					yield* executions.commit([first, ...rest], [Keyspace.write(Keys.releaseStopped, scope, true)]);
+				}
+				const runs = new Set<number>();
+				const events = new Set<string>();
+				for (const entry of members) {
+					if (entry.runId && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(entry.runId);
+					if (entry.version) events.add(releaseEventId({ ...entry, version: entry.version }));
+				}
+				// Do not deliver a release notification which has not yet left the coordinator.
+				if (events.size) yield* storage.removeAll(Keys.releaseEventOutbox, [...events]);
+				const stops: Effect.Effect<void, DomainError>[] = [...runs].map(id => stopGitHubRun(anchor, id));
+				if (preparationId) stops.push(sets.cancel(preparationId));
+				const results = yield* Effect.forEach(stops, stop => Effect.result(stop), { concurrency: 4 });
+				if (!anchor.releaseCancelledBy) yield* store.audit(actor, 'execution.cancel-release', anchor.id);
+				if (results.some(result => result._tag === 'Failure')) {
+					return yield* precondition(
+						'Beepboop stopped this release, but could not confirm all workflow cancellations. Check active runs on GitHub.',
+					);
+				}
+				return yield* executions.get(anchor.id);
+			});
+
 			return ExecutionControl.of({
 				execution: executions.stored,
+				releaseStopped: (repositoryId, stream, version) =>
+					storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version)).pipe(Effect.map(Boolean)),
 				preparationVersions: stream =>
 					executions.all.pipe(
 						Effect.map(all => [
 							...new Set(
 								all.flatMap(execution =>
-									execution.stream === stream && execution.state === 'succeeded' && execution.version
+									execution.stream === stream && !execution.releaseCancelledBy && execution.state === 'succeeded'
+										&& execution.version
 										&& execution.preparation?.result
 										? [execution.version]
 										: []
@@ -382,6 +452,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
 						return yield* precondition('Execution needs exactly one runner');
 					}
+					if (yield* executions.releaseStopped(execution)) return yield* precondition(releaseCancelled);
 					const registration = inferredFromRef === undefined
 						? undefined
 						: yield* workflowRegistration(execution, inferredFromRef);
@@ -512,6 +583,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const clock = yield* Clock.Clock;
 					if (action === 'reconcile') yield* executions.releaseQuarantine(id);
 					const execution = yield* executions.get(id);
+					if (execution.releaseCancelledBy && action === 'reconcile') return yield* precondition(releaseCancelled);
 					const takeover = action === 'reconcile' || execution.operation !== releaseOperation
 						? undefined
 						: (yield* executions.all).find(other =>
@@ -526,6 +598,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
 						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
+					} else if (action === 'retry' && execution.releaseCancelledBy && execution.state === 'succeeded') {
+						// Resume downstream work without publishing a successful stage twice.
+						yield* executions.put(execution);
+						yield* wake;
 					} else if (action === 'retry') {
 						if (!retiredStates.includes(execution.state)) {
 							return yield* precondition('Only failed or cancelled executions can be retried');
@@ -536,7 +612,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (execution.artifacts.some((a) => !expiresAfter(a.expiresAt, clock.currentTimeMillisUnsafe()))) {
 							return yield* precondition('Artifacts expired; use the configured preparation/recovery producer');
 						}
-						if (execution.operation === releaseOperation && neverDispatched(execution)) {
+						if (execution.preparation?._tag === 'Managed') {
+							yield* executions.put(inState(execution, 'ready'));
+							yield* wake;
+						} else if (execution.operation === releaseOperation && neverDispatched(execution)) {
 							yield* executions.put(reopenedForApproval(execution));
 							yield* wake;
 						} else {
@@ -551,9 +630,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* sets.resume(execution);
 					yield* store.audit(actor, `execution.${action}`, id);
 					return yield* executions.get(id);
-				}),
-				cancel: Effect.fnUntraced(function*(id: string, actor: Actor) {
+				}, (work, id, action) => action === 'reconcile' ? work : Effect.provideService(work, ResumingExecution, id)),
+				cancel: Effect.fnUntraced(function*(id: string, actor: Actor, scope?: 'release') {
 					const execution = yield* executions.get(id);
+					if (scope === 'release') return yield* cancelRelease(execution, actor);
 					if (execution.state === 'succeeded' || (execution.state === 'cancelled' && !recoverable(execution))) {
 						return yield* precondition('Execution has already finished');
 					}

@@ -103,6 +103,75 @@ test('a release workflow advances each operation after its dependencies and comp
 	expect((await stored('release')).state).toBe('succeeded');
 });
 
+test('a cancelled preparation cannot launch a release set when the version PR merges later', async () => {
+	const { repository, preparation, pull, transport } = await prepareReleaseSet(world);
+	await call(routes.executionsCancel, { id: preparation.id, scope: 'release' }, transport);
+	const sourceSha = world.github.merge(repository, pull.number).sha;
+	const start = () => call(routes.releasesStartSet, { preparationId: preparation.id, sourceSha }, transport);
+	await expect(start()).rejects.toThrow('This release was cancelled');
+	await call(routes.executionsRecover, { id: preparation.id, recovery: 'retry' }, transport);
+	expect(await start()).toHaveLength(2);
+});
+
+test('cancelling a queued release set prevents a stale alarm or paced step from starting it', async () => {
+	const { repository, preparation, merged, workflowId, operation, stored, transport, idle } = await releaseSet(world, [
+		{ id: 'release', group: 'widget' },
+	]);
+	const id = operation('release').id;
+	const coordinator = world.coordinator(repository);
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	await storage.put(`execution:${id}`, {
+		...await stored('release'),
+		package: { id: 'pkg:npm/widget', manager: 'cargo' },
+	});
+	await call(routes.executionsCancel, { id, scope: 'release' }, transport);
+	const wake = `release-wake:${preparation.id}`;
+	await coordinator.wake();
+	expect(await storage.get(wake)).toBeUndefined();
+	await storage.put(wake, true);
+	await world.wait(1000);
+	expect(await storage.get(wake)).toBeUndefined();
+	expect(world.releaseWorkflow.instances.has(workflowId)).toBe(false);
+	await expect(coordinator.startReleaseSet(preparation.id, merged.sha)).rejects.toThrow('This release was cancelled');
+	await expect(coordinator.reservePublishSlot(preparation.id, workflowId, id)).rejects.toThrow(
+		'This release was cancelled',
+	);
+	expect(world.budgets.calls).toHaveLength(0);
+	expect(world.github.dispatches).toHaveLength(0);
+	await call(routes.executionsRecover, { id, recovery: 'retry' }, transport);
+	await world.wait(1000);
+	await idle();
+	expect((await stored('release')).state).toBe('awaiting-approval');
+});
+
+test('release cancellation terminates the workflow and stale callbacks cannot restart it', async () => {
+	const { repository, preparation, workflowId, idle, operation, stored, transport } = await releaseSet(world);
+	await world.wait(1000);
+	await idle();
+	const id = operation('build').id;
+	const coordinator = world.coordinator(repository);
+	expect(world.github.dispatches).toHaveLength(1);
+	await call(routes.executionsCancel, { id, scope: 'release' }, transport);
+	const instance = world.releaseWorkflow.instances.get(workflowId);
+	expect(instance?.status).toBe('terminated');
+	await call(routes.executionsCancel, { id, scope: 'release' }, transport);
+	await coordinator.releaseWorkflowInterrupted(preparation.id, workflowId);
+	await expect(coordinator.advanceReleaseOperation(preparation.id, workflowId, id)).rejects.toThrow(
+		'This release was cancelled',
+	);
+	await coordinator.wake();
+	await world.wait(60_000);
+	expect(world.github.dispatches).toHaveLength(1);
+	expect((await stored('build')).state).toBe('cancelled');
+	const release = await stored('release');
+	expect(release.state).toBe('cancelled');
+	expect(release.releaseSet?.workflowError).toBeUndefined();
+	await call(routes.executionsRecover, { id, recovery: 'retry' }, transport);
+	await idle();
+	expect(instance?.restarts).toBe(1);
+	expect(instance?.status).toBe('running');
+});
+
 test('a release workflow reconciles again when its wait for an operation times out', async () => {
 	const { workflowId, idle } = await releaseSet(world);
 	await world.wait(1_000);

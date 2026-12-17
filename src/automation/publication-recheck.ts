@@ -22,7 +22,8 @@ import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 export function unresolved(execution: Execution): boolean {
-	return (execution.state === 'succeeded' || recoverable(execution)) && execution.publications.some(recheckable);
+	return !execution.releaseCancelledBy && (execution.state === 'succeeded' || recoverable(execution))
+		&& execution.publications.some(recheckable);
 }
 
 export class PublicationRecheck extends Context.Service<PublicationRecheck, {

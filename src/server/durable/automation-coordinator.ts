@@ -275,6 +275,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ repositoryId, deliveryId: id },
 		);
 	}
+	releaseStopped(repositoryId: number, stream: StreamName, version: string): Promise<boolean> {
+		return this.run(
+			ExecutionControl.use(control => control.releaseStopped(repositoryId, stream, version)),
+			'coordinator.releaseStopped',
+			{ stream, version },
+		);
+	}
 	preparationVersions(stream: StreamName): Promise<string[]> {
 		return this.run(
 			ExecutionControl.use(control => control.preparationVersions(stream)),
@@ -539,8 +546,8 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	cancel(id: ExecutionId, actor: Actor): Promise<Execution> {
-		return this.serial(ExecutionControl.use(control => control.cancel(id, actor)), 'coordinator.cancel', {
+	cancel(id: ExecutionId, actor: Actor, scope?: 'release'): Promise<Execution> {
+		return this.serial(ExecutionControl.use(control => control.cancel(id, actor, scope)), 'coordinator.cancel', {
 			executionId: id,
 		});
 	}

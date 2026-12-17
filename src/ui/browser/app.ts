@@ -755,10 +755,25 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* chooseChecks(id, clicked);
 			yield* reload;
 		} else if (action === 'cancel') {
-			yield* api(
+			const request = yield* routeRequestFromFormOrRefusal(
 				routes.executionsCancel,
-				yield* routeRequestFromFormOrRefusal(routes.executionsCancel, data, 'Run not found. Refresh the page.'),
+				data,
+				'Run not found. Refresh the page.',
 			);
+			if (
+				request.scope === 'release'
+				&& !(yield* ask(
+					`Cancel release for ${form.dataset.target}?`,
+					'Beepboop will stop new runs for this release and ask GitHub to cancel active runs. Already published packages will stay public.',
+					'Cancel release',
+					true,
+					'Keep release',
+				))
+			) {
+				requestAnimationFrame(() => form.querySelector('button')?.focus());
+				return;
+			}
+			yield* api(routes.executionsCancel, request);
 			yield* reload;
 		} else if (action === 'recovery-setup') {
 			const delivery = clicked === 'direct' || clicked === 'pull-request' ? clicked : undefined;

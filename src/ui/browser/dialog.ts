@@ -10,7 +10,7 @@ export function githubLink(label: string, href: string) {
 	return link;
 }
 
-export function ask(title: string, detail: string | HTMLElement, action: string, danger = true) {
+export function ask(title: string, detail: string | HTMLElement, action: string, danger = true, dismiss = 'Cancel') {
 	return Effect.callback<boolean>(resume => {
 		const dialog = node('dialog');
 		dialog.className = 'recovery-setup confirmation';
@@ -23,7 +23,7 @@ export function ask(title: string, detail: string | HTMLElement, action: string,
 		const actions = node('form');
 		actions.method = 'dialog';
 		actions.className = 'actions';
-		const cancel = node('button', 'Cancel');
+		const cancel = node('button', dismiss);
 		cancel.autofocus = true;
 		const proceed = node('button', action);
 		proceed.className = danger ? 'danger' : 'primary';

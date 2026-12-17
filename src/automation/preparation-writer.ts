@@ -37,7 +37,18 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 					?? execution.configuration.streams[execution.stream]?.prepare.versionPrMerge;
 				if (result.kind === 'commit' || result.autoMerge || !method || method === 'manual') return Effect.void;
 				return background.fork(
-					enableAutoMerge(gateway, execution.repository, execution.repositoryId, result.url, method, 'version PR').pipe(
+					Effect.gen(function*() {
+						// Auto-merge retries run outside the coordinator lock.
+						if (yield* executions.releaseStopped(execution)) return;
+						return yield* enableAutoMerge(
+							gateway,
+							execution.repository,
+							execution.repositoryId,
+							result.url,
+							method,
+							'version PR',
+						);
+					}).pipe(
 						retryTransient<DomainError>({
 							attempts: 3,
 							delay: 1000,
@@ -46,7 +57,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 						Effect.flatMap(merge =>
 							lock.serialized(Effect.gen(function*() {
 								const current = yield* executions.get(execution.id);
-								if (current.preparation?.result?.head !== result.head) return;
+								if (!merge || current.releaseCancelledBy || current.preparation?.result?.head !== result.head) return;
 								yield* executions.put(preparationFinished(current, { ...result, autoMerge: merge }));
 							}))
 						),

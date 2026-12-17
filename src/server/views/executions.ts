@@ -1,5 +1,4 @@
 import type { Status, Tone } from '@/contract/views.ts';
-import { executionTone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
 import {
@@ -26,7 +25,7 @@ import { pipelineStages } from '@/release/domain/stages.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import { byAge, checksPolicy, executionStateLabel, publishesAutomatically } from '@/release/domain/summaries.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
-import { releaseStatus, shownReason } from '@/server/views/tone.ts';
+import { releaseStatus, runTone, shownReason } from '@/server/views/tone.ts';
 
 export function isReleaseExecution(execution: Execution): boolean {
 	return execution.operation === prepareOperation || execution.operation === releaseOperation
@@ -181,9 +180,8 @@ export function pipeline(release: ReleaseSummary, now: number) {
 			)
 		);
 		newest.push(...current);
-		const execution =
-			[...current].sort((x, y) => urgency.indexOf(executionTone[x.state]) - urgency.indexOf(executionTone[y.state]))[0];
-		const tone: Tone = execution ? executionTone[execution.state] : 'neutral';
+		const execution = [...current].sort((x, y) => urgency.indexOf(runTone(x)) - urgency.indexOf(runTone(y)))[0];
+		const tone: Tone = execution ? runTone(execution) : 'neutral';
 		const attempts = Math.max(
 			0,
 			...[...targets.values()].map(executions =>

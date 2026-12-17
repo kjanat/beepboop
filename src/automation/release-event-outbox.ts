@@ -25,7 +25,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			const history = yield* ReconcileHistory;
 
 			const completedExecutions = Effect.fnUntraced(function*(execution: Execution) {
-				if (!execution.version) return;
+				if (execution.releaseCancelledBy || !execution.version) return;
 				const required = execution.releaseSet?.mustPublish
 					?? execution.configuration.streams[execution.stream]?.mustPublish
 					?? [];

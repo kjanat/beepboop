@@ -190,6 +190,7 @@ export const loaders = {
 						now: clock.currentTimeMillisUnsafe(),
 						executions: executionRows,
 						repositories: repositoryRows.readable.map(entry => entry.name).sort(),
+						inventory: repositoryRows.readable,
 						platformParents: new Map(
 							repositoryRows.readable.map(entry => [entry.id, platformParents(entry.inventory.packages)]),
 						),

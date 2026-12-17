@@ -74,6 +74,11 @@ export interface PushReleaseStartPorts {
 		stream: StreamName,
 		version: string,
 	) => Effect.Effect<PreparationOutcome[], DomainError>;
+	readonly releaseStopped: (
+		repositoryId: number,
+		stream: StreamName,
+		version: string,
+	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly releaseExecutions: (
 		repositoryId: number,
@@ -262,6 +267,9 @@ export class PushReleaseStarts {
 				}
 				const version = unreleasedManifestVersion(packages);
 				if (!version || manifestProblems(repository.inventory, packages).length) continue;
+				// Skip a stopped version without interrupting discovery of other streams.
+				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
+				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
 				const { started, merge, held, snapshot } = yield* this.releaseSource(
 					repository,
 					name,

@@ -11,6 +11,7 @@ const auditActionLabels = {
 	'credential.reveal': 'Credential revealed',
 	'execution.backfill': 'Backfill run observed',
 	'execution.cancel': 'Run cancelled',
+	'execution.cancel-release': 'Release cancelled',
 	'execution.checks.rerun': 'Failed checks rerun',
 	'execution.checks.skip': 'Checks skipped',
 	'execution.prepare': 'Version preparation started',
