@@ -319,24 +319,6 @@ export function releaseSetTargets(
 	});
 }
 
-/** Bind release execution to the merged version PR. */
-function mergedPreparationPull(
-	gateway: RepositoryGateway,
-	repository: string,
-	repositoryId: number,
-	result: { url: string; head: string },
-	token: string,
-): Effect.Effect<{ mergeSha: string; base: string; defaultBranch: string; head: string }, DomainError> {
-	return Effect.gen(function*() {
-		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
-		const { number, base } = pull;
-		const mergeSha = pull.merged === true ? yield* gateway.mergeCommit(repository, number, token) : undefined;
-		if (!mergeSha) {
-			return yield* precondition('The version PR is not merged');
-		}
-		return { mergeSha, base: base.ref, defaultBranch: base.repo.default_branch, head: pull.head.sha };
-	});
-}
 export function preparedSnapshot(
 	gateway: RepositoryGateway,
 	repository: string,
@@ -354,43 +336,28 @@ export function preparedSnapshot(
 		return { snapshot, workflowBranch: target === merged ? undefined : branch };
 	});
 }
+/** The recorded PR identifies the release even when its branch was rebased. */
 export function preparationMerge(
 	gateway: RepositoryGateway,
 	repository: string,
 	repositoryId: number,
-	result: { url: string; head: string },
+	result: { url: string },
 	target: string,
-): Effect.Effect<{ sha: string; extended: boolean } | undefined, DomainError> {
+): Effect.Effect<string | undefined, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
-		const pull = yield* mergedPreparationPull(gateway, repository, repositoryId, result, token);
-		if (pull.base !== pull.defaultBranch) return undefined;
-		const extended = pull.head !== result.head;
-		if (extended) {
-			const carried = yield* readEndpoint(
-				gateway,
-				comparisonSchema,
-				token,
-				'GET /repos/{owner}/{repo}/compare/{basehead}',
-				{
-					...restRepository(repository),
-					basehead: `${yield* Effect.fromResult(sha(result.head))}...${yield* Effect.fromResult(sha(pull.head))}`,
-				},
-			);
-			if (carried.status !== 'ahead') {
-				return yield* precondition('The merged version PR no longer carries its version commit');
-			}
-		}
+		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
+		if (pull.base.ref !== pull.base.repo.default_branch) return undefined;
+		const mergeSha = pull.merged ? yield* gateway.mergeCommit(repository, pull.number, token) : undefined;
+		if (!mergeSha) return yield* precondition('The version PR is not merged');
 		const comparison = yield* readEndpoint(
 			gateway,
 			comparisonSchema,
 			token,
 			'GET /repos/{owner}/{repo}/compare/{basehead}',
-			{ ...restRepository(repository), basehead: `${pull.mergeSha}...${yield* Effect.fromResult(sha(target))}` },
+			{ ...restRepository(repository), basehead: `${mergeSha}...${yield* Effect.fromResult(sha(target))}` },
 		);
-		return comparison.status === 'identical' || comparison.status === 'ahead'
-			? { sha: pull.mergeSha, extended }
-			: undefined;
+		return comparison.status === 'identical' || comparison.status === 'ahead' ? mergeSha : undefined;
 	});
 }
 /** Resume only the exact commit checkpointed before branch publication. */

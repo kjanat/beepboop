@@ -180,32 +180,48 @@ test('a start from the dashboard opens the version PR, and its merge publishes w
 	await publishedOnce(api, repository, 'dashboard');
 });
 
-test('a started version PR that gained another commit waits for approval when merged', async () => {
-	const { repository, api } = await configured([{ via: 'dashboard' }], 'via-version-pr');
-	await release(fromDashboard, repository.id);
+test('a CLI start publishes the edited version PR once the squash merge passes checks', async () => {
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
+	await release(api, repository.id);
 	await world.wait(16_000);
 	const [pull] = repository.pulls;
 	if (!pull) throw new Error('No version PR');
 	world.github.push(repository, { 'CHANGELOG.md': '# 1.0.1\n' }, 'Write the release notes', pull.head.ref);
 	const merged = world.github.merge(repository, pull.number, 'squash');
-	passChecks(repository, merged.sha);
+	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	const [releaseExecution, ...more] = await releaseExecutions(api);
-	expect(more).toEqual([]);
-	expect([
-		releaseExecution?.sourceSha,
-		releaseExecution?.state,
-		releaseExecution?.approvedBy,
-		releaseExecution?.started,
-	]).toEqual([
-		merged.sha,
-		'awaiting-approval',
-		undefined,
-		undefined,
-	]);
+	expect((await releaseExecutions(api))[0]).toMatchObject({ sourceSha: merged.sha, approvedBy: 'start' });
 	expect(repository.runs).toEqual([]);
+	passChecks(repository, merged.sha);
+	await world.wait(60_000);
+	await publishedOnce(api, repository, 'cli');
 });
+
+for (const version of ['1.0.1', '1.0.2']) {
+	test(`a rewritten version PR keeps the start only for the requested version (merged ${version})`, async () => {
+		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
+		await release(api, repository.id);
+		await world.wait(16_000);
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		repository.refs.set(`heads/${pull.head.ref}`, world.github.head(repository));
+		world.github.push(repository, { 'package.json': npmManifest('widget', version) }, 'Rewrite the PR', pull.head.ref);
+		const merged = world.github.merge(repository, pull.number);
+		passChecks(repository, merged.sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+		const [current] = await releaseExecutions(api);
+		expect(current).toMatchObject({ sourceSha: merged.sha, version });
+		if (version === '1.0.1') {
+			await publishedOnce(api, repository, 'cli');
+		} else {
+			expect(current?.state).toBe('awaiting-approval');
+			expect(current).not.toHaveProperty('started');
+			expect(repository.runs).toEqual([]);
+		}
+	});
+}
 
 test('merging a version PR releases a mixed manifest and already-tagged Go stream', async () => {
 	const repository = widget(world.github, { configured: false });

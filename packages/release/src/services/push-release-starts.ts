@@ -59,9 +59,9 @@ export interface PushReleaseStartPorts {
 	readonly preparationMerge: (
 		repository: string,
 		repositoryId: number,
-		result: Pick<PreparationResult, 'url' | 'head'>,
+		result: Pick<PreparationResult, 'url'>,
 		target: string,
-	) => Effect.Effect<{ sha: string; extended: boolean } | undefined, DomainError>;
+	) => Effect.Effect<string | undefined, DomainError>;
 	readonly unchangedSince: (
 		repository: string,
 		repositoryId: number,
@@ -110,12 +110,12 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { started, result } of results) {
 				if (!started) continue;
-				const merge = result.kind === 'commit'
+				const sha = result.kind === 'commit'
 					? (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target))
-						? { sha: result.head, extended: false }
+						? result.head
 						: undefined
 					: yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
-				if (merge && !merge.extended) return { sha: merge.sha, started };
+				if (sha) return { sha, started };
 			}
 			return undefined;
 		}).pipe(
@@ -143,7 +143,7 @@ export class PushReleaseStarts {
 						)
 					),
 				);
-				if (merge) return merge.sha;
+				if (merge) return merge;
 			}
 			return undefined;
 		});
