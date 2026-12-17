@@ -261,3 +261,28 @@ test('npm local path consumers keep independent-root locks for preparation', () 
 		'independent/package-lock.json',
 	])).toEqual(['consumer/package-lock.json', 'bridge/bun.lock', 'workspace/pnpm-lock.yaml']);
 });
+
+test('snapshot supplies nested pnpm workspace declarations to lockfile planning', async () => {
+	const manifest = '{"name":"widget","version":"1.0.0"}';
+	const input = snapshot({
+		'package.json': manifest,
+		'app/package.json': '{"name":"app"}',
+		'app/pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+		'app/packages/child/package.json': '{"dependencies":{"widget":"file:../../.."}}',
+		'app/pnpm-lock.yaml': '',
+		'other/pnpm-workspace.yml': "packages:\n  - 'packages/*'\n  - '!packages/ignored'\n",
+		'other/packages/ignored/package.json': '{"dependencies":{"widget":"file:../../.."}}',
+		'other/pnpm-lock.yaml': '',
+	});
+	const loaded = await Effect.runPromise(buildSnapshot({
+		repository: input.repository,
+		sha: input.sha,
+		entries: Object.keys(input.files).map(path => ({ path, type: 'blob' as const, mode: '100644' })),
+		read: (path: string) => Effect.succeed(input.files[path] ?? null),
+		tags: () => Effect.succeed([]),
+	}));
+	const edits = [{ path: 'package.json', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(loaded, edits, ['app/pnpm-lock.yaml', 'other/pnpm-lock.yaml'])).toEqual([
+		'app/pnpm-lock.yaml',
+	]);
+});

@@ -50,7 +50,7 @@ const discoveryFileLimit = 400;
 const optionalCargoLockLimit = 32;
 const contents: readonly RegExp[] = [
 	new RegExp(`^${escapeRegExp(configurationPath)}$`),
-	/^pnpm-workspace\.ya?ml$/,
+	/(?:^|\/)pnpm-workspace\.ya?ml$/,
 	/^actions\/(?:begin|prepare|report)\/action\.ya?ml$/,
 	pkgbuildFile,
 	...managerNames.flatMap(name => managerSpec(name).manifests),
