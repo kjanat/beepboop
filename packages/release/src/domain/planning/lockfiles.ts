@@ -8,7 +8,7 @@ import { yaml } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
-import { cargoVersionChanges, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
+import { cargoVersionChanges, changesCargoOverride, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
 import { updateUvLock } from '@/release/domain/planning/uv-lock.ts';
 
 const lockfileManagers = managerNames.map(managerSpec).filter(spec => spec.lockfiles.length > 0);
@@ -242,12 +242,16 @@ function missedCargoVersions(explicit: Edit, after: string): string[] | undefine
 	});
 }
 
-export function planLockfileEdits(
+export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
+	return inspectLocks(snapshot, edits, lockfiles).unresolved;
+}
+
+function inspectLocks(
 	snapshot: Snapshot,
 	edits: Edit[],
 	lockfiles: readonly string[],
 	notify?: (message: string) => void,
-): string[] {
+) {
 	const affected = new Set([
 		...affectedLockfiles(lockfiles, edits),
 		...uvPathConsumers(snapshot, edits, lockfiles),
@@ -257,6 +261,7 @@ export function planLockfileEdits(
 		? lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
 		: [];
 	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
+	let resolutionChanged = false;
 	const extra: Edit[] = [];
 	for (const path of new Set([...affected, ...cargoLocks])) {
 		const before = snapshot.files[path];
@@ -267,6 +272,11 @@ export function planLockfileEdits(
 		const cargo = /(?:^|\/)Cargo\.lock$/.test(path);
 		if (cargo && !cargoLocks.length) {
 			affected.delete(path);
+			continue;
+		}
+		if (cargo && versions && changesCargoOverride(snapshot, path, versions)) {
+			resolutionChanged = true;
+			affected.add(path);
 			continue;
 		}
 		const after = cargo
@@ -290,7 +300,7 @@ export function planLockfileEdits(
 			const explicit = merged.get(edit.path);
 			if (explicit && explicit.after !== edit.after) {
 				const missed = edit.path.endsWith('Cargo.lock') ? missedCargoVersions(explicit, edit.after) : undefined;
-				if (!missed) return [edit.path];
+				if (!missed) return { unresolved: [edit.path], resolutionChanged: false };
 				if (missed.length) {
 					notices.push(
 						`Updated ${missed.join(', ')} in ${edit.path}. The explicit version rule missed ${
@@ -304,7 +314,7 @@ export function planLockfileEdits(
 		edits.splice(0, edits.length, ...merged.values());
 		for (const notice of notices) notify?.(notice);
 	}
-	return [...affected];
+	return { unresolved: [...affected], resolutionChanged };
 }
 
 // Invalid lock data is a source error. Running a preparation job is only
@@ -344,7 +354,8 @@ function constraintsChanged(edit: Edit) {
 }
 export const planLocks = Effect.fn('planLocks')(
 	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[], notify: (message: string) => void) {
-		const unresolved = planLockfileEdits(snapshot, edits, lockfiles, notify);
+		const { unresolved, resolutionChanged } = inspectLocks(snapshot, edits, lockfiles, notify);
+		if (resolutionChanged) return true;
 		if (!unresolved.length) return false;
 		const changed = Result.try(() => edits.some(constraintsChanged));
 		if (Result.isSuccess(changed) && changed.success) return true;

@@ -121,7 +121,7 @@ function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 	for (const path of queue) {
 		if (reached.has(path)) continue;
 		const manifest = tomlTable(snapshot.files[path]);
-		if (!manifest || manifest.patch || manifest.replace) {
+		if (!manifest) {
 			complete = false;
 			continue;
 		}
@@ -150,6 +150,24 @@ function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 		}
 	}
 	return { reached, complete };
+}
+
+// A path override participates in Cargo's source selection. A new version
+// of that target can invalidate a replacement or change the selected source.
+export function changesCargoOverride(
+	snapshot: Snapshot,
+	lockfile: string,
+	changes: ReadonlyMap<string, PackageChange>,
+) {
+	const directory = parentDirectory(lockfile);
+	const root = tomlTable(snapshot.files[manifestPath(directory)]);
+	const overrides = [object(root?.replace), ...Object.values(object(root?.patch)).map(object)];
+	return overrides.some(table => Object.values(table).some(value => {
+		const location = object(value).path;
+		if (typeof location !== 'string') return false;
+		const target = walkRelative(directory, location);
+		return !target.escaped && changes.has(manifestPath(target.path));
+	}));
 }
 
 export function updateCargoLock(

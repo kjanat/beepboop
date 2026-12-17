@@ -622,3 +622,33 @@ source = "registry+https://example.org"
 	);
 	expect(Result.isFailure(conflict)).toBe(true);
 });
+
+test.each([
+	'[patch.crates-io]\nhelper = { path = "vendor/helper" }',
+	'[replace]\n"helper:1.0.0" = { path = "vendor/helper" }',
+])(
+	'Cargo can bump a project with an unchanged override and delegate changes to the override itself (%s)',
+	async override => {
+		const files = {
+			'Cargo.toml': '[package]\nname = "app"\nversion = "1.0.0"\n[dependencies]\nhelper = "1"\n' + override + '\n',
+			'vendor/helper/Cargo.toml': '[package]\nname = "helper"\nversion = "1.0.0"\n',
+			'Cargo.lock':
+				'version = 4\n[[package]]\nname = "app"\nversion = "1.0.0"\ndependencies = ["helper"]\n[[package]]\nname = "helper"\nversion = "1.0.0"\n',
+		};
+		const snapshot = {
+			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
+			sha: 'a'.repeat(40),
+			files,
+			paths: Object.keys(files),
+		};
+		const rule = (path: string) => decodeSync(versionFileSchema, { path, format: 'toml', key: ['package', 'version'] });
+		const direct = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [rule('Cargo.toml')]));
+		expect(direct.requiresPreparation).toBe(false);
+		expect(direct.edits.find(edit => edit.path === 'Cargo.lock')?.after).toBe(
+			files['Cargo.lock'].replace('1.0.0', '1.1.0'),
+		);
+		const delegated = await Effect.runPromise(planVersionFiles(snapshot, '2.0.0', [rule('vendor/helper/Cargo.toml')]));
+		expect(delegated.requiresPreparation).toBe(true);
+		expect(delegated.edits.map(edit => edit.path)).toEqual(['vendor/helper/Cargo.toml']);
+	},
+);
