@@ -398,3 +398,21 @@ test('a change to an external dependency leaves every lock to the resolver', () 
 	).toEqual(locks);
 	expect(edits).toHaveLength(1);
 });
+
+test('Yarn Classic omits local workspace pins but retains external resolutions', () => {
+	const source = '# yarn lockfile v1\n\n';
+	const root = '{"private":true,"workspaces":["lib"],"dependencies":{"lib":"1.0.0"}}';
+	const lib = '{"name":"lib","version":"1.0.0"}';
+	const files = { 'package.json': root, 'lib/package.json': lib, 'yarn.lock': source };
+	expect(managedBump(files, ['package.json', 'lib/package.json'], ['yarn.lock'])['yarn.lock']).toBe(source);
+	const edits = Object.entries(files).filter(([path]) => path !== 'yarn.lock').map(([path, before]) => ({
+		path,
+		before,
+		after: before.replace('1.0.0', '1.1.0'),
+	}));
+	expect(
+		planLockfileEdits(snapshot({ ...files, 'yarn.lock': source + 'lib@1.0.0:\n  version "1.0.0"\n' }), edits, [
+			'yarn.lock',
+		]),
+	).toEqual(['yarn.lock']);
+});

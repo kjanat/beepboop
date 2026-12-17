@@ -1,8 +1,8 @@
 import type { ParseError } from 'jsonc-parser';
 import { applyEdits, findNodeAtLocation, getNodeValue, parseTree } from 'jsonc-parser';
 import { isScalar, parseDocument } from 'yaml';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
-import type { Edit } from '@/domain/inventory.ts';
+import { inWorkspace, object } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
@@ -117,11 +117,31 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 	return applyEdits(source, replacements);
 }
 
+// Yarn Classic omits workspace links from its lock. Both ends must be
+// workspace members and the old descriptor must not resolve externally.
+function classicWorkspace(source: string, root: string, changes: Map<string, Change>, files: Snapshot['files']) {
+	const prefix = root ? `${root}/` : '';
+	const manifest = object(JSON.parse(files[`${prefix}package.json`] ?? '{}'));
+	const patterns = Array.isArray(manifest.workspaces) ? manifest.workspaces : object(manifest.workspaces).packages;
+	const globs: string[] = Array.isArray(patterns) ? patterns.filter(item => typeof item === 'string') : [];
+	const members = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(/^\.\//, ''));
+	const excluded = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1));
+	const includes = (path: string) =>
+		path === root || path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, excluded);
+	for (const [directory, change] of changes) {
+		if (!includes(directory)) continue;
+		for (const pin of change.pins) {
+			if (!includes(pin.target) || changes.get(pin.target)?.old !== pin.old.replace(/^[~^]/, '')) return;
+			if (source.includes(`${pin.name}@${pin.old}`)) return;
+		}
+	}
+	return source;
+}
+
 // pnpm importers and Yarn workspace locators normally carry no project version.
 // Only rewrite specifiers that still resolve to the same local workspace.
 function workspaceLock(source: string, root: string, changes: Map<string, Change>, yarn: boolean) {
 	if (![...changes.values()].some(change => change.pins.length)) return source;
-	if (yarn && source.includes('# yarn lockfile v1')) return;
 	const doc = parseDocument(source);
 	if (doc.errors.length) return;
 	const data = object(doc.toJS({ maxAliasCount: 0 }));
@@ -188,11 +208,19 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 	return parseDocument(next).errors.length ? undefined : next;
 }
 
-export function updateJavascriptLock(path: string, source: string, edits: readonly Edit[]): string | undefined {
+export function updateJavascriptLock(
+	path: string,
+	source: string,
+	edits: readonly Edit[],
+	files: Snapshot['files'],
+): string | undefined {
 	try {
 		const changes = changesFor(edits);
 		if (!changes || !source.trim()) return;
 		const root = parentDirectory(path);
+		if (path.endsWith('yarn.lock') && /^# yarn lockfile v1\s*$/m.test(source)) {
+			return classicWorkspace(source, root, changes, files);
+		}
 		if (path.endsWith('pnpm-lock.yaml') || path.endsWith('yarn.lock')) {
 			return workspaceLock(source, root, changes, path.endsWith('yarn.lock'));
 		}

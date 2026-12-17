@@ -251,7 +251,7 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 			? versions && updateCargoLock(before, versions, snapshot, path)
 			: path.endsWith('uv.lock')
 			? updateUvLock(path, before, edits)
-			: updateJavascriptLock(path, before, edits);
+			: updateJavascriptLock(path, before, edits, snapshot.files);
 		// Managed preparation reads the edited file back through GitHub Contents.
 		if (after === undefined || (after !== before && new TextEncoder().encode(after).length > 1_048_576)) {
 			affected.add(path);
