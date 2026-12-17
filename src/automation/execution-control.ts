@@ -377,17 +377,18 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					};
 				});
 				if (!first) return yield* precondition('Unknown release');
-				if (!anchor.releaseCancelledBy) {
-					yield* executions.commit([first, ...rest], [Keyspace.write(Keys.releaseStopped, scope, true)]);
-				}
 				const runs = new Set<number>();
 				const events = new Set<string>();
 				for (const entry of members) {
 					if (entry.runId && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(entry.runId);
 					if (entry.version) events.add(releaseEventId({ ...entry, version: entry.version }));
 				}
-				// Do not deliver a release notification which has not yet left the coordinator.
-				if (events.size) yield* storage.removeAll(Keys.releaseEventOutbox, [...events]);
+				if (!anchor.releaseCancelledBy) {
+					yield* executions.commit(
+						[first, ...rest],
+						[Keyspace.write(Keys.releaseStopped, scope, { events: [...events] })],
+					);
+				}
 				const stops: Effect.Effect<void, DomainError>[] = [...runs].map(id => stopGitHubRun(anchor, id));
 				if (preparationId) stops.push(sets.cancel(preparationId));
 				const results = yield* Effect.forEach(stops, stop => Effect.result(stop), { concurrency: 4 });

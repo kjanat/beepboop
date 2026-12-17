@@ -15,6 +15,7 @@ import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { releaseEventId } from '@/release/domain/identity-keys.ts';
 import { releaseSummaries } from '@/release/domain/summaries.ts';
 import { executionCard, pipeline } from '@/server/views/executions.ts';
 
@@ -236,6 +237,41 @@ test('later pushes cannot recreate a stopped release, but another version can st
 		['1.2.0', 'awaiting-approval'],
 		['1.1.0', 'cancelled'],
 	]);
+});
+
+test('a release stop holds pending notifications until Retry and never replays acknowledged events', async () => {
+	const { repository, coordinator, execution } = await fixture();
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	const version = defined(execution.version);
+	const id = releaseEventId({ ...execution, version });
+	const event = {
+		id,
+		source: repository.name,
+		event: 'release' as const,
+		version,
+		release: {
+			id,
+			repository: { id: repository.id, name: repository.name },
+			stream: execution.stream,
+			commit: execution.sourceSha,
+			version,
+			artifacts: [],
+			publications: [publishedReceipt],
+		},
+	};
+	const { storage } = world.coordinators.instance(String(repository.id));
+	await storage.put(`release-event:${id}`, event);
+	await storage.put(`release-emitted:${id}`, true);
+	const unrelated = { ...event, id: 'release:other' };
+	await storage.put('release-event:other', unrelated);
+	await coordinator.cancel(execution.id, actor, 'release');
+	expect(await coordinator.releaseEvents()).toEqual([unrelated]);
+	await coordinator.recover(execution.id, 'retry', actor);
+	expect(await coordinator.releaseEvents()).toContainEqual(event);
+	await coordinator.acknowledgeReleaseEvent(id);
+	await coordinator.cancel(execution.id, actor, 'release');
+	await coordinator.recover(execution.id, 'retry', actor);
+	expect(await coordinator.releaseEvents()).toEqual([unrelated]);
 });
 
 test('GitHub cancellation failure leaves the stop in place and the request can be repeated', async () => {

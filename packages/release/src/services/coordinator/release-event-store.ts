@@ -27,8 +27,18 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 							Keyspace.write(Keys.releaseEmitted, event.id, true),
 						],
 					),
-				pending: limit =>
-					storage.list(Keys.releaseEventOutbox, limit).pipe(Effect.map(entries => entries.map(entry => entry.value))),
+				pending: Effect.fnUntraced(function*(limit: number) {
+					let entries = yield* storage.list(Keys.releaseEventOutbox, limit);
+					if (!entries.length) return [];
+					// Leave undelivered events in the outbox until Retry lifts the stop.
+					// An acknowledgement can still remove an event already in flight.
+					const stops = yield* storage.list(Keys.releaseStopped);
+					const held = new Set(stops.flatMap(stop => stop.value?.events ?? []));
+					if (entries.length === limit && entries.some(entry => held.has(entry.id))) {
+						entries = yield* storage.list(Keys.releaseEventOutbox, limit + held.size);
+					}
+					return entries.filter(entry => !held.has(entry.id)).slice(0, limit).map(entry => entry.value);
+				}),
 				acknowledge: id => storage.remove(Keys.releaseEventOutbox, id),
 			});
 		}),

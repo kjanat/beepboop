@@ -183,7 +183,7 @@ export class Executions extends Context.Service<Executions, {
 					// Lift the release-wide block atomically with the selected retry. Other
 					// cancelled runs stay cancelled until explicitly retried.
 					const scope = releaseScope(previous);
-					extra.push(Keyspace.write(Keys.releaseStopped, scope, false));
+					extra.push(Keyspace.write(Keys.releaseStopped, scope, null));
 					for (const sibling of (yield* read).executions) {
 						if (sibling.id === execution.id || !sibling.releaseCancelledBy || releaseScope(sibling) !== scope) continue;
 						const { releaseCancelledBy: _stopped, ...value } = sibling;
