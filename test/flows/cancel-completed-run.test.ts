@@ -244,6 +244,54 @@ test('a stopped version blocks branch observations and registrations that take i
 	expect((await begin()).status).toBe(200);
 });
 
+test('Cancel release stops an already observed manifest publication and its queued continuation', async () => {
+	const run = await beginTagRun(world, {
+		publish: { ...tagObserver, ref: 'main' },
+		mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', publications: [], needs: ['publish'] },
+	});
+	const coordinator = world.coordinator(run.repository);
+	const stream = defaultStreamName, sourceSha = run.ready.sha, version = '1.2.0';
+	const parent = await coordinator.enqueue(
+		await world.run(createExecution(run.ready, {
+			stream,
+			sourceSha,
+			version,
+			operation: 'release',
+			trigger: { kind: 'release', version, sourceSha },
+		})),
+	);
+	const github = defined(run.repository.runs.find(entry => entry.id === run.identity.runId));
+	github.headBranch = 'main';
+	const trigger = { kind: 'observed' as const, runId: github.id };
+	const publish = await world.run(
+		createExecution(run.ready, { stream, sourceSha, trigger, operation: 'publish', observed: true }),
+	);
+	await coordinator.enqueue({
+		...inState(publish, 'running'),
+		refNamespace: 'heads',
+		runId: github.id,
+		runAttempt: 1,
+		publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
+	});
+	const mirror = await coordinator.enqueue(
+		await world.run(createExecution(run.ready, {
+			stream,
+			sourceSha,
+			trigger,
+			operation: 'mirror',
+		})),
+	);
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	await coordinator.cancel(parent.id, actor, 'release');
+	expect(github.conclusion).toBe('cancelled');
+	for (const entry of [publish, mirror]) {
+		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	}
+	await coordinator.recover(parent.id, 'retry', actor);
+	expect((await coordinator.execution(publish.id))?.releaseCancelledBy).toBeUndefined();
+	expect((await coordinator.execution(mirror.id))?.state).toBe('cancelled');
+});
+
 test('later pushes cannot recreate a stopped release, but another version can still start', async () => {
 	const session = await world.cliSession();
 	const api = bearer(world, session);

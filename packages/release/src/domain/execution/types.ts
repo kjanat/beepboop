@@ -101,6 +101,7 @@ export interface ReleaseStarted {
 }
 export interface ExecutionCommonFields {
 	releaseCancelledBy?: Actor;
+	releaseStopScope?: string;
 	preparation?: Preparation;
 	releaseSet?: {
 		preparationId: ExecutionId;

@@ -189,8 +189,10 @@ export class Executions extends Context.Service<Executions, {
 				Object.assign(execution, identifyExecution(execution));
 				const previous = yield* stored(execution.id);
 				const reopening = previous?.releaseCancelledBy && (yield* ResumingExecution) === execution.id;
-				if (reopening) delete execution.releaseCancelledBy;
-				else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
+				if (reopening) {
+					delete execution.releaseCancelledBy;
+					delete execution.releaseStopScope;
+				} else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
 					return yield* precondition(releaseCancelled);
 				}
 				const following = yield* continuations(execution);
@@ -212,7 +214,7 @@ export class Executions extends Context.Service<Executions, {
 					extra.push(...yield* stopWrites(scope, members));
 					for (const sibling of members) {
 						if (sibling.id === execution.id) continue;
-						const { releaseCancelledBy: _stopped, ...value } = sibling;
+						const { releaseCancelledBy: _stopped, releaseStopScope: _scope, ...value } = sibling;
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
 				}

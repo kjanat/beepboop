@@ -38,6 +38,7 @@ import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import {
+	cancellationMembers,
 	releaseCancelled,
 	releaseScope,
 	releaseSetPreparationId,
@@ -361,7 +362,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			});
 			const cancelRelease = Effect.fnUntraced(function*(anchor: Execution, actor: Actor) {
 				const scope = releaseScope(anchor);
-				const members = (yield* executions.all).filter(entry => releaseScope(entry) === scope);
+				const members = cancellationMembers(anchor, yield* executions.all);
 				const preparationId = releaseSetPreparationId(anchor);
 				if (!anchor.releaseCancelledBy && !canCancelRelease(members)) {
 					return yield* precondition('This release has no remaining work to cancel');
