@@ -10,6 +10,7 @@ import {
 } from '@/domain/execution-state-groups.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
+import { waitingCheckNames } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
@@ -121,14 +122,17 @@ export function executionCard(execution: Execution, now: number) {
 	const approving = execution.state === 'awaiting-approval';
 	const automatic = publishesAutomatically(execution);
 	const preparation = execution.preparation?.result;
-	const reason = shownReason(execution.reason);
+	const reason = approving && waitingCheckNames(execution).length ? undefined : shownReason(execution.reason);
 	const origin = execution.started
 		? [`Started from ${startOriginLabels[execution.started.via]}.`]
 		: execution.approvedBy === mergeApprover
 		? ['You merged the version PR.']
 		: [];
 	const wait = automatic
-		? { fact: reason ?? executionStateLabel(execution), detail: [...origin, `${checksPolicy}.`].join(' ') }
+		? {
+			fact: reason ?? 'The release workflow will start automatically once checks pass.',
+			detail: [...origin, `${checksPolicy}.`].join(' '),
+		}
 		: undefined;
 	const shownFailure = execution.state !== 'succeeded' || execution.reason === runFailedNote ? reason : undefined;
 	return {

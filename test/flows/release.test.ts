@@ -115,7 +115,7 @@ test('a managed release travels from discovery to a verified publication', async
 		return response;
 	});
 	const readiness = await api('/api/executions/approval-readiness', { id: releaseExecution.id });
-	expect(readiness.body).toEqual({ problems: [], blocked: [] });
+	expect(readiness.body).toEqual({ pending: [], failed: [], blocked: [] });
 	expect(peak).toBeGreaterThanOrEqual(4);
 	failing = true;
 	const unreadable = await api('/api/executions/approval-readiness', { id: releaseExecution.id });
@@ -1192,11 +1192,17 @@ test('an execution that publishes once its checks pass is not waiting for the us
 			},
 		},
 	};
-	const runs = [waiting, started, pushed];
+	const queued = {
+		...waiting,
+		id: executionIdOf('queued'),
+		approvalRequest: { sourceSha: waiting.sourceSha, actor: { kind: 'admin' as const, subject: 'octo' } },
+	};
+	const runs = [waiting, started, pushed, queued];
 	expect(runs.map(entry => [entry.id, needingUser(runs).has(entry.id), executionStateLabel(entry)])).toEqual([
 		['waiting', true, 'waiting for you to publish'],
 		['started', false, 'waiting for checks'],
 		['pushed', false, 'waiting for checks'],
+		['queued', false, 'waiting for checks'],
 	]);
 	const [release] = releaseSummaries([started]);
 	if (!release) throw new Error('No release');
@@ -1205,13 +1211,18 @@ test('an execution that publishes once its checks pass is not waiting for the us
 		label: 'waiting for checks',
 		detail: `${checksPolicy}\n0 of 1 required publications verified`,
 	});
-	const [checking] = releaseSummaries([{ ...started, reason: 'publish running' }]);
+	const checkingRelease: Execution = {
+		...started,
+		reason: 'publish running',
+		gateFindings: [{ kind: 'checks-running', checks: ['publish'] }],
+	};
+	const [checking] = releaseSummaries([checkingRelease]);
 	if (!checking) throw new Error('No release');
-	expect(releaseStatus(checking).label).toBe('publish running');
+	expect(releaseStatus(checking).label).toBe('waiting for checks');
 	const [hashed] = releaseSummaries([{ ...started, reason: `commit check error: ${'f'.repeat(40)}` }]);
 	expect(hashed && releaseStatus(hashed).label).toBe(`commit check error: ${'f'.repeat(12)}`);
-	expect(executionCard({ ...started, reason: 'publish running' }, Date.now()).wait).toEqual({
-		fact: 'publish running',
+	expect(executionCard(checkingRelease, Date.now()).wait).toEqual({
+		fact: 'The release workflow will start automatically once checks pass.',
 		detail: `${checksPolicy}.`,
 	});
 	expect(executionCard(started, Date.now()).automatic).toBe(true);
@@ -1260,7 +1271,7 @@ test('the execution card note follows the wait, the approval, the failure and th
 	const now = Date.now();
 	const note = (execution: Execution) => executionCard(execution, now).note;
 	expect([
-		note({ ...inState(finished, 'awaiting-approval'), approvedBy: 'start', reason: 'publish running' }),
+		note({ ...inState(finished, 'awaiting-approval'), approvedBy: 'start' }),
 		note(inState(finished, 'awaiting-approval')),
 		note({ ...inState(finished, 'failed'), reason: 'workflow failed' }),
 		note({ ...inState(finished, 'succeeded'), reason: 'ignored' }),
@@ -1268,7 +1279,7 @@ test('the execution card note follows the wait, the approval, the failure and th
 		note(inState(finished, 'verifying')),
 		note(inState(finished, 'running')),
 	]).toEqual([
-		'publish running',
+		'The release workflow will start automatically once checks pass.',
 		undefined,
 		'workflow failed',
 		'Run complete.',

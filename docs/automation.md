@@ -726,7 +726,7 @@ release on the executions page shows the same choices as buttons:
   running gates that stop it. The activity log names who skipped them.
 - **Always release without the check** switches the failed gates off for every
   later release of the stream. The repositories page lists them under
-  **Release gates** with **Switch on**.
+  **Release gates** with **Restore gate**.
 - **Stop** leaves the release stopped.
 
 `beepboop executions checks ID --choice rerun`, `skip` or `always` makes the same
@@ -748,18 +748,38 @@ metadata.
 
 ### Release gates
 
-The repositories page lists the release gates of each stream under **Release
-gates**: the commit signature, each check on the commit, the commit status and
-the package metadata. It shows each gate's state on the commit of the waiting
-or stopped release, or on the inspected commit when no release waits. **Switch
-off** makes every later release of the stream ignore that gate, and **Switch
-on** undoes it. Beepboop stores the choice on the server and leaves
-`.github/beepboop.json` as it is. A switched-off check stays listed when the
-commit lacks it. The activity log records who switched each gate, and the
-approval of a release names each failing or running gate it ignored. With the
-package metadata gate off, `actions/publish` publishes a package that lacks
-metadata. Manifest
-problems and more than 100 check runs always stop a release.
+While the dashboard shows **waiting for checks**, the release workflow has
+yet to start. Follow a check's link to its GitHub Actions run. For example,
+`Deploy Site / publish` means the `publish` job in the `Deploy Site` workflow.
+The release gets its own run link when GitHub starts it.
+
+Beepboop matches checks to Actions runs by GitHub check suite, repository
+and commit. A check without a matching run still counts toward approval.
+Beepboop cannot link to or rerun it.
+
+Automatic releases continue when the checks pass. For a manual release,
+**Publish when checks pass** queues approval for the displayed commit. If a
+check fails, Beepboop drops the queued approval. A running check alone never
+prompts you to override it.
+
+Expand **Checks this release waited for** to open earlier runs. **Skip gate**
+and **Restore gate** change the stream setting for that check name. The
+release card offers them only when the name identifies one current job from
+the same workflow. For checks outside Actions, the exact check run must
+still be current. Beepboop rechecks the commit and job when you click.
+
+On the repositories page, **Release gates** lists the commit signature,
+checks, commit status and package metadata for each stream. It shows the
+commit of the waiting or stopped release, or the inspected commit when no
+release waits. **Skip gate** applies to every later release of the stream
+until you select **Restore gate**. A skipped name applies to all jobs with
+that name, even if a different workflow uses it later. Beepboop stores the
+choice on the server and leaves `.github/beepboop.json` as it is. A skipped
+check stays listed when the commit lacks it. The activity log records who
+changed each gate. The release approval lists any failed or running checks
+it ignored. With the package metadata gate off, `actions/publish` publishes
+a package that lacks metadata. Manifest problems and more than 100 check
+runs always stop a release.
 
 `beepboop release` and the dashboard start a release on every stream that can
 publish one shared version. For a stream that writes its version only to

@@ -880,7 +880,8 @@ test('no approval overrides a version tag on another commit, and the CLI cancels
 	const conflict = `Version tag v1.2.4 already targets ${before.slice(0, 12)}`;
 	expect(await Effect.runPromise(client.call(routes.executionsApprovalReadiness, { id: releaseExecution.id }))).toEqual(
 		{
-			problems: [],
+			pending: [],
+			failed: [],
 			blocked: [`${conflict}. Release a new version.`],
 		},
 	);
@@ -1540,7 +1541,7 @@ test('release shows the wait for checks and stops with the failing check', async
 	const head = world.github.head(repository);
 	expect(result.activity).toContainEqual({
 		type: 'spinner:update',
-		text: `${head.slice(0, 12)}: test running`,
+		text: `Waiting for checks on ${head.slice(0, 12)}: test`,
 	});
 	expect(result.activity.map(event => event.type)).toContain('spinner:fail');
 	expect(result.stderr.join('')).toBe('checks failed: test\n');

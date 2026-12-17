@@ -449,16 +449,16 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				approvalReadiness: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);
 					if (execution.state !== 'awaiting-approval') {
-						return { problems: [], blocked: ['This release is not waiting for you to publish it'] };
+						return { pending: [], failed: [], blocked: ['This release is not waiting for you to publish it'] };
 					}
-					const [conflict, incomplete, problems] = yield* Effect.all([
+					const [conflict, incomplete, checks] = yield* Effect.all([
 						refs.tagProblem(execution),
 						gate.metadataBlocks(execution),
-						Effect.result(gate.problems(execution)),
+						Effect.result(gate.checks(execution)),
 					], { concurrency: 'unbounded' });
-					if (conflict) return { problems: [], blocked: [`${conflict}. Release a new version.`] };
-					if (incomplete.length) return { problems: [], blocked: incomplete };
-					return { problems: yield* Effect.fromResult(problems), blocked: [] };
+					if (conflict) return { pending: [], failed: [], blocked: [`${conflict}. Release a new version.`] };
+					if (incomplete.length) return { pending: [], failed: [], blocked: incomplete };
+					return { ...yield* Effect.fromResult(checks), blocked: [] };
 				}),
 				binaryProgress: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);
