@@ -100,7 +100,8 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 
 	const edits = yield* fileEdits(snapshot.files, changed);
 	const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-	const requiresPreparation = !deferLocks && (yield* planLocks(snapshot, edits, lockfiles));
+	const requiresPreparation = !deferLocks
+		&& (yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.push(message)));
 	if (requiresPreparation) {
 		diagnostics.push(
 			'Preparation workflow must regenerate lockfiles and generated version carriers before the release',

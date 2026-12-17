@@ -570,3 +570,55 @@ test('pattern replacement edits only the named capture when the same version app
 	expect(Result.isSuccess(result)).toBe(true);
 	expect(content).toBe('😀 1.0.0 -> 1.1.0');
 });
+
+test('a partial Cargo.lock text rule cannot leave a private workspace member behind', async () => {
+	const files = {
+		'Cargo.toml': '[workspace]\nmembers = ["public", "private", "other"]\n[workspace.package]\nversion = "1.0.0"\n',
+		'public/Cargo.toml': '[package]\nname = "widget"\nversion.workspace = true\n',
+		'private/Cargo.toml': '[package]\nname = "session"\nversion.workspace = true\npublish = false\n',
+		'other/Cargo.toml': '[package]\nname = "other"\nversion = "1.0.0"\n',
+		'Cargo.lock': `version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+[[package]]
+name = "session"
+version = "1.0.0"
+[[package]]
+name = "other"
+version = "1.0.0"
+[[package]]
+name = "remote"
+version = "1.0.0"
+source = "registry+https://example.org"
+`,
+	};
+	const snapshot = {
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	};
+	const version = decodeSync(versionFileSchema, {
+		path: 'Cargo.toml',
+		format: 'toml',
+		key: ['workspace', 'package', 'version'],
+	});
+	const rule = (name: string) =>
+		decodeSync(versionFileSchema, {
+			path: 'Cargo.lock',
+			format: 'text',
+			prefix: `name = "${name}"\nversion = "`,
+			suffix: '"',
+		});
+	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [version, rule('widget')]));
+	expect(plan.edits.filter(edit => edit.path === 'Cargo.lock').map(edit => edit.after)).toEqual([
+		files['Cargo.lock'].replace('1.0.0', '1.1.0').replace('1.0.0', '1.1.0'),
+	]);
+	expect(plan.requiresPreparation).toBe(false);
+	expect(plan.diagnostics.join(' ')).toContain('session');
+	const conflict = await Effect.runPromise(
+		planVersionFiles(snapshot, '1.1.0', [version, rule('remote')]).pipe(Effect.result),
+	);
+	expect(Result.isFailure(conflict)).toBe(true);
+});

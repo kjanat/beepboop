@@ -33,14 +33,21 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 	const files = { ...snapshot.files };
 	yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));
-	const requiresPreparation = yield* planLocks(snapshot, edits, Object.keys(files).filter(isLockfile));
-	return planned(snapshot, version, edits, requiresPreparation);
+	const diagnostics: string[] = [];
+	const requiresPreparation = yield* planLocks(
+		snapshot,
+		edits,
+		Object.keys(files).filter(isLockfile),
+		message => diagnostics.push(message),
+	);
+	return planned(snapshot, version, edits, requiresPreparation, diagnostics);
 });
 function planned(
 	snapshot: Snapshot,
 	version: string,
 	edits: ReleasePlan['edits'],
 	requiresPreparation: boolean,
+	diagnostics: string[],
 ): ReleasePlan {
 	return {
 		_tag: 'Release',
@@ -52,7 +59,7 @@ function planned(
 		diagnostics: requiresPreparation
 			? ['Preparation workflow must regenerate lockfiles before the release']
 			: edits.length
-			? []
+			? diagnostics
 			: [alreadyPrepared(version, snapshot.sha)],
 		edits,
 	};

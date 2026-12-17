@@ -225,7 +225,29 @@ function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: rea
 	});
 }
 
-export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
+// An explicit rule may select only some inherited versions. Accept its edits
+// only where they agree with the complete workspace update.
+function missedCargoVersions(explicit: Edit, after: string): string[] | undefined {
+	const original = explicit.before.split('\n'), planned = after.split('\n'), selected = explicit.after.split('\n');
+	if (
+		selected.length !== original.length || planned.length !== original.length
+		|| selected.some((line, index) => line !== original[index] && line !== planned[index])
+	) return;
+	const partial = tomlTable(explicit.after)?.package;
+	const complete = tomlTable(after)?.package;
+	if (!Array.isArray(partial) || !Array.isArray(complete)) return [];
+	return complete.flatMap((entry, index) => {
+		const { name, version } = object(entry);
+		return typeof name === 'string' && version !== object(partial[index]).version ? [name] : [];
+	});
+}
+
+export function planLockfileEdits(
+	snapshot: Snapshot,
+	edits: Edit[],
+	lockfiles: readonly string[],
+	notify?: (message: string) => void,
+): string[] {
 	const affected = new Set([
 		...affectedLockfiles(lockfiles, edits),
 		...uvPathConsumers(snapshot, edits, lockfiles),
@@ -261,7 +283,27 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 		affected.delete(path);
 		if (after !== before) extra.push({ path, before, after });
 	}
-	if (!affected.size) edits.push(...extra);
+	if (!affected.size && extra.length) {
+		const notices: string[] = [];
+		const merged = new Map(edits.map(edit => [edit.path, edit]));
+		for (const edit of extra) {
+			const explicit = merged.get(edit.path);
+			if (explicit && explicit.after !== edit.after) {
+				const missed = edit.path.endsWith('Cargo.lock') ? missedCargoVersions(explicit, edit.after) : undefined;
+				if (!missed) return [edit.path];
+				if (missed.length) {
+					notices.push(
+						`Updated ${missed.join(', ')} in ${edit.path}. The explicit version rule missed ${
+							missed.length === 1 ? 'this crate' : 'these crates'
+						}.`,
+					);
+				}
+			}
+			merged.set(edit.path, edit);
+		}
+		edits.splice(0, edits.length, ...merged.values());
+		for (const notice of notices) notify?.(notice);
+	}
 	return [...affected];
 }
 
@@ -301,8 +343,8 @@ function constraintsChanged(edit: Edit) {
 	return !structurallyEqual(constraints(edit.before), constraints(edit.after));
 }
 export const planLocks = Effect.fn('planLocks')(
-	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]) {
-		const unresolved = planLockfileEdits(snapshot, edits, lockfiles);
+	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[], notify: (message: string) => void) {
+		const unresolved = planLockfileEdits(snapshot, edits, lockfiles, notify);
 		if (!unresolved.length) return false;
 		const changed = Result.try(() => edits.some(constraintsChanged));
 		if (Result.isSuccess(changed) && changed.success) return true;
