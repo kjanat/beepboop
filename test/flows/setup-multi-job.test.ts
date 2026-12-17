@@ -32,7 +32,8 @@ const packages = ['pkg:cargo/git-remote-refs', 'pkg:npm/git-remote-refs'];
 function refsRepository(publish = workflow) {
 	return world.github.create('octo/refs', {
 		'Cargo.toml': '[package]\nname = "git-remote-refs"\nversion = "0.1.0"\nedition = "2024"\nlicense = "MIT"\n',
-		'package.json': '{"name":"git-remote-refs","version":"0.1.0","license":"MIT"}\n',
+		'package.json':
+			'{"name":"git-remote-refs","version":"0.1.0","license":"MIT","scripts":{"prepack":"npm run build"}}\n',
 		'.github/workflows/publish.yml': publish,
 	});
 }
@@ -121,12 +122,41 @@ test('setup adopts a publish workflow that already runs Beepboop in several jobs
 		expect(stream?.release.workflow.publications).toEqual([...packages, 'github-release:octo/refs']);
 		expect(stream?.release.workflow['refs']).toEqual({ phase: 'version', prefix: 'v' });
 		expect(stream?.['packageTags']).toEqual(packages);
+		expect(plan.notes.some(note => note.includes('declares prepack'))).toBe(false);
 		expect(plan.notes).toEqual(expect.arrayContaining([
 			'publish.yml: runs Beepboop in jobs package, crates-io, npm, release; setup leaves the workflow unchanged.',
 			'publish.yml: when the repository owner merges this PR, Beepboop grants it the stored crates-io secret for the release operation in the crates-io environment.',
 			'publish.yml: when the repository owner merges this PR, Beepboop grants it the stored npm-token secret for the release operation in the npm environment.',
 		]));
 	}
+});
+
+test('preserved multi-job setup warns only for the managed publish job', async () => {
+	const managed = workflow.replace(
+		/^(  npm:\n[^]*?)      # Trusted publishing works[^]*?(?=^  release:)/m,
+		(_, npm: string) =>
+			npm + [
+				'      - uses: actions/checkout@v7',
+				'        with:',
+				'          ref: ${{ needs.package.outputs.source-sha }}',
+				'          persist-credentials: false',
+				'',
+				'      - uses: kjanat/beepboop/actions/publish@v1',
+				'        with:',
+				'          execution-id: ${{ steps.beepboop.outputs.execution-id }}',
+				'          npm-tarballs: package',
+				'',
+				'',
+			].join('\n'),
+	);
+	const repository = refsRepository(managed);
+	const api = bearer(world, await world.cliSession());
+	const plan = await previewSetup(api, repository.name, choices());
+	expect(plan.blockers).toEqual([]);
+	expect(plan.edits.map(edit => edit.path)).toEqual(['.github/beepboop.json']);
+	expect(plan.notes.filter(note => note.includes('declares prepack'))).toEqual([
+		'git-remote-refs (package.json) declares prepack. In publish.yml, job npm, if npm-tarballs has no archive for this package and version, make its required tools and dependencies available after the planned source checkout and before publishing.',
+	]);
 });
 
 test('a preserved multi-job workflow cannot apply changes to its stored credential mapping', async () => {
