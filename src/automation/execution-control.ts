@@ -3,6 +3,7 @@ import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
+import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
@@ -133,6 +134,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const planner = yield* AlarmPlanner;
 			const background = yield* Background;
 			const sets = yield* ReleaseSets;
+			const writer = yield* PreparationWriter;
 			const gate = yield* ApprovalGate;
 			const refs = yield* RefPublication;
 			const releases = yield* GitHubReleases;
@@ -602,6 +604,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					} else if (action === 'retry' && execution.releaseCancelledBy && execution.state === 'succeeded') {
 						// Resume downstream work without publishing a successful stage twice.
 						yield* executions.put(execution);
+						if (execution.preparation?.result) yield* writer.autoMerge(execution, execution.preparation.result);
 						yield* wake;
 					} else if (action === 'retry') {
 						if (!retiredStates.includes(execution.state)) {

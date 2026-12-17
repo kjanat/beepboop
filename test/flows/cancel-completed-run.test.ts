@@ -218,6 +218,32 @@ test('cancelling the release stops its queued workflows and refuses a late tag r
 	expect((await run.begin(operation, version)).status).toBe(200);
 });
 
+test('a stopped version blocks branch observations and registrations that take it from a manifest', async () => {
+	const run = await beginTagRun(world, { publish: { ...tagObserver, ref: 'main' } });
+	const coordinator = world.coordinator(run.repository);
+	const parent = await coordinator.enqueue(
+		await world.run(createExecution(run.ready, {
+			stream: defaultStreamName,
+			sourceSha: run.ready.sha,
+			version: '1.2.0',
+			operation: 'release',
+			trigger: { kind: 'release', version: '1.2.0', sourceSha: run.ready.sha },
+		})),
+	);
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	await coordinator.cancel(parent.id, actor, 'release');
+	const github = defined(run.repository.runs.find(entry => entry.id === run.identity.runId));
+	github.headBranch = 'main';
+	const branch = bearer(world, await world.runToken({ ...run.identity, ref: 'refs/heads/main', attempt: 1 }));
+	const begin = () => branch('/api/workflow/begin', { stream: 'main', operation: 'publish' });
+	expect((await begin()).body).toMatchObject({ error: 'This release was cancelled. Retry it to resume.' });
+	await coordinator.observeRun(run.repository.id, github.id);
+	await world.wait(1000);
+	expect((await run.executions()).filter(entry => entry.trigger.kind === 'observed')).toEqual([]);
+	await coordinator.recover(parent.id, 'retry', actor);
+	expect((await begin()).status).toBe(200);
+});
+
 test('later pushes cannot recreate a stopped release, but another version can still start', async () => {
 	const session = await world.cliSession();
 	const api = bearer(world, session);

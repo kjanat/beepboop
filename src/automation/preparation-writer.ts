@@ -23,6 +23,7 @@ export interface PreparationSubmission {
 }
 
 export class PreparationWriter extends Context.Service<PreparationWriter, {
+	readonly autoMerge: (execution: Execution, result: PreparationResult) => Effect.Effect<void>;
 	readonly submit: (request: PreparationRequest) => Effect.Effect<PreparationSubmission, DomainError>;
 }>()('beepboop/automation/PreparationWriter') {
 	static readonly layer = Layer.effect(
@@ -90,6 +91,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 					return { result, execution: yield* Ref.get(latest) };
 				});
 			return PreparationWriter.of({
+				autoMerge,
 				submit: request =>
 					write(request).pipe(Effect.tap(submission => autoMerge(request.execution, submission.result))),
 			});

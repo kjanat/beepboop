@@ -193,7 +193,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							observed: true,
 							observedIdentity: { id, read: executions.stored },
 						});
-						if (yield* executions.releaseStopped(created)) continue;
+						if (!manifestVersions && (yield* executions.releaseStopped(created))) continue;
 						const dependencies = (yield* executions.all).filter(other =>
 							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
 							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
@@ -236,6 +236,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 								&& (binding.publications === undefined
 									|| binding.publications.some(reference => matchesPackage(reference, p))),
 						);
+						if (manifestVersions && (yield* executions.releaseStopped(execution, observed))) continue;
 						const mismatched = version !== undefined && stream.versionScope === 'one-for-stream'
 							? observed.filter(p =>
 								tagPrefix(p.versionSource) === undefined && p.version !== undefined && !placeholderVersion(p.version)

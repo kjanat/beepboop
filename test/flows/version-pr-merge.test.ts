@@ -145,6 +145,22 @@ test('versionPrMerge manual leaves the version PR for you to merge', async () =>
 	expect(executionCard(preparation, Date.now()).autoMerge).toBeUndefined();
 });
 
+test('Retry resumes outstanding auto-merge on the existing version PR without repeating preparation', async () => {
+	const { repository, api, executionId } = await managed('manual');
+	const preparation = await only(api, 'prepare');
+	// Reproduce a persisted PR result before the configured auto-merge request finished.
+	await world.coordinators.instance(String(repository.id)).storage.put(`execution:${executionId}`, {
+		...preparation,
+		versionPrMerge: 'squash',
+	});
+	expect((await api('/api/executions/cancel', { id: executionId, scope: 'release' })).status).toBe(200);
+	expect(one(repository.pulls, 'version PR').autoMerge).toBeUndefined();
+	expect((await api('/api/executions/recover', { id: executionId, recovery: 'retry' })).status).toBe(200);
+	await world.wait(1000);
+	expect(one(repository.pulls, 'version PR').autoMerge).toBe('SQUASH');
+	expect(autoMergeOf(await only(api, 'prepare'))).toEqual({ method: 'squash', state: 'enabled' });
+});
+
 test('a release auto-merges its version PR with its own method although the stream merges by hand', async () => {
 	const { repository, api } = await managed('manual', true, 'rebase');
 	expect(one(repository.pulls, 'version PR').autoMerge).toBe('REBASE');

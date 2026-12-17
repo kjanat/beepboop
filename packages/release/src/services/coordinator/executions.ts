@@ -1,11 +1,13 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
-import type { RepositoryRecord } from '@/domain/inventory.ts';
+import type { Package, RepositoryRecord } from '@/domain/inventory.ts';
+import { publishablePackages } from '@/domain/package-identity.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { tagPrefix } from '@/domain/version-tags.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
@@ -15,7 +17,7 @@ import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { releaseCancelled, releaseScope } from '@/release/domain/cancellation.ts';
+import { releaseCancelled, releaseScope, versionScope } from '@/release/domain/cancellation.ts';
 import { deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
@@ -59,7 +61,7 @@ function wakeMembers(wake: ReleaseWake | undefined, member: string): string[] | 
 export class Executions extends Context.Service<Executions, {
 	readonly read: Effect.Effect<Journaled, DomainError>;
 	readonly all: Effect.Effect<Execution[], DomainError>;
-	readonly releaseStopped: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	readonly releaseStopped: (execution: Execution, observed?: readonly Package[]) => Effect.Effect<boolean, DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (
@@ -247,8 +249,31 @@ export class Executions extends Context.Service<Executions, {
 			return Executions.of({
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
-				releaseStopped: execution =>
-					storage.get(Keys.releaseStopped, releaseScope(execution)).pipe(Effect.map(Boolean)),
+				releaseStopped: Effect.fnUntraced(function*(execution: Execution, observed?: readonly Package[]) {
+					if (yield* storage.get(Keys.releaseStopped, releaseScope(execution))) return true;
+					if (execution.version || execution.trigger.kind !== 'observed' || execution.refNamespace !== 'heads') {
+						return false;
+					}
+					// A branch run can publish several manifest versions without a tag.
+					// Registration has no inventory yet. Avoid fetching it when there are no stops.
+					const references = execution.workflow?.publications;
+					if (!observed?.length && !references?.length) return false;
+					const stops = new Set(
+						(yield* storage.list(Keys.releaseStopped)).filter(stop => stop.value).map(stop => stop.id),
+					);
+					if (!stops.size) return false;
+					const packages = observed ?? publishablePackages(
+						publishablePackages(
+							(yield* revisions.inventoryAt(execution)).packages,
+							execution.configuration.streams[execution.stream]?.packages,
+						),
+						references,
+					);
+					return packages.some(pkg =>
+						pkg.version !== undefined && tagPrefix(pkg.versionSource) === undefined
+						&& stops.has(versionScope(execution.repositoryId, execution.stream, pkg.version))
+					);
+				}),
 				stored,
 				get,
 				put,
