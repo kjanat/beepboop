@@ -1,6 +1,9 @@
+import { Result } from 'effect';
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { yaml } from '@/domain/parsing/yaml.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { cargoVersionChanges, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
 
@@ -153,8 +156,77 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 	});
 }
 
+const packageJson = /(?:^|\/)package\.json$/;
+function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: readonly string[]): string[] {
+	const changed = new Set(edits.filter(edit => packageJson.test(edit.path)).map(edit => parentDirectory(edit.path)));
+	if (!changed.size) return [];
+	const names = managerSpec('npm').lockfiles;
+	const manifests = new Map(
+		[...packageManifests(snapshot, [])].map(({ path, manifest }) => [parentDirectory(path), manifest]),
+	);
+	const targets = new Map<string, string[]>();
+	for (const [directory, manifest] of manifests) {
+		const links = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap(section =>
+			Object.values(object(manifest[section])).flatMap(value => {
+				if (typeof value !== 'string') return [];
+				const spec = value.trim();
+				const ref = /^(?:file|link|portal):(.+)$/.exec(spec)?.[1]
+					?? (/^\.{1,2}(?:\/|$)/.test(spec) ? spec : undefined);
+				if (!ref) return [];
+				try {
+					const path = decodeURIComponent(ref);
+					if (/^(?:[\\/~]|[a-z]:)|[\\\0]|\.t(?:ar\.gz|gz)$/i.test(path)) return [];
+					const target = walkRelative(directory, path);
+					return target.escaped ? [] : [target.path];
+				} catch {
+					return [];
+				}
+			})
+		);
+		if (links.length) targets.set(directory, links);
+	}
+	const paths = snapshot.paths.filter(path => packageJson.test(path));
+	return locks.filter(lock => {
+		const slash = lock.lastIndexOf('/');
+		if (!names.includes(lock.slice(slash + 1))) return false;
+		const root = parentDirectory(lock), prefix = root ? `${root}/` : '';
+		const { workspaces } = manifests.get(root) ?? {};
+		const pnpm = yaml(
+			snapshot.files[`${prefix}pnpm-workspace.yaml`] ?? snapshot.files[`${prefix}pnpm-workspace.yml`] ?? '{}',
+		);
+		const globs = [
+			...strings(Array.isArray(workspaces) ? workspaces : object(workspaces).packages),
+			...strings(Result.isSuccess(pnpm) ? pnpm.success.packages : undefined),
+		];
+		const includes = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(/^\.\//, ''));
+		const excludes = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1).replace(/^\.\//, ''));
+		const queue = [
+			root,
+			...paths.flatMap(path => {
+				const directory = parentDirectory(path);
+				if (directory === root || !directory.startsWith(prefix)) return [];
+				return inWorkspace(directory.slice(prefix.length), includes, excludes) ? [directory] : [];
+			}),
+		];
+		const seen = new Set<string>();
+		for (const directory of queue) {
+			if (seen.has(directory)) continue;
+			seen.add(directory);
+			if (changed.has(directory)) return true;
+			// A linked local source may have been excluded from the snapshot.
+			if (directory !== root && !manifests.has(directory)) return true;
+			queue.push(...(targets.get(directory) ?? []));
+		}
+		return false;
+	});
+}
+
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
-	const affected = new Set([...affectedLockfiles(lockfiles, edits), ...uvPathConsumers(snapshot, edits, lockfiles)]);
+	const affected = new Set([
+		...affectedLockfiles(lockfiles, edits),
+		...uvPathConsumers(snapshot, edits, lockfiles),
+		...npmPathConsumers(snapshot, edits, lockfiles),
+	]);
 	const cargoLocks = lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path));
 	if (!cargoLocks.length || !edits.some(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path))) return [...affected];
 

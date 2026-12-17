@@ -236,3 +236,28 @@ test('managed Cargo lock rewrite must fit the GitHub Contents read limit', () =>
 	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
 	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
 });
+
+test('npm local path consumers keep independent-root locks for preparation', () => {
+	const manifest = '{"name":"widget","version":"1.0.0"}';
+	const input = snapshot({
+		'package.json': manifest,
+		'consumer/package.json': '{"dependencies":{"alias":"file:.."}}',
+		'consumer/package-lock.json': '',
+		'bridge/package.json': '{"optionalDependencies":{"consumer":"file:../consumer"}}',
+		'bridge/bun.lock': '',
+		'workspace/package.json': '{"workspaces":["./packages/*","!./packages/excluded"]}',
+		'workspace/packages/child/package.json': '{"devDependencies":{"widget":"file:../../.."}}',
+		'workspace/pnpm-lock.yaml': '',
+		'independent/package.json':
+			'{"workspaces":["packages/*","!packages/excluded"],"dependencies":{"widget":"^1.0.0","packed":"file:../packed.tgz"}}',
+		'independent/packages/excluded/package.json': '{"dependencies":{"widget":"file:../../.."}}',
+		'independent/package-lock.json': '',
+	});
+	const edits = [{ path: 'package.json', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	expect(planLockfileEdits(input, edits, [
+		'consumer/package-lock.json',
+		'bridge/bun.lock',
+		'workspace/pnpm-lock.yaml',
+		'independent/package-lock.json',
+	])).toEqual(['consumer/package-lock.json', 'bridge/bun.lock', 'workspace/pnpm-lock.yaml']);
+});
