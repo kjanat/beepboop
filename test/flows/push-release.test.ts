@@ -728,7 +728,7 @@ test('a retry of a tagged release refuses once its workflow branch no longer exi
 	repository.refs.set('tags/v1.0.0', merged.sha);
 	repository.refs.delete('heads/master');
 	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
-	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref main no longer exists']);
+	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref master no longer exists']);
 	const [kept] = await releaseExecutions(api);
 	expect([kept?.state, kept?.draftRelease, run.attempt]).toEqual(['failed', draft, 1]);
 }, 60_000);
@@ -983,7 +983,7 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 		world.github.dispatches.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).map(entry =>
 			entry.ref
 		),
-	).toEqual(['main', 'trunk']);
+	).toEqual(['master', 'trunk']);
 }, 60_000);
 
 test('a redispatch requires confirmation when the version tag targets another commit', async () => {

@@ -170,7 +170,7 @@ test('executions list, cancel and recover show each operation with its state', a
 	const short = prepared.id.slice(0, 12);
 	const cwd = spyOn(process, 'cwd').mockReturnValue(directory);
 	const listed = await modes(['executions', 'list'], 'Listing executions').finally(() => cwd.mockRestore());
-	expect(listed.tty).toContain(`${short}  octo/widget  master  prepare    1.0.1`);
+	expect(listed.tty).toContain(`${short}  octo/widget  main    prepare    1.0.1`);
 	expect(listed.parsed).toEqual([expect.objectContaining({ id: prepared.id })]);
 	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
@@ -537,7 +537,7 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	expect(started.stdout.join('')).toMatch(
 		/^id {12}repository {3}stream {2}operation {2}version {2}commit {8}state\s*\n/,
 	);
-	expect(started.stdout.join('')).toContain('octo/widget  master  release    1.1.0    ');
+	expect(started.stdout.join('')).toContain('octo/widget  main    release    1.1.0    ');
 	const json = await runCli([...startArgs, '--json']);
 	expect(Array.isArray(JSON.parse(json.stdout.join('')))).toBe(true);
 	const piped = await app.execute(startArgs, { isTTY: false, env: {} });
