@@ -1,5 +1,6 @@
 import { parse as parseToml } from 'smol-toml';
 import { cargoBinaryNames } from '@/discovery/domain/analysis/binary-candidates.ts';
+import { matchesPackageGlob } from '@/discovery/domain/globs.ts';
 import { parseGoMod } from '@/discovery/domain/managers/go.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { normalizedProject } from '@/discovery/domain/managers/pypi.ts';
@@ -34,7 +35,7 @@ import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
-import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
+import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
 
 export type EvidenceStatus = 'declared' | 'inferred' | 'conflicting' | 'unresolved';
 export type ReleaseCadence = 'stable' | 'prerelease' | 'nightly' | 'snapshot';
@@ -530,7 +531,7 @@ function targetsOf(
 				const negated = workspaces.filter(selector => selector.startsWith('!')).map(selector => selector.slice(1));
 				const positive = workspaces.filter(selector => !selector.startsWith('!'));
 				const selects = (selector: string, pkg: Package) =>
-					selector === pkg.name || globMatches(selector, pkg.name) || (directoryOf(pkg) !== ''
+					selector === pkg.name || matchesPackageGlob(selector, pkg.name) || (directoryOf(pkg) !== ''
 						&& (directoryOf(pkg) === selector || directoryOf(pkg).startsWith(`${selector}/`)));
 				const filtered = (pkg: Package) => negated.some(selector => selects(selector, pkg));
 				const covered = (pkg: Package) =>
@@ -556,8 +557,8 @@ function targetsOf(
 						const excluded = everyCrate
 							? [...command.matchAll(/--exclude[= ]["']?([^\s"';&|]+)/g)].flatMap(match => match[1] ?? [])
 							: [];
-						return (named.length && named.every(name => candidates.some(pkg => globMatches(name, pkg.name)))
-							? candidates.filter(pkg => named.some(name => globMatches(name, pkg.name)))
+						return (named.length && named.every(name => candidates.some(pkg => matchesPackageGlob(name, pkg.name)))
+							? candidates.filter(pkg => named.some(name => matchesPackageGlob(name, pkg.name)))
 							: !everyCrate && manifests.length
 									&& manifests.every(path => candidates.some(pkg => pkg.manifest === path))
 							? candidates.filter(pkg => manifests.includes(pkg.manifest))
@@ -565,7 +566,7 @@ function targetsOf(
 							? candidates.filter(pkg => inWorkspaces(defaultMembers(snapshot, directory), directoryOf(pkg)))
 							: !everyCrate && scope.every(path => candidates.some(pkg => directoryOf(pkg) === path))
 							? candidates.filter(pkg => scope.includes(directoryOf(pkg)))
-							: candidates).filter(pkg => !excluded.some(pattern => globMatches(pattern, pkg.name)));
+							: candidates).filter(pkg => !excluded.some(pattern => matchesPackageGlob(pattern, pkg.name)));
 					};
 					const resolved = (invoked.length ? invoked : [{ command: '', directory: '' }]).map(resolve);
 					return {

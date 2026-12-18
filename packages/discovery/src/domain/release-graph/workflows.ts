@@ -1,7 +1,8 @@
 import { Result } from 'effect';
 import type { ParseError } from 'jsonc-parser';
 import { parse as parseJsonc } from 'jsonc-parser';
-import { glob, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { matchesPackageGlob, matchesPathGlob } from '@/discovery/domain/globs.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { bindInputs, bindStep, disabled, expandStep, staticGuard } from '@/discovery/domain/release-graph/bindings.ts';
 import {
 	actionBindings,
@@ -27,7 +28,7 @@ import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
-import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
+import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
 
 const observedDestinations = [
 	'npm',
@@ -472,7 +473,7 @@ export function declaredWorkspaces(snapshot: Snapshot): string[] {
 	return patterns;
 }
 export function inWorkspaces(patterns: readonly string[], directory: string): boolean {
-	const matches = (pattern: string) => glob(pattern.replace(/^\.\//, '').replace(/\/$/, ''), directory);
+	const matches = (pattern: string) => matchesPathGlob(pattern.replace(/^\.\//, '').replace(/\/$/, ''), directory);
 	return patterns.some(pattern => !pattern.startsWith('!') && matches(pattern))
 		&& !patterns.some(pattern => pattern.startsWith('!') && matches(pattern.slice(1)));
 }
@@ -506,7 +507,9 @@ function taskBodies(
 				(scope.all || scope.recursive || positive.includes('*') || (positive.length === 0 && negative.length > 0))
 				&& !named.length;
 			const matching = (selector: string) =>
-				[...workspaces].filter(([name, dir]) => name === selector || dir === selector || globMatches(selector, name))
+				[...workspaces].filter(([name, dir]) =>
+					name === selector || dir === selector || matchesPackageGlob(selector, name)
+				)
 					.map(([, dir]) => dir);
 			const skipped = new Set(negative.flatMap(matching));
 			const bases = every

@@ -1,5 +1,6 @@
 import { Result } from 'effect';
 import { parse as parseToml } from 'smol-toml';
+import { matchesPathGlob } from '@/discovery/domain/globs.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 export function object(value: unknown): Record<string, unknown> {
@@ -10,14 +11,10 @@ export function tomlTable(source: string | undefined): Record<string, unknown> |
 	const parsed = Result.try(() => object(parseToml(source)));
 	return Result.isSuccess(parsed) ? parsed.success : undefined;
 }
-export function glob(pattern: string, path: string): boolean {
-	const expression = pattern.split('**').map(part => part.split('*').map(escapeRegExp).join('[^/]*')).join('.*');
-	return new RegExp(`^${expression}$`).test(path);
-}
 export function inWorkspace(path: string, members: string[], exclusions: string[]): boolean {
 	return (
-		members.some((pattern) => glob(pattern.replace(/\/$/, ''), path))
-		&& !exclusions.some((pattern) => glob(pattern, path))
+		members.some((pattern) => matchesPathGlob(pattern.replace(/\/$/, ''), path))
+		&& !exclusions.some((pattern) => matchesPathGlob(pattern, path))
 	);
 }
 export function jsonIndent(source: string): string {
