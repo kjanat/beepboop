@@ -139,6 +139,10 @@ export function fillSetupChoiceDefaultsFromRepository(
 				...(stream.actionRelease && !stream.packages.length && !stream.versionFiles?.length && !stream.versionSource
 					? { versionSource: { kind: 'tags' as const, prefix: releaseWorkflow?.tagPrefix ?? 'v' } }
 					: {}),
+				...(releaseWorkflow?.binaries && !stream.packages.length && !stream.versionSource && !stream.prepare
+						&& !(stream.versionFiles ?? stored?.versionFiles)?.length
+					? { versionSource: { kind: 'tags' as const, prefix: releaseWorkflow.tagPrefix ?? actionPrefix } }
+					: {}),
 				...(releaseWorkflow && publishWhen ? { publishWhen } : {}),
 				...(startFrom ? { startFrom } : {}),
 				...(versionLands ? { versionLands } : {}),

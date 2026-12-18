@@ -23,7 +23,13 @@ import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
 import type { ChoicesField, StreamField, WorkflowField } from '@/setup/editing/fields.ts';
 import { choicesFields, preparationWorkflowFields, streamFields, workflowFields } from '@/setup/editing/fields.ts';
-import { binaryTargetDefaults, generatedJob, inferredJob, offeredBinaries } from '@/setup/editing/rules.ts';
+import {
+	binaryTargetDefaults,
+	generatedJob,
+	inferredJob,
+	offeredBinaries,
+	standaloneBinaryCandidates,
+} from '@/setup/editing/rules.ts';
 
 type Stream = SetupChoices['streams'][number];
 type FlagKind = 'stream' | 'text' | 'list' | 'packages' | 'json' | 'workflow' | 'binaries';
@@ -212,18 +218,17 @@ function binaries(
 ): Effect.Effect<{ builds: BinaryBuild[]; targets: BinaryTarget[] }, CLIError> {
 	return Effect.gen(function*() {
 		const existing = stream.release?.binaries;
-		const candidates = (plan.binaryCandidates ?? []).filter(candidate => packages.includes(candidate.package));
+		const offered = offeredBinaries(plan, packages, stream.release, standaloneBinaryCandidates(plan));
 		const chosen = builds
 			? yield* Effect.forEach(builds, name => {
-				const build = existing?.builds.find(entry => entry.name === name)
-					?? candidates.find(candidate => candidate.build.name === name)?.build;
+				const build = offered.find(entry => entry.build.name === name)?.build;
 				return build ? Effect.succeed(build) : Effect.fail(
 					failure(
 						`--binary ${name} is not a binary of ${stream.name}`,
 						'UNKNOWN_BINARY',
 						`Binaries: ${
 							[...new Set(
-								[...existing?.builds ?? [], ...candidates.map(entry => entry.build)].map(entry => entry.name),
+								offered.map(entry => entry.build.name),
 							)]
 								.join(', ') || 'none'
 						}`,
@@ -234,7 +239,6 @@ function binaries(
 		if (!chosen) {
 			return yield* Effect.fail(failure('--target needs --binary', 'BINARY_REQUIRED'));
 		}
-		const offered = offeredBinaries(plan, packages, stream.release);
 		return {
 			builds: chosen,
 			targets: targets

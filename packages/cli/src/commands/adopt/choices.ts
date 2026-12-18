@@ -65,6 +65,7 @@ import {
 	offeredBinaries,
 	packageCandidates,
 	publicationStepDefault,
+	standaloneBinaryCandidates,
 	versionScopeChoicesFor,
 } from '@/setup/editing/rules.ts';
 import type { WorkflowSource } from '@/setup/editing/workflow-source.ts';
@@ -169,12 +170,14 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			...(plan.choices.actionsRevision ? { actionsRevision: plan.choices.actionsRevision } : {}),
 		};
 		const candidates = packageCandidates(plan);
+		const standalone = standaloneBinaryCandidates(plan);
 		const packageChoices = candidates.map(pkg => ({
 			value: pkg.id,
 			label: `${packageLabel(pkg.id)} (${pkg.manifest})`,
 		}));
 		if (
-			!packageChoices.length && !plan.actionReleaseOffer && !plan.choices.streams.some(stream => stream.observe?.length)
+			!packageChoices.length && !standalone.length && !plan.actionReleaseOffer
+			&& !plan.choices.streams.some(stream => stream.observe?.length)
 		) {
 			return yield* Effect.fail(
 				failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
@@ -197,7 +200,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
 					);
 				}
-				if (!more.length) return [only.value];
+				if (!more.length && !standalone.length) return [only.value];
 				if (current.length) {
 					out.log(`${name}: ${current.map(id => look.pkg(packageLabel(id))).join(', ')}`);
 					if (
@@ -205,7 +208,12 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					) return [...current];
 				}
 				return yield* prompted(() =>
-					ask({ kind: 'multiselect', message: `${name}: packages to release`, min: 1, choices: [only, ...more] })
+					ask({
+						kind: 'multiselect',
+						message: `${name}: packages to release`,
+						min: standalone.length ? 0 : 1,
+						choices: [only, ...more],
+					})
 				);
 			});
 		const chooseWorkflow = (
@@ -430,7 +438,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 			previous: SetupWorkflow | undefined,
 		): Effect.Effect<BinaryRelease | undefined, CLIError> =>
 			Effect.gen(function*() {
-				const offered = offeredBinaries(plan, stream.packages, previous);
+				const offered = offeredBinaries(plan, stream.packages, previous, standalone);
 				const builds: typeof offered = [];
 				for (const entry of offered) {
 					const note = entry.candidate && leftOut(entry.candidate);
@@ -439,7 +447,8 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						ask({
 							kind: 'confirm',
 							message: `${stream.name}: build ${binaryLabel(entry.build)} for the GitHub release?`,
-							default: binaryTicked(entry.build, previous),
+							default: binaryTicked(entry.build, previous)
+								&& (!!previous || !entry.candidate || stream.packages.includes(entry.candidate.package)),
 						})
 					);
 					if (wanted) builds.push(entry);

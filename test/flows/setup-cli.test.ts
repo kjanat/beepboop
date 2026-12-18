@@ -1545,3 +1545,23 @@ for (const shared of [false, true]) {
 		expect(workflow).not.toContain('run: null');
 	});
 }
+
+test('interactive adoption offers unpublished Cargo binaries unchecked', async () => {
+	const repository = world.github.create('octo/tool', {
+		'Cargo.toml': '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n',
+		'src/bin/wit.rs': 'fn main() {}',
+		'src/bin/xtask.rs': 'fn main() {}',
+	});
+	const prompt = 'main: build wit (Cargo, Cargo.toml) for the GitHub release?';
+	const { prompter, prompts } = defaults(
+		{},
+		{ [prompt]: true, 'Open or refresh the setup PR with these exact changes?': true },
+	);
+	const result = await app.execute(['adopt', repository.name], { prompter, isTTY: true, env: {} });
+	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
+	expect(prompts.find(config => config.message === prompt)).toMatchObject({ kind: 'confirm', default: false });
+	const config = JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}');
+	expect(config.streams.main.packages).toEqual([]);
+	expect(config.streams.main.release.workflow.setup.binaries.builds.map((entry: { name: string }) => entry.name))
+		.toEqual(['wit']);
+});

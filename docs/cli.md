@@ -366,7 +366,11 @@ beepboop adopt owner/repository --release-file release.yml \
 - `--binary` (repeats) picks a discovered binary for the GitHub release.
   `--target` (repeats) picks its targets. Without `--target`, the saved targets
   stay. A release without saved targets gets the targets every chosen binary
-  can build.
+  can build. Cargo binaries from crates with `publish = false` can be selected
+  without selecting a registry package. In a repository that also publishes
+  packages, use a new `--stream` for a separate binary-only release. A binary-only
+  stream without version files or a preparation workflow takes its version from
+  Git tags.
 - `--version-source`, `--version-files`, `--observe`, `--publication-needs`,
   `--operations` and `--actions-revision` take the JSON or text the choices file uses.
 

@@ -719,3 +719,43 @@ test('a flagged new workflow needs commands Beepboop cannot generate and a job i
 		commands: 'beepboop publish',
 	});
 });
+
+test('adopt selects a Cargo binary without a registry package and starts its first tagged release', async () => {
+	const repository = world.github.create('octo/tool', {
+		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n',
+		'crates/wit-cli/Cargo.toml': '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n',
+		'crates/wit-cli/src/bin/wit.rs': 'fn main() {}',
+	});
+	const args = [...release, '--binary', 'wit', '--target', 'linux-amd64', '--release-tag-prefix', 'wit-v'];
+	const plan = await preview(args);
+	expect(plan.blockers).toEqual([]);
+	expect(main(plan.choices)).toMatchObject({
+		packages: [],
+		mustPublish: [],
+		versionSource: { kind: 'tags', prefix: 'wit-v' },
+		release: {
+			binaries: { builds: [{ name: 'wit', manifest: 'crates/wit-cli/Cargo.toml' }], targets: ['linux-amd64'] },
+		},
+	});
+	const applied = await app.execute(['adopt', repository.name, ...args], { isTTY: false, env: {} });
+	expect([applied.exitCode, applied.stderr.join('')]).toEqual([0, '']);
+	const config = JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}');
+	expect(config.streams.main.packages).toEqual([]);
+	const workflow = world.github.file(repository, '.github/workflows/release-tool.yml', initialSetupBranch);
+	expect(workflow).toContain('publish-release@v1');
+	expect(workflow).not.toContain('CARGO_REGISTRY_TOKEN');
+	expect(workflow).not.toContain('cargo publish');
+	world.github.merge(repository, 1);
+	const inspected = await app.execute(['repositories', 'discover', repository.name], { isTTY: false, env: {} });
+	expect([inspected.exitCode, inspected.stderr.join('')]).toEqual([0, '']);
+	const started = await app.execute(['release', '1.0.0', '--repository', repository.name, '--yes', '--json'], {
+		isTTY: false,
+		env: {},
+	});
+	expect([started.exitCode, started.stderr.join('')]).toEqual([0, '']);
+	expect(JSON.parse(started.stdout.join('')).preparation).toMatchObject({
+		operation: 'release',
+		version: '1.0.0',
+		sourceSha: world.github.head(repository),
+	});
+});
