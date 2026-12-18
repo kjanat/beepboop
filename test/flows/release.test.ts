@@ -621,6 +621,28 @@ test('the coordinator can still verify an uncertain receipt after a release set 
 	expect(world.github.dispatches).toHaveLength(0);
 });
 
+test('retrying a sibling emits a late publication exactly once for the other frozen group', async () => {
+	const { repository, stored } = await releaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	const build = await stored('build');
+	const group = { ...defined(build.releaseSet), group: 'other', mustPublish: ['pkg:npm/widget'] };
+	const other = { ...build, releaseSet: group };
+	const version = await stageWithUnverifiedReceipt(other, 'pending');
+	const id = releaseEventId({ ...other, version });
+	const sibling = await stored('release');
+	await coordinator.cancel(sibling.id, actor, 'release');
+	world.npm.publish('widget', version);
+	await world.wait(61_000);
+	expect((await stored('build')).publications[0]?.outcome).toBe('succeeded');
+	expect(await coordinator.releaseEvents()).toEqual([]);
+	await coordinator.recover(sibling.id, 'retry', actor);
+	expect(await coordinator.releaseEvents()).toMatchObject([{ id, release: { group: 'other' } }]);
+	await coordinator.acknowledgeReleaseEvent(id);
+	await world.wait(61_000);
+	expect(await coordinator.releaseEvents()).toEqual([]);
+});
+
 test('an execution cancelled after a newer release started stays below the unfinished release', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));

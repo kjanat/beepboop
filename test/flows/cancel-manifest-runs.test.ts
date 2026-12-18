@@ -100,6 +100,20 @@ test('before reports, only runs targeting the stopped version and their continua
 		expect(execution.publications).toEqual([]);
 		return { execution, run };
 	};
+	// The initial registration can commit before the first callback attaches runId.
+	const early = branch(9000, sourceSha, 'widget.yml');
+	repository.runs.push(early);
+	const observed = await coordinator.enqueue({
+		...await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			operation: 'widget',
+			observed: true,
+			trigger: { kind: 'observed', runId: early.id },
+		})),
+		refNamespace: 'heads',
+	});
+	expect(observed.runId).toBeUndefined();
 	const first = await register('widget', 9001);
 	const second = await register('other', 9002);
 	const mixed = await register('both', 9003);
@@ -112,11 +126,27 @@ test('before reports, only runs targeting the stopped version and their continua
 		})),
 	);
 	await coordinator.cancel(release.id, actor, 'release');
+	expect(early.conclusion).toBe('cancelled');
 	expect([first.run.conclusion, second.run.conclusion, mixed.run.conclusion]).toEqual(['cancelled', null, 'cancelled']);
 	for (const entry of [first.execution, mixed.execution, mirror]) {
 		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
 	}
 	expect(await coordinator.execution(second.execution.id)).toEqual(second.execution);
+	const otherVersion = '2.0.0';
+	const other = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version: otherVersion,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version: otherVersion },
+		})),
+	);
+	await coordinator.cancel(other.id, actor, 'release');
+	await expect(coordinator.recover(mixed.execution.id, 'retry', actor)).rejects.toThrow('Another release is stopped');
+	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(true);
+	expect(await coordinator.releaseStopped(repository.id, stream, otherVersion)).toBe(true);
+	expect(mixed.run.attempt).toBe(1);
 });
 
 test('a stopped release set blocks later manifest pushes and observations until retry', async () => {
@@ -144,4 +174,31 @@ test('a stopped release set blocks later manifest pushes and observations until 
 	expect(await discover()).toEqual([]);
 	await call(routes.executionsRecover, { id: preparation.id, recovery: 'retry' }, transport);
 	expect(await discover()).toEqual(['release', operationOf('widget')]);
+});
+
+test('another preparation cannot enqueue or start a frozen group whose version is stopped', async () => {
+	const { repository, preparation, pull } = await prepareReleaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const version = '1.1.0', sourceSha = ready.sha;
+	const other = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version },
+		})),
+	);
+	await coordinator.cancel(other.id, actor, 'release');
+	const prepared = defined(await coordinator.execution(preparation.id));
+	expect(prepared.releaseCancelledBy).toBeUndefined();
+	await expect(coordinator.enqueue(prepared)).rejects.toThrow('This release was cancelled');
+	const merged = world.github.merge(repository, pull.number);
+	await expect(coordinator.startReleaseSet(preparation.id, merged.sha)).rejects.toThrow('This release was cancelled');
+	expect(world.releaseWorkflow.instances.size).toBe(0);
 });

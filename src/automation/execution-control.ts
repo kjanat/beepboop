@@ -391,7 +391,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const runs = new Set<number>();
 				const events = new Set<string>();
 				for (const entry of members) {
-					if (entry.runId && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(entry.runId);
+					const runId = entry.runId ?? (entry.trigger.kind === 'observed' ? entry.trigger.runId : undefined);
+					if (runId !== undefined && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(runId);
 					if (entry.version) events.add(releaseEventId({ ...entry, version: entry.version }));
 				}
 				if (!anchor.releaseCancelledBy) {
@@ -619,6 +620,18 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					// A stopped member remains retryable until Cloudflare accepts the restart.
 					const stopped = Boolean(execution.releaseCancelledBy);
+					// GitHub retries an entire run. Only the stop owned by the selected
+					// release can be lifted by this request.
+					if (action !== 'reconcile') {
+						const owner = stopped ? releaseScope(execution) : undefined;
+						if (
+							execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
+							&& !execution.version && !execution.manifestVersions && execution.workflow?.publications?.length
+						) execution.manifestVersions = yield* resolveVersions(execution);
+						if (yield* executions.releaseStopped(execution, owner)) {
+							return yield* precondition('Another release is stopped. Resume it before retrying this run.');
+						}
+					}
 					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
 						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
 					} else if (action === 'retry' && canResumeSuccessfulExecution(execution)) {

@@ -64,7 +64,7 @@ export class Executions extends Context.Service<Executions, {
 		members: readonly Execution[],
 		events?: string[],
 	) => Effect.Effect<Write[], DomainError>;
-	readonly releaseStopped: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	readonly releaseStopped: (execution: Execution, resumingOwner?: string) => Effect.Effect<boolean, DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (
@@ -205,6 +205,7 @@ export class Executions extends Context.Service<Executions, {
 				execution.updatedAt = now;
 				const extra = [...writes];
 				const resumed: Committed[] = [];
+				const lifted: ExecutionCommitted[] = [];
 				if (reopening) {
 					// Lift the release-wide block atomically with the selected retry. Other
 					// cancelled runs stay cancelled until explicitly retried.
@@ -215,6 +216,7 @@ export class Executions extends Context.Service<Executions, {
 						if (sibling.id === execution.id) continue;
 						const { releaseCancelledBy: _stopped, releaseStopScope: _scope, ...value } = sibling;
 						if (value.releaseSet) delete value.releaseSet.workflowError;
+						lifted.push({ execution: value, previous: sibling });
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
 				}
@@ -235,9 +237,10 @@ export class Executions extends Context.Service<Executions, {
 					}));
 				}
 				const set = execution.releaseSet;
-				if (!set?.workflowId) {
+				if (!set?.workflowId || lifted.length) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));
-				} else if (!structurallyEqual({ ...previous, updatedAt: 0 }, { ...execution, updatedAt: 0 })) {
+				}
+				if (set?.workflowId && !structurallyEqual({ ...previous, updatedAt: 0 }, { ...execution, updatedAt: 0 })) {
 					const wake = yield* storage.find(Keys.releaseWake, set.preparationId);
 					const members = wakeMembers(wake?.kind === 'readable' ? wake.value : undefined, execution.id);
 					extra.push(
@@ -258,7 +261,11 @@ export class Executions extends Context.Service<Executions, {
 					extra,
 					beforeWrite,
 				);
-				for (const listener of yield* Ref.get(listeners)) yield* listener({ execution, previous });
+				// Late receipts can complete another group while its event is held.
+				for (const listener of yield* Ref.get(listeners)) {
+					yield* listener({ execution, previous });
+					for (const sibling of lifted) yield* listener(sibling);
+				}
 			});
 			const quarantine = Effect.fnUntraced(function*(id: string, error: string) {
 				const at = yield* Clock.currentTimeMillis;
@@ -276,11 +283,21 @@ export class Executions extends Context.Service<Executions, {
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
 				stopWrites,
-				releaseStopped: Effect.fnUntraced(function*(execution: Execution) {
-					if ((yield* storage.get(Keys.releaseStopped, releaseScope(execution)))?.length) return true;
-					for (const version of execution.manifestVersions ?? []) {
-						const scope = versionScope(execution.repositoryId, execution.stream, version);
-						if ((yield* storage.get(Keys.releaseStopped, scope))?.length) return true;
+				releaseStopped: Effect.fnUntraced(function*(execution: Execution, resumingOwner?: string) {
+					const scopes = new Set([releaseScope(execution)]);
+					const versions = new Set(execution.manifestVersions);
+					if (execution.version) versions.add(execution.version);
+					const plan = execution.preparation?.plan;
+					if (plan?._tag === 'ReleaseSet') {
+						for (const group of plan.groups) versions.add(group.version);
+					}
+					if (execution.trigger.kind === 'observed' && execution.refNamespace === 'heads') {
+						for (const publication of execution.publications) versions.add(publication.version);
+					}
+					for (const version of versions) scopes.add(versionScope(execution.repositoryId, execution.stream, version));
+					for (const scope of scopes) {
+						const holds = yield* storage.get(Keys.releaseStopped, scope);
+						if (holds?.some(hold => hold.owner !== resumingOwner)) return true;
 					}
 					return false;
 				}),

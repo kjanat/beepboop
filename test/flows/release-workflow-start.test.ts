@@ -66,36 +66,42 @@ test('Retry of a completed member retains the hold until the Workflow accepts it
 	expect(world.github.dispatches).toHaveLength(1);
 });
 
-test('Retry restarts an errored Workflow even if creation and its status check both lost their replies', async () => {
-	const { repository, preparation, workflowId, operation, stored, transport, idle } = await releaseSet(world);
-	const storage = world.coordinators.instance(String(repository.id)).storage;
-	const create = world.releaseWorkflow.create.bind(world.releaseWorkflow);
-	const creating = spyOn(world.releaseWorkflow, 'create').mockImplementationOnce(async options => {
-		await create(options);
-		throw new Error('Connection reset');
-	});
-	spyOn(world.releaseWorkflow, 'get').mockRejectedValueOnce(new Error('Unavailable'));
-	await world.wait(1_000);
-	await idle();
-	const instance = world.releaseWorkflow.instances.get(workflowId);
-	if (!instance) throw new Error('Expected Workflow creation to succeed');
-	instance.status = 'errored';
-	await world.coordinator(repository).releaseWorkflowInterrupted(preparation.id, workflowId);
-	expect((await stored('release')).releaseSet?.workflowError).toBeDefined();
-	const key = `release-set:${preparation.id}`;
-	expect(await storage.get(key)).not.toHaveProperty('started');
-	const id = operation('build').id;
-	await call(routes.executionsCancel, { id, scope: 'release' }, transport);
-	const retry = () => call(routes.executionsRecover, { id, recovery: 'retry' }, transport);
-	spyOn(world.releaseWorkflow, 'get').mockRejectedValueOnce(new Error('Unavailable'));
-	await expect(retry()).rejects.toThrow();
-	expect((await stored('build')).releaseCancelledBy).toBeDefined();
-	await retry();
-	await world.wait(1_000);
-	await idle();
-	expect(instance.restarts).toBe(1);
-	expect(world.releaseWorkflow.instances.get(workflowId)?.status).toBe('running');
-	expect(creating).toHaveBeenCalledTimes(1);
-	expect(await storage.get(key)).toMatchObject({ started: true });
-	expect((await stored('release')).releaseSet?.workflowError).toBeUndefined();
-});
+test.each(['running', 'errored'])(
+	'cancellation finds a %s Workflow even after both creation replies are lost',
+	async status => {
+		const { repository, preparation, workflowId, operation, stored, transport, idle } = await releaseSet(world);
+		const storage = world.coordinators.instance(String(repository.id)).storage;
+		const create = world.releaseWorkflow.create.bind(world.releaseWorkflow);
+		const creating = spyOn(world.releaseWorkflow, 'create').mockImplementationOnce(async options => {
+			await create(options);
+			throw new Error('Connection reset');
+		});
+		spyOn(world.releaseWorkflow, 'get').mockRejectedValueOnce(new Error('Unavailable'));
+		await world.wait(1_000);
+		await idle();
+		const instance = world.releaseWorkflow.instances.get(workflowId);
+		if (!instance) throw new Error('Expected Workflow creation to succeed');
+		if (status === 'errored') {
+			instance.status = 'errored';
+			await world.coordinator(repository).releaseWorkflowInterrupted(preparation.id, workflowId);
+			expect((await stored('release')).releaseSet?.workflowError).toBeDefined();
+		}
+		const key = `release-set:${preparation.id}`;
+		expect(await storage.get(key)).not.toHaveProperty('started');
+		const id = operation('build').id;
+		await call(routes.executionsCancel, { id, scope: 'release' }, transport);
+		if (status === 'running') expect(instance.status).toBe('terminated');
+		const retry = () => call(routes.executionsRecover, { id, recovery: 'retry' }, transport);
+		spyOn(world.releaseWorkflow, 'get').mockRejectedValueOnce(new Error('Unavailable'));
+		await expect(retry()).rejects.toThrow();
+		expect((await stored('build')).releaseCancelledBy).toBeDefined();
+		await retry();
+		await world.wait(1_000);
+		await idle();
+		expect(instance.restarts).toBe(1);
+		expect(world.releaseWorkflow.instances.get(workflowId)?.status).toBe('running');
+		expect(creating).toHaveBeenCalledTimes(1);
+		expect(await storage.get(key)).toMatchObject({ started: true });
+		expect((await stored('release')).releaseSet?.workflowError).toBeUndefined();
+	},
+);

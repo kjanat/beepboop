@@ -160,7 +160,9 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				start: Effect.fnUntraced(function*(preparationId: ExecutionId, target: string) {
 					const now = yield* Clock.currentTimeMillis;
 					const preparation = yield* executions.get(preparationId);
-					if (preparation.releaseCancelledBy) return yield* precondition(releaseCancelled);
+					if (preparation.releaseCancelledBy || (yield* executions.releaseStopped(preparation))) {
+						return yield* precondition(releaseCancelled);
+					}
 					if (yield* automation.suspended(preparation.repositoryId)) {
 						return yield* precondition('Repository is suspended');
 					}
@@ -309,8 +311,14 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 				cancel: Effect.fnUntraced(function*(preparationId: ExecutionId) {
 					yield* sets.clearWake(preparationId);
 					const release = yield* record(preparationId);
-					if (!release?.started || !release.workflowId || release.completed) return;
-					const instance = yield* launcher.get(release.workflowId);
+					if (!release?.workflowId || release.completed) return;
+					// A lost create response does not imply the instance is absent.
+					const lookup = yield* Effect.result(launcher.get(release.workflowId));
+					if (lookup._tag === 'Failure') {
+						if (lookup.failure.problem.code === 'not-found') return;
+						return yield* lookup.failure;
+					}
+					const instance = lookup.success;
 					if ((yield* instance.status) === 'active') yield* instance.terminate;
 				}),
 				resume: Effect.fnUntraced(function*(execution: Execution) {
@@ -322,6 +330,12 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						if (owner) preparationId = releaseSetPreparationId(owner);
 					}
 					if (!preparationId || (!execution.releaseCancelledBy && (yield* cancelled(preparationId)))) return;
+					if (
+						execution.releaseCancelledBy
+						&& (yield* executions.releaseStopped(yield* executions.get(preparationId), releaseScope(execution)))
+					) {
+						return yield* precondition('Another release is stopped. Resume it before retrying this set.');
+					}
 					const release = yield* record(preparationId);
 					const workflowId = release?.workflowId;
 					if (!release || !workflowId || release.completed) return;

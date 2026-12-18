@@ -92,7 +92,14 @@ export class Reconciler extends Context.Service<Reconciler, {
 						for (const execution of all) {
 							if (onlyExecution && execution.id !== onlyExecution) continue;
 							// The coordinator takes over receipt checks when the Workflow is stopped.
-							if (!onlyExecution && execution.releaseSet?.workflowId && !execution.releaseCancelledBy) continue;
+							if (!onlyExecution && execution.releaseSet?.workflowId && !execution.releaseCancelledBy) {
+								// The Workflow owns dispatch. Repair the outbox independently if
+								// Retry committed before a resumed sibling's listener completed.
+								if (execution.state === 'succeeded') {
+									yield* outbox.capture(execution).pipe(recover(error => executions.isolate(execution.id, error)));
+								}
+								continue;
+							}
 							const work = yield* Effect.result(hasAdvanceWork(execution));
 							if (work._tag === 'Success' && !work.success) continue;
 							if (yield* automation.suspended(execution.repositoryId)) return;

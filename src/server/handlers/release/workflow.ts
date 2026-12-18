@@ -11,6 +11,7 @@ import { runAttemptActor } from '@/domain/audit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
+import { retryable } from '@/domain/problems/classify.ts';
 import { configurationWarningCodes } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
@@ -104,7 +105,13 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 		} else registeredOperation = operation;
 		const trigger = { kind: 'observed' as const, runId: identity.runId };
 		const read = (id: ExecutionId) => service.coordinators.execution(identity.repositoryId, id);
-		const { id } = yield* resolveObservedExecution(read, identity.repositoryId, stream, registeredOperation, trigger);
+		const { id, existing } = yield* resolveObservedExecution(
+			read,
+			identity.repositoryId,
+			stream,
+			registeredOperation,
+			trigger,
+		);
 		const binding = configured.workflows[registeredOperation];
 		const tag = identity.ref.startsWith(tagRefPrefix) ? identity.ref.slice(tagRefPrefix.length) : undefined;
 		const execution = yield* createExecution(enrollment, {
@@ -128,8 +135,14 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 			&& (identity.event === 'workflow_dispatch' || execution.workflow.publications?.length)
 		) {
 			// Freeze the same targets as a webhook observation before entering the coordinator lock.
-			const inventory = enrollment.sha === identity.sha ? enrollment.inventory : yield* service.inventoryAt(execution);
-			execution.manifestVersions = declaredManifestVersions(execution, inventory.packages);
+			const frozen = existing?.sourceSha === identity.sha ? existing.manifestVersions : undefined;
+			if (frozen) execution.manifestVersions = frozen;
+			else {
+				const inventory = enrollment.sha === identity.sha
+					? enrollment.inventory
+					: yield* service.inventoryAt(execution).pipe(Effect.retry({ times: 2, while: retryable }));
+				execution.manifestVersions = declaredManifestVersions(execution, inventory.packages);
+			}
 		}
 		yield* service.coordinators.enqueue(
 			identity.repositoryId,
