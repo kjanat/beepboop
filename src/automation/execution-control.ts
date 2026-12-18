@@ -617,7 +617,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				approvalReadiness: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);
 					if (execution.state !== 'awaiting-approval') {
-						return { pending: [], failed: [], blocked: ['This release is not waiting for you to publish it'] };
+						return { stale: true, pending: [], failed: [], blocked: [] };
 					}
 					const [conflict, incomplete, checks] = yield* Effect.all([
 						refs.tagProblem(execution),

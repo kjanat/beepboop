@@ -118,6 +118,12 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 	expect(world.github.dispatches).toEqual([]);
 	finish('success');
 	await world.wait(60_000);
+	expect((await api('/api/executions/approval-readiness', { id })).body).toEqual({
+		stale: true,
+		pending: [],
+		failed: [],
+		blocked: [],
+	});
 	const history = (await releaseExecutions(api)).find(execution => execution.id === id)?.waitedChecks;
 	expect(history).toEqual([{
 		message: 'Waiting for check Deploy Site / publish',

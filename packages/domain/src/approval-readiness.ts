@@ -12,6 +12,7 @@ export const approvalCheck = mutableStruct({
 export type ApprovalCheck = Decoded<typeof approvalCheck>;
 
 export const approvalReadinessFields = {
+	stale: Schema.optional(Schema.Literal(true)),
 	pending: mutableArray(approvalCheck),
 	failed: mutableArray(approvalCheck),
 	blocked: mutableArray(Schema.String),
