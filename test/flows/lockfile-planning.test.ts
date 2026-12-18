@@ -174,3 +174,29 @@ test('a Cargo override names the consumer lock in a managed preparation refusal'
 	await expect(Effect.runPromise(createReleasePreparation(repository, defaultStreamName, plan)))
 		.rejects.toThrow('Dependency changes need new resolutions (consumer/Cargo.lock)');
 });
+
+test('an explicit nested Cargo workspace version updates only inheriting members and their consumers', async () => {
+	const path = 'rust/Cargo.toml';
+	const root =
+		'[workspace]\nmembers = ["members/*"]\nexclude = ["members/independent"]\n[workspace.package]\nversion = "1.0.0"\n';
+	const member = '[package]\nname = "widget"\nversion.workspace = true\n';
+	const fixed = '[[package]]\nname = "fixed"\nversion = "1.0.0"\n';
+	const input = await load({
+		[path]: root,
+		'rust/members/widget/Cargo.toml': member,
+		'rust/members/fixed/Cargo.toml': crate.replace('widget', 'fixed'),
+		'rust/Cargo.lock': cargoLock + fixed,
+		'consumer/Cargo.toml': '[package]\nname="app"\n[dependencies]\nwidget={path="../rust/members/widget"}',
+		'consumer/Cargo.lock': cargoLock,
+		'sibling/Cargo.toml': root,
+		'sibling/members/widget/Cargo.toml': member,
+		'sibling/Cargo.lock': cargoLock,
+	}).snapshot;
+	const rule = decodeSync(versionFileSchema, { path, format: 'toml', key: ['workspace', 'package', 'version'] });
+	const plan = await Effect.runPromise(planVersionFiles(input, '1.1.0', [rule]));
+	expect(Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after]))).toEqual({
+		[path]: root.replace('1.0.0', '1.1.0'),
+		'rust/Cargo.lock': cargoLock.replace('1.0.0', '1.1.0') + fixed,
+		'consumer/Cargo.lock': cargoLock.replace('1.0.0', '1.1.0'),
+	});
+});

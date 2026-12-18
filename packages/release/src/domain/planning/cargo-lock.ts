@@ -62,14 +62,20 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 	if (!manifests.length) return changes;
 
 	function versions(files: Snapshot['files']) {
-		const packages = cargoDiscoverer.discover({ ...snapshot, files }).packages;
-		const versions = new Map(packages.map(pkg => [pkg.manifest, [pkg.name, pkg.version] as const]));
-		// Discovery includes inherited versions. Explicit edits can also target standalone crates.
+		// Treat every edited Cargo manifest as a potential workspace root. Discovery
+		// resolves inherited versions and implicit members relative to that root.
+		const versions = new Map<string, readonly [string, string | undefined]>();
+		const cargoFiles = Object.entries(files).filter(([path]) => isManifest(path));
 		for (const { path } of manifests) {
-			const pkg = object(tomlTable(files[path])?.package);
-			if (typeof pkg.name === 'string' && typeof pkg.version === 'string') {
-				versions.set(path, [pkg.name, pkg.version]);
-			}
+			const prefix = path.slice(0, -'Cargo.toml'.length);
+			const relative = Object.fromEntries(
+				cargoFiles
+					.filter(([file]) => file.startsWith(prefix))
+					.map(([file, source]) => [file.slice(prefix.length), source]),
+			);
+			const packages =
+				cargoDiscoverer.discover({ ...snapshot, files: relative, paths: Object.keys(relative) }).packages;
+			for (const pkg of packages) versions.set(prefix + pkg.manifest, [pkg.name, pkg.version]);
 		}
 		return versions;
 	}
