@@ -29,7 +29,7 @@ function processRunning(pid: number): boolean {
 	}
 }
 
-export function removeRuntimeBundlesOfEndedProcesses(directory = tmpdir()): void {
+export function removeRuntimeBundlesOfEndedProcesses(directory: string): void {
 	for (const entry of readdirSync(directory)) {
 		const pid = Number(entry.slice(runtimeBundlePrefix.length));
 		if (!entry.startsWith(runtimeBundlePrefix) || !Number.isSafeInteger(pid) || processRunning(pid)) continue;
@@ -40,8 +40,10 @@ export function removeRuntimeBundlesOfEndedProcesses(directory = tmpdir()): void
 let runtime: Promise<string> | undefined;
 function sharedRuntime(): Promise<string> {
 	return runtime ??= (async () => {
-		removeRuntimeBundlesOfEndedProcesses();
-		const directory = join(tmpdir(), `${runtimeBundlePrefix}${process.pid}`);
+		const output = join(import.meta.dir, '../../output/test');
+		mkdirSync(output, { recursive: true });
+		removeRuntimeBundlesOfEndedProcesses(output);
+		const directory = join(output, `${runtimeBundlePrefix}${process.pid}`);
 		rmSync(directory, { recursive: true, force: true });
 		mkdirSync(directory, { recursive: true });
 		process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
