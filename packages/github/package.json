@@ -11,6 +11,7 @@
 		"@beepboopbot/kernel": "workspace:*",
 		"@kjanat/effect-octokit": "https://pkg.pr.new/@kjanat/effect-octokit@1b6ebcb",
 		"effect": "^4.1.2",
+		"git-up": "^9.0.0",
 		"tweetnacl-sealedbox-js": "^1.2.0"
 	}
 }

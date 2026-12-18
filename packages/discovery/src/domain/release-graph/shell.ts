@@ -1,12 +1,22 @@
+import { defaultNpmRegistry } from '@/discovery/domain/managers/npm.ts';
 import { within } from '@/kernel/text/patterns.ts';
 
 const dryRun =
 	/--dry-run(?![\w-]|=(?:false|0)\b)|\bnpm_config_dry_run=["']?(?:true|1)\b|\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s-[a-z]*n[a-z]*\b/i;
-const rehearsalRegistry =
-	/--registry[= ]["']?https?:\/\/(?!registry\.npmjs\.org\b|registry\.yarnpkg\.com\b)|--repository(?:-url)?[= ]["']?(?:testpypi\b|https?:\/\/test\.pypi\.org)|\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
+const cargoRehearsalRegistry =
+	/\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
+const registryFlag = /(?:^|\s)--(registry|repository(?:-url)?)[= ]["']?([^\s"';&|]+)/g;
 function rehearsing(command: string): boolean {
 	const literal = command.replace(/\$\{\{[^}]*\}\}/g, '');
-	return dryRun.test(literal) || rehearsalRegistry.test(literal);
+	if (dryRun.test(literal) || cargoRehearsalRegistry.test(literal)) return true;
+	for (const [, flag, value] of literal.matchAll(registryFlag)) {
+		if (!value) continue;
+		if (flag !== 'registry' && value === 'testpypi') return true;
+		const url = URL.parse(value);
+		if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) continue;
+		if (flag === 'registry' ? !defaultNpmRegistry(url) : url.hostname === 'test.pypi.org') return true;
+	}
+	return false;
 }
 function withoutComment(line: string): string {
 	let quote = '';

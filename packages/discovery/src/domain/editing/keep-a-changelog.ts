@@ -7,7 +7,7 @@ import { bareSemverPattern, compareVersions } from '@/domain/semver.ts';
 const markdown = remark().freeze();
 const unreleasedHeading = '## [Unreleased]';
 const datedReleaseHeading = /^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?$/;
-const unreleasedComparison = /^(https:\/\/[^/?#]+\/[^/?#]+\/[^/?#]+\/compare\/)([^?#]+)\.\.\.HEAD$/;
+const unreleasedComparison = /^(\/[^/]+\/[^/]+\/compare\/)(.+)\.\.\.HEAD$/;
 
 export function rotateKeepAChangelog(source: string, version: string, utcDate: string) {
 	const { children } = markdown.parse(source);
@@ -32,12 +32,18 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	const definitions = children.filter(node => node.type === 'definition');
 	const [comparison, duplicate] = definitions.filter(node => node.identifier === 'unreleased');
 	const comparisonStart = comparison?.position?.start.offset, comparisonEnd = comparison?.position?.end.offset;
-	const [, compareUrl, priorTag] = comparison?.url.match(unreleasedComparison) ?? [];
+	const url = comparison ? URL.parse(comparison.url) : null;
+	const [, comparePath, priorTag] = url?.pathname.match(unreleasedComparison) ?? [];
 	if (
 		!comparison || duplicate || comparisonStart === undefined || comparisonEnd === undefined
 		|| comparisonStart <= previous.end
-		|| !compareUrl || !priorTag?.endsWith(priorVersion)
+		|| url?.protocol !== 'https:' || url.search || url.hash
+		|| !comparePath || !priorTag?.endsWith(priorVersion)
 	) return Result.fail(precondition('Expected one Unreleased comparison link from the latest release tag to HEAD'));
+	url.pathname = comparePath;
+	url.search = '';
+	url.hash = '';
+	const compareUrl = url.href;
 	const tagPrefix = priorTag.slice(0, -priorVersion.length);
 	if (!validTagPrefix(tagPrefix) || /\d$/.test(tagPrefix)) {
 		return Result.fail(precondition('The Unreleased comparison link has an invalid or ambiguous tag prefix'));
@@ -47,11 +53,15 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	const matchingHeadings = headings.filter(heading => heading.text.match(datedReleaseHeading)?.[1] === version);
 	if (priorVersion === version) {
 		const [releaseLink, duplicateReleaseLink] = releaseLinks;
-		const tagUrl = `${compareUrl.slice(0, -'compare/'.length)}releases/tag/${priorTag}`;
+		const tagPath = `${comparePath.slice(0, -'compare/'.length)}releases/tag/${priorTag}`;
+		const releaseUrl = releaseLink ? URL.parse(releaseLink.url) : null;
 		const suffix = `...${priorTag}`;
-		const comparedTag = releaseLink?.url.startsWith(compareUrl) && releaseLink.url.endsWith(suffix)
-			&& releaseLink.url.length > compareUrl.length + suffix.length;
-		return !duplicateReleaseLink && matchingHeadings.length === 1 && (releaseLink?.url === tagUrl || comparedTag)
+		const comparedTag = releaseUrl?.pathname.startsWith(comparePath) && releaseUrl.pathname.endsWith(suffix)
+			&& releaseUrl.pathname.length > comparePath.length + suffix.length;
+		return !duplicateReleaseLink && matchingHeadings.length === 1
+				&& releaseUrl?.origin === url.origin && releaseUrl.username === url.username
+				&& releaseUrl.password === url.password && !releaseUrl.search && !releaseUrl.hash
+				&& (releaseUrl.pathname === tagPath || comparedTag)
 			? Result.succeed(source)
 			: Result.fail(precondition('The prepared release needs one heading and a link to its tag'));
 	}

@@ -14,6 +14,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
+import { githubWebUrl } from '@/github/origins.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
@@ -148,7 +149,7 @@ export function executionCard(execution: Execution, now: number) {
 			: execution.trigger.kind === 'observed'
 			? 'Started on GitHub'
 			: 'Not dispatched yet',
-		preparationUrl: preparation?.url.startsWith('https://github.com/') ? preparation.url : undefined,
+		preparationUrl: preparation && githubWebUrl(preparation.url) ? preparation.url : undefined,
 		autoMerge: preparation?.kind !== 'pull-request' || !preparation.autoMerge
 			? undefined
 			: preparation.autoMerge.state === 'refused'

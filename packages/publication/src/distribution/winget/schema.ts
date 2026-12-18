@@ -27,7 +27,10 @@ const manifestType = (type: ManifestType) => Schema.Literal(type).annotate({ des
 const manifestVersion = Schema.String.check(matchesPattern(new RegExp(`^${versionPart}(\\.${versionPart}){2}$`)))
 	.annotate({ description: 'The manifest syntax version' });
 const minimumOSVersion = Schema.String.check(matchesPattern(new RegExp(`^${versionPart}(\\.${versionPart}){0,3}$`)));
-const url = Schema.String.check(matchesPattern(/^([Hh][Tt][Tt][Pp][Ss]?):\/\/.+$/)).check(Schema.isMaxLength(2048));
+const url = refined(Schema.String, value => {
+	const protocol = URL.parse(value)?.protocol;
+	return protocol === 'http:' || protocol === 'https:';
+}, 'Expected an HTTP or HTTPS URL').check(Schema.isMaxLength(2048));
 const sha256 = Schema.String.check(matchesPattern(/^[A-Fa-f0-9]{64}$/));
 const installerReturnCode = refined(
 	Schema.Int.check(Schema.isGreaterThanOrEqualTo(-2147483648)).check(Schema.isLessThanOrEqualTo(4294967295)),

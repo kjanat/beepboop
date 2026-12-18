@@ -19,6 +19,7 @@ import { isSetupBranch, setupBranches } from '@/domain/setup-branches.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
+import { githubWebUrl } from '@/github/origins.ts';
 import { readDefaultBranch } from '@/github/repositories.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { comparisonSchema, pullSchema, repositorySchema } from '@/github/resources.ts';
@@ -219,8 +220,11 @@ export function openSetupPull(gateway: RepositoryGateway, name: string, id: numb
 	});
 }
 function setupPullNumber(name: string, url: string): number | undefined {
-	const prefix = `https://github.com/${name}/pull/`;
-	const number = url.startsWith(prefix) ? url.slice(prefix.length) : '';
+	const parsed = githubWebUrl(url);
+	const prefix = `/${name}/pull/`;
+	const number = parsed && !parsed.search && !parsed.hash && parsed.pathname.startsWith(prefix)
+		? parsed.pathname.slice(prefix.length)
+		: '';
 	return /^[1-9][0-9]*$/.test(number) ? Number(number) : undefined;
 }
 export function setupMerge(

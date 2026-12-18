@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect, Result } from 'effect';
-import { LinkifyIt } from 'linkify-it';
 import { ActionFailure, attempt, refuse } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { DistributionEvidence, RefChange, RefPlan, RefState } from '@/domain/refs.ts';
@@ -16,6 +15,7 @@ import { git } from '@/host/git.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
+import { httpLinks } from '@/kernel/text/links.ts';
 
 interface Git {
 	read(...args: string[]): Effect.Effect<string, ActionFailure>;
@@ -23,16 +23,12 @@ interface Git {
 	exists(ref: string): Effect.Effect<boolean>;
 }
 
-const diagnosticLinks = new LinkifyIt({ fuzzyLink: false, fuzzyEmail: false, urlAuth: true });
-
 function redactGitDiagnostic(value: string, token?: string): string {
-	for (const match of (diagnosticLinks.match(value) ?? []).reverse()) {
-		if (match.schema !== 'http:' && match.schema !== 'https:') continue;
-		const url = URL.parse(match.raw);
-		if (!url || (!url.username && !url.password)) continue;
+	for (const { url, index, lastIndex } of httpLinks(value).reverse()) {
+		if (!url.username && !url.password) continue;
 		if (url.username) url.username = 'REDACTED';
 		if (url.password) url.password = 'REDACTED';
-		value = value.slice(0, match.index) + url.href + value.slice(match.lastIndex);
+		value = value.slice(0, index) + url.href + value.slice(lastIndex);
 	}
 	if (token) {
 		for (const secret of [token, Buffer.from(`x-access-token:${token}`).toString('base64')]) {

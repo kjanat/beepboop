@@ -9,6 +9,7 @@ import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 
 interface Entry {
@@ -27,8 +28,11 @@ function entries(source: string): Result.Result<Entry[], DomainError> {
 			const repo = item.get('repo');
 			if (repo === 'local' || repo === 'meta') continue;
 			if (typeof repo !== 'string') return yield* Result.fail(precondition('Expected hook repository URL'));
-			const repository = repo.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
-			if (!repository) continue;
+			const url = URL.parse(repo);
+			if (url?.origin !== 'https://github.com' || repo !== `${url.origin}${url.pathname}`) continue;
+			const path = url.pathname.slice(1).replace(/\/$/, '');
+			const repository = path.endsWith('/.git') ? path : path.replace(/\.git$/, '');
+			if (!repositoryNamePattern.test(repository)) continue;
 			const rev = item.get('rev', true);
 			if (!isScalar(rev) || typeof rev.value !== 'string' || !rev.range) {
 				return yield* Result.fail(precondition('Expected scalar hook revision'));

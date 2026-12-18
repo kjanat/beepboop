@@ -27,7 +27,9 @@ import {
 } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
+import { githubWebUrl } from '@/github/origins.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { httpLinks } from '@/kernel/text/links.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import {
 	chosenMerge,
@@ -555,12 +557,14 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 		const paragraph = element('p');
 		if (plan.blockers.includes(message)) paragraph.dataset.tone = 'error';
 		let start = 0;
-		for (const match of message.matchAll(/https:\/\/github\.com\/apps\/[a-z0-9-]+/g)) {
+		for (const match of httpLinks(message)) {
+			const url = githubWebUrl(match.url);
+			if (!url || !/^\/apps\/[a-z0-9-]+\/?$/.test(url.pathname)) continue;
 			paragraph.append(message.slice(start, match.index));
 			const link = element('a', 'GitHub App');
-			link.href = match[0];
+			link.href = url.href;
 			paragraph.append(link);
-			start = match.index + match[0].length;
+			start = match.lastIndex;
 		}
 		paragraph.append(message.slice(start));
 		result.append(paragraph);
