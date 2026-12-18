@@ -83,6 +83,13 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );
 const proof = Schema.optional(text);
+const gateChange = {
+	repositoryId: id,
+	stream: streamNameSchema,
+	gate: releaseGate,
+	// Release cards act on one observed check. Stream settings apply by name.
+	expectedCheck: Schema.optional(mutableStruct({ commit: sha, source: text })),
+};
 const none = mutableStruct({});
 const authenticatorChallengeRequest = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('authenticate') }),
@@ -221,9 +228,7 @@ export const routes = {
 		auth: 'admin',
 		idempotent: true,
 		request: mutableStruct({
-			repositoryId: id,
-			stream: streamNameSchema,
-			gate: releaseGate,
+			...gateChange,
 			skip: Schema.optional(Schema.Boolean),
 		}),
 		response: streamGates,
@@ -233,7 +238,7 @@ export const routes = {
 		path: '/api/repositories/gates/restore',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ repositoryId: id, stream: streamNameSchema, gate: releaseGate }),
+		request: mutableStruct(gateChange),
 		response: streamGates,
 	}),
 	repositoriesDiscover: route({

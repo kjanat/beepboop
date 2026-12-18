@@ -1,6 +1,7 @@
 import type { Status, Tone } from '@/contract/views.ts';
 import { executionTone } from '@/contract/views.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import { waitingCheckNames } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
@@ -65,7 +66,13 @@ function releaseState(release: ReleaseSummary): Status {
 	const progress = releaseProgress(release);
 	switch (progress.kind) {
 		case 'publishing-automatically':
-			return { tone: 'active', label: shownReason(latest.reason) ?? executionStateLabel(latest), detail: checksPolicy };
+			return {
+				tone: 'active',
+				label: waitingCheckNames(latest).length
+					? executionStateLabel(latest)
+					: shownReason(latest.reason) ?? executionStateLabel(latest),
+				detail: checksPolicy,
+			};
 		case 'awaiting-approval':
 			return { tone: 'warn', label: 'Waiting for you to publish' };
 		case 'cancelled':

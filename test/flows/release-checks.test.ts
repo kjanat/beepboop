@@ -8,9 +8,15 @@ import { npmManifest, passChecks, widget } from '@root/test/support/repositories
 import { eachWorld, origin, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
-import { streamGates } from '@/contract/views.ts';
+import { approvalReadiness, streamGates } from '@/contract/views.ts';
 import type { GateFinding } from '@/domain/release-gates.ts';
-import { gateFindingsReason, legacyGateFindings, rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
+import {
+	gateFindingsReason,
+	legacyGateFindings,
+	rerunnable,
+	stoppedByGates,
+	waitingCheckNames,
+} from '@/domain/release-gates.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { executionCard } from '@/server/views/executions.ts';
 
@@ -29,7 +35,7 @@ async function audit(action: string) {
 
 interface Stop {
 	checks?: CheckRun[];
-	runs?: { id: number; status: 'completed' | 'in_progress' }[];
+	runs?: { id: number; status: 'completed' | 'in_progress'; file?: string }[];
 	credentials?: string[];
 	reason?: string;
 }
@@ -64,7 +70,7 @@ async function stopped(
 	for (const run of stop.runs ?? [{ id: 7, status: 'completed' }]) {
 		repository.runs.push({
 			id: run.id,
-			path: '.github/workflows/ci.yml',
+			path: `.github/workflows/${run.file ?? 'ci.yml'}`,
 			event: 'push',
 			headSha: raised.sha,
 			headBranch: repository.defaultBranch,
@@ -120,8 +126,65 @@ test('always release without the check switches the gate off for the stream', as
 	expect(gates.gates.find(entry => entry.gate.kind === 'check')?.skipped).toBeDefined();
 }, 60_000);
 
-test('rerun and wait reruns the failed jobs and publishes once the check passes', async () => {
-	const { repository, api, sha, id } = await stopped();
+test('a check without a matching suite cannot link to or rerun the workflow in its details URL', async () => {
+	const { repository, api, id } = await stopped({
+		checks: [{
+			name: 'test',
+			status: 'completed',
+			conclusion: 'failure',
+			runId: 8,
+			detailsUrl: 'https://github.com/octo/widget/actions/runs/7/job/1',
+		}],
+	});
+	const readiness = decodeSync(approvalReadiness, (await api('/api/executions/approval-readiness', { id })).body);
+	expect(readiness.failed.map(check => [check.message, check.runId])).toEqual([['Check failed: test', undefined]]);
+	const rerun = await api('/api/executions/checks', { id, choice: 'rerun' });
+	expect([rerun.status, text(rerun.body, 'error')]).toEqual([422, 'No finished check run failed, so none can rerun']);
+	expect(repository.runs.map(run => [run.id, run.attempt])).toEqual([[7, 1]]);
+	expect(await audit('execution.checks.rerun')).toEqual([]);
+}, 60_000);
+
+test('recovery ignores a completed run on another commit even if its URL names the same repository', async () => {
+	const { api, id, repository } = await stopped({
+		checks: [{
+			name: 'test',
+			status: 'completed',
+			conclusion: 'failure',
+			detailsUrl: 'https://github.com/octo/widget/actions/runs/8',
+		}],
+	});
+	const [ci] = repository.runs;
+	if (!ci) throw new Error('Expected a CI workflow run');
+	const other = { ...ci, id: 8, headSha: 'b'.repeat(40) };
+	repository.runs.push(other);
+	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(422);
+	expect(other.attempt).toBe(1);
+	expect(await audit('execution.checks.rerun')).toEqual([]);
+}, 60_000);
+
+test('a failed CI check still gates the release when its details URL points to the release workflow', async () => {
+	const { api, id } = await stopped({
+		checks: [
+			{ name: 'lint', status: 'completed', conclusion: 'success', runId: 8 },
+			{
+				name: 'test',
+				status: 'completed',
+				conclusion: 'failure',
+				runId: 8,
+				detailsUrl: 'https://github.com/octo/widget/actions/runs/7/job/1',
+			},
+		],
+		runs: [{ id: 7, status: 'completed', file: 'publish.yml' }, { id: 8, status: 'completed' }],
+	});
+	const readiness = decodeSync(approvalReadiness, (await api('/api/executions/approval-readiness', { id })).body);
+	expect(readiness.failed.map(check => [check.message, check.runId])).toEqual([['Check failed: ci.yml / test', 8]]);
+	expect(dispatched()).toEqual([]);
+}, 60_000);
+
+test('rerun finds a failed check by suite without a details URL and publishes once it passes', async () => {
+	const { repository, api, sha, id } = await stopped({
+		checks: [{ name: 'test', status: 'completed', conclusion: 'failure', runId: 7, detailsUrl: null }],
+	});
 	expect((await api('/api/executions/checks', { id, choice: 'rerun' })).status).toBe(200);
 	const run = repository.runs.find(entry => entry.id === 7);
 	expect([run?.attempt, run?.status]).toEqual([2, 'queued']);
@@ -134,6 +197,10 @@ test('rerun and wait reruns the failed jobs and publishes once the check passes'
 	passChecks(repository, sha);
 	await world.wait(60_000);
 	expect(dispatched()).toEqual([id]);
+	const history = await renderReleaseCard(api);
+	expect(history).toContain('data-release-check="test"');
+	expect(history).toContain('data-check-source="workflow:7"');
+	expect(history).toContain('https://github.com/octo/widget/actions/runs/7');
 }, 60_000);
 
 test('a started release that stopped on its checks waits again after a choice', async () => {
@@ -201,18 +268,39 @@ const choices: { chooseChecks(id: string, clicked: string): Effect.Effect<unknow
 	new URL('../../src/ui/browser/checks.ts', import.meta.url).href
 );
 
+async function renderReleaseCard(api: Api) {
+	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
+	const container = await experimental_AstroContainer.create();
+	const [execution] = await releaseExecutions(api);
+	return container.renderToString(decodeSync(componentModule, loaded).default, {
+		props: { execution, now: Date.now() },
+		request: new Request(`${origin}/executions`),
+	});
+}
+
+test('the card distinguishes a check named publish from the undispatched release workflow', async () => {
+	const { api } = await stopped({
+		checks: [{ name: 'publish', status: 'in_progress', conclusion: null, runId: 7 }],
+		runs: [{ id: 7, status: 'in_progress' }],
+		reason: 'publish running',
+	});
+	const html = await renderReleaseCard(api);
+	expect(html).toContain('waiting for checks');
+	expect(html).not.toContain('publish running');
+	expect(html).toContain('https://github.com/octo/widget/actions/workflows/publish.yml');
+	expect(html).toContain('Not dispatched yet');
+	expect(html).not.toContain('GitHub workflow run');
+	expect(html).toContain('data-repository="octo/widget"');
+	expect(html).toContain('data-automatic="true"');
+	expect(html).not.toContain('name="choice"');
+});
+
 test(
 	'the card of a release that the checks stop offers the choices, and the dashboard choice releases it',
 	async () => {
 		const { api, id } = await stopped();
-		const loaded: unknown = await import(join(import.meta.dir, '../../src/components/ExecutionCard.astro'));
-		const container = await experimental_AstroContainer.create();
 		const buttons = async () => {
-			const [execution] = await releaseExecutions(api);
-			const html = await container.renderToString(decodeSync(componentModule, loaded).default, {
-				props: { execution, now: Date.now() },
-				request: new Request(`${origin}/executions`),
-			});
+			const html = await renderReleaseCard(api);
 			return [...html.matchAll(/name="choice" value="(\w+)"/g)].map(match => match[1]);
 		};
 		expect(await buttons()).toEqual(['rerun', 'skip', 'always']);
@@ -255,6 +343,15 @@ test.each(
 	const gateFindings = legacyGateFindings(reason);
 	expect(stoppedByGates({ reason, gateFindings })).toBe(expected);
 	if (reason !== undefined && gateFindings.length) expect(gateFindingsReason(gateFindings)).toBe(reason);
+});
+
+test('a stored check named publish is a wait and cannot mask a failure or a newer reason', () => {
+	const reason = 'publish, build running';
+	const gateFindings = legacyGateFindings(reason);
+	expect(waitingCheckNames({ reason, gateFindings })).toEqual(['publish', 'build']);
+	expect(waitingCheckNames({ reason: 'Superseded', gateFindings })).toEqual([]);
+	const failed = 'checks failed: test; publish running';
+	expect(waitingCheckNames({ reason: failed, gateFindings: legacyGateFindings(failed) })).toEqual([]);
 });
 
 test('gate findings stop a release only while its reason still shows them', () => {
@@ -333,6 +430,7 @@ test('the gate list of a stream leaves out the checks that one release skips', a
 	);
 	expect(gates.gates.find(entry => entry.gate.kind === 'check')).toEqual({
 		gate: { kind: 'check', name: 'test' },
+		checkSource: 'workflow:7',
 		state: 'failed',
 		fact: 'failure',
 	});

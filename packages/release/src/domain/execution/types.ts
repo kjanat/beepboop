@@ -1,3 +1,4 @@
+import type { ApprovalCheck } from '@/domain/approval-readiness.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
@@ -155,6 +156,7 @@ export interface ExecutionCommonFields {
 	started?: ReleaseStarted;
 	skippedGates?: GateSkip[];
 	gateFindings?: GateFinding[];
+	waitedChecks?: ApprovalCheck[];
 	reruns?: { id: number; attempt: number }[];
 	versionPrMerge?: VersionPrMerge;
 	approvedAt?: number;

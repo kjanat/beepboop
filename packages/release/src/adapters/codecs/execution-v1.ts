@@ -1,4 +1,5 @@
 import { Schema, SchemaGetter } from 'effect';
+import { approvalCheck } from '@/domain/approval-readiness.ts';
 import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
@@ -274,6 +275,7 @@ const executionFields = {
 	started: Schema.optional(releaseStarted),
 	skippedGates: Schema.optional(mutableArray(gateSkip)),
 	gateFindings: Schema.optional(gateFindings),
+	waitedChecks: Schema.optional(mutableArray(approvalCheck)),
 	reruns: Schema.optional(mutableArray(mutableStruct({ id: Schema.Finite, attempt: Schema.Finite }))),
 	versionPrMerge: Schema.optional(versionPrMergeSchema),
 	approvedAt: Schema.optional(Schema.Finite),

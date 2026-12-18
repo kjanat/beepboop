@@ -1,12 +1,13 @@
 import { Effect } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
-import { gateTone } from '@/contract/views.ts';
+import { currentCheck, gateTone } from '@/contract/views.ts';
 import { formatActor } from '@/domain/audit.ts';
+import type { ReleaseGate } from '@/domain/release-gates.ts';
 import { gateLabel } from '@/domain/release-gates.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import { api } from '@/ui/browser/api.ts';
-import { element, listen, node, Refused, report } from '@/ui/browser/dom.ts';
+import { element, findAll, listen, node, Refused, report } from '@/ui/browser/dom.ts';
 import { decodeRouteRequestFromFormStrings } from '@/ui/browser/route-request-from-form-strings.ts';
 
 function badge(view: GateView): HTMLSpanElement {
@@ -90,5 +91,47 @@ export function gates(details: HTMLDetailsElement): Effect.Effect<void, unknown>
 		});
 		listen(details, 'toggle', () => load, form);
 		yield* report(load, form);
+	});
+}
+
+/** Release cards can edit the stream setting only for an identifiable current check. */
+export function releaseCheckControls(form: HTMLFormElement) {
+	return Effect.gen(function*() {
+		const rows = findAll(form, '[data-release-check][data-check-source]', HTMLElement);
+		if (!rows.length) return;
+		const target = yield* decodeRouteRequestFromFormStrings(routes.repositoriesGates, {
+			repositoryId: form.dataset.repositoryId,
+			stream: form.dataset.stream,
+		});
+		const view = yield* api(routes.repositoriesGates, target);
+		for (const row of rows) {
+			const { releaseCheck: name, checkSource: source } = row.dataset;
+			if (!name || !source) continue;
+			const gate: ReleaseGate = { kind: 'check', name };
+			const entry = currentCheck(view, gate, source);
+			if (!entry) continue;
+			const skipped = entry.skipped !== undefined;
+			const toggle = node('button', skipped ? 'Restore gate' : 'Skip gate');
+			toggle.type = 'button';
+			toggle.setAttribute('aria-label', `${toggle.textContent} for check ${name} on ${target.stream}`);
+			toggle.title = skipped
+				? 'Require checks with this name again for this stream'
+				: 'Skip checks with this name on releases of this stream until restored';
+			listen(toggle, 'click', () =>
+				Effect.sync(() => {
+					toggle.disabled = true;
+				}).pipe(
+					Effect.andThen(api(skipped ? routes.repositoriesGateRestore : routes.repositoriesGateSkip, {
+						...target,
+						gate,
+						expectedCheck: { commit: view.commit, source },
+					})),
+					Effect.tap(() => Effect.sync(() => location.reload())),
+					Effect.tapError(() => Effect.sync(() => {
+						toggle.disabled = false;
+					})),
+				), form);
+			row.append(' ', toggle);
+		}
 	});
 }

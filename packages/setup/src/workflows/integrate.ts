@@ -70,7 +70,45 @@ const credentialAliasesInput = Schema.fromJsonString(
 	Schema.Union([mutableArray(Schema.Unknown), Schema.Record(Schema.String, Schema.Unknown)]),
 );
 const distributionFilesInput = Schema.fromJsonString(mutableArray(Schema.String));
+const npmPackHooks = ['prepack', 'prepare', 'postpack'] as const;
+const npmPackManifest = Schema.fromJsonString(looseStruct({
+	scripts: Schema.optional(looseStruct({
+		prepack: Schema.optional(Schema.String),
+		prepare: Schema.optional(Schema.String),
+		postpack: Schema.optional(Schema.String),
+	})),
+}));
+function npmPackNotes(
+	snapshot: Snapshot,
+	packages: Package[],
+	choice: SetupWorkflow,
+	job: string,
+	publish: Record<string, unknown>,
+): string[] {
+	const tarballs = object(publish.with)['npm-tarballs'];
+	const fallback = typeof tarballs === 'string' && tarballs.trim()
+		? 'if npm-tarballs has no archive for this package and version, '
+		: '';
+	return packages.flatMap(pkg => {
+		if (pkg.manager !== 'npm' || pkg.generated || choice.publicationSteps[packageId(pkg)]) return [];
+		const manifest = snapshot.files[pkg.manifest];
+		if (!manifest) return [];
+		const scripts = safeDecode(npmPackManifest, manifest).data?.scripts;
+		const hooks = npmPackHooks.filter(hook => scripts?.[hook]?.trim());
+		return hooks.length
+			? [
+				`${pkg.name} (${pkg.manifest}) declares ${
+					hooks.join(', ')
+				}. In ${choice.file}, job ${job}, ${fallback}make its required tools and dependencies available after the planned source checkout and before publishing.`,
+			]
+			: [];
+	});
+}
 const runName = expression('inputs.beepboop_title || github.workflow');
+
+function managedPublishSteps(steps: Record<string, unknown>[]): Record<string, unknown>[] {
+	return steps.filter(step => actionRole(step.uses) === 'publish' && !disabled(step));
+}
 
 function jobsOf(source: string | undefined): Record<string, unknown> {
 	return object(Result.getOrElse(githubActionsYaml(source ?? ''), (): Record<string, unknown> => ({})).jobs);
@@ -781,6 +819,13 @@ function integrate(
 		}
 		if (!blockers.length) {
 			notes.push(`${choice.file}: runs Beepboop in jobs ${wired.join(', ')}; setup leaves the workflow unchanged.`);
+			const skipped = skippedJobs(jobs);
+			for (const name of wired) {
+				if (skipped.has(name)) continue;
+				for (const publish of managedPublishSteps(stepsOf(jobs[name]))) {
+					notes.push(...npmPackNotes(snapshot, packages, choice, name, publish));
+				}
+			}
 		}
 		return { content: original ?? '', blockers, notes };
 	}
@@ -1362,6 +1407,11 @@ function integrate(
 			['jobs', jobName, 'timeout-minutes'],
 			operation === prepareOperation ? prepareMinutes : publishMinutes(packages.length),
 		);
+	}
+	if (!blockers.length) {
+		for (const publish of managedPublishSteps(steps)) {
+			notes.push(...npmPackNotes(snapshot, packages, choice, jobName, publish));
+		}
 	}
 	const unchanged = original !== undefined
 		&& isDeepStrictEqual(yamlData(githubActionsYamlDocument(original)), yamlData(document));

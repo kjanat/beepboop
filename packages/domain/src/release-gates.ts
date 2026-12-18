@@ -108,6 +108,13 @@ export function currentGateFindings(stop: GateStop): readonly GateFinding[] {
 	return findings.length && stop.reason === gateFindingsReason(findings) ? findings : [];
 }
 
+/** A check named "publish" says nothing about whether the release workflow has started. */
+export function waitingCheckNames(stop: GateStop): readonly string[] {
+	const findings = currentGateFindings(stop);
+	if (!findings.every(gateFindingWaits)) return [];
+	return findings.flatMap(finding => finding.kind === 'checks-running' ? finding.checks : []);
+}
+
 export function stoppedByGates(stop: GateStop): boolean {
 	return currentGateFindings(stop).some(finding =>
 		finding.kind === 'checks-failed' || finding.kind === 'signature-unverified'
@@ -131,6 +138,9 @@ function legacyFinding(part: string): GateFinding | undefined {
 		const state = part.slice(commitStatusPrefix.length);
 		return { kind: 'commit-status', state, waiting: state === 'pending' };
 	}
+	if (part.endsWith(' running')) {
+		return { kind: 'checks-running', checks: part.slice(0, -' running'.length).split(', ') };
+	}
 	return undefined;
 }
 
@@ -141,13 +151,8 @@ export function legacyGateFindings(reason: string | undefined): GateFinding[] {
 	}
 	const parts = reason.split('; ');
 	const recognized = parts.map(legacyFinding);
-	if (!recognized.some(finding => finding !== undefined && !gateFindingWaits(finding))) return [];
-	return parts.map((part, index) =>
-		recognized[index]
-			?? (part.endsWith(' running')
-				? { kind: 'checks-running', checks: part.slice(0, -' running'.length).split(', ') }
-				: { kind: 'manifest-problem', problem: part })
-	);
+	if (!recognized.some(finding => finding !== undefined)) return [];
+	return parts.map((part, index) => recognized[index] ?? { kind: 'manifest-problem', problem: part });
 }
 
 export function gatedRelease<
