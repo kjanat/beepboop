@@ -1,5 +1,6 @@
 import type { ParseError } from 'jsonc-parser';
 import { applyEdits, findNodeAtLocation, getNodeValue, parseTree } from 'jsonc-parser';
+import satisfies from 'semver/functions/satisfies.js';
 import { isMap, isScalar, parseDocument } from 'yaml';
 import { inWorkspace, object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
@@ -66,6 +67,32 @@ export function resolveJavascriptDirectory(base: string, ref: string): string | 
 	}
 }
 
+// Dependency editors change simple pins only. An unchanged range can
+// still gain or lose a workspace binding when its target changes version.
+function rangeChanged(change: Change, specifier: unknown) {
+	if (typeof specifier !== 'string' || !change.old || !change.next || change.old === change.next) return false;
+	const spec = specifier.replace(/^(?:npm|workspace):/, '');
+	if (specifier.startsWith('workspace:') && ['*', '~', '^'].includes(spec)) return false;
+	return satisfies(change.old, spec) !== satisfies(change.next, spec);
+}
+
+function staleRanges(
+	entry: Record<string, unknown>,
+	consumer: Change | undefined,
+	changes: Map<string, Change>,
+	includes: (path: string) => boolean,
+) {
+	for (const [path, change] of changes) {
+		if (!change.name || !includes(path)) continue;
+		for (const section of sections) {
+			const name = change.name;
+			if (consumer?.pins.some(pin => pin.name === name && pin.section === section)) continue;
+			if (rangeChanged(change, object(entry[section])[name])) return true;
+		}
+	}
+	return false;
+}
+
 function localBinding(
 	root: string,
 	entries: Record<string, unknown>,
@@ -97,7 +124,13 @@ function localBinding(
 	}
 }
 
-function jsonLock(source: string, root: string, changes: Map<string, Change>, bun: boolean) {
+function jsonLock(
+	source: string,
+	root: string,
+	changes: Map<string, Change>,
+	bun: boolean,
+	needsResolver?: () => void,
+) {
 	const errors: ParseError[] = [];
 	const tree = parseTree(source, errors, { allowTrailingComma: bun, disallowComments: !bun });
 	if (!tree || errors.length || tree.type !== 'object') return;
@@ -127,6 +160,21 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 		const packed = !bun && typeof resolved === 'string' && resolved.startsWith('file:');
 		const path = packed ? resolveJavascriptDirectory(root, resolved.slice('file:'.length)) : resolve(root, key);
 		const change = path === undefined ? undefined : changes.get(path);
+		if (
+			!packed && !key.split('/').includes('node_modules')
+			&& staleRanges(
+				entry,
+				change,
+				changes,
+				target =>
+					target === root
+					|| (target.startsWith(root ? root + '/' : '')
+						&& Object.hasOwn(entries, target.slice(root ? root.length + 1 : 0))),
+			)
+		) {
+			needsResolver?.();
+			return;
+		}
 		if (!change) continue;
 		if (entry.name && change.name && entry.name !== change.name) return;
 		if (packed) {
@@ -160,7 +208,13 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 
 // Yarn Classic omits workspace links from its lock. Both ends must be
 // workspace members and the old descriptor must not resolve externally.
-function classicWorkspace(source: string, root: string, changes: Map<string, Change>, files: Snapshot['files']) {
+function classicWorkspace(
+	source: string,
+	root: string,
+	changes: Map<string, Change>,
+	files: Snapshot['files'],
+	needsResolver?: () => void,
+) {
 	const prefix = root ? `${root}/` : '';
 	const manifest = object(JSON.parse(files[`${prefix}package.json`] ?? '{}'));
 	const patterns = Array.isArray(manifest.workspaces) ? manifest.workspaces : object(manifest.workspaces).packages;
@@ -169,6 +223,13 @@ function classicWorkspace(source: string, root: string, changes: Map<string, Cha
 	const excluded = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1));
 	const includes = (path: string) =>
 		path === root || path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, excluded);
+	for (const [path, source] of Object.entries(files)) {
+		if (!/(?:^|\/)package\.json$/.test(path) || !includes(parentDirectory(path))) continue;
+		if (staleRanges(object(JSON.parse(source)), changes.get(parentDirectory(path)), changes, includes)) {
+			needsResolver?.();
+			return;
+		}
+	}
 	for (const [directory, change] of changes) {
 		if (!includes(directory)) continue;
 		for (const pin of change.pins) {
@@ -181,13 +242,18 @@ function classicWorkspace(source: string, root: string, changes: Map<string, Cha
 
 // pnpm importers and Yarn workspace locators normally carry no project version.
 // Only rewrite specifiers that still resolve to the same local workspace.
-function workspaceLock(source: string, root: string, changes: Map<string, Change>, yarn: boolean) {
+function workspaceLock(
+	source: string,
+	root: string,
+	changes: Map<string, Change>,
+	yarn: boolean,
+	needsResolver?: () => void,
+) {
 	const doc = parseDocument(source);
 	if (doc.errors.length || !isMap(doc.contents)) return;
 	const data = object(doc.toJS({ maxAliasCount: 0 }));
 	const version = yarn ? object(data.__metadata).version : data.lockfileVersion;
 	if (typeof version !== 'number' && typeof version !== 'string') return;
-	if (![...changes.values()].some(change => change.pins.length)) return source;
 	const edits: { offset: number; length: number; content: string }[] = [];
 	const descriptors = new Map<string, string>();
 	const entries = yarn ? data : data.importers ? object(data.importers) : { '.': data };
@@ -198,6 +264,27 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 		const directory = resolve(root, yarn ? locator.split('@workspace:')[1] ?? '' : key);
 		if (directory === undefined) continue;
 		const change = changes.get(directory);
+		if (!yarn) {
+			for (const section of sections) {
+				for (const [name, value] of Object.entries(object(entry[section]))) {
+					const binding = entry.specifiers ? value : object(value).version;
+					if (typeof binding !== 'string' || !binding.startsWith('link:')) continue;
+					const target = resolve(directory, binding.slice(5));
+					const local = target === undefined ? undefined : changes.get(target);
+					const specifier = entry.specifiers ? object(entry.specifiers)[name] : object(value).specifier;
+					if (
+						local && !change?.pins.some(pin =>
+							pin.name === name && (pin.section === section
+								|| (pin.section === 'peerDependencies' && section === 'dependencies' && pin.old === specifier))
+						)
+						&& rangeChanged(local, specifier)
+					) {
+						needsResolver?.();
+						return;
+					}
+				}
+			}
+		}
 		if (!change) continue;
 		for (const pin of change.pins) {
 			let section = yarn && pin.section === 'devDependencies' ? 'dependencies' : pin.section;
@@ -237,6 +324,24 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 		}
 	}
 	// Yarn groups multiple consumers' descriptors under one resolution key.
+	if (yarn) {
+		for (const [key, value] of Object.entries(entries)) {
+			const locator = object(value).resolution;
+			if (typeof locator !== 'string') continue;
+			const [name, workspace] = locator.split('@workspace:');
+			if (!name || !workspace) continue;
+			const target = resolve(root, workspace);
+			const local = target === undefined ? undefined : changes.get(target);
+			if (!local) continue;
+			for (const descriptor of key.split(', ')) {
+				if (descriptors.has(descriptor) || !descriptor.startsWith(name + '@')) continue;
+				if (rangeChanged(local, descriptor.slice(name.length + 1))) {
+					needsResolver?.();
+					return;
+				}
+			}
+		}
+	}
 	if (descriptors.size) {
 		for (const { key } of doc.contents.items) {
 			if (!isScalar(key) || typeof key.value !== 'string' || !key.range) return;
@@ -271,12 +376,12 @@ export function updateJavascriptLock(
 			return;
 		}
 		if (path.endsWith('yarn.lock') && /^# yarn lockfile v1\s*$/m.test(source)) {
-			return classicWorkspace(source, root, changes, files);
+			return classicWorkspace(source, root, changes, files, needsResolver);
 		}
 		if (path.endsWith('pnpm-lock.yaml') || path.endsWith('yarn.lock')) {
-			return workspaceLock(source, root, changes, path.endsWith('yarn.lock'));
+			return workspaceLock(source, root, changes, path.endsWith('yarn.lock'), needsResolver);
 		}
-		return jsonLock(source, root, changes, path.endsWith('bun.lock'));
+		return jsonLock(source, root, changes, path.endsWith('bun.lock'), needsResolver);
 	} catch {
 		return undefined;
 	}

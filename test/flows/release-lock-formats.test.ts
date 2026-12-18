@@ -129,3 +129,43 @@ test.each([
 		'package.json': '{"dependencies":{"widget":"file:./widget"}}',
 	})).toBeUndefined();
 });
+
+const rangeConsumer = { name: 'root', workspaces: ['widget'], dependencies: { widget: '1.x' } };
+for (
+	const [path, source] of [
+		['yarn.lock', '# yarn lockfile v1\n'],
+		[
+			'yarn.lock',
+			'__metadata:\n  version: 8\n"root@workspace:.":\n  resolution: "root@workspace:."\n  dependencies:\n    widget: "npm:1.x"\n"widget@npm:1.x, widget@workspace:widget":\n  resolution: "widget@workspace:widget"\n',
+		],
+		[
+			'pnpm-lock.yaml',
+			"lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      widget:\n        specifier: 1.x\n        version: link:widget\n  widget: {}\n",
+		],
+		[
+			'bun.lock',
+			JSON.stringify({
+				workspaces: { '': rangeConsumer, widget: JSON.parse(widget.before) },
+				packages: { widget: ['widget@workspace:widget'] },
+			}),
+		],
+		[
+			'package-lock.json',
+			JSON.stringify({
+				lockfileVersion: 3,
+				packages: {
+					'': rangeConsumer,
+					widget: JSON.parse(widget.before),
+					'node_modules/widget': { link: true, resolved: 'widget' },
+				},
+			}),
+		],
+	] as const
+) {
+	test(`${path} rechecks unchanged workspace ranges on version bumps (${source.slice(0, 10)})`, () => {
+		const files = { 'package.json': JSON.stringify(rangeConsumer), 'widget/package.json': widget.before };
+		expect(updateJavascriptLock(path, source, [widget], files)).toBeUndefined();
+		const patch = { ...widget, after: widget.after.replace('2.0.0', '1.0.1') };
+		expect(updateJavascriptLock(path, source, [patch], files)).toBe(source.replace('1.0.0', '1.0.1'));
+	});
+}

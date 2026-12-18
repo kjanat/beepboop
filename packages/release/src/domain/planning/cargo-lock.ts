@@ -24,10 +24,12 @@ function withoutVersions(manifest: Record<string, unknown>) {
 	};
 }
 
-function dependencyTables(manifest: Record<string, unknown>, includeWorkspace = true) {
+function dependencyTables(manifest: Record<string, unknown>, includeWorkspace = true, includeDev = true) {
+	const sections = ['dependencies', 'build-dependencies'];
+	if (includeDev) sections.push('dev-dependencies');
 	const workspace = includeWorkspace ? [object(manifest.workspace)] : [];
 	return [manifest, ...workspace, ...Object.values(object(manifest.target)).map(object)].flatMap(table =>
-		['dependencies', 'dev-dependencies', 'build-dependencies'].map(key => object(table[key]))
+		sections.map(key => object(table[key]))
 	);
 }
 
@@ -140,7 +142,8 @@ export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 		const inheritsHere = lookup
 			? !lookup.escaped && lookup.path === directory
 			: path === workspaceRoot || (base.startsWith(prefix) && members(base.slice(prefix.length)));
-		const tables = dependencyTables(manifest, false);
+		// A dependency's own tests are not part of this workspace's resolution.
+		const tables = dependencyTables(manifest, false, inheritsHere);
 		// Cargo only honors overrides at the workspace root. Their targets
 		// can themselves depend on changed crates by unversioned paths.
 		if (path === workspaceRoot) tables.push(...overrideTables(manifest));

@@ -484,3 +484,26 @@ test.each(['patch.crates-io', 'replace'])('Cargo follows the dependencies of a l
 	);
 	expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
 });
+
+test.each(['dev-dependencies', "target.'cfg(unix)'.dev-dependencies"])(
+	'Cargo scopes %s to the owning workspace',
+	section => {
+		const pkg = '[package]\nname="widget"\nversion="1.0.0"\n';
+		const helper = `[package]\nname="helper"\nversion="1.0.0"\n[${section}]\nwidget={path=".."}`;
+		const own = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+		const consumer = 'version = 4\n[[package]]\nname = "helper"\nversion = "1.0.0"\n';
+		const files = managedBump(
+			{
+				'Cargo.toml': pkg,
+				'helper/Cargo.toml': helper,
+				'helper/Cargo.lock': own,
+				'consumer/Cargo.toml': '[package]\nname="app"\n[dependencies]\nhelper={path="../helper"}',
+				'consumer/Cargo.lock': consumer,
+			},
+			['Cargo.toml'],
+			['helper/Cargo.lock', 'consumer/Cargo.lock'],
+		);
+		expect(files['helper/Cargo.lock']).toBe(own.replace('1.0.0', '1.1.0'));
+		expect(files['consumer/Cargo.lock']).toBe(consumer);
+	},
+);
