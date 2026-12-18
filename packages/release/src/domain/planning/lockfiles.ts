@@ -247,7 +247,7 @@ function pnpmNeedsResolver(snapshot: Snapshot, lockfile: string) {
 	const paths = new Set([...snapshot.paths, ...Object.keys(snapshot.files), ...(snapshot.links ?? [])]);
 	for (const path of paths) {
 		const directory = parentDirectory(path);
-		if (directory && directory !== root && !root.startsWith(directory + '/')) continue;
+		if (directory && directory !== root && !root.startsWith(`${directory}/`)) continue;
 		if (/(?:^|\/)(?:\.?pnpmfile(?:\.|$)|\.npmrc$)/i.test(path)) return true;
 		if (!/(?:^|\/)pnpm-workspace\.ya?ml$/i.test(path)) continue;
 		const source = snapshot.files[path];

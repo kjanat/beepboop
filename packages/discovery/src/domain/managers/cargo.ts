@@ -17,7 +17,7 @@ import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 export function cargoRequirementAllows(requirement: string, version: string): boolean {
 	const comparators = requirement.split(',').map(part => part.trim());
 	if (comparators.some(part => !part || part.includes('||') || part.includes(' - '))) return false;
-	const range = comparators.map(part => /^\d/.test(part) && !/[xX*]/.test(part.split('-')[0] ?? '') ? '^' + part : part)
+	const range = comparators.map(part => /^\d/.test(part) && !/[xX*]/.test(part.split('-')[0] ?? '') ? `^${part}` : part)
 		.join(' ');
 	return satisfies(version, range);
 }

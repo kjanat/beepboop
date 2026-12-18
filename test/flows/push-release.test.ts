@@ -152,19 +152,34 @@ const signedPlan = mutableStruct({
 		replaces: Schema.optional(Schema.Boolean),
 	})),
 });
-function objectId(object: string | undefined): string {
+function objectId(object: string): string {
 	const hashed = spawnSync('git', ['hash-object', '-t', 'tag', '--stdin', '--literally'], {
-		input: object ?? '',
+		input: object,
 		encoding: 'utf8',
 	});
+	if (hashed.status !== 0) throw new Error(`Could not hash version tag: ${hashed.stderr}`);
 	return hashed.stdout.trim();
 }
 async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, repository: Repository) {
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: executionId });
 	const changes = decodeSync(signedPlan, JSON.parse(planned.outputs.result ?? '')).changes;
 	for (const change of changes) {
-		if (change.object !== undefined) {
-			world.github.recordTag(repository, change.name, objectId(change.object), change.commit, true);
+		if (change.object === undefined) continue;
+		const ref = `tags/${change.name}`;
+		const oid = objectId(change.object);
+		expect(repository.refs.get(ref) ?? null).toBe(change.expected);
+		if (change.expected !== null && !change.replaces) {
+			expect(oid).toBe(change.expected);
+			expect(repository.tagObjects.get(oid)).toMatchObject({
+				commit: change.commit,
+				verified: true,
+				raw: change.object,
+			});
+		} else {
+			world.github.recordTag(repository, change.name, oid, change.commit, true);
+			const tag = repository.tagObjects.get(oid);
+			if (!tag) throw new Error('Expected the published tag object');
+			tag.raw = change.object;
 		}
 	}
 	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: executionId });
@@ -756,7 +771,14 @@ test('a redispatch after a build failure uses the fixed workflow to tag the orig
 	const [running] = await releaseExecutions(api);
 	expect([running?.sourceSha, running?.draftRelease]).toEqual([merged.sha, draft]);
 	const changes = await pushRefs(identity, failed.id, repository);
-	expect(changes.map(change => [change.name, change.expected, change.commit])).toEqual([['v1.0.0', null, merged.sha]]);
+	const published = (await releaseExecutions(api)).find(execution => execution.id === failed.id);
+	const frozen = published?.refPlan?.changes[0];
+	if (!frozen?.object) throw new Error('Expected the frozen signed version tag');
+	const oid = objectId(frozen.object);
+	expect(frozen.expected).toBeNull();
+	expect(changes).toEqual([{ name: 'v1.0.0', expected: oid, commit: merged.sha, object: frozen.object }]);
+	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
+	expect(repository.tagObjects.get(oid)).toMatchObject({ commit: merged.sha, verified: true, raw: frozen.object });
 }, 60_000);
 
 for (const publication of ['npm package', 'GitHub release']) {
