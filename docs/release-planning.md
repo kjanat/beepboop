@@ -208,9 +208,9 @@ following `suffix`. At least one occurrence must exist, and each prefix must
 have a following suffix.
 
 Add `{ "path": "CHANGELOG.md", "format": "keep-a-changelog" }` to rotate a
-Keep a Changelog file. The file needs a top-level `## [Unreleased]` section with
-notes, a previous dated release heading, and an `[Unreleased]` reference linking
-from the previous version tag to `HEAD` on GitHub. The rule moves the notes into
+Keep a Changelog file. The file needs a top-level `## [Unreleased]` section,
+a previous dated release heading, and an `[Unreleased]` reference linking
+from the previous version tag to `HEAD` on GitHub. The rule moves any notes into
 a new release section dated on the UTC planning day, leaves an empty Unreleased
 section, and adds a comparison for the new version. It derives the repository
 URL and tag prefix from the existing comparison.

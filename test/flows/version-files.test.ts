@@ -221,14 +221,16 @@ test('version plans refuse an invalid or ambiguous changelog and older releases'
 	expect(Result.isFailure(older) && older.failure.problem.code).toBe('precondition');
 });
 
-test('version plans refuse to release an empty Unreleased section', async () => {
+test('version plans rotate an empty Unreleased section without inventing notes', async () => {
 	const unreleasedNotes = changelog.slice(
 		changelog.indexOf('## [Unreleased]') + '## [Unreleased]'.length,
 		changelog.indexOf('## [1.0.0]'),
 	);
 	for (const notes of ['\r\n\r\n', '\r\n \t\r\n\r\n']) {
 		const result = await planChangelog(changelog.replace(unreleasedNotes, notes), '1.1.0');
-		expect(Result.isFailure(result) && result.failure.message).toBe('The Unreleased section has no notes to release');
+		expect(Result.isSuccess(result) && result.success.edits[0]?.after).toBe(
+			rotatedChangelog.replace(unreleasedNotes, notes),
+		);
 	}
 });
 
