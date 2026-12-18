@@ -16,12 +16,12 @@ concurrency:
   group: cli-prepare-${{ inputs.beepboop_execution_id }}
   cancel-in-progress: false
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        shard: [1, 2, 3, 4]
+    outputs:
+      patch: prepare-${{ github.run_attempt }}
+      force: ${{ fromJSON(steps.release.outputs.context).force }}
+      source: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
     steps:
       - &begin
         uses: kjanat/beepboop/actions/begin@v1
@@ -38,20 +38,33 @@ jobs:
         uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: apply, context: &ctx "${{ steps.release.outputs.context }}" }
 
-      - uses: kjanat/mise-action@v6
-        if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
-      - run: bun install
+      - if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
+        run: git diff --binary HEAD > "$RUNNER_TEMP/prepare.patch"
+      - uses: actions/upload-artifact@v7
         if: *verify
-      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-        if: *verify
+        with:
+          name: prepare-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prepare.patch
+          if-no-files-found: error
+  test:
+    needs: plan
+    if: needs.plan.outputs.force != 'true'
+    permissions: { contents: read }
+    uses: ./.github/workflows/test.yml
+    with:
+      source: ${{ needs.plan.outputs.source }}
+      patch: ${{ needs.plan.outputs.patch }}
   prepare:
+    needs: [plan, test]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.test.result == 'success' || (needs.plan.outputs.force == 'true' && needs.test.result == 'skipped'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: test
+    timeout-minutes: 20
     steps:
       - *begin
       - *source
-      - uses: kjanat/mise-action@v6
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
       - *apply
       - run: bun install
       - if: *verify

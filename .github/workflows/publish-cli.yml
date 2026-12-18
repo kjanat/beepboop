@@ -16,12 +16,11 @@ concurrency:
   group: cli-publication
   cancel-in-progress: false
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        shard: [1, 2, 3, 4]
+    outputs:
+      force: ${{ fromJSON(steps.release.outputs.context).force }}
+      source: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
     steps:
       - &begin
         uses: kjanat/beepboop/actions/begin@v1
@@ -30,41 +29,39 @@ jobs:
           execution-id: ${{ inputs.beepboop_execution_id }}
           stream: cli
           operation: release
-      - name: Checkout approved source
-        uses: actions/checkout@v7
-        with: { ref: "${{ fromJSON(steps.release.outputs.context).sourceSha }}", persist-credentials: false }
-      - uses: kjanat/mise-action@v6
-        if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
-      - run: bun install --frozen-lockfile
-        if: *verify
-      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-        if: *verify
+  test:
+    needs: plan
+    if: needs.plan.outputs.force != 'true'
+    permissions: { contents: read }
+    uses: ./.github/workflows/test.yml
+    with:
+      source: ${{ needs.plan.outputs.source }}
   publish:
+    needs: [plan, test]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.test.result == 'success' || (needs.plan.outputs.force == 'true' && needs.test.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: test
-    defaults:
-      run:
-        working-directory: source
     steps:
-      - name: Checkout release tooling
-        uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: kjanat/mise-action@v6
-      - run: bun install --frozen-lockfile --ignore-scripts
-        working-directory: .
       - *begin
       - name: Checkout approved source
         uses: actions/checkout@v7
         with:
           ref: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
-          path: source
+          fetch-depth: 0
           persist-credentials: false
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+      - name: Load release tooling from the workflow commit
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/tooling" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/tooling"
+          bun install --frozen-lockfile --ignore-scripts
       - run: bun install --frozen-lockfile
       - name: Validate release version
-        run: bun ../src/tooling/cli/release.ts metadata
+        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" metadata
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
-      - if: *verify
+      - if: ${{ !fromJSON(steps.release.outputs.context).force }}
         run: run -pk check lint purl:check schema:check actions:check boundaries
       - id: gate
         run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate:cli') }}
@@ -73,19 +70,19 @@ jobs:
         with: { aliases: '["npm-token"]' }
       - name: Publish npm
         id: npm
-        run: bun ../src/tooling/cli/release.ts npm
+        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" npm
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           NPM_TOKEN: ${{ fromJSON(steps.credentials.outputs.values || '{}')['npm-token'] }}
       - name: Publish JSR
         id: jsr
         if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
-        run: bun ../src/tooling/cli/release.ts jsr
+        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" jsr
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
       - name: Publication report
         id: report
         if: ${{ always() && steps.gate.outcome == 'success' }}
-        run: bun ../src/tooling/cli/release.ts report
+        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" report
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           JOB_STATUS: ${{ job.status }}

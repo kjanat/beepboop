@@ -287,6 +287,7 @@ function acrossJobs(
 		}
 	}
 	if (root['run-name'] !== runName) problems.push(`set run-name to ${runName}`);
+	let dynamicReport = false;
 	const reported = new Set<string>(), used = new Set<string>(), skipped = skippedJobs(jobs);
 	for (const [name, job] of Object.entries(jobs)) {
 		const steps = stepsOf(job);
@@ -362,14 +363,25 @@ function acrossJobs(
 			if (object(step.with)['execution-id'] !== expression(`steps.${String(id)}.outputs.execution-id`)) {
 				problems.push(`job ${name}: report must take the begin execution ID`);
 			}
-			const entries = publicationEntries(object(step.with).publications);
+			const publications = object(step.with).publications;
+			const entries = publicationEntries(publications);
+			if (
+				!entries
+				&& steps.slice(started + 1, index).some(producer =>
+					typeof producer.id === 'string' && !disabled(producer)
+					&& publications === expression(`steps.${producer.id}.outputs.publications`)
+				)
+			) {
+				if (runs) dynamicReport = true;
+				continue;
+			}
 			if (!entries) problems.push(`job ${name}: report publications must be a JSON array`);
 			for (const entry of runs ? entries ?? [] : []) if (typeof entry.id === 'string') reported.add(entry.id);
 		}
 	}
 	for (const pkg of packages) {
 		const ledger = used.has('publish') && ledgerManagers.some(manager => manager === pkg.manager);
-		if (!reported.has(packageId(pkg)) && !ledger) {
+		if (!dynamicReport && !reported.has(packageId(pkg)) && !ledger) {
 			problems.push(`report a result for ${packageId(pkg)} from a job with a begin step`);
 		}
 	}
@@ -872,7 +884,11 @@ function integrate(
 	if (stale.length && !needs.length) document.deleteIn(['jobs', jobName, 'needs']);
 	else if (stale.length) document.setIn(['jobs', jobName, 'needs'], needs);
 	const buildNeeds = needs.length > 0 && needs.every(need => typeof need === 'string' && buildJobs.includes(need));
-	if (job.uses || job.strategy || (needs.length && !buildNeeds) || job.if || job.container) {
+	const integratedPreparation = operation === prepareOperation && beginStepIndex(job) >= 0
+		&& stepsOf(job).some(step => actionRole(step.uses) === 'prepare');
+	if (
+		job.uses || job.strategy || (!integratedPreparation && ((needs.length && !buildNeeds) || job.if)) || job.container
+	) {
 		fail(
 			'reusable, matrix, dependent, conditional or container jobs require explicit workflow integration before setup',
 		);

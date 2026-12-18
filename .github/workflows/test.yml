@@ -1,0 +1,30 @@
+name: Bun tests
+on:
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+      patch:
+        type: string
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.source }}", persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        if: inputs.patch != ''
+        with:
+          name: ${{ inputs.patch }}
+          path: ${{ runner.temp }}
+      - if: inputs.patch != ''
+        run: git apply --allow-empty "$RUNNER_TEMP/prepare.patch"
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+      - run: bun install ${{ inputs.patch == '' && '--frozen-lockfile' || '' }}
+      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
