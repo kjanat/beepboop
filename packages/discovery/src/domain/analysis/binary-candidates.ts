@@ -15,20 +15,50 @@ function features(value: unknown): string[] {
 	return Array.isArray(list) ? list.map(String) : [];
 }
 
+function cargoEdition(snapshot: Snapshot, directory: string, pkg: Record<string, unknown>): string {
+	if (typeof pkg.edition === 'string') return pkg.edition;
+	if (object(pkg.edition).workspace !== true) return '2015';
+	let root = directory;
+	const explicit = typeof pkg.workspace === 'string' ? walkRelative(directory, pkg.workspace) : undefined;
+	if (explicit?.escaped) return '2015';
+	if (explicit) root = explicit.path;
+	while (true) {
+		const table = tomlTable(snapshot.files[root ? `${root}/Cargo.toml` : 'Cargo.toml'] ?? '')?.workspace;
+		if (table) {
+			const edition = object(object(table).package).edition;
+			return typeof edition === 'string' ? edition : '2015';
+		}
+		if (explicit || !root) break;
+		root = parentDirectory(root);
+	}
+	return '2015';
+}
+
 export function cargoBinaryNames(snapshot: Snapshot, manifest: string): string[] {
 	const document = tomlTable(snapshot.files[manifest] ?? '');
 	if (!document) return [];
 	const directory = parentDirectory(manifest);
 	const prefix = directory ? `${directory}/` : '';
 	const bins = (Array.isArray(document.bin) ? document.bin : []).map(object);
-	const declared = bins.flatMap(entry => typeof entry.name === 'string' ? [entry.name] : []);
+	const names = new Set(bins.flatMap(entry => typeof entry.name === 'string' ? [entry.name] : []));
 	const pkg = object(document.package);
-	const main = typeof pkg.name === 'string' && pkg.autobins !== false
-			&& !bins.some(entry => entry.path === 'src/main.rs')
-			&& snapshot.paths.includes(`${prefix}src/main.rs`)
-		? [pkg.name]
-		: [];
-	return [...new Set([...declared, ...main])];
+	const auto = pkg.autobins ?? (bins.length === 0 || cargoEdition(snapshot, directory, pkg) !== '2015');
+	if (auto !== true || typeof pkg.name !== 'string') return [...names];
+
+	const claimed = new Set(
+		bins.flatMap(entry => typeof entry.path === 'string' ? [walkRelative(directory, entry.path).path] : []),
+	);
+	const main = `${prefix}src/main.rs`;
+	if (snapshot.paths.includes(main) && !claimed.has(main)) names.add(pkg.name);
+	const binPrefix = `${prefix}src/bin/`;
+	for (const path of snapshot.paths) {
+		if (!path.startsWith(binPrefix) || claimed.has(path)) continue;
+		const entry = path.slice(binPrefix.length);
+		const match = /^([^/.][^/]*)\.rs$|^([^/.][^/]*)\/main\.rs$/.exec(entry);
+		const name = match?.[1] ?? match?.[2];
+		if (name) names.add(name);
+	}
+	return [...names];
 }
 
 export function unixDependencies(snapshot: Snapshot, manifest: string, seen = new Set<string>()): string[] {
