@@ -10,7 +10,6 @@ import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, PreparationPlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';
-import { affectedLockfiles } from '@/release/domain/planning/lockfiles.ts';
 
 export function preparationBody(execution: Pick<Execution, 'configuration' | 'stream' | 'started'>): string {
 	const { started } = execution;
@@ -61,11 +60,14 @@ function createManagedPreparation(
 		if (!configuration.streams[stream]) return yield* precondition('Unknown stream');
 		if (plan.sourceSha !== repository.sha) return yield* precondition('Preparation source revision changed');
 		if (plan.requiresPreparation) {
-			const lockfiles = affectedLockfiles(plan.lockfiles ?? [], plan.edits);
-			const detail = lockfiles.length ? ` (${lockfiles.join(', ')})` : '';
-			return yield* precondition(
-				`Dependency changes need new resolutions${detail}. Select a preparation workflow to resolve them.`,
-			);
+			const { resolutions = [], unread = [] } = plan.lockfilePreparation ?? {};
+			const reasons = [];
+			if (resolutions.length || !unread.length) {
+				const detail = resolutions.length ? ` (${resolutions.join(', ')})` : '';
+				reasons.push(`Dependency changes need new resolutions${detail}.`);
+			}
+			if (unread.length) reasons.push(`Beepboop cannot read ${unread.join(', ')} for managed preparation.`);
+			return yield* precondition(`${reasons.join(' ')} Select a preparation workflow to regenerate the lockfiles.`);
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');
 		const identity = yield* planIdentity(plan, repository, stream);

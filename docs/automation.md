@@ -77,7 +77,9 @@ appear only for existing workflows with automatic triggers.
 choices as a JSON file.
 
 Select **Beepboop opens the version PR (no preparation job)** when preparation
-only changes versions in manifests, lockfiles or configured `versionFiles`. See
+only changes versions in manifests, lockfiles or configured `versionFiles`
+and Beepboop can read and update every affected lockfile. For private
+repositories, GitHub Contents reads are limited to 1,048,576 bytes per file. See
 [Release a shared version with lockfiles](#release-a-shared-version-with-lockfiles).
 Tag-only packages
 without a version file also need a preparation workflow.
@@ -882,7 +884,15 @@ This walkthrough releases a `workspace` stream in a repository with
 `package-lock.json`, `bun.lock`, `pnpm-lock.yaml`, `yarn.lock` and `uv.lock`
 as lockfiles. Beepboop updates local versions in the same commit as the
 manifests. When a lockfile omits the project version, it can stay unchanged.
-Choose a preparation job if dependencies need resolving or you want to run checks.
+Choose a preparation job if dependencies need resolving, the snapshot has
+too many files to read every affected lockfile, or you want to run checks.
+Correct malformed lockfiles before planning.
+
+A private repository with an affected `package-lock.json` larger than
+1,048,576 bytes cannot use managed preparation. A configured job can still
+run, but submission requires Beepboop to read each original file and limits
+the entire JSON request to 1,048,576 bytes. Reduce oversized lockfiles
+before starting the release.
 
 Setup suggests preparation commands only when every selected package is a Cargo
 crate or every one is an npm package:

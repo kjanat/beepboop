@@ -1,3 +1,4 @@
+import type { Effect } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import type {
@@ -9,6 +10,7 @@ import type {
 import type { PackagePublication } from '@/domain/package-publication.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import type { Access } from '@/domain/repository.ts';
 import type { VersionSource } from '@/domain/version-tags.ts';
@@ -22,6 +24,10 @@ export interface Snapshot {
 	repository: { id: number; name: string; defaultBranch: string };
 	sha: string;
 	files: Record<string, string>;
+	/** Marker paths are distinct from successfully read, empty lockfiles. */
+	unreadLockfiles?: string[];
+	/** When the remaining discovery budget cannot cover all locks, read only those selected by planning. */
+	readLockfiles?: (paths: readonly string[]) => Effect.Effect<Record<string, string>, DomainError>;
 	goSources?: Record<string, string>;
 	paths: string[];
 	links?: string[];

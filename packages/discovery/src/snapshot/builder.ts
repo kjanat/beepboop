@@ -263,10 +263,9 @@ export function buildSnapshot(
 				paths,
 				path =>
 					source.read(path).pipe(
-						Effect.catch(error =>
-							optional === 'any' || (optional === 'unsupported' && isUnsupportedFile(error))
-								? Effect.succeed(null)
-								: Effect.fail(error)
+						Effect.catchIf(
+							error => optional === 'any' || (optional === 'unsupported' && isUnsupportedFile(error)),
+							() => Effect.succeed(null),
 						),
 						Effect.tap(text =>
 							Effect.sync(() => {
@@ -307,15 +306,31 @@ export function buildSnapshot(
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch);
 		}
+		let readLockfiles: Snapshot['readLockfiles'];
+		let reserved = 0;
 		if (readLocks) {
-			const optional = [...blank]
-				.filter(isLockfile)
-				.slice(0, Math.max(0, discoveryFileLimit - requested.size));
-			yield* readAll(optional, 'unsupported');
-			for (const path of optional) requested.add(path);
+			const optional = [...blank].filter(isLockfile);
+			// A claimed workspace marker was counted during discovery but has not been read.
+			for (const path of optional) requested.delete(path);
+			const remaining = discoveryFileLimit - requested.size;
+			if (optional.length <= remaining) {
+				yield* readAll(optional, 'unsupported');
+				for (const path of optional) requested.add(path);
+			} else if (remaining > 0) {
+				// Only the release planner knows which manifests change and which locks consume them.
+				reserved = remaining;
+				const candidates = new Set(optional);
+				readLockfiles = Effect.fnUntraced(function*(paths: readonly string[]) {
+					const batch = [...new Set(paths)].filter(path => candidates.has(path) && !requested.has(path))
+						.slice(0, discoveryFileLimit - requested.size);
+					for (const path of batch) requested.add(path);
+					yield* readAll(batch, 'unsupported');
+					return Object.fromEntries([...read].filter(([path]) => candidates.has(path)));
+				});
+			}
 		}
 		// Nested uv claims provide dependency evidence, not new lockfile write targets.
-		while (requested.size < discoveryFileLimit) {
+		while (requested.size + reserved < discoveryFileLimit) {
 			const member = nestedUvMembers(path => read.get(path), [...read.keys()]);
 			const batch = blobs.filter(path =>
 				!requested.has(path) && excluded.test(path) && path.endsWith('/pyproject.toml')
@@ -332,7 +347,7 @@ export function buildSnapshot(
 		}
 		const sources = goMainSources(blobs.filter(path => !excluded.test(path))).slice(
 			0,
-			Math.max(0, discoveryFileLimit - requested.size),
+			Math.max(0, discoveryFileLimit - requested.size - reserved),
 		);
 		const goSources = Object.fromEntries(
 			(yield* Effect.forEach(
@@ -354,8 +369,11 @@ export function buildSnapshot(
 		const links = source.entries.filter(entry => entry.type === 'blob' && entry.mode === '120000').map(entry =>
 			entry.path
 		);
+		const unreadLockfiles = [...blank].filter(isLockfile);
 		return {
 			repository: source.repository,
+			...(unreadLockfiles.length ? { unreadLockfiles } : {}),
+			...(readLockfiles ? { readLockfiles } : {}),
 			sha: source.sha,
 			files,
 			...(sources.length ? { goSources } : {}),

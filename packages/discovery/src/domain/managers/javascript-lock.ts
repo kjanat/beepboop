@@ -55,6 +55,38 @@ function resolve(root: string, path: string) {
 	const target = walkRelative(root, path);
 	return target.escaped ? undefined : target.path;
 }
+
+export function resolveJavascriptDirectory(base: string, ref: string): string | undefined {
+	try {
+		const path = decodeURIComponent(ref);
+		if (!path || /^(?:[\\/~]|[a-z]:)|[\\\0]|\.t(?:ar\.gz|gz)$/i.test(path)) return;
+		return resolve(base, path);
+	} catch {
+		return undefined;
+	}
+}
+
+function localBinding(root: string, entries: Record<string, unknown>, key: string, pin: Pin, bun: boolean) {
+	const peer = pin.section === 'peerDependencies';
+	if (bun) {
+		const resolution = entries[pin.name];
+		if (resolution === undefined) return peer;
+		const locator = Array.isArray(resolution) ? resolution[0] : undefined;
+		const prefix = `${pin.name}@workspace:`;
+		return typeof locator === 'string' && locator.startsWith(prefix)
+			&& resolve(root, locator.slice(prefix.length)) === pin.target;
+	}
+	for (let dir = key;; dir = parentDirectory(dir)) {
+		const name = `${dir ? `${dir}/` : ''}node_modules/${pin.name}`;
+		if (Object.hasOwn(entries, name)) {
+			const link = object(entries[name]);
+			return link.link === true && typeof link.resolved === 'string' && resolve(root, link.resolved) === pin.target;
+		}
+		// npm can omit uninstalled peers, but an installed peer must match the local target.
+		if (!dir) return peer;
+	}
+}
+
 function jsonLock(source: string, root: string, changes: Map<string, Change>, bun: boolean) {
 	const errors: ParseError[] = [];
 	const tree = parseTree(source, errors, { allowTrailingComma: bun, disallowComments: !bun });
@@ -69,6 +101,7 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 	};
 	const table = bun ? 'workspaces' : 'packages';
 	const entries = object(data[table]);
+	const bindings = bun ? object(data.packages) : entries;
 	if (!bun) {
 		const base = changes.get(root);
 		if (base) {
@@ -80,37 +113,26 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 	for (const [key, value] of Object.entries(entries)) {
 		const entry = object(value);
 		if (entry.link === true) continue;
-		const path = resolve(root, key);
+		const { resolved } = entry;
+		const packed = !bun && typeof resolved === 'string' && resolved.startsWith('file:');
+		const path = packed ? resolveJavascriptDirectory(root, resolved.slice('file:'.length)) : resolve(root, key);
 		const change = path === undefined ? undefined : changes.get(path);
 		if (!change) continue;
 		if (entry.name && change.name && entry.name !== change.name) return;
+		if (packed) {
+			if (entry.integrity || typeof entry.version !== 'string') return;
+			// npm v2 duplicates installed packages under the legacy dependency tree.
+			if (data.dependencies) {
+				if (!key.startsWith('node_modules/') || change.pins.length) return;
+				const legacy = key.slice('node_modules/'.length).split('/node_modules/').flatMap(
+					name => ['dependencies', name],
+				);
+				set([...legacy, 'version'], change.old, change.next);
+			}
+		}
 		set([table, key, 'version'], change.old, change.next);
 		for (const pin of change.pins) {
-			if (pin.section !== 'peerDependencies') {
-				if (bun) {
-					const resolution = object(data.packages)[pin.name];
-					const locator = Array.isArray(resolution) ? resolution[0] : undefined;
-					const prefix = `${pin.name}@workspace:`;
-					if (
-						typeof locator !== 'string' || !locator.startsWith(prefix)
-						|| resolve(root, locator.slice(prefix.length)) !== pin.target
-					) return;
-				} else {
-					let dir = key;
-					for (;;) {
-						const name = `${dir ? `${dir}/` : ''}node_modules/${pin.name}`;
-						if (Object.hasOwn(entries, name)) {
-							const link = object(entries[name]);
-							if (!link.link || typeof link.resolved !== 'string' || resolve(root, link.resolved) !== pin.target) {
-								return;
-							}
-							break;
-						}
-						if (!dir) return;
-						dir = parentDirectory(dir);
-					}
-				}
-			}
+			if (!localBinding(root, bindings, key, pin, bun)) return;
 			set([table, key, pin.section, pin.name], pin.old, pin.next);
 		}
 	}
@@ -141,10 +163,12 @@ function classicWorkspace(source: string, root: string, changes: Map<string, Cha
 // pnpm importers and Yarn workspace locators normally carry no project version.
 // Only rewrite specifiers that still resolve to the same local workspace.
 function workspaceLock(source: string, root: string, changes: Map<string, Change>, yarn: boolean) {
-	if (![...changes.values()].some(change => change.pins.length)) return source;
 	const doc = parseDocument(source);
-	if (doc.errors.length) return;
+	if (doc.errors.length || !isMap(doc.contents)) return;
 	const data = object(doc.toJS({ maxAliasCount: 0 }));
+	const version = yarn ? object(data.__metadata).version : data.lockfileVersion;
+	if (typeof version !== 'number' && typeof version !== 'string') return;
+	if (![...changes.values()].some(change => change.pins.length)) return source;
 	const edits: { offset: number; length: number; content: string }[] = [];
 	const descriptors = new Map<string, string>();
 	const entries = yarn ? data : data.importers ? object(data.importers) : { '.': data };
@@ -157,7 +181,12 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 		const change = changes.get(directory);
 		if (!change) continue;
 		for (const pin of change.pins) {
-			const section = yarn && pin.section === 'devDependencies' ? 'dependencies' : pin.section;
+			let section = yarn && pin.section === 'devDependencies' ? 'dependencies' : pin.section;
+			// pnpm records auto-installed peers as ordinary importer dependencies.
+			if (!yarn && section === 'peerDependencies' && object(entry.dependencies)[pin.name] !== undefined) {
+				if (change.pins.some(other => other.section === 'dependencies' && other.name === pin.name)) continue;
+				section = 'dependencies';
+			}
 			const field = object(entry[section])[pin.name];
 			if (field === undefined && section === 'peerDependencies') continue;
 			const prefix = yarn ? [key] : data.importers ? ['importers', key] : [];
@@ -190,7 +219,6 @@ function workspaceLock(source: string, root: string, changes: Map<string, Change
 	}
 	// Yarn groups multiple consumers' descriptors under one resolution key.
 	if (descriptors.size) {
-		if (!isMap(doc.contents)) return;
 		for (const { key } of doc.contents.items) {
 			if (!isScalar(key) || typeof key.value !== 'string' || !key.range) return;
 			const updated = key.value.split(', ').map(item => descriptors.get(item) ?? item).join(', ');

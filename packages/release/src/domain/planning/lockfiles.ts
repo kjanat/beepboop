@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect';
-import { updateJavascriptLock } from '@/discovery/domain/managers/javascript-lock.ts';
+import { resolveJavascriptDirectory, updateJavascriptLock } from '@/discovery/domain/managers/javascript-lock.ts';
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
@@ -8,13 +8,18 @@ import { yaml } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
-import { cargoVersionChanges, changesCargoOverride, updateCargoLock } from '@/release/domain/planning/cargo-lock.ts';
+import {
+	cargoVersionChanges,
+	changesCargoOverride,
+	localCargoGraph,
+	updateCargoLock,
+} from '@/release/domain/planning/cargo-lock.ts';
 import { updateUvLock } from '@/release/domain/planning/uv-lock.ts';
 
 const lockfileManagers = managerNames.map(managerSpec).filter(spec => spec.lockfiles.length > 0);
 
 /** Keep ancestor locks for workspace members, but leave unrelated project locks out of the directory heuristic. */
-export function affectedLockfiles(lockfiles: readonly string[], edits: readonly Edit[]): string[] {
+function affectedLockfiles(lockfiles: readonly string[], edits: readonly Edit[]): string[] {
 	return lockfiles.filter(lockfile => {
 		const separator = lockfile.lastIndexOf('/') + 1;
 		const directory = lockfile.slice(0, separator);
@@ -176,15 +181,8 @@ function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: rea
 				const spec = value.trim();
 				const ref = /^(?:file|link|portal):(.+)$/.exec(spec)?.[1]
 					?? (/^\.{1,2}(?:\/|$)/.test(spec) ? spec : undefined);
-				if (!ref) return [];
-				try {
-					const path = decodeURIComponent(ref);
-					if (/^(?:[\\/~]|[a-z]:)|[\\\0]|\.t(?:ar\.gz|gz)$/i.test(path)) return [];
-					const target = walkRelative(directory, path);
-					return target.escaped ? [] : [target.path];
-				} catch {
-					return [];
-				}
+				const target = ref ? resolveJavascriptDirectory(directory, ref) : undefined;
+				return target === undefined ? [] : [target];
 			})
 		);
 		if (links.length) targets.set(directory, links);
@@ -242,54 +240,61 @@ function missedCargoVersions(explicit: Edit, after: string): string[] | undefine
 	});
 }
 
+function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readonly string[]) {
+	const affected = new Set([
+		...affectedLockfiles(lockfiles, edits).filter(path => !path.endsWith('Cargo.lock')),
+		...uvPathConsumers(snapshot, edits, lockfiles),
+		...npmPathConsumers(snapshot, edits, lockfiles),
+	]);
+	const manifests = edits.filter(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path)).map(edit => edit.path);
+	const cargoLocks = manifests.length ? lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path)) : [];
+	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
+	const changed = new Set([...manifests, ...(versions?.keys() ?? [])]);
+	const graphs = new Map<string, ReturnType<typeof localCargoGraph>>();
+	const required = new Set<string>();
+	const overrides = new Set<string>();
+	for (const path of cargoLocks) {
+		const graph = localCargoGraph(snapshot, path);
+		if (changesCargoOverride(snapshot, path, changed)) overrides.add(path);
+		else if ([...changed].some(manifest => graph.reached.has(manifest))) required.add(path);
+		else if (graph.complete) continue;
+		graphs.set(path, graph);
+		affected.add(path);
+	}
+	return { affected, versions, graphs, required, overrides };
+}
+
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
-	return inspectLocks(snapshot, edits, lockfiles).unresolved;
+	return inspectLocks(snapshot, edits, lockScope(snapshot, edits, lockfiles)).unresolved;
 }
 
 function inspectLocks(
 	snapshot: Snapshot,
 	edits: Edit[],
-	lockfiles: readonly string[],
+	{ affected, versions, graphs, required, overrides }: ReturnType<typeof lockScope>,
 	notify?: (message: string) => void,
 ) {
-	const affected = new Set([
-		...affectedLockfiles(lockfiles, edits),
-		...uvPathConsumers(snapshot, edits, lockfiles),
-		...npmPathConsumers(snapshot, edits, lockfiles),
-	]);
-	const cargoLocks = edits.some(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path))
-		? lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path))
-		: [];
-	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
-	let resolutionChanged = false;
+	const unread = new Set<string>();
 	const extra: Edit[] = [];
-	for (const path of new Set([...affected, ...cargoLocks])) {
+	for (const path of affected) {
 		const before = snapshot.files[path];
-		if (before === undefined) {
-			affected.add(path);
+		if (before === undefined || snapshot.unreadLockfiles?.includes(path)) {
+			unread.add(path);
 			continue;
 		}
-		const cargo = /(?:^|\/)Cargo\.lock$/.test(path);
-		if (cargo && !cargoLocks.length) {
-			affected.delete(path);
-			continue;
-		}
-		if (cargo && versions && changesCargoOverride(snapshot, path, versions)) {
-			resolutionChanged = true;
-			affected.add(path);
-			continue;
-		}
-		const after = cargo
-			? versions && updateCargoLock(before, versions, snapshot, path)
+		if (overrides.has(path)) continue;
+		const graph = graphs.get(path);
+		const after = graph
+			? versions && updateCargoLock(before, versions, graph)
 			: path.endsWith('uv.lock')
 			? updateUvLock(path, before, edits)
 			: updateJavascriptLock(path, before, edits, snapshot.files);
+		if (after === undefined || (required.has(path) && after === before)) continue;
 		// Managed preparation reads the edited file back through GitHub Contents.
-		if (after === undefined || (after !== before && new TextEncoder().encode(after).length > 1_048_576)) {
-			affected.add(path);
+		if (after !== before && new TextEncoder().encode(after).length > 1_048_576) {
+			unread.add(path);
 			continue;
 		}
-		if (cargo && after === before && affected.has(path)) continue;
 		affected.delete(path);
 		if (after !== before) extra.push({ path, before, after });
 	}
@@ -300,7 +305,7 @@ function inspectLocks(
 			const explicit = merged.get(edit.path);
 			if (explicit && explicit.after !== edit.after) {
 				const missed = edit.path.endsWith('Cargo.lock') ? missedCargoVersions(explicit, edit.after) : undefined;
-				if (!missed) return { unresolved: [edit.path], resolutionChanged: false };
+				if (!missed) return { unresolved: [edit.path], unread };
 				if (missed.length) {
 					notices.push(
 						`Updated ${missed.join(', ')} in ${edit.path}. The explicit version rule missed ${
@@ -314,11 +319,10 @@ function inspectLocks(
 		edits.splice(0, edits.length, ...merged.values());
 		for (const notice of notices) notify?.(notice);
 	}
-	return { unresolved: [...affected], resolutionChanged };
+	return { unresolved: [...affected], unread };
 }
 
-// Invalid lock data is a source error. Running a preparation job is only
-// necessary when a changed constraint needs a new dependency resolution.
+// A changed constraint may need a new dependency resolution.
 function constraintsChanged(edit: Edit) {
 	const manifest = lockfileManagers.find(spec => spec.manifests.some(pattern => pattern.test(edit.path)));
 	if (!manifest) return false;
@@ -352,15 +356,34 @@ function constraintsChanged(edit: Edit) {
 	}
 	return !structurallyEqual(constraints(edit.before), constraints(edit.after));
 }
+export interface LockfilePreparation {
+	resolutions: string[];
+	unread: string[];
+}
+
 export const planLocks = Effect.fn('planLocks')(
 	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[], notify: (message: string) => void) {
-		const { unresolved, resolutionChanged } = inspectLocks(snapshot, edits, lockfiles, notify);
-		if (resolutionChanged) return true;
-		if (!unresolved.length) return false;
-		const changed = Result.try(() => edits.some(constraintsChanged));
-		if (Result.isSuccess(changed) && changed.success) return true;
-		return yield* precondition(
-			`Cannot update ${unresolved.join(', ')}. Check that the lockfiles are readable and match the manifests.`,
-		);
+		const scope = lockScope(snapshot, edits, lockfiles);
+		if (snapshot.readLockfiles) {
+			const loaded = yield* snapshot.readLockfiles([...scope.affected]);
+			snapshot = {
+				...snapshot,
+				files: { ...snapshot.files, ...loaded },
+				unreadLockfiles: snapshot.unreadLockfiles?.filter(path => !Object.hasOwn(loaded, path)),
+			};
+		}
+		const { unresolved, unread } = inspectLocks(snapshot, edits, scope, notify);
+		if (!unresolved.length) return;
+		const resolutions = unresolved.filter(path => !unread.has(path));
+		const invalid = resolutions.filter(path => !scope.overrides.has(path));
+		if (invalid.length) {
+			const changed = Result.try(() => edits.some(constraintsChanged));
+			if (!Result.isSuccess(changed) || !changed.success) {
+				return yield* precondition(
+					`Cannot update ${invalid.join(', ')}. Check that the lockfiles are readable and match the manifests.`,
+				);
+			}
+		}
+		return { resolutions, unread: [...unread] };
 	},
 );

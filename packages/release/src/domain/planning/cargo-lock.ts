@@ -64,9 +64,9 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 	function versions(files: Snapshot['files']) {
 		const packages = cargoDiscoverer.discover({ ...snapshot, files }).packages;
 		const versions = new Map(packages.map(pkg => [pkg.manifest, [pkg.name, pkg.version] as const]));
-		for (const [path, source] of Object.entries(files)) {
-			if (!isManifest(path)) continue;
-			const pkg = object(tomlTable(source)?.package);
+		// Discovery includes inherited versions. Explicit edits can also target standalone crates.
+		for (const { path } of manifests) {
+			const pkg = object(tomlTable(files[path])?.package);
 			if (typeof pkg.name === 'string' && typeof pkg.version === 'string') {
 				versions.set(path, [pkg.name, pkg.version]);
 			}
@@ -86,10 +86,10 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 		}
 	}
 	if (!changes.size) return undefined;
-	for (const [path, source] of Object.entries(snapshot.files)) {
-		if (!isManifest(path)) continue;
-		const manifest = tomlTable(source);
-		const next = tomlTable(manifests.find(edit => edit.path === path)?.after ?? source);
+	for (const edit of manifests) {
+		const { path } = edit;
+		const manifest = tomlTable(edit.before);
+		const next = tomlTable(edit.after);
 		if (
 			!manifest || !next || !restoreLocalRequirements(next, manifest, path, byPath)
 			|| !structurallyEqual(withoutVersions(manifest), withoutVersions(next))
@@ -100,12 +100,12 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 
 const manifestPath = (directory: string) => directory ? `${directory}/Cargo.toml` : 'Cargo.toml';
 
-function localCargoGraph(snapshot: Snapshot, lockfile: string) {
+export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 	const reached = new Set<string>();
 	const directory = parentDirectory(lockfile);
 	const workspaceRoot = manifestPath(directory);
 	const shared = object(object(tomlTable(snapshot.files[workspaceRoot])?.workspace).dependencies);
-	const files = Object.keys(snapshot.files);
+	const files = snapshot.paths.filter(isManifest);
 	const prefix = directory ? `${directory}/` : '';
 	const members = cargoMembers(
 		path => snapshot.files[prefix + path],
@@ -113,19 +113,17 @@ function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 	);
 	const queue = [
 		workspaceRoot,
-		...files.filter(path =>
-			isManifest(path) && path.startsWith(prefix) && members(parentDirectory(path.slice(prefix.length)))
-		),
+		...files.filter(path => path.startsWith(prefix) && members(parentDirectory(path.slice(prefix.length)))),
 	];
 	let complete = true;
 	for (const path of queue) {
 		if (reached.has(path)) continue;
+		reached.add(path);
 		const manifest = tomlTable(snapshot.files[path]);
-		if (!manifest) {
+		if (!manifest || (!manifest.package && !manifest.workspace)) {
 			complete = false;
 			continue;
 		}
-		reached.add(path);
 		const base = parentDirectory(path);
 		const explicit = object(manifest.package).workspace;
 		const lookup = typeof explicit === 'string' ? walkRelative(base, explicit) : undefined;
@@ -157,7 +155,7 @@ function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 export function changesCargoOverride(
 	snapshot: Snapshot,
 	lockfile: string,
-	changes: ReadonlyMap<string, PackageChange>,
+	changes: ReadonlySet<string>,
 ) {
 	const directory = parentDirectory(lockfile);
 	const root = tomlTable(snapshot.files[manifestPath(directory)]);
@@ -173,8 +171,7 @@ export function changesCargoOverride(
 export function updateCargoLock(
 	source: string,
 	changes: ReadonlyMap<string, PackageChange>,
-	snapshot: Snapshot,
-	lockfile: string,
+	graph: ReturnType<typeof localCargoGraph>,
 ): string | undefined {
 	const lock = tomlTable(source);
 	if (
@@ -191,7 +188,7 @@ export function updateCargoLock(
 	if (!entries.some(entry => typeof entry.name === 'string' && entry.source === undefined && names.has(entry.name))) {
 		return source;
 	}
-	const { reached, complete } = localCargoGraph(snapshot, lockfile);
+	const { reached, complete } = graph;
 	if (!complete) return;
 	const applicable = new Map<string, PackageChange>();
 	for (const [manifest, change] of changes) {

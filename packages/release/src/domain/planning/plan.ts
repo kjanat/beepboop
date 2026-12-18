@@ -14,6 +14,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
+import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
@@ -22,6 +23,7 @@ export type PlannedOperation = Decoded<typeof plannedOperation> & { version: str
 export interface ReleaseSetPlan {
 	_tag: 'ReleaseSet';
 	lockfiles: string[];
+	lockfilePreparation?: LockfilePreparation;
 	sourceSha: string;
 	groups: PlannedGroup[];
 	operations: PlannedOperation[];
@@ -123,8 +125,8 @@ export function planReleaseSet(
 			Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
 		);
 		const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-		const requiresPreparation = yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.add(message));
-		if (requiresPreparation) {
+		const lockfilePreparation = yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.add(message));
+		if (lockfilePreparation) {
 			diagnostics.add(
 				'Preparation workflow must regenerate lockfiles and generated version carriers before the release',
 			);
@@ -142,7 +144,8 @@ export function planReleaseSet(
 			publicationOrder: ordering.order,
 			edits,
 			diagnostics: [...diagnostics],
-			requiresPreparation,
+			...(lockfilePreparation ? { lockfilePreparation } : {}),
+			requiresPreparation: !!lockfilePreparation,
 		};
 	});
 }

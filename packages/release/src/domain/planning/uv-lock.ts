@@ -4,17 +4,44 @@ import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
 const normalized = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
+
+// uv serializes PEP 440 versions canonically, including SemVer spellings such as 1.0.0-rc.1.
+const pep440 = new RegExp(
+	String.raw`^v?(?:(\d+)!)?(\d+(?:\.\d+)*)`
+		+ String.raw`(?:[-_.]?(a|alpha|b|beta|c|rc|pre|preview)[-_.]?(\d*))?`
+		+ String.raw`(?:-(\d+)|[-_.]?(?:post|rev|r)[-_.]?(\d*))?`
+		+ String.raw`(?:[-_.]?dev[-_.]?(\d*))?(?:\+([a-z0-9]+(?:[-_.][a-z0-9]+)*))?$`,
+);
+function uvVersion(value: unknown, compare = false) {
+	if (typeof value !== 'string') return;
+	const match = pep440.exec(value.trim().toLowerCase());
+	if (!match) return;
+	const [, epoch, release, pre, serial, implicitPost, post, dev, local] = match;
+	if (!release) return;
+	const number = (part = '') => part.replace(/^0+/, '') || '0';
+	const parts = release.split('.').map(number);
+	// PEP 440 pads the shorter release tuple with zeros for comparison only.
+	if (compare) { while (parts.length > 1 && parts.at(-1) === '0') parts.pop(); }
+	let result = (number(epoch) === '0' ? '' : `${number(epoch)}!`) + parts.join('.');
+	if (pre) result += (pre.startsWith('a') ? 'a' : pre.startsWith('b') ? 'b' : 'rc') + number(serial);
+	if (implicitPost !== undefined || post !== undefined) result += `.post${number(implicitPost ?? post)}`;
+	if (dev !== undefined) result += `.dev${number(dev)}`;
+	if (local) result += `+${local.split(/[-_.]/).map(part => /^\d+$/.test(part) ? number(part) : part).join('.')}`;
+	return result;
+}
+
 export function updateUvLock(path: string, source: string, edits: readonly Edit[]) {
 	const changes = new Map<string, { name: string; old: string; next: string }>();
 	for (const edit of edits) {
 		if (!/(?:^|\/)pyproject\.toml$/.test(edit.path)) continue;
 		const before = tomlTable(edit.before), after = tomlTable(edit.after);
-		const project = object(before?.project), next = object(after?.project).version;
+		const project = object(before?.project), version = object(after?.project).version;
+		const old = uvVersion(project.version, true), next = uvVersion(version);
 		if (
-			typeof project.name !== 'string' || typeof project.version !== 'string' || typeof next !== 'string'
-			|| !structurallyEqual({ ...before, project: { ...project, version: next } }, after)
+			typeof project.name !== 'string' || !old || !next
+			|| !structurallyEqual({ ...before, project: { ...project, version } }, after)
 		) return;
-		changes.set(parentDirectory(edit.path), { name: normalized(project.name), old: project.version, next });
+		changes.set(parentDirectory(edit.path), { name: normalized(project.name), old, next });
 	}
 	const lock = tomlTable(source);
 	if (!lock || !Array.isArray(lock.package)) return;
@@ -31,13 +58,15 @@ export function updateUvLock(path: string, source: string, edits: readonly Edit[
 	for (const value of lock.package) {
 		const entry = object(value), change = changeFor(entry);
 		if (!change) continue;
-		if (entry.version !== change.old) return;
+		if (uvVersion(entry.version, true) !== change.old) return;
 		versions.set(change.name, change.next);
 	}
 	// uv disambiguates a dependency with both a version and a source when several resolutions coexist.
 	function update(value: unknown) {
 		const entry = object(value), change = changeFor(entry);
-		if (change && versions.has(change.name) && entry.version === change.old) entry.version = change.next;
+		if (change && versions.has(change.name) && uvVersion(entry.version, true) === change.old) {
+			entry.version = change.next;
+		}
 		return entry;
 	}
 	for (const [i, value] of lock.package.entries()) {
@@ -64,7 +93,7 @@ export function updateUvLock(path: string, source: string, edits: readonly Edit[
 			if (!inline.includes('version')) return inline;
 			const dependency = object(tomlTable(`dep = ${inline}`)?.dep);
 			const target = changeFor(dependency);
-			return target && dependency.version === target.old
+			return target && uvVersion(dependency.version, true) === target.old
 				? inline.replace(/(\bversion\s*=\s*["'])[^"']+(["'])/, (_, start, end) => start + target.next + end)
 				: inline;
 		});
