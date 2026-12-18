@@ -11,7 +11,14 @@ export interface GitOptions {
 
 export type GitResult =
 	| { readonly ok: true; readonly stdout: string; readonly stderr: string }
-	| { readonly ok: false; readonly stdout: string; readonly stderr: string };
+	| {
+		readonly ok: false;
+		readonly stdout: string;
+		readonly stderr: string;
+		readonly status: number | null;
+		readonly signal: NodeJS.Signals | null;
+		readonly error?: string;
+	};
 
 export function git(args: readonly string[], options: GitOptions = {}): GitResult {
 	const { stderr = 'pipe', ...rest } = options;
@@ -19,7 +26,14 @@ export function git(args: readonly string[], options: GitOptions = {}): GitResul
 	const stdout = result.stdout ?? '';
 	return result.status === 0 && result.error === undefined
 		? { ok: true, stdout: stdout.trim(), stderr: result.stderr ?? '' }
-		: { ok: false, stdout, stderr: result.stderr ?? '' };
+		: {
+			ok: false,
+			stdout,
+			stderr: result.stderr ?? '',
+			status: result.status,
+			signal: result.signal,
+			...(result.error === undefined ? {} : { error: result.error.message }),
+		};
 }
 
 export function checkoutAt(cwd: string, sha: string): boolean {

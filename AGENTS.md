@@ -24,6 +24,18 @@ No waste my time and CI on shit.
 
 Please if you see that tests can be faster, proactively clean them up so they run way, way faster thx.
 
+## Error reporting
+
+Never discard the cause of an error and replace it with a generic message.
+When a subprocess fails, report the operation, exit status or signal, error
+message and actionable stdout/stderr (including upstream rejection details).
+For external services, preserve their error code, message and causal context.
+Redact credentials, tokens and authorization headers, including encoded forms,
+before reporting diagnostics; do not dump secrets, environment variables or
+whole request payloads. Test the actual failure path and assert that useful
+diagnostics survive. `Something failed; inspect the logs` is not an error report
+when the code has already discarded the relevant diagnostic.
+
 ## Vocabulary
 
 Name things with the terms in `docs/ubiquitous-language.md`.
@@ -55,4 +67,3 @@ Format the code with `bunx @kjanat/fmt` from the project root.
 ## CHANGELOG
 
 THIS REPO DOES NOT KEEP A FUCKING CHANGELOG.
-
