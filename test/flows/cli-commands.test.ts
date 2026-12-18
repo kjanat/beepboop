@@ -104,11 +104,11 @@ test('repositories list, show and discover render tables and keep JSON for scrip
 	expect(listed.tty).toBe(
 		'repository   branch  commit        streams  problems\n'
 			+ '-----------  ------  ------------  -------  --------\n'
-			+ `octo/widget  main    ${head.slice(0, 12)}  main     none    \n`,
+			+ `octo/widget  master  ${head.slice(0, 12)}  main     none    \n`,
 	);
 	expect(listed.parsed).toEqual([expect.objectContaining({ name: 'octo/widget', sha: head })]);
 	const shown = await modes(['repositories', 'show', repository.name], 'Reading octo/widget');
-	expect(shown.tty).toContain(`octo/widget on main at ${head.slice(0, 12)}\n`);
+	expect(shown.tty).toContain(`octo/widget on master at ${head.slice(0, 12)}\n`);
 	expect(shown.tty).toContain('stream  start workflow  version lands   publish when        \n');
 	expect(shown.tty).toContain('widget   npm       1.0.0    1.0.0      ✔ published\n');
 	const discovered = await modes(['repositories', 'discover', repository.name], 'Inspecting octo/widget on GitHub');

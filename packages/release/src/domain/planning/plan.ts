@@ -14,6 +14,8 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
+import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
+import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
@@ -21,6 +23,7 @@ export type PlannedOperation = Decoded<typeof plannedOperation> & { version: str
 export interface ReleaseSetPlan {
 	_tag: 'ReleaseSet';
 	lockfiles: string[];
+	lockfilePreparation?: LockfilePreparation;
 	sourceSha: string;
 	groups: PlannedGroup[];
 	operations: PlannedOperation[];
@@ -95,14 +98,21 @@ export function planReleaseSet(
 		const order = yield* ordered(operations);
 		const files = { ...snapshot.files };
 		const diagnostics = new Set<string>();
-		let requiresPreparation = false;
 		for (const group of [...groups.values()].sort((a, b) => a.id.localeCompare(b.id))) {
 			const packages = groupPackages.get(group.id);
 			if (!packages) return yield* precondition(`Unknown planned group: ${group.id}`);
-			const plan = yield* planReleaseFiles({ ...snapshot, files }, inventory, packages, group.version, true);
+			const plan = yield* planReleaseFiles(
+				{ ...snapshot, files },
+				inventory,
+				packages,
+				group.version,
+				true,
+				undefined,
+				[],
+				true,
+			);
 			for (const edit of plan.edits) files[edit.path] = edit.after;
 			for (const diagnostic of plan.diagnostics) diagnostics.add(diagnostic);
-			requiresPreparation ||= plan.requiresPreparation;
 		}
 		yield* applyVersionFiles(
 			snapshot,
@@ -114,20 +124,28 @@ export function planReleaseSet(
 			snapshot.files,
 			Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
 		);
+		const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
+		const lockfilePreparation = yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.add(message));
+		if (lockfilePreparation) {
+			diagnostics.add(
+				'Preparation workflow must regenerate lockfiles and generated version carriers before the release',
+			);
+		}
 		const ordering = publicationOrder(
 			inventory.packages.filter(p => [...selected].some(reference => matchesPackage(reference, p))),
 		);
 		if (ordering.kind === 'cycle') return yield* precondition(ordering.message);
 		return {
 			_tag: 'ReleaseSet',
-			lockfiles: Object.keys(snapshot.files).filter(isLockfile),
+			lockfiles,
 			sourceSha: snapshot.sha,
 			groups: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)),
 			operations: order,
 			publicationOrder: ordering.order,
 			edits,
 			diagnostics: [...diagnostics],
-			requiresPreparation,
+			...(lockfilePreparation ? { lockfilePreparation } : {}),
+			requiresPreparation: !!lockfilePreparation,
 		};
 	});
 }

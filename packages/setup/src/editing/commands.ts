@@ -19,9 +19,6 @@ export interface Selection {
 }
 export function preparationReasons(plan: SetupPlan, selection: Selection): string[] {
 	const reasons: string[] = [];
-	if (plan.preparation?.lockfiles.length) {
-		reasons.push(`${plan.preparation.lockfiles.join(', ')} must be updated with the package versions.`);
-	}
 	if (plan.preparation?.workflowStreams.includes(selection.name)) {
 		reasons.push('This repository delegates version preparation to a workflow.');
 	}

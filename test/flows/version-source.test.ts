@@ -68,7 +68,7 @@ test('a repository document stored with version source text decodes into the uni
 	const stored = {
 		id: 1,
 		name: 'octo/tool',
-		defaultBranch: 'main',
+		defaultBranch: 'master',
 		sha: 'a'.repeat(40),
 		presetShas: {},
 		inventory: {

@@ -98,7 +98,7 @@ test('delivering secrets writes each secret grant with its scope and records the
 			repository: 'octo/widget',
 			operation: releaseOperation,
 			workflow: 'release.yml',
-			ref: 'refs/heads/main',
+			ref: 'refs/heads/master',
 			secretName: 'NPM_TOKEN',
 			...fields,
 		});

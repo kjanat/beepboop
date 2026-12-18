@@ -17,7 +17,7 @@ const plan: ReleasePlan = {
 };
 const draft = { branch: 'release/main/p', title: 'chore(release): prepare 1.1.0', body: 'Body', edits };
 const snapshot: Snapshot = {
-	repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 	sha: 's'.repeat(40),
 	files: {},
 	paths: [],

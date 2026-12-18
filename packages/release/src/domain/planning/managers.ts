@@ -13,6 +13,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
+import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export function selectedReleasePackages(
@@ -35,7 +36,7 @@ export function selectedReleasePackages(
 	});
 }
 
-/** Changes only version-bearing lines. Lockfiles and generated files remain preparation-workflow work. */
+/** Plans version-bearing edits without invoking a package manager. */
 export function planRelease(
 	snapshot: Snapshot,
 	inventory: Inventory,
@@ -68,6 +69,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	selected: boolean,
 	registry: DiscoveryRegistry = discoveryRegistry,
 	versionFiles: VersionFile[] = [],
+	deferLocks = false,
 ): Effect.fn.Return<ReleasePlan, DomainError> {
 	const diagnostics: string[] = [],
 		changed = new Map<string, string>();
@@ -91,15 +93,24 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		if (before === undefined) return yield* precondition('Missing manifest');
 		changed.set(path, yield* registry.editVersion({ source, before, version, packages }));
 	}
-	yield* registry.updateDependencies({ snapshot, packages, version, changed });
+	// Unpublished crates can inherit the same workspace version. Update
+	// their consumers without adding those crates to the publication set.
+	const inherited = inventory.packages.filter(pkg =>
+		pkg.manager === 'cargo' && !publishable(pkg)
+		&& pkg.versionSource.kind === 'file' && pkg.versionSource.key === 'workspace.package.version'
+		&& sources.has(versionSourceText(pkg.versionSource))
+	);
+	yield* registry.updateDependencies({ snapshot, packages: [...packages, ...inherited], version, changed });
 	const files = { ...snapshot.files, ...Object.fromEntries(changed) };
 	yield* applyVersionFiles(snapshot, files, versionFiles, { release: version });
 	for (const [path, after] of Object.entries(files)) if (after !== snapshot.files[path]) changed.set(path, after);
 
 	const edits = yield* fileEdits(snapshot.files, changed);
-	const requiresPreparation = edits.length > 0
-		&& Object.keys(snapshot.files).some(isLockfile);
-	if (requiresPreparation) {
+	const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
+	const lockfilePreparation = deferLocks
+		? undefined
+		: yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.push(message));
+	if (lockfilePreparation) {
 		diagnostics.push(
 			'Preparation workflow must regenerate lockfiles and generated version carriers before the release',
 		);
@@ -107,13 +118,14 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	if (!edits.length) diagnostics.push(alreadyPrepared(version, snapshot.sha));
 	return {
 		_tag: 'Release',
-		lockfiles: Object.keys(snapshot.files).filter(isLockfile),
+		lockfiles,
 		version,
 		sourceSha: snapshot.sha,
 		packages,
 		edits,
 		diagnostics,
-		requiresPreparation,
+		...(lockfilePreparation ? { lockfilePreparation } : {}),
+		requiresPreparation: !!lockfilePreparation,
 	};
 });
 

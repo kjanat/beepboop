@@ -51,7 +51,7 @@ function snapshot(version: string): Snapshot {
 		'.github/workflows/publish.yml': publishWorkflow,
 	};
 	return {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: version === '1.0.0' ? 'a'.repeat(40) : 'b'.repeat(40),
 		files,
 		paths: Object.keys(files),

@@ -39,6 +39,10 @@ export interface SnapshotSource {
 	tags(prefixes: readonly string[]): Effect.Effect<string[], DomainError>;
 }
 
+const unsupportedFile = 'Unsupported file';
+export const isUnsupportedFile = (error: DomainError): boolean =>
+	error.problem.code === 'precondition' && error.message === unsupportedFile;
+
 export function readFile(
 	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
@@ -56,7 +60,7 @@ export function readFile(
 		const data = yield* Effect.fromResult(decode(contentSchema, result));
 		const content = data.content;
 		if (data.encoding !== 'base64' || typeof content !== 'string' || Number(data.size) > 1_048_576) {
-			return yield* precondition('Unsupported file');
+			return yield* precondition(unsupportedFile);
 		}
 		return yield* fromSync(() =>
 			new TextDecoder('utf-8', { fatal: true }).decode(

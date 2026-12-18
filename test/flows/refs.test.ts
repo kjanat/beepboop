@@ -132,7 +132,7 @@ test('a ref plan publishes from a job without a checkout and removes its scratch
 	const runnerTemp = process.env.RUNNER_TEMP;
 	process.env.RUNNER_TEMP = temp;
 	try {
-		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/main`]);
+		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/master`]);
 		const change = { name: 'v1.0.1', expected: null, commit: fixed, annotated: false, signed: false };
 		await Effect.runPromise(
 			publishRefs(
@@ -188,7 +188,7 @@ test('a job without a checkout tags with the step identity and replays its publi
 		GIT_COMMITTER_DATE: '1767225600 +0000',
 	});
 	try {
-		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/main`]);
+		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/master`]);
 		await Effect.runPromise(publishRefs(plan(old), workspace, origin));
 		const published = gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']);
 		expect(gitOutput(origin, ['cat-file', '-p', published])).toContain(

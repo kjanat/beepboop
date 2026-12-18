@@ -21,7 +21,7 @@ const fields = {
 	repository: 'octo/widget',
 	operation: releaseOperation,
 	workflow: 'release.yml',
-	ref: 'refs/heads/main',
+	ref: 'refs/heads/master',
 };
 
 const rows = {
@@ -86,13 +86,13 @@ test('release-stage migration preserves credential restrictions and retires ambi
 	const observed = { file: 'observe.yml', ref: 'refs/tags/v*' };
 	const streams = {
 		main: {
-			promote: { workflow: { file: 'release.yml', ref: 'main' } },
+			promote: { workflow: { file: 'release.yml', ref: 'master' } },
 			workflows: { release: observed, 'observe-release': { file: 'other.yml' } },
 		},
 		other: {
-			promote: { workflow: { file: 'shared.yml', ref: 'main' } },
+			promote: { workflow: { file: 'shared.yml', ref: 'master' } },
 			workflows: {
-				release: { file: 'shared.yml', ref: 'main' },
+				release: { file: 'shared.yml', ref: 'master' },
 				'observe-release-2': { file: 'observe.yml', ref: 'refs/tags/test-*' },
 			},
 		},
@@ -103,7 +103,7 @@ test('release-stage migration preserves credential restrictions and retires ambi
 	await db.prepare('INSERT INTO repositories(id,name,document,updated_at) VALUES(?,?,?,1)').bind(
 		fields.repositoryId,
 		fields.repository,
-		JSON.stringify({ defaultBranch: 'main', configuration: { streams } }),
+		JSON.stringify({ defaultBranch: 'master', configuration: { streams } }),
 	).run();
 	const cases = [
 		...shapes.map(([name, , row]) => ({
@@ -178,7 +178,7 @@ test('an encoded grant lists its keys in the stored order whatever order the req
 		secretName: 'NPM_TOKEN',
 		environment: 'release',
 		delivery: 'environment',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		workflow: 'release.yml',
 		operation: releaseOperation,
 		repository: 'octo/widget',
@@ -265,7 +265,7 @@ const malformed: [string, unknown, string, { path: string[]; message: string }][
 	],
 	[
 		'a bare ref',
-		{ ...rows.Runtime, ref: 'main' },
+		{ ...rows.Runtime, ref: 'master' },
 		'Expected a string starting with "refs/"\n  at ["ref"]',
 		{ path: ['ref'], message: 'Expected a valid value' },
 	],

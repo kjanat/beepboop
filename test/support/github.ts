@@ -862,7 +862,7 @@ export class FakeGitHub {
 		const repository = this.repositories.get(slug) ?? (version
 			? {
 				private: false,
-				defaultBranch: 'main',
+				defaultBranch: 'master',
 				tagObjects: new Map<string, { commit: string }>(),
 				refs: slug === 'kjanat/beepboop'
 					? new Map([['tags/v1', 'a'.repeat(40)], ['tags/v1.17.8', 'a'.repeat(40)], ['tags/v1.17.7', 'b'.repeat(40)]])
@@ -919,7 +919,7 @@ export class FakeGitHub {
 		if (!repository) throw new HttpError(404, 'Not Found');
 		return repository;
 	}
-	create(name: string, files: Record<string, string>, defaultBranch = 'main'): Repository {
+	create(name: string, files: Record<string, string>, defaultBranch = 'master'): Repository {
 		const repository: Repository = {
 			id: this.id(),
 			name,

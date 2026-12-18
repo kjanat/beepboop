@@ -6,7 +6,7 @@ function snapshot(manifest: string | undefined, paths: string[] = []): Snapshot 
 	const files: Record<string, string> = { 'action.yml': 'runs:\n  using: node24\n  main: dist/index.js\n' };
 	if (manifest !== undefined) files['package.json'] = manifest;
 	return {
-		repository: { id: 1, name: 'octo/action', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/action', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: [...Object.keys(files), ...paths],

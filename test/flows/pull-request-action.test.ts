@@ -99,14 +99,14 @@ test('changes in the checkout become one verified commit and a pull request', as
 	});
 	expect([pull.head.ref, pull.base, pull.title, pull.body]).toEqual([
 		'autofix/format',
-		'main',
+		'master',
 		'style: apply formatting',
 		'Formatting drift.',
 	]);
 	const commit = world.github.resolve(repository, pull.head.sha);
 	expect(commit).toMatchObject({
 		parents: [checkout.sha],
-		message: 'style: apply formatting\n\nBeepboop-Pull-Request: octo/widget autofix/format main',
+		message: 'style: apply formatting\n\nBeepboop-Pull-Request: octo/widget autofix/format master',
 		verified: true,
 		authorId: botId,
 	});
@@ -151,7 +151,7 @@ test('a rerun pushes nothing for the same changes and replaces the commit for ne
 	expect(repository.pulls[0]?.head.sha).toBe(updated.headSha);
 	expect(world.github.resolve(repository, updated.headSha ?? '')).toMatchObject({
 		parents: [checkout.sha],
-		message: 'style: format again\n\nBeepboop-Pull-Request: octo/widget autofix/format main',
+		message: 'style: format again\n\nBeepboop-Pull-Request: octo/widget autofix/format master',
 	});
 	expect(Object.keys(filesAt(repository, updated.headSha ?? ''))).toContain('NOTES.md');
 });
@@ -246,8 +246,8 @@ test('a clean checkout opens no pull request and a branch cannot target itself',
 	expect(await open(repository, checkout.dir)).toEqual({ kind: 'no-local-changes' });
 	expect(requests).toEqual([]);
 	expect(repository.pulls).toEqual([]);
-	await expect(open(repository, checkout.dir, { PR_BRANCH: 'main' })).rejects.toThrow(
-		'The pull request branch main is its own base',
+	await expect(open(repository, checkout.dir, { PR_BRANCH: 'master' })).rejects.toThrow(
+		'The pull request branch master is its own base',
 	);
 });
 
@@ -316,8 +316,8 @@ test('a detached checkout of a pushed branch targets that branch', async () => {
 	const { repository, checkout } = checkedOut();
 	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
 	gitOutput(checkout.dir, ['checkout', '--detach']);
-	await open(repository, checkout.dir, { GITHUB_REF: 'refs/heads/main', GITHUB_REF_NAME: 'main' });
-	expect(repository.pulls.map(pull => [pull.head.ref, pull.base])).toEqual([['autofix/format', 'main']]);
+	await open(repository, checkout.dir, { GITHUB_REF: 'refs/heads/master', GITHUB_REF_NAME: 'master' });
+	expect(repository.pulls.map(pull => [pull.head.ref, pull.base])).toEqual([['autofix/format', 'master']]);
 });
 
 test('the merge commit of a pull request run is refused, also with a base', async () => {
@@ -327,12 +327,12 @@ test('the merge commit of a pull request run is refused, also with a base', asyn
 	const event = {
 		GITHUB_REF: 'refs/pull/7/merge',
 		GITHUB_REF_NAME: '7/merge',
-		GITHUB_BASE_REF: 'main',
+		GITHUB_BASE_REF: 'master',
 		GITHUB_SHA: checkout.sha,
 	};
 	const refusal = 'The checkout is the merge commit of a pull request';
 	await expect(open(repository, checkout.dir, event)).rejects.toThrow('The checkout is on no branch');
-	await expect(open(repository, checkout.dir, { ...event, PR_BASE: 'main' })).rejects.toThrow(refusal);
+	await expect(open(repository, checkout.dir, { ...event, PR_BASE: 'master' })).rejects.toThrow(refusal);
 	expect(requests).toEqual([]);
 	expect(repository.pulls).toEqual([]);
 });
@@ -345,7 +345,7 @@ test('a pull request run that checked out its head branch opens a pull request a
 	await open(repository, checkout.dir, {
 		GITHUB_REF: 'refs/pull/7/merge',
 		GITHUB_REF_NAME: '7/merge',
-		GITHUB_BASE_REF: 'main',
+		GITHUB_BASE_REF: 'master',
 		GITHUB_SHA: 'a'.repeat(40),
 	});
 	expect(repository.pulls.map(pull => [pull.head.ref, pull.base])).toEqual([['autofix/format', 'feature']]);

@@ -23,7 +23,7 @@ test('observed release publishing is described without inventing tag triggers or
 			'on: { release: { types: [published] } }\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
 	};
 	const snapshot: Snapshot = {
-		repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -49,7 +49,7 @@ test('observed release publishing is described without inventing tag triggers or
 	expect(summary).toContain('publishes example to npm');
 	expect(summary).not.toContain('Tags matching');
 	expect(summary).not.toContain('opens the version PR');
-	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' });
 	expect(body).toContain('observes the existing release workflows');
 	expect(body).toContain('Publication: observes `publish.yml`');
 	expect(body).not.toContain('has no release workflow');
@@ -97,7 +97,7 @@ readme.workspace = true
 		files[`crates/${name}/src/lib.rs`] = '';
 	}
 	return {
-		repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -154,7 +154,7 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 	expect(summary).toContain('observation filter for publish.yml is refs/tags/v*');
 	expect(summary).toContain('crates.io returned 404 for tool-core');
 	expect(summary).toContain('Publish its first version with a crates.io API token before using Trusted Publishing');
-	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' });
 	expect(body).toContain(summary.split('\n')[0] ?? 'missing summary');
 	expect(body).toContain('crates.io returned 404 for tool-core');
 	expect(body).not.toContain('unverified');
@@ -602,7 +602,7 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 	);
 	expect(plan.releasePlanMarkdownLines).toBeUndefined();
 	expect(plan.notes.some(note => note.includes('crates.io returned 404 for tool-core'))).toBe(true);
-	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'main' });
+	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' });
 	expect(body).toContain('crates.io returned 404 for tool-core');
 	expect(body).toContain('Publish its first version with a crates.io API token');
 });

@@ -387,7 +387,7 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 	if (!main) throw new Error('Missing stream');
 	main.packages = [...main.packages, 'pkg:npm/tagged-web'];
 	main.mustPublish = main.packages;
-	expect((await planned(mixed)).blockers).toEqual(['main: select a preparation workflow to regenerate lockfiles.']);
+	expect((await planned(mixed)).blockers).toEqual([]);
 });
 
 for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
@@ -479,19 +479,19 @@ test('tag-only packages with a version file can use managed preparation', async 
 	).toBe(200);
 });
 
-test('managed setup still requires a workflow to regenerate lockfiles', async () => {
+test('a package lock alone does not require a preparation workflow', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, { 'package-lock.json': '{"lockfileVersion":3}\n' }, 'Add a lockfile');
 	const api = bearer(world, await world.cliSession());
 	const preview = await api('/api/repositories/setup/preview', { repository: repository.name });
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
-	expect(plan.blockers).toContain('main: select a preparation workflow to regenerate lockfiles.');
+	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
-	expect(applied.status).toBe(422);
-	expect(repository.pulls).toHaveLength(0);
+	expect(applied.status).toBe(200);
+	expect(repository.pulls).toHaveLength(1);
 });
 
-test('a uv lockfile needs a preparation workflow that runs uv lock', async () => {
+test('uv lock is available when preparation is explicitly selected', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, { 'bindings/python/uv.lock': 'version = 1\n' }, 'Add a uv lockfile');
 	const api = bearer(world, await world.cliSession());
@@ -499,7 +499,7 @@ test('a uv lockfile needs a preparation workflow that runs uv lock', async () =>
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
 	));
 	expect(plan.preparation?.lockfiles).toEqual(['bindings/python/uv.lock']);
-	expect(plan.blockers).toContain('main: select a preparation workflow to regenerate lockfiles.');
+	expect(plan.blockers).toEqual([]);
 	const widgetPackage: Selection['packages'][number] = {
 		id: 'pkg:npm/widget',
 		name: 'widget',
@@ -582,7 +582,7 @@ function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][numb
 test('setup discovers major refs over Git once per action and refreshes them on the next preview', async () => {
 	const repository = binaryRepository();
 	const upstream = world.github.create('actions/checkout', {});
-	const oid = defined(upstream.refs.get('heads/main'));
+	const oid = defined(upstream.refs.get('heads/master'));
 	for (const ref of ['tags/v9', 'tags/v10', 'tags/v11.0.0', 'heads/v12-beta', 'tags/v099']) upstream.refs.set(ref, oid);
 	const api = bearer(world, await world.cliSession());
 	const preview = async () => {
@@ -607,7 +607,7 @@ test('setup discovers major refs over Git once per action and refreshes them on 
 test('setup does not invent a major or query the GitHub API when only a patch tag exists', async () => {
 	const repository = binaryRepository();
 	const upstream = world.github.create('actions/checkout', {});
-	upstream.refs.set('tags/v42.0.0', defined(upstream.refs.get('heads/main')));
+	upstream.refs.set('tags/v42.0.0', defined(upstream.refs.get('heads/master')));
 	const api = bearer(world, await world.cliSession());
 	const result = await api('/api/repositories/setup/preview', {
 		repository: repository.name,
@@ -836,7 +836,7 @@ test('a configured binary takes its problems only from the candidate that builds
 	const withCrate = { ...plan, choices: { streams: [{ ...stream, packages: ['pkg:cargo/a'] }] } };
 	expect([
 		failsOn(plan.binaryCandidates, tool, 'windows-amd64'),
-		setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'main' }).includes('tool expected to fail'),
+		setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' }).includes('tool expected to fail'),
 		setupOptions(withCrate).flatMap(option =>
 			option.kind === 'binary' && option.build.name === 'tool' ? option.targets : []
 		)
@@ -1265,7 +1265,7 @@ test('generated workflows keep every expression on one line', async () => {
 test('a shared workflow keeps its deprecated publish job, warns, and renames it when the release job is chosen', () => {
 	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
 	const snapshot = {
-		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: ['Cargo.toml'],
@@ -1307,7 +1307,7 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 test('a shared workflow from the previous generator migrates its publish guard and promote begin operation to release', () => {
 	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
 	const snapshot = {
-		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: ['Cargo.toml'],
@@ -1390,7 +1390,7 @@ test('a shared workflow from the previous generator migrates its publish guard a
 
 test('a crate script report keeps a failed publish step failed when the job is cancelled', () => {
 	const snapshot = {
-		repository: { id: 1, name: 'octo/lint', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files: { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' },
 		paths: ['Cargo.toml'],
@@ -3394,7 +3394,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 		const observedStream = {
 			...defined(plan.choices.streams[0]),
 			release: undefined,
-			observe: [{ name: 'publish', file: 'release.yml', ref: 'refs/heads/main', publications: ['pkg:npm/widget'] }],
+			observe: [{ name: 'publish', file: 'release.yml', ref: 'refs/heads/master', publications: ['pkg:npm/widget'] }],
 		};
 		const summary = streamSummary(observedStream, {
 			...plan,
@@ -3483,7 +3483,7 @@ test('a setup update gets its own branch, a title naming its changes and a chang
 		const opening =
 			`<!-- beepboop:setup:start -->\nBeepboop inspected [\`${
 				sha.slice(0, 12)
-			}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`main\`.\n\n`
+			}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`master\`.\n\n`
 			+ '### What changes\n\n- Workflows\n  - Jobs get timeouts that stop a hung run.\n\n### Choices\n\n';
 		const details =
 			`<details>\n<summary>Every changed file and path</summary>\n\n- \`${file}\`\n  - job \`release\`: sets \`timeout-minutes\` to ${
@@ -3746,7 +3746,7 @@ for (const observed of [false, true]) {
 								backfill: {
 									mode: 'observe',
 									file: 'backfill.yml',
-									ref: 'refs/heads/main',
+									ref: 'refs/heads/master',
 									publications: ['pkg:npm/widget', optional],
 								},
 							},

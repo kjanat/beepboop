@@ -56,7 +56,7 @@ Preparation without a workflow runs as a managed execution. Its journal stores
 the immutable edit plan, branch, commit checkpoint, and resulting PR. Managed
 executions have no workflow binding and cannot register or report through the
 workflow OIDC endpoints. Both single-version and independent-version plans can
-use managed preparation when no generated lockfiles need refreshing.
+use managed preparation for lockfile version updates that preserve dependency resolution.
 
 `packages/domain/src/catalog.ts` declares every manager name and its purl type,
 manifest patterns, marker patterns, lockfile names, destinations and version

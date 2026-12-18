@@ -45,7 +45,7 @@ async function setup(bootstrap: boolean) {
 			alias,
 			operation: 'release',
 			workflow: 'publish.yml',
-			ref: 'refs/heads/main',
+			ref: 'refs/heads/master',
 		};
 		yield* service.vault().grant(
 			yield* requestGrant({

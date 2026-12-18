@@ -26,7 +26,7 @@ async function armed(entries: Record<string, unknown>, alarm?: number): Promise<
 const inbox = (due: number) => ({
 	delivery: 'd',
 	repositoryId: 1,
-	event: { kind: 'push', ref: 'main' },
+	event: { kind: 'push', ref: 'master' },
 	attempts: 0,
 	due,
 });

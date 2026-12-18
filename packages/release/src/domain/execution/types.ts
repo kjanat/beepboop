@@ -21,12 +21,14 @@ import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
+import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 export type { Configuration, Stream, Subscription, WorkflowBinding } from '@/domain/configuration/schema.ts';
 export interface ReleasePlan {
 	_tag: 'Release';
 	lockfiles?: string[];
+	lockfilePreparation?: LockfilePreparation;
 	version: string;
 	sourceSha: string;
 	edits: Edit[];

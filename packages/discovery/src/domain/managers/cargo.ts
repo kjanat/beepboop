@@ -1,15 +1,26 @@
 import { Effect, Result } from 'effect';
+import satisfies from 'semver/functions/satisfies.js';
 import { parse as parseToml } from 'smol-toml';
 import { editTomlVersion, object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
-import { excluded, registry } from '@/domain/package-publication.ts';
+import { excluded, publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
-import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+
+// Cargo's unprefixed requirements use caret compatibility, and commas
+// combine constraints. Unsupported syntax must never prove a local edit safe.
+export function cargoRequirementAllows(requirement: string, version: string): boolean {
+	const comparators = requirement.split(',').map(part => part.trim());
+	if (comparators.some(part => !part || part.includes('||') || part.includes(' - '))) return false;
+	const range = comparators.map(part => /^\d/.test(part) && !/[xX*]/.test(part.split('-')[0] ?? '') ? '^' + part : part)
+		.join(' ');
+	return satisfies(version, range);
+}
 
 function workspaceVersion(source: string): unknown {
 	return Result.getOrElse(
@@ -142,6 +153,14 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 								|| renamed === pkg.name
 								|| (current.endsWith(`.${pkg.name}`) && name === 'version')
 							) {
+								// Private workspace members may share a name with an unrelated
+								// registry package. Only edit a confirmed local path for them.
+								if (!publishable(pkg)) {
+									const location = line.match(/\bpath\s*=\s*["']([^"']+)["']/)?.[1];
+									if (!location) continue;
+									const target = walkRelative(parentDirectory(path), location);
+									if (target.escaped || target.path !== parentDirectory(pkg.manifest)) continue;
+								}
 								const pattern = line.includes('{')
 									? /(version\s*=\s*["'])([^"']+)(["'])/
 									: /(=\s*["'])([^"']+)(["'])/;

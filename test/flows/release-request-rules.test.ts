@@ -34,7 +34,7 @@ const files: Record<string, string> = {
 	'version.json': '{ "version": "1.2.0" }\n',
 };
 const snapshot: Snapshot = {
-	repository: { id: 1, name: 'octo/crates', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/crates', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),
@@ -180,6 +180,31 @@ test('a release plans manifests, then configured version files, then hands prepa
 	expect([handed.edits, handed.requiresPreparation]).toEqual([[], true]);
 });
 
+test('an earlier version-file edit with an unread lock leaves the current release usable', async () => {
+	const streamWithFile = stream(main => {
+		main.versionFiles = [{ path: 'package.json', format: 'json', key: ['version'] }];
+	});
+	const planAt = releasePlannerAtRevision(
+		streamWithFile,
+		{ ...inventory, packages: [] },
+		'1.3.0',
+		undefined,
+		undefined,
+	);
+	const revision = (sha: string, version: string): Snapshot => ({
+		...snapshot,
+		sha,
+		files: { 'package.json': JSON.stringify({ name: 'widget', version }), 'package-lock.json': '' },
+		paths: ['package.json', 'package-lock.json'],
+		unreadLockfiles: ['package-lock.json'],
+	});
+	const current = await Effect.runPromise(planAt(revision('a'.repeat(40), '1.3.0')));
+	const earlier = await Effect.runPromise(planAt(revision('b'.repeat(40), '1.2.0')));
+	expect(mayCarryReleaseFromEarlierRevision(streamWithFile, current)).toBe(true);
+	expect(earlier.requiresPreparation).toBe(true);
+	expect(carriedReleasePlan(current, earlier)).toBe(current);
+});
+
 test('a release without edits may carry an earlier revision that also needs no edits', () => {
 	const head = plan();
 	const edited = plan({ edits: [{ path: 'Cargo.toml', before: '', after: '' }] });
@@ -233,27 +258,30 @@ test('a release begins by restarting, releasing, or preparing through Beepboop o
 test('only the configured workflow_dispatch run on the default branch starts a release', () => {
 	const run = {
 		event: 'workflow_dispatch',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		repository: 'octo/crates',
-		workflowRef: 'octo/crates/.github/workflows/start-release.yml@refs/heads/main',
+		workflowRef: 'octo/crates/.github/workflows/start-release.yml@refs/heads/master',
 	};
 	const startable = stream(main => {
 		main.startFrom = [{ via: 'action', workflow: 'start-release.yml' }];
 	});
-	expect(startingWorkflowFile(run, 'main')).toBe('start-release.yml');
-	expect(startingWorkflowFile({ ...run, workflowRef: 'other/repo/.github/workflows/x.yml@refs/heads/main' }, 'main'))
+	expect(startingWorkflowFile(run, 'master')).toBe('start-release.yml');
+	expect(
+		startingWorkflowFile({ ...run, workflowRef: 'other/repo/.github/workflows/x.yml@refs/heads/master' }, 'master'),
+	)
 		.toBeUndefined();
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, startable)).toBeUndefined();
-	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'main', defaultStreamName, startable)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, startable)).toBeUndefined();
+	expect(workflowRunReleaseStartRefusal({ ...run, event: 'push' }, 'master', defaultStreamName, startable)).toBe(
 		'A release starts only from a workflow_dispatch run',
 	);
-	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'main', defaultStreamName, startable)).toBe(
-		'Start the release from main',
-	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, stream())).toBe(
+	expect(workflowRunReleaseStartRefusal({ ...run, ref: 'refs/heads/dev' }, 'master', defaultStreamName, startable))
+		.toBe(
+			'Start the release from master',
+		);
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, stream())).toBe(
 		'start-release.yml cannot start releases of main',
 	);
-	expect(workflowRunReleaseStartRefusal(run, 'main', defaultStreamName, undefined)).toBe(
+	expect(workflowRunReleaseStartRefusal(run, 'master', defaultStreamName, undefined)).toBe(
 		'start-release.yml cannot start releases of main',
 	);
 });

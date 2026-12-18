@@ -278,7 +278,7 @@ function integration(
 	options: { tagPrefix?: string; release?: boolean; job?: string; files?: readonly string[] } = {},
 ) {
 	const snapshot = {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files: { 'package.json': '{"name":"widget","version":"1.0.0"}\n', '.github/workflows/publish.yml': source },
 		paths: ['package.json', '.github/workflows/publish.yml'],
@@ -498,7 +498,7 @@ test('a workflow wired across jobs, or one wired job that depends on another, st
 	expect(integrated(independent).blockers).toEqual([]);
 	const writeAll = base.replace('permissions: { contents: read, id-token: write }', 'permissions: write-all');
 	expect(integrated(writeAll).blockers).toEqual([]);
-	const conditional = single.replace('    needs: build\n', "    if: ${{ github.ref == 'refs/heads/main' }}\n");
+	const conditional = single.replace('    needs: build\n', "    if: ${{ github.ref == 'refs/heads/master' }}\n");
 	expect(integrated(conditional, { job: 'publish' }).blockers).toEqual([
 		'publish.yml: reusable, matrix, dependent, conditional or container jobs require explicit workflow integration before setup',
 	]);
@@ -513,7 +513,7 @@ for (
 	const [label, source, blockers, options] of [
 		[
 			'another trigger',
-			base.replace('on:\n', 'on:\n  push: { branches: [main] }\n'),
+			base.replace('on:\n', 'on:\n  push: { branches: [master] }\n'),
 			['a workflow that runs Beepboop in several jobs must run only on workflow_dispatch'],
 		],
 		[

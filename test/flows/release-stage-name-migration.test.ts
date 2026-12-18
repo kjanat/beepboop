@@ -118,7 +118,7 @@ function storedExecution(stage: 'before' | 'after') {
 		attempts: 1,
 		workflow: {
 			file: 'publish.yml',
-			ref: 'main',
+			ref: 'master',
 			inputs: { beepboop_operation: 'promote' },
 			publications: ['pkg:npm/widget'],
 			required: true,

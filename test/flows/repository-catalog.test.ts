@@ -19,13 +19,13 @@ eachWorld(created => {
 
 const snapshots: Record<string, Snapshot> = {
 	'octo/widget': {
-		repository: { id: 11, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 11, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files: {},
 		paths: [],
 	},
 	'other/widget': {
-		repository: { id: 12, name: 'other/widget', defaultBranch: 'main' },
+		repository: { id: 12, name: 'other/widget', defaultBranch: 'master' },
 		sha: 'b'.repeat(40),
 		files: {},
 		paths: [],

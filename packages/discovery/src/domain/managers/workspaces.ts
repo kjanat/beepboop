@@ -72,3 +72,21 @@ export function workspaceMembers(read: Read, paths: readonly string[]): (path: s
 		&& (cargo(path) || inWorkspace(path, included, negated)
 			|| inWorkspace(path, strings(uv.members), strings(uv.exclude)));
 }
+
+export function nestedUvMembers(read: Read, paths: readonly string[]): (path: string) => boolean {
+	const workspaces = paths.flatMap(manifest => {
+		if (!manifest.endsWith('/pyproject.toml')) return [];
+		const workspace = object(object(object(tomlTable(read(manifest))?.tool).uv).workspace);
+		if (!Array.isArray(workspace.members)) return [];
+		return [{
+			prefix: `${parentDirectory(manifest)}/`,
+			members: strings(workspace.members),
+			exclude: strings(workspace.exclude),
+		}];
+	});
+	return path =>
+		!/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(path)
+		&& workspaces.some(({ prefix, members, exclude }) =>
+			path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, exclude)
+		);
+}

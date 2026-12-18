@@ -165,7 +165,7 @@ export function runRuntime(
 
 export function materialize(files: Record<string, string>): { dir: string; sha: string } {
 	const dir = mkdtempSync(join(tmpdir(), 'beepboop-checkout-'));
-	gitOutput(dir, ['init', '-b', 'main']);
+	gitOutput(dir, ['init', '-b', 'master']);
 	gitOutput(dir, ['config', 'user.email', 'bot@example.com']);
 	gitOutput(dir, ['config', 'user.name', 'Beepboop']);
 	gitOutput(dir, ['config', 'commit.gpgsign', 'false']);

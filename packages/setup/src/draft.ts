@@ -626,9 +626,6 @@ function drafted(
 							&& (releaseWorkflow.binaries !== undefined || releaseWorkflow.tagPrefix !== undefined
 								|| selection.actionRelease !== undefined
 								|| current.release?.workflow?.refs?.phase === 'version');
-						if (!tagged && selected.length && snapshot.paths.some(isLockfile)) {
-							blockers.push(`${selection.name}: select a preparation workflow to regenerate lockfiles.`);
-						}
 						const strategy = current.prepare?.strategy ?? resolved?.streams[selection.name]?.prepare.strategy;
 						if (strategy === 'workflow') {
 							blockers.push(`${selection.name}: select a preparation workflow for the configured workflow strategy.`);

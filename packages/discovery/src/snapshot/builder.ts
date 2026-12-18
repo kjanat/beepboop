@@ -2,7 +2,7 @@ import { Effect, Result } from 'effect';
 import { goMainSources } from '@/discovery/domain/analysis/binary-candidates.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { pkgbuildFile } from '@/discovery/domain/managers/pkgbuild.ts';
-import { workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
+import { nestedUvMembers, workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
 import { bindInputs, matrixCombinations, substitute } from '@/discovery/domain/release-graph/bindings.ts';
 import {
 	actionBindings,
@@ -22,6 +22,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
+import { isUnsupportedFile } from '@/github/contents.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { parentDirectory, repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
@@ -48,7 +49,7 @@ const releaseEvidence: readonly RegExp[] = [
 const discoveryFileLimit = 400;
 const contents: readonly RegExp[] = [
 	new RegExp(`^${escapeRegExp(configurationPath)}$`),
-	/^pnpm-workspace\.ya?ml$/,
+	/(?:^|\/)pnpm-workspace\.ya?ml$/,
 	/^actions\/(?:begin|prepare|report)\/action\.ya?ml$/,
 	pkgbuildFile,
 	...managerNames.flatMap(name => managerSpec(name).manifests),
@@ -241,6 +242,7 @@ function referencedScripts(
 export function buildSnapshot(
 	source: SnapshotSource,
 	extraPaths: readonly string[] = [],
+	readLocks = false,
 ): Effect.Effect<Snapshot, DomainError> {
 	return Effect.gen(function*() {
 		if (extraPaths.some(path => !repositoryRelativePath(path))) return yield* precondition('Unsafe version file path');
@@ -251,17 +253,30 @@ export function buildSnapshot(
 			return yield* precondition('Version file missing or not a regular file');
 		}
 		const included = blobs.filter(path => !excluded.test(path) && (marker(path) || content(path)));
-		const blank = new Set(included.filter(path => marker(path) && !extraPaths.includes(path)));
+		const markerOnly = (path: string) => marker(path) && !extraPaths.includes(path);
+		const blank = new Set(included.filter(markerOnly));
 		const fetched = [...new Set([...extraPaths, ...included.filter(path => !blank.has(path))])];
 		if (fetched.length > discoveryFileLimit) return yield* precondition('Discovery file limit exceeded');
 		const read = new Map<string, string>();
-		const readAll = (paths: readonly string[]) =>
-			Effect.forEach(paths, path =>
-				source.read(path).pipe(Effect.tap(text =>
-					Effect.sync(() => {
-						if (text !== null) read.set(path, text);
-					})
-				)), { concurrency: ioConcurrency, discard: true });
+		const readAll = (paths: readonly string[], optional?: 'unsupported' | 'any') =>
+			Effect.forEach(
+				paths,
+				path =>
+					source.read(path).pipe(
+						Effect.catchIf(
+							error => optional === 'any' || (optional === 'unsupported' && isUnsupportedFile(error)),
+							() => Effect.succeed(null),
+						),
+						Effect.tap(text =>
+							Effect.sync(() => {
+								if (text === null) return;
+								read.set(path, text);
+								blank.delete(path);
+							})
+						),
+					),
+				{ concurrency: ioConcurrency, discard: true },
+			);
 		yield* readAll(fetched);
 		const requested = new Set(fetched);
 		for (;;) {
@@ -277,7 +292,7 @@ export function buildSnapshot(
 			for (const path of claimed) {
 				requested.add(path);
 				included.push(path);
-				if (marker(path)) blank.add(path);
+				if (markerOnly(path)) blank.add(path);
 			}
 			yield* readAll(claimed.filter(path => !blank.has(path)));
 		}
@@ -291,6 +306,39 @@ export function buildSnapshot(
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch);
 		}
+		let readLockfiles: Snapshot['readLockfiles'];
+		let reserved = 0;
+		if (readLocks) {
+			const optional = [...blank].filter(isLockfile);
+			// A claimed workspace marker was counted during discovery but has not been read.
+			for (const path of optional) requested.delete(path);
+			const remaining = discoveryFileLimit - requested.size;
+			// Only the release planner knows which locks consume changed manifests.
+			// Reserve their discovery budget without fetching unrelated sibling locks.
+			reserved = Math.min(optional.length, remaining);
+			if (reserved > 0) {
+				const candidates = new Set(optional);
+				readLockfiles = Effect.fnUntraced(function*(paths: readonly string[]) {
+					const batch = [...new Set(paths)].filter(path => candidates.has(path) && !requested.has(path))
+						.slice(0, discoveryFileLimit - requested.size);
+					for (const path of batch) requested.add(path);
+					yield* readAll(batch, 'unsupported');
+					return Object.fromEntries([...read].filter(([path]) => candidates.has(path)));
+				});
+			}
+		}
+		const unreservedReads = () => Math.max(0, discoveryFileLimit - requested.size - reserved);
+		// Nested uv claims provide dependency evidence, not new lockfile write targets.
+		while (unreservedReads() > 0) {
+			const member = nestedUvMembers(path => read.get(path), [...read.keys()]);
+			const batch = blobs.filter(path =>
+				!requested.has(path) && excluded.test(path) && path.endsWith('/pyproject.toml')
+				&& member(parentDirectory(path))
+			).slice(0, unreservedReads());
+			if (!batch.length) break;
+			for (const path of batch) requested.add(path);
+			yield* readAll(batch, 'any');
+		}
 		const files: Record<string, string> = {};
 		for (const path of blobs) {
 			const text = blank.has(path) ? '' : read.get(path);
@@ -298,7 +346,7 @@ export function buildSnapshot(
 		}
 		const sources = goMainSources(blobs.filter(path => !excluded.test(path))).slice(
 			0,
-			Math.max(0, discoveryFileLimit - requested.size),
+			unreservedReads(),
 		);
 		const goSources = Object.fromEntries(
 			(yield* Effect.forEach(
@@ -320,8 +368,11 @@ export function buildSnapshot(
 		const links = source.entries.filter(entry => entry.type === 'blob' && entry.mode === '120000').map(entry =>
 			entry.path
 		);
+		const unreadLockfiles = [...blank].filter(isLockfile);
 		return {
 			repository: source.repository,
+			...(unreadLockfiles.length ? { unreadLockfiles } : {}),
+			...(readLockfiles ? { readLockfiles } : {}),
 			sha: source.sha,
 			files,
 			...(sources.length ? { goSources } : {}),

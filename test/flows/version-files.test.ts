@@ -64,7 +64,7 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 			yield* TestClock.setTime(Date.parse('2026-06-15T00:30:00+02:00'));
 			return yield* planVersionFiles(
 				{
-					repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+					repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 					sha: 'a'.repeat(40),
 					files,
 					paths: Object.keys(files),
@@ -83,16 +83,16 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 test('plan hashes preserve historical diagnostics while plans show the current wording', async () => {
 	const files = {
 		'package.json': '{"name":"widget","version":"1.0.0"}\n',
-		'package-lock.json': '',
+		'package-lock.json': '{"lockfileVersion":3,"version":"1.0.0"}',
 	};
 	const snapshot = {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
 	};
 	const inventory = discover(snapshot, ['npm']);
-	const plans = await Effect.runPromise(Effect.all([
+	const current = await Effect.runPromise(Effect.all([
 		planRelease(snapshot, inventory, { version: '1.1.0' }),
 		planVersionFiles(snapshot, '1.1.0', [packageVersionRule]),
 		planVersionFiles(snapshot, '1.0.0', [packageVersionRule]),
@@ -102,6 +102,19 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		}),
 	]));
 
+	// Recreate the legacy planner's output for this same snapshot. Its lock
+	// was a marker, so the old plan deferred writing it to a workflow.
+	const plans = current.map((plan, index) => ({
+		...plan,
+		edits: plan.edits.filter(edit => edit.path !== 'package-lock.json'),
+		requiresPreparation: index !== 2,
+		diagnostics: index === 2
+			? plan.diagnostics
+			: index === 1
+			? ['Preparation workflow must regenerate lockfiles before the release']
+			: ['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
+	}));
+	expect(current.every(plan => !plan.requiresPreparation)).toBe(true);
 	// Captured by running the same planners on master before the terminology change.
 	expect(await Effect.runPromise(Effect.forEach(plans, plan => planIdentity(plan)))).toEqual([
 		'763934b5517ee837da775ab79cd982c74eb1f1f26f5cbeeb5aca1c35d68215c3',
@@ -109,12 +122,55 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		'cdefaf7bc6cf53e37f31c64813bc2a6b33435daea4ee5d039bb61de9c35eb41d',
 		'71907845e990976593119dac33cbb972e762801dbe3b5eb14d181111c3d984d2',
 	]);
-	expect(plans.map(plan => plan.diagnostics)).toEqual([
-		['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
-		['Preparation workflow must regenerate lockfiles before the release'],
-		['Commit aaaaaaaaaaaa already carries 1.0.0. Preparing creates its release without a pull request.'],
-		['Preparation workflow must regenerate lockfiles and generated version carriers before the release'],
-	]);
+});
+
+test('release preparation ignores a separate preview lockfile but keeps a workspace lockfile', async () => {
+	const preview = {
+		'.github/preview/package.json': '{"name":"preview","private":true,"dependencies":{"pkg-pr-new":"1.0.0"}}',
+		'.github/preview/package-lock.json': '{"name":"preview","lockfileVersion":3}',
+	};
+	const repository = { id: 1, name: 'octo/widget', defaultBranch: 'master' };
+	const sha = 'a'.repeat(40);
+	const rootFiles = {
+		...preview,
+		'package.json': '{"name":"widget","version":"1.0.0"}',
+		'CHANGELOG.md': changelog,
+	};
+	const root = { repository, sha, files: rootFiles, paths: Object.keys(rootFiles) };
+	const { plan, execution } = await Effect.runPromise(
+		Effect.gen(function*() {
+			const inventory = discover(root, ['npm']);
+			const configuration = decodeSync(configurationSchema, { streams: { main: {} } });
+			const ready = yield* requireReady({
+				...repository,
+				sha,
+				configuration,
+				inventory,
+				access: { kind: 'active' },
+				presetShas: {},
+				diagnostics: [],
+				updatedAt: 0,
+			});
+			const plan = yield* planRelease(root, inventory, { version: '1.1.0' }, undefined, undefined, [changelogRule]);
+			const execution = yield* createReleasePreparation(ready, defaultStreamName, plan);
+			return { plan, execution };
+		}).pipe(Effect.provide(TestClock.layer())),
+	);
+	expect(plan.edits.map(edit => edit.path)).toEqual(['package.json', 'CHANGELOG.md']);
+	expect(execution.preparation?._tag).toBe('Managed');
+
+	const memberFiles = {
+		...preview,
+		'package.json': '{"name":"workspace","private":true,"workspaces":["packages/*"]}',
+		'packages/widget/package.json': '{"name":"widget","version":"1.0.0"}',
+		'package-lock.json': '{"name":"workspace","lockfileVersion":3,"packages":{"packages/widget":{"version":"1.0.0"}}}',
+	};
+	const workspace = { repository, sha, files: memberFiles, paths: Object.keys(memberFiles) };
+	const memberPlan = await Effect.runPromise(
+		planRelease(workspace, discover(workspace, ['npm']), { version: '1.1.0' }),
+	);
+	expect(memberPlan.edits.map(edit => edit.path)).toEqual(['packages/widget/package.json', 'package-lock.json']);
+	expect(memberPlan.requiresPreparation).toBe(false);
 });
 
 test('one version plan dates the changelog in UTC and updates source version files', async () => {
@@ -179,7 +235,7 @@ test('package and release set plans rotate the changelog with the manager versio
 		'package.json': '{"name":"tool","version":"1.0.0"}\n',
 	};
 	const snapshot = {
-		repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -214,11 +270,12 @@ function pnpmVersionPreparation(options: {
 	dependencyEdit?: boolean;
 	workflow?: boolean;
 } = {}) {
-	const repository = { id: 1, name: 'octo/tool', defaultBranch: 'main' };
+	const repository = { id: 1, name: 'octo/tool', defaultBranch: 'master' };
 	const sha = 'a'.repeat(40);
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
-		'pnpm-lock.yaml': '',
+		'pnpm-lock.yaml':
+			"lockfileVersion: '9.0'\nimporters:\n  .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }\n",
 		'pnpm-workspace.yaml': 'allowBuilds:\n  esbuild: true\n',
 		'README.md': 'Install version="1.0.0".\n',
 		'CHANGELOG.md': changelog,
@@ -284,20 +341,28 @@ test('one pnpm package with only version metadata edits gets a managed version P
 	expect(execution.preparation?.plan).toEqual(plan);
 });
 
-test('dependency changes, workspaces, pnpm hooks, npmrc files and other lockfiles still need preparation', async () => {
+test('pnpm workspace metadata does not force preparation but a new dependency resolution does', async () => {
 	const cases: NonNullable<Parameters<typeof pnpmVersionPreparation>[0]>[] = [
-		{ dependencyEdit: true },
 		{ files: { 'pnpm-workspace.yaml': 'packages: [packages/*]\n' } },
 		{ paths: ['packages/member/package.json'] },
+	];
+	for (const options of cases) {
+		const { plan } = await Effect.runPromise(pnpmVersionPreparation(options));
+		expect(plan.requiresPreparation).toBe(false);
+	}
+	for (const options of [
 		{ paths: ['.pnpmfile.cjs'] },
 		{ paths: ['.npmrc'] },
 		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
-		{ files: { 'package-lock.json': '' } },
-	];
-	for (const options of cases) {
-		const result = await Effect.runPromise(pnpmVersionPreparation(options).pipe(Effect.result));
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/Lockfiles need regenerating/);
+		{ files: { 'pnpm-workspace.yaml': 'globalPnpmfile: ./hooks.cjs\n' } },
+	]) {
+		const managed = await Effect.runPromise(pnpmVersionPreparation(options).pipe(Effect.result));
+		expect(Result.isFailure(managed) && managed.failure.message).toMatch(/Dependency changes need new resolutions/);
+		const { plan } = await Effect.runPromise(pnpmVersionPreparation({ ...options, workflow: true }));
+		expect(plan.requiresPreparation).toBe(true);
 	}
+	const result = await Effect.runPromise(pnpmVersionPreparation({ dependencyEdit: true }).pipe(Effect.result));
+	expect(Result.isFailure(result) && result.failure.message).toMatch(/Dependency changes need new resolutions/);
 	const { plan, execution } = await Effect.runPromise(
 		pnpmVersionPreparation({ dependencyEdit: true, workflow: true }),
 	);
@@ -336,7 +401,7 @@ async function update(original: string, rules: unknown[], current = original) {
 	const result = await Effect.runPromise(
 		applyVersionFiles(
 			{
-				repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+				repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 				sha: 'a'.repeat(40),
 				files: { 'README.md': original },
 				paths: ['README.md'],
@@ -471,7 +536,7 @@ function patternEdit(expression: string) {
 	const files = { 'README.md': original };
 	const effect = applyVersionFiles(
 		{
-			repository: { id: 1, name: 'octo/tool', defaultBranch: 'main' },
+			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
 			sha: 'a'.repeat(40),
 			files: { ...files },
 			paths: ['README.md'],
@@ -513,3 +578,85 @@ test('pattern replacement edits only the named capture when the same version app
 	expect(Result.isSuccess(result)).toBe(true);
 	expect(content).toBe('😀 1.0.0 -> 1.1.0');
 });
+
+test('a partial Cargo.lock text rule cannot leave a private workspace member behind', async () => {
+	const files = {
+		'Cargo.toml': '[workspace]\nmembers = ["public", "private", "other"]\n[workspace.package]\nversion = "1.0.0"\n',
+		'public/Cargo.toml': '[package]\nname = "widget"\nversion.workspace = true\n',
+		'private/Cargo.toml': '[package]\nname = "session"\nversion.workspace = true\npublish = false\n',
+		'other/Cargo.toml': '[package]\nname = "other"\nversion = "1.0.0"\n',
+		'Cargo.lock': `version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+[[package]]
+name = "session"
+version = "1.0.0"
+[[package]]
+name = "other"
+version = "1.0.0"
+[[package]]
+name = "remote"
+version = "1.0.0"
+source = "registry+https://example.org"
+`,
+	};
+	const snapshot = {
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	};
+	const version = decodeSync(versionFileSchema, {
+		path: 'Cargo.toml',
+		format: 'toml',
+		key: ['workspace', 'package', 'version'],
+	});
+	const rule = (name: string) =>
+		decodeSync(versionFileSchema, {
+			path: 'Cargo.lock',
+			format: 'text',
+			prefix: `name = "${name}"\nversion = "`,
+			suffix: '"',
+		});
+	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [version, rule('widget')]));
+	expect(plan.edits.filter(edit => edit.path === 'Cargo.lock').map(edit => edit.after)).toEqual([
+		files['Cargo.lock'].replace('1.0.0', '1.1.0').replace('1.0.0', '1.1.0'),
+	]);
+	expect(plan.requiresPreparation).toBe(false);
+	expect(plan.diagnostics.join(' ')).toContain('session');
+	const conflict = await Effect.runPromise(
+		planVersionFiles(snapshot, '1.1.0', [version, rule('remote')]).pipe(Effect.result),
+	);
+	expect(Result.isFailure(conflict)).toBe(true);
+});
+
+test.each([
+	'[patch.crates-io]\nhelper = { path = "vendor/helper" }',
+	'[replace]\n"helper:1.0.0" = { path = "vendor/helper" }',
+])(
+	'Cargo can bump a project with an unchanged override and delegate changes to the override itself (%s)',
+	async override => {
+		const files = {
+			'Cargo.toml': '[package]\nname = "app"\nversion = "1.0.0"\n[dependencies]\nhelper = "1"\n' + override + '\n',
+			'vendor/helper/Cargo.toml': '[package]\nname = "helper"\nversion = "1.0.0"\n',
+			'Cargo.lock':
+				'version = 4\n[[package]]\nname = "app"\nversion = "1.0.0"\ndependencies = ["helper"]\n[[package]]\nname = "helper"\nversion = "1.0.0"\n',
+		};
+		const snapshot = {
+			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
+			sha: 'a'.repeat(40),
+			files,
+			paths: Object.keys(files),
+		};
+		const rule = (path: string) => decodeSync(versionFileSchema, { path, format: 'toml', key: ['package', 'version'] });
+		const direct = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [rule('Cargo.toml')]));
+		expect(direct.requiresPreparation).toBe(false);
+		expect(direct.edits.find(edit => edit.path === 'Cargo.lock')?.after).toBe(
+			files['Cargo.lock'].replace('1.0.0', '1.1.0'),
+		);
+		const delegated = await Effect.runPromise(planVersionFiles(snapshot, '2.0.0', [rule('vendor/helper/Cargo.toml')]));
+		expect(delegated.requiresPreparation).toBe(true);
+		expect(delegated.edits.map(edit => edit.path)).toEqual(['vendor/helper/Cargo.toml']);
+	},
+);

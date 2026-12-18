@@ -36,8 +36,8 @@ test('only repository and installation events are handled', () => {
 });
 
 test('repository webhooks decode into inbox events', () => {
-	expect(repositoryInboxEvent('push', { ref: 'refs/heads/main' })).toEqual(
-		Result.succeed({ kind: 'push', ref: 'refs/heads/main' }),
+	expect(repositoryInboxEvent('push', { ref: 'refs/heads/master' })).toEqual(
+		Result.succeed({ kind: 'push', ref: 'refs/heads/master' }),
 	);
 	expect(repositoryInboxEvent('release', { action: 'published', release: { tag_name: 'v1.0.0' } })).toEqual(
 		Result.succeed({ kind: 'release', action: 'published', tag: 'v1.0.0' }),

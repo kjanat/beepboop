@@ -52,7 +52,7 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
 		path: '.github/workflows/publish.yml',
 		event: 'workflow_dispatch',
 		headSha: stored.sha,
-		headBranch: 'main',
+		headBranch: 'master',
 		status: 'completed',
 		conclusion: 'success',
 		attempt: 1,

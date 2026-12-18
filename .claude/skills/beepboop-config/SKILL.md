@@ -172,13 +172,13 @@ trusted publishing on crates.io for the workflow file.
       "credentials": ["crates-io"],
       "prepare": {
         "strategy": "workflow",
-        "workflow": { "file": "prepare-release.yml", "ref": "main" }
+        "workflow": { "file": "prepare-release.yml", "ref": "master" }
       },
       "release": {
         "publishWhen": "approved-in-beepboop",
         "workflow": {
           "file": "publish-crates.yml",
-          "ref": "main",
+          "ref": "master",
           "publications": ["pkg:cargo/example"],
           "refs": { "phase": "version", "prefix": "v", "signed": true }
         }

@@ -167,7 +167,7 @@ test('a CLI start commits to a slash-containing default branch and publishes onc
 	const started = await release(api, repository.id);
 	expect(started).toMatchObject({ operation: 'prepare' });
 	const head = await landed(repository);
-	expect(repository.refs.get('heads/main')).toBe(before);
+	expect(repository.refs.get('heads/master')).toBe(before);
 	expect(head).toMatchObject({ parents: [before], message: 'chore(release): 1.0.1', verified: true, authorId: botId });
 	expect(JSON.parse(world.github.file(repository, 'package.json') ?? '{}')).toHaveProperty('version', '1.0.1');
 	expect(repository.pulls).toEqual([]);
@@ -579,7 +579,7 @@ test('a protected default branch stops a commit bump with a reason and opens no 
 		expect.objectContaining({
 			state: 'failed',
 			reason: expect.stringMatching(
-				/^GitHub refused the version commit on main: .*, or set prepare\.versionLands to "via-version-pr"\.$/,
+				/^GitHub refused the version commit on master: .*, or set prepare\.versionLands to "via-version-pr"\.$/,
 			),
 		}),
 	]);
@@ -817,7 +817,7 @@ test('a default branch that moved past the bump source stops the commit bump wit
 	const moved = world.github.push(repository, { 'NOTES.md': 'Other work\n' }, 'Move the branch');
 	expect(await retry()).toMatchObject({
 		state: 'failed',
-		reason: `main moved to ${moved.sha.slice(0, 12)} before the version commit landed. Start the release again.`,
+		reason: `master moved to ${moved.sha.slice(0, 12)} before the version commit landed. Start the release again.`,
 	});
 });
 
@@ -1277,10 +1277,10 @@ test('the release action refreshes a stale branch head and refuses a run on anot
 		)('/api/workflow/start', { stream: 'main', version: 'patch' });
 	const branch = await start(next.sha, 'refs/heads/feature');
 	expect(branch.status).toBe(403);
-	expect(JSON.stringify(branch.body)).toContain('Start the release from main');
+	expect(JSON.stringify(branch.body)).toContain('Start the release from master');
 	const stale = await start(old);
 	expect(stale.status).toBe(409);
-	expect(JSON.stringify(stale.body)).toContain('main moved after this run started. Run the workflow again.');
+	expect(JSON.stringify(stale.body)).toContain('master moved after this run started. Run the workflow again.');
 	const started = await start(next.sha);
 	expect(started.status).toBe(200);
 	expect(decodeSync(execution, started.body)).toMatchObject({ operation: 'prepare' });

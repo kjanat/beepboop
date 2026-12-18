@@ -219,7 +219,7 @@ test('interactive distribution adoption preserves reviewed assets and new comman
 					workflows: {
 						aliases: {
 							file: 'action-aliases.yml',
-							ref: 'main',
+							ref: 'master',
 							needs: ['release'],
 							publications: [],
 							refs: { phase: 'aliases', aliases: ['major', 'minor'] },
@@ -345,7 +345,7 @@ test('Cargo adoption generates one workflow and advanced renaming keeps the shar
 		],
 	);
 	expect(result.exitCode).toBe(0);
-	expect(result.stdout.join('')).toContain('Cargo.lock must be updated');
+	expect(result.stdout.join('')).toContain('without a preparation job');
 	const source = world.github.file(repository, '.github/workflows/my-release.yml', initialSetupBranch) ?? '';
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).toContain('uses: rust-lang/crates-io-auth-action@v1');
