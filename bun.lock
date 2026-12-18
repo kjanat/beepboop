@@ -158,7 +158,7 @@
       "dependencies": {
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
-        "@kjanat/effect-octokit": "https://pkg.pr.new/@kjanat/effect-octokit@1b6ebcb",
+        "@kjanat/effect-octokit": "0.11.4",
         "effect": "^4.1.2",
         "git-up": "^9.0.0",
         "tweetnacl-sealedbox-js": "^1.2.0",
@@ -588,7 +588,7 @@
 
     "@kjanat/dreamcli": ["@kjanat/dreamcli@5.9.0", "", { "dependencies": { "ansispeck": "^0.4.3" } }, "sha512-NMdr+ZVKYh4EgIBfHO5sFGc/fdekzGf4vEVw0hHZAGUjX+OVb44lERW0HJgjWjGAOmTVvlquDlSsXTt42ofrfw=="],
 
-    "@kjanat/effect-octokit": ["@kjanat/effect-octokit@https://pkg.pr.new/@kjanat/effect-octokit@1b6ebcb", { "dependencies": { "git-remote-refs": "^0.2.0", "micro509": "^0.21.0" }, "peerDependencies": { "effect": "^4.1.5", "graphql": "^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-glOv6V2tQMol2I4P1mqFCrMwjR8JgPGhfK8RZN+bLgT3R8zFKAEys7pfcVWb65OD07LHNalTNujxxGz2V6j7rA=="],
+    "@kjanat/effect-octokit": ["@kjanat/effect-octokit@0.11.4", "", { "dependencies": { "git-remote-refs": "^0.2.0", "micro509": "^0.21.0" }, "peerDependencies": { "effect": "^4.1.5", "graphql": "^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-ug1xbX+QPYRzKfl9Jo1N0gppimVj9AtpMZ6vLIshiynJBBEp/vnj8HJqYeD+TMUaZM1t5zQVhsPCyGhkk8B9/w=="],
 
     "@kjanat/fmt": ["@kjanat/fmt@0.68.0", "", { "dependencies": { "@kprint/kprint": "0.68.0" }, "bin": { "fmt": "fmt.cjs", "kfmt": "fmt.cjs" } }, "sha512-cvRouQzfDMJau0S13B1UWFExEaOGIL+9ovpCLThXV5BbFiyFiMk1U0C9epaLb5fq/NKaP2MHyPOmA2g6PJ0z/g=="],
 

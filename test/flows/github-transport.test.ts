@@ -88,11 +88,36 @@ test('requests preserve manual redirects, JSON encoding and empty response behav
 	expect(seen[0]).toEqual({ method: 'POST', redirect: 'manual', body: '{"title":"x"}' });
 });
 
+test('GraphQL distinguishes invalid variables from a malformed GitHub response', async () => {
+	const operation = GraphQL.query('Viewer', {
+		document: 'query Viewer($login: String!) { user(login: $login) { id } }',
+		variables: Schema.Struct({ login: Schema.NonEmptyString }),
+		result: Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
+	});
+	let calls = 0;
+	const transport: Fetcher = async () => {
+		calls++;
+		return Response.json({ data: { user: {} } });
+	};
+	const failure = (login: string) =>
+		Effect.runPromise(Effect.flip(githubGraphql(transport, 'token', operation, { login })));
+	expect((await failure('')).problem.code).toBe('invalid');
+	expect(calls).toBe(0);
+	const response = await failure('octo');
+	expect(response.problem).toMatchObject({ code: 'upstream', service: 'github' });
+	expect(response.message).toContain('Viewer');
+	expect(response.cause).toMatchObject({ _tag: 'GraphQLSchemaError', stage: 'response' });
+	expect(calls).toBe(1);
+});
+
 test('only REST reads and explicit GraphQL queries retry server failures', async () => {
 	for (
 		const [operation, expected] of [
 			[undefined, 3],
-			[GraphQL.query('Read', { document: '# Read viewer\nquery Read { viewer { login } }', result: Schema.Unknown }), 3],
+			[
+				GraphQL.query('Read', { document: '# Read viewer\nquery Read { viewer { login } }', result: Schema.Unknown }),
+				3,
+			],
 			[GraphQL.mutation('Change', { document: 'mutation Change { example }', result: Schema.Unknown }), 1],
 		] as const
 	) {
