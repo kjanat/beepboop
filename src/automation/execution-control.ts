@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
-import { Dispatcher } from '@/automation/dispatcher.ts';
+import { Dispatcher, prepareRetry } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
@@ -30,7 +30,6 @@ import { readReleaseById } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
-import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
@@ -57,7 +56,6 @@ import {
 	recheckable,
 	recoverable,
 	reopened,
-	settleRun,
 } from '@/release/domain/execution/execution.ts';
 import {
 	cancelledBy,
@@ -643,7 +641,6 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					} satisfies BinaryProgress;
 				}),
 				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor, tagSnapshot?: string) {
-					const clock = yield* Clock.Clock;
 					if (action === 'reconcile') yield* executions.releaseQuarantine(id);
 					const execution = yield* executions.get(id);
 					if (execution.releaseCancelledBy && action === 'reconcile') return yield* precondition(releaseCancelled);
@@ -683,16 +680,6 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
 						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
-					} else if (
-						action === 'retry' && execution.cancelledBy && execution.github?.completed
-						&& execution.github.kind === 'succeeded'
-					) {
-						// GitHub has no failed jobs. Recompute the publication lifecycle
-						// from receipts gathered while this execution was held.
-						if (stopped) yield* sets.resume(execution);
-						const { reason: _reason, ...prior } = execution;
-						yield* executions.put(settleRun(prior, { observation: execution.github, jobs: [] }));
-						yield* wake;
 					} else if (action === 'retry' && canResumeSuccessfulExecution(execution)) {
 						// Resume downstream work without publishing a successful stage twice.
 						if (stopped) {
@@ -708,18 +695,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						if (execution.operation === prepareOperation && !execution.preparation) {
 							return yield* precondition('This preparation has no plan; prepare the release from Prepare a release');
 						}
-						if (execution.artifacts.some((a) => !expiresAfter(a.expiresAt, clock.currentTimeMillisUnsafe()))) {
-							return yield* precondition('Artifacts expired; use the configured preparation/recovery producer');
-						}
-						if (stopped) yield* sets.resume(execution);
-						if (execution.preparation?._tag === 'Managed') {
-							yield* executions.put(inState(execution, 'ready'));
-							yield* wake;
-						} else if (execution.operation === releaseOperation && neverDispatched(execution)) {
-							yield* executions.put(reopenedForApproval(execution));
+						// An observation can be stopped before its first callback attaches the run.
+						const runId = execution.runId
+							?? (execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
+								? execution.trigger.runId
+								: undefined);
+						const managed = execution.preparation?._tag === 'Managed';
+						if (managed || (execution.operation === releaseOperation && !runId && neverDispatched(execution))) {
+							yield* prepareRetry(execution, sets);
+							yield* executions.put(managed ? inState(execution, 'ready') : reopenedForApproval(execution));
 							yield* wake;
 						} else {
-							yield* dispatcher.redispatch(execution, reopened(execution.publications), { kind: 'retry-requested' });
+							yield* dispatcher.redispatch({ ...execution, runId }, reopened(execution.publications), {
+								kind: 'retry-requested',
+							});
 						}
 					} else {
 						const published = yield* releases.published(execution);

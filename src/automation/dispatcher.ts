@@ -6,6 +6,7 @@ import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
+import { wakeUp } from '@/automation/wake-up.ts';
 import { runningStates, statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
@@ -25,6 +26,7 @@ import {
 	rerunFailedWorkflowRunJobs,
 } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
 import { released, runHolder } from '@/publication/ledger.ts';
@@ -37,6 +39,7 @@ import {
 	reopened,
 	runTitle,
 	settleRun,
+	withoutReason,
 } from '@/release/domain/execution/execution.ts';
 import { resolveInputs } from '@/release/domain/execution/outputs.ts';
 import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
@@ -47,6 +50,15 @@ import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 const automaticRetries = 3;
+
+// Only a new attempt consumes artifacts. Resuming verification needs no inputs.
+export const prepareRetry = Effect.fnUntraced(function*(execution: Execution, sets: ReleaseSets['Service']) {
+	const now = yield* Clock.currentTimeMillis;
+	if (execution.artifacts.some(a => !expiresAfter(a.expiresAt, now))) {
+		return yield* precondition('Artifacts expired; use the configured preparation/recovery producer');
+	}
+	if (execution.releaseCancelledBy) yield* sets.resume(execution);
+});
 
 export class Dispatcher extends Context.Service<Dispatcher, {
 	readonly dispatch: (
@@ -87,6 +99,23 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const run = execution.runId
 					? yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token)
 					: null;
+				if (run && cause.kind === 'retry-requested' && execution.cancelledBy) {
+					// Cancellation and completion can cross. Use GitHub's current result
+					// before checking whether the ref still permits a new run.
+					if (
+						!execution.workflow || run.repository.id !== execution.repositoryId
+						|| run.path !== workflowPath(execution.workflow.file)
+						|| (run.head_sha !== execution.sourceSha && !execution.currentWorkflow)
+					) {
+						return yield* precondition('Run identity changed');
+					}
+					if (run.status === 'completed' && run.conclusion === 'success') {
+						if (execution.releaseCancelledBy) yield* sets.resume(execution);
+						const prior = withoutReason({ ...execution, runAttempt: run.run_attempt });
+						yield* executions.put(settleRun(prior, classifyRun(run)));
+						return yield* wakeUp(sets, planner);
+					}
+				}
 				const moved = yield* commits.moved(
 					execution,
 					token,
@@ -101,6 +130,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,
 					);
 				}
+				if (cause.kind === 'retry-requested') yield* prepareRetry(execution, sets);
 				if (run !== null && (run.head_sha === execution.sourceSha || execution.currentWorkflow)) {
 					yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run.id, token);
 					yield* executions.put(

@@ -470,3 +470,43 @@ for (const published of [true, false]) {
 		expect(github.attempt).toBe(1);
 	});
 }
+
+for (const attached of [false, true]) {
+	test(`Retry refreshes a branch run that succeeded just before cancellation (attached: ${attached})`, async () => {
+		const { repository, ready, identity } = await beginTagRun(world, { publish: { ...tagObserver, ref: 'main' } });
+		const coordinator = world.coordinator(repository);
+		const stream = defaultStreamName, sourceSha = ready.sha, version = '1.2.0';
+		const run = defined(repository.runs.find(entry => entry.id === identity.runId));
+		run.headBranch = 'main';
+		repository.refs.set('heads/main', sourceSha);
+		const trigger = { kind: 'observed' as const, runId: run.id };
+		const publish = await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version,
+			trigger,
+			operation: 'publish',
+			observed: true,
+		}));
+		await coordinator.enqueue({
+			...inState(publish, attached ? 'running' : 'pending'),
+			refNamespace: 'heads',
+			...(attached ? { runId: run.id, runAttempt: 1 } : {}),
+			artifacts: [{ id: 5, runId: run.id, name: 'dist', digest: 'd', expiresAt: '2020-01-01T00:00:00Z' }],
+			github: { kind: 'running', completed: false, status: 'in_progress', conclusion: null },
+			publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
+		});
+		run.status = 'completed';
+		run.conclusion = 'success';
+		const actor = { kind: 'admin' as const, subject: String(ownerId) };
+		await coordinator.cancel(publish.id, actor, 'release');
+		const resumed = await coordinator.recover(publish.id, 'retry', actor);
+		expect(resumed).toMatchObject({ state: 'verifying', github: { kind: 'succeeded' }, runId: run.id });
+		expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(false);
+		world.npm.publish('widget', version);
+		await world.wait(61_000);
+		expect((await coordinator.execution(publish.id))?.state).toBe('succeeded');
+		expect(run.attempt).toBe(1);
+		expect(world.github.dispatches).toHaveLength(0);
+	});
+}
