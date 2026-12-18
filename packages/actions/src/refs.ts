@@ -29,7 +29,15 @@ function redactGitDiagnostic(value: string, token?: string): string {
 		}
 	}
 	return value
-		.replace(/(https?:\/\/)[^\s/@]+@/gi, '$1[REDACTED]@')
+		.replace(/https?:\/\/[^\s<>"`]+/gi, candidate => {
+			const url = URL.parse(candidate);
+			// Git can also quote malformed URLs; conservatively mask their authority credentials.
+			if (!url) return candidate.replace(/(https?:\/\/)[^\s/?#]+@/i, '$1REDACTED@');
+			if (!url.username && !url.password) return candidate;
+			url.username = 'REDACTED';
+			url.password = '';
+			return url.href;
+		})
 		.replace(/(authorization:[ \t]*)[^\r\n]+/gi, '$1[REDACTED]');
 }
 
