@@ -22,7 +22,7 @@ function storedRepository(names: 'channels' | 'downstreamManifests') {
 	return {
 		id: 1,
 		name: 'octo/widget',
-		defaultBranch: 'main',
+		defaultBranch: 'master',
 		sha: 'a'.repeat(40),
 		presetShas: {},
 		inventory: {

@@ -49,6 +49,7 @@ import {
 } from '@/release/domain/cancellation.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
+	acceptsOwnerMerge,
 	currentWorkflowRedispatchable,
 	deriveExecution,
 	inState,
@@ -506,6 +507,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						? undefined
 						: yield* workflowRegistration(execution, inferredFromRef);
 					const prior = yield* executions.stored(execution.id);
+					if (prior && execution.started?.ownerMerge && !acceptsOwnerMerge(prior, execution.started)) return prior;
 					if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
 						return yield* precondition(
 							`${execution.version} of ${execution.stream} is already being prepared with versionPrMerge ${

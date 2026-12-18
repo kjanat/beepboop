@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -30,7 +30,7 @@ import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { releaseCancelled } from '@/release/domain/cancellation.ts';
-import { createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
+import { acceptsOwnerMerge, createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
@@ -60,9 +60,10 @@ export interface PushReleaseStartPorts {
 	readonly preparationMerge: (
 		repository: string,
 		repositoryId: number,
-		result: Pick<PreparationResult, 'url' | 'head'>,
+		result: Extract<PreparationResult, { kind: 'pull-request' }>,
 		target: string,
-	) => Effect.Effect<{ sha: string; extended: boolean } | undefined, DomainError>;
+		purpose: 'start' | 'lineage',
+	) => Effect.Effect<PreparationMerge | undefined, DomainError>;
 	readonly unchangedSince: (
 		repository: string,
 		repositoryId: number,
@@ -116,12 +117,28 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { started, result } of results) {
 				if (!started) continue;
-				const merge = result.kind === 'commit'
-					? (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target))
-						? { sha: result.head, extended: false }
-						: undefined
-					: yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
-				if (merge && !merge.extended) return { sha: merge.sha, started };
+				const onFailure = (error: DomainError) =>
+					logFailure('started-preparation.failed', error, { repository: repository.name, stream, url: result.url });
+				if (result.kind === 'commit') {
+					if (
+						yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
+							recover(error => onFailure(error).pipe(Effect.as(false))),
+						)
+					) {
+						return { sha: result.head, started };
+					}
+					continue;
+				}
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start').pipe(
+					recover(onFailure),
+				);
+				if (!merge) continue;
+				if (merge.head === result.head) return { sha: merge.sha, started };
+				// Only a deliberate owner merge authorizes an edited head. A force
+				// override applies exclusively to the originally prepared revision.
+				if (merge.ownerMerge) {
+					return { sha: merge.sha, started: { via: started.via, actor: started.actor, ownerMerge: merge.ownerMerge } };
+				}
 			}
 			return undefined;
 		}).pipe(
@@ -142,13 +159,14 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { result } of results) {
 				if (result.kind === 'commit') continue;
-				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target).pipe(
-					recover(error =>
-						logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
-							Effect.as(undefined),
-						)
-					),
-				);
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'lineage')
+					.pipe(
+						recover(error =>
+							logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
+								Effect.as(undefined),
+							)
+						),
+					);
 				if (merge) return merge.sha;
 			}
 			return undefined;
@@ -340,7 +358,8 @@ export class PushReleaseStarts {
 						version,
 					})
 				);
-				if (yield* this.ports.execution(repository.id, created.id)) continue;
+				const prior = yield* this.ports.execution(repository.id, created.id);
+				if (prior && !(held && acceptsOwnerMerge(prior, started?.started))) continue;
 				setupMerge ??= (yield* this.ports.setupMerge(repository)) ?? null;
 				if (setupMerge?.sha === plan.sourceSha && !setupMerge.startsReleases) continue;
 				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
@@ -391,7 +410,8 @@ export class PushReleaseStarts {
 					sourceSha: snapshot.sha,
 					version,
 				});
-				if (yield* this.ports.execution(repository.id, created.id)) continue;
+				const prior = yield* this.ports.execution(repository.id, created.id);
+				if (prior && !acceptsOwnerMerge(prior, started?.started)) continue;
 				const claim = yield* this.tagClaims(repository, name, stream, version, snapshot.sha, tags);
 				if (claim.conflict) continue;
 				const reclaimed = reclaiming(created, claim.reclaims);

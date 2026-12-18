@@ -157,8 +157,8 @@ async function fixture(
 			workflowSha,
 			workflowRef: `${repository.name}/.github/workflows/${
 				operation === 'release' ? 'publish.yml' : 'aliases.yml'
-			}@refs/heads/main`,
-			ref: 'refs/heads/main',
+			}@refs/heads/master`,
+			ref: 'refs/heads/master',
 			event: 'workflow_dispatch',
 			reusableWorkflowSha: null,
 			deploymentEnvironment: null,
@@ -469,11 +469,11 @@ test('distribution completion requires the exact signed patch tag and landed anc
 		'Distribution tag object',
 	);
 	land(repository, plan);
-	repository.refs.set('heads/main', source);
+	repository.refs.set('heads/master', source);
 	await expect(coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true)).rejects.toThrow(
 		'Distribution ancestry did not land',
 	);
-	repository.refs.set('heads/main', plan.distribution.ancestryCommit);
+	repository.refs.set('heads/master', plan.distribution.ancestryCommit);
 	expect(await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true)).toEqual(plan);
 	expect(
 		(await coordinator.execution(releaseExecution.execution.id))?.publications.find(publication =>
@@ -603,7 +603,7 @@ for (const problem of ['missing ancestry', 'different signed tag object']) {
 		if (!plan.distribution) throw new Error('Expected distribution');
 		land(repository, plan);
 		await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
-		if (problem === 'missing ancestry') repository.refs.set('heads/main', source);
+		if (problem === 'missing ancestry') repository.refs.set('heads/master', source);
 		else world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), plan.distribution.commit, true);
 		await expect(coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity)).rejects.toThrow(
 			problem === 'missing ancestry'
@@ -648,7 +648,7 @@ for (const problem of ['missing ancestry', 'different signed tag object']) {
 		const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
 		if (!plan.distribution) throw new Error('Expected distribution');
 		land(repository, plan);
-		if (problem === 'missing ancestry') repository.refs.set('heads/main', source);
+		if (problem === 'missing ancestry') repository.refs.set('heads/master', source);
 		else world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), plan.distribution.commit, true);
 		repository.releases.push({
 			id: 999,

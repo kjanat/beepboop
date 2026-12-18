@@ -24,7 +24,7 @@ function workflow(...steps: unknown[]) {
 function integrate(source?: string, commands = '') {
 	const files: Record<string, string> = source ? { [path]: source } : {};
 	const snapshot = {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),

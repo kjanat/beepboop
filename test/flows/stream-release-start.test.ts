@@ -30,7 +30,7 @@ test('workflow choices list every operation of each stream with its binding', ()
 		access: { kind: 'active' },
 		id: 1,
 		name: 'octo/widget',
-		defaultBranch: 'main',
+		defaultBranch: 'master',
 		sha: 'a'.repeat(40),
 		configuration,
 		presetShas: {},
@@ -40,8 +40,8 @@ test('workflow choices list every operation of each stream with its binding', ()
 	};
 	expect(workflowChoices(repository).map(({ operation, file, ref, mode }) => ({ operation, file, ref, mode })))
 		.toEqual([
-			{ operation: configuredOperationNamed('build'), file: 'build.yml', ref: 'main', mode: 'observe' },
-			{ operation: prepareOperation, file: 'prepare.yml', ref: 'main', mode: 'dispatch' },
+			{ operation: configuredOperationNamed('build'), file: 'build.yml', ref: 'master', mode: 'observe' },
+			{ operation: prepareOperation, file: 'prepare.yml', ref: 'master', mode: 'dispatch' },
 			{ operation: releaseOperation, file: 'release.yml', ref: 'stable', mode: 'dispatch' },
 		]);
 	expect(workflowChoices({ ...repository, configuration: undefined })).toEqual([]);

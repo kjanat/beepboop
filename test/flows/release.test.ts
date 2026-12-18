@@ -2117,7 +2117,7 @@ test('a retry after the branch moved refuses a release whose module tag is missi
 		const file = '.github/workflows/publish.yml';
 		const workflow = world.github.file(target, file) ?? '';
 		const moved = world.github.push(target, { [file]: `${workflow}# changed\n` }, 'Change the release workflow');
-		refusal = `main is at ${moved.sha.slice(0, 12)} but this execution builds ${
+		refusal = `master is at ${moved.sha.slice(0, 12)} but this execution builds ${
 			failed.sourceSha.slice(0, 12)
 		}; prepare the release again`;
 		const retry = async () => {
@@ -2477,8 +2477,8 @@ test('the parent publishes a companion tag and the module stream reuses it only 
 		runAttempt: defined(parent.runAttempt),
 		sha: parent.sourceSha,
 		workflowSha: defined(parent.workflowSha),
-		workflowRef: `${repository.name}/.github/workflows/publish.yml@refs/heads/main`,
-		ref: 'refs/heads/main',
+		workflowRef: `${repository.name}/.github/workflows/publish.yml@refs/heads/master`,
+		ref: 'refs/heads/master',
 		event: 'workflow_dispatch',
 		reusableWorkflowSha: null,
 		deploymentEnvironment: null,

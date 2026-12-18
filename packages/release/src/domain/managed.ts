@@ -60,9 +60,14 @@ function createManagedPreparation(
 		if (!configuration.streams[stream]) return yield* precondition('Unknown stream');
 		if (plan.sourceSha !== repository.sha) return yield* precondition('Preparation source revision changed');
 		if (plan.requiresPreparation) {
-			return yield* precondition(
-				`Lockfiles need regenerating and ${stream} has no preparation workflow. Add one in release setup.`,
-			);
+			const { resolutions = [], unread = [] } = plan.lockfilePreparation ?? {};
+			const reasons = [];
+			if (resolutions.length || !unread.length) {
+				const detail = resolutions.length ? ` (${resolutions.join(', ')})` : '';
+				reasons.push(`Dependency changes need new resolutions${detail}.`);
+			}
+			if (unread.length) reasons.push(`Beepboop cannot read ${unread.join(', ')} for managed preparation.`);
+			return yield* precondition(`${reasons.join(' ')} Select a preparation workflow to regenerate the lockfiles.`);
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');
 		const identity = yield* planIdentity(plan, repository, stream);

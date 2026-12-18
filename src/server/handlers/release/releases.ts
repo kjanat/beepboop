@@ -91,6 +91,8 @@ function current(
 			repository.id,
 			undefined,
 			(stream.versionFiles ?? []).map(rule => rule.path),
+			// Configured workflows regenerate locks. Only explicit version files are exact edits there.
+			!stream.prepare.workflow,
 		);
 		if (snapshot.sha !== repository.sha) return yield* conflict('stale-revision', message);
 		return snapshot;

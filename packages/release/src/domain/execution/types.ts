@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
-import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { OwnerMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
@@ -21,12 +21,14 @@ import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
+import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 export type { Configuration, Stream, Subscription, WorkflowBinding } from '@/domain/configuration/schema.ts';
 export interface ReleasePlan {
 	_tag: 'Release';
 	lockfiles?: string[];
+	lockfilePreparation?: LockfilePreparation;
 	version: string;
 	sourceSha: string;
 	edits: Edit[];
@@ -96,6 +98,7 @@ export type DelegatedPreparation = PreparationProgress & {
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
+	ownerMerge?: OwnerMerge;
 	via: StartOrigin;
 	actor: Actor;
 	force?: true;

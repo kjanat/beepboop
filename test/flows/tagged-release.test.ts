@@ -719,7 +719,7 @@ async function mergedSetup(
 		repository: 'octo/other',
 		operation: 'crates',
 		workflow: 'publish-crates.yml',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		delivery: 'runtime',
 	};
 	await world.db.prepare('INSERT INTO grants(id,alias,repository_id,document) VALUES(?,?,?,?)').bind(
@@ -947,7 +947,7 @@ test('merging the setup PR as the owner grants the credentials it requests', asy
 		alias: 'crates-io',
 		operation: 'crates',
 		workflow: 'publish-crates.yml',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		bootstrap: { stream: 'lint', manager: 'cargo', packages: ['pkg:cargo/lint'] },
 	}]);
 });

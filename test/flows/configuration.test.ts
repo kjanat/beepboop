@@ -176,6 +176,7 @@ test('parsing a parsed configuration returns it unchanged, and stored copies dec
 	}
 });
 
+// Historical branch and workflow ref are inputs to the persisted plan identity below.
 const storedRepository = {
 	'id': 42,
 	'name': 'octo/widget',
@@ -830,7 +831,7 @@ test('stored rows and journal entries with keys this version does not know still
 			repository: repository.name,
 			operation: 'release',
 			workflow: 'publish.yml',
-			ref: 'refs/heads/main',
+			ref: 'refs/heads/master',
 			delivery: 'runtime',
 			retired: true,
 		}),

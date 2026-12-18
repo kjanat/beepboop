@@ -29,7 +29,7 @@ import { assertTargetsCurrent } from '@/tooling/schema/render.ts';
 
 const fixture = (name: string) => Bun.file(new URL(`../fixtures/targets/${name}.json`, import.meta.url));
 const snapshot = (files: Record<string, string>, tags: string[] = []): Snapshot => ({
-	repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+	repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),

@@ -138,7 +138,7 @@ const inventory: Inventory = {
 	publicationOrder: [],
 };
 const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
-	repository: { id: 1, name: 'octo/shellcheck', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/shellcheck', defaultBranch: 'master' },
 	sha: commit,
 	files: {},
 	paths: [],
@@ -286,7 +286,7 @@ function releaseExecution(packages: Package[], phase: 'version' | 'aliases' = 'v
 		access: { kind: 'active' },
 		id: 1,
 		name: 'octo/widget',
-		defaultBranch: 'main',
+		defaultBranch: 'master',
 		sha: commit,
 		configuration: decodeSync(configurationSchema, document),
 		presetShas: {},

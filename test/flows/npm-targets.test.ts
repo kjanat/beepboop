@@ -18,7 +18,7 @@ function snapshot(versionSource?: unknown): Snapshot {
 		}),
 	};
 	return {
-		repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),

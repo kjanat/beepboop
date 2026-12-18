@@ -190,7 +190,7 @@ test.each([
 
 test('a new setup proposes on automation/setup and keeps an open proposal on the earlier branch', () => {
 	const snapshot = (files: Record<string, string>): Snapshot => ({
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),

@@ -11,7 +11,7 @@ test('the secrets view shows the first copy state of each grant for the active s
 		repository: 'octo/widget',
 		operation: 'release',
 		workflow: 'release.yml',
-		ref: 'refs/heads/main',
+		ref: 'refs/heads/master',
 		delivery: 'repository',
 		secretName: 'NPM_TOKEN',
 	};
@@ -46,7 +46,7 @@ test('the secrets view identifies the packages covered by temporary publishing a
 			repository: 'octo/widget',
 			operation: 'release',
 			workflow: 'release.yml',
-			ref: 'refs/heads/main',
+			ref: 'refs/heads/master',
 			delivery: 'runtime',
 			bootstrap: { manager: 'cargo', stream: defaultStreamName, packages: ['pkg:cargo/foo', 'pkg:cargo/bar'] },
 		}],

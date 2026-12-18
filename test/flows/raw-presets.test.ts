@@ -17,7 +17,7 @@ let presets: Repository;
 const policy = { managers: ['npm'], streams: { main: { packages: ['pkg:npm/widget'] } } };
 const lookups = [
 	'api.github.com 200 /repos/octo/presets',
-	'api.github.com 200 /repos/octo/presets/commits/main',
+	'api.github.com 200 /repos/octo/presets/commits/<ref>',
 	'api.github.com 200 /repos/octo/presets/contents/release.json',
 ];
 eachWorld(created => {
@@ -42,7 +42,7 @@ function exchanges(mark: number, host?: string): string[] {
 }
 
 function apiCalls(mark: number): string[] {
-	return exchanges(mark, 'api.github.com').map(call => call.replace(/\/commits\/[^/]+$/, '/commits/main'));
+	return exchanges(mark, 'api.github.com').map(call => call.replace(/\/commits\/[^/]+$/, '/commits/<ref>'));
 }
 
 function failing(host: string, failure: Host): () => number {
@@ -117,7 +117,7 @@ test('ref discovery falls back to the API when a branch and a tag share the name
 	expect(apiCalls(mark)).toEqual(lookups);
 });
 
-for (const ref of ['refs/heads/main', 'heads/main']) {
+for (const ref of ['refs/heads/master', 'heads/master']) {
 	test(`ref discovery leaves ${ref} to the API when a branch carries that name`, async () => {
 		const head = world.github.head(presets);
 		presets.refs.set('heads/shadow', head);
@@ -140,7 +140,7 @@ for (const ref of ['refs/heads/main', 'heads/main']) {
 
 test('ref discovery resolves a qualified branch without the API', async () => {
 	const mark = world.network.mark();
-	expect(await load('github>octo/presets:release#heads/main')).toEqual({
+	expect(await load('github>octo/presets:release#heads/master')).toEqual({
 		value: policy,
 		sha: world.github.head(presets),
 	});

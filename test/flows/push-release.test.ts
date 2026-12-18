@@ -661,7 +661,7 @@ test('a retry refuses to run once the workflow branch has moved past the release
 	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
+		`master is at ${moved.sha.slice(0, 12)} but this execution builds ${
 			merged.sha.slice(0, 12)
 		}; prepare the release again`,
 	]);
@@ -695,7 +695,7 @@ test('a retry refuses a tagged release whose run built another commit after the 
 	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${moved.sha.slice(0, 12)} but this execution builds ${
+		`master is at ${moved.sha.slice(0, 12)} but this execution builds ${
 			merged.sha.slice(0, 12)
 		}; prepare the release again`,
 	]);
@@ -727,9 +727,9 @@ test('a retry of a tagged release refuses once its workflow branch no longer exi
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
 	repository.refs.set('tags/v1.0.0', merged.sha);
-	repository.refs.delete('heads/main');
+	repository.refs.delete('heads/master');
 	const refused = await api('/api/executions/recover', { id: releaseExecution.id, recovery: 'retry' });
-	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref main no longer exists']);
+	expect([refused.status, field(refused.body, 'error')]).toEqual([422, 'Workflow ref master no longer exists']);
 	const [kept] = await releaseExecutions(api);
 	expect([kept?.state, kept?.draftRelease, run.attempt]).toEqual(['failed', draft, 1]);
 }, 60_000);
@@ -969,9 +969,9 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 	const api = bearer(world, await world.cliSession());
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
 	const config = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
-	expect(config.streams.main.release.workflow.ref).toBe('main');
+	expect(config.streams.main.release.workflow.ref).toBe('master');
 	repository.refs.set('heads/trunk', merged.sha);
-	repository.refs.delete('heads/main');
+	repository.refs.delete('heads/master');
 	repository.defaultBranch = 'trunk';
 	config.streams.main.release.workflow.ref = 'trunk';
 	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(config, null, '\t') }, 'Rename the branch');
@@ -984,7 +984,7 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 		world.github.dispatches.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id).map(entry =>
 			entry.ref
 		),
-	).toEqual(['main', 'trunk']);
+	).toEqual(['master', 'trunk']);
 }, 60_000);
 
 test('a redispatch requires confirmation when the version tag targets another commit', async () => {
@@ -1136,7 +1136,7 @@ test('a redispatch refuses a branch that no longer contains the release commit',
 	const [stopped] = await releaseExecutions(api);
 	expect([stopped?.state, stopped?.reason]).toEqual([
 		'failed',
-		`main is at ${diverged.sha.slice(0, 12)} but this execution builds ${
+		`master is at ${diverged.sha.slice(0, 12)} but this execution builds ${
 			merged.sha.slice(0, 12)
 		}; prepare the release again`,
 	]);

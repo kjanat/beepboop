@@ -64,7 +64,7 @@ test('explicitly naming the calling repository preserves same-repository permiss
 });
 
 const tokenReadersPath = '.github/beepboop-token-readers.json';
-const defaultBranchRef = 'refs/heads/main';
+const defaultBranchRef = 'refs/heads/master';
 const dependencyUpdateActorId = 42;
 
 function tokenRepositories(readers: string | null = '["octo/build"]') {

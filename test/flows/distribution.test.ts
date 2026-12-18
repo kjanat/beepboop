@@ -72,11 +72,11 @@ function fixture(options: {
 					id: 1,
 					full_name: repository,
 					owner: { id: 1 },
-					default_branch: 'main',
+					default_branch: 'master',
 					private: false,
 				});
 			}
-			if (path.endsWith('/git/ref/heads/main')) {
+			if (path.endsWith('/git/ref/heads/master')) {
 				headReads++;
 				return Response.json({
 					object: { type: 'commit', sha: options.stale || options.race && headReads > 1 ? other : sourceSha },
@@ -226,7 +226,7 @@ test('distribution overlays the full reviewed tree and signs an ours ancestry co
 		commit: distributionCommit,
 		tree: distributionTree,
 		ancestryCommit,
-		branch: 'main',
+		branch: 'master',
 		expected: sourceSha,
 	});
 	expect(scenario.trees).toEqual([{

@@ -95,7 +95,7 @@ test.each([
 			'',
 		].join('\r\n');
 		const snapshot: Snapshot = {
-			repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+			repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 			sha: 'a'.repeat(40),
 			files: { 'Cargo.toml': before },
 			paths: ['Cargo.toml'],
@@ -145,7 +145,7 @@ test('a version-like line inside TOML text cannot stand in for the workspace fie
 		'',
 	].join('\n');
 	const snapshot: Snapshot = {
-		repository: { id: 1, name: 'example/tool', defaultBranch: 'main' },
+		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files: { 'Cargo.toml': before },
 		paths: ['Cargo.toml'],

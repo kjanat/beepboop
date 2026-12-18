@@ -113,8 +113,8 @@ test('workflow credential delivery refuses an alias the stream does not request 
 		sha: 'a'.repeat(40),
 		workflowSha: 'a'.repeat(40),
 		reusableWorkflowSha: null,
-		ref: 'refs/heads/main',
-		workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',
+		ref: 'refs/heads/master',
+		workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/master',
 		deploymentEnvironment: null,
 		event: 'workflow_dispatch',
 	};

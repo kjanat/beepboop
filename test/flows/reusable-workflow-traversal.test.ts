@@ -3,7 +3,7 @@ import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/domai
 import type { Snapshot } from '@/domain/inventory.ts';
 
 const snapshot = (files: Record<string, string>): Snapshot => ({
-	repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),
@@ -24,10 +24,10 @@ test.each([
 		message: 'Reusable workflow missing.yml is missing from the inspected revision.',
 	},
 	{
-		uses: 'other/tools/.github/workflows/publish.yml@main',
-		failure: { kind: 'foreign', uses: 'other/tools/.github/workflows/publish.yml@main' },
+		uses: 'other/tools/.github/workflows/publish.yml@master',
+		failure: { kind: 'foreign', uses: 'other/tools/.github/workflows/publish.yml@master' },
 		message:
-			'Cannot inspect reusable workflow other/tools/.github/workflows/publish.yml@main from this repository revision.',
+			'Cannot inspect reusable workflow other/tools/.github/workflows/publish.yml@master from this repository revision.',
 	},
 ])(
 	'a crate publisher search reports a reusable workflow it cannot follow ($failure.kind)',

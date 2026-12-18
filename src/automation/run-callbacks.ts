@@ -268,7 +268,9 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						execution.repository,
 						execution.repositoryId,
 						execution.sourceSha,
-						ordered.map(edit => edit.path),
+						// Submitted locks were checked against this tree and read before submission.
+						// Their contents need not consume the discovery budget again.
+						preparation.plan.edits.map(edit => edit.path),
 					);
 					const submitted = yield* writer.submit(preparationRequest(submitting, edited, source, {
 						branch: `release/${execution.stream}/${execution.id}`,

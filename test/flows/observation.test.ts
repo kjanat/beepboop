@@ -138,11 +138,11 @@ test('a manually dispatched release takes its version from the manifest', async 
 		{ name: 'observe-release', file: 'release.yml', publications: ['pkg:npm/cli'] },
 	]);
 	world.npm.publish('cli', '2.0.0');
-	const [dispatched] = await observe(repository, 'workflow_dispatch', 'main');
+	const [dispatched] = await observe(repository, 'workflow_dispatch', 'master');
 	expect(dispatched?.version).toBeUndefined();
 	expect(dispatched?.publications.map(publication => [publication.id, publication.version, publication.outcome]))
 		.toEqual([['pkg:npm/cli', '2.0.0', 'succeeded']]);
-	const executions = await observe(repository, 'workflow_run', 'main');
+	const executions = await observe(repository, 'workflow_run', 'master');
 	expect(executions).toHaveLength(2);
 	const triggered = executions.find(execution => execution.id !== dispatched?.id);
 	expect(triggered?.publications.map(publication => [publication.id, publication.version, publication.outcome]))
@@ -236,17 +236,17 @@ test('reopening setup keeps the implicit coverage of an observe binding', async 
 });
 
 test('a manual dispatch of a branch publisher verifies its publications', async () => {
-	const repository = npmRelease('branch', '3.0.0', '{ push: { branches: [main] }, workflow_dispatch: {} }');
+	const repository = npmRelease('branch', '3.0.0', '{ push: { branches: [master] }, workflow_dispatch: {} }');
 	const { plan } = await adopt(repository);
 	expect(plan.choices.streams[0]?.observe).toEqual([
-		{ name: 'observe-release', file: 'release.yml', ref: 'refs/heads/main', publications: ['pkg:npm/branch'] },
+		{ name: 'observe-release', file: 'release.yml', ref: 'refs/heads/master', publications: ['pkg:npm/branch'] },
 	]);
 	world.npm.publish('branch', '3.0.0');
-	const [execution] = await observe(repository, 'workflow_dispatch', 'main');
+	const [execution] = await observe(repository, 'workflow_dispatch', 'master');
 	expect(execution?.runCreatedAt).toBe(Date.UTC(2026, 0, 1));
 	expect(execution?.publications.map(publication => [publication.id, publication.version, publication.outcome]))
 		.toEqual([['pkg:npm/branch', '3.0.0', 'succeeded']]);
-	const pushed = (await observe(repository, 'push', 'main')).find(candidate => candidate.id !== execution?.id);
+	const pushed = (await observe(repository, 'push', 'master')).find(candidate => candidate.id !== execution?.id);
 	expect(pushed?.publications.map(publication => [publication.id, publication.version, publication.outcome]))
 		.toEqual([['pkg:npm/branch', '3.0.0', 'succeeded']]);
 	expect(pushed?.state).toBe('succeeded');
@@ -655,7 +655,7 @@ test.each(['observe-release', 'observe-release-2'])(
 	'legacy release registers once on the matching %s tag binding',
 	async name => {
 		const run = await beginTagRun(world, {
-			'observe-release': { ...tagObserver, ref: 'refs/heads/main' },
+			'observe-release': { ...tagObserver, ref: 'refs/heads/master' },
 			'observe-release-3': { ...tagObserver, file: 'ci.yml' },
 			[name]: tagObserver,
 		});
@@ -712,7 +712,7 @@ test.each(refusedLegacyTagRuns)(
 test('a workflow can register by its authenticated file and ref without naming its configured operation', async () => {
 	const run = await beginTagRun(world, {
 		mirror: { ...tagObserver, file: 'ci.yml' },
-		branch: { ...tagObserver, ref: 'refs/heads/main' },
+		branch: { ...tagObserver, ref: 'refs/heads/master' },
 		'publish-npm': tagObserver,
 	});
 	const registered = await run.begin();
@@ -741,7 +741,7 @@ test.each([
 		expect(await storage.delete(Keys.workflowRegistration.prefix + 'main:9001')).toBe(true);
 	}
 	const config = editableConfiguration();
-	config.streams.main.workflows = { [first]: { ...tagObserver, ref: 'refs/heads/main' }, [second]: tagObserver };
+	config.streams.main.workflows = { [first]: { ...tagObserver, ref: 'refs/heads/master' }, [second]: tagObserver };
 	config.streams.main.release.workflow.ref = 'refs/tags/v1.2.0';
 	config.streams.main.release.workflow.publications = [];
 	world.github.push(run.repository, { '.github/beepboop.json': JSON.stringify(config) }, 'Rename workflow operation');
@@ -761,7 +761,7 @@ test.each([
 test('a workflow with no matching file and ref cannot register without an operation', async () => {
 	const run = await beginTagRun(world, {
 		mirror: { ...tagObserver, file: 'ci.yml' },
-		branch: { ...tagObserver, ref: 'refs/heads/main' },
+		branch: { ...tagObserver, ref: 'refs/heads/master' },
 	});
 	const before = await run.executions();
 	expect((await run.begin()).status).toBe(422);
@@ -1180,7 +1180,7 @@ test('a workflow_run run on a prefixed tag matches its tag binding', async () =>
 });
 
 test('a tag push on a workflow with tag and branch triggers is recorded once', async () => {
-	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'], branches: [main, next] } }");
+	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'], branches: [master, next] } }");
 	const { plan } = await adopt(repository);
 	expect(plan.choices.streams[0]?.observe?.map(binding => binding.ref)).toEqual([
 		'refs/tags/widget-v*',
@@ -1199,11 +1199,11 @@ test('a tag push on a workflow with tag and branch triggers is recorded once', a
 });
 
 test('a branch push is not classified as a tag by a tag glob', async () => {
-	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['*'], branches: [main] } }");
+	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['*'], branches: [master] } }");
 	const { plan } = await adopt(repository);
 	expect(plan.choices.streams[0]?.observe?.map(binding => binding.ref)).toContain('refs/tags/*');
 	world.npm.publish('widget', '1.2.0');
-	const executions = await observe(repository, 'push', 'main');
+	const executions = await observe(repository, 'push', 'master');
 	expect(executions.map(execution => [execution.state, execution.reason])).toEqual([['succeeded', undefined]]);
 });
 
@@ -1221,7 +1221,7 @@ test('reopening setup keeps an empty required set', async () => {
 });
 
 test('a run without a head branch is ignored', async () => {
-	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'], branches: [main, next] } }");
+	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'], branches: [master, next] } }");
 	await adopt(repository);
 	repository.runs.push({
 		id: 9001,
@@ -1245,14 +1245,14 @@ test("a tag glob on one workflow does not reclassify another workflow's branch r
 	const repository = world.github.create('octo/widget', {
 		'package.json': JSON.stringify({ name: 'widget', version: '1.2.0' }),
 		'.github/workflows/release.yml': workflow('{ release: { types: [published] } }', 'npm publish'),
-		'.github/workflows/snapshot.yml': workflow('{ push: { branches: [main] } }', 'npm publish --tag next'),
+		'.github/workflows/snapshot.yml': workflow('{ push: { branches: [master] } }', 'npm publish --tag next'),
 	});
 	const { plan } = await adopt(repository);
 	expect(plan.choices.streams.flatMap(stream => stream.observe?.map(binding => binding.ref) ?? []).sort()).toEqual([
-		'refs/heads/main',
+		'refs/heads/master',
 		'refs/tags/*',
 	]);
-	const [execution] = await observe(repository, 'push', 'main', '.github/workflows/snapshot.yml');
+	const [execution] = await observe(repository, 'push', 'master', '.github/workflows/snapshot.yml');
 	expect(execution?.operation).toBe<string | undefined>('snapshot');
 	expect(execution?.state).toBe('succeeded');
 	expect(execution?.version).toBeUndefined();
@@ -1436,7 +1436,7 @@ test('an observed run records only the publications its binding lists', async ()
 	world.github.merge(repository, 1);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	world.npm.publish('a', '1.0.0');
-	const [execution] = await observe(repository, 'workflow_dispatch', 'main');
+	const [execution] = await observe(repository, 'workflow_dispatch', 'master');
 	expect(execution?.publications.map(publication => [publication.id, publication.required, publication.outcome]))
 		.toEqual([['pkg:npm/a', true, 'succeeded']]);
 	expect(execution?.state).toBe('succeeded');

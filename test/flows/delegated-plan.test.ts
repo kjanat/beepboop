@@ -18,7 +18,7 @@ const files: Record<string, string> = {
 	'b/Cargo.toml': '[package]\nname = "b"\nversion.workspace = true\n',
 };
 const snapshot: Snapshot = {
-	repository: { id: 1, name: 'octo/crates', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/crates', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),

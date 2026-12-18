@@ -38,7 +38,7 @@ test.each([
 test.each([
 	'kjanat/beepboop/actions/begin@v1',
 	'kjanat/beepboop/actions/begin@de0a42f21f0feeeba862a319de154ed993d62544 # v1.15.1',
-	'kjanat/beepboop/actions/begin@main',
+	'kjanat/beepboop/actions/begin@master',
 ])('a begin step that uses %s is migrated', uses => {
 	const source = beginStep(uses, '{ operation: promote }');
 	expect(migrated(source)).toBe(source.replace('operation: promote', 'operation: release'));

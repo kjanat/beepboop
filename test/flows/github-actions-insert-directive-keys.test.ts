@@ -72,7 +72,7 @@ const triageActionWithDuplicatedInput = triageActionWithRepeatedInsertDirectiveK
 
 function snapshotOf(files: Record<string, string>): Snapshot {
 	return {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
@@ -163,7 +163,7 @@ test('the snapshot asks for the tags of workflows with repeated insert directive
 	};
 	const requestedTagPrefixes: string[] = [];
 	await Effect.runPromise(buildSnapshot({
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		entries: Object.keys(files).map(path => ({ path, type: 'blob', mode: '100644' })),
 		read: path => Effect.succeed(files[path] ?? null),

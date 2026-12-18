@@ -45,7 +45,7 @@ function execution(id: string, verifying = false) {
 		updatedAt: 1,
 		state: 'blocked',
 		...(verifying
-			? { runId: 1, workflow: { file: 'publish.yml', ref: 'main', inputs: {}, publications: ['pkg:npm/widget'] } }
+			? { runId: 1, workflow: { file: 'publish.yml', ref: 'master', inputs: {}, publications: ['pkg:npm/widget'] } }
 			: {}),
 		publications: verifying
 			? [{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.0', required: true, outcome: 'pending' }]
@@ -89,7 +89,7 @@ async function legacyExecutions(db: TestD1, count: number) {
 				operation: 'publish',
 				attempts: 1,
 				runId: 1,
-				workflow: { file: 'publish.yml', ref: 'main', inputs: {}, publications: ['pkg:npm/missing'] },
+				workflow: { file: 'publish.yml', ref: 'master', inputs: {}, publications: ['pkg:npm/missing'] },
 			};
 		return insert.bind(row.id, row.state, JSON.stringify(row));
 	}));

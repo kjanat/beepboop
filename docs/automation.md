@@ -77,8 +77,9 @@ appear only for existing workflows with automatic triggers.
 choices as a JSON file.
 
 Select **Beepboop opens the version PR (no preparation job)** when preparation
-only edits versions in manifests or in configured `versionFiles`. Repositories
-with lockfiles need a preparation workflow to regenerate them. See
+only changes versions in manifests, lockfiles or configured `versionFiles`
+and Beepboop can read and update every affected lockfile. For private
+repositories, GitHub Contents reads are limited to 1,048,576 bytes per file. See
 [Release a shared version with lockfiles](#release-a-shared-version-with-lockfiles).
 Tag-only packages
 without a version file also need a preparation workflow.
@@ -710,9 +711,17 @@ Applying the workflow edit does not retry or publish the release.
 
 Starting a release also publishes it. Beepboop runs the version bump, the
 publication, the binaries, the tags and the GitHub release, and nothing asks
-again. A commit added to the version PR before the merge ends that: the
-release then follows `release.publishWhen`. Failing checks or package metadata problems stop the release with a
-reason on the executions page. Starting the same version again restarts a stopped
+again for the prepared revision. The configured GitHub owner can also
+merge an edited version PR manually to authorize the changes. Disable
+auto-merge before merging by hand. Beepboop verifies the merge commit and
+the last automation event on GitHub. Ordinary `version-pr-merged` approval
+requires the prepared commit to remain in the PR branch history. If GitHub
+has not returned matching evidence yet, a later refresh can approve the same
+waiting execution. The start record includes the PR number, merge commit and
+owner ID for edited revisions. Beepboop
+checks and publishes the merge commit. Failing checks or package metadata
+problems stop the release and appear on the executions page.
+Starting the same version again restarts a stopped
 release whose workflow has not run yet, and Retry on the executions page does the same.
 
 When the commit signature, a check, the commit status or package metadata
@@ -866,7 +875,8 @@ lockfile regeneration. When Beepboop updates an existing preparation branch, it
 checks the branch head and the generated file contents. Manual edits produce a
 conflict for review.
 
-Merge the version PR. With `approved-in-beepboop`, publish the release
+Merge the version PR. If you prepared without starting and use
+`approved-in-beepboop`, publish the release
 commit in the dashboard. Repeating an operation for the same release attaches
 to its existing execution. You can retry failed jobs from the execution page.
 An ambiguous workflow dispatch offers reconciliation. If a release was
@@ -904,9 +914,14 @@ stage resumes downstream work without publishing that stage again.
 A release is the commit that set its version: the merge of the version PR, the
 version commit Beepboop pushed, or the first pushed commit with the new
 version. Commits you add to the version PR before you merge it belong to that
-release. A started release whose version PR gained such commits follows
-`release.publishWhen` instead of publishing on merge. The checks, the approval
-and the version tag all use the release commit.
+release. The start applies to the recorded head of that PR, stream and
+version. After edits, a rebase or a force-push, only a manual merge by
+the configured GitHub owner can authorize the changed head through that
+start. Beepboop verifies the owner's numeric GitHub ID. A changed head
+never inherits `--force`. Automatic merges, unknown or different mergers
+of edited PRs, changes of version, other PRs and releases prepared without
+starting follow `release.publishWhen`. The checks, the approval and the version tag all use
+the release commit.
 
 A later commit on the default branch creates no other release of the version
 when it leaves the stream's manifests, `versionFiles`, workflow files, the
@@ -930,8 +945,19 @@ the manifests, also when the two version commits differ.
 This walkthrough releases a `workspace` stream in a repository with
 `Cargo.lock`, `package-lock.json` and `uv.lock`. Beepboop treats `Cargo.lock`,
 `package-lock.json`, `bun.lock`, `pnpm-lock.yaml`, `yarn.lock` and `uv.lock`
-as lockfiles. Unless the stream observes a workflow, setup blocks the proposal
-until the stream has a `prepare` workflow choice.
+as lockfiles. Beepboop updates local versions in the same commit as the
+manifests. When a lockfile omits the project version, it can stay unchanged.
+Choose a preparation job if dependencies need resolving, the snapshot has
+too many files to read every affected lockfile, or you want to run checks.
+In managed preparation, correct malformed lockfiles before planning.
+With a preparation workflow, regenerate the affected lockfiles in the
+workflow. Only lockfiles listed in `versionFiles` must match exact planned edits.
+
+A private repository with an affected `package-lock.json` larger than
+1,048,576 bytes cannot use managed preparation. A configured job can still
+run, but submission requires Beepboop to read each original file and limits
+the entire JSON request to 1,048,576 bytes. Reduce oversized lockfiles
+before starting the release.
 
 Setup suggests preparation commands only when every selected package is a Cargo
 crate or every one is an npm package:
@@ -946,9 +972,8 @@ crate or every one is an npm package:
 - It appends `uv lock` to either suggestion when the repository has a
   `uv.lock`.
 
-A mixed workspace needs its own commands.
-Beepboop edits versions in `Cargo.toml` and `package.json` and has no Python
-manager. Add `pyproject.toml` as a version file to carry the version there.
+For a custom preparation job in a mixed workspace, supply the commands to run.
+This example also carries the shared version in `pyproject.toml`.
 These fields go in the stream's entry in the choices file:
 
 ```json

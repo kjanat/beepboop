@@ -21,8 +21,8 @@ const identity: RunIdentity = {
 	runAttempt: 1,
 	sha: 'a'.repeat(40),
 	workflowSha: 'a'.repeat(40),
-	workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/main',
-	ref: 'refs/heads/main',
+	workflowRef: 'octo/widget/.github/workflows/release.yml@refs/heads/master',
+	ref: 'refs/heads/master',
 	event: 'workflow_dispatch',
 	reusableWorkflowSha: null,
 	deploymentEnvironment: null,
@@ -51,7 +51,7 @@ function issued(execution: DispatchedExecution | undefined, title = 'Release 1.0
 const dispatched: DispatchedExecution = {
 	repositoryId: 1,
 	state: 'dispatching',
-	workflow: { file: 'release.yml', ref: 'main' },
+	workflow: { file: 'release.yml', ref: 'master' },
 	runTitle: 'Release 1.0.0 (exec-1)',
 };
 
@@ -62,7 +62,7 @@ test('a run dispatched by Beepboop gets a token while its execution waits for th
 	expect(await issued({ ...dispatched, runId: 41 })).toBe(false);
 	expect(await issued({ ...dispatched, state: 'succeeded' })).toBe(false);
 	expect(await issued({ ...dispatched, repositoryId: 2 })).toBe(false);
-	expect(await issued({ ...dispatched, workflow: { file: 'other.yml', ref: 'main' } })).toBe(false);
+	expect(await issued({ ...dispatched, workflow: { file: 'other.yml', ref: 'master' } })).toBe(false);
 	expect(await issued(undefined)).toBe(false);
 });
 
@@ -86,19 +86,19 @@ test('the token check sees the run title and workflow of the execution', () => {
 		createdAt: 1,
 		updatedAt: 1,
 		state: 'dispatching',
-		workflow: { file: 'release.yml', ref: 'refs/heads/main' },
+		workflow: { file: 'release.yml', ref: 'refs/heads/master' },
 	});
 	expect(dispatchedExecution(execution)).toEqual({
 		repositoryId: 1,
 		state: 'dispatching',
-		workflow: { file: 'release.yml', ref: 'refs/heads/main' },
+		workflow: { file: 'release.yml', ref: 'refs/heads/master' },
 		runTitle: 'Release operation exec-1-0123456789',
 	});
 	expect(dispatchedExecution({ ...execution, titled: true, runId: 42 })).toEqual({
 		repositoryId: 1,
 		state: 'dispatching',
 		runId: 42,
-		workflow: { file: 'release.yml', ref: 'refs/heads/main' },
+		workflow: { file: 'release.yml', ref: 'refs/heads/master' },
 		runTitle: 'Release 1.0.0 (exec-1-0)',
 	});
 });

@@ -63,7 +63,7 @@ export function runWorkflow(on: string, ...runs: string[]): string {
 
 export const ciWorkflow = `name: CI
 on:
-  push: { branches: [main] }
+  push: { branches: [master] }
   pull_request:
 jobs:
   test:

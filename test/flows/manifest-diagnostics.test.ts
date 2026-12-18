@@ -3,7 +3,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 
 const snapshot = (files: Record<string, string>): Snapshot => ({
-	repository: { id: 1, name: 'octo/widget', defaultBranch: 'main' },
+	repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 	sha: 'a'.repeat(40),
 	files,
 	paths: Object.keys(files),

@@ -22,7 +22,7 @@ eachWorld(created => {
 test('an opted-in backfill dispatches current workflow code for a published historical commit', async () => {
 	const repository = widget(world.github);
 	const commit = world.github.head(repository);
-	const backfill = { file: 'backfill.yml', mode: 'dispatch', ref: 'refs/heads/main', publications: ['pkg:npm/widget'] };
+	const backfill = { file: 'backfill.yml', mode: 'dispatch', ref: 'refs/heads/master', publications: ['pkg:npm/widget'] };
 	const current = world.github.push(repository, {
 		'package.json': JSON.stringify({ private: true, workspaces: ['packages/*'] }),
 		'packages/widget/package.json': npmManifest('widget', '1.1.0'),

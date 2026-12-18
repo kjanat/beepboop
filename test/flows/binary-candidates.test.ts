@@ -12,7 +12,7 @@ import { binaryRelease } from '@/setup/suggest.ts';
 
 function snapshot(files: Record<string, string>, extra: string[] = []): Snapshot {
 	return {
-		repository: { id: 1, name: 'octo/example', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/example', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: [...Object.keys(files), ...extra],
@@ -342,7 +342,7 @@ test('a configured build finds its candidate whether its paths start with ./ or 
 test('the snapshot reads Go sources of main packages within the discovery file limit', async () => {
 	const build = (paths: string[]) =>
 		Effect.runPromise(buildSnapshot({
-			repository: { id: 1, name: 'octo/example', defaultBranch: 'main' },
+			repository: { id: 1, name: 'octo/example', defaultBranch: 'master' },
 			sha: 'a'.repeat(40),
 			entries: paths.map(path => ({ path, type: 'blob', mode: '100644' })),
 			read: path =>

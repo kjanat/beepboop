@@ -56,7 +56,9 @@ const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	before: Schema.String,
 	after: Schema.String,
 });
+const lockfilePreparation = Schema.optional(mutableStruct({ resolutions: strings, unread: strings }));
 const releasePlanFields = {
+	lockfilePreparation,
 	lockfiles: Schema.optional(strings),
 	version: Schema.String,
 	sourceSha: Schema.String,
@@ -66,6 +68,7 @@ const releasePlanFields = {
 	requiresPreparation: Schema.Boolean,
 };
 const releaseSetPlanFields = {
+	lockfilePreparation,
 	lockfiles: strings,
 	sourceSha: Schema.String,
 	groups: mutableArray(mutableStruct({ id: Schema.String, packages: strings, version: Schema.String })),
@@ -155,6 +158,11 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
 ]);
 const releaseStarted = mutableStruct({
+	ownerMerge: Schema.optional(mutableStruct({
+		pullRequest: Schema.Int,
+		mergeSha: Schema.String,
+		mergerId: Schema.Int,
+	})),
 	via: startOriginSchema,
 	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),

@@ -8,7 +8,7 @@ import type { Snapshot } from '@/domain/inventory.ts';
 
 function snapshot(files: Record<string, string>, extra: string[] = [], links: string[] = []): Snapshot {
 	return {
-		repository: { id: 1, name: 'octo/example', defaultBranch: 'main' },
+		repository: { id: 1, name: 'octo/example', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: [...Object.keys(files), ...extra],
@@ -59,7 +59,7 @@ test('a symlinked LICENSE in the crate directory counts as the license file', as
 	};
 	const built = (link: boolean) =>
 		Effect.runPromise(buildSnapshot({
-			repository: { id: 1, name: 'octo/example', defaultBranch: 'main' },
+			repository: { id: 1, name: 'octo/example', defaultBranch: 'master' },
 			sha: 'a'.repeat(40),
 			entries: [
 				...Object.keys(files).map(path => ({ path, type: 'blob', mode: '100644' })),

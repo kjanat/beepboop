@@ -240,6 +240,7 @@ export class AutomationService {
 				execution.operation !== prepareOperation
 				|| execution.preparation
 				|| !execution.version
+				|| !versionsInFiles(repository.inventory)
 				|| stream?.prepare.strategy === 'workflow'
 			) return execution;
 			const snapshot = yield* repositorySnapshot(
@@ -249,7 +250,6 @@ export class AutomationService {
 				execution.sourceSha,
 				(stream?.versionFiles ?? []).map(rule => rule.path),
 			);
-			if (!versionsInFiles(repository.inventory)) return execution;
 			const plan = yield* planRelease(
 				snapshot,
 				repository.inventory,
@@ -351,8 +351,8 @@ export class AutomationService {
 	get pushReleaseStarts(): PushReleaseStarts {
 		return new PushReleaseStarts({
 			gateway: this.gateway,
-			preparationMerge: (repository, repositoryId, result, target) =>
-				preparationMerge(this.gateway, repository, repositoryId, result, target),
+			preparationMerge: (repository, repositoryId, result, target, purpose) =>
+				preparationMerge(this.gateway, repository, repositoryId, result, target, purpose),
 			unchangedSince: (repository, repositoryId, commit, target, paths) =>
 				unchangedSince(this.gateway, repository, repositoryId, commit, target, paths),
 			preparationResults: (repositoryId, stream, version) =>

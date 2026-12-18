@@ -70,7 +70,7 @@ async function configured(publishWhen: PublishWhen, lint = false) {
 async function squashedVersionPr(publishWhen: PublishWhen, lint = false) {
 	const { repository, api } = await configured(publishWhen, lint);
 	const request = { repositoryId: repository.id, stream: 'main', version: '1.0.1' };
-	expect((await prepareRelease(api, request)).prepared.status).toBe(200);
+	expect((await prepareRelease(api, request, { start: false })).prepared.status).toBe(200);
 	await world.wait(16_000);
 	const pull = one(repository.pulls, 'version PR');
 	world.github.push(repository, { 'CHANGELOG.md': '# 1.0.1\n\nNotes.\n' }, 'Write the release notes', pull.head.ref);
@@ -136,7 +136,7 @@ async function publishTagged(repository: Repository, api: Api, releaseExecution:
 }
 
 for (const publishWhen of ['version-pr-merged', 'approved-in-beepboop', 'version-commit-pushed'] as const) {
-	test(`a squash-merged version PR with a commit of its own follows publishWhen ${publishWhen}`, async () => {
+	test(`a squash-merged version PR prepared without starting follows publishWhen ${publishWhen}`, async () => {
 		const { repository, api, merged } = await squashedVersionPr(publishWhen);
 		passChecks(repository, merged.sha);
 		await pushed(repository);
@@ -258,7 +258,7 @@ test('a later commit that edits the manifest gets its own release, which superse
 	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${edited.sha.slice(0, 12)}. Publish the release for that commit.`,
+		`master is at ${edited.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
 	expect((await api('/api/executions/publish', { id: current.id, sourceSha: edited.sha })).status).toBe(200);
 	const settled = await bySource();
@@ -284,7 +284,7 @@ test('a later commit that raises the version again refuses the earlier version c
 	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${raised.sha.slice(0, 12)}. Publish the release for that commit.`,
+		`master is at ${raised.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
 });
 
@@ -306,7 +306,7 @@ test('a later commit that adds the missing license file gets its own release, an
 	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${licensed.sha.slice(0, 12)}. Publish the release for that commit.`,
+		`master is at ${licensed.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
 	expect((await api('/api/executions/publish', { id: current.id, sourceSha: licensed.sha })).status).toBe(200);
 });
@@ -416,7 +416,7 @@ test('a change to a reusable workflow that the release workflow calls gets its o
 	const refused = await api('/api/executions/publish', { id: earlier.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${changed.sha.slice(0, 12)}. Publish the release for that commit.`,
+		`master is at ${changed.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
 });
 
@@ -452,7 +452,7 @@ test('a later commit that stops publishing a package of the release refuses the 
 	const refused = await api('/api/executions/publish', { id: waiting.id, sourceSha: version.sha });
 	expect([refused.status, text(refused.body, 'error')]).toEqual([
 		422,
-		`main is at ${hidden.sha.slice(0, 12)}. Publish the release for that commit.`,
+		`master is at ${hidden.sha.slice(0, 12)}. Publish the release for that commit.`,
 	]);
 });
 

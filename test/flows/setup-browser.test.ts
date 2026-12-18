@@ -502,7 +502,9 @@ test('Cargo setup creates one workflow with preparation and publishing jobs', as
 	expect(control(publishing, 'Workflow file (you can rename it)', window.HTMLInputElement).value).toBe(
 		'release-my-crate.yml',
 	);
-	expect(control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement).value).toBe('same');
+	const mode = control(preparing, 'How should release changes be prepared?', window.HTMLSelectElement);
+	expect(mode.value).toBe('managed');
+	change(mode, 'same');
 	expect(control(preparing, 'Workflow file (you can rename it)', window.HTMLInputElement).disabled).toBe(true);
 	expect(
 		control(preparing, 'Shell commands to update lockfiles and check the release', window.HTMLTextAreaElement).value,
@@ -706,8 +708,8 @@ for (const locked of [false, true]) {
 		change(preparation, 'same');
 		change(publication, 'publish.yml');
 		expect([...preparation.options].find(option => option.value === 'same')?.disabled).toBe(true);
-		expect(preparation.value).toBe(locked ? 'new' : 'managed');
-		if (!locked) expect(preparing.textContent).toContain('Only the release workflow is needed.');
+		expect(preparation.value).toBe('managed');
+		expect(preparing.textContent).toContain('Only the release workflow is needed.');
 		await act(form, 'preview');
 		expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
 	});

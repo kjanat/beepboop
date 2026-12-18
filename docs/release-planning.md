@@ -45,8 +45,7 @@ accept `os`, `arch`, and optional `abi`; they do not select or provision runners
 All versions resolve from the same input revision. Changes to shared files are
 combined, including internal dependency updates. Shared workspace version sources
 must stay in the same group. Duplicate selections, unknown packages or outputs,
-cycles, and packages outside the configured stream are rejected. Lockfiles still
-require a preparation workflow.
+cycles, and packages outside the configured stream are rejected.
 
 To prepare the combined changes, send the same request to
 `POST /api/releases/prepare-set`, adding `sourceSha` and `planId` from the preview
@@ -64,14 +63,19 @@ that was prepared without one starts that preparation, and a start for a
 version whose preparation failed or was cancelled restarts it.
 The response is a preparation execution. Its immutable plan includes all groups
 and the operation graph. With `prepare.workflow`, the repository workflow applies
-the plan and regenerates lockfiles. Otherwise, Beepboop prepares the PR directly.
+the plan. Otherwise, Beepboop creates the version PR or commit through the GitHub API.
+Beepboop updates local versions in `Cargo.lock`, `package-lock.json`, `bun.lock`
+and `uv.lock` without running package managers. It updates workspace specifiers
+in `pnpm-lock.yaml` and `yarn.lock` when their local targets stay the same.
+A lockfile that records no changed version stays untouched. Registry versions
+and integrity hashes stay tied to their original artifacts.
 `preparationResult` carries the `url` of the PR or commit, its `head` commit,
 and a `kind` of `via-version-pr` or `via-direct-commit`.
 
 Managed preparation journals the proposed commit before publishing its branch.
 After interruption it resumes that exact commit. A changed branch or closed PR
 requires review. It never replaces a changed branch or opens another PR after
-the original was closed. Lockfile regeneration requires a preparation workflow.
+the original was closed. Changes that need dependency resolution still require a preparation workflow.
 
 For workflow preparation, check out `context.sourceSha`. Use `actions/prepare`
 with `mode: combined` to apply and submit the plan in one step. If the repository
@@ -233,10 +237,8 @@ regular files inside the repository; symbolic links are rejected during snapshot
 loading. Duplicate rules and conflicts with ecosystem version edits fail instead
 of silently overwriting a different version. For text rules, conflict checks
 cover every selected occurrence, including changes to the number of matches.
-Rules become part of the immutable preparation plan. Beepboop can open a version
-PR directly for a single pnpm package when the rules edit only its root manifest
-version and Markdown and the repository has no `.npmrc`. Plans that change
-dependencies or require lockfile regeneration use a preparation workflow.
+Rules become part of the immutable preparation plan. Version-only edits use the same lockfile planning as package releases.
+A change that needs new dependency resolutions requires a preparation workflow.
 
 ## Durable release coordination
 

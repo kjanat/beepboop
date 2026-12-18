@@ -84,6 +84,7 @@ export const pullSchema = mutableStruct({
 	html_url: textSchema,
 	state: Schema.Literals(['open', 'closed']),
 	merged: Schema.optional(Schema.Boolean),
+	merged_by: Schema.optional(Schema.NullOr(mutableStruct({ id: countSchema }))),
 	merged_at: Schema.NullOr(Schema.String),
 	title: Schema.String,
 	body: Schema.NullOr(Schema.String),
