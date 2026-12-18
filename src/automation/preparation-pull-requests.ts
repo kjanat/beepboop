@@ -3,7 +3,7 @@ import { GraphQL } from 'effect/graphql';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
-import type { AutoMerge, PreparationResult } from '@/domain/preparation-result.ts';
+import type { AutoMerge, PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -343,7 +343,7 @@ export function preparationMerge(
 	repositoryId: number,
 	result: { url: string },
 	target: string,
-): Effect.Effect<string | undefined, DomainError> {
+): Effect.Effect<PreparationMerge | undefined, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
 		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
@@ -357,7 +357,12 @@ export function preparationMerge(
 			'GET /repos/{owner}/{repo}/compare/{basehead}',
 			{ ...restRepository(repository), basehead: `${mergeSha}...${yield* Effect.fromResult(sha(target))}` },
 		);
-		return comparison.status === 'identical' || comparison.status === 'ahead' ? mergeSha : undefined;
+		if (comparison.status !== 'identical' && comparison.status !== 'ahead') return undefined;
+		return {
+			sha: mergeSha,
+			head: pull.head.sha,
+			mergedByOwner: !pull.auto_merge && pull.merged_by?.id === gateway.ownerId,
+		};
 	});
 }
 /** Resume only the exact commit checkpointed before branch publication. */

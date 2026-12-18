@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -61,7 +61,7 @@ export interface PushReleaseStartPorts {
 		repositoryId: number,
 		result: Pick<PreparationResult, 'url'>,
 		target: string,
-	) => Effect.Effect<string | undefined, DomainError>;
+	) => Effect.Effect<PreparationMerge | undefined, DomainError>;
 	readonly unchangedSince: (
 		repository: string,
 		repositoryId: number,
@@ -110,12 +110,20 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { started, result } of results) {
 				if (!started) continue;
-				const sha = result.kind === 'commit'
-					? (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target))
-						? result.head
-						: undefined
-					: yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
-				if (sha) return { sha, started };
+				if (result.kind === 'commit') {
+					if (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target)) {
+						return { sha: result.head, started };
+					}
+					continue;
+				}
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
+				if (!merge) continue;
+				if (merge.head === result.head) return { sha: merge.sha, started };
+				// Only a deliberate owner merge authorizes an edited head. A force
+				// override applies exclusively to the originally prepared revision.
+				if (merge.mergedByOwner && result.autoMerge?.state !== 'enabled') {
+					return { sha: merge.sha, started: { via: started.via, actor: started.actor } };
+				}
 			}
 			return undefined;
 		}).pipe(
@@ -143,7 +151,7 @@ export class PushReleaseStarts {
 						)
 					),
 				);
-				if (merge) return merge;
+				if (merge) return merge.sha;
 			}
 			return undefined;
 		});

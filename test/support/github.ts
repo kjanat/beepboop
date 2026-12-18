@@ -29,6 +29,7 @@ export interface Pull {
 	state: 'open' | 'closed';
 	merged: boolean;
 	mergeSha?: string;
+	mergedById?: number | null;
 	title: string;
 	body: string;
 	labels: string[];
@@ -977,6 +978,7 @@ export class FakeGitHub {
 		repository.refs.set(`heads/${repository.defaultBranch}`, commit.sha);
 		pull.state = 'closed';
 		pull.merged = true;
+		pull.mergedById = ownerId;
 		pull.mergeSha = commit.sha;
 		return commit;
 	}
@@ -1124,6 +1126,7 @@ export class FakeGitHub {
 			html_url: `https://github.com/${repository.name}/pull/${pull.number}`,
 			state: pull.state,
 			merged: pull.merged,
+			merged_by: pull.mergedById == null ? null : { id: pull.mergedById },
 			merged_at: pull.merged ? '2026-01-01T00:00:00Z' : null,
 			title: pull.title,
 			body: pull.body,

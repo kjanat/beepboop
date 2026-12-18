@@ -198,8 +198,36 @@ test('a CLI start publishes the edited version PR once the squash merge passes c
 	await publishedOnce(api, repository, 'cli');
 });
 
+for (const change of ['collaborator', 'unknown merger', 'automatic', 'owner'] as const) {
+	test(`an edited version PR requires an owner merge and drops force (${change})`, async () => {
+		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
+		await release(api, repository.id, { force: true });
+		await world.wait(16_000);
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
+		const merged = world.github.merge(repository, pull.number, 'squash');
+		if (change === 'collaborator') pull.mergedById = 99;
+		if (change === 'unknown merger') pull.mergedById = null;
+		if (change === 'automatic') pull.autoMerge = 'squash';
+		passChecks(repository, merged.sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+		const [current] = await releaseExecutions(api);
+		expect(current?.sourceSha).toBe(merged.sha);
+		if (change === 'owner') {
+			expect(current?.started?.force).toBeUndefined();
+			await publishedOnce(api, repository, 'cli');
+		} else {
+			expect(current?.state).toBe('awaiting-approval');
+			expect(current?.started).toBeUndefined();
+			expect(repository.runs).toEqual([]);
+		}
+	});
+}
+
 for (const version of ['1.0.1', '1.0.2']) {
-	test(`a rewritten version PR keeps the start only for the requested version (merged ${version})`, async () => {
+	test(`an owner merge of a rewritten PR grants approval only for the requested version (merged ${version})`, async () => {
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		await release(api, repository.id);
 		await world.wait(16_000);
