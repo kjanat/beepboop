@@ -433,3 +433,40 @@ for (const status of [202, 409]) {
 		expect(run.conclusion).toBe('success');
 	});
 }
+
+for (const published of [true, false]) {
+	test(`Retry resumes a successful observed workflow without rerunning it (verified during stop: ${published})`, async () => {
+		const { repository, ready, identity } = await beginTagRun(world, { publish: tagObserver });
+		const coordinator = world.coordinator(repository);
+		const stream = defaultStreamName, sourceSha = ready.sha, version = '1.2.0';
+		const github = defined(repository.runs.find(entry => entry.id === identity.runId));
+		github.status = 'completed';
+		github.conclusion = 'success';
+		const trigger = { kind: 'observed' as const, runId: github.id };
+		const publish = await world.run(
+			createExecution(ready, { stream, sourceSha, version, trigger, operation: 'publish', observed: true }),
+		);
+		await coordinator.enqueue({
+			...inState(publish, 'verifying'),
+			refNamespace: 'tags',
+			runId: github.id,
+			runAttempt: 1,
+			github: { kind: 'succeeded', completed: true, status: 'completed', conclusion: 'success' },
+			publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
+		});
+		const actor = { kind: 'admin' as const, subject: String(ownerId) };
+		await coordinator.cancel(publish.id, actor, 'release');
+		if (published) world.npm.publish('widget', version);
+		await world.wait(61_000);
+		const stopped = defined(await coordinator.execution(publish.id));
+		expect(stopped).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+		expect(stopped.publications[0]?.outcome).toBe(published ? 'succeeded' : 'pending');
+		expect(await coordinator.releaseEvents()).toEqual([]);
+		const resumed = await coordinator.recover(publish.id, 'retry', actor);
+		expect(resumed.state).toBe(published ? 'succeeded' : 'verifying');
+		expect(resumed.releaseCancelledBy).toBeUndefined();
+		expect(resumed.cancelledBy).toBeUndefined();
+		expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(false);
+		expect(github.attempt).toBe(1);
+	});
+}

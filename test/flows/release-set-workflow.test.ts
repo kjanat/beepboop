@@ -175,6 +175,11 @@ test('release cancellation terminates the workflow and stale callbacks cannot re
 	await idle();
 	expect(instance?.restarts).toBe(1);
 	expect(instance?.status).toBe('running');
+	await coordinator.releaseWorkflowInterrupted(preparation.id, workflowId);
+	await world.wait(61_000);
+	await idle();
+	expect((await stored('build')).releaseSet?.workflowError).toBeUndefined();
+	expect(instance?.restarts).toBe(1);
 });
 
 test('a release workflow reconciles again when its wait for an operation times out', async () => {
@@ -208,6 +213,7 @@ test('a failed release workflow records the interruption and recovery restarts i
 	world.releaseWorkflow.expire(workflowId);
 	await idle();
 	expect(world.releaseWorkflow.instances.get(workflowId)?.status).toBe('errored');
+	await world.wait(61_000);
 	expect((await stored('release')).releaseSet?.workflowError).toBe(
 		'Release coordination interrupted. Sync with GitHub.',
 	);

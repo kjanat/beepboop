@@ -4,7 +4,6 @@ import { Dispatcher } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
-import { unresolved } from '@/automation/publication-recheck.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
@@ -55,8 +54,10 @@ import {
 	inState,
 	neverDispatched,
 	observedReleaseRecovery,
+	recheckable,
 	recoverable,
 	reopened,
+	settleRun,
 } from '@/release/domain/execution/execution.ts';
 import {
 	cancelledBy,
@@ -398,8 +399,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			});
 			const cancelRelease = Effect.fnUntraced(function*(anchor: Execution, actor: Actor) {
 				const scope = releaseScope(anchor);
-				const members = yield* cancellationMembers(anchor, yield* executions.all, resolveTargets);
-				const preparationId = releaseSetPreparationId(anchor);
+				const { members, unresolved: unknownRuns } = yield* cancellationMembers(
+					anchor,
+					yield* executions.all,
+					resolveTargets,
+				);
+				const preparationId = releaseSetPreparationId(anchor)
+					?? members.find(member => member.preparation?.plan._tag === 'ReleaseSet')?.id;
 				if (!anchor.releaseCancelledBy && !canCancelRelease(members)) {
 					return yield* precondition('This release has no remaining work to cancel');
 				}
@@ -423,9 +429,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (runId !== undefined && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(runId);
 					if (entry.version) events.add(releaseEventId({ ...entry, version: entry.version }));
 				}
-				if (!anchor.releaseCancelledBy) {
+				if (members.some(entry => !entry.releaseCancelledBy)) {
 					const writes = yield* executions.stopWrites(scope, members, [...events]);
-					if (members.some(run => run.state === 'succeeded' && unresolved(run))) {
+					if (members.some(run => run.publications.some(recheckable))) {
 						writes.push(yield* planner.reconcileWrite(now + reconcileInterval));
 					}
 					yield* executions.commit([first, ...rest], writes);
@@ -434,9 +440,15 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (preparationId) stops.push(sets.cancel(preparationId));
 				const results = yield* Effect.forEach(stops, stop => Effect.result(stop), { concurrency: 4 });
 				if (!anchor.releaseCancelledBy) yield* store.audit(actor, 'execution.cancel-release', anchor.id);
-				if (results.some(result => result._tag === 'Failure')) {
+				if (unknownRuns.size || results.some(result => result._tag === 'Failure')) {
+					const detail = unknownRuns.size
+						? ` Could not identify the publication targets of GitHub runs ${
+							[...unknownRuns].join(', ')
+						}. Repeat Cancel release to check again.`
+						: '';
 					return yield* precondition(
-						'Beepboop stopped this release, but could not confirm all workflow cancellations. Check active runs on GitHub.',
+						'Beepboop stopped this release, but could not confirm all workflow cancellations. Check active runs on GitHub.'
+							+ detail,
 					);
 				}
 				return yield* executions.get(anchor.id);
@@ -498,7 +510,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					if (
 						execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-						&& !execution.version && !execution.manifestTargets && execution.workflow?.publications?.length
+						&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
 					) {
 						execution.manifestTargets = yield* resolveTargets(execution);
 					}
@@ -661,7 +673,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						}
 						if (
 							execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-							&& !execution.version && !execution.manifestTargets && execution.workflow?.publications?.length
+							&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
 						) execution.manifestTargets = yield* resolveTargets(execution);
 						if (yield* executions.releaseStopped(execution, owner)) {
 							return yield* precondition(
@@ -671,6 +683,16 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
 						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
+					} else if (
+						action === 'retry' && execution.cancelledBy && execution.github?.completed
+						&& execution.github.kind === 'succeeded'
+					) {
+						// GitHub has no failed jobs. Recompute the publication lifecycle
+						// from receipts gathered while this execution was held.
+						if (stopped) yield* sets.resume(execution);
+						const { reason: _reason, ...prior } = execution;
+						yield* executions.put(settleRun(prior, { observation: execution.github, jobs: [] }));
+						yield* wake;
 					} else if (action === 'retry' && canResumeSuccessfulExecution(execution)) {
 						// Resume downstream work without publishing a successful stage twice.
 						if (stopped) {

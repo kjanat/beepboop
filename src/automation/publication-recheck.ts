@@ -22,7 +22,7 @@ import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 export function unresolved(execution: Execution): boolean {
-	return (execution.state === 'succeeded' || (!execution.releaseCancelledBy && recoverable(execution)))
+	return (execution.state === 'succeeded' || Boolean(execution.releaseCancelledBy) || recoverable(execution))
 		&& execution.publications.some(recheckable);
 }
 

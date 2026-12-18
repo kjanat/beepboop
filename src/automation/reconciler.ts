@@ -49,6 +49,11 @@ export class Reconciler extends Context.Service<Reconciler, {
 				active: Execution[],
 				busy: Set<string>,
 			): Effect.fn.Return<ReconcileStep, DomainError> {
+				// A version can be stopped after a release set was already launched.
+				// Pause the group's work until the workflow is woken after Retry.
+				if (!execution.releaseCancelledBy && execution.releaseSet && (yield* executions.releaseStopped(execution))) {
+					return 'continue';
+				}
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
 				if ((yield* recheck.recheck(execution)) || execution.releaseCancelledBy) return 'continue';
 				if (execution.state === 'succeeded') {

@@ -5,7 +5,7 @@ import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts'
 import type { Run } from '@root/test/support/github.ts';
 import { ownerId } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
-import { prepareReleaseSet } from '@root/test/support/release-sets.ts';
+import { prepareReleaseSet, releaseSet } from '@root/test/support/release-sets.ts';
 import { editableConfiguration, npmManifest, runWorkflow, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -78,7 +78,7 @@ test('before reports, only runs targeting the stopped version and their continua
 			trigger: { kind: 'release', sourceSha, version },
 		})),
 	);
-	const register = async (operation: string, runId: number) => {
+	const begin = async (operation: string, runId: number, version?: string) => {
 		const file = `${operation}.yml`;
 		const run = branch(runId, sourceSha, file);
 		repository.runs.push(run);
@@ -94,7 +94,10 @@ test('before reports, only runs targeting the stopped version and their continua
 				attempt: 1,
 			}),
 		);
-		const begun = await api('/api/workflow/begin', { stream, operation });
+		return { begun: await api('/api/workflow/begin', { stream, operation, version }), run };
+	};
+	const register = async (operation: string, runId: number, version?: string) => {
+		const { begun, run } = await begin(operation, runId, version);
 		expect(begun.body).toMatchObject({ state: 'running', runId });
 		const execution = defined(await coordinator.execution(executionIdOf(String(field(begun.body, 'id')))));
 		expect(execution.publications).toEqual([]);
@@ -116,7 +119,13 @@ test('before reports, only runs targeting the stopped version and their continua
 	expect(observed.runId).toBeUndefined();
 	const first = await register('widget', 9001);
 	const second = await register('other', 9002);
-	const mixed = await register('both', 9003);
+	const mixed = await register('both', 9003, '2.0.0');
+	const legacy = await register('both', 9005, '2.0.0');
+	const { manifestTargets: _targets, ...previous } = legacy.execution;
+	await world.coordinators.instance(String(repository.id)).storage.put(`execution:${legacy.execution.id}`, {
+		...previous,
+		manifestVersions: ['1.0.0', '2.0.0'],
+	});
 	const mirror = await coordinator.enqueue(
 		await world.run(createExecution(ready, {
 			stream,
@@ -126,7 +135,9 @@ test('before reports, only runs targeting the stopped version and their continua
 		})),
 	);
 	await coordinator.cancel(release.id, actor, 'release');
+	expect((await begin('both', 9004, '2.0.0')).begun.status).toBe(422);
 	expect(early.conclusion).toBe('cancelled');
+	expect(legacy.run.conclusion).toBe('cancelled');
 	expect([first.run.conclusion, second.run.conclusion, mixed.run.conclusion]).toEqual(['cancelled', null, 'cancelled']);
 	for (const entry of [first.execution, mixed.execution, mirror]) {
 		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
@@ -249,4 +260,83 @@ test('release-set cancellation includes active tagged runs and continuations for
 	for (const entry of [observed, child]) {
 		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
 	}
+});
+
+test('a failed historical lookup stops known work and repeating Cancel resolves the missing branch', async () => {
+	const repository = widget(world.github);
+	const config = editableConfiguration();
+	config.streams.main.workflows = { widget: observe('widget.yml', 'pkg:npm/widget') };
+	const sourceSha = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		'.github/workflows/widget.yml': workflow,
+	}, 'Observe one package').sha;
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const coordinator = world.coordinator(repository);
+	const version = '1.0.0';
+	const release = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version },
+		})),
+	);
+	const run = branch(9321, sourceSha, 'widget.yml');
+	repository.runs.push(run);
+	const observation = await coordinator.enqueue({
+		...await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			operation: 'widget',
+			observed: true,
+			trigger: { kind: 'observed', runId: run.id },
+		})),
+		refNamespace: 'heads',
+	});
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const { manifestTargets: _targets, ...legacy } = observation;
+	await storage.put(`execution:${observation.id}`, { ...legacy, sourceSha: 'f'.repeat(40) });
+	await expect(coordinator.cancel(release.id, actor, 'release')).rejects.toThrow('GitHub runs 9321');
+	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(true);
+	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	expect(run.conclusion).toBeNull();
+	await storage.put(`execution:${observation.id}`, legacy);
+	await coordinator.cancel(release.id, actor, 'release');
+	expect(run.conclusion).toBe('cancelled');
+	expect(await coordinator.execution(observation.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+});
+
+test('a version stop pauses a launched release set until Retry', async () => {
+	world.runReleaseWorkflows();
+	const { repository, idle, stored } = await releaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const version = '1.1.0', sourceSha = ready.sha;
+	const other = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version },
+		})),
+	);
+	await coordinator.cancel(other.id, actor, 'release');
+	await world.wait(1000);
+	await idle();
+	expect((await stored('build')).runId).toBeUndefined();
+	expect(repository.runs.filter(run => run.path.endsWith('/build.yml'))).toHaveLength(0);
+	await coordinator.recover(other.id, 'retry', actor);
+	await world.wait(1000);
+	await idle();
+	expect(repository.runs.filter(run => run.path.endsWith('/build.yml'))).toHaveLength(1);
 });

@@ -230,6 +230,7 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					if (!execution || !target || !paced(target.manager)) {
 						return yield* precondition('Operation is not a paced publication in this release');
 					}
+					if (yield* executions.releaseStopped(execution)) return reconcileInterval;
 					const { kind, allowedAt } = yield* ledger.reserve(
 						execution.repositoryId,
 						target.manager,
@@ -257,7 +258,19 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						Effect.map(execution => execution.state),
 					),
 				interrupted: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
-					if (!(yield* cancelled(preparationId))) yield* workflowError(preparationId, workflowId, interruption);
+					const release = yield* record(preparationId);
+					if (release?.workflowId !== workflowId || release.completed || (yield* cancelled(preparationId))) return;
+					// Retry reuses the Workflow ID. A callback from its previous attempt
+					// must not stamp an active replacement as interrupted. The failing
+					// Workflow can itself still be active while it awaits this RPC.
+					const status = yield* (yield* launcher.get(workflowId)).status;
+					if (status === 'interrupted') return yield* workflowError(preparationId, workflowId, interruption);
+					if (status === 'active' && !(yield* sets.wakes).some(wake => wake.preparationId === preparationId)) {
+						yield* sets.deferWake(preparationId, {
+							members: [],
+							due: (yield* Clock.currentTimeMillis) + reconcileInterval,
+						});
+					}
 				}),
 				complete: Effect.fnUntraced(function*(preparationId: ExecutionId, workflowId: string) {
 					for (const operation of yield* operations(preparationId, workflowId)) {

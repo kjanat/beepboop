@@ -53,39 +53,52 @@ export const cancellationMembers = Effect.fnUntraced(function*(
 	for (const member of members) {
 		if (member.runId !== undefined) runs.add(member.runId);
 		if (member.trigger.kind === 'observed') runs.add(member.trigger.runId);
-		if (member.version) versions.add(member.version);
+		if (member.version && !member.releaseStopScope) versions.add(member.version);
 		const plan = member.preparation?.plan;
 		if (plan?._tag === 'ReleaseSet') { for (const group of plan.groups) versions.add(group.version); }
 	}
-	if (!versions.size || anchor.releaseCancelledBy) return members;
+	const unresolved = new Set<number>();
+	if (!versions.size) return { members, unresolved };
+	const resolved = new Map<string, ReturnType<typeof manifestTargets>>();
 	const candidates = executions.filter(entry =>
 		entry.repositoryId === anchor.repositoryId && entry.stream === anchor.stream
 		&& entry.trigger.kind === 'observed' && !entry.releaseSet && !entry.releaseCancelledBy
 	);
 	for (const entry of candidates) {
 		if (entry.trigger.kind !== 'observed' || runs.has(entry.trigger.runId)) continue;
-		if (entry.version) {
-			if (versions.has(entry.version)) runs.add(entry.trigger.runId);
+		const run = entry.trigger.runId;
+		if (entry.version && versions.has(entry.version)) {
+			runs.add(run);
 			continue;
 		}
-		if (entry.refNamespace === 'heads' && entry.publications.some(publication => versions.has(publication.version))) {
-			runs.add(entry.trigger.runId);
+		if (entry.refNamespace !== 'heads') continue;
+		if (
+			entry.publications.some(publication => versions.has(publication.version))
+			|| entry.manifestVersions?.some(version => versions.has(version))
+			|| entry.manifestTargets?.some(target => versions.has(target.version))
+		) {
+			runs.add(run);
 			continue;
 		}
-		// Older registrations did not freeze their publication targets.
-		const targets = entry.manifestTargets ?? (
-			entry.refNamespace === 'heads' && !entry.publications.length && entry.workflow?.publications?.length
-				? yield* resolveTargets(entry)
-				: []
-		);
-		if (targets.some(target => versions.has(target.version))) runs.add(entry.trigger.runId);
+		if (entry.manifestTargets || entry.manifestVersions || !entry.workflow?.publications?.length) continue;
+		// A historical source may no longer be readable. Do not lose the
+		// confirmed stop or guess which other versions this run publishes.
+		const targets = yield* Effect.result(resolveTargets(entry));
+		if (targets._tag === 'Failure') {
+			unresolved.add(run);
+			continue;
+		}
+		resolved.set(entry.id, targets.success);
+		if (targets.success.some(target => versions.has(target.version))) runs.add(run);
 	}
+	for (const run of runs) unresolved.delete(run);
 	for (const entry of candidates) {
 		if (entry.trigger.kind === 'observed' && runs.has(entry.trigger.runId) && releaseScope(entry) !== scope) {
-			members.push({ ...entry, releaseStopScope: scope });
+			const targets = resolved.get(entry.id);
+			members.push({ ...entry, ...(targets ? { manifestTargets: targets } : {}), releaseStopScope: scope });
 		}
 	}
-	return members;
+	return { members, unresolved };
 });
 
 export const releaseCancelled = 'This release was cancelled. Retry it to resume.';

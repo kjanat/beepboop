@@ -131,7 +131,7 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 		}
 		execution.refNamespace = refNamespace(identity.ref);
 		if (
-			execution.refNamespace === 'heads' && !execution.version
+			execution.refNamespace === 'heads'
 			&& (identity.event === 'workflow_dispatch' || execution.workflow.publications?.length)
 		) {
 			// Freeze the same targets as a webhook observation before entering the coordinator lock.

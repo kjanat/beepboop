@@ -895,10 +895,15 @@ each delivery immediately before handing it to subscriptions. A notification
 that has already passed this step is in flight and may still arrive.
 
 For a branch workflow, Beepboop checks the versions in the manifests that the
-workflow publishes. If any of those versions is stopped, cancellation covers
+workflow publishes, even when the workflow also supplies an explicit version.
+If any of those versions is stopped, cancellation covers
 the entire GitHub run and its dependent jobs. Beepboop also skips delayed
 observations of that run, including reports for the other versions. Separate
 runs for other versions can still proceed from the same commit.
+
+If Beepboop cannot read the manifests for an older run, it stops confirmed
+runs and reports the GitHub run IDs it could not match. Repeat **Cancel
+release** when the manifests are accessible again. **Retry** resumes work.
 
 If two stopped releases share a version, retry the release set first.
 Beepboop releases its claim on the shared version while the other stop
@@ -906,7 +911,7 @@ still blocks publication. The set and its notifications remain paused.
 Retry the other release, then retry the set to resume its workflow.
 
 An explicit cancellation shows **Cancelled**. If a package has already reached
-a public registry, the release keeps **Needs attention** because cancellation
+a public registry, the release shows **Needs attention** because cancellation
 cannot undo publication. **Retry** reopens the release for new work and retries
 the selected run. Other cancelled runs stay cancelled. Retrying a completed
 stage resumes downstream work without publishing that stage again.
@@ -1159,9 +1164,11 @@ watcher checks it again when the version appears. A version on the registry
 marks the result succeeded, and the execution succeeds once every required
 result has succeeded. A version with the wrong contents marks the result
 failed. **Cancel run** stops checks for that run. After **Cancel release**,
-Beepboop still checks pending or uncertain registry results from stages that
-already succeeded. A late publication triggers a warning without restarting
-the release. A registry outage produces an uncertain result. Beepboop shows
+Beepboop still checks pending or uncertain registry results, including
+required results that were under verification when you stopped the release.
+A late publication triggers a warning without restarting the release.
+If GitHub already reported success, **Retry** resumes verification without
+rerunning the workflow. A registry outage produces an uncertain result. Beepboop shows
 optional failures next to the required results.
 
 ## Paced publishing
