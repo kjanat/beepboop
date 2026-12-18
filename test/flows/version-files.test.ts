@@ -345,13 +345,21 @@ test('pnpm workspace metadata does not force preparation but a new dependency re
 	const cases: NonNullable<Parameters<typeof pnpmVersionPreparation>[0]>[] = [
 		{ files: { 'pnpm-workspace.yaml': 'packages: [packages/*]\n' } },
 		{ paths: ['packages/member/package.json'] },
-		{ paths: ['.pnpmfile.cjs'] },
-		{ paths: ['.npmrc'] },
-		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
 	];
 	for (const options of cases) {
 		const { plan } = await Effect.runPromise(pnpmVersionPreparation(options));
 		expect(plan.requiresPreparation).toBe(false);
+	}
+	for (const options of [
+		{ paths: ['.pnpmfile.cjs'] },
+		{ paths: ['.npmrc'] },
+		{ files: { 'pnpm-workspace.yaml': 'pnpmfile: ./hooks.cjs\n' } },
+		{ files: { 'pnpm-workspace.yaml': 'globalPnpmfile: ./hooks.cjs\n' } },
+	]) {
+		const managed = await Effect.runPromise(pnpmVersionPreparation(options).pipe(Effect.result));
+		expect(Result.isFailure(managed) && managed.failure.message).toMatch(/Dependency changes need new resolutions/);
+		const { plan } = await Effect.runPromise(pnpmVersionPreparation({ ...options, workflow: true }));
+		expect(plan.requiresPreparation).toBe(true);
 	}
 	const result = await Effect.runPromise(pnpmVersionPreparation({ dependencyEdit: true }).pipe(Effect.result));
 	expect(Result.isFailure(result) && result.failure.message).toMatch(/Dependency changes need new resolutions/);

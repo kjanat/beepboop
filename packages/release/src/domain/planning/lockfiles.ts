@@ -240,6 +240,26 @@ function missedCargoVersions(explicit: Edit, after: string): string[] | undefine
 	});
 }
 
+// A pnpm hook can derive arbitrary dependencies from the new version.
+// Never execute repository hooks in managed preparation.
+function pnpmNeedsResolver(snapshot: Snapshot, lockfile: string) {
+	const root = parentDirectory(lockfile);
+	const paths = new Set([...snapshot.paths, ...Object.keys(snapshot.files), ...(snapshot.links ?? [])]);
+	for (const path of paths) {
+		const directory = parentDirectory(path);
+		if (directory && directory !== root && !root.startsWith(directory + '/')) continue;
+		if (/(?:^|\/)(?:\.?pnpmfile(?:\.|$)|\.npmrc$)/i.test(path)) return true;
+		if (!/(?:^|\/)pnpm-workspace\.ya?ml$/i.test(path)) continue;
+		const source = snapshot.files[path];
+		if (source === undefined) return true;
+		const settings = yaml(source);
+		if (Result.isFailure(settings) || Object.keys(settings.success).some(key => /^(?:global-?)?pnpmfile$/i.test(key))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readonly string[]) {
 	const affected = new Set([
 		...affectedLockfiles(lockfiles, edits).filter(path => !path.endsWith('Cargo.lock')),
@@ -252,9 +272,15 @@ function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readon
 	const changed = new Set([...manifests, ...(versions?.keys() ?? [])]);
 	const graphs = new Map<string, ReturnType<typeof localCargoGraph>>();
 	const required = new Set<string>();
-	const needsResolver = new Set<string>();
+	const needsResolver = new Set(
+		[...affected].filter(path => /(?:^|\/)pnpm-lock\.yaml$/.test(path) && pnpmNeedsResolver(snapshot, path)),
+	);
+	const updated = {
+		...snapshot,
+		files: { ...snapshot.files, ...Object.fromEntries(edits.map(edit => [edit.path, edit.after])) },
+	};
 	for (const path of cargoLocks) {
-		const graph = localCargoGraph(snapshot, path);
+		const graph = localCargoGraph(updated, path, versions);
 		if (changesCargoOverride(snapshot, path, changed)) needsResolver.add(path);
 		else if ([...changed].some(manifest => graph.reached.has(manifest))) required.add(path);
 		else if (graph.complete) continue;

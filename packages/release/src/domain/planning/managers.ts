@@ -93,7 +93,14 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		if (before === undefined) return yield* precondition('Missing manifest');
 		changed.set(path, yield* registry.editVersion({ source, before, version, packages }));
 	}
-	yield* registry.updateDependencies({ snapshot, packages, version, changed });
+	// Unpublished crates can inherit the same workspace version. Update
+	// their consumers without adding those crates to the publication set.
+	const inherited = inventory.packages.filter(pkg =>
+		pkg.manager === 'cargo' && !publishable(pkg)
+		&& pkg.versionSource.kind === 'file' && pkg.versionSource.key === 'workspace.package.version'
+		&& sources.has(versionSourceText(pkg.versionSource))
+	);
+	yield* registry.updateDependencies({ snapshot, packages: [...packages, ...inherited], version, changed });
 	const files = { ...snapshot.files, ...Object.fromEntries(changed) };
 	yield* applyVersionFiles(snapshot, files, versionFiles, { release: version });
 	for (const [path, after] of Object.entries(files)) if (after !== snapshot.files[path]) changed.set(path, after);

@@ -216,3 +216,32 @@ test('nested uv batches cannot spend the reserved read for an affected lockfile'
 	expect(plan.edits.map(edit => edit.path)).toEqual(['package.json', 'package-lock.json']);
 	expect(plan.requiresPreparation).toBe(false);
 });
+
+test('inherited Cargo versions also update path requirements on unpublished workspace members', async () => {
+	const files = {
+		'Cargo.toml': '[workspace]\nmembers=["widget","helper","app"]\n[workspace.package]\nversion="1.0.0"\n',
+		'widget/Cargo.toml': '[package]\nname="widget"\nversion.workspace=true\n',
+		'unrelated/Cargo.toml': '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\nhelper="=1.0.0"',
+		'helper/Cargo.toml': '[package]\nname="helper"\nversion.workspace=true\npublish=false\n',
+		'app/Cargo.toml':
+			'[package]\nname="app"\nversion="0.5.0"\npublish=false\n[dependencies]\nhelper={path="../helper", version="=1.0.0"}\n',
+		'Cargo.lock': cargoLock + '[[package]]\nname = "helper"\nversion = "1.0.0"\n',
+	};
+	const snapshot = await load(files).snapshot;
+	const inventory = discover(snapshot, ['cargo']);
+	const plan = await Effect.runPromise(planRelease(snapshot, inventory, '2.0.0', ['pkg:cargo/widget']));
+	expect(plan.packages.map(pkg => pkg.name)).toEqual(['widget']);
+	expect(plan.edits.map(edit => edit.path)).not.toContain('unrelated/Cargo.toml');
+	expect(plan.edits.find(edit => edit.path === 'app/Cargo.toml')?.after).toContain('version="=2.0.0"');
+	expect(plan.edits.find(edit => edit.path === 'Cargo.lock')?.after).toBe(
+		files['Cargo.lock'].replaceAll('1.0.0', '2.0.0'),
+	);
+	const workspaceRule = decodeSync(versionFileSchema, {
+		path: 'Cargo.toml',
+		format: 'toml',
+		key: ['workspace', 'package', 'version'],
+	});
+	await expect(Effect.runPromise(planVersionFiles(snapshot, '2.0.0', [workspaceRule]))).rejects.toThrow(
+		'Cannot update Cargo.lock',
+	);
+});

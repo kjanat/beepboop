@@ -1,5 +1,5 @@
 import { Predicate } from 'effect';
-import { cargoDiscoverer } from '@/discovery/domain/managers/cargo.ts';
+import { cargoDiscoverer, cargoRequirementAllows } from '@/discovery/domain/managers/cargo.ts';
 import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
@@ -112,7 +112,11 @@ function overrideTables(root: Record<string, unknown> | undefined) {
 	return [object(root?.replace), ...Object.values(object(root?.patch)).map(object)];
 }
 
-export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
+export function localCargoGraph(
+	snapshot: Snapshot,
+	lockfile: string,
+	changes: ReadonlyMap<string, PackageChange> | undefined,
+) {
 	const reached = new Set<string>();
 	const directory = parentDirectory(lockfile);
 	const workspaceRoot = manifestPath(directory);
@@ -155,12 +159,20 @@ export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 					complete = false;
 					continue;
 				}
-				const location = inherited ? object(shared[name]).path : dependency.path;
+				const resolved = inherited ? object(shared[name]) : dependency;
+				const location = resolved.path;
 				if (inherited && !Object.hasOwn(shared, name)) complete = false;
 				if (typeof location !== 'string') continue;
 				const target = walkRelative(inherited ? directory : base, location);
 				if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(location)) complete = false;
-				else if (!reached.has(manifestPath(target.path))) queue.push(manifestPath(target.path));
+				else {
+					const manifest = manifestPath(target.path);
+					const change = changes?.get(manifest);
+					if (
+						change && typeof resolved.version === 'string' && !cargoRequirementAllows(resolved.version, change.after)
+					) complete = false;
+					if (!reached.has(manifest)) queue.push(manifest);
+				}
 			}
 		}
 	}
