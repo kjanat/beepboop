@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { CheckRun, Repository, Run } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
@@ -15,6 +16,9 @@ import { gatedRelease } from '@/domain/release-gates.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { inState } from '@/release/domain/execution/execution.ts';
+import { releaseSummaries } from '@/release/domain/summaries.ts';
+import { dashboardRuns } from '@/server/views/executions.ts';
 
 let world: World;
 eachWorld(created => {
@@ -99,6 +103,41 @@ async function deployingSite(publishWhen: PublishWhen, name?: string) {
 	}
 	return { api, repository, run, checks, id, sourceSha, finish };
 }
+
+test('a cancelled retry on a newer commit stays in history without claiming an earlier publication', async () => {
+	const { api } = await deployingSite('version-commit-pushed');
+	const finished = await only(api, 'release');
+	const actor = { kind: 'admin' as const, subject: 'admin' };
+	const original = {
+		releaseCancelledBy: actor,
+		...inState(finished, 'succeeded'),
+		publications: [{
+			id: 'pkg:npm/widget',
+			manager: 'npm' as const,
+			name: 'widget',
+			version: '1.1.0',
+			required: true,
+			outcome: 'succeeded' as const,
+		}],
+	};
+	const retry = {
+		...inState(finished, 'cancelled'),
+		id: executionIdOf('retry'),
+		sourceSha: 'b'.repeat(40),
+		createdAt: original.updatedAt + 1,
+		cancelledBy: actor,
+		publications: [],
+	};
+	const runs = dashboardRuns([retry, original]);
+	expect(original.releaseCancelledBy).toBe(actor);
+	expect([...runs.history]).toEqual([retry]);
+	const summary = releaseSummaries(runs.current)[0];
+	expect(summary).toMatchObject({ attention: false, commit: original.sourceSha, verified: 1 });
+	expect(dashboardRuns([retry, finished]).history.size).toBe(0);
+	const other = { ...original, id: executionIdOf('other'), operation: operationOf('npm'), sourceSha: 'c'.repeat(40) };
+	expect(dashboardRuns([retry, other, { ...original, publications: [] }]).history.size).toBe(0);
+	expect(dashboardRuns([{ ...retry, publications: original.publications }, original]).history.size).toBe(0);
+});
 
 test('a push waits for Deploy Site / publish and dispatches the release once that check passes', async () => {
 	const { api, id, finish } = await deployingSite('version-commit-pushed', 'Deploy Site');
