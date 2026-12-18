@@ -177,7 +177,7 @@ function jsonLock(
 				changes,
 				target =>
 					target === root
-					|| (target.startsWith(root ? root + '/' : '')
+					|| (target.startsWith(root ? `${root}/` : '')
 						&& Object.hasOwn(entries, target.slice(root ? root.length + 1 : 0))),
 			)
 		) {
@@ -343,7 +343,7 @@ function workspaceLock(
 			const local = target === undefined ? undefined : changes.get(target);
 			if (!local) continue;
 			for (const descriptor of key.split(', ')) {
-				if (descriptors.has(descriptor) || !descriptor.startsWith(name + '@')) continue;
+				if (descriptors.has(descriptor) || !descriptor.startsWith(`${name}@`)) continue;
 				if (rangeChanged(local, descriptor.slice(name.length + 1))) {
 					needsResolver?.();
 					return;

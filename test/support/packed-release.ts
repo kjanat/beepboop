@@ -55,10 +55,12 @@ const contextFields = mutableStruct({ id: Schema.String, sourceSha: Schema.Strin
 const refPlan = mutableStruct({
 	changes: mutableArray(mutableStruct({
 		name: Schema.String,
+		expected: Schema.NullOr(Schema.String),
 		commit: Schema.String,
 		annotated: Schema.Boolean,
 		signed: Schema.Boolean,
 		object: Schema.optional(Schema.String),
+		replaces: Schema.optional(Schema.Boolean),
 	})),
 	publicKey: Schema.optional(Schema.String),
 });
@@ -217,6 +219,21 @@ export async function packedRelease(
 			}`,
 		);
 		gitOutput(scratch, ['init', '--bare', origin]);
+		// Mirror tags already published through the fake GitHub API into its Git transport.
+		for (const change of planBody.changes) {
+			if (!change.annotated || change.expected === null || change.replaces) continue;
+			const ref = `tags/${change.name}`;
+			const oid = repository.refs.get(ref);
+			if (oid !== change.expected) throw new Error(`Tag ${change.name} differs from its planned published ref`);
+			const raw = repository.tagObjects.get(oid)?.raw;
+			if (!raw) throw new Error(`Missing GitHub tag object for ${change.name}`);
+			const file = join(scratch, 'api-tag');
+			writeFileSync(file, raw);
+			if (gitOutput(checkout.dir, ['hash-object', '-t', 'tag', '-w', file]) !== oid) {
+				throw new Error(`Tag ${change.name} differs from its GitHub object`);
+			}
+			gitOutput(checkout.dir, ['push', origin, `${oid}:refs/${ref}`]);
+		}
 		const refsTemp = join(scratch, 'refs-temp');
 		mkdirSync(refsTemp);
 		const output = join(scratch, 'refs-output');
@@ -238,7 +255,11 @@ export async function packedRelease(
 			if (!change.annotated) continue;
 			tags[change.name] = gitOutput(origin, ['cat-file', '-p', oid]);
 			const verified = signing?.key.verifies(origin, `refs/tags/${change.name}`) ?? false;
-			world.github.recordTag(repository, change.name, oid, commit, verified);
+			if (repository.refs.get(`tags/${change.name}`) === oid) {
+				if (change.signed && !verified) throw new Error(`Published tag ${change.name} has an invalid signature`);
+			} else {
+				world.github.recordTag(repository, change.name, oid, commit, verified);
+			}
 		}
 		if (readdirSync(refsTemp).length) throw new Error('The refs runtime left files in RUNNER_TEMP');
 		const refsCompletionStart = world.network.mark();

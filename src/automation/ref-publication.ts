@@ -573,6 +573,36 @@ export class RefPublication extends Context.Service<RefPublication, {
 						) return yield* precondition('Distribution files differ from the frozen plan');
 					}
 				}
+				// GitHub requires workflow-write permission for some historical commits.
+				// Keep that permission on the server and create only the frozen, signed tag.
+				const change = plan.changes[0];
+				if (
+					!complete && policy.phase === 'version' && !plan.distribution && !policy.distribution
+					&& plan.repository === execution.repository && plan.executionId === id && plan.version === version
+					&& plan.changes.length === 1 && change?.name === `${policy.prefix}${version}`
+					&& change.commit === execution.sourceSha && change.signed && change.annotated
+					&& change.expected === null && !change.replaces && change.object !== undefined
+				) {
+					const oid = yield* tagObjectId(change.object);
+					const existing = refs.find(ref => ref.name === change.name);
+					if (existing && (existing.oid !== oid || existing.commit !== change.commit)) {
+						return yield* precondition(`Version tag ${change.name} differs from the frozen signed tag`);
+					}
+					if (!existing) {
+						const head = yield* gateway.defaultRevision(execution.repository, execution.repositoryId);
+						if (
+							head.sha === change.commit || !(yield* gateway.contains(
+								execution.repository,
+								execution.repositoryId,
+								change.commit,
+								head.sha,
+							))
+						) return plan;
+						yield* signing.createPlannedTag(execution.repository, execution.repositoryId, change);
+					}
+					// The runner verifies the published object without attempting to write it.
+					return { ...plan, changes: [{ ...change, expected: oid }] };
+				}
 				if (complete) {
 					const problem = yield* distributionProblem(execution, plan, refs);
 					if (problem) return yield* precondition(problem);
