@@ -145,6 +145,15 @@ function jsonLock(
 	const table = bun ? 'workspaces' : 'packages';
 	const entries = object(data[table]);
 	const bindings = bun ? object(data.packages) : entries;
+	if (bun) {
+		const table = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
+		if (
+			typeof data.lockfileVersion !== 'number' || ![0, 1, 2].includes(data.lockfileVersion)
+			|| !table(data.workspaces) || !table(data.packages) || !table(entries[''])
+			|| !Object.values(entries).every(table)
+			|| !Object.values(bindings).every(value => Array.isArray(value) && typeof value[0] === 'string')
+		) return;
+	}
 	if (!bun) {
 		const base = changes.get(root);
 		if (base) {

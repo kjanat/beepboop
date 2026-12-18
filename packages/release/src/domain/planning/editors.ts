@@ -34,11 +34,11 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 	yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));
 	const diagnostics: string[] = [];
-	const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-	const lockfilePreparation = yield* planLocks(
+	const candidates = Object.keys(snapshot.files).filter(isLockfile);
+	const { lockfiles, lockfilePreparation } = yield* planLocks(
 		snapshot,
 		edits,
-		lockfiles,
+		candidates,
 		message => diagnostics.push(message),
 	);
 	return {

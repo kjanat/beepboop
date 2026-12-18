@@ -389,6 +389,9 @@ export interface LockfilePreparation {
 export const planLocks = Effect.fn('planLocks')(
 	function*(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[], notify: (message: string) => void) {
 		const scope = lockScope(snapshot, edits, lockfiles);
+		// Freeze the write set before inspection discards handled locks. An
+		// explicitly selected version file always belongs to the reviewed plan.
+		const selected = lockfiles.filter(path => scope.affected.has(path) || edits.some(edit => edit.path === path));
 		if (snapshot.readLockfiles) {
 			const loaded = yield* snapshot.readLockfiles([...scope.affected]);
 			snapshot = {
@@ -398,7 +401,7 @@ export const planLocks = Effect.fn('planLocks')(
 			};
 		}
 		const { unresolved, unread } = inspectLocks(snapshot, edits, scope, notify);
-		if (!unresolved.length) return;
+		if (!unresolved.length) return { lockfiles: selected, lockfilePreparation: undefined };
 		const resolutions = unresolved.filter(path => !unread.has(path));
 		const invalid = resolutions.filter(path => !scope.needsResolver.has(path));
 		if (invalid.length) {
@@ -409,6 +412,6 @@ export const planLocks = Effect.fn('planLocks')(
 				);
 			}
 		}
-		return { resolutions, unread: [...unread] };
+		return { lockfiles: selected, lockfilePreparation: { resolutions, unread: [...unread] } };
 	},
 );

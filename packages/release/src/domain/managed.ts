@@ -66,7 +66,13 @@ function createManagedPreparation(
 				const detail = resolutions.length ? ` (${resolutions.join(', ')})` : '';
 				reasons.push(`Dependency changes need new resolutions${detail}.`);
 			}
-			if (unread.length) reasons.push(`Beepboop cannot read ${unread.join(', ')} for managed preparation.`);
+			if (unread.length) {
+				reasons.push(`Beepboop cannot read ${unread.join(', ')} for managed preparation.`);
+				reasons.push(
+					'A preparation workflow can handle the discovery read limit. Beepboop still needs access to each original file and the entire JSON submission must fit in 1 MiB. Reduce oversized files before retrying.',
+				);
+				return yield* precondition(reasons.join(' '));
+			}
 			return yield* precondition(`${reasons.join(' ')} Select a preparation workflow to regenerate the lockfiles.`);
 		}
 		if (!plan.edits.length) return yield* precondition('Preparation has no edits');

@@ -282,19 +282,20 @@ export function buildSnapshot(
 		for (;;) {
 			const member = workspaceMembers(path => read.get(path), [...read.keys()]);
 			const claimed = blobs.filter(path =>
-				!requested.has(path) && excluded.test(path) && (marker(path) || content(path))
+				!requested.has(path) && !blank.has(path) && excluded.test(path) && (marker(path) || content(path))
 				&& member(parentDirectory(path))
 			);
 			if (!claimed.length) break;
-			if (requested.size + claimed.length > discoveryFileLimit) {
+			const batch = claimed.filter(path => !markerOnly(path));
+			if (requested.size + batch.length > discoveryFileLimit) {
 				return yield* precondition('Discovery file limit exceeded');
 			}
 			for (const path of claimed) {
-				requested.add(path);
 				included.push(path);
 				if (markerOnly(path)) blank.add(path);
 			}
-			yield* readAll(claimed.filter(path => !blank.has(path)));
+			for (const path of batch) requested.add(path);
+			yield* readAll(batch);
 		}
 		for (
 			let referenced = referencedScripts(source.repository.name, blobs, read, requested);
@@ -310,8 +311,6 @@ export function buildSnapshot(
 		let reserved = 0;
 		if (readLocks) {
 			const optional = [...blank].filter(isLockfile);
-			// A claimed workspace marker was counted during discovery but has not been read.
-			for (const path of optional) requested.delete(path);
 			const remaining = discoveryFileLimit - requested.size;
 			// Only the release planner knows which locks consume changed manifests.
 			// Reserve their discovery budget without fetching unrelated sibling locks.
