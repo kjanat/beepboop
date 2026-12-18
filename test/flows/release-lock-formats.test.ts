@@ -79,7 +79,11 @@ test.each(
 )('version-only releases still validate %s', (file, source) => {
 	const update = (text: string) => updateJavascriptLock(`widget/${file}`, text, [widget], {});
 	expect(update(source)).toBe(source);
-	expect(update(source + '<<<<<<< HEAD\n=======\n>>>>>>> branch\n')).toBeUndefined();
+	expect(update(source + `\
+<<<<<<< HEAD
+=======
+>>>>>>> branch
+`)).toBeUndefined();
 	expect(update('plain text')).toBeUndefined();
 });
 
@@ -124,8 +128,20 @@ test('Bun selects the workspace-specific binding before the global workspace lin
 });
 
 test.each([
-	'# yarn lockfile v1\n\n"widget@file:./widget":\n  version "1.0.0"\n',
-	'__metadata:\n  version: 8\n"widget@file:./widget":\n  version: 1.0.0\n  resolution: "widget@file:./widget#./widget::hash=abc"\n  checksum: xyz\n',
+	`\
+# yarn lockfile v1
+
+"widget@file:./widget":
+version "1.0.0"
+`,
+	`\
+__metadata:
+version: 8
+"widget@file:./widget":
+  version: 1.0.0
+  resolution: "widget@file:./widget#./widget::hash=abc"
+  checksum: xyz
+`,
 ])('a Yarn file copy requires regeneration even when the descriptor did not change (%#)', source => {
 	expect(updateJavascriptLock('yarn.lock', source, [widget], {
 		'package.json': '{"dependencies":{"widget":"file:./widget"}}',
