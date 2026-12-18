@@ -16,14 +16,15 @@ concurrency:
   group: cli-publication
   cancel-in-progress: false
 jobs:
-  publish:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: kjanat/mise-action@v6
-      - uses: kjanat/beepboop/actions/begin@v1
+      - &begin
+        uses: kjanat/beepboop/actions/begin@v1
         id: release
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
@@ -32,29 +33,59 @@ jobs:
       - name: Checkout approved source
         uses: actions/checkout@v7
         with: { ref: "${{ fromJSON(steps.release.outputs.context).sourceSha }}", persist-credentials: false }
-      - run: runner i -f ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate') }}
+      - uses: kjanat/mise-action@v6
+        if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
+      - run: bun install --frozen-lockfile
+        if: *verify
+      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        if: *verify
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: test
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: kjanat/mise-action@v6
+      - run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: .
+      - *begin
+      - name: Checkout approved source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
+          path: source
+          persist-credentials: false
+      - run: bun install --frozen-lockfile
       - name: Validate release version
-        id: metadata
-        run: bun src/tooling/cli/release.ts metadata
+        run: bun ../src/tooling/cli/release.ts metadata
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
+      - if: *verify
+        run: run -pk check lint purl:check schema:check actions:check boundaries
+      - id: gate
+        run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate:cli') }}
       - uses: kjanat/beepboop/actions/credentials@v1
         id: credentials
         with: { aliases: '["npm-token"]' }
       - name: Publish npm
         id: npm
-        run: bun src/tooling/cli/release.ts npm
+        run: bun ../src/tooling/cli/release.ts npm
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           NPM_TOKEN: ${{ fromJSON(steps.credentials.outputs.values || '{}')['npm-token'] }}
       - name: Publish JSR
         id: jsr
-        if: ${{ !cancelled() && steps.metadata.outcome == 'success' }}
-        run: bun src/tooling/cli/release.ts jsr
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
+        run: bun ../src/tooling/cli/release.ts jsr
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
       - name: Publication report
         id: report
-        if: ${{ always() && steps.metadata.outcome == 'success' }}
-        run: bun src/tooling/cli/release.ts report
+        if: ${{ always() && steps.gate.outcome == 'success' }}
+        run: bun ../src/tooling/cli/release.ts report
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           JOB_STATUS: ${{ job.status }}

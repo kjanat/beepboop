@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { Effect, Schema } from 'effect';
 import { packageId } from '@/domain/package-identity.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -31,7 +31,7 @@ import {
 	temporaryDirectory,
 } from '@/tooling/runtime.ts';
 
-const root = resolve(import.meta.dir, '../../..');
+const root = process.cwd();
 const directory = join(root, 'packages/cli');
 
 function output(name: string, value: string): Effect.Effect<void, ToolFailure> {
@@ -81,11 +81,6 @@ await main(Effect.gen(function*() {
 	) {
 		return yield* refuse(
 			'Publication requires a release operation of the cli stream with matching npm and JSR versions',
-		);
-	}
-	if (process.env.GITHUB_SHA !== context.sourceSha) {
-		return yield* refuse(
-			'Workflow commit differs from the planned source; refresh and publish the current commit before publishing provenance',
 		);
 	}
 	const distTag = npm.version.includes('-') ? 'next' : 'latest';
