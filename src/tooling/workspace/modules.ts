@@ -300,7 +300,7 @@ function blankComments(source: string, comments: readonly (readonly [number, num
 	const parts: string[] = [];
 	let from = 0;
 	for (const [start, stop] of comments) {
-		parts.push(source.slice(from, start), source.slice(start, stop).replace(re2(/[^\n]/g), ' '));
+		parts.push(source.slice(from, start), source.slice(start, stop).replace(re2(/[^\n]+/g), line => ' '.repeat(line.length)));
 		from = stop;
 	}
 	parts.push(source.slice(from));

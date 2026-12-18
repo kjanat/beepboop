@@ -99,6 +99,11 @@ describe('module references', () => {
 			.toEqual(['./b']);
 	});
 
+	test('comment masking preserves import edit offsets after supplementary characters', () => {
+		const source = "// 🚀\nimport /* 🌍 */ './widget';";
+		expect(references('x.ts', source).map(({ start, end }) => source.slice(start, end))).toEqual(['./widget']);
+	});
+
 	test('comment openers inside strings never hide later imports', () => {
 		const source = `import './first';\n${"const s = 'from /*';\n".repeat(3000)}import './last';\n`;
 

@@ -1,7 +1,6 @@
 import { Effect, Schema, Struct } from 'effect';
 import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
-import { re2 } from '@/kernel/text/re2.ts';
 import { installerArchitecture, installerType } from '@/publication/distribution/winget/schema.ts';
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Kaj Kowalski; Copyright (c) 2021 rhysd
@@ -88,7 +87,8 @@ export function capReleaseNotes(
 	if (tail.length >= limit) return Effect.fail(precondition('Release notes URL exceeds the length limit'));
 	let cut = trimmed.lastIndexOf('\n\n', limit - tail.length);
 	if (cut <= 0) cut = limit - tail.length;
-	if (re2(/[\uD800-\uDBFF]/).test(trimmed[cut - 1] ?? '')) cut--;
+	const last = trimmed.charCodeAt(cut - 1);
+	if (last >= 0xd800 && last <= 0xdbff) cut--;
 	return Effect.succeed(trimmed.slice(0, cut).trimEnd() + tail);
 }
 export function generateManifests(options: GenerateOptions): Effect.Effect<Manifests, DomainError> {

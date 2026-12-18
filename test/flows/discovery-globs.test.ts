@@ -12,6 +12,11 @@ test('workspace paths require a double star to cross directories, package select
 test('literal punctuation and malformed selector classes only match their literal text', () => {
 	expect(matchesPathGlob('pkg.+/*', 'pkgX/README')).toBe(false);
 	expect(matchesPathGlob('pkg.+/*', 'pkg.+/README')).toBe(true);
+	expect(matchesPackageGlob('x[:a]', 'xa')).toBe(true);
+	expect(matchesPackageGlob('[[:alpha:]]', 'a')).toBe(false);
+	expect(matchesPackageGlob('[[:alpha:]]', '[[:alpha:]]')).toBe(true);
+	expect(matchesPackageGlob('lib[]]', 'lib]')).toBe(false);
+	expect(matchesPackageGlob('lib[]]', 'lib[]]')).toBe(true);
 	expect(matchesPackageGlob('lib[', 'lib[')).toBe(true);
 	expect(matchesPackageGlob('lib[', 'lib')).toBe(false);
 });

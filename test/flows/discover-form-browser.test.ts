@@ -6,6 +6,7 @@ const window = new Window({ url: 'https://beepboop.test/repositories' });
 const globals = [
 	'document',
 	'window',
+	'history',
 	'navigator',
 	'HTMLElement',
 	'HTMLFormElement',

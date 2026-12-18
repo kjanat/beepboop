@@ -8,7 +8,7 @@ export function matchesPathGlob(pattern: string, path: string): boolean {
 }
 
 export function matchesPackageGlob(pattern: string, name: string): boolean {
-	if (!re2(/[*?[\]]/).test(pattern)) return pattern === name;
+	if (!re2(/[*?[\]]/).test(pattern) || pattern.includes('[]') || re2(/\[[^\]]*\[:[a-z]+:\]/).test(pattern)) return pattern === name;
 	const source = [...pattern].map(character =>
 		character === '*'
 			? '.*'

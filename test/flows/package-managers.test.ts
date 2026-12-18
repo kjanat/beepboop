@@ -25,7 +25,7 @@ import type { HomebrewConfiguration } from '@/publication/distribution/homebrew.
 import { generateCask } from '@/publication/distribution/homebrew.ts';
 import type { ScoopConfiguration } from '@/publication/distribution/scoop.ts';
 import { generateManifest, scoopConfiguration } from '@/publication/distribution/scoop.ts';
-import { generateManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
+import { capReleaseNotes, generateManifests, winGetConfiguration } from '@/publication/distribution/winget/generate.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { managerRegistry } from '@/publication/registries/builtins.ts';
 import { cargoManager, crateIndexUrl } from '@/publication/registries/cargo.ts';
@@ -410,6 +410,13 @@ test('WinGet rejects installer typos and maps malformed release URLs to CLI fail
 		expect(result._tag === 'Failure' && result.failure._tag).toBe('ToolFailure');
 		expect(result._tag === 'Failure' && result.failure.message).toBe('Expected an HTTPS release URL');
 	}
+});
+
+test('WinGet truncates release notes before a split surrogate pair', () => {
+	const tail = '\n\nFull release notes: release';
+	const notes = 'fix🚀 with more details than will fit in the release notes';
+	expect(Effect.runSync(capReleaseNotes(notes, 'release', tail.length + 4))).toBe(`fix${tail}`);
+	expect(Effect.runSync(capReleaseNotes(notes, 'release', tail.length + 5))).toBe(`fix🚀${tail}`);
 });
 
 test('WinGet manifests keep uppercase hashes from the shared checksum parser', async () => {
