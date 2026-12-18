@@ -64,6 +64,7 @@ importers:
 
 test('Bun leaves a peer bound to the registry for preparation', () => {
 	const source = JSON.stringify({
+		lockfileVersion: 1,
 		workspaces: { '': JSON.parse(peer.before) },
 		packages: { widget: ['widget@1.0.0', '', {}, 'sha512-test'] },
 	});
@@ -113,7 +114,8 @@ test('Bun selects the workspace-specific binding before the global workspace lin
 		after: '{"name":"@team/consumer","dependencies":{"widget":"^2.0.0"}}',
 	};
 	const source = (nested?: unknown[]) => JSON.stringify({
-		workspaces: { 'packages/app': JSON.parse(consumer.before), widget: JSON.parse(widget.before) },
+		lockfileVersion: 1,
+		workspaces: { '': {}, 'packages/app': JSON.parse(consumer.before), widget: JSON.parse(widget.before) },
 		packages: { widget: ['widget@workspace:widget'], '@team/consumer/widget': nested },
 	});
 	const update = (lock: string) => updateJavascriptLock('bun.lock', lock, [widget, consumer], {});
@@ -145,6 +147,7 @@ for (
 		[
 			'bun.lock',
 			JSON.stringify({
+				lockfileVersion: 1,
 				workspaces: { '': rangeConsumer, widget: JSON.parse(widget.before) },
 				packages: { widget: ['widget@workspace:widget'] },
 			}),
@@ -169,3 +172,20 @@ for (
 		expect(updateJavascriptLock(path, source, [patch], files)).toBe(source.replace('1.0.0', '1.0.1'));
 	});
 }
+
+test('a Bun lock may omit the project version only inside a valid workspace record', () => {
+	const update = (data: unknown) =>
+		updateJavascriptLock('bun.lock', JSON.stringify(data), [{ ...widget, path: 'package.json' }], {});
+	const valid = { lockfileVersion: 2, configVersion: 1, workspaces: { '': { name: 'widget' } }, packages: {} };
+	expect(update(valid)).toBe(JSON.stringify(valid));
+	for (const malformed of [
+		{},
+		{ ...valid, lockfileVersion: 99 },
+		{ ...valid, packages: [] },
+		{ ...valid, workspaces: {} },
+		{ ...valid, workspaces: { '': null } },
+		{ ...valid, packages: { widget: {} } },
+	]) {
+		expect(update(malformed)).toBeUndefined();
+	}
+});

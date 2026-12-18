@@ -104,8 +104,11 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 
 	// Recreate the legacy planner's output for this same snapshot. Its lock
 	// was a marker, so the old plan deferred writing it to a workflow.
+	expect(current[2]?.lockfiles).toEqual([]);
 	const plans = current.map((plan, index) => ({
 		...plan,
+		// Older plans included all source locks even for a no-op.
+		lockfiles: ['package-lock.json'],
 		edits: plan.edits.filter(edit => edit.path !== 'package-lock.json'),
 		requiresPreparation: index !== 2,
 		diagnostics: index === 2

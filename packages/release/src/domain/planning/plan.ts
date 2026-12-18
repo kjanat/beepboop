@@ -124,8 +124,13 @@ export function planReleaseSet(
 			snapshot.files,
 			Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
 		);
-		const lockfiles = Object.keys(snapshot.files).filter(isLockfile);
-		const lockfilePreparation = yield* planLocks(snapshot, edits, lockfiles, message => diagnostics.add(message));
+		const candidates = Object.keys(snapshot.files).filter(isLockfile);
+		const { lockfiles, lockfilePreparation } = yield* planLocks(
+			snapshot,
+			edits,
+			candidates,
+			message => diagnostics.add(message),
+		);
 		if (lockfilePreparation) {
 			diagnostics.add(
 				'Preparation workflow must regenerate lockfiles and generated version carriers before the release',

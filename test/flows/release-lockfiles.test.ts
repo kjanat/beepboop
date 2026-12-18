@@ -326,7 +326,7 @@ test.each(
 		],
 		[
 			'bun.lock',
-			'{"workspaces":{"":{"dependencies":{"widget":"^1.0.0"}},"packages/widget":{"version":"1.0.0"}},"packages":{"widget":["widget@workspace:packages/widget"]}}',
+			'{"lockfileVersion":1,"workspaces":{"":{"dependencies":{"widget":"^1.0.0"}},"packages/widget":{"version":"1.0.0"}},"packages":{"widget":["widget@workspace:packages/widget"]}}',
 		],
 		[
 			'yarn.lock',

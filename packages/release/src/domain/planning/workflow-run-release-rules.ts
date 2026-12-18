@@ -44,7 +44,7 @@ export interface PreparedFile {
 }
 
 export function preparedFilesMatchingPlan(
-	plan: { readonly edits: readonly Edit[] },
+	plan: { readonly edits: readonly Edit[]; readonly lockfiles?: readonly string[] },
 	proposed: readonly PreparedFile[],
 	sourcePaths: readonly string[],
 ): Effect.Effect<PreparedFile[], DomainError> {
@@ -52,7 +52,12 @@ export function preparedFilesMatchingPlan(
 		if (new Set(proposed.map(file => file.path)).size !== proposed.length) {
 			return yield* precondition('Duplicate prepared path');
 		}
-		const allowedLocks = new Set(sourcePaths.filter(isLockfile));
+		// Older plans either froze every lockfile or predate the field.
+		const sourceLocks = new Set(sourcePaths.filter(isLockfile));
+		const allowedLocks = new Set(plan.lockfiles ?? sourceLocks);
+		if ([...allowedLocks].some(path => !sourceLocks.has(path))) {
+			return yield* precondition('Planned lockfile is missing from the source revision');
+		}
 		if ([...allowedLocks].some(path => !proposed.some(file => file.path === path))) {
 			return yield* precondition('Prepared release is missing a lockfile');
 		}

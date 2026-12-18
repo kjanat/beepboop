@@ -16,6 +16,7 @@ import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
+import { preparedFilesMatchingPlan } from '@/release/domain/planning/workflow-run-release-rules.ts';
 
 const manifest = '{"name":"widget","version":"1.0.0"}';
 const npmLock = '{"name":"widget","version":"1.0.0","lockfileVersion":3}';
@@ -244,4 +245,48 @@ test('inherited Cargo versions also update path requirements on unpublished work
 	await expect(Effect.runPromise(planVersionFiles(snapshot, '2.0.0', [workspaceRule]))).rejects.toThrow(
 		'Cannot update Cargo.lock',
 	);
+});
+
+test('workspace claims charge only the manifest for the final discovery read', async () => {
+	const { reads, snapshot } = load({
+		...filler(398),
+		'package.json': '{"name":"root","workspaces":["fixtures/*"]}',
+		'fixtures/member/package.json': manifest,
+		'fixtures/member/package-lock.json': npmLock,
+	});
+	const input = await snapshot;
+	expect(reads).toHaveLength(400);
+	expect(input.files['fixtures/member/package.json']).toBe(manifest);
+	expect(input.unreadLockfiles).toContain('fixtures/member/package-lock.json');
+});
+
+test('the delegated submission uses exactly the lockfiles frozen during planning', async () => {
+	const unrelated = { path: 'example/package-lock.json', after: npmLock };
+	const lock = { path: 'package-lock.json', after: npmLock.replace('1.0.0', '1.1.0') };
+	const input = await load(
+		{
+			'package.json': manifest,
+			[lock.path]: npmLock,
+			'example/package.json': '{"name":"example","version":"0.0.1"}',
+			[unrelated.path]: npmLock,
+			'.github/workflows/prepare.yml': prepareWorkflow,
+		},
+		[],
+		false,
+	).snapshot;
+	const plan = await Effect.runPromise(planRelease(input, discover(input, ['npm']), '1.1.0', ['pkg:npm/widget']));
+	const repository = await Effect.runPromise(ready(input, true));
+	const execution = await Effect.runPromise(createReleasePreparation(repository, defaultStreamName, plan));
+	const frozen = execution.preparation?.plan;
+	if (!frozen) throw new Error('Expected a preparation');
+	expect(frozen.lockfiles).toEqual([lock.path]);
+	const proposed = [...frozen.edits, lock];
+	const submit = (files: typeof proposed) =>
+		Effect.runPromise(preparedFilesMatchingPlan(frozen, files, Object.keys(input.files)));
+	expect(await submit(proposed)).toEqual(proposed);
+	await expect(submit(frozen.edits)).rejects.toThrow('missing a lockfile');
+	await expect(submit([...proposed, unrelated])).rejects.toThrow('outside the release plan');
+	await expect(
+		Effect.runPromise(createReleasePreparation(await Effect.runPromise(ready(input, false)), defaultStreamName, plan)),
+	).rejects.toThrow('entire JSON submission must fit in 1 MiB');
 });
