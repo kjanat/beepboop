@@ -1602,6 +1602,16 @@ test('a protected default branch routes recovery setup to a PR with auto-merge',
 
 });
 
+test('tag recovery updates expressions in workflow values and preserves YAML comments', () => {
+	const comment = '# ${{ github.ref_name }} ${GITHUB_REF_NAME} github.sha';
+	const source = taggedPublisher.replace('fromJSON', 'fromJson').replace('npm publish', 'echo "${GITHUB_REF_NAME}"');
+	const recovered = addTaggedDispatch(comment + '\n' + source);
+	expect(recovered).toContain(comment);
+	expect(recovered).toContain('version: ${{ inputs.beepboop_release_tag || github.ref_name }}');
+	expect(recovered).toContain('echo "${BEEPBOOP_RELEASE_TAG}"');
+	expect(addTaggedDispatch(source.replace('github.ref_name', 'github.sha'))).toBeUndefined();
+});
+
 test('automatic recovery refuses a second unpinned checkout and tag-only actions', () => {
 	expect(addTaggedDispatch(taggedPublisher)).toBeDefined();
 	expect(addTaggedDispatch(taggedPublisher.replace('      - run: npm publish', '      - uses: actions/checkout@v7')))

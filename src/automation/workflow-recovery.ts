@@ -1,4 +1,5 @@
 import { Effect, Result } from 'effect';
+import { visit } from 'yaml';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { githubActionsYaml, githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -120,7 +121,9 @@ export function addTaggedDispatch(source: string): string | undefined {
 				if (
 					!checkouts.length || checkouts.some(checkout => {
 						const withInputs = object(checkout.with);
-						const sourceRef = typeof withInputs.ref === 'string' ? withInputs.ref.replace(re2(/\s+/g), '') : '';
+						const sourceRef = typeof withInputs.ref === 'string'
+							? withInputs.ref.replace(re2(/\s+/g), '').replace(re2(/^\$\{\{fromJSON\(/i), '${{fromJSON(')
+							: '';
 						return withInputs.repository !== undefined
 							|| sourceRef !== expression(`fromJSON(steps.${id}.outputs.context).sourceSha`).replace(re2(/\s+/g), '');
 					})
@@ -152,14 +155,23 @@ export function addTaggedDispatch(source: string): string | undefined {
 	if (typeof group === 'string') {
 		document.setIn(['concurrency', 'group'], group.replace(tagRefExpression, recoveredRef));
 	}
-	const updated = document.toString({ lineWidth: 0 });
-	// Ref and event assumptions outside these exact tag expressions need a human edit.
-	const otherRefs = updated.replace(tagNameExpression, '')
-		.replaceAll(recoveredRef, '')
-		.replaceAll(originalShellTag, '');
-	if (re2(/\b(?:github\.(?:event|ref|sha)\w*|GITHUB_(?:EVENT|REF|SHA)\w*)\b/).test(otherRefs)) return undefined;
+	let unsupported = false;
+	visit(document, {
+		Scalar(_, node) {
+			if (typeof node.value !== 'string') return;
+			const otherRefs = node.value.replace(tagNameExpression, '')
+				.replaceAll(recoveredRef, '')
+				.replaceAll(originalShellTag, '');
+			if (re2(/\b(?:github\.(?:event|ref|sha)\w*|GITHUB_(?:EVENT|REF|SHA)\w*)\b/).test(otherRefs)) {
+				unsupported = true;
+				return visit.BREAK;
+			}
+			node.value = node.value.replace(tagNameExpression, originalTag)
+				.replaceAll(originalShellTag, `\${${tagInputEnvironment}}`);
+		},
+	});
+	if (unsupported) return undefined;
 	document.setIn(['env', tagInputEnvironment], originalTag);
-	const patched = document.toString({ lineWidth: 0 }).replace(tagNameExpression, originalTag)
-		.replaceAll(originalShellTag, `\${${tagInputEnvironment}}`);
+	const patched = document.toString({ lineWidth: 0 });
 	return supportsTaggedRecovery(patched) ? patched : undefined;
 }

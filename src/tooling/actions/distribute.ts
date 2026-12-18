@@ -2,7 +2,9 @@ import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Scope } from 'effect';
 import { Effect, Schema } from 'effect';
+import { isMap, isScalar, isSeq } from 'yaml';
 import { executableFileMode, regularFileMode } from '@/domain/git-file-modes.ts';
+import { githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { git as runGit } from '@/host/git.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
@@ -48,8 +50,21 @@ const publishedActions = Effect.fnUntraced(function*(
 		const read = yield* attempt(() => Bun.spawnSync(['git', 'cat-file', 'blob', blob], { cwd: root }));
 		if (read.exitCode !== 0) return yield* refuse(`git cat-file blob ${blob} failed: ${read.stderr.toString().trim()}`);
 		const source = read.stdout.toString();
-		const published = source.replaceAll(`$/${actionsSource}/`, '$/actions/');
-		if (published === source) continue;
+		const document = githubActionsYamlDocument(source);
+		if (document.errors.length) return yield* refuse(`${path}: ${document.errors.join('\n')}`);
+		const steps = document.getIn(['runs', 'steps']);
+		if (!isSeq(steps)) continue;
+		const prefix = `$/${actionsSource}/`;
+		let changed = false;
+		for (const step of steps.items) {
+			if (!isMap(step)) continue;
+			const uses = step.get('uses', true);
+			if (!isScalar(uses) || typeof uses.value !== 'string' || !uses.value.startsWith(prefix)) continue;
+			uses.value = `$/actions/${uses.value.slice(prefix.length)}`;
+			changed = true;
+		}
+		if (!changed) continue;
+		const published = yield* attempt(() => document.toString({ lineWidth: 0 }));
 		const rewritten = yield* git(root, ['hash-object', '-w', '--stdin'], env, published);
 		yield* git(root, ['update-index', '--cacheinfo', `${mode},${rewritten},${path}`], env);
 	}

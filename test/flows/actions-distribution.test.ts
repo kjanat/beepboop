@@ -9,6 +9,8 @@ import { releaseLevel } from '@/tooling/actions/release.ts';
 
 const begin = [
 	'name: Begin',
+	'description: Example $/packages/actions/actions/token',
+	'# $/packages/actions/actions/token',
 	'inputs:',
 	'  stream:',
 	'    default: main',
@@ -17,6 +19,8 @@ const begin = [
 	'  steps:',
 	'    - uses: $/actions/deps/bun',
 	'    - uses: $/actions/token',
+	'    - shell: bash',
+	'      run: echo $/packages/actions/actions/token',
 	'',
 ].join('\n');
 const token = 'runs:\n  using: composite\n  steps:\n    - uses: $/actions/deps/bun\n';
