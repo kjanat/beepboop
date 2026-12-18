@@ -53,6 +53,7 @@ export interface TagRequest {
 	message: string;
 	tagger: { name: string; email: string; date: string };
 	signed: boolean;
+	expectedOid?: string;
 }
 
 export function peelTag(
@@ -90,6 +91,9 @@ export function createTag(
 			return yield* precondition(
 				`GitHub did not verify the signature of ${tag.name} (${created.verification.reason ?? 'unknown reason'})`,
 			);
+		}
+		if (tag.expectedOid !== undefined && created.sha !== tag.expectedOid) {
+			return yield* precondition(`GitHub created a different tag object for ${tag.name}`);
 		}
 		yield* github.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
 			...restRepository(name),

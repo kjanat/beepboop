@@ -3,7 +3,7 @@ import { Automation } from '@/automation/service.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefChange, RefPlan } from '@/domain/refs.ts';
-import { tagObject, tagPayload } from '@/domain/refs.ts';
+import { tagObject, tagObjectId, tagPayload } from '@/domain/refs.ts';
 import type { Signer } from '@/github/signing.ts';
 import { TagSigner } from '@/github/signing.ts';
 
@@ -23,6 +23,11 @@ const signingKey = Effect.fnUntraced(function*(signer: Signer) {
 
 export class TagSigning extends Context.Service<TagSigning, {
 	readonly sign: (plan: RefPlan) => Effect.Effect<RefPlan, DomainError>;
+	readonly createPlannedTag: (
+		repository: string,
+		repositoryId: number,
+		change: RefChange,
+	) => Effect.Effect<void, DomainError>;
 	readonly createTag: (
 		repository: string,
 		repositoryId: number,
@@ -35,6 +40,34 @@ export class TagSigning extends Context.Service<TagSigning, {
 			const { gateway } = yield* Automation;
 			const signers = yield* TagSigner;
 			return TagSigning.of({
+				createPlannedTag: Effect.fnUntraced(function*(repository: string, repositoryId: number, change: RefChange) {
+					const prefix = `object ${change.commit}\ntype commit\ntag ${change.name}\ntagger `;
+					if (
+						!change.signed || !change.annotated || change.expected !== null || change.replaces
+						|| !change.object?.startsWith(prefix)
+					) {
+						return yield* precondition('Expected a new signed version tag object');
+					}
+					const parsed = /^([^<>\n]+) <([^<>\s]+)> (\d+) \+0000\n\n([\s\S]+)$/.exec(change.object.slice(prefix.length));
+					const seconds = Number(parsed?.[3]);
+					if (
+						!parsed?.[1] || !parsed[2] || !parsed[4] || !Number.isSafeInteger(seconds) || seconds > 8_640_000_000_000
+					) {
+						return yield* precondition('Invalid planned tag object');
+					}
+					yield* gateway.createTag(repository, repositoryId, {
+						name: change.name,
+						commit: change.commit,
+						message: parsed[4],
+						tagger: {
+							name: parsed[1],
+							email: parsed[2],
+							date: new Date(seconds * 1000).toISOString().replace('.000Z', 'Z'),
+						},
+						signed: true,
+						expectedOid: yield* tagObjectId(change.object),
+					});
+				}),
 				sign: Effect.fnUntraced(function*(plan: RefPlan) {
 					const signer = yield* signers.current;
 					if (Option.isNone(signer) || !plan.changes.some(change => change.annotated)) return plan;
