@@ -108,6 +108,37 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 
 const manifestPath = (directory: string) => directory ? `${directory}/Cargo.toml` : 'Cargo.toml';
 
+// A path dependency can belong to a different workspace than the lock
+// owner. Cargo resolves its inherited fields relative to that workspace.
+function cargoWorkspace(snapshot: Snapshot, path: string, manifest: Record<string, unknown>) {
+	const base = parentDirectory(path);
+	const explicit = object(manifest.package).workspace;
+	if (typeof explicit === 'string') {
+		const target = walkRelative(base, explicit);
+		if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(explicit)) return;
+		const root = tomlTable(snapshot.files[manifestPath(target.path)]);
+		if (root?.workspace) return { directory: target.path, workspace: object(root.workspace) };
+		return;
+	}
+	let directory = base;
+	while (true) {
+		const root = directory === base ? manifest : tomlTable(snapshot.files[manifestPath(directory)]);
+		if (root?.workspace) return { directory, workspace: object(root.workspace) };
+		if (!directory) return;
+		directory = parentDirectory(directory);
+	}
+}
+
+function patchIdentity(snapshot: Snapshot, path: string) {
+	const manifest = tomlTable(snapshot.files[path]);
+	if (!manifest) return;
+	const pkg = object(manifest.package);
+	const version = object(pkg.version).workspace === true
+		? object(cargoWorkspace(snapshot, path, manifest)?.workspace.package).version
+		: pkg.version;
+	if (typeof pkg.name === 'string' && typeof version === 'string') return `${pkg.name} ${version}`;
+}
+
 function overrideTables(root: Record<string, unknown> | undefined) {
 	return [object(root?.replace), ...Object.values(object(root?.patch)).map(object)];
 }
@@ -121,7 +152,7 @@ export function localCargoGraph(
 	const reached = new Set<string>();
 	const directory = parentDirectory(lockfile);
 	const workspaceRoot = manifestPath(directory);
-	const shared = object(object(tomlTable(snapshot.files[workspaceRoot])?.workspace).dependencies);
+	const workspace = object(tomlTable(snapshot.files[workspaceRoot])?.workspace);
 	const files = snapshot.paths.filter(isManifest);
 	const prefix = directory ? `${directory}/` : '';
 	const members = cargoMembers(
@@ -133,6 +164,7 @@ export function localCargoGraph(
 		...files.filter(path => path.startsWith(prefix) && members(parentDirectory(path.slice(prefix.length)))),
 	];
 	let complete = true;
+	let unresolvedInheritance = false;
 	for (const path of queue) {
 		if (reached.has(path)) continue;
 		reached.add(path);
@@ -149,6 +181,8 @@ export function localCargoGraph(
 			: path === workspaceRoot || (base.startsWith(prefix) && members(base.slice(prefix.length)));
 		// A dependency's own tests are not part of this workspace's resolution.
 		const tables = dependencyTables(manifest, false, inheritsHere);
+		const owner = inheritsHere ? { directory, workspace } : cargoWorkspace(snapshot, path, manifest);
+		const shared = object(owner?.workspace.dependencies);
 		// Cargo only honors overrides at the workspace root. Their targets
 		// can themselves depend on changed crates by unversioned paths.
 		const patches = path === workspaceRoot ? Object.values(object(manifest.patch)).map(object) : [];
@@ -157,26 +191,23 @@ export function localCargoGraph(
 			for (const [name, value] of Object.entries(table)) {
 				const dependency = object(value);
 				const inherited = dependency.workspace === true;
-				if (inherited && !inheritsHere) {
+				if (inherited && (!owner || !Object.hasOwn(shared, name))) {
+					if (!inheritsHere) unresolvedInheritance = true;
 					complete = false;
 					continue;
 				}
 				const resolved = inherited ? object(shared[name]) : dependency;
 				const location = resolved.path;
-				if (inherited && !Object.hasOwn(shared, name)) complete = false;
 				if (typeof location !== 'string') continue;
-				const target = walkRelative(inherited ? directory : base, location);
+				const target = walkRelative(inherited && owner ? owner.directory : base, location);
 				if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(location)) complete = false;
 				else {
 					const manifest = manifestPath(target.path);
 					// An unused patch removes only this edge. The same crate may
 					// still be reachable via an ordinary path dependency.
 					if (unused.size && patches.includes(table)) {
-						const pkg = object(tomlTable(snapshot.files[manifest])?.package);
-						if (
-							typeof pkg.name === 'string' && typeof pkg.version === 'string'
-							&& unused.has(`${pkg.name} ${pkg.version}`)
-						) continue;
+						const identity = patchIdentity(snapshot, manifest);
+						if (identity && unused.has(identity)) continue;
 					}
 					const change = changes?.get(manifest);
 					if (
@@ -187,7 +218,7 @@ export function localCargoGraph(
 			}
 		}
 	}
-	return { reached, complete };
+	return { reached, complete, unresolvedInheritance };
 }
 
 // A path override participates in Cargo's source selection. A new version
@@ -246,7 +277,7 @@ export function updateCargoLock(
 			unused.delete(`${name} ${version}`);
 		}
 	}
-	const { reached, complete } = unused.size
+	const { reached, complete, unresolvedInheritance } = unused.size
 		? localCargoGraph(scope.updated, scope.path, changes, unused)
 		: scope.graph;
 	const required = [...scope.changed].some(manifest => reached.has(manifest));
@@ -255,7 +286,10 @@ export function updateCargoLock(
 	if (!entries.some(entry => typeof entry.name === 'string' && entry.source === undefined && names.has(entry.name))) {
 		return required ? undefined : source;
 	}
-	if (!complete) return;
+	if (!complete) {
+		if (unresolvedInheritance) needsResolver?.();
+		return;
+	}
 	const applicable = new Map<string, PackageChange>();
 	for (const [manifest, change] of changes) {
 		if (!reached.has(manifest)) continue;

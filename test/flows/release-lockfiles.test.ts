@@ -528,3 +528,39 @@ test('Cargo excludes unused patch dependencies without excluding another path to
 	expect(files['consumer/Cargo.lock']).toBe(root + unused);
 	expect(files['direct/Cargo.lock']).toBe(root + widget.replace('1.0.0', '1.1.0') + unused);
 });
+
+test('a consuming Cargo lock resolves inherited paths from the external crate’s own workspace', () => {
+	const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const files = managedBump(
+		{
+			'Cargo.toml':
+				'[package]\nname="widget"\nversion="1.0.0"\n[workspace.dependencies]\nhelper={path="helper"}\n[dependencies]\nhelper.workspace=true',
+			'helper/Cargo.toml': '[package]\nname="helper"\nversion="0.1.0"',
+			'consumer/Cargo.toml': '[package]\nname="app"\n[workspace]\n[dependencies]\nwidget={path=".."}',
+			'consumer/Cargo.lock': lock,
+		},
+		['Cargo.toml'],
+		['consumer/Cargo.lock'],
+	);
+	expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+});
+
+test.each(['', 'workspace=".."'])(
+	'an external Cargo member inherits transitive paths from its workspace (%s)',
+	declaration => {
+		const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+		const files = managedBump(
+			{
+				'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
+				'lib/Cargo.toml': '[workspace]\nmembers=["helper"]\n[workspace.dependencies]\nwidget={path=".."}',
+				'lib/helper/Cargo.toml':
+					`[package]\nname="helper"\nversion="0.1.0"\n${declaration}\n[dependencies]\nwidget.workspace=true`,
+				'consumer/Cargo.toml': '[package]\nname="app"\n[workspace]\n[dependencies]\nhelper={path="../lib/helper"}',
+				'consumer/Cargo.lock': lock,
+			},
+			['Cargo.toml'],
+			['consumer/Cargo.lock'],
+		);
+		expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+	},
+);
