@@ -1,6 +1,11 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
-import { binaryCandidates, goMainSources, unixDependencies } from '@/discovery/domain/analysis/binary-candidates.ts';
+import {
+	binaryCandidates,
+	cargoBinaryNames,
+	goMainSources,
+	unixDependencies,
+} from '@/discovery/domain/analysis/binary-candidates.ts';
 import { unsettableVersion } from '@/discovery/domain/analysis/go-version.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
@@ -25,7 +30,8 @@ function candidates(files: Record<string, string>, extra: string[] = []) {
 
 test('a crate with src/main.rs or a [[bin]] target proposes each binary for every platform', () => {
 	expect(candidates({
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\n\n[[bin]]\nname = "helper"\npath = "src/helper.rs"\n',
+		'Cargo.toml':
+			'[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[[bin]]\nname = "helper"\npath = "src/helper.rs"\n',
 	}, ['src/main.rs'])).toEqual([
 		{
 			package: 'pkg:cargo/tool',
@@ -39,6 +45,39 @@ test('a crate with src/main.rs or a [[bin]] target proposes each binary for ever
 		},
 	]);
 	expect(candidates({ 'Cargo.toml': '[package]\nname = "library"\nversion = "1.0.0"\n' }, ['src/lib.rs'])).toEqual([]);
+});
+
+test('an unpublished workspace crate discovers its conventional Cargo binaries', () => {
+	const manifest = 'crates/wit-cli/Cargo.toml';
+	const found = candidates({
+		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n[workspace.package]\nedition = "2024"\n',
+		[manifest]: '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition.workspace = true\npublish = false\n',
+	}, [
+		'crates/wit-cli/src/bin/wit.rs',
+		'crates/wit-cli/src/bin/inspect/main.rs',
+		'crates/wit-cli/src/bin/inspect/helper.rs',
+		'crates/wit-cli/src/bin/.ignored.rs',
+		'crates/wit-cli/examples/example.rs',
+	]);
+	expect(found.map(({ build }) => [build.name, build.toolchain === 'cargo' ? build.manifest : undefined])).toEqual([
+		['wit', manifest],
+		['inspect', manifest],
+	]);
+});
+
+test('Cargo binary autodiscovery respects manifest targets and the edition default', () => {
+	const names = (edition: string, config = '') =>
+		cargoBinaryNames(
+			snapshot({
+				'Cargo.toml':
+					`[package]\nname = "tool"\nversion = "1.0.0"\n${edition}${config}\n[[bin]]\nname = "renamed"\npath = "./src/bin/old.rs"\n[[bin]]\nname = "declared"\n`,
+			}, ['src/main.rs', 'src/bin/old.rs', 'src/bin/declared.rs', 'src/bin/helper/main.rs']),
+			'Cargo.toml',
+		);
+	expect(names('')).toEqual(['renamed', 'declared']);
+	expect(names('', 'autobins = true\n')).toEqual(['renamed', 'declared', 'tool', 'helper']);
+	expect(names('edition = "2024"\n')).toEqual(['renamed', 'declared', 'tool', 'helper']);
+	expect(names('edition = "2024"\n', 'autobins = false\n')).toEqual(['renamed', 'declared']);
 });
 
 test('an unconditional Unix-only dependency leaves out the Windows targets and says why', () => {
