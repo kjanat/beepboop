@@ -11,13 +11,16 @@ import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 // Cargo's unprefixed requirements use caret compatibility, and commas
 // combine constraints. Unsupported syntax must never prove a local edit safe.
 export function cargoRequirementAllows(requirement: string, version: string): boolean {
 	const comparators = requirement.split(',').map(part => part.trim());
 	if (comparators.some(part => !part || part.includes('||') || part.includes(' - '))) return false;
-	const range = comparators.map(part => /^\d/.test(part) && !/[xX*]/.test(part.split('-')[0] ?? '') ? `^${part}` : part)
+	const range = comparators.map(part =>
+		re2(/^\d/).test(part) && !re2(/[xX*]/).test(part.split('-')[0] ?? '') ? `^${part}` : part
+	)
 		.join(' ');
 	return satisfies(version, range);
 }
@@ -35,7 +38,7 @@ function editWorkspaceVersion(before: string, version: string): string | undefin
 	if (previous === version) return before;
 
 	// Do not accept a line match that did not update the actual parsed workspace field.
-	const table = editTomlVersion(before, heading => heading.replace(/[ \t]/g, '') === 'workspace.package', version);
+	const table = editTomlVersion(before, heading => heading.replace(re2(/[ \t]/g), '') === 'workspace.package', version);
 	if (table !== undefined && workspaceVersion(table) === version) return table;
 	const after = editTomlVersion(before, heading => heading.trim() === 'workspace', version, 'package.version');
 	return after !== undefined && workspaceVersion(after) === version ? after : undefined;
@@ -55,7 +58,7 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 		for (const source of Object.values(Result.isSuccess(root) ? object(root.success.patch) : {})) {
 			for (const entry of Object.values(object(source))) {
 				const location = object(entry).path;
-				if (typeof location === 'string') patched.add(location.replace(/^\.\//, '').replace(/\/+$/, ''));
+				if (typeof location === 'string') patched.add(location.replace(re2(/^\.\//), '').replace(re2(/\/+$/), ''));
 			}
 		}
 		const member = cargoMembers(path => snapshot.files[path], Object.keys(snapshot.files));
@@ -140,14 +143,14 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 				const after = before
 					.split('\n')
 					.map((line) => {
-						const heading = line.match(/^\s*\[([^\]]+)\]/);
+						const heading = re2(/^\s*\[([^\]]+)\]/).exec(line);
 						if (heading) current = heading[1] ?? '';
-						if (!/(?:^|\.)(?:dependencies|build-dependencies|dev-dependencies)(?:\.|$)/.test(current)) {
+						if (!re2(/(?:^|\.)(?:dependencies|build-dependencies|dev-dependencies)(?:\.|$)/).test(current)) {
 							return line;
 						}
 						for (const pkg of packages.filter((p) => p.manager === 'cargo')) {
-							const name = line.match(/^\s*["']?([\w-]+)["']?\s*=/)?.[1];
-							const renamed = line.match(/package\s*=\s*["']([^"']+)["']/)?.[1];
+							const name = re2(/^\s*["']?([\w-]+)["']?\s*=/).exec(line)?.[1];
+							const renamed = re2(/package\s*=\s*["']([^"']+)["']/).exec(line)?.[1];
 							if (
 								name === pkg.name
 								|| renamed === pkg.name
@@ -156,20 +159,20 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 								// Private workspace members may share a name with an unrelated
 								// registry package. Only edit a confirmed local path for them.
 								if (!publishable(pkg)) {
-									const location = line.match(/\bpath\s*=\s*["']([^"']+)["']/)?.[1];
+									const location = re2(/\bpath\s*=\s*["']([^"']+)["']/).exec(line)?.[1];
 									if (!location) continue;
 									const target = walkRelative(parentDirectory(path), location);
 									if (target.escaped || target.path !== parentDirectory(pkg.manifest)) continue;
 								}
 								const pattern = line.includes('{')
-									? /(version\s*=\s*["'])([^"']+)(["'])/
-									: /(=\s*["'])([^"']+)(["'])/;
+									? re2(/(version\s*=\s*["'])([^"']+)(["'])/)
+									: re2(/(=\s*["'])([^"']+)(["'])/);
 								return line.replace(pattern, (match, prefix: string, range: string, quote: string) => {
-									if (!/^[~^=]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(range)) {
+									if (!re2(/^[~^=]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/).test(range)) {
 										unsafe.push(range);
 										return match;
 									}
-									return `${prefix}${range.match(/^[~^=]/)?.[0] ?? ''}${version}${quote}`;
+									return `${prefix}${re2(/^[~^=]/).exec(range)?.[0] ?? ''}${version}${quote}`;
 								});
 							}
 						}

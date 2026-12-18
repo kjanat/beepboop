@@ -8,6 +8,7 @@ import { git as runGit } from '@/host/git.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { matchesPattern } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { bundleRuntime } from '@/tooling/actions/runtime-bundle.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attempt, main, parse, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
@@ -89,7 +90,7 @@ export const publishDistribution = Effect.fn('publishDistribution')(function*(
 ): Effect.fn.Return<Distribution, ToolFailure> {
 	const tree = yield* distributionTree(root, source, bundles);
 	const parents = ['-p', source];
-	const [previous] = (yield* git(root, ['ls-remote', 'origin', actionsBranch])).split(/\s/);
+	const [previous] = splitFields(yield* git(root, ['ls-remote', 'origin', actionsBranch]), re2(/\s/));
 	if (previous) {
 		yield* git(root, ['fetch', '--no-tags', 'origin', previous]);
 		const previousSource = yield* git(root, ['rev-parse', `${previous}^1`]);

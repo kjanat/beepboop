@@ -8,6 +8,7 @@ import { storedPresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { blocking, legacyDiagnostic, messages } from '@/domain/problems/diagnostics.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import type { StoredPackage } from '@/persistence/codecs/stored.ts';
 import { normalizePublication } from '@/persistence/codecs/stored.ts';
@@ -34,7 +35,7 @@ function findingsOf(stored: { diagnostics: string[]; findings?: Diagnostic[] }):
 	return stored.findings ?? stored.diagnostics.map(legacyDiagnostic);
 }
 function legacyInventoryFinding(message: string): Diagnostic {
-	const path = /^([^\s:]+): /.exec(message)?.[1];
+	const path = re2(/^([^\s:]+): /).exec(message)?.[1];
 	return path === undefined
 		? legacyDiagnostic(message)
 		: { ...legacyDiagnostic(message), subject: { kind: 'file', path } };

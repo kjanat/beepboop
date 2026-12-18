@@ -6,10 +6,11 @@ import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { unauthenticated } from '@/domain/problems/domain-error.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 type CliEnvironment = Pick<AuthBindings, 'ADMIN_SUBJECT'> & Partial<Pick<AuthBindings, 'DB'>>;
 export function cliBearer(request: Request): string | undefined {
-	const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+	const token = re2(/^Bearer (\S+)$/).exec(request.headers.get('authorization') ?? '')?.[1];
 	return token !== undefined && cliTokenPattern.test(token) ? token : undefined;
 }
 export function cliSubject(

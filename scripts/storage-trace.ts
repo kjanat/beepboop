@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Effect } from 'effect';
+import { re2 } from '@/kernel/text/re2.ts';
 import { attempt, main, refuse } from '@/tooling/runtime.ts';
 
 const random = new RegExp(
@@ -17,14 +18,15 @@ const random = new RegExp(
 
 type Worlds = Map<string, string[]>;
 
-const operation =
-	/^\S+ (?:put|setAlarm|throw|sleep|wait) "(?:[^"\\]|\\.)*" \S.*$|^\S+ do "(?:[^"\\]|\\.)*"(?: \S.*)?$|^\S+ (?:delete|deleteAll|deleteAlarm|rollback) "(?:[^"\\]|\\.)*"$/s;
+const operation = re2(
+	/^\S+ (?:put|setAlarm|throw|sleep|wait) "(?:[^"\\]|\\.)*" \S.*$|^\S+ do "(?:[^"\\]|\\.)*"(?: \S.*)?$|^\S+ (?:delete|deleteAll|deleteAlarm|rollback) "(?:[^"\\]|\\.)*"$/s,
+);
 
 function parse(file: string, text: string): [string, string[]][] | string {
 	if (!text.startsWith('## world ') || !text.endsWith('\n')) return `${file} is not a complete storage trace`;
 	const blocks: [string, string[]][] = [];
 	for (const [index, line] of text.slice(0, -1).split('\n').entries()) {
-		if (/^## world [1-9][0-9]*$/.test(line)) blocks.push([line.slice(3), []]);
+		if (re2(/^## world [1-9][0-9]*$/).test(line)) blocks.push([line.slice(3), []]);
 		else if (!operation.test(line)) return `${file}:${index + 1} is not a storage trace line: ${line}`;
 		else blocks.at(-1)?.[1].push(line);
 	}

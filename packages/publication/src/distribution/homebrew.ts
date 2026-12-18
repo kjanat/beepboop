@@ -5,6 +5,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { assetName, checksumOf, expand, https, parseChecksums, releaseTag } from '@/publication/distribution/assets.ts';
 
 const stagedPath = refined(
@@ -73,7 +74,7 @@ function sections(...groups: readonly (readonly string[])[]): string[] {
 }
 
 function escapeRegex(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+	return value.replace(re2(/[.*+?^${}()|[\]\\/]/g), '\\$&');
 }
 
 function livecheck(version: string, tag: string): string[] {

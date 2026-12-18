@@ -3,6 +3,7 @@ import type { DownstreamManifest, DownstreamManifestOutcome } from '@/domain/des
 import { downstreamManifestFile, tracksBranch } from '@/domain/destinations.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { mutableArray, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { LookupOutcome } from '@/publication/registries/outcome.ts';
 import { LookupFailure, latestText, latestVersion, unpublished } from '@/publication/registries/verification.ts';
 
@@ -22,19 +23,19 @@ function aurVersion(body: unknown, name: string): unknown {
 	if (!parsed.success) return undefined;
 	if (parsed.data.type === 'error') return new LookupFailure(parsed.data.error ?? 'AUR error');
 	const found = parsed.data.results.find(result => result.Name === name);
-	return found ? pkgver(found.Version.replace(/^\d+:/, '').replace(/-[^-]*$/, '')) : unpublished;
+	return found ? pkgver(found.Version.replace(re2(/^\d+:/), '').replace(re2(/-[^-]*$/), '')) : unpublished;
 }
 export function pkgver(value: string): string {
 	return value.replace(
-		/^(\d+\.\d+\.\d+)[._]?((?:alpha|beta|rc|pre)(?:[._]?\d+)?)$/i,
-		(_, core: string, pre: string) => `${core}-${pre.replace(/^([a-z]+)[._]?(\d+)$/i, '$1.$2')}`,
+		re2(/^(\d+\.\d+\.\d+)[._]?((?:alpha|beta|rc|pre)(?:[._]?\d+)?)$/i),
+		(_, core: string, pre: string) => `${core}-${pre.replace(re2(/^([a-z]+)[._]?(\d+)$/i), '$1.$2')}`,
 	).replaceAll('_', '-');
 }
 function formulaVersion(source: string): unknown {
-	const literal = /^\s*version\s+"([^"#]+)"/m.exec(source)?.[1];
+	const literal = re2(/^\s*version\s+"([^"#]+)"/m).exec(source)?.[1];
 	if (literal) return literal;
-	const url = /^\s*url\s+"([^"#]+)"/m.exec(source)?.[1];
-	return (url && /\/v?(\d+\.\d+\.\d+)(?:\/|\.tar|\.tgz|\.zip)/.exec(url)?.[1])
+	const url = re2(/^\s*url\s+"([^"#]+)"/m).exec(source)?.[1];
+	return (url && re2(/\/v?(\d+\.\d+\.\d+)(?:\/|\.tar|\.tgz|\.zip)/).exec(url)?.[1])
 		?? new LookupFailure('no literal version or versioned url');
 }
 function latest(downstream: DownstreamManifest, request: Fetcher): Effect.Effect<LookupOutcome> {

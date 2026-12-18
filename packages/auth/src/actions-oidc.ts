@@ -6,6 +6,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, unauthenticated } from '@/domain/problems/domain-error.ts';
 import type { WorkflowEventName } from '@/github/events.ts';
 import { workflowEventName } from '@/github/events.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const githubActionsIssuer = 'https://token.actions.githubusercontent.com';
 
@@ -53,7 +54,7 @@ export function workflowIdentity(
 	allowPullRequestTarget = false,
 ): Effect.Effect<RunIdentity, DomainError> {
 	return Effect.gen(function*() {
-		const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
+		const token = request.headers.get('authorization')?.replace(re2(/^Bearer /), '');
 		if (!withinTokenLength(token)) return yield* unauthenticated('Workflow authentication required');
 		const now = yield* Clock.currentTimeMillis;
 		const { claims } = yield* verified(token, 'github-actions', {

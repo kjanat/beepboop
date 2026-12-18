@@ -8,6 +8,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { parseTag } from '@/domain/version.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 
 export interface PackageTagGroup {
@@ -37,7 +38,7 @@ export const packageTagBudget = 20_000;
 export const packageTagLate = 'The checks ran out of time; run beepboop tags backfill again';
 
 export function packageTagBase(name: string): string {
-	return name.replace(/^@/, '').replaceAll('/', '-');
+	return name.replace(re2(/^@/), '').replaceAll('/', '-');
 }
 
 export function packageTagGroups(

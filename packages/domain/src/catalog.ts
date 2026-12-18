@@ -1,4 +1,6 @@
 import type { KnownPackageType } from '@/domain/purl/identity.generated.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const managerNames = [
 	'pre-commit',
@@ -72,13 +74,13 @@ export const destinationLabels = {
 	winget: 'WinGet',
 } as const satisfies Record<DestinationId, string>;
 
-export const goreleaserConfig = /^(?:\.config\/)?\.?goreleaser[^/]*\.ya?ml$/;
-export const hookConfig = /(?:^|\/)\.pre-commit-config\.ya?ml$/;
-const packageJson = /(?:^|\/)package\.json$/;
-export const jsrManifest = /(?:^|\/)(?:jsr|deno)\.jsonc?$/;
-export const jsrPackageNamePattern = /^@[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
-export const npmPackageNamePattern = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
-export const npmTargets = /(?:^|\/)(?:targets?|platforms|build-matrix)\.json$/;
+export const goreleaserConfig = re2(/^(?:\.config\/)?\.?goreleaser[^/]*\.ya?ml$/);
+export const hookConfig = re2(/(?:^|\/)\.pre-commit-config\.ya?ml$/);
+const packageJson = re2(/(?:^|\/)package\.json$/);
+export const jsrManifest = re2(/(?:^|\/)(?:jsr|deno)\.jsonc?$/);
+export const jsrPackageNamePattern = re2(/^@[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/);
+export const npmPackageNamePattern = re2(/^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/);
+export const npmTargets = re2(/(?:^|\/)(?:targets?|platforms|build-matrix)\.json$/);
 
 export interface ManagerDestinations {
 	primary: ManagerDestinationId;
@@ -86,8 +88,8 @@ export interface ManagerDestinations {
 }
 export interface ManagerSpec {
 	purlType: KnownPackageType | undefined;
-	manifests: readonly RegExp[];
-	markers: readonly RegExp[];
+	manifests: readonly (RegExp | RE2)[];
+	markers: readonly (RegExp | RE2)[];
 	lockfiles: readonly string[];
 	destinations: ManagerDestinations | undefined;
 	versionPolicy: 'equals-execution' | 'free';
@@ -104,7 +106,7 @@ export const managerCatalog = {
 		verifiable: false,
 	},
 	cargo: {
-		manifests: [/(?:^|\/)Cargo\.toml$/],
+		manifests: [re2(/(?:^|\/)Cargo\.toml$/)],
 		markers: [],
 		lockfiles: ['Cargo.lock'],
 		purlType: 'cargo',
@@ -131,7 +133,7 @@ export const managerCatalog = {
 		verifiable: true,
 	},
 	pypi: {
-		manifests: [/(?:^|\/)pyproject\.toml$/],
+		manifests: [re2(/(?:^|\/)pyproject\.toml$/)],
 		markers: [],
 		lockfiles: ['uv.lock'],
 		purlType: 'pypi',
@@ -167,7 +169,7 @@ export const managerCatalog = {
 		verifiable: true,
 	},
 	go: {
-		manifests: [/(?:^|\/)go\.mod$/],
+		manifests: [re2(/(?:^|\/)go\.mod$/)],
 		markers: [],
 		lockfiles: [],
 		purlType: 'golang',
@@ -186,7 +188,7 @@ export const managerCatalog = {
 	},
 	manifest: {
 		manifests: [],
-		markers: [/(?:^|\/)(?:Casks|Formula|bucket)\/[^/]+\.(?:rb|json)$/],
+		markers: [re2(/(?:^|\/)(?:Casks|Formula|bucket)\/[^/]+\.(?:rb|json)$/)],
 		lockfiles: [],
 		purlType: undefined,
 		destinations: undefined,
@@ -194,7 +196,7 @@ export const managerCatalog = {
 		verifiable: false,
 	},
 	workflow: {
-		manifests: [/^\.github\/workflows\/[^/]+\.ya?ml$/],
+		manifests: [re2(/^\.github\/workflows\/[^/]+\.ya?ml$/)],
 		markers: [],
 		lockfiles: [],
 		purlType: undefined,

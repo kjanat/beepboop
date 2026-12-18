@@ -11,6 +11,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
@@ -135,5 +136,5 @@ export function placeholderVersion(version: string | undefined): boolean {
 export function observedVersion(pkg: Package, tag: string, release?: string): string | undefined {
 	const prefix = tagPrefix(pkg.versionSource);
 	if (prefix === undefined) return placeholderVersion(pkg.version) && release !== undefined ? release : pkg.version;
-	return tag.startsWith(prefix) ? tag.slice(prefix.length).replace(/^v/, '') : undefined;
+	return tag.startsWith(prefix) ? tag.slice(prefix.length).replace(re2(/^v/), '') : undefined;
 }

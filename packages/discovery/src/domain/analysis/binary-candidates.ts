@@ -5,10 +5,11 @@ import { supportedTargets } from '@/domain/binary-platforms.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const unixCrates = new Set(['nix', 'uzers', 'users', 'termios', 'daemonize', 'fork', 'pty-process']);
 const windowsRustix = new Set(['std', 'alloc', 'core', 'net', 'event', 'use-libc', 'rustc-dep-of-std']);
-const skippedGo = /(?:^|\/)(?:testdata|vendor|internal|examples?|_[^/]*)(?:\/|$)/;
+const skippedGo = re2(/(?:^|\/)(?:testdata|vendor|internal|examples?|_[^/]*)(?:\/|$)/);
 
 function features(value: unknown): string[] {
 	const list = object(value).features;
@@ -54,7 +55,7 @@ export function cargoBinaryNames(snapshot: Snapshot, manifest: string): string[]
 	for (const path of snapshot.paths) {
 		if (!path.startsWith(binPrefix) || claimed.has(path)) continue;
 		const entry = path.slice(binPrefix.length);
-		const match = /^([^/.][^/]*)\.rs$|^([^/.][^/]*)\/main\.rs$/.exec(entry);
+		const match = re2(/^([^/.][^/]*)\.rs$|^([^/.][^/]*)\/main\.rs$/).exec(entry);
 		const name = match?.[1] ?? match?.[2];
 		if (name) names.add(name);
 	}
@@ -111,9 +112,9 @@ interface GoMain {
 	relative: string;
 }
 function goMainPackages(paths: readonly string[]): GoMain[] {
-	const modules = paths.filter(path => /(?:^|\/)go\.mod$/.test(path)).map(parentDirectory);
+	const modules = paths.filter(path => re2(/(?:^|\/)go\.mod$/).test(path)).map(parentDirectory);
 	return paths.flatMap(path => {
-		if (!/(?:^|\/)main\.go$/.test(path)) return [];
+		if (!re2(/(?:^|\/)main\.go$/).test(path)) return [];
 		const directory = parentDirectory(path);
 		const [module] = modules.filter(entry => !entry || directory === entry || directory.startsWith(`${entry}/`))
 			.sort((a, b) => b.length - a.length);
@@ -122,7 +123,7 @@ function goMainPackages(paths: readonly string[]): GoMain[] {
 		return skippedGo.test(relative) ? [] : [{ module, directory, relative }];
 	});
 }
-const goSource = (path: string) => /(?:^|\/)[^/_.][^/]*\.go$/.test(path) && !path.endsWith('_test.go');
+const goSource = (path: string) => re2(/(?:^|\/)[^/_.][^/]*\.go$/).test(path) && !path.endsWith('_test.go');
 export function goMainSources(paths: readonly string[]): string[] {
 	const directories = new Set(goMainPackages(paths).map(entry => entry.directory));
 	return paths.filter(path => goSource(path) && directories.has(parentDirectory(path)));

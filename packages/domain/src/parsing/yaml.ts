@@ -3,8 +3,9 @@ import type { Document, Node, ParsedNode } from 'yaml';
 import { isScalar, parseDocument, visit } from 'yaml';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-const githubActionsInsertDirectiveKeyPattern = /^\$\{\{\s*insert\s*\}\}$/;
+const githubActionsInsertDirectiveKeyPattern = re2(/^\$\{\{\s*insert\s*\}\}$/);
 
 export function isGithubActionsInsertDirectiveKeyText(keyText: string): boolean {
 	return githubActionsInsertDirectiveKeyPattern.test(keyText);

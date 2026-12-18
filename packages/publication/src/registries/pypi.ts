@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { normalizedProject, projectNamePattern, pypiDiscoverer } from '@/discovery/domain/managers/pypi.ts';
 import { responseJson } from '@/kernel/http/body.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
 import {
 	checkOutcomes,
@@ -11,7 +12,7 @@ import {
 	verificationFailure,
 } from '@/publication/registries/verification.ts';
 
-const projectVersion = /^[0-9A-Za-z.+!-]+$/;
+const projectVersion = re2(/^[0-9A-Za-z.+!-]+$/);
 
 export const pypiManager: Adapter<'pypi'> = {
 	...pypiDiscoverer,

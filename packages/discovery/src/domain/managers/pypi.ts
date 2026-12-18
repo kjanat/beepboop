@@ -9,10 +9,11 @@ import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { parsePackageIdentity } from '@/domain/purl/index.ts';
 import { fileSource } from '@/domain/version-tags.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-export const projectNamePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+export const projectNamePattern = re2(/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/);
 export function normalizedProject(name: string): string {
-	return name.toLowerCase().replace(/[-_.]+/g, '-');
+	return name.toLowerCase().replace(re2(/[-_.]+/g), '-');
 }
 
 export const pypiDiscoverer: DiscovererOf<'pypi'> = {
@@ -48,7 +49,7 @@ export const pypiDiscoverer: DiscovererOf<'pypi'> = {
 		return inventory;
 	},
 	ownsVersionSource: source =>
-		source.kind === 'file' && source.key === 'project.version' && /(?:^|\/)pyproject\.toml$/.test(source.file),
+		source.kind === 'file' && source.key === 'project.version' && re2(/(?:^|\/)pyproject\.toml$/).test(source.file),
 	editVersion({ before, version }) {
 		const after = editTomlVersion(before, heading => heading.trim() === 'project', version);
 		return after === undefined

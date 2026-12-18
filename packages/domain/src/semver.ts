@@ -1,10 +1,11 @@
 import type { SemVer } from '@/domain/version.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const numeric = '0|[1-9][0-9]*';
 const identifier = `${numeric}|[0-9]*[A-Za-z-][0-9A-Za-z-]*`;
 const grammar =
 	`(${numeric})\\.(${numeric})\\.(${numeric})(?:-((?:${identifier})(?:\\.(?:${identifier}))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?`;
-export const semverPattern = new RegExp(`^v?${grammar}$`);
+export const semverPattern = re2(`^v?${grammar}$`);
 export const bareSemverPattern = new RegExp(`^${grammar}$`);
 
 function precedence(version: string): { core: bigint[]; pre: string[] } {
@@ -33,7 +34,7 @@ function precedenceOrder(left: string, right: string): -1 | 0 | 1 {
 		if (x === undefined) return -1;
 		if (y === undefined) return 1;
 		if (x === y) continue;
-		const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+		const xn = re2(/^\d+$/).test(x), yn = re2(/^\d+$/).test(y);
 		if (xn && yn) return BigInt(x) < BigInt(y) ? -1 : 1;
 		if (xn !== yn) return xn ? -1 : 1;
 		return x < y ? -1 : 1;
@@ -43,14 +44,14 @@ function precedenceOrder(left: string, right: string): -1 | 0 | 1 {
 
 /** Binary text ordering equivalent to SemVer precedence; build metadata has no effect. */
 export function precedenceKey(version: string): string | undefined {
-	const normalized = version.replace(/^v/, '');
+	const normalized = version.replace(re2(/^v/), '');
 	if (!bareSemverPattern.test(normalized)) return undefined;
 	const parsed = precedence(normalized);
 	// Fixed-width length prefixes order arbitrary-precision numbers without numeric conversion.
 	const number = (value: string) => `${value.length.toString(16).padStart(16, '0')}${value}`;
 	const core = parsed.core.map(value => number(String(value))).join('!');
 	const pre = parsed.pre.length
-		? `0${parsed.pre.map(value => /^\d+$/.test(value) ? `0${number(value)}` : `1${value}`).join('!')}!`
+		? `0${parsed.pre.map(value => re2(/^\d+$/).test(value) ? `0${number(value)}` : `1${value}`).join('!')}!`
 		: '1';
 	return `${core}!${pre}`;
 }
@@ -58,5 +59,5 @@ export function precedenceKey(version: string): string | undefined {
 export function compareVersions(left: string, right: string): -1 | 0 | 1 {
 	const a = semverPattern.test(left), b = semverPattern.test(right);
 	if (!a || !b) return a === b ? 0 : a ? 1 : -1;
-	return precedenceOrder(left.replace(/^v/, ''), right.replace(/^v/, ''));
+	return precedenceOrder(left.replace(re2(/^v/), ''), right.replace(re2(/^v/), ''));
 }

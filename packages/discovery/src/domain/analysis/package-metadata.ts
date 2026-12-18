@@ -17,7 +17,7 @@ function exists(snapshot: Snapshot, base: string, relative: string): boolean {
 	const { path, escaped } = walkRelative(base, relative);
 	return !escaped && shipped(snapshot).includes(path);
 }
-function beside(snapshot: Snapshot, dir: string, pattern: RegExp): boolean {
+function beside(snapshot: Snapshot, dir: string, pattern: Pick<RegExp, 'test'>): boolean {
 	return shipped(snapshot).some(path =>
 		parentDirectory(path) === dir && pattern.test(path.slice(path.lastIndexOf('/') + 1))
 	);

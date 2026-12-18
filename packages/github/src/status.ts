@@ -6,6 +6,7 @@ import { makeGitHubClient } from '@/github/execute.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface GitHubStatusPageOutage {
 	description: string;
@@ -91,7 +92,7 @@ export function outageLine(outage: GitHubStatusPageOutage): string {
 			: []),
 	];
 	return `${outage.description}: ${parts.join('; ')}. ${outage.page} (${outage.source})`.replace(
-		/[^\x20-\x7e]/g,
+		re2(/[^\x20-\x7e]/g),
 		' ',
 	);
 }

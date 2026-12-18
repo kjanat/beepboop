@@ -1,3 +1,4 @@
+import { re2 } from '@/kernel/text/re2.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 
 const publishCrate = String.raw`crate_status() {
@@ -51,7 +52,7 @@ export function cratePublishCommands(names: string[]): string {
 export function isCratePublishScript(commands: string, name: string): boolean {
 	return commands.startsWith(publishCrate) && commands.split('\n').includes(`publish_crate ${shellQuote(name)}`);
 }
-const plainCrateLine = /^cargo publish --locked --package '([^']+)'$/;
+const plainCrateLine = re2(/^cargo publish --locked --package '([^']+)'$/);
 export function plainCrateNames(commands: string): string[] | undefined {
 	const named = commands.trim().split('\n').map(line => plainCrateLine.exec(line)?.[1]);
 	return named.every((name): name is string => name !== undefined) && new Set(named).size === named.length
@@ -61,5 +62,5 @@ export function plainCrateNames(commands: string): string[] | undefined {
 export function crateScript(commands: string): boolean {
 	const end = commands.lastIndexOf('\n}\n');
 	return commands.startsWith('crate_status() {\n') && commands.includes('\npublish_crate() {\n') && end >= 0
-		&& commands.slice(end + 3).split('\n').every(line => /^publish_crate '[^']+'$/.test(line));
+		&& commands.slice(end + 3).split('\n').every(line => re2(/^publish_crate '[^']+'$/).test(line));
 }

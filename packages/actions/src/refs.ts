@@ -16,6 +16,7 @@ import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
 interface Git {
 	read(...args: string[]): Effect.Effect<string, ActionFailure>;
@@ -35,7 +36,7 @@ function redactGitDiagnostic(value: string, token?: string): string {
 			value = value.replaceAll(secret, '[REDACTED]');
 		}
 	}
-	return value.replace(/(authorization:[ \t]*)[^\r\n]+/gi, '$1[REDACTED]');
+	return value.replace(re2(/(authorization:[ \t]*)[^\r\n]+/gi), '$1[REDACTED]');
 }
 
 function gitFailure(
@@ -69,7 +70,7 @@ function createGit(root: string, token?: string, keyring?: string): Git {
 		run(input, args).pipe(
 			Effect.flatMap(result =>
 				result.ok && args[0] === 'push'
-					&& /bypass(?:ed|ing)?[^\r\n]*(?:rule|protect)|(?:rule|protect)[^\r\n]*bypass/i.test(result.stderr)
+					&& re2(/bypass(?:ed|ing)?[^\r\n]*(?:rule|protect)|(?:rule|protect)[^\r\n]*bypass/i).test(result.stderr)
 					? Effect.fail(
 						new ActionFailure({
 							message: `Git push reported a repository protection bypass; stop and inspect the remote state: ${
@@ -140,7 +141,7 @@ function createTag(git: Git, ref: string, change: RefChange, version: string): E
 
 function publishedTag(git: Git, remote: string, ref: string, change: RefChange): Effect.Effect<boolean, ActionFailure> {
 	return Effect.gen(function*() {
-		if (!(yield* git.read('ls-remote', remote, ref)).split(/\s+/)[0]) return false;
+		if (!splitFields(yield* git.read('ls-remote', remote, ref), re2(/\s+/))[0]) return false;
 		yield* git.read('fetch', '--no-tags', remote, ref);
 		return yield* verifyTag(git, 'FETCH_HEAD', change, 'Published tag differs from the ref plan').pipe(
 			Effect.as(true),
@@ -200,7 +201,7 @@ function prepareAncestry(
 			|| (yield* git.read('rev-parse', `${evidence.ancestryCommit}^{tree}`))
 				!== (yield* git.read('rev-parse', `${evidence.sourceSha}^{tree}`))
 		) return yield* new ActionFailure({ message: 'Distribution ancestry proof differs from the plan' });
-		const current = (yield* git.read('ls-remote', remote, ref)).split(/\s+/)[0];
+		const current = splitFields(yield* git.read('ls-remote', remote, ref), re2(/\s+/))[0];
 		if (current === evidence.expected) return true;
 		if (current === evidence.ancestryCommit) return false;
 		if (current) {
@@ -245,7 +246,9 @@ function publish(plan: RefPlan, git: Git, remote: string): Effect.Effect<RefStat
 			if (change === plan.changes[0] && change.annotated && change.object === undefined) {
 				versionTag = { name: change.name, commit: change.commit, oid: object };
 			}
-			if (plan.distribution && (yield* git.read('ls-remote', remote, ref)).split(/\s+/)[0] === object) continue;
+			if (plan.distribution && splitFields(yield* git.read('ls-remote', remote, ref), re2(/\s+/))[0] === object) {
+				continue;
+			}
 			leases.push(`--force-with-lease=${ref}:${change.expected ?? ''}`);
 			refspecs.push(`${object}:${ref}`);
 		}

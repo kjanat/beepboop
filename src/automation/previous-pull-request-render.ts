@@ -3,6 +3,7 @@ import { GraphQL } from 'effect/graphql';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { marked } from '@/setup/blocks.ts';
 
 const contentEditsSchema = mutableStruct({
@@ -47,7 +48,7 @@ export function previousRender(
 			{ owner, name: repository, number },
 		);
 		const edits = data.repository.pullRequest.userContentEdits.nodes;
-		const bot = (yield* gateway.botIdentity).login.replace(/\[bot\]$/, '');
+		const bot = (yield* gateway.botIdentity).login.replace(re2(/\[bot\]$/), '');
 		const render = edits.find(edit => edit.editor?.login === bot && typeof edit.diff === 'string');
 		return typeof render?.diff === 'string' ? render.diff : current;
 	});

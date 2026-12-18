@@ -7,6 +7,7 @@ import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { resolvePublished } from '@/publication/registries/verify.ts';
 import { adoptionChoices, releaseGraphMarkdown } from '@/setup/adoption.ts';
 import { discoverGitHub } from '@/tooling/discover.ts';
@@ -29,8 +30,9 @@ const fromCheckout = Effect.gen(function*() {
 	const git = (...args: string[]) => command(['git', '-C', root, ...args]);
 	const sha = (yield* git('rev-parse', 'HEAD')).trim();
 	const remote = Bun.spawnSync(['git', '-C', root, 'remote', 'get-url', 'origin']);
-	const name = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(new TextDecoder().decode(remote.stdout).trim())?.[1]
-		?? 'local/inspection';
+	const name =
+		re2(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/).exec(new TextDecoder().decode(remote.stdout).trim())?.[1]
+			?? 'local/inspection';
 	const tags = (yield* git('tag', '--list')).split('\n').filter(Boolean);
 	const entries = (yield* git('ls-tree', '-r', '-z', sha)).split('\0').filter(Boolean).map(line => {
 		const [meta = '', path = ''] = line.split('\t');

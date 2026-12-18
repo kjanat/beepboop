@@ -4,6 +4,7 @@ import { observedTagPrefix } from '@/domain/ref-pattern.ts';
 import type { TagVersionSource } from '@/domain/version-tags.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 interface Stream {
 	readonly name: string;
@@ -17,8 +18,8 @@ export interface CompanionChoices {
 	readonly streams: readonly Stream[];
 }
 
-const releaseVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const code = /(?:^|\/)(?:go\.mod|go\.sum)$|\.go$/;
+const releaseVersion = re2(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+const code = re2(/(?:^|\/)(?:go\.mod|go\.sum)$|\.go$/);
 
 function streamPrefixes(stream: Stream): string[] {
 	return [

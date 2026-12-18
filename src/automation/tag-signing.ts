@@ -6,10 +6,11 @@ import type { RefChange, RefPlan } from '@/domain/refs.ts';
 import { tagObject, tagObjectId, tagPayload } from '@/domain/refs.ts';
 import type { Signer } from '@/github/signing.ts';
 import { TagSigner } from '@/github/signing.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const signingKey = Effect.fnUntraced(function*(signer: Signer) {
 	const identity = yield* signer.identity;
-	const user = /^([^<>\n]+) <([^<>\s]+)>$/.exec(identity.userId);
+	const user = re2(/^([^<>\n]+) <([^<>\s]+)>$/).exec(identity.userId);
 	if (!user?.[1] || !user[2]) return yield* precondition('The signing key needs a user ID with a name and email');
 	const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 	return {
@@ -48,7 +49,9 @@ export class TagSigning extends Context.Service<TagSigning, {
 					) {
 						return yield* precondition('Expected a new signed version tag object');
 					}
-					const parsed = /^([^<>\n]+) <([^<>\s]+)> (\d+) \+0000\n\n([\s\S]+)$/.exec(change.object.slice(prefix.length));
+					const parsed = re2(/^([^<>\n]+) <([^<>\s]+)> (\d+) \+0000\n\n([\s\S]+)$/).exec(
+						change.object.slice(prefix.length),
+					);
 					const seconds = Number(parsed?.[3]);
 					if (
 						!parsed?.[1] || !parsed[2] || !parsed[4] || !Number.isSafeInteger(seconds) || seconds > 8_640_000_000_000

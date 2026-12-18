@@ -3,6 +3,7 @@ import { upstream } from '@/domain/problems/domain-error.ts';
 import { base64 } from '@/kernel/crypto/base64.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { registryRequest } from '@/publication/registries/verification.ts';
 
 const npm = 'https://registry.npmjs.org';
@@ -121,7 +122,7 @@ export function trustedPublisherRun(
 		const invocation = predicate.runDetails.metadata.invocationId;
 		const prefix = `${repo}/actions/runs/`;
 		if (!invocation.startsWith(prefix)) return undefined;
-		const run = invocation.slice(prefix.length).match(/^([1-9][0-9]*)\/attempts\/[1-9][0-9]*$/)?.[1];
+		const run = re2(/^([1-9][0-9]*)\/attempts\/[1-9][0-9]*$/).exec(invocation.slice(prefix.length))?.[1];
 		return subject.name === `pkg:npm/${pkg.replaceAll('%2F', '/')}@${tag}`
 				&& subject.digest.sha512.length === 64 && entry.dist.integrity === `sha512-${base64(subject.digest.sha512)}`
 				&& source.repository === repo && source.path === path

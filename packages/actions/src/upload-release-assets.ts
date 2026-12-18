@@ -18,6 +18,7 @@ import { runMain } from '@/host/main.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function emptyStarter(asset: UploadedReleaseAsset) {
 	return asset.state === 'starter' && asset.size === 0 && asset.digest === null;
@@ -118,7 +119,7 @@ function draftContext(env: Environment, transport: Fetcher) {
 		if (!validRepository(repository)) {
 			return yield* fail('Invalid GITHUB_REPOSITORY');
 		}
-		if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return yield* fail('Invalid release-id');
+		if (!re2(/^[1-9]\d*$/).test(id) || !Number.isSafeInteger(Number(id))) return yield* fail('Invalid release-id');
 		const tag = yield* Effect.fromResult(required(env, 'DRAFT_RELEASE_TAG'));
 		const releasePath = `/repos/${repository}/releases/${id}`;
 		const releaseParams = { ...restRepository(repository), release_id: Number(id) };
@@ -129,7 +130,7 @@ function draftContext(env: Environment, transport: Fetcher) {
 			if (!release.draft || release.id !== Number(id) || release.tag_name !== tag) {
 				return yield* fail(`Release ${id} is not the requested draft`);
 			}
-			const endpoint = release.upload_url.replace(/\{\?name,label\}$/, '');
+			const endpoint = release.upload_url.replace(re2(/\{\?name,label\}$/), '');
 			if (endpoint.toLowerCase() !== `${githubUploadsOrigin}${releasePath}/assets`.toLowerCase()) {
 				return yield* fail('Unexpected GitHub upload URL for this release');
 			}

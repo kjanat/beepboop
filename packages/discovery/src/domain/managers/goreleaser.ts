@@ -12,6 +12,7 @@ import { yaml } from '@/domain/parsing/yaml.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { latestTag, tagSource } from '@/domain/version-tags.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function cargoName(snapshot: Snapshot): unknown {
 	return Result.try(() => parseToml(snapshot.files['Cargo.toml'] ?? '')).pipe(
@@ -35,7 +36,7 @@ function goreleaserProjectName(snapshot: Snapshot, config: Record<string, unknow
 	].find((name): name is string => typeof name === 'string' && name.trim() !== '');
 }
 function literal(value: unknown): string | undefined {
-	return typeof value === 'string' && !value.includes('{{') ? value.replace(/^\/+|\/+$/g, '') : undefined;
+	return typeof value === 'string' && !value.includes('{{') ? value.replace(re2(/^\/+|\/+$/g), '') : undefined;
 }
 function entries(config: Record<string, unknown>, key: string): Record<string, unknown>[] {
 	const value = config[key];

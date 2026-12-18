@@ -1,11 +1,13 @@
+import { re2 } from '@/kernel/text/re2.ts';
+
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const month = months.join('|');
 const time = String.raw`(\d{2}):(\d{2}):(\d{2})`;
-const imfFixdate = new RegExp(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (${month}) (\d{4}) ${time} GMT$`);
-const rfc850Date = new RegExp(
+const imfFixdate = re2(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (${month}) (\d{4}) ${time} GMT$`);
+const rfc850Date = re2(
 	String.raw`^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-(${month})-(\d{2}) ${time} GMT$`,
 );
-const asctimeDate = new RegExp(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (${month}) ([ \d]\d) ${time} (\d{4})$`);
+const asctimeDate = re2(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (${month}) ([ \d]\d) ${time} (\d{4})$`);
 const latest = 8.64e15;
 const fiftyYears = Date.UTC(2050, 0) - Date.UTC(2000, 0);
 
@@ -45,6 +47,6 @@ export function parseHttpDate(value: string, now: number): number | undefined {
 
 export function parseRetryAfter(value: string, now: number): number | undefined {
 	const field = value.trim();
-	const at = /^\d+$/.test(field) ? now + Number(field) * 1000 : parseHttpDate(field, now);
+	const at = re2(/^\d+$/).test(field) ? now + Number(field) * 1000 : parseHttpDate(field, now);
 	return at !== undefined && at <= latest ? at : undefined;
 }

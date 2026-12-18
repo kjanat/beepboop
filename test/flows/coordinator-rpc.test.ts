@@ -5,7 +5,8 @@ test('Durable Object RPC forwards cancellation, preserves domain refusals and hi
 	const built = await Bun.build({
 		entrypoints: [join(import.meta.dir, '../fixtures/rpc/worker.ts')],
 		target: 'browser',
-		external: ['cloudflare:workers'],
+		conditions: ['workerd'],
+		external: ['cloudflare:workers', '*.wasm'],
 	});
 	expect(built.success).toBe(true);
 	const output = built.outputs[0];

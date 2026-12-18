@@ -1,6 +1,7 @@
 import { Result, Schema } from 'effect';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const jobSchema = looseStruct({
 	name: Schema.optional(Schema.Unknown),
@@ -39,7 +40,7 @@ export function workflowJobs(source: string): WorkflowJobs | undefined {
 			return [key, {
 				...(name.includes('${{') ? {} : { display: name }),
 				needs: jobNeeds(job.needs),
-				plain: !/\b(?:always|failure|cancelled)\s*\(|\.result\b/.test(condition),
+				plain: !re2(/\b(?:always|failure|cancelled)\s*\(|\.result\b/).test(condition),
 			}];
 		}),
 	);

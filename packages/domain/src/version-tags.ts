@@ -5,8 +5,9 @@ import { publishable } from '@/domain/package-publication.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { parseSemVer } from '@/domain/version.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-export const majorSuffix = /^v(?:[2-9]|[1-9][0-9]+)$/;
+export const majorSuffix = re2(/^v(?:[2-9]|[1-9][0-9]+)$/);
 
 export const tagVersionSourceSchema = Schema.Struct({ kind: Schema.Literal('tags'), prefix: Schema.String });
 const fileVersionSourceSchema = Schema.Struct({

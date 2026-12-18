@@ -12,6 +12,7 @@ import { latestTag, tagPrefix as sourceTagPrefix } from '@/domain/version-tags.t
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 
 const labels: Record<ObservedDestination, string> = {
@@ -36,7 +37,7 @@ function list(values: string[]): string {
 	return values.map(code).join(', ');
 }
 function bindingName(file: string, taken: Set<string>): string {
-	const stem = slug(file.replace(/\.ya?ml$/, ''));
+	const stem = slug(file.replace(re2(/\.ya?ml$/), ''));
 	let name = identifierPattern.test(stem) && !reservedOperations.some(operation => operation === stem)
 		? stem
 		: `${observedWorkflowPrefix}${stem}`;
@@ -50,7 +51,9 @@ type Observation = { name: string; file: string; ref?: string; publications: str
 
 function branchRef(patterns: readonly string[]): string {
 	const [only] = patterns;
-	return patterns.length === 1 && only !== undefined && /^[\w./-]+$/.test(only) ? `refs/heads/${only}` : 'refs/heads/*';
+	return patterns.length === 1 && only !== undefined && re2(/^[\w./-]+$/).test(only)
+		? `refs/heads/${only}`
+		: 'refs/heads/*';
 }
 
 export function adoptionChoices(
@@ -124,14 +127,14 @@ export function adoptionChoices(
 				if (outcomes.includes(false)) return false;
 				if (outcomes.every(outcome => outcome === true)) return true;
 				const mentions = families.flatMap(family =>
-					[...condition.matchAll(new RegExp(`['"](?:refs/tags/)?${escapeRegExp(family)}`, 'g'))].map(match => {
-						const compared = /^[^()]*\)\s*(==|!=)\s*(true|false)\b/.exec(
+					[...findAll(condition, re2(`['"](?:refs/tags/)?${escapeRegExp(family)}`, 'g'))].map(match => {
+						const compared = re2(/^[^()]*\)\s*(==|!=)\s*(true|false)\b/).exec(
 							condition.slice(match.index + match[0].length),
 						);
 						const flipped = compared ? (compared[1] === '==') === (compared[2] === 'false') : false;
 						return {
 							family,
-							negated: /!\s*\w+\(\s*[^()]*$|!=\s*$/.test(condition.slice(0, match.index)) !== flipped,
+							negated: re2(/!\s*\w+\(\s*[^()]*$|!=\s*$/).test(condition.slice(0, match.index)) !== flipped,
 						};
 					})
 				);
@@ -274,7 +277,7 @@ export function startCommand(stream: StreamProposal, snapshot: Snapshot): string
 		const latest = latestTag(snapshot.tags ?? [], prefix);
 		const next = latest
 			? latest.replace(
-				/^(\d+)\.(\d+)\.(\d+).*$/,
+				re2(/^(\d+)\.(\d+)\.(\d+).*$/),
 				(_, major: string, minor: string, patch: string) => `${major}.${minor}.${Number(patch) + 1}`,
 			)
 			: '0.1.0';

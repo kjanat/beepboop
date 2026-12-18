@@ -3,12 +3,14 @@ import { Effect } from 'effect';
 import { administrator } from '@/auth/admin.ts';
 import { Automation, applicationLayer } from '@/automation/service.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { bindings } from '@/server/bindings.ts';
 import { failure } from '@/server/failure.ts';
 import { dashboardPaths } from '@/server/sections.ts';
 
 export const onRequest = defineMiddleware(async (context, next) => {
-	if (dashboardPaths.has(context.url.pathname.replace(/\/$/, '') || '/')) {
+	const dashboard = dashboardPaths.has(context.url.pathname.replace(re2(/\/$/), '') || '/');
+	if (dashboard) {
 		const refused = await Effect.runPromise(
 			bindings.pipe(
 				Effect.flatMap(env =>
@@ -54,7 +56,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
 		: "'self'";
 	response.headers.set(
 		'Content-Security-Policy',
-		`default-src 'self'; script-src 'self'; style-src ${styleSource}; img-src 'self' data:; connect-src ${connectSource}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+		`default-src 'self'; script-src 'self'${
+			dashboard ? " 'wasm-unsafe-eval'" : ''
+		}; style-src ${styleSource}; img-src 'self' data:; connect-src ${connectSource}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
 	);
 	return response;
 });

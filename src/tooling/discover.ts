@@ -6,6 +6,7 @@ import { snapshotSource } from '@/github/contents.ts';
 import type { GitHubRead } from '@/github/transport.ts';
 import { githubRequests, restEndpoint } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { capture, refuse } from '@/tooling/runtime.ts';
 
 export const discoverGitHub = Effect.fn('discoverGitHub')(function*(
@@ -18,7 +19,7 @@ export const discoverGitHub = Effect.fn('discoverGitHub')(function*(
 	const revision = at < 0 ? undefined : target.slice(at + 1) || undefined;
 	if (!validRepository(name)) return yield* refuse('Expected owner/repository[@ref]');
 	const host = env.GH_HOST?.toLowerCase() || 'github.com';
-	if (!/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/.test(host)) return yield* refuse('Invalid GH_HOST');
+	if (!re2(/^[a-z0-9][a-z0-9.-]*(?::\d+)?$/).test(host)) return yield* refuse('Invalid GH_HOST');
 	const cloud = host === 'github.com' || host.endsWith('.ghe.com');
 	const configured = cloud
 		? env.GH_TOKEN || env.GITHUB_TOKEN

@@ -28,6 +28,7 @@ import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { placeBlock, setupBlock, withStatus } from '@/setup/blocks.ts';
 import { editOnlyMigratesBeginOperationFromPromoteToRelease } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
 
@@ -225,7 +226,7 @@ function setupPullNumber(name: string, url: string): number | undefined {
 	const number = parsed && !parsed.search && !parsed.hash && parsed.pathname.startsWith(prefix)
 		? parsed.pathname.slice(prefix.length)
 		: '';
-	return /^[1-9][0-9]*$/.test(number) ? Number(number) : undefined;
+	return re2(/^[1-9][0-9]*$/).test(number) ? Number(number) : undefined;
 }
 export function setupMerge(
 	gateway: RepositoryGateway,

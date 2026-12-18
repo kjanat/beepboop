@@ -10,6 +10,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { textVersionPattern } from '@/domain/version-files.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function toml(source: string) {
 	return Effect.suspend(() => Result.match(Result.try(() => parseToml(source)), {
@@ -80,10 +81,10 @@ function edit(source: string, rule: StructuredVersionFile, version: string): Eff
 			if (typeof prior !== 'string') return yield* precondition('TOML version field must be a string');
 			let section: string[] = [], count = 0;
 			const result = source.split('\n').map(line => {
-				const heading = line.match(/^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$/);
+				const heading = re2(/^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$/).exec(line);
 				if (heading) section = (heading[1] ?? '').split('.');
-				else if (/^\s*\[/.test(line)) section = ['<unsupported table>'];
-				const match = line.match(/^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*(?:#.*)?\r?)$/);
+				else if (re2(/^\s*\[/).test(line)) section = ['<unsupported table>'];
+				const match = re2(/^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*(?:#.*)?\r?)$/).exec(line);
 				if (!match || !structurallyEqual([...section, ...(match[2] ?? '').split('.')], rule.key)) {
 					return line;
 				}

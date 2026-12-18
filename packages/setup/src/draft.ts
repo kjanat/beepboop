@@ -55,6 +55,7 @@ import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { startCommand } from '@/setup/adoption.ts';
 import { releasePlanHeading } from '@/setup/blocks.ts';
 import { heldNote } from '@/setup/body.ts';
@@ -145,7 +146,7 @@ export function inferredConfiguration(
 	return Effect.gen(function*() {
 		const beginning = new Set(
 			Object.entries(snapshot.files).flatMap(([path, source]) => {
-				const file = /^\.github\/workflows\/([^/]+\.ya?ml)$/.exec(path)?.[1];
+				const file = re2(/^\.github\/workflows\/([^/]+\.ya?ml)$/).exec(path)?.[1];
 				return file && workflowActions(source).has('begin') ? [file] : [];
 			}),
 		);
@@ -979,7 +980,7 @@ function drafted(
 				strategy: stream.prepare?.strategy,
 			}));
 		const revision = choices.actionsRevision ?? 'v1';
-		if (/^v\d+(?:\.\d+)?$/.test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
+		if (re2(/^v\d+(?:\.\d+)?$/).test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
 		const moving = [...actionRefs].filter(ref =>
 			edits.some(edit => isWorkflowPath(edit.path) && edit.after.includes(ref))
 		).sort();

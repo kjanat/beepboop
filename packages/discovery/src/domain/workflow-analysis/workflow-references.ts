@@ -4,12 +4,13 @@ import { disabled, expandStep } from '@/discovery/domain/release-graph/bindings.
 import { localAction } from '@/discovery/domain/release-graph/calls.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 
 export function references(source: unknown, context: 'secrets' | 'vars'): string[] {
 	const text = JSON.stringify(source) ?? '';
 	return [
 		...new Set(
-			[...text.matchAll(new RegExp(`\\b${context}(?:\\.([A-Za-z_][\\w]*)|\\[['"]([A-Za-z_][\\w]*)['"]\\])`, 'g'))].map(
+			[...findAll(text, re2(`\\b${context}(?:\\.([A-Za-z_][\\w]*)|\\[['"]([A-Za-z_][\\w]*)['"]\\])`, 'g'))].map(
 				match => match[1] ?? match[2] ?? '',
 			),
 		),

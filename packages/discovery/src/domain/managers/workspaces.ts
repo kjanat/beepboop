@@ -2,6 +2,7 @@ import { Result } from 'effect';
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 type Read = (path: string) => string | undefined;
 
@@ -63,12 +64,12 @@ export function workspaceMembers(read: Read, paths: readonly string[]): (path: s
 		...strings(Array.isArray(workspaces) ? workspaces : object(workspaces).packages),
 		...strings(Result.isSuccess(pnpm) ? pnpm.success.packages : undefined),
 	];
-	const included = globs.filter(pattern => !pattern.startsWith('!')).map(pattern => pattern.replace(/^\.\//, ''));
+	const included = globs.filter(pattern => !pattern.startsWith('!')).map(pattern => pattern.replace(re2(/^\.\//), ''));
 	const negated = globs.filter(pattern => pattern.startsWith('!')).map(pattern =>
-		pattern.slice(1).replace(/^\.\//, '')
+		pattern.slice(1).replace(re2(/^\.\//), '')
 	);
 	return path =>
-		!/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(path)
+		!re2(/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/).test(path)
 		&& (cargo(path) || inWorkspace(path, included, negated)
 			|| inWorkspace(path, strings(uv.members), strings(uv.exclude)));
 }
@@ -85,7 +86,7 @@ export function nestedUvMembers(read: Read, paths: readonly string[]): (path: st
 		}];
 	});
 	return path =>
-		!/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(path)
+		!re2(/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/).test(path)
 		&& workspaces.some(({ prefix, members, exclude }) =>
 			path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, exclude)
 		);

@@ -13,6 +13,8 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import { generatedJobNames } from '@/setup/workflows/generated-job-names.ts';
@@ -21,13 +23,13 @@ const cratesOperation = decodeSync(configuredOperation, 'crates');
 
 type Stream = SetupChoices['streams'][number];
 
-const lockCommands: [RegExp, string][] = [
-	[/(?:^|\/)Cargo\.lock$/, 'cargo update --workspace'],
-	[/(?:^|\/)package-lock\.json$/, 'npm install --package-lock-only'],
-	[/(?:^|\/)bun\.lock$/, 'bun install'],
-	[/(?:^|\/)pnpm-lock\.yaml$/, 'pnpm install --lockfile-only'],
-	[/(?:^|\/)yarn\.lock$/, 'yarn install --mode update-lockfile'],
-	[/(?:^|\/)uv\.lock$/, 'uv lock'],
+const lockCommands: [RegExp | RE2, string][] = [
+	[re2(/(?:^|\/)Cargo\.lock$/), 'cargo update --workspace'],
+	[re2(/(?:^|\/)package-lock\.json$/), 'npm install --package-lock-only'],
+	[re2(/(?:^|\/)bun\.lock$/), 'bun install'],
+	[re2(/(?:^|\/)pnpm-lock\.yaml$/), 'pnpm install --lockfile-only'],
+	[re2(/(?:^|\/)yarn\.lock$/), 'yarn install --mode update-lockfile'],
+	[re2(/(?:^|\/)uv\.lock$/), 'uv lock'],
 ];
 
 function within(path: string, command: string): string {
@@ -113,11 +115,11 @@ function generatedWorkflowsForObservedTagStream(
 	const released = ({ prefix }: { prefix: string }) => (snapshot.tags ?? []).some(tag => tag.startsWith(prefix));
 	const added = [...crates, ...modules.filter(module => !released(module)).map(({ pkg }) => pkg)].map(packageId);
 	const lockfiles = snapshot.paths.filter(isLockfile);
-	const tests = Object.entries(snapshot.files).filter(([path]) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path))
+	const tests = Object.entries(snapshot.files).filter(([path]) => re2(/^\.github\/workflows\/[^/]+\.ya?ml$/).test(path))
 		.flatMap(([, source]) =>
-			[...source.matchAll(/^\s*(?:-\s+)?run:\s*(cargo test\b[^\n#]*)$/gm)].map(match => match[1]?.trim())
+			[...findAll(source, re2(/^\s*(?:-\s+)?run:\s*(cargo test\b[^\n#]*)$/gm))].map(match => match[1]?.trim())
 		)
-		.filter((command): command is string => !!command && !/\$\{\{/.test(command));
+		.filter((command): command is string => !!command && !re2(/\$\{\{/).test(command));
 	const cargo = crates.length > 0 || stream.packages.some(id => byId.get(id)?.manager === 'cargo');
 	const preparation = version === undefined ? [] : [
 		...lockfiles.flatMap(path => {
@@ -126,7 +128,7 @@ function generatedWorkflowsForObservedTagStream(
 		}),
 		...(cargo
 			? [
-				tests[0] ?? (snapshot.paths.some(path => /(?:^|\/)Cargo\.lock$/.test(path))
+				tests[0] ?? (snapshot.paths.some(path => re2(/(?:^|\/)Cargo\.lock$/).test(path))
 					? 'cargo test --workspace --locked'
 					: 'cargo test --workspace'),
 			]
@@ -221,8 +223,8 @@ function generatedWorkflowsForObservedTagStream(
 			: { release: { file: unusedFile('release-crates', taken), ...publish, tagPrefix } }),
 	};
 	const independent = modules.filter(released).map(({ pkg, prefix }): Stream => {
-		const base = slug(prefix.replace(/\/?v$/, '')) || 'go';
-		const first = /^[a-z]/.test(base) ? base.slice(0, 64) : `go-${base}`.slice(0, 64);
+		const base = slug(prefix.replace(re2(/\/?v$/), '')) || 'go';
+		const first = re2(/^[a-z]/).test(base) ? base.slice(0, 64) : `go-${base}`.slice(0, 64);
 		const name = decodeSync(
 			streamNameSchema,
 			unusedName(first, index => `${first.slice(0, 63 - String(index).length)}-${index}`, taken => names.has(taken)),

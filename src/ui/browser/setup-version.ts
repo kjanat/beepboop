@@ -5,6 +5,7 @@ import type { SetupPlan } from '@/domain/setup-plan.ts';
 import type { VersionFileRule } from '@/domain/version-file-rules.ts';
 import { maximumTextVersionPatternLength } from '@/domain/version-file-rules.ts';
 import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { Refused } from '@/ui/browser/dom.ts';
 import { element, hint, label, rowList, select, text } from '@/ui/browser/setup-controls.ts';
 
@@ -117,7 +118,7 @@ function keyPath(parent: HTMLElement, initial: (string | number)[], format: HTML
 					: refused('Enter an array index of zero or greater.');
 			}
 			if (!name.value()) return refused('Enter a property name for the version field.');
-			if (format.value === 'toml' && !/^[A-Za-z0-9_-]+$/.test(name.value())) {
+			if (format.value === 'toml' && !re2(/^[A-Za-z0-9_-]+$/).test(name.value())) {
 				return refused('Use letters, numbers, underscores or hyphens in a TOML key.');
 			}
 			return Result.succeed(name.value());

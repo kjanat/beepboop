@@ -23,6 +23,7 @@ import {
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const autoMergeSchema = Schema.NullOr(mutableStruct({
 	enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
@@ -51,7 +52,7 @@ function pullRequestNumber(
 		const prefix = `/${repository}/pull/`;
 		if (
 			parsed?.origin !== 'https://github.com' || !parsed.pathname.startsWith(prefix)
-			|| !/^[1-9][0-9]*$/.test(parsed.pathname.slice(prefix.length))
+			|| !re2(/^[1-9][0-9]*$/).test(parsed.pathname.slice(prefix.length))
 		) return yield* precondition(`Invalid ${subject} identity`);
 		return Number(parsed.pathname.slice(prefix.length));
 	});

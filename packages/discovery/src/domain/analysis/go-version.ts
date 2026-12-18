@@ -1,7 +1,8 @@
 import type { UnsettableVersion } from '@/domain/binary-platforms.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|`[^`]*`|'(?:[^'\\\n]|\\.)*'/g;
-const cPath = /^(?:"(?:C|\\x43|\\103|\\u0043|\\U00000043)"|`C`)$/;
+const tokens = re2(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|`[^`]*`|'(?:[^'\\\n]|\\.)*'/g);
+const cPath = re2(/^(?:"(?:C|\\x43|\\103|\\u0043|\\U00000043)"|`C`)$/);
 
 function code(source: string): string {
 	return source.replace(tokens, token =>
@@ -48,8 +49,8 @@ function specs(statement: string, keyword: string): string[] {
 }
 
 function literalType(value: string): string | undefined {
-	const composite = /^(&?)\s*((?:\[[^\]]*\]|map\[[^\]]*\]|\*)*[\p{L}_][\p{L}\p{Nd}_.]*)\s*\{/u.exec(value);
-	if (!composite) return undefined;
+	const composite = re2(/^(&?)\s*((?:\[[^\]]*\]|map\[[^\]]*\]|\*)*[\p{L}_][\p{L}\p{Nd}_.]*)\s*\{/u).exec(value);
+	if (!composite?.[0]) return undefined;
 	const [whole, pointer, type] = composite;
 	let depth = 0;
 	for (let index = whole.length - 1; index < value.length; index += 1) {
@@ -67,24 +68,27 @@ function inferred(value: string, universal: Universal): string | undefined {
 	const literal = literalType(value);
 	if (literal) return literal;
 	if (value === "''") return 'rune';
-	if (/^(?:true|false)$/.test(value)) return universal(value) ? 'bool' : undefined;
-	if (/^[-+]?(?:\d[\d_]*|0[xXbBoO][\da-fA-F_]+)$/.test(value)) return 'int';
-	if (/^[-+]?[\d.][\d_.eE+-]*$/.test(value)) return 'float64';
+	if (re2(/^(?:true|false)$/).test(value)) return universal(value) ? 'bool' : undefined;
+	if (re2(/^[-+]?(?:\d[\d_]*|0[xXbBoO][\da-fA-F_]+)$/).test(value)) return 'int';
+	if (re2(/^[-+]?[\d.][\d_.eE+-]*$/).test(value)) return 'float64';
 	return undefined;
 }
 
 type Found = { kind: 'const' } | { kind: 'var'; type: string; stated: boolean };
 
-const unparenthesized = (type: string) => type.trim().replace(/^\(\s*([\s\S]*?)\s*\)$/, '$1');
+const unparenthesized = (type: string) => type.trim().replace(re2(/^\(\s*([\s\S]*?)\s*\)$/), '$1');
 
 const specNames = (spec: string) =>
-	/^[\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*/u.exec(spec)?.[0].split(',').map(name => name.trim())
+	re2(/^[\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*/u).exec(spec)?.[0]?.split(',').map(name =>
+		name.trim()
+	)
 		?? [];
 
 function declared(constant: boolean, spec: string, universal: Universal): Found | undefined {
-	const parsed = /^([\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*)\s*([^=]*?)\s*(?:=\s*([\s\S]*))?$/u.exec(
-		spec,
-	);
+	const parsed = re2(/^([\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*)\s*([^=]*?)\s*(?:=\s*([\s\S]*))?$/u)
+		.exec(
+			spec,
+		);
 	const index = specNames(spec).indexOf('version');
 	if (index < 0) return undefined;
 	if (constant) return { kind: 'const' };
@@ -154,8 +158,8 @@ const importsC = (list: readonly string[]) =>
 	);
 
 function built(file: string, list: readonly string[], source: string): boolean {
-	return !constrainedName(file) && !/^\s*\/\/(?:go:build|\s*\+build)\s/m.test(source)
-		&& /^package\s+main$/.test(list[0] ?? '') && !importsC(list);
+	return !constrainedName(file) && !re2(/^\s*\/\/(?:go:build|\s*\+build)\s/m).test(source)
+		&& re2(/^package\s+main$/).test(list[0] ?? '') && !importsC(list);
 }
 
 function declaration(list: readonly string[], universal: Universal): Found | undefined {
@@ -177,7 +181,7 @@ function typeDeclarations(list: readonly string[]): [string, TypeDeclaration][] 
 	return list.flatMap(statement =>
 		/^type(?![\p{L}\p{Nd}_])/u.test(statement)
 			? specs(statement, 'type').flatMap((spec): [string, TypeDeclaration][] => {
-				const match = /^([\p{L}_][\p{L}\p{Nd}_]*)\s*(=?)\s*([\s\S]+)$/u.exec(spec);
+				const match = re2(/^([\p{L}_][\p{L}\p{Nd}_]*)\s*(=?)\s*([\s\S]+)$/u).exec(spec);
 				return match?.[1] && match[3] ? [[match[1], { alias: match[2] === '=', target: match[3] }]] : [];
 			})
 			: []

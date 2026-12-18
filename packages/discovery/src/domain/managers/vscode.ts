@@ -5,8 +5,9 @@ import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { fileSource } from '@/domain/version-tags.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-const identifier = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const identifier = re2(/^[A-Za-z0-9][A-Za-z0-9-]*$/);
 
 export const vscodeDiscoverer: DiscovererOf<'vscode'> = {
 	name: 'vscode',

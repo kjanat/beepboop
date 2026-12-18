@@ -18,6 +18,7 @@ import { isJson } from '@/kernel/http/json-requests.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const modes = [
 	'start',
@@ -82,7 +83,7 @@ function json(source: string): Result.Result<unknown, ActionFailure> {
 	return attempt((): unknown => JSON.parse(source));
 }
 
-const permissionInput = /^permission-([a-z]+(?:-[a-z]+)*)$/;
+const permissionInput = re2(/^permission-([a-z]+(?:-[a-z]+)*)$/);
 export const defaultTokenPermissions: Readonly<Record<string, 'read' | 'write'>> = {
 	contents: 'write',
 	pull_requests: 'write',
@@ -117,7 +118,8 @@ function publication(value: unknown, now: number): Result.Result<unknown, Invali
 		const entry = yield* record(value);
 		if (entry.outcome !== 'rate-limited') return value;
 		const field = yield* text(entry.retryAfter);
-		const retryAfter = parseRetryAfter(field, now) ?? (/^\d+$/.test(field.trim()) ? Number.NaN : Date.parse(field));
+		const retryAfter = parseRetryAfter(field, now)
+			?? (re2(/^\d+$/).test(field.trim()) ? Number.NaN : Date.parse(field));
 		if (Number.isNaN(retryAfter)) return yield* refuse('A rate-limited publication needs a Retry-After value');
 		return { ...entry, retryAfter: new Date(retryAfter).toISOString() };
 	});

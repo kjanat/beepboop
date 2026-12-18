@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
+import type { BunPlugin } from 'bun';
 import { Effect } from 'effect';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, refuse } from '@/tooling/runtime.ts';
@@ -17,6 +18,27 @@ export const entrypoints = [
 	'upload-release-assets',
 ] as const;
 
+export const embeddedRe2: BunPlugin = {
+	name: 'embedded-re2',
+	setup(build) {
+		build.onResolve({ filter: /^@kjanat\/re2-wasm$/ }, () => ({ path: 're2', namespace: 'embedded-re2' }));
+		build.onLoad({ filter: /^re2$/, namespace: 'embedded-re2' }, async () => {
+			const module = Bun.resolveSync('@kjanat/re2-wasm/module', root);
+			const wasm = await Bun.file(Bun.resolveSync('@kjanat/re2-wasm/re2.wasm', root)).arrayBuffer();
+			return {
+				loader: 'js',
+				contents: `
+import { initializeRE2 } from ${JSON.stringify(module)};
+const module = await WebAssembly.compile(Buffer.from(${
+	JSON.stringify(Buffer.from(wasm).toString('base64'))
+}, 'base64'));
+export const RE2 = await initializeRE2(module);
+`,
+			};
+		});
+	},
+};
+
 export function bundleRuntime(output: string): Effect.Effect<void, ToolFailure> {
 	return Effect.gen(function*() {
 		yield* attemptPromise(() => mkdir(output, { recursive: true }));
@@ -27,6 +49,7 @@ export function bundleRuntime(output: string): Effect.Effect<void, ToolFailure> 
 			sourcemap: 'linked',
 			naming: '[name].ts',
 			tsconfig: join(root, 'tsconfig.json'),
+			plugins: [embeddedRe2],
 		}));
 		if (!result.success || result.outputs.length !== entrypoints.length * 2) {
 			return yield* refuse(`Bundling action runtimes failed: ${result.logs.join('\n')}`);

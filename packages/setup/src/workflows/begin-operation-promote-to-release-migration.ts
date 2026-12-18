@@ -8,11 +8,12 @@ import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { WorkflowAccess } from '@/setup/draft.ts';
 
-const beginActionReferenceAtAnyRef = /^kjanat\/beepboop\/actions\/begin@[^\s@]+$/;
-const workflowFilePath = /^\.github\/workflows\/[^/]+\.ya?ml$/;
-const compositeActionFilePath = /^\.github\/actions\/(?:[^/]+\/)*action\.ya?ml$/;
+const beginActionReferenceAtAnyRef = re2(/^kjanat\/beepboop\/actions\/begin@[^\s@]+$/);
+const workflowFilePath = re2(/^\.github\/workflows\/[^/]+\.ya?ml$/);
+const compositeActionFilePath = re2(/^\.github\/actions\/(?:[^/]+\/)*action\.ya?ml$/);
 const releaseOperationSpellingOfPromoteOperationSpelling: ReadonlyMap<string, string> = new Map([
 	[previousReleaseStageName, releaseOperation],
 	[`"${previousReleaseStageName}"`, `"${releaseOperation}"`],

@@ -9,6 +9,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 
 export const defaultBinaryTargets = [
 	'linux-amd64',
@@ -59,7 +60,9 @@ export type AssetPlaceholder = (typeof assetPlaceholders)[number];
 const asset = refined(
 	Schema.String.check(matchesPattern(/^(?:[\w.-]|\{[\w.]+\})+$/)),
 	value =>
-		[...value.matchAll(/\{([\w.]+)\}/g)].every(([, key]) => assetPlaceholders.some(placeholder => placeholder === key)),
+		[...findAll(value, re2(/\{([\w.]+)\}/g))].every(([, key]) =>
+			assetPlaceholders.some(placeholder => placeholder === key)
+		),
 	'Unknown asset placeholder',
 );
 export const binaryBuild = Schema.Union([
@@ -359,7 +362,7 @@ export function supportedTargets(toolchain: 'go' | 'cargo'): BinaryTarget[] {
 
 export function binaryAssetName(build: BinaryBuild, target: BinaryTarget): string {
 	const names: Record<string, string> = { ...platforms[target].names, name: build.name, version: '{version}' };
-	return build.asset.replace(/\{([\w.]+)\}/g, (_, key: string) => names[key] ?? '');
+	return build.asset.replace(re2(/\{([\w.]+)\}/g), (_, key: string) => names[key] ?? '');
 }
 
 export interface BinaryLeg {

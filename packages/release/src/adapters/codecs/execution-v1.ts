@@ -29,6 +29,7 @@ import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
 import { storedWithDistTags } from '@/persistence/codecs/dist-tag.ts';
 import { identity, pkg } from '@/persistence/codecs/v1.ts';
@@ -356,7 +357,7 @@ export function identifyExecution(execution: Execution): Execution {
 	};
 }
 export function currentState(execution: Execution): Execution {
-	const actor = execution.reason?.match(/^Cancelled by (.+)$/)?.[1];
+	const actor = re2(/^Cancelled by (.+)$/).exec(execution.reason ?? '')?.[1];
 	if (execution.state === 'cancelled' && execution.cancelledBy === undefined && actor !== undefined) {
 		return { ...execution, cancelledBy: parseActor(actor) };
 	}

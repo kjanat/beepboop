@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { repositoryNameText } from '@/domain/repository-name.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const systemComponents = ['beepboop', 'winget'] as const;
 export type SystemComponent = (typeof systemComponents)[number];
@@ -102,7 +103,7 @@ function identifier(digits: string | undefined): number | undefined {
 }
 
 function parseRun(value: string): Actor | undefined {
-	const run = /^run:(?:([1-9][0-9]*):)?([1-9][0-9]*)(?::([1-9][0-9]*))?$/.exec(value);
+	const run = re2(/^run:(?:([1-9][0-9]*):)?([1-9][0-9]*)(?::([1-9][0-9]*))?$/).exec(value);
 	const runId = identifier(run?.[2]);
 	if (runId === undefined) return undefined;
 	if (run?.[1] === undefined && run?.[3] === undefined) return { kind: 'run', runId };
@@ -113,7 +114,7 @@ function parseRun(value: string): Actor | undefined {
 		: { kind: 'run', runId, repositoryId, runAttempt };
 }
 
-const actionStartPattern = new RegExp(`^github-actions:(${repositoryNameText})#([1-9][0-9]*)$`);
+const actionStartPattern = re2(`^github-actions:(${repositoryNameText})#([1-9][0-9]*)$`);
 
 function parseActionStart(value: string): Actor | undefined {
 	const start = actionStartPattern.exec(value);
@@ -126,12 +127,12 @@ function parseActionStart(value: string): Actor | undefined {
 export function parseActor(value: string): Actor {
 	const run = parseRun(value) ?? parseActionStart(value);
 	if (run) return run;
-	const setup = /^setup:(.+)$/.exec(value)?.[1];
+	const setup = re2(/^setup:(.+)$/).exec(value)?.[1];
 	if (setup) return { kind: 'setup', execution: setup };
 	if (value === setupPublishingActor) return { kind: 'setup-publishing' };
-	const login = /^merge:([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)$/.exec(value)?.[1];
+	const login = re2(/^merge:([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)$/).exec(value)?.[1];
 	if (login) return { kind: 'merge', login };
-	const destination = /^notify:(.+)$/.exec(value)?.[1];
+	const destination = re2(/^notify:(.+)$/).exec(value)?.[1];
 	if (destination) return { kind: 'notification', destination };
 	const component = systemComponents.find(name => name === value);
 	return component ? { kind: 'system', component } : { kind: 'admin', subject: value };

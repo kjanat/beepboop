@@ -9,6 +9,7 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const precedence = ['jsr.json', 'jsr.jsonc', 'deno.json', 'deno.jsonc'];
 function rank(path: string): number {
@@ -31,7 +32,7 @@ export const jsrDiscoverer: DiscovererOf<'jsr'> = {
 			const source = snapshot.files[path] ?? '';
 			const errors: ParseError[] = [];
 			const manifest = object(parse(source, errors, { allowTrailingComma: true }));
-			const deno = /(?:^|\/)deno\.jsonc?$/.test(path);
+			const deno = re2(/(?:^|\/)deno\.jsonc?$/).test(path);
 			if (deno && !errors.length && manifest.name === undefined) continue;
 			inventory.managers = ['jsr'];
 			if (errors.length || typeof manifest.name !== 'string' || !jsrPackageNamePattern.test(manifest.name)) {
@@ -59,7 +60,7 @@ export const jsrDiscoverer: DiscovererOf<'jsr'> = {
 		return inventory;
 	},
 	ownsVersionSource: source =>
-		source.kind === 'file' && source.key === 'version' && /(?:^|\/)(?:jsr|deno)\.jsonc?$/.test(source.file),
+		source.kind === 'file' && source.key === 'version' && re2(/(?:^|\/)(?:jsr|deno)\.jsonc?$/).test(source.file),
 	editVersion({ before, version }) {
 		const indent = jsonIndent(before);
 		return fromSync(() =>

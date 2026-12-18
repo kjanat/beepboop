@@ -12,6 +12,7 @@ import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { PublishingCheck } from '@/domain/setup-plan.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
 
@@ -95,7 +96,7 @@ export function checkPublishing(
 								return yield* precondition(`Environment variable vars.${name} is missing`);
 							}
 							environment = (environment ?? '').replace(
-								new RegExp(`\\$\\{\\{\\s*vars\\.${name}\\s*\\}\\}`, 'g'),
+								re2(`\\$\\{\\{\\s*vars\\.${name}\\s*\\}\\}`, 'g'),
 								variable.value,
 							);
 						}
@@ -138,7 +139,7 @@ export function checkPublishing(
 						);
 					}
 					const oidc = usedActions(snapshot, raw.steps).some(action =>
-						/^rust-lang\/crates-io-auth-action@/.test(action)
+						re2(/^rust-lang\/crates-io-auth-action@/).test(action)
 					);
 					if (!oidc) return;
 					const allowed = publisher.oidc;
@@ -151,7 +152,9 @@ export function checkPublishing(
 					);
 					const steps = Array.isArray(raw.steps) ? raw.steps.map(object) : [];
 					const tokenSources = [document?.env, raw.env, ...steps.map(step => step.env)].flatMap(env =>
-						Object.entries(object(env)).filter(([key]) => /^CARGO_REGISTR(?:Y_TOKEN|IES_CRATES_IO_TOKEN)$/.test(key))
+						Object.entries(object(env)).filter(([key]) =>
+							re2(/^CARGO_REGISTR(?:Y_TOKEN|IES_CRATES_IO_TOKEN)$/).test(key)
+						)
 							.map(([, value]) => value)
 					);
 					const published = selected.filter(id => versions.get(id)?._tag === 'Published');

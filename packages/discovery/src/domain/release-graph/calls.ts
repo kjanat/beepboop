@@ -12,6 +12,7 @@ import {
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface WorkflowDocument {
 	file: string;
@@ -27,7 +28,7 @@ export interface WorkflowCall {
 	guard?: string;
 }
 
-const workflowYamlFilePattern = new RegExp(`^${escapeRegExp(workflowDirectory)}[^/]+\\.ya?ml$`);
+const workflowYamlFilePattern = re2(`^${escapeRegExp(workflowDirectory)}[^/]+\\.ya?ml$`);
 
 export function workflowDocuments(files: Iterable<readonly [string, string]>): WorkflowDocument[] {
 	return [...files].flatMap(([path, source]) => {
@@ -49,7 +50,7 @@ export function workflowEvents(document: Record<string, unknown>): string[] {
 }
 
 export function ownWorkflow(uses: string, repository: string): { file: string; ref?: string } | undefined {
-	const match = new RegExp(
+	const match = re2(
 		`^(?:\\./|\\$/|${escapeRegExp(repository)}/)${escapeRegExp(workflowDirectory)}([^@]+?)(?:@(.+))?$`,
 		'i',
 	)
@@ -60,7 +61,7 @@ export function ownWorkflow(uses: string, repository: string): { file: string; r
 }
 
 export function localAction(uses: string): string | undefined {
-	return /^(?:\.\/|\$\/)(.+?)\/?$/.exec(uses)?.[1];
+	return re2(/^(?:\.\/|\$\/)(.+?)\/?$/).exec(uses)?.[1];
 }
 
 export function liveJobs(document: Record<string, unknown>): [string, Record<string, unknown>][] {

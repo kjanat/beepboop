@@ -2,9 +2,10 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { purlDefinitions } from '@/domain/purl/index.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function registryAddress(raw: string): string | undefined {
-	return URL.parse(raw)?.href.replace(/\/$/, '');
+	return URL.parse(raw)?.href.replace(re2(/\/$/), '');
 }
 
 /** Only known registries have a public package-page URL template. */

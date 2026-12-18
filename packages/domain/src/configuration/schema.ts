@@ -77,6 +77,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
 export const bindingModes = ['observe', 'dispatch'] as const;
 export type BindingMode = (typeof bindingModes)[number];
@@ -200,7 +201,7 @@ const packageReferences = mutableArray(packageReference);
 
 export const utcCronMessage = 'Schedules use five-field UTC cron';
 export function fiveFieldCron(value: string): boolean {
-	return value.trim().split(/\s+/).length === 5;
+	return splitFields(value.trim(), re2(/\s+/)).length === 5;
 }
 export function parseUtcCron(value: string): CronExpression {
 	return CronExpressionParser.parse(value, { tz: 'UTC' });

@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { goreleaserDiscoverer } from '@/discovery/domain/managers/goreleaser.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { restRepository } from '@/github/transport.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { VerificationContext } from '@/publication/registries/context.ts';
 import type { CheckOutcome, LookupOutcome } from '@/publication/registries/outcome.ts';
@@ -14,7 +15,7 @@ function verifyRelease(
 	context: VerificationContext | undefined,
 ): Effect.Effect<CheckOutcome> {
 	if (!context) return Effect.succeed(VerificationOutcome.Unverifiable());
-	const tag = `v${publication.version.replace(/^v/, '')}`;
+	const tag = `v${publication.version.replace(re2(/^v/), '')}`;
 	const url = `https://github.com/${context.repository}/releases/tag/${encodeURIComponent(tag)}`;
 	const result = checkOutcomes(publication, url);
 	return context.github('GET /repos/{owner}/{repo}/releases/tags/{tag}', { ...restRepository(context.repository), tag })
@@ -47,8 +48,8 @@ export const goreleaserManager: Adapter<'goreleaser'> = {
 			Effect.map((found): LookupOutcome => {
 				if (found === null) return VerificationOutcome.Missing({ url });
 				const tag = object(found).tag_name;
-				return typeof tag === 'string' && /^v?\d+\.\d+\.\d+/.test(tag)
-					? VerificationOutcome.Published({ version: tag.replace(/^v/, '') })
+				return typeof tag === 'string' && re2(/^v?\d+\.\d+\.\d+/).test(tag)
+					? VerificationOutcome.Published({ version: tag.replace(re2(/^v/), '') })
 					: VerificationOutcome.LookupFailed({ url, reason: 'no valid version' });
 			}),
 			Effect.orElseSucceed(() => VerificationOutcome.LookupFailed({ url, reason: 'request failed' })),

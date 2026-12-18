@@ -9,6 +9,7 @@ import type {
 import { downstreamManifestFile, downstreamManifestKey, isDownstreamManifestOutcome } from '@/domain/destinations.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import type { WinGetSubmission, WinGetSubmissionState } from '@/domain/winget-submission.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import { winGetSubmissionPullRequest } from '@/publication/winget/submission.ts';
 
@@ -66,7 +67,7 @@ export function destinationHref(
 ): string | undefined {
 	const version = outcome.state === 'published' ? outcome.version : undefined;
 	const reference = pkg.manager === 'goreleaser' && outcome.destination === 'github-release' && version
-		? `v${version.replace(/^v/, '')}`
+		? `v${version.replace(re2(/^v/), '')}`
 		: version;
 	return registryHref(outcome.destination, pkg.name, reference, repository);
 }

@@ -25,6 +25,8 @@ import {
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const longestTitle = 72;
 
@@ -154,7 +156,7 @@ function leafChanges(before: Record<string, unknown>, after: Record<string, unkn
 		.filter(path => !structurallyEqual(old.get(path), next.get(path)))
 		.map(path => ({ path, before: old.get(path), after: next.get(path) }));
 }
-const setupPath = /(?:^|\.)setup(?:\.|$)/;
+const setupPath = re2(/(?:^|\.)setup(?:\.|$)/);
 const renamedLine =
 	'Renames the settings to their current names: `publishWhen`, `versionLands`, `startFrom`, `mustPublish`, `versionScope` and `existingTriggers`.';
 function readable(document: Record<string, unknown>): Record<string, unknown> {
@@ -163,13 +165,13 @@ function readable(document: Record<string, unknown>): Record<string, unknown> {
 function renamesSettings(source: string, document: Record<string, unknown>): boolean {
 	return !!source && !structurallyEqual(document, readable(document));
 }
-const labelled: { pattern: RegExp; label: string }[] = [
-	{ pattern: /^streams\.[^.]+\.release\.publishWhen$/, label: 'publishWhen' },
-	{ pattern: /^streams\.[^.]+\.startFrom$/, label: 'startFrom' },
-	{ pattern: /^streams\.[^.]+\.prepare\.versionLands$/, label: 'versionLands' },
-	{ pattern: /^streams\.[^.]+\.prepare\.versionPrMerge$/, label: 'versionPrMerge' },
-	{ pattern: /(?:^|\.)publications$|^managers$/, label: 'publications' },
-	{ pattern: /^streams\.[^.]+\.workflows\.[^.]+\.needs(?:Jobs)?$/, label: 'workflow order' },
+const labelled: { pattern: RegExp | RE2; label: string }[] = [
+	{ pattern: re2(/^streams\.[^.]+\.release\.publishWhen$/), label: 'publishWhen' },
+	{ pattern: re2(/^streams\.[^.]+\.startFrom$/), label: 'startFrom' },
+	{ pattern: re2(/^streams\.[^.]+\.prepare\.versionLands$/), label: 'versionLands' },
+	{ pattern: re2(/^streams\.[^.]+\.prepare\.versionPrMerge$/), label: 'versionPrMerge' },
+	{ pattern: re2(/(?:^|\.)publications$|^managers$/), label: 'publications' },
+	{ pattern: re2(/^streams\.[^.]+\.workflows\.[^.]+\.needs(?:Jobs)?$/), label: 'workflow order' },
 ];
 function configurationLabel(path: string): string {
 	if (setupPath.test(path)) return 'setup in beepboop.json';
@@ -219,7 +221,7 @@ function effect(path: string, after: unknown): string | undefined {
 		const merge = versionPrMerges.find(value => value === after);
 		return merge && versionPrMergeSentences[merge];
 	}
-	if (/\.startFrom$/.test(path) && Array.isArray(after) && after.length) return startFromEffect;
+	if (re2(/\.startFrom$/).test(path) && Array.isArray(after) && after.length) return startFromEffect;
 	if (
 		path.endsWith('publications') && Array.isArray(after)
 		&& after.some(value => typeof value === 'string' && value.startsWith('github-release:'))
@@ -227,7 +229,7 @@ function effect(path: string, after: unknown): string | undefined {
 	return undefined;
 }
 function behaviour({ path, before, after }: LeafChange): string {
-	const subject = `\`${path.replace(/^streams\.[^.]+\./, '')}\``;
+	const subject = `\`${path.replace(re2(/^streams\.[^.]+\./), '')}\``;
 	if (path.split('.').includes('credentials')) return `${subject} changes.`;
 	const consequence = effect(path, after);
 	return `${subject}: ${valueChange(before, after)}.${consequence ? ` ${consequence}` : ''}`;
@@ -253,7 +255,7 @@ export function behaviourChanges(edits: Edit[]): string[] {
 					recordsSetup = true;
 					continue;
 				}
-				const stream = /^streams\.([^.]+)\./.exec(change.path)?.[1];
+				const stream = re2(/^streams\.([^.]+)\./).exec(change.path)?.[1];
 				add(stream ? `\`${stream}\`` : 'Repository', behaviour(change));
 			}
 			if (renamesSettings(edit.before, documents.before)) add('Repository', renamedLine);

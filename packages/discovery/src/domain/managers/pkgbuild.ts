@@ -2,9 +2,10 @@ import type { DownstreamManifest } from '@/domain/destinations.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 
-const aurName = /^[a-z0-9@_+][a-z0-9@._+-]*$/;
-export const pkgbuildFile = /(?:^|\/)PKGBUILD$/;
+const aurName = re2(/^[a-z0-9@_+][a-z0-9@._+-]*$/);
+export const pkgbuildFile = re2(/(?:^|\/)PKGBUILD$/);
 
 export function pkgbuildDownstreamManifests(
 	snapshot: Snapshot,
@@ -13,7 +14,7 @@ export function pkgbuildDownstreamManifests(
 	const diagnostics: Diagnostic[] = [];
 	for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 		if (!pkgbuildFile.test(path)) continue;
-		const values = [...source.matchAll(/^pkgname=(.*)$/gm)].map(match => match[1]?.trim() ?? '');
+		const values = [...findAll(source, re2(/^pkgname=(.*)$/gm))].map(match => match[1]?.trim() ?? '');
 		const [value] = values;
 		if (values.length !== 1 || value === undefined) {
 			diagnostics.push(fileProblem(path, 'invalid-manifest', `expected exactly one pkgname assignment`));

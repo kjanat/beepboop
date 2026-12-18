@@ -9,7 +9,7 @@ import { watchedRegistries } from '@/domain/watched-registries.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, matchesPattern, mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
 
-const packageNames: Record<WatchedRegistry, RegExp> = {
+const packageNames: Record<WatchedRegistry, Pick<RegExp, 'test'>> = {
 	npm: npmPackageNamePattern,
 	jsr: jsrPackageNamePattern,
 };

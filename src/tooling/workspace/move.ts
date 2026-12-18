@@ -2,6 +2,7 @@ import { lstat, mkdir, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative } from 'node:path';
 import { Effect } from 'effect';
 import { findNodeAtLocation, parseTree } from 'jsonc-parser';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, captureMatches, checkArguments, main, refuse, run } from '@/tooling/runtime.ts';
 import type { Workspace } from '@/tooling/workspace/manifests.ts';
@@ -291,7 +292,7 @@ const aliasEdit = Effect.fn('aliasEdit')(function*(root: string, aliases: readon
 	const last = tree && findNodeAtLocation(tree, ['compilerOptions', 'paths'])?.children?.at(-1);
 	if (!last) return { path, original: text, text, problem: 'tsconfig.json has no compilerOptions.paths entries' };
 	const end = last.offset + last.length;
-	const indent = /[\t ]*$/.exec(text.slice(0, last.offset))?.[0] ?? '';
+	const indent = re2(/[\t ]*$/).exec(text.slice(0, last.offset))?.[0] ?? '';
 	const lines = aliases.map(alias => `,\n${indent}${JSON.stringify(alias.pattern)}: ${JSON.stringify(alias.targets)}`);
 	return {
 		path,
@@ -416,9 +417,9 @@ export const move = Effect.fn('move')(function*(
 					})
 				),
 			);
-		const boundary = new RegExp(`(?<![\\w./-])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+		const boundary = new RegExp(`(?<![\\w./-])${from.replace(re2(/[.*+?^${}()|[\]\\]/g), '\\$&')}`);
 		for (const line of found.split('\n')) {
-			const content = /^[^:]*:\d+:(.*)$/.exec(line)?.[1];
+			const content = re2(/^[^:]*:\d+:(.*)$/).exec(line)?.[1];
 			if (content !== undefined && boundary.test(content)) mentions.add(line);
 		}
 	}

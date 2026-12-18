@@ -1,3 +1,4 @@
+import { re2 } from '@/kernel/text/re2.ts';
 export const sections = [
 	'overview',
 	'repositories',
@@ -83,7 +84,7 @@ export const sectionPages = {
 } as const satisfies Record<Section, SectionPage>;
 
 export function sectionAt(path: string): Section | undefined {
-	const normalized = path.replace(/\/$/, '') || '/';
+	const normalized = path.replace(re2(/\/$/), '') || '/';
 	return sections.find(entry => sectionPages[entry].path === normalized);
 }
 

@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface BotIdentity {
 	login: string;
@@ -6,7 +7,7 @@ export interface BotIdentity {
 	email: string;
 }
 
-const appSlugPattern = /^[a-z0-9-]+$/;
+const appSlugPattern = re2(/^[a-z0-9-]+$/);
 const botLoginPattern = /^[a-z0-9-]+\[bot\]$/;
 
 export function botLogin(slug: string): Option.Option<string> {

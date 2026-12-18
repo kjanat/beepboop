@@ -29,6 +29,8 @@ import type { Snapshot } from '@/domain/inventory.ts';
 import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { findAll, re2, splitFields } from '@/kernel/text/re2.ts';
 
 const observedDestinations = [
 	'npm',
@@ -101,81 +103,91 @@ export interface Workflow {
 
 interface Pattern {
 	destination: ObservedDestination;
-	command?: RegExp;
-	action?: RegExp;
+	command?: RegExp | RE2;
+	action?: RegExp | RE2;
 }
 const patterns: readonly Pattern[] = [
 	{
 		destination: 'npm',
 		command:
 			/\b(?:npm|pnpm|yarn|bun)(?:@[\w.]+)?\s+(?:(?!(?:exec|dlx|x|run|run-script|--)(?:\s|$))[^\s|;&]+\s+)*publish(?![\w:-])|\bargs=\(publish\b|\bchangesets?\s+publish\b|\bsemantic-release\b(?![\w/-])|\blerna\s+publish\b|\bnx\s+release(?:\s+publish)?\b/,
-		action: /^JS-DevTools\/npm-publish@/,
+		action: re2(/^JS-DevTools\/npm-publish@/),
 	},
 	{
 		destination: 'jsr',
-		command:
+		command: re2(
 			/\b(?:jsr|deno)\s+publish\b|\b(?:npx|bunx|pnpm\s+dlx|yarn\s+dlx)\s+(?:(?:-y|--yes)\s+)?jsr(?:@[\w.-]+)?\s+publish\b/,
+		),
 	},
 	{
 		destination: 'crates-io',
 		command:
 			/\bcargo\s+(?:\+\S+\s+)?publish\b|\bcargo(?:-release|\s+release)\b(?=[^\n;&|]*(?:--execute\b|\s-x(?:\s|$)))|\bcargo\s+(?:workspaces|ws)\s+publish\b/,
-		action: /^katyo\/publish-crates@/,
+		action: re2(/^katyo\/publish-crates@/),
 	},
 	{
 		destination: 'pypi',
-		command:
+		command: re2(
 			/\btwine\s+upload\b|\buv\s+publish\b|\bmaturin\s+(?:publish|upload)\b|\b(?:poetry|flit|hatch|pdm)\s+publish\b/,
-		action: /^pypa\/gh-action-pypi-publish@/,
+		),
+		action: re2(/^pypa\/gh-action-pypi-publish@/),
 	},
 	{
 		destination: 'oci',
-		command:
+		command: re2(
 			/\bdocker\s+(?:image\s+)?push\b|\bdocker\s+buildx\s+(?:build|bake)\b[^\n]*--push\b|\bdocker\s+buildx\s+imagetools\s+create\b|\b(?:skopeo|crane)\s+copy\b|\bcrane\s+push\b|\bpodman\s+push\b|\boras\s+manifest\s+push\b/,
-		action: /^(?:docker\/build-push-action|redhat-actions\/push-to-registry)@/,
+		),
+		action: re2(/^(?:docker\/build-push-action|redhat-actions\/push-to-registry)@/),
 	},
-	{ destination: 'oci-artifact', command: /\boras\s+(?:push|attach|blob\s+push)\b/ },
-	{ destination: 'go-proxy', command: /\/@v\/[^\s"']+\.(?:info|mod|zip)\b|\/@latest\b/ },
+	{ destination: 'oci-artifact', command: re2(/\boras\s+(?:push|attach|blob\s+push)\b/) },
+	{ destination: 'go-proxy', command: re2(/\/@v\/[^\s"']+\.(?:info|mod|zip)\b|\/@latest\b/) },
 	{
 		destination: 'aur',
-		command: /aur@aur\.archlinux\.org|\baur\.archlinux\.org\/[\w.-]+\.git/,
-		action: /^KSXGitHub\/github-actions-deploy-aur@/,
+		command: re2(/aur@aur\.archlinux\.org|\baur\.archlinux\.org\/[\w.-]+\.git/),
+		action: re2(/^KSXGitHub\/github-actions-deploy-aur@/),
 	},
 	{
 		destination: 'homebrew',
-		command: /homebrew-[\w.-]+|\bbrew\s+bump/,
-		action:
+		command: re2(/homebrew-[\w.-]+|\bbrew\s+bump/),
+		action: re2(
 			/^(?:Homebrew\/actions\/bump-packages|mislav\/bump-homebrew-formula-action|dawidd6\/action-homebrew-bump-formula)@/,
+		),
 	},
-	{ destination: 'scoop', command: /\bscoop-[\w.-]+|\bbucket\/[\w.-]+\.json\b/ },
+	{ destination: 'scoop', command: re2(/\bscoop-[\w.-]+|\bbucket\/[\w.-]+\.json\b/) },
 	{
 		destination: 'winget',
-		command: /\bwingetcreate\b|\bkomac\b|winget-pkgs/,
-		action: /^(?:vedantmgoyal(?:2009|9)\/winget-releaser|michidk\/winget-updater)@/,
+		command: re2(/\bwingetcreate\b|\bkomac\b|winget-pkgs/),
+		action: re2(/^(?:vedantmgoyal(?:2009|9)\/winget-releaser|michidk\/winget-updater)@/),
 	},
-	{ destination: 'vscode-marketplace', command: /\bvsce\s+publish\b/, action: /^HaaLeo\/publish-vscode-extension@/ },
-	{ destination: 'open-vsx', command: /\bovsx\s+publish\b/ },
-	{ destination: 'zed-extensions', command: /zed-industries\/extensions/ },
+	{
+		destination: 'vscode-marketplace',
+		command: re2(/\bvsce\s+publish\b/),
+		action: re2(/^HaaLeo\/publish-vscode-extension@/),
+	},
+	{ destination: 'open-vsx', command: re2(/\bovsx\s+publish\b/) },
+	{ destination: 'zed-extensions', command: re2(/zed-industries\/extensions/) },
 	{
 		destination: 'docs',
-		command: /\bwrangler\s+(?:pages\s+)?deploy\b|\bgh-pages\b|\bmkdocs\s+gh-deploy\b/,
-		action: /^(?:actions\/deploy-pages|cloudflare\/wrangler-action|peaceiris\/actions-gh-pages)@/,
+		command: re2(/\bwrangler\s+(?:pages\s+)?deploy\b|\bgh-pages\b|\bmkdocs\s+gh-deploy\b/),
+		action: re2(/^(?:actions\/deploy-pages|cloudflare\/wrangler-action|peaceiris\/actions-gh-pages)@/),
 	},
 ];
-const releaseActions =
-	/^(?:softprops\/action-gh-release|ncipollo\/release-action|taiki-e\/create-gh-release-action|taiki-e\/upload-rust-binary-action|svenstaro\/upload-release-action|goreleaser\/goreleaser-action|googleapis\/release-please-action|kjanat\/beepboop\/actions\/publish-tagged-release)@/;
-const releaseCommand = /\bgh\s+release\s+(create|upload|edit)\b|\bgoreleaser\s+release\b/g;
-const goreleaserBuildOnly = /--snapshot\b|--skip[= ][\w,]*\bpublish\b|--skip-publish\b/;
-const aliasCommand =
-	/\bgit\s+tag\s+(?:-[a-z]*f[a-z]*\s|--force\b)|\bgit\s+push\b[^\n]*(?:--force|\+refs\/tags\/)|\bnpm\s+dist-tag\s+add\b|\bdocker\s+buildx\s+imagetools\s+create\b[^\n]*:latest\b/;
+const releaseActions = re2(
+	/^(?:softprops\/action-gh-release|ncipollo\/release-action|taiki-e\/create-gh-release-action|taiki-e\/upload-rust-binary-action|svenstaro\/upload-release-action|goreleaser\/goreleaser-action|googleapis\/release-please-action|kjanat\/beepboop\/actions\/publish-tagged-release)@/,
+);
+const releaseCommand = re2(/\bgh\s+release\s+(create|upload|edit)\b|\bgoreleaser\s+release\b/g);
+const goreleaserBuildOnly = re2(/--snapshot\b|--skip[= ][\w,]*\bpublish\b|--skip-publish\b/);
+const aliasCommand = re2(
+	/\bgit\s+tag\s+(?:-[a-z]*f[a-z]*\s|--force\b)|\bgit\s+push\b[^\n]*(?:--force|\+refs\/tags\/)|\bnpm\s+dist-tag\s+add\b|\bdocker\s+buildx\s+imagetools\s+create\b[^\n]*:latest\b/,
+);
 
 function otherRepository(text: string): string | undefined {
-	return /--repo(?:=|\s+)["']?([\w.-]+\/[\w.-]+)/.exec(text)?.[1];
+	return re2(/--repo(?:=|\s+)["']?([\w.-]+\/[\w.-]+)/).exec(text)?.[1];
 }
 
 function commandEffects(text: string, source: string, directory = ''): StepEffect[] {
 	const effects: StepEffect[] = [];
-	walkDirectories(text.replace(/["']\s*,\s*(?:\{\s*args:\s*)?\[?\s*["']/g, ' '), directory, (command, here) => {
+	walkDirectories(text.replace(re2(/["']\s*,\s*(?:\{\s*args:\s*)?\[?\s*["']/g), ' '), directory, (command, here) => {
 		for (const line of executed(command)) {
 			for (const pattern of patterns) {
 				if (pattern.command?.test(line)) {
@@ -190,7 +202,7 @@ function commandEffects(text: string, source: string, directory = ''): StepEffec
 					});
 				}
 			}
-			for (const release of line.matchAll(releaseCommand)) {
+			for (const release of findAll(line, releaseCommand)) {
 				if (release[0].startsWith('goreleaser') && goreleaserBuildOnly.test(line)) continue;
 				const repository = otherRepository(line);
 				effects.push({
@@ -205,18 +217,18 @@ function commandEffects(text: string, source: string, directory = ''): StepEffec
 				effects.push({ kind: 'release', action: 'publish', source, text: line });
 			}
 			if (aliasCommand.test(line)) effects.push({ kind: 'alias', source, text: line });
-			const dispatched = /\bgh\s+workflow\s+run\s+["']?([\w.-]+\.ya?ml)/.exec(line)
-				?? /\bcreateWorkflowDispatch\b[^\n]*workflow_id:\s*["']([\w.-]+\.ya?ml)/.exec(line);
+			const dispatched = re2(/\bgh\s+workflow\s+run\s+["']?([\w.-]+\.ya?ml)/).exec(line)
+				?? re2(/\bcreateWorkflowDispatch\b[^\n]*workflow_id:\s*["']([\w.-]+\.ya?ml)/).exec(line);
 			if (dispatched?.[1]) effects.push({ kind: 'dispatch', workflow: dispatched[1], source, text: line });
-			if (/\bgit\s+push\b[^\n]*(?:--tags|refs\/tags\/|--atomic|\$\{?\{?\s*\w*tag)/i.test(line)) {
+			if (re2(/\bgit\s+push\b[^\n]*(?:--tags|refs\/tags\/|--atomic|\$\{?\{?\s*\w*tag)/i).test(line)) {
 				effects.push({ kind: 'tag', source, text: line });
 			}
-			if (/\bpkg-pr-new\s+publish\b/.test(line)) effects.push({ kind: 'preview', source, text: line });
+			if (re2(/\bpkg-pr-new\s+publish\b/).test(line)) effects.push({ kind: 'preview', source, text: line });
 		}
 	});
-	const assembled = /\bbuildx\s+(?:build|bake)\b/.exec(text);
+	const assembled = re2(/\bbuildx\s+(?:build|bake)\b/).exec(text);
 	if (
-		assembled && /--push\b|type=registry/.test(text)
+		assembled?.[0] && re2(/--push\b|type=registry/).test(text)
 		&& !effects.some(effect => effect.kind === 'publish' && effect.destination === 'oci')
 	) effects.push({ kind: 'publish', destination: 'oci', source, text: assembled[0] });
 	return effects;
@@ -224,20 +236,20 @@ function commandEffects(text: string, source: string, directory = ''): StepEffec
 
 function withCalledFunctions(source: string, body: string, seen = new Set<string>()): string {
 	const parts = [body];
-	for (const match of source.matchAll(/^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{/gm)) {
+	for (const match of findAll(source, re2(/^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)\s*\{/gm))) {
 		const name = match[1];
 		if (!name || seen.has(name)) continue;
 		if (!new RegExp(`(?:^\\s*|\\$\\(\\s*|[;&|]\\s*)${name}(?![\\w-])`, 'm').test(body)) continue;
 		seen.add(name);
 		const rest = source.slice(match.index + match[0].length);
-		const end = rest.search(/^\}/m);
+		const end = rest.search(re2(/^\}/m));
 		parts.push(withCalledFunctions(source, end < 0 ? rest : rest.slice(0, end), seen));
 	}
 	return parts.join('\n');
 }
-const shellScript = /^#!.*\b(?:ba|z|da|k)?sh\b/;
+const shellScript = re2(/^#!.*\b(?:ba|z|da|k)?sh\b/);
 function topLevel(source: string, path: string): string {
-	return shellScript.test(source) || /\.(?:ba|z|da|k)?sh$/.test(path) ? shellTopLevel(source) : source;
+	return shellScript.test(source) || re2(/\.(?:ba|z|da|k)?sh$/).test(path) ? shellTopLevel(source) : source;
 }
 function executable(run: string, shell: unknown): string {
 	return typeof shell === 'string' && !posixShell(shell) ? run : shellTopLevel(run);
@@ -247,11 +259,11 @@ function shellTopLevel(source: string): string {
 	let inside = false;
 	for (const line of source.split('\n')) {
 		if (inside) {
-			inside = !/^\}/.test(line);
+			inside = !re2(/^\}/).test(line);
 			continue;
 		}
-		const definition = /^\s*(?:function\s+)?[A-Za-z_][\w-]*\s*\(\)\s*\{/.exec(line);
-		if (definition) {
+		const definition = re2(/^\s*(?:function\s+)?[A-Za-z_][\w-]*\s*\(\)\s*\{/).exec(line);
+		if (definition?.[0]) {
 			let depth = 1;
 			let end = -1;
 			for (let index = definition[0].length; index < line.length && end < 0; index++) {
@@ -260,7 +272,7 @@ function shellTopLevel(source: string): string {
 			}
 			if (end < 0) inside = true;
 			else {
-				const remainder = line.slice(end + 1).replace(/^[\s;&|]+/, '');
+				const remainder = line.slice(end + 1).replace(re2(/^[\s;&|]+/), '');
 				if (remainder) kept.push(remainder);
 			}
 			continue;
@@ -272,29 +284,29 @@ function shellTopLevel(source: string): string {
 function segment(source: string, argument: string | undefined, whole = true, path = ''): string {
 	if (!argument) return topLevel(source, path);
 	const escaped = escapeRegExp(argument);
-	const branch = new RegExp(`^\\s*(?:[\\w-]+\\|)*["']?${escaped}["']?(?:\\|[\\w-]+)*\\)\\s*$`, 'm').exec(source);
-	if (branch) {
+	const branch = re2(`^\\s*(?:[\\w-]+\\|)*["']?${escaped}["']?(?:\\|[\\w-]+)*\\)\\s*$`, 'm').exec(source);
+	if (branch?.[0]) {
 		const rest = source.slice(branch.index + branch[0].length);
-		const end = rest.search(/^\s*;;/m);
+		const end = rest.search(re2(/^\s*;;/m));
 		return withCalledFunctions(source, end < 0 ? rest : rest.slice(0, end));
 	}
 	const name = escaped.replaceAll('-', '_');
-	const fn = new RegExp(`^\\s*(?:function\\s+)?(?:cmd_|do_)?${name}\\s*\\(\\)\\s*\\{`, 'm').exec(source);
-	if (fn) {
+	const fn = re2(`^\\s*(?:function\\s+)?(?:cmd_|do_)?${name}\\s*\\(\\)\\s*\\{`, 'm').exec(source);
+	if (fn?.[0]) {
 		const rest = source.slice(fn.index + fn[0].length);
-		const end = rest.search(/^\}/m);
+		const end = rest.search(re2(/^\}/m));
 		return withCalledFunctions(source, end < 0 ? rest : rest.slice(0, end));
 	}
-	const def = new RegExp(`^(\\s*)(?:async\\s+)?def\\s+(?:cmd_|do_|_)?${name}\\s*\\(`, 'm').exec(source);
-	if (def) {
+	const def = re2(`^(\\s*)(?:async\\s+)?def\\s+(?:cmd_|do_|_)?${name}\\s*\\(`, 'm').exec(source);
+	if (def?.[0]) {
 		const rest = source.slice(def.index + def[0].length);
 		const body = rest.slice(rest.indexOf('\n') + 1);
-		const end = body.search(new RegExp(`^${def[1] ?? ''}(?:async\\s+)?def\\s|^\\S`, 'm'));
+		const end = body.search(re2(`^${def[1] ?? ''}(?:async\\s+)?def\\s|^\\S`, 'm'));
 		return end < 0 ? body : body.slice(0, end);
 	}
 	return whole ? source : '';
 }
-const moduleCall = /\bpython3?\s+-m\s+([A-Za-z_][\w.]*)(?:\s+([a-z][\w-]*))?/g;
+const moduleCall = re2(/\bpython3?\s+-m\s+([A-Za-z_][\w.]*)(?:\s+([a-z][\w-]*))?/g);
 function modulePath(snapshot: Snapshot, module: string, directory = ''): string | undefined {
 	const relative = module.replaceAll('.', '/');
 	const local = directory ? `${directory}/${relative}` : relative;
@@ -354,14 +366,16 @@ function taskTable(snapshot: Snapshot, directory: string): TaskTable {
 		const path = at(name);
 		const source = snapshot.files[path];
 		if (source === undefined) continue;
-		const kind: TaskKind = /akefile$/.test(name) ? 'make' : 'just';
+		const kind: TaskKind = re2(/akefile$/).test(name) ? 'make' : 'just';
 		present.add(kind);
 		for (const match of source.matchAll(/^([A-Za-z][\w:-]*)(?:[^\n:=]*)?:(?!=)([^\n]*)\n((?:[ \t]+[^\n]*\n?)*)/gm)) {
-			const prerequisites = (match[2] ?? '')
-				.replace(/\(([^)]*)\)/g, (_, inner: string) => inner.trim().split(/\s+/)[0] ?? '')
-				.split(/\s+/).filter(word => /^[A-Za-z][\w:-]*$/.test(word));
-			const stripped = kind === 'make' ? (match[3] ?? '').replace(/^([ \t]+)[@+-]+/gm, '$1') : match[3] ?? '';
-			const separate = !(kind === 'make' ? /^\.ONESHELL\s*:/m.test(source) : /^[ \t]*#!/.test(stripped));
+			const prerequisites = splitFields(
+				(match[2] ?? '')
+					.replace(re2(/\(([^)]*)\)/g), (_, inner: string) => splitFields(inner.trim(), re2(/\s+/))[0] ?? ''),
+				re2(/\s+/),
+			).filter(word => re2(/^[A-Za-z][\w:-]*$/).test(word));
+			const stripped = kind === 'make' ? (match[3] ?? '').replace(re2(/^([ \t]+)[@+-]+/gm), '$1') : match[3] ?? '';
+			const separate = !(kind === 'make' ? re2(/^\.ONESHELL\s*:/m).test(source) : re2(/^[ \t]*#!/).test(stripped));
 			const recipe = separate ? isolatedLines(stripped) : stripped;
 			const body = [recipe, ...prerequisites.map(prerequisite => `${kind} ${prerequisite}`)].join('\n');
 			if (match[1]) add(kind, match[1], { body, source: path });
@@ -386,7 +400,7 @@ function taskTable(snapshot: Snapshot, directory: string): TaskTable {
 			].filter(Boolean).join('\n');
 			const dir = object(definition).dir;
 			const located = typeof dir === 'string'
-				? within(directory, dir.replace(/^\{\{\s*config_root\s*\}\}\/?/, '').replace(/^\.\//, ''))
+				? within(directory, dir.replace(re2(/^\{\{\s*config_root\s*\}\}\/?/), '').replace(re2(/^\.\//), ''))
 				: undefined;
 			if (body) add('mise', task, { body, source: path, ...(located !== undefined ? { directory: located } : {}) });
 		}
@@ -394,7 +408,7 @@ function taskTable(snapshot: Snapshot, directory: string): TaskTable {
 	const prefix = directory ? `${directory}/` : '';
 	for (const [path, source] of Object.entries(snapshot.files)) {
 		if (!path.startsWith(prefix)) continue;
-		const task = /^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/([^/.]+)(?:\.\w+)?$/.exec(
+		const task = re2(/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/([^/.]+)(?:\.\w+)?$/).exec(
 			path.slice(prefix.length),
 		)
 			?.[1];
@@ -424,18 +438,18 @@ function aliasTable(snapshot: Snapshot): Map<string, Task> {
 	cargoAliases.set(snapshot, aliases);
 	return aliases;
 }
-const invocations: readonly { pattern: RegExp; kinds: readonly TaskKind[]; many: boolean }[] = [
-	{ pattern: /\b(?:npm|pnpm|yarn|bun)\b[^\n;&|]*?\srun(?:-script)?\s+/g, kinds: ['package'], many: false },
+const invocations: readonly { pattern: RegExp | RE2; kinds: readonly TaskKind[]; many: boolean }[] = [
+	{ pattern: re2(/\b(?:npm|pnpm|yarn|bun)\b[^\n;&|]*?\srun(?:-script)?\s+/g), kinds: ['package'], many: false },
 	{
 		pattern: scriptShorthand,
 		kinds: ['package'],
 		many: false,
 	},
-	{ pattern: /\bdeno\s+task\s+/g, kinds: ['deno'], many: false },
-	{ pattern: /\bjust\s+/g, kinds: ['just'], many: true },
-	{ pattern: /(?:\bmake|\$\(MAKE\)|\$\{MAKE\})\s+/g, kinds: ['make'], many: true },
-	{ pattern: /\bmise\s+run\s+/g, kinds: ['mise'], many: false },
-	{ pattern: /\brunner\s+(?:install|i)\s+/g, kinds: taskKinds, many: true },
+	{ pattern: re2(/\bdeno\s+task\s+/g), kinds: ['deno'], many: false },
+	{ pattern: re2(/\bjust\s+/g), kinds: ['just'], many: true },
+	{ pattern: re2(/(?:\bmake|\$\(MAKE\)|\$\{MAKE\})\s+/g), kinds: ['make'], many: true },
+	{ pattern: re2(/\bmise\s+run\s+/g), kinds: ['mise'], many: false },
+	{ pattern: re2(/\brunner\s+(?:install|i)\s+/g), kinds: taskKinds, many: true },
 	{ pattern: /(?:^|[\s;&|(])(?:runner\s+run|runner(?!\s+(?:install|i)\b)|run)\s+/g, kinds: taskKinds, many: false },
 ];
 function ancestors(directory: string): string[] {
@@ -448,10 +462,10 @@ function workspaceDirectories(snapshot: Snapshot): Map<string, string> {
 	if (known) return known;
 	const found = new Map<string, string>();
 	for (const [path, source] of Object.entries(snapshot.files)) {
-		if (!/(?:^|\/)package\.json$/.test(path) || path.includes('node_modules/')) continue;
+		if (!re2(/(?:^|\/)package\.json$/).test(path) || path.includes('node_modules/')) continue;
 		const manifest = jsoncObject(source);
 		if (!manifest || typeof manifest.name !== 'string') continue;
-		found.set(manifest.name, path.replace(/\/?package\.json$/, ''));
+		found.set(manifest.name, path.replace(re2(/\/?package\.json$/), ''));
 	}
 	packageDirectories.set(snapshot, found);
 	return found;
@@ -473,7 +487,8 @@ export function declaredWorkspaces(snapshot: Snapshot): string[] {
 	return patterns;
 }
 export function inWorkspaces(patterns: readonly string[], directory: string): boolean {
-	const matches = (pattern: string) => matchesPathGlob(pattern.replace(/^\.\//, '').replace(/\/$/, ''), directory);
+	const matches = (pattern: string) =>
+		matchesPathGlob(pattern.replace(re2(/^\.\//), '').replace(re2(/\/$/), ''), directory);
 	return patterns.some(pattern => !pattern.startsWith('!') && matches(pattern))
 		&& !patterns.some(pattern => pattern.startsWith('!') && matches(pattern.slice(1)));
 }
@@ -483,16 +498,18 @@ function taskBodies(
 	directory = '',
 	lifecycle = true,
 ): { name: string; body: string; source: string; directory?: string }[] {
-	const cargo = /\bcargo\s+([a-z][\w-]*)/.exec(line)?.[1];
+	const cargo = re2(/\bcargo\s+([a-z][\w-]*)/).exec(line)?.[1];
 	const alias = cargo ? aliasTable(snapshot).get(cargo) : undefined;
 	if (cargo && alias) return [{ name: cargo, ...alias }];
 	const found: { name: string; body: string; source: string; directory?: string }[] = [];
 	for (const { pattern, kinds, many } of invocations) {
-		for (const match of line.matchAll(pattern)) {
-			const rest = line.slice((match.index ?? 0) + match[0].length).split(/\s--(?:\s|$)|[;&|]/)[0] ?? '';
+		for (const match of findAll(line, pattern)) {
+			const rest = splitFields(line.slice((match.index ?? 0) + match[0].length), re2(/\s--(?:\s|$)|[;&|]/))[0] ?? '';
 			const invocation = `${match[0]} ${rest}`;
-			const forwarded = forwardedArguments(line.slice((match.index ?? 0) + match[0].length).split(/[;&|]/)[0] ?? '');
-			const words = withoutValueFlags(rest).split(/\s+/).filter(word =>
+			const forwarded = forwardedArguments(
+				splitFields(line.slice((match.index ?? 0) + match[0].length), re2(/[;&|]/))[0] ?? '',
+			);
+			const words = splitFields(withoutValueFlags(rest), re2(/\s+/)).filter(word =>
 				word && !word.startsWith('-') && !word.includes('=')
 			);
 			const change = directoryOverride(invocation);
@@ -543,8 +560,8 @@ function taskBodies(
 						const owner = dirs.find(dir => taskTable(snapshot, dir).present.has(kind));
 						const task = owner === undefined ? undefined : taskTable(snapshot, owner).tasks.get(kind)?.get(name);
 						if (task) {
-							const hooks = lifecycle && kind === 'package' && owner !== undefined && /^npm\b/.test(match[0])
-									&& !/--ignore-scripts\b/.test(line)
+							const hooks = lifecycle && kind === 'package' && owner !== undefined && re2(/^npm\b/).test(match[0])
+									&& !re2(/--ignore-scripts\b/).test(line)
 								? taskTable(snapshot, owner).tasks.get('package')
 								: undefined;
 							const pre = hooks?.get(`pre${name}`), post = hooks?.get(`post${name}`);
@@ -576,19 +593,19 @@ function scriptEffects(
 	walkDirectories(run, directory ?? '', (raw, here) => {
 		for (const line of executed(raw)) {
 			for (const match of line.matchAll(scriptCall)) {
-				const called = (match[1] ?? '').replace(/^\.\//, '');
+				const called = (match[1] ?? '').replace(re2(/^\.\//), '');
 				const relative = here ? within(here, called) : undefined;
 				const path = relative !== undefined && snapshot.files[relative] !== undefined ? relative : called;
 				const source = snapshot.files[path];
 				const key = `${path} ${match[2] ?? ''} ${here}`;
 				if (
 					!source || seen.size >= traversalLimit || seen.has(key)
-					|| /(?:^|\/)(?:tests?|__tests__|fixtures)\/|\.test\./.test(path)
+					|| re2(/(?:^|\/)(?:tests?|__tests__|fixtures)\/|\.test\./).test(path)
 				) continue;
 				seen.add(key);
 				const text = segment(source, match[2], true, path);
 				effects.push(...commandEffects(text, path, here));
-				if (/^(?:promote|aliases?|float|latest)$/.test(match[2] ?? '')) {
+				if (re2(/^(?:promote|aliases?|float|latest)$/).test(match[2] ?? '')) {
 					effects.push({ kind: 'alias', source: path, text: match[0].trim() });
 				}
 				runs.push(text);
@@ -596,13 +613,13 @@ function scriptEffects(
 				effects.push(...nested.effects);
 				runs.push(...nested.runs);
 			}
-			for (const match of line.matchAll(moduleCall)) {
+			for (const match of findAll(line, moduleCall)) {
 				const path = modulePath(snapshot, match[1] ?? '', here);
 				const key = `${path ?? ''} ${match[2] ?? ''} ${here}`;
 				const source = path ? snapshot.files[path] : undefined;
 				if (!path || !source || seen.size >= traversalLimit || seen.has(key)) continue;
 				seen.add(key);
-				const choice = match[2] ? new RegExp(`["']${match[2]}["']`).test(source) : false;
+				const choice = match[2] ? re2(`["']${match[2]}["']`).test(source) : false;
 				const text = match[2] ? segment(source, match[2], !choice) : source;
 				effects.push(...commandEffects(text, path, here));
 				runs.push(text);
@@ -616,10 +633,10 @@ function scriptEffects(
 				published !== here && snapshot.files[`${published ? `${published}/` : ''}package.json`] !== undefined
 					? published
 					: here;
-			const hooks = /\bnpm\b[^\n;&|]*\spublish(?![\w:-])/.test(line) && !/--ignore-scripts\b/.test(line)
+			const hooks = /\bnpm\b[^\n;&|]*\spublish(?![\w:-])/.test(line) && !re2(/--ignore-scripts\b/).test(line)
 					&& !publishesTarball(line)
 				? publishHooks.flatMap(hook =>
-					taskBodies(snapshot, line.replace(/\bpublish\b/, `run ${hook}`), hookDirectory, false)
+					taskBodies(snapshot, line.replace(re2(/\bpublish\b/), `run ${hook}`), hookDirectory, false)
 				)
 				: [];
 			for (const task of [...taskBodies(snapshot, line, here), ...hooks]) {
@@ -627,7 +644,9 @@ function scriptEffects(
 				if (seen.has(key)) continue;
 				seen.add(key);
 				const owner = task.directory ?? task.source.replace(
-					/\/?(?:package\.json|deno\.jsonc?|[Jj]ustfile|\.justfile|(?:GNU)?[Mm]akefile|\.?mise(?:\.local)?\.toml|\.config\/mise\.toml|(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+)$/,
+					re2(
+						/\/?(?:package\.json|deno\.jsonc?|[Jj]ustfile|\.justfile|(?:GNU)?[Mm]akefile|\.?mise(?:\.local)?\.toml|\.config\/mise\.toml|(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+)$/,
+					),
 					'',
 				);
 				const body = executable(task.body, undefined);
@@ -647,8 +666,8 @@ function actionFiles(snapshot: Snapshot, path: string): [string, string][] {
 	return Object.entries(snapshot.files).filter(([file]) => file.startsWith(prefix));
 }
 
-const actionPathReference = /\$\{\{\s*github\.action_path\s*\}\}|\$\{?GITHUB_ACTION_PATH\}?/g;
-const actionPathPrefix = /(?:\$\{\{\s*github\.action_path\s*\}\}|\$\{?GITHUB_ACTION_PATH\}?)\//g;
+const actionPathReference = re2(/\$\{\{\s*github\.action_path\s*\}\}|\$\{?GITHUB_ACTION_PATH\}?/g);
+const actionPathPrefix = re2(/(?:\$\{\{\s*github\.action_path\s*\}\}|\$\{?GITHUB_ACTION_PATH\}?)\//g);
 
 function guarded(effects: StepEffect[], guard: unknown): StepEffect[] {
 	if (typeof guard !== 'string') return effects;
@@ -693,7 +712,7 @@ function actionEffects(
 			const called = new Set(stepRuns.flatMap(run => [...run.matchAll(scriptCall)].flatMap(match => match[1] ?? [])));
 			for (const [entry] of files) {
 				const relative = entry.slice(path.length + 1);
-				if (/\/(?:action\.ya?ml|Dockerfile)$/.test(entry) || called.has(entry)) continue;
+				if (re2(/\/(?:action\.ya?ml|Dockerfile)$/).test(entry) || called.has(entry)) continue;
 				const referenced = Array.isArray(steps)
 					? stepRuns.some(run => run.includes(relative))
 					: ['main', 'pre', 'post'].some(key => definition[key] === relative) || declared.includes(relative);
@@ -742,24 +761,25 @@ function stepEffects(
 ): { effects: StepEffect[]; runs: string[]; action?: string } {
 	const uses = typeof step.uses === 'string' ? step.uses : undefined;
 	const label = typeof step.name === 'string' ? step.name : '';
-	const alias: StepEffect[] = /\b(?:promote|move|update|floating)\b.*\b(?:alias(?:es)?|tags?|latest)\b/i.test(label)
-		? [{ kind: 'alias', source, text: label }]
-		: [];
+	const alias: StepEffect[] =
+		re2(/\b(?:promote|move|update|floating)\b.*\b(?:alias(?:es)?|tags?|latest)\b/i).test(label)
+			? [{ kind: 'alias', source, text: label }]
+			: [];
 	if (
-		/\b(?:deploy|trigger|publish|rebuild|build)\b.*\b(?:site|docs|documentation|pages|cloudflare)\b/i.test(label)
-		&& typeof step.run === 'string' && /\b(?:curl|wrangler|gh\s+api)\b/.test(step.run)
+		re2(/\b(?:deploy|trigger|publish|rebuild|build)\b.*\b(?:site|docs|documentation|pages|cloudflare)\b/i).test(label)
+		&& typeof step.run === 'string' && re2(/\b(?:curl|wrangler|gh\s+api)\b/).test(step.run)
 	) alias.push({ kind: 'publish', destination: 'docs', source, text: label });
-	if (/\b(?:bump|create|push)\b.*\btags?\b/i.test(label)) alias.push({ kind: 'tag', source, text: label });
+	if (re2(/\b(?:bump|create|push)\b.*\btags?\b/i).test(label)) alias.push({ kind: 'tag', source, text: label });
 	const inputs = object(step.with);
 	if (uses) {
 		const given = Object.values(inputs).filter(value => typeof value === 'string').join('\n');
-		const own = new RegExp(`^${escapeRegExp(snapshot.repository.name)}/([^@]+?)/?@`, 'i').exec(uses)?.[1];
+		const own = re2(`^${escapeRegExp(snapshot.repository.name)}/([^@]+?)/?@`, 'i').exec(uses)?.[1];
 		const local = localAction(uses) ?? own;
 		if (local && !isWorkflowPath(local)) {
 			const found = actionEffects(snapshot, local, seen, inputs);
 			return { effects: [...alias, ...found.effects], runs: found.runs, action: local };
 		}
-		const delegated = /^changesets\/action@/.test(uses) && typeof inputs.publish === 'string'
+		const delegated = re2(/^changesets\/action@/).test(uses) && typeof inputs.publish === 'string'
 			? inputs.publish
 			: undefined;
 		const traversed = delegated ? scriptEffects(snapshot, delegated, seen) : undefined;
@@ -769,7 +789,7 @@ function stepEffects(
 			...(delegated ? commandEffects(delegated, source) : []),
 			...(traversed?.effects ?? []),
 		];
-		const dispatch = /^(?:benc-uk|the-actions-org)\/workflow-dispatch@/.test(uses) ? inputs.workflow : undefined;
+		const dispatch = re2(/^(?:benc-uk|the-actions-org)\/workflow-dispatch@/).test(uses) ? inputs.workflow : undefined;
 		if (typeof dispatch === 'string') effects.push({ kind: 'dispatch', workflow: dispatch, source, text: uses });
 		const rehearsal = inputs['dry-run'] === true || inputs['dry-run'] === 'true' || inputs.dry_run === true
 			|| inputs.dry_run === 'true'
@@ -788,7 +808,7 @@ function stepEffects(
 			}
 		}
 		const pushes = inputs.push === true || (typeof inputs.push === 'string' && inputs.push !== 'false');
-		if (/^docker\/build-push-action@/.test(uses) && !pushes) {
+		if (re2(/^docker\/build-push-action@/).test(uses) && !pushes) {
 			effects = effects.filter(effect => !(effect.kind === 'publish' && effect.text === uses));
 		}
 		if (
@@ -804,7 +824,7 @@ function stepEffects(
 				...(repository ? { repository } : {}),
 			});
 		}
-		const artifact = /^actions\/(upload|download)-artifact@/.exec(uses);
+		const artifact = re2(/^actions\/(upload|download)-artifact@/).exec(uses);
 		if (artifact) {
 			effects.push({
 				kind: 'artifact',
@@ -857,7 +877,7 @@ export function buildJob(
 		for (const step of expandStep(located, matrix, bindings)) {
 			const result = stepEffects(snapshot, step, path, new Set());
 			const rehearsed = [document.env, job.env, step.env].reduce<boolean>((current, env) => {
-				const entry = Object.entries(object(env)).find(([key]) => /^npm_config_dry[-_]run$/i.test(key));
+				const entry = Object.entries(object(env)).find(([key]) => re2(/^npm_config_dry[-_]run$/i).test(key));
 				return entry ? entry[1] === true || String(entry[1]).toLowerCase() === 'true' : current;
 			}, false);
 			effects.push(
@@ -900,7 +920,7 @@ export function workflowModels(snapshot: Snapshot): Workflow[] {
 		const on = object(document.on);
 		const jobs: Job[] = liveJobs(document).map(([id, job]) => buildJob(snapshot, path, document, id, job));
 		const generator = Object.keys(snapshot.files).find(candidate =>
-			/^\.github\/workflows\/[^/]+\.[cm]?[jt]s$/.test(candidate)
+			re2(/^\.github\/workflows\/[^/]+\.[cm]?[jt]s$/).test(candidate)
 			&& (snapshot.files[candidate] ?? '').includes(file)
 		);
 		workflows.push({
@@ -926,7 +946,7 @@ export function workflowModels(snapshot: Snapshot): Workflow[] {
 	}
 	for (const call of calls) {
 		const usable = Object.keys(call.bindings).length > 0
-			&& /\binputs\.[\w-]+/.test(JSON.stringify(call.callee.document.jobs));
+			&& re2(/\binputs\.[\w-]+/).test(JSON.stringify(call.callee.document.jobs));
 		const bound = usable || call.guard !== undefined
 			? new Map(
 				liveJobs(call.callee.document).map(([id, job]) => {
@@ -974,5 +994,5 @@ export function workflowModels(snapshot: Snapshot): Workflow[] {
 }
 
 export function literalPrefix(pattern: string): string {
-	return (/^[A-Za-z0-9._/-]*/.exec(pattern)?.[0] ?? '').replace(/(?<![\d.])\d[\d.]*$/, '');
+	return (re2(/^[A-Za-z0-9._/-]*/).exec(pattern)?.[0] ?? '').replace(/(?<![\d.])\d[\d.]*$/, '');
 }

@@ -9,6 +9,7 @@ import type { VersionSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { crateScript, plainCrateNames } from '@/publication/crate-script.ts';
 
@@ -84,13 +85,13 @@ export function suggestedCommands(role: ReservedOperation, selection: Selection,
 	if (role === releaseOperation) return selection.packages.length ? ledgerCommand : '';
 	const commands = managerCommands(selection, plan);
 	return role === prepareOperation && commands
-			&& plan.preparation?.lockfiles.some(path => /(?:^|\/)uv\.lock$/.test(path))
+			&& plan.preparation?.lockfiles.some(path => re2(/(?:^|\/)uv\.lock$/).test(path))
 		? `${commands}\nuv lock`
 		: commands;
 }
 type Selected = Selection['packages'][number];
 function npmPackage(pkg: Selected): boolean {
-	return pkg.manager === 'npm' && /(?:^|\/)package\.json$/.test(pkg.manifest);
+	return pkg.manager === 'npm' && re2(/(?:^|\/)package\.json$/).test(pkg.manifest);
 }
 const generators: Record<
 	string,
@@ -126,7 +127,7 @@ const generators: Record<
 		},
 	},
 	pypi: {
-		covers: pkg => /(?:^|\/)pyproject\.toml$/.test(pkg.manifest),
+		covers: pkg => re2(/(?:^|\/)pyproject\.toml$/).test(pkg.manifest),
 		commands: packages =>
 			packages.map(pkg => {
 				const dir = parentDirectory(pkg.manifest);

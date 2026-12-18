@@ -1,6 +1,7 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { PackageIdentity } from '@/domain/purl/index.ts';
 import { validRepository } from '@/domain/repository-name.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { githubHref, publicationRegistryHref } from '@/publication/domain/links.ts';
 
 import { publicationDestination } from '@/publication/domain/publication-destination.ts';
@@ -15,7 +16,7 @@ interface PublicationTarget {
 
 function manifestHref(name: string): string | undefined {
 	const [owner, repo, ...path] = name.split('/');
-	if (!owner || !repo || !path.length || !/\.(?:json|rb)$/.test(name)) return undefined;
+	if (!owner || !repo || !path.length || !re2(/\.(?:json|rb)$/).test(name)) return undefined;
 	const repository = `${owner}/${repo}`;
 	if (!validRepository(repository) || path.some(part => !part || part === '.' || part === '..')) return undefined;
 	return githubHref(repository, 'blob', 'HEAD', ...path);
@@ -36,6 +37,6 @@ export function publicationTargetHref(
 		const tag = pinnedVersion ?? (local ? releaseTag : undefined);
 		return tag ? githubHref(name, 'releases', 'tag', tag) : undefined;
 	}
-	const registryVersion = manager === 'goreleaser' ? `v${version.replace(/^v/, '')}` : version;
+	const registryVersion = manager === 'goreleaser' ? `v${version.replace(re2(/^v/), '')}` : version;
 	return publicationRegistryHref(destination, name, registryVersion, repository);
 }

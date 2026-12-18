@@ -39,6 +39,7 @@ import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
@@ -135,7 +136,7 @@ function operationGate(operation: Operation): string {
 }
 function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
-	return (/^\$\{\{([\s\S]*)\}\}$/.exec(source)?.[1] ?? source).replace(/\s+/g, '');
+	return (re2(/^\$\{\{([\s\S]*)\}\}$/).exec(source)?.[1] ?? source).replace(re2(/\s+/g), '');
 }
 function guards(job: unknown, operation: Operation): boolean {
 	return condition(object(job).if) === condition(operationGate(operation));
@@ -162,7 +163,9 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 		if (visited.has(name)) return skipped.has(name);
 		visited.add(name);
 		const job = object(jobs[name]);
-		const resilient = /\b(?:always|cancelled|failure)\(\)/.test(condition(job.if).replace(/'(?:[^']|'')*'/g, "''"));
+		const resilient = re2(/\b(?:always|cancelled|failure)\(\)/).test(
+			condition(job.if).replace(re2(/'(?:[^']|'')*'/g), "''"),
+		);
 		if (disabled(job) || (!resilient && jobNeeds(job.needs).some(need => visit(String(need))))) skipped.add(name);
 		return skipped.has(name);
 	};
@@ -259,7 +262,8 @@ function acrossJobs(
 	distributionFiles: string[] | undefined,
 ): string[] {
 	const problems: string[] = [], jobs = object(root.jobs);
-	const inner = (value: unknown) => /^\$\{\{\s*(.*?)\s*\}\}$/.exec(String(value ?? ''))?.[1]?.replace(/\s+/g, '');
+	const inner = (value: unknown) =>
+		re2(/^\$\{\{\s*(.*?)\s*\}\}$/).exec(String(value ?? ''))?.[1]?.replace(re2(/\s+/g), '');
 	const beginId = (job: unknown) => stepsOf(job).find(step => actionRole(step.uses) === 'begin')?.id;
 	const sourceOf = (job: unknown) => `fromJSON(steps.${String(beginId(job))}.outputs.context).sourceSha`;
 	const carriesSource = (job: string, output: string) =>
@@ -294,7 +298,7 @@ function acrossJobs(
 		const begins = steps.filter(step => actionRole(step.uses) === 'begin');
 		const id = begins[0]?.id;
 		if (begins.length > 1) problems.push(`job ${name} has more than one begin step`);
-		if (typeof id !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)) {
+		if (typeof id !== 'string' || !re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(id)) {
 			problems.push(`job ${name}: begin needs a static step ID`);
 		}
 		if (object(begins[0]?.with)['execution-id'] !== executionInput) {
@@ -309,7 +313,7 @@ function acrossJobs(
 		}
 		const started = steps.findIndex(step => actionRole(step.uses) === 'begin');
 		const planned = (value: unknown) => {
-			const ref = inner(value), needed = /^needs\.([\w-]+)\.outputs\.([\w-]+)$/.exec(ref ?? '');
+			const ref = inner(value), needed = re2(/^needs\.([\w-]+)\.outputs\.([\w-]+)$/).exec(ref ?? '');
 			return ref === sourceOf(job)
 				|| !!(needed?.[1] && needed[2] && jobNeeds(object(job).needs).includes(needed[1])
 					&& carriesSource(needed[1], needed[2]));
@@ -928,7 +932,7 @@ function integrate(
 	const uploaded = steps.findIndex(step => step.id === 'beepboop_binaries');
 	if (!binaries && operation === releaseOperation && uploaded >= 0) {
 		const download = steps.findIndex(step =>
-			typeof step.uses === 'string' && /^actions\/download-artifact@/.test(step.uses)
+			typeof step.uses === 'string' && re2(/^actions\/download-artifact@/).test(step.uses)
 		);
 		const start = download >= 0 && download < uploaded ? download : uploaded;
 		steps.splice(start, uploaded - start + 1);
@@ -944,7 +948,7 @@ function integrate(
 	}
 	const existingBegin = steps.find(step => actionRole(step.uses) === 'begin');
 	const id = typeof existingBegin?.id === 'string' ? existingBegin.id : 'beepboop';
-	if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)) fail('begin action needs a static step ID');
+	if (!re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(id)) fail('begin action needs a static step ID');
 	if (!existingBegin && steps.some(step => step.id === id)) fail(`step ID ${id} is already used`);
 	const context = expression(`steps.${id}.outputs.context`);
 	const action = (name: string) => {
@@ -1183,7 +1187,7 @@ function integrate(
 		} else fail('use one combined step or an ordered apply and submit pair with the begin context');
 	} else if (binaries && steps.some(step => ['report', 'publish'].includes(actionRole(step.uses) ?? ''))) {
 		const download = steps.findIndex(step =>
-			typeof step.uses === 'string' && /^actions\/download-artifact@/.test(step.uses)
+			typeof step.uses === 'string' && re2(/^actions\/download-artifact@/).test(step.uses)
 		);
 		const release = steps.findIndex(step => beepboopAction(step.uses) === 'publish-release');
 		const tagging = steps.findIndex(step =>
@@ -1228,7 +1232,7 @@ function integrate(
 			const step = choice.publicationSteps[packageId(pkg)]
 				?? (tagged(pkg) ? 'beepboop_refs' : choice.commands.trim() ? 'beepboop_publish' : '');
 			if (
-				!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(step)
+				!re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(step)
 				|| !steps.some(entry => entry.id === step && (entry.run || step === 'beepboop_refs'))
 			) {
 				fail(`select the publishing command step for ${packageId(pkg)}`);
@@ -1269,15 +1273,18 @@ function integrate(
 	steps = steps.map(step => {
 		if (beepboopAction(step.uses) !== 'publish-refs') return step;
 		const env = object(step.env);
-		const source = /^\$\{\{\s*steps\.([A-Za-z_][\w-]*)\.outputs\.token\s*\}\}$/.exec(String(object(step.with).token))
+		const source = re2(/^\$\{\{\s*steps\.([A-Za-z_][\w-]*)\.outputs\.token\s*\}\}$/).exec(
+			String(object(step.with).token),
+		)
 			?.[1];
 		const issuer = steps.find(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
 		if (!source || !issuer) return step;
 		const stale = (key: string) => {
 			if (!isGithubActionsInsertDirectiveKeyText(key)) return false;
-			const identity =
-				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/
-					.exec(String(env[key]));
+			const identity = re2(
+				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/,
+			)
+				.exec(String(env[key]));
 			return identity?.[1] === source
 				&& (identity[2] === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
 		};

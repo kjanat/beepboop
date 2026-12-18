@@ -6,6 +6,7 @@ import type { ComponentDefinition, TypeDefinition } from '@/domain/purl/definiti
 import { parseTypeDefinition } from '@/domain/purl/definition.ts';
 import definitions from '@/domain/purl/definitions/index.ts';
 import { attemptWith, rejectWith } from '@/kernel/errors/refusal.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
 export type { ComponentDefinition, TypeDefinition } from '@/domain/purl/definition.ts';
 export type {
@@ -64,7 +65,7 @@ export function parsePackageIdentity(
 	input: PackageIdentity | string,
 ): Result.Result<PackageIdentity, InvalidPackageUrl> {
 	return Result.gen(function*() {
-		if (typeof input === 'string' && /\/@[^/]*$/.test(input.split(/[?#]/)[0] ?? '')) {
+		if (typeof input === 'string' && re2(/\/@[^/]*$/).test(splitFields(input, re2(/[?#]/))[0] ?? '')) {
 			return yield* invalid('Package name required');
 		}
 		let parseInput = input;
@@ -88,7 +89,7 @@ export function parsePackageIdentity(
 		}
 		for (const key of Object.keys(qualifiers ?? {})) {
 			if (key !== key.toLowerCase()) return yield* invalid('Qualifier keys must be lowercase');
-			if (!/^[a-z][a-z0-9._-]*$/.test(key)) return yield* invalid('Invalid qualifier key');
+			if (!re2(/^[a-z][a-z0-9._-]*$/).test(key)) return yield* invalid('Invalid qualifier key');
 		}
 		const raw: PackageIdentity = typeof parseInput === 'string'
 			? stringIdentity(yield* library(() => PackageURL.parseString(parseInput)), qualifiers)
@@ -104,7 +105,7 @@ function definedIdentity(
 ): Result.Result<PackageIdentity, InvalidPackageUrl> {
 	return Result.gen(function*() {
 		const type = raw.type.toLowerCase();
-		if (!/^[a-z][a-z0-9.-]*$/.test(type)) return yield* invalid('Invalid package URL type');
+		if (!re2(/^[a-z][a-z0-9.-]*$/).test(type)) return yield* invalid('Invalid package URL type');
 		if (type === 'git' && fromString && raw.namespace?.includes('/')) {
 			const [host, ...path] = raw.namespace.split('/');
 			raw.namespace = host;
@@ -118,9 +119,9 @@ function definedIdentity(
 		// See https://github.com/package-url/packageurl-js/issues/95
 		// and https://github.com/package-url/packageurl-js/pull/98
 		const nativeName = type === 'hackage'
-			? raw.name.replace(/[_\s]+/g, '-')
+			? raw.name.replace(re2(/[_\s]+/g), '-')
 			: type === 'pub'
-			? raw.name.toLowerCase().replace(/[^a-z0-9]/g, '_')
+			? raw.name.toLowerCase().replace(re2(/[^a-z0-9]/g), '_')
 			: raw.name;
 		const parsed = yield* library(() =>
 			new PackageURL(
@@ -145,7 +146,7 @@ function definedIdentity(
 			if (rule?.requirement === 'required' && !value) return invalid(`${type} requires ${name}`);
 			if (rule?.requirement === 'prohibited' && value) return invalid(`${type} prohibits ${name}`);
 			const normalized = rule?.case_sensitive === false ? value?.toLowerCase() : value;
-			if (normalized && rule?.permitted_characters && !new RegExp(rule.permitted_characters).test(normalized)) {
+			if (normalized && rule?.permitted_characters && !re2(rule.permitted_characters).test(normalized)) {
 				return invalid(`Invalid ${type} ${name}`);
 			}
 			return Result.succeed(normalized);

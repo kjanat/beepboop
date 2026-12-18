@@ -3,6 +3,7 @@ import { parse as parseToml } from 'smol-toml';
 import { matchesPathGlob } from '@/discovery/domain/globs.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 export function object(value: unknown): Record<string, unknown> {
 	return Result.getOrElse(record(value), () => ({}));
 }
@@ -13,12 +14,12 @@ export function tomlTable(source: string | undefined): Record<string, unknown> |
 }
 export function inWorkspace(path: string, members: string[], exclusions: string[]): boolean {
 	return (
-		members.some((pattern) => matchesPathGlob(pattern.replace(/\/$/, ''), path))
+		members.some((pattern) => matchesPathGlob(pattern.replace(re2(/\/$/), ''), path))
 		&& !exclusions.some((pattern) => matchesPathGlob(pattern, path))
 	);
 }
 export function jsonIndent(source: string): string {
-	return source.match(/\n([\t ]+)"/)?.[1] ?? '  ';
+	return re2(/\n([\t ]+)"/).exec(source)?.[1] ?? '  ';
 }
 export function editTomlVersion(
 	before: string,
@@ -32,7 +33,7 @@ export function editTomlVersion(
 	);
 	let current = '', count = 0;
 	const after = before.split('\n').map(line => {
-		const heading = /^\s*\[([^\]]+)\]/.exec(line);
+		const heading = re2(/^\s*\[([^\]]+)\]/).exec(line);
 		if (heading) current = heading[1] ?? '';
 		if (!inSection(current)) return line;
 		return line.replace(assignment, (_, prefix: string, quote: string, _prior: string, suffix: string) => {

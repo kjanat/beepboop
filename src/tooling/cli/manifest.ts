@@ -5,6 +5,7 @@ import { parseSync } from 'rolldown/utils';
 import { jsonIndent } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { parse, refuse } from '@/tooling/runtime.ts';
 
@@ -27,7 +28,7 @@ export const generatedJsr = Effect.fnUntraced(
 	},
 );
 
-const workspaceSpecifier = /^(?:@\/|@beepboop(?:bot)?\/)/;
+const workspaceSpecifier = re2(/^(?:@\/|@beepboop(?:bot)?\/)/);
 const requireNames = new Set(['require', '__require']);
 const transpiler = new Bun.Transpiler({ loader: 'js' });
 
@@ -71,7 +72,7 @@ function helperSpecifiers(node: unknown, found: string[]): string[] {
 }
 
 export function leakedSpecifiers(bundle: string): string[] {
-	const code = bundle.replace(/^#![^\n]*/, '');
+	const code = bundle.replace(re2(/^#![^\n]*/), '');
 	const imports = transpiler.scanImports(code).map(({ path }) => path);
 	const parsed = parseSync('cli.js', code);
 	if (parsed.errors.length) throw new Error(`cli.js does not parse: ${parsed.errors[0]?.message}`);

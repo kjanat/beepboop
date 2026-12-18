@@ -1,11 +1,45 @@
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
-import { bundleRuntime, entrypoints } from '@/tooling/actions/runtime-bundle.ts';
-import { attempt, checkArguments, main, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
+import { re2 } from '@/kernel/text/re2.ts';
+import { bundleRuntime, embeddedRe2, entrypoints } from '@/tooling/actions/runtime-bundle.ts';
+import { attempt, attemptPromise, checkArguments, main, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
+
+const verifyEmbeddedRe2 = Effect.fnUntraced(function*(directory: string) {
+	const entry = join(directory, 're2-probe.ts');
+	yield* attemptPromise(() =>
+		Bun.write(
+			entry,
+			'import { RE2 } from "@kjanat/re2-wasm"; if (!new RE2("ok", "u").test("ok")) throw Error("RE2 unavailable");',
+		)
+	);
+	const result = yield* attemptPromise(() => Bun.build({
+		entrypoints: [entry],
+		target: 'bun',
+		format: 'esm',
+		plugins: [embeddedRe2],
+	}));
+	const artifact = result.outputs[0];
+	if (!result.success || !artifact || result.outputs.length !== 1) {
+		return yield* refuse(`Could not bundle embedded RE2: ${result.logs.join('\n')}`);
+	}
+	yield* attemptPromise(() => Bun.write(entry, artifact));
+	const probe = yield* attempt(() =>
+		Bun.spawnSync(['bun', '--no-install', entry], {
+			cwd: directory,
+			env: { PATH: process.env.PATH ?? '', HOME: directory },
+			stdout: 'pipe',
+			stderr: 'pipe',
+		})
+	);
+	if (probe.exitCode !== 0) {
+		return yield* refuse(`Bundled RE2 failed: ${probe.stderr.toString().trim()}`);
+	}
+});
 
 const verify = Effect.scoped(Effect.gen(function*() {
 	const output = yield* temporaryDirectory('beepboop-actions-');
 	yield* bundleRuntime(output);
+	yield* verifyEmbeddedRe2(output);
 	for (const entry of entrypoints) {
 		const probe = yield* attempt(() =>
 			Bun.spawnSync(['bun', '--no-install', join(output, `${entry}.ts`)], {
@@ -16,7 +50,7 @@ const verify = Effect.scoped(Effect.gen(function*() {
 			})
 		);
 		const report = `${probe.stdout.toString()}${probe.stderr.toString()}`;
-		if (/Cannot find (module|package)/.test(report)) {
+		if (re2(/Cannot find (module|package)/).test(report)) {
 			return yield* refuse(`actions/runtime/${entry}.ts needs installed packages: ${report.trim()}`);
 		}
 		if (entry === 'client' && (probe.exitCode === 0 || !report.includes('Unknown Beepboop action mode'))) {

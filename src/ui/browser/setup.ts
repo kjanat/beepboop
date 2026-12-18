@@ -30,6 +30,7 @@ import { defaultStreamName } from '@/domain/stream-name.ts';
 import { githubWebUrl } from '@/github/origins.ts';
 import { encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import {
 	chosenMerge,
@@ -559,7 +560,7 @@ function review(form: HTMLFormElement, plan: SetupPlan) {
 		let start = 0;
 		for (const match of httpLinks(message)) {
 			const url = githubWebUrl(match.url);
-			if (!url || !/^\/apps\/[a-z0-9-]+\/?$/.test(url.pathname)) continue;
+			if (!url || !re2(/^\/apps\/[a-z0-9-]+\/?$/).test(url.pathname)) continue;
 			paragraph.append(message.slice(start, match.index));
 			const link = element('a', 'GitHub App');
 			link.href = url.href;

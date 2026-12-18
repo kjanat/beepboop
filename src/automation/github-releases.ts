@@ -24,6 +24,7 @@ import {
 import { uploadReleaseAsset } from '@/github/releases.ts';
 import type { GitHubRelease } from '@/github/resources.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { registryReleaseAsset } from '@/publication/registries/release-asset.ts';
 import { observedDistribution } from '@/release/distribution/observation.ts';
 import {
@@ -72,7 +73,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						repository: { id: execution.repositoryId, name: execution.repository },
 						stream: execution.stream,
 						commit: releaseCommit(execution),
-						version: execution.version ?? tag.replace(/^v/, ''),
+						version: execution.version ?? tag.replace(re2(/^v/), ''),
 						tag,
 						releaseId: release.id,
 						artifacts: [],

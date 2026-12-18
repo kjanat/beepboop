@@ -10,6 +10,7 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface WorkflowEvidence {
 	tagPatterns?: string[];
@@ -87,7 +88,7 @@ function evidenceOf(file: string, document: Record<string, unknown>): WorkflowEv
 			}
 			if (
 				typeof step.run === 'string'
-				&& /\b(?:npm|pnpm|yarn|bun|jsr|cargo)\s+(?:[^\n]*\s)?publish\b|\bgoreleaser\s+release\b/.test(step.run)
+				&& re2(/\b(?:npm|pnpm|yarn|bun|jsr|cargo)\s+(?:[^\n]*\s)?publish\b|\bgoreleaser\s+release\b/).test(step.run)
 			) result.publishes = true;
 		}
 	}

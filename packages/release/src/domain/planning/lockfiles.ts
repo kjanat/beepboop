@@ -8,6 +8,7 @@ import { yaml } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import {
 	cargoVersionChanges,
 	changesCargoOverride,
@@ -37,7 +38,7 @@ const strings = (value: unknown): string[] =>
 	Array.isArray(value)
 		? value.filter((entry): entry is string => typeof entry === 'string')
 		: [];
-const normalizePythonName = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
+const normalizePythonName = (name: string) => name.toLowerCase().replace(re2(/[-_.]+/g), '-');
 
 const uvSettings = (project: Record<string, unknown> | undefined) => object(object(project?.tool).uv);
 
@@ -80,15 +81,15 @@ function uvRequirements(manifest: Record<string, unknown> | undefined): string[]
 
 function uvDirectPaths(manifest: Record<string, unknown> | undefined, directory: string): (string | undefined)[] {
 	return uvRequirements(manifest).flatMap(requirement => {
-		const ref = /^[a-z0-9_.-]+(?:\s*\[[^\]]+\])?\s*@\s*(file:[^\s;]+)/i.exec(requirement.trim())?.[1];
+		const ref = re2(/^[a-z0-9_.-]+(?:\s*\[[^\]]+\])?\s*@\s*(file:[^\s;]+)/i).exec(requirement.trim())?.[1];
 		if (!ref) return [];
-		const local = /^file:\/\/\$\{PROJECT_ROOT\}(?:\/(.*))?$/i.exec(ref);
+		const local = re2(/^file:\/\/\$\{PROJECT_ROOT\}(?:\/(.*))?$/i).exec(ref);
 		// Unresolvable local references are not evidence that the lock is independent.
 		if (!local) return [undefined];
 		try {
 			const relative = decodeURIComponent(local[1] ?? '');
 			const target = walkRelative(directory, relative);
-			return [target.escaped || /[\\\0]/.test(relative) ? undefined : target.path];
+			return [target.escaped || re2(/[\\\0]/).test(relative) ? undefined : target.path];
 		} catch {
 			return [undefined];
 		}
@@ -103,7 +104,7 @@ function uvSources(snapshot: Snapshot, directory: string) {
 	if (workspace && workspace.root !== directory) {
 		const names = new Set(
 			uvRequirements(manifest).map(requirement =>
-				normalizePythonName(/^[a-z0-9_.-]+/i.exec(requirement.trim())?.[0] ?? '')
+				normalizePythonName(re2(/^[a-z0-9_.-]+/i).exec(requirement.trim())?.[0] ?? '')
 			),
 		);
 		for (const [name, source] of Object.entries(object(workspace.uv.sources))) {
@@ -118,7 +119,7 @@ function uvSources(snapshot: Snapshot, directory: string) {
 }
 
 function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: readonly string[]): string[] {
-	const changed = new Set(edits.filter(edit => /(?:^|\/)pyproject\.toml$/.test(edit.path)).map(edit => edit.path));
+	const changed = new Set(edits.filter(edit => re2(/(?:^|\/)pyproject\.toml$/).test(edit.path)).map(edit => edit.path));
 	if (!changed.size) return [];
 	const links = new Map<string, (string | undefined)[]>();
 	const visit = (directory: string, seen: Set<string>, referenced = false): boolean => {
@@ -153,7 +154,7 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 		return targets.some(target => target === undefined || visit(target, seen, true));
 	};
 	return locks.filter(path => {
-		if (!/(?:^|\/)uv\.lock$/.test(path)) return false;
+		if (!re2(/(?:^|\/)uv\.lock$/).test(path)) return false;
 		const directory = parentDirectory(path);
 		const seen = new Set<string>();
 		if (visit(directory, seen, snapshot.paths.includes(pyproject(directory)))) return true;
@@ -165,7 +166,7 @@ function uvPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: read
 	});
 }
 
-const packageJson = /(?:^|\/)package\.json$/;
+const packageJson = re2(/(?:^|\/)package\.json$/);
 function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: readonly string[]): string[] {
 	const changed = new Set(edits.filter(edit => packageJson.test(edit.path)).map(edit => parentDirectory(edit.path)));
 	if (!changed.size) return [];
@@ -179,8 +180,8 @@ function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: rea
 			Object.values(object(manifest[section])).flatMap(value => {
 				if (typeof value !== 'string') return [];
 				const spec = value.trim();
-				const ref = /^(?:file|link|portal):(.+)$/.exec(spec)?.[1]
-					?? (/^\.{1,2}(?:\/|$)/.test(spec) ? spec : undefined);
+				const ref = re2(/^(?:file|link|portal):(.+)$/).exec(spec)?.[1]
+					?? (re2(/^\.{1,2}(?:\/|$)/).test(spec) ? spec : undefined);
 				const target = ref ? resolveJavascriptDirectory(directory, ref) : undefined;
 				return target === undefined ? [] : [target];
 			})
@@ -200,8 +201,8 @@ function npmPathConsumers(snapshot: Snapshot, edits: readonly Edit[], locks: rea
 			...strings(Array.isArray(workspaces) ? workspaces : object(workspaces).packages),
 			...strings(Result.isSuccess(pnpm) ? pnpm.success.packages : undefined),
 		];
-		const includes = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(/^\.\//, ''));
-		const excludes = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1).replace(/^\.\//, ''));
+		const includes = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(re2(/^\.\//), ''));
+		const excludes = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1).replace(re2(/^\.\//), ''));
 		const queue = [
 			root,
 			...paths.flatMap(path => {
@@ -248,12 +249,14 @@ function pnpmNeedsResolver(snapshot: Snapshot, lockfile: string) {
 	for (const path of paths) {
 		const directory = parentDirectory(path);
 		if (directory && directory !== root && !root.startsWith(`${directory}/`)) continue;
-		if (/(?:^|\/)(?:\.?pnpmfile(?:\.|$)|\.npmrc$)/i.test(path)) return true;
-		if (!/(?:^|\/)pnpm-workspace\.ya?ml$/i.test(path)) continue;
+		if (re2(/(?:^|\/)(?:\.?pnpmfile(?:\.|$)|\.npmrc$)/i).test(path)) return true;
+		if (!re2(/(?:^|\/)pnpm-workspace\.ya?ml$/i).test(path)) continue;
 		const source = snapshot.files[path];
 		if (source === undefined) return true;
 		const settings = yaml(source);
-		if (Result.isFailure(settings) || Object.keys(settings.success).some(key => /^(?:global-?)?pnpmfile$/i.test(key))) {
+		if (
+			Result.isFailure(settings) || Object.keys(settings.success).some(key => re2(/^(?:global-?)?pnpmfile$/i).test(key))
+		) {
 			return true;
 		}
 	}
@@ -266,13 +269,13 @@ function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readon
 		...uvPathConsumers(snapshot, edits, lockfiles),
 		...npmPathConsumers(snapshot, edits, lockfiles),
 	]);
-	const manifests = edits.filter(edit => /(?:^|\/)Cargo\.toml$/.test(edit.path)).map(edit => edit.path);
-	const cargoLocks = manifests.length ? lockfiles.filter(path => /(?:^|\/)Cargo\.lock$/.test(path)) : [];
+	const manifests = edits.filter(edit => re2(/(?:^|\/)Cargo\.toml$/).test(edit.path)).map(edit => edit.path);
+	const cargoLocks = manifests.length ? lockfiles.filter(path => re2(/(?:^|\/)Cargo\.lock$/).test(path)) : [];
 	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
 	const changed = new Set([...manifests, ...(versions?.keys() ?? [])]);
 	const graphs = new Map<string, ReturnType<typeof localCargoGraph>>();
 	const needsResolver = new Set(
-		[...affected].filter(path => /(?:^|\/)pnpm-lock\.yaml$/.test(path) && pnpmNeedsResolver(snapshot, path)),
+		[...affected].filter(path => re2(/(?:^|\/)pnpm-lock\.yaml$/).test(path) && pnpmNeedsResolver(snapshot, path)),
 	);
 	const updated = {
 		...snapshot,

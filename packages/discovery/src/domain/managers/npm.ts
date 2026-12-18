@@ -12,6 +12,7 @@ import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { fileSource } from '@/domain/version-tags.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export function defaultNpmRegistry(url: URL): boolean {
 	return (url.protocol === 'https:' || url.protocol === 'http:')
@@ -46,8 +47,8 @@ function pinnedDependencies(
 		const dependencies = object(data[section]);
 		return packages.filter(p => p.manager === 'npm').flatMap((pkg): ManifestChange[] => {
 			const value = dependencies[pkg.name];
-			if (typeof value !== 'string' || !/^[~^]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value)) return [];
-			const next = `${value.match(/^[~^]/)?.[0] ?? ''}${version}`;
+			if (typeof value !== 'string' || !re2(/^[~^]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/).test(value)) return [];
+			const next = `${re2(/^[~^]/).exec(value)?.[0] ?? ''}${version}`;
 			return next === value ? [] : [[[section, pkg.name], next]];
 		});
 	});

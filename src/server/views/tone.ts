@@ -6,6 +6,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import type { WinGetSubmissionState } from '@/domain/winget-submission.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
@@ -58,7 +59,7 @@ export function deliveryStatus(delivery: NotificationDelivery): Status {
 }
 
 export function shownReason(reason: string | undefined): string | undefined {
-	return reason?.replace(/\b[0-9a-f]{32,64}\b/g, id => id.slice(0, 12));
+	return reason?.replace(re2(/\b[0-9a-f]{32,64}\b/g), id => id.slice(0, 12));
 }
 
 function releaseState(release: ReleaseSummary): Status {

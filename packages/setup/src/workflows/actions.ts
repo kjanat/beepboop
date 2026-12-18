@@ -4,6 +4,7 @@ import type { Document, Scalar } from 'yaml';
 import { visit } from 'yaml';
 import { githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const actionRepositories = {
 	cratesAuth: 'rust-lang/crates-io-auth-action',
@@ -66,6 +67,6 @@ function endsInKeptBlock(rendered: string): boolean {
 
 export function matchEnding(rendered: string, original: string | undefined): string {
 	if (original === undefined || endsInKeptBlock(rendered)) return rendered;
-	const body = rendered.replace(/\n+$/, '');
+	const body = rendered.replace(re2(/\n+$/), '');
 	return original.endsWith('\n') ? `${body}\n` : body;
 }

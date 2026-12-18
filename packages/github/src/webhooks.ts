@@ -8,13 +8,14 @@ import { githubRunConclusion, githubRunEvent, githubWorkflowRunAction } from '@/
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export function verifySignature(
 	body: Uint8Array,
 	signature: string | null,
 	secret: string,
 ): Effect.Effect<boolean, DomainError> {
-	if (!secret || !signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return Effect.succeed(false);
+	if (!secret || !signature || !re2(/^sha256=[0-9a-f]{64}$/).test(signature)) return Effect.succeed(false);
 	return verify(Redacted.make(secret), body, signature).pipe(Effect.mapError(toDomainError));
 }
 
