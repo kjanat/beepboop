@@ -1,13 +1,11 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
-import type { Package, RepositoryRecord } from '@/domain/inventory.ts';
-import { publishablePackages } from '@/domain/package-identity.ts';
+import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { tagPrefix } from '@/domain/version-tags.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
@@ -66,7 +64,7 @@ export class Executions extends Context.Service<Executions, {
 		members: readonly Execution[],
 		events?: string[],
 	) => Effect.Effect<Write[], DomainError>;
-	readonly releaseStopped: (execution: Execution, observed?: readonly Package[]) => Effect.Effect<boolean, DomainError>;
+	readonly releaseStopped: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly stored: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly get: (id: string) => Effect.Effect<Execution, DomainError>;
 	readonly put: (
@@ -192,6 +190,7 @@ export class Executions extends Context.Service<Executions, {
 				if (reopening) {
 					delete execution.releaseCancelledBy;
 					delete execution.releaseStopScope;
+					if (execution.releaseSet) delete execution.releaseSet.workflowError;
 				} else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
 					return yield* precondition(releaseCancelled);
 				}
@@ -215,6 +214,7 @@ export class Executions extends Context.Service<Executions, {
 					for (const sibling of members) {
 						if (sibling.id === execution.id) continue;
 						const { releaseCancelledBy: _stopped, releaseStopScope: _scope, ...value } = sibling;
+						if (value.releaseSet) delete value.releaseSet.workflowError;
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
 				}
@@ -276,30 +276,13 @@ export class Executions extends Context.Service<Executions, {
 				read,
 				all: read.pipe(Effect.map(journaled => journaled.executions)),
 				stopWrites,
-				releaseStopped: Effect.fnUntraced(function*(execution: Execution, observed?: readonly Package[]) {
+				releaseStopped: Effect.fnUntraced(function*(execution: Execution) {
 					if ((yield* storage.get(Keys.releaseStopped, releaseScope(execution)))?.length) return true;
-					if (execution.version || execution.trigger.kind !== 'observed' || execution.refNamespace !== 'heads') {
-						return false;
+					for (const version of execution.manifestVersions ?? []) {
+						const scope = versionScope(execution.repositoryId, execution.stream, version);
+						if ((yield* storage.get(Keys.releaseStopped, scope))?.length) return true;
 					}
-					// A branch run can publish several manifest versions without a tag.
-					// Registration has no inventory yet. Avoid fetching it when there are no stops.
-					const references = execution.workflow?.publications;
-					if (!observed?.length && !references?.length) return false;
-					const stops = new Set(
-						(yield* storage.list(Keys.releaseStopped)).filter(stop => stop.value.length).map(stop => stop.id),
-					);
-					if (!stops.size) return false;
-					const packages = observed ?? publishablePackages(
-						publishablePackages(
-							(yield* revisions.inventoryAt(execution)).packages,
-							execution.configuration.streams[execution.stream]?.packages,
-						),
-						references,
-					);
-					return packages.some(pkg =>
-						pkg.version !== undefined && tagPrefix(pkg.versionSource) === undefined
-						&& stops.has(versionScope(execution.repositoryId, execution.stream, pkg.version))
-					);
+					return false;
 				}),
 				stored,
 				get,

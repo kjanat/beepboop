@@ -103,6 +103,7 @@ export interface CoordinatorRpc {
 	): Promise<unknown>;
 	reindex(repositoryId: number): Promise<unknown>;
 	releaseEvents(): Promise<unknown>;
+	beginReleaseEventDelivery(id: string): Promise<unknown>;
 	acknowledgeReleaseEvent(id: string): Promise<unknown>;
 	startReleaseSet(preparationId: ExecutionId, target: string): Promise<unknown>;
 	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<unknown>;
@@ -268,6 +269,10 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<PackageTagPage, DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly releaseEvents: (repositoryId: number) => Effect.Effect<AutomationEvent[], DomainError>;
+	readonly beginReleaseEventDelivery: (
+		repositoryId: number,
+		id: string,
+	) => Effect.Effect<AutomationEvent | undefined, DomainError>;
 	readonly acknowledgeReleaseEvent: (repositoryId: number, id: string) => Effect.Effect<void, DomainError>;
 	readonly startReleaseSet: (
 		repositoryId: number,
@@ -389,6 +394,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			reindex: repositoryId => call(Schema.Finite, repositoryId, rpc => rpc.reindex(repositoryId)),
 			releaseEvents: repositoryId =>
 				call(mutableArray(automationEventSchema), repositoryId, rpc => rpc.releaseEvents()),
+			beginReleaseEventDelivery: (repositoryId, id) =>
+				call(Schema.UndefinedOr(automationEventSchema), repositoryId, rpc => rpc.beginReleaseEventDelivery(id)),
 			acknowledgeReleaseEvent: (repositoryId, id) => send(repositoryId, rpc => rpc.acknowledgeReleaseEvent(id)),
 			startReleaseSet: (repositoryId, preparationId, target) =>
 				call(executions, repositoryId, rpc => rpc.startReleaseSet(preparationId, target)),

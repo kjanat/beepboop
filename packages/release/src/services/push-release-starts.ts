@@ -29,6 +29,7 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { releaseCancelled } from '@/release/domain/cancellation.ts';
 import { createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
@@ -245,6 +246,15 @@ export class PushReleaseStarts {
 			return record;
 		});
 	}
+	private enqueueRelease(repository: ReadyRepository, execution: Execution) {
+		// A stop can race planning. Only that rejected enqueue is local to this stream.
+		return this.ports.enqueue(repository, execution).pipe(
+			Effect.catchIf(
+				error => error.problem.code === 'precondition' && error.message === releaseCancelled,
+				() => Effect.void,
+			),
+		);
+	}
 	private startManifestReleasesForEachStream(
 		repository: ReadyRepository,
 		tagged: Diagnostic[],
@@ -341,7 +351,7 @@ export class PushReleaseStarts {
 					publishWhen: stream.release.publishWhen,
 				});
 				yield* this.ports.audit(beepboopActor, 'execution.push', releaseExecution.id);
-				yield* this.ports.enqueue(repository, releaseExecution);
+				yield* this.enqueueRelease(repository, releaseExecution);
 			}
 		});
 	}
@@ -360,6 +370,7 @@ export class PushReleaseStarts {
 			const packages = publishablePackages(repository.inventory.packages, stream.packages);
 			for (const version of versions.sort(compareVersions)) {
 				if (latest && compareVersions(version, latest) <= 0) continue;
+				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
 				const started = yield* this.startedPreparation(repository, name, version, repository.sha);
 				const merged = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
 				const prepared = started?.sha ?? merged
@@ -390,7 +401,7 @@ export class PushReleaseStarts {
 					publishWhen: stream.release.publishWhen,
 				});
 				yield* this.ports.audit(beepboopActor, 'execution.push', releaseExecution.id);
-				yield* this.ports.enqueue(repository, releaseExecution);
+				yield* this.enqueueRelease(repository, releaseExecution);
 			}
 		});
 	}

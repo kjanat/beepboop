@@ -10,6 +10,7 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 	readonly emitted: (id: string) => Effect.Effect<boolean, DomainError>;
 	readonly record: (repositoryId: number, event: AutomationEvent) => Effect.Effect<void, DomainError>;
 	readonly pending: (limit: number) => Effect.Effect<AutomationEvent[], DomainError>;
+	readonly beginDelivery: (id: string) => Effect.Effect<AutomationEvent | undefined, DomainError>;
 	readonly acknowledge: (id: string) => Effect.Effect<void, DomainError>;
 }>()('beepboopbot/release/ReleaseEventStore') {
 	static readonly layer = Layer.effect(
@@ -17,6 +18,9 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 		Effect.gen(function*() {
 			const storage = yield* DurableStorage;
 			const executions = yield* Executions;
+			const heldEvents = storage.list(Keys.releaseStopped).pipe(
+				Effect.map(stops => new Set(stops.flatMap(stop => stop.value.flatMap(hold => hold.events)))),
+			);
 			return ReleaseEventStore.of({
 				emitted: id => storage.has(Keys.releaseEmitted, id),
 				record: (repositoryId, event) =>
@@ -32,12 +36,17 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 					if (!entries.length) return [];
 					// Leave undelivered events in the outbox until Retry lifts the stop.
 					// An acknowledgement can still remove an event already in flight.
-					const stops = yield* storage.list(Keys.releaseStopped);
-					const held = new Set(stops.flatMap(stop => stop.value.flatMap(hold => hold.events)));
+					const held = yield* heldEvents;
 					if (entries.length === limit && entries.some(entry => held.has(entry.id))) {
 						entries = yield* storage.list(Keys.releaseEventOutbox, limit + held.size);
 					}
 					return entries.filter(entry => !held.has(entry.id)).slice(0, limit).map(entry => entry.value);
+				}),
+				// Serialized with cancellation. A list read alone never grants delivery.
+				beginDelivery: Effect.fnUntraced(function*(id: string) {
+					const event = yield* storage.get(Keys.releaseEventOutbox, id);
+					if (!event || (yield* heldEvents).has(id)) return;
+					return event;
 				}),
 				acknowledge: id => storage.remove(Keys.releaseEventOutbox, id),
 			});

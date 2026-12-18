@@ -880,6 +880,16 @@ together. Beepboop stops queued work and asks GitHub to cancel active runs.
 Later pushes, tag registrations and delayed callbacks cannot restart the
 stopped release. GitHub may still start workflows from its own triggers.
 
+A stop holds queued notifications until **Retry**. The coordinator authorizes
+each delivery immediately before handing it to subscriptions. A notification
+that has already passed this step is in flight and may still arrive.
+
+For a branch workflow, Beepboop checks the versions in the manifests that the
+workflow publishes. If any of those versions is stopped, cancellation covers
+the entire GitHub run and its dependent jobs. Beepboop also skips delayed
+observations of that run, including reports for the other versions. Separate
+runs for other versions can still proceed from the same commit.
+
 An explicit cancellation shows **Cancelled**. If a package has already reached
 a public registry, the release keeps **Needs attention** because cancellation
 cannot undo publication. **Retry** reopens the release for new work and retries
@@ -1118,9 +1128,11 @@ cancelled result when the run ends. For npm and JSR packages, the package
 watcher checks it again when the version appears. A version on the registry
 marks the result succeeded, and the execution succeeds once every required
 result has succeeded. A version with the wrong contents marks the result
-failed. A cancel from Beepboop stops these checks. A registry
-outage produces an uncertain result. Beepboop shows optional failures next to
-the required results.
+failed. **Cancel run** stops checks for that run. After **Cancel release**,
+Beepboop still checks pending or uncertain registry results from stages that
+already succeeded. A late publication triggers a warning without restarting
+the release. A registry outage produces an uncertain result. Beepboop shows
+optional failures next to the required results.
 
 ## Paced publishing
 

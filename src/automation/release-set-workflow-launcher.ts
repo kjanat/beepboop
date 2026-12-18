@@ -2,6 +2,7 @@ import { Context, Effect, Layer } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { notFound } from '@/domain/problems/domain-error.ts';
 
 export interface ReleaseSetWorkflowParams {
 	repositoryId: number;
@@ -42,14 +43,19 @@ export class ReleaseSetWorkflowLauncher extends Context.Service<ReleaseSetWorkfl
 		return Layer.succeed(ReleaseSetWorkflowLauncher, {
 			create: (id, params) => fromPromise(() => binding().create({ id, params })).pipe(Effect.asVoid),
 			get: id =>
-				fromPromise(() => binding().get(id)).pipe(Effect.map((instance): ReleaseSetWorkflowInstance => ({
-					status: fromPromise(() => instance.status()).pipe(
-						Effect.map(status => releaseSetWorkflowStatus(status.status)),
+				fromPromise(() => binding().get(id)).pipe(
+					Effect.mapError(error =>
+						error.detail?.includes('instance.not_found') ? notFound('workflow', undefined, id) : error
 					),
-					notify: execution => fromPromise(() => instance.sendEvent({ type: execution, payload: {} })),
-					restart: fromPromise(() => instance.restart()),
-					terminate: fromPromise(() => instance.terminate()),
-				}))),
+					Effect.map((instance): ReleaseSetWorkflowInstance => ({
+						status: fromPromise(() => instance.status()).pipe(
+							Effect.map(status => releaseSetWorkflowStatus(status.status)),
+						),
+						notify: execution => fromPromise(() => instance.sendEvent({ type: execution, payload: {} })),
+						restart: fromPromise(() => instance.restart()),
+						terminate: fromPromise(() => instance.terminate()),
+					})),
+				),
 		});
 	}
 }

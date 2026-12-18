@@ -1,0 +1,147 @@
+import { expect, test } from 'bun:test';
+import { call } from '@root/test/support/client.ts';
+import { defined } from '@root/test/support/defined.ts';
+import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
+import type { Run } from '@root/test/support/github.ts';
+import { ownerId } from '@root/test/support/github.ts';
+import { bearer, field } from '@root/test/support/http.ts';
+import { prepareReleaseSet } from '@root/test/support/release-sets.ts';
+import { editableConfiguration, npmManifest, runWorkflow, widget } from '@root/test/support/repositories.ts';
+import type { World } from '@root/test/support/world.ts';
+import { eachWorld } from '@root/test/support/world.ts';
+import { Effect } from 'effect';
+import { Automation } from '@/automation/service.ts';
+import { routes } from '@/contract/routes.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
+import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
+import { createExecution } from '@/release/domain/execution/execution.ts';
+
+let world: World;
+eachWorld(created => {
+	world = created;
+});
+
+const actor = { kind: 'admin' as const, subject: String(ownerId) };
+const stream = defaultStreamName;
+const observe = (file: string, ...publications: string[]) => ({ file, mode: 'observe', ref: 'main', publications });
+const workflow = runWorkflow('{ push: { branches: [main] } }', 'npm publish');
+
+function branch(id: number, headSha: string, file: string): Run {
+	return {
+		id,
+		path: `.github/workflows/${file}`,
+		event: 'push',
+		headSha,
+		headBranch: 'main',
+		status: 'in_progress',
+		conclusion: null,
+		attempt: 1,
+		title: 'Publish',
+		inputs: {},
+	};
+}
+
+test('before reports, only runs targeting the stopped version and their continuations are cancelled', async () => {
+	const repository = widget(world.github);
+	const config = editableConfiguration();
+	const one = 'pkg:npm/widget', two = 'pkg:npm/other';
+	config.streams.main.versionScope = 'per-package';
+	config.streams.main.packages = [one, two];
+	config.streams.main.workflows = {
+		widget: observe('widget.yml', one),
+		other: observe('other.yml', two),
+		both: observe('both.yml', one, two),
+		mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', publications: [], needs: ['widget'] },
+	};
+	const sourceSha = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		'other/package.json': npmManifest('other', '2.0.0'),
+		'.github/workflows/widget.yml': workflow,
+		'.github/workflows/other.yml': workflow,
+		'.github/workflows/both.yml': workflow,
+	}, 'Publish independent versions').sha;
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const coordinator = world.coordinator(repository);
+	const version = '1.0.0';
+	const release = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			version,
+			operation: 'release',
+			trigger: { kind: 'release', sourceSha, version },
+		})),
+	);
+	const register = async (operation: string, runId: number) => {
+		const file = `${operation}.yml`;
+		const run = branch(runId, sourceSha, file);
+		repository.runs.push(run);
+		const api = bearer(
+			world,
+			await world.runToken({
+				repository,
+				runId,
+				file,
+				sha: sourceSha,
+				event: 'push',
+				ref: 'refs/heads/main',
+				attempt: 1,
+			}),
+		);
+		const begun = await api('/api/workflow/begin', { stream, operation });
+		expect(begun.body).toMatchObject({ state: 'running', runId });
+		const execution = defined(await coordinator.execution(executionIdOf(String(field(begun.body, 'id')))));
+		expect(execution.publications).toEqual([]);
+		return { execution, run };
+	};
+	const first = await register('widget', 9001);
+	const second = await register('other', 9002);
+	const mixed = await register('both', 9003);
+	const mirror = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			operation: 'mirror',
+			trigger: first.execution.trigger,
+		})),
+	);
+	await coordinator.cancel(release.id, actor, 'release');
+	expect([first.run.conclusion, second.run.conclusion, mixed.run.conclusion]).toEqual(['cancelled', null, 'cancelled']);
+	for (const entry of [first.execution, mixed.execution, mirror]) {
+		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	}
+	expect(await coordinator.execution(second.execution.id)).toEqual(second.execution);
+});
+
+test('a stopped release set blocks later manifest pushes and observations until retry', async () => {
+	const { repository, preparation, pull, transport } = await prepareReleaseSet(world);
+	const coordinator = world.coordinator(repository);
+	await call(routes.executionsCancel, { id: preparation.id, scope: 'release' }, transport);
+	world.github.merge(repository, pull.number);
+	const config = editableConfiguration();
+	config.streams.main.workflows = { widget: observe('widget.yml', 'pkg:npm/widget') };
+	const sha = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		'.github/workflows/widget.yml': workflow,
+	}, 'Observe the prepared version').sha;
+	const run = branch(9100, sha, 'widget.yml');
+	repository.runs.push(run);
+	const discover = async () => {
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(1000);
+		await coordinator.observeRun(repository.id, run.id);
+		await world.wait(1000);
+		return (await coordinator.exportJournal()).filter(entry => entry.key.startsWith(Keys.execution.prefix))
+			.map(entry => decodeExecutionV1(entry.value)).filter(entry => entry.sourceSha === sha)
+			.map(entry => entry.operation).sort();
+	};
+	expect(await discover()).toEqual([]);
+	await call(routes.executionsRecover, { id: preparation.id, recovery: 'retry' }, transport);
+	expect(await discover()).toEqual(['release', operationOf('widget')]);
+});

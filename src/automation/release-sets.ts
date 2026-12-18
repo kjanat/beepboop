@@ -16,7 +16,7 @@ import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
 import type { ReleaseSetRecord, ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { wakeDue } from '@/release/adapters/do/keys.ts';
-import { releaseCancelled, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
+import { releaseCancelled, releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
 import { deferredForRateLimit } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
@@ -314,17 +314,29 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					if ((yield* instance.status) === 'active') yield* instance.terminate;
 				}),
 				resume: Effect.fnUntraced(function*(execution: Execution) {
-					const preparationId = releaseSetPreparationId(execution);
-					if (!preparationId || (yield* cancelled(preparationId))) return;
+					let preparationId = releaseSetPreparationId(execution);
+					if (!preparationId && execution.releaseStopScope) {
+						const owner = (yield* executions.all).find(entry =>
+							releaseScope(entry) === execution.releaseStopScope && releaseSetPreparationId(entry)
+						);
+						if (owner) preparationId = releaseSetPreparationId(owner);
+					}
+					if (!preparationId || (!execution.releaseCancelledBy && (yield* cancelled(preparationId)))) return;
 					const release = yield* record(preparationId);
 					const workflowId = release?.workflowId;
 					if (!release || !workflowId || release.completed) return;
-					if (!release.started) return yield* sets.wakeAll([preparationId], yield* Clock.currentTimeMillis);
-					const instance = yield* launcher.get(workflowId);
+					// An accepted create can lose both its reply and the fallback lookup.
+					const lookup = yield* Effect.result(launcher.get(workflowId));
+					if (lookup._tag === 'Failure') {
+						if (release.started || lookup.failure.problem.code !== 'not-found') return yield* lookup.failure;
+						return yield* sets.wakeAll([preparationId], yield* Clock.currentTimeMillis);
+					}
+					const instance = lookup.success;
 					if ((yield* instance.status) === 'interrupted') {
 						yield* instance.restart;
-						yield* workflowError(preparationId, workflowId, undefined);
+						if (!execution.releaseCancelledBy) yield* workflowError(preparationId, workflowId, undefined);
 					}
+					if (!release.started) yield* put(preparationId, { ...release, started: true });
 				}),
 				rateLimited: Effect.fnUntraced(function*(execution: Execution, runId: number, limited: readonly number[]) {
 					const until = Math.max(yield* Clock.currentTimeMillis, ...limited);

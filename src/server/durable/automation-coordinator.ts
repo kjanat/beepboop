@@ -316,13 +316,21 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	releaseEvents(): Promise<AutomationEvent[]> {
 		return this.run(ReleaseEventOutbox.use(outbox => outbox.events), 'coordinator.releaseEvents', {});
 	}
+	beginReleaseEventDelivery(id: string): Promise<AutomationEvent | undefined> {
+		return this.serial(
+			ReleaseEventOutbox.use(outbox => outbox.beginDelivery(id)),
+			'coordinator.beginReleaseEventDelivery',
+			{ executionId: id },
+		);
+	}
 	acknowledgeReleaseEvent(id: string): Promise<void> {
 		return this.run(ReleaseEventOutbox.use(outbox => outbox.acknowledge(id)), 'coordinator.acknowledgeReleaseEvent', {
 			executionId: id,
 		});
 	}
 	releaseOperations(preparationId: ExecutionId, workflowId: string): Promise<ReleaseSetMember[]> {
-		return this.run(
+		// A restarted Workflow can load immediately, before Retry commits the lifted hold.
+		return this.serial(
 			ReleaseSets.use(sets => sets.operations(preparationId, workflowId)),
 			'coordinator.releaseOperations',
 			{

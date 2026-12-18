@@ -27,6 +27,7 @@ import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
+import { declaredManifestVersions } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -122,6 +123,14 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 			return yield* precondition('Observed run does not match configured ref');
 		}
 		execution.refNamespace = refNamespace(identity.ref);
+		if (
+			execution.refNamespace === 'heads' && !execution.version
+			&& (identity.event === 'workflow_dispatch' || execution.workflow.publications?.length)
+		) {
+			// Freeze the same targets as a webhook observation before entering the coordinator lock.
+			const inventory = enrollment.sha === identity.sha ? enrollment.inventory : yield* service.inventoryAt(execution);
+			execution.manifestVersions = declaredManifestVersions(execution, inventory.packages);
+		}
 		yield* service.coordinators.enqueue(
 			identity.repositoryId,
 			execution,
@@ -157,13 +166,13 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const registered = matches.flatMap(candidate => {
 		const execution = candidate.existing;
 		return execution?.state === 'running'
-			&& (id === undefined || execution.id === id)
-			&& execution.repository === identity.repository && execution.runId === identity.runId
-			&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
-			&& execution.sourceSha === identity.sha && publishesGithubRelease(execution)
-			&& execution.workflow?.mode === 'observe'
-			&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
-			&& matchesRef(execution.workflow.ref, identity.ref)
+				&& (id === undefined || execution.id === id)
+				&& execution.repository === identity.repository && execution.runId === identity.runId
+				&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
+				&& execution.sourceSha === identity.sha && publishesGithubRelease(execution)
+				&& execution.workflow?.mode === 'observe'
+				&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
+				&& matchesRef(execution.workflow.ref, identity.ref)
 			? [execution]
 			: [];
 	});
@@ -172,7 +181,7 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const tag = identity.ref.slice(tagRefPrefix.length);
 	const parents = (yield* Effect.forEach(execution.dependencies, read)).filter(parent =>
 		parent?.state === 'succeeded' && managedReleaseForObservedTag(execution, parent)
-			&& githubRelease(parent)?.tag === tag
+		&& githubRelease(parent)?.tag === tag
 	);
 	if (parents.length !== 1) return yield* forbidden(mismatch);
 	const { gateway } = service;
@@ -204,8 +213,10 @@ export const registerWhileParentRuns = Effect.fnUntraced(
 			probes++;
 			result = yield* beforeRegistrationDeadline(Effect.result(register), deadline, last);
 			// The coordinator can reach the same deadline before the local timer fires.
-			if (Result.isFailure(result) && result.failure.problem.code === 'upstream'
-				&& clock.currentTimeMillisUnsafe() >= deadline) return yield* last;
+			if (
+				Result.isFailure(result) && result.failure.problem.code === 'upstream'
+				&& clock.currentTimeMillisUnsafe() >= deadline
+			) return yield* last;
 		}
 		return result.success;
 	},
@@ -237,7 +248,11 @@ export const workflowEndpoints = {
 					return yield* issueCrossRepositoryToken(identity, target, body, env.ownerId, service.gateway, log);
 				}
 				return yield* issueWorkflowToken(
-					identity, body, env.ownerId, service.gateway, log,
+					identity,
+					body,
+					env.ownerId,
+					service.gateway,
+					log,
 					() => requireTaggedReleaseRun(service, identity, body.executionId),
 				);
 			}),

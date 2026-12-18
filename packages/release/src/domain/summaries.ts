@@ -8,7 +8,7 @@ import {
 	statesShowingTheGitHubRunLabel,
 	unfinishedStates,
 } from '@/domain/execution-state-groups.ts';
-import type { RepositoryRecord } from '@/domain/inventory.ts';
+import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -112,6 +112,17 @@ function registry(manager: ManagerName): boolean {
 	return destination !== undefined && destination !== 'github-release';
 }
 
+function publishedInInventory(inventory: Inventory, version: string, ids: readonly string[]): boolean {
+	return inventory.packages.some(pkg =>
+		registry(pkg.manager)
+		&& ((pkg.publicationStatus === 'published' && pkg.published === version)
+			|| pkg.destinations?.some(entry =>
+				entry.state === 'published' && entry.version === version && entry.destination !== 'github-release'
+			))
+		&& ids.some(id => matchesPackage(id, pkg))
+	);
+}
+
 // A package can be published by another job in this release, or reach its
 // registry before that job reports. A tag or GitHub release alone is not proof.
 function registryPublications(executions: readonly Execution[], repositories: readonly RepositoryRecord[]) {
@@ -129,9 +140,14 @@ function registryPublications(executions: readonly Execution[], repositories: re
 			continue;
 		}
 		const inventory = repositories.find(record => record.id === execution.repositoryId)?.inventory;
-		if (!inventory || !execution.version) continue;
-		const stream = execution.configuration.streams[execution.stream];
+		if (!inventory) continue;
 		const plan = execution.preparation?.plan;
+		if (plan?._tag === 'ReleaseSet') {
+			if (plan.groups.some(group => publishedInInventory(inventory, group.version, group.packages))) scopes.add(scope);
+			continue;
+		}
+		if (!execution.version) continue;
+		const stream = execution.configuration.streams[execution.stream];
 		const ids = [
 			...execution.releaseSet?.mustPublish ?? stream?.mustPublish ?? [],
 			...execution.workflow?.publications ?? [],
@@ -141,16 +157,7 @@ function registryPublications(executions: readonly Execution[], repositories: re
 			...execution.publications.map(publication => publication.id),
 			...(execution.package ? [execution.package.id] : []),
 		];
-		if (
-			inventory.packages.some(pkg =>
-				registry(pkg.manager)
-				&& ((pkg.publicationStatus === 'published' && pkg.published === execution.version)
-					|| pkg.destinations?.some(entry =>
-						entry.state === 'published' && entry.version === execution.version && entry.destination !== 'github-release'
-					))
-				&& ids.some(id => matchesPackage(id, pkg))
-			)
-		) scopes.add(scope);
+		if (publishedInInventory(inventory, execution.version, ids)) scopes.add(scope);
 	}
 	return scopes;
 }
@@ -219,7 +226,12 @@ export function releaseSummaries(
 	needing: ReadonlySet<string> = needingUser(executions, [], repositories),
 ) {
 	const groups = new Map<string, [Execution, ...Execution[]]>();
+	// The selected retry may be a versionless observation in a different display group.
+	const warningScopes = new Set<string>();
 	for (const execution of executions) {
+		if (needing.has(execution.id) && (execution.releaseCancelledBy || execution.cancelledBy)) {
+			warningScopes.add(releaseScope(execution));
+		}
 		const identity = JSON.stringify([
 			execution.repositoryId,
 			execution.stream,
@@ -255,8 +267,10 @@ export function releaseSummaries(
 		const awaiting = !latest.releaseCancelledBy && publishing(executions, latest, publications);
 		const unfinished = awaiting || active;
 		const outstanding = executions.filter(execution => needing.has(execution.id));
-		const attention = outstanding.length > 0;
-		const cancelledAfterPublication = outstanding.some(run => run.releaseCancelledBy || run.cancelledBy);
+		const cancelledAfterPublication = executions.some(run =>
+			(run.releaseCancelledBy || run.cancelledBy) && warningScopes.has(releaseScope(run))
+		);
+		const attention = outstanding.length > 0 || cancelledAfterPublication;
 		const cancellable = !latest.releaseCancelledBy
 			&& (latest.version !== undefined || latest.preparation?.plan._tag === 'ReleaseSet')
 			&& (unfinished || attention || latest.state !== 'succeeded'

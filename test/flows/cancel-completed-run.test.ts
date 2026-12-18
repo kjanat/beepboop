@@ -338,11 +338,16 @@ test('a release stop holds pending notifications until Retry and never replays a
 	await storage.put(`release-emitted:${id}`, true);
 	const unrelated = { ...event, id: 'release:other' };
 	await storage.put('release-event:other', unrelated);
+	// A sweep already listed this event, then cancellation won the hand-off.
+	expect(await coordinator.releaseEvents()).toContainEqual(event);
 	await coordinator.cancel(execution.id, actor, 'release');
 	expect(await coordinator.releaseEvents()).toEqual([unrelated]);
+	expect(await coordinator.beginReleaseEventDelivery(id)).toBeUndefined();
 	await coordinator.recover(execution.id, 'retry', actor);
 	expect(await coordinator.releaseEvents()).toContainEqual(event);
+	expect(await coordinator.beginReleaseEventDelivery(id)).toEqual(event);
 	await coordinator.acknowledgeReleaseEvent(id);
+	expect(await coordinator.beginReleaseEventDelivery(id)).toBeUndefined();
 	await coordinator.cancel(execution.id, actor, 'release');
 	await coordinator.recover(execution.id, 'retry', actor);
 	expect(await coordinator.releaseEvents()).toEqual([unrelated]);

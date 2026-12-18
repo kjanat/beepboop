@@ -20,6 +20,7 @@ import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { versionScope } from '@/release/domain/cancellation.ts';
 import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
@@ -1347,6 +1348,49 @@ test(
 	},
 	60_000,
 );
+
+test('a stop between planning and enqueue still lets the next stream start', async () => {
+	const releaseStage = (name: string) => ({
+		packages: [`pkg:npm/${name}`],
+		required: [`pkg:npm/${name}`],
+		prepare: { strategy: 'managed' },
+		release: { approval: 'push', workflow: { file: 'publish.yml', publications: [`pkg:npm/${name}`] } },
+	});
+	const repository = widget(world.github, { configured: false });
+	world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['npm', 'workflow'],
+			streams: { main: releaseStage('widget'), cli: releaseStage('gadget') },
+		}),
+		'packages/gadget/package.json': manifest('gadget', '1.0.0'),
+		'packages/gadget/README.md': '# gadget\n',
+		'packages/gadget/LICENSE': licenseText,
+	}, 'Release the gadget CLI separately');
+	passChecks(repository, world.github.head(repository));
+	world.npm.publish('widget', '1.0.0');
+	world.npm.publish('gadget', '1.0.0');
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	const coordinator = world.coordinators.instance(String(repository.id));
+	const scope = versionScope(repository.id, defaultStreamName, '1.1.0');
+	const check = coordinator.object.releaseStopped.bind(coordinator.object);
+	const checked = spyOn(coordinator.object, 'releaseStopped').mockImplementation(async (id, stream, version) => {
+		const stopped = await check(id, stream, version);
+		if (stream === defaultStreamName && !stopped) {
+			await coordinator.storage.put(`release-stopped:${scope}`, [{ owner: scope, events: [] }]);
+		}
+		return stopped;
+	});
+	const merged = world.github.push(repository, {
+		'package.json': manifest('widget', '1.1.0'),
+		'packages/gadget/package.json': manifest('gadget', '1.1.0'),
+	}, 'Release 1.1.0');
+	passChecks(repository, merged.sha);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect(checked).toHaveBeenCalledWith(repository.id, defaultStreamName, '1.1.0');
+	expect((await releaseExecutions(api)).map(run => run.stream)).toEqual([streamName('cli')]);
+});
 
 test('a release waits for the release of the same commit that publishes its dependency', async () => {
 	const releaseStage = (name: string) => ({

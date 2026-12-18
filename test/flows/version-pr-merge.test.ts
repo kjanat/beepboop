@@ -143,22 +143,64 @@ test('versionPrMerge manual leaves the version PR for you to merge', async () =>
 	const preparation = await only(api, 'prepare');
 	expect([preparation.state, autoMergeOf(preparation)]).toEqual(['succeeded', undefined]);
 	expect(executionCard(preparation, Date.now()).autoMerge).toBeUndefined();
+	expect(executionCard(preparation, Date.now()).retryable).toBe(false);
 });
 
-test('Retry resumes outstanding auto-merge on the existing version PR without repeating preparation', async () => {
-	const { repository, api, executionId } = await managed('manual');
-	const preparation = await only(api, 'prepare');
-	// Reproduce a persisted PR result before the configured auto-merge request finished.
-	await world.coordinators.instance(String(repository.id)).storage.put(`execution:${executionId}`, {
-		...preparation,
-		versionPrMerge: 'squash',
+test('Cancel release during the version PR read blocks auto-merge until Retry', async () => {
+	const { repository, api, executionId } = await versionPr('squash', true, {
+		strategy: 'managed',
+		versionLands: 'via-version-pr',
 	});
-	expect((await api('/api/executions/cancel', { id: executionId, scope: 'release' })).status).toBe(200);
+	const reading = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	let submitted = 0;
+	world.network.serve('api.github.com', async request => {
+		const path = new URL(request.url).pathname;
+		if (request.method === 'GET' && /^\/repos\/octo\/widget\/pulls\/\d+$/.test(path)) {
+			reading.resolve();
+			await resume.promise;
+		}
+		if (request.method === 'POST' && autoMergeCall(path, await request.clone().text())) submitted++;
+		return world.github.handle(request);
+	});
+	const preparing = world.wait(16_000);
+	try {
+		await reading.promise;
+		await world.coordinator(repository).cancel(executionId, { kind: 'admin', subject: String(ownerId) }, 'release');
+	} finally {
+		resume.resolve();
+	}
+	await preparing;
+	expect(submitted).toBe(0);
 	expect(one(repository.pulls, 'version PR').autoMerge).toBeUndefined();
 	expect((await api('/api/executions/recover', { id: executionId, recovery: 'retry' })).status).toBe(200);
-	await world.wait(1000);
+	expect(submitted).toBe(1);
 	expect(one(repository.pulls, 'version PR').autoMerge).toBe('SQUASH');
 	expect(autoMergeOf(await only(api, 'prepare'))).toEqual({ method: 'squash', state: 'enabled' });
+});
+
+test('Retry remains available after auto-merge exhausts its retries without repeating preparation', async () => {
+	const logged = loggedErrors();
+	let limited = true;
+	intercept((path, body) =>
+		limited && autoMergeCall(path, body) ? rateLimits['HTTP 403 secondary rate limit']() : undefined
+	);
+	const { repository, api, executionId } = await managed('squash');
+	expect((await api('/api/executions/cancel', { id: executionId, scope: 'release' })).status).toBe(200);
+	const retry = () => api('/api/executions/recover', { id: executionId, recovery: 'retry' });
+	expect((await retry()).status).toBe(200);
+	expect(logged.events()).toContainEqual(expect.objectContaining({ event: 'preparation.auto-merge-failed' }));
+	const pending = await only(api, 'prepare');
+	expect(pending.state).toBe('succeeded');
+	expect(pending.releaseCancelledBy).toBeUndefined();
+	expect(executionCard(pending, Date.now()).retryable).toBe(true);
+	limited = false;
+	expect((await retry()).status).toBe(200);
+	const enabled = await only(api, 'prepare');
+	expect(enabled.attempts).toBe(pending.attempts);
+	expect(one(repository.pulls, 'version PR').autoMerge).toBe('SQUASH');
+	expect(autoMergeOf(enabled)).toEqual({ method: 'squash', state: 'enabled' });
+	expect(executionCard(enabled, Date.now()).retryable).toBe(false);
 });
 
 test('a release auto-merges its version PR with its own method although the stream merges by hand', async () => {
@@ -224,6 +266,7 @@ test('a repository that disallows auto-merge keeps the version PR open with a no
 		{ method: 'squash', state: 'refused', note },
 	]);
 	expect(executionCard(preparation, Date.now()).autoMerge).toBe(note);
+	expect(executionCard(preparation, Date.now()).retryable).toBe(false);
 });
 
 function intercept(answer: (path: string, body: string) => Response | undefined) {

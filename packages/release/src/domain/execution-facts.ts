@@ -1,6 +1,7 @@
 import { Result } from 'effect';
 import { retiredStates, settledStates } from '@/domain/execution-state-groups.ts';
 import { matchesPublication, parseIdentityUpgradingLegacyTypes, selectorKey } from '@/domain/package-identity.ts';
+import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { purl } from '@/domain/purl/index.ts';
 import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -73,9 +74,22 @@ export interface ExecutionActions {
 	readonly cancellable: boolean;
 }
 
+export function pendingAutoMerge(
+	execution: Execution,
+	result: PreparationResult | undefined = execution.preparation?.result,
+) {
+	if (result?.kind !== 'pull-request' || result.autoMerge) return undefined;
+	const method = execution.versionPrMerge ?? execution.configuration.streams[execution.stream]?.prepare.versionPrMerge;
+	return method && method !== 'manual' ? { method, result } : undefined;
+}
+
+export function canResumeSuccessfulExecution(execution: Execution): boolean {
+	return execution.state === 'succeeded' && Boolean(execution.releaseCancelledBy || pendingAutoMerge(execution));
+}
+
 export function executionActions(execution: Execution): ExecutionActions {
 	return {
-		retryable: (execution.state === 'succeeded' && Boolean(execution.releaseCancelledBy))
+		retryable: canResumeSuccessfulExecution(execution)
 			|| (execution.preparation?._tag === 'Managed' && Boolean(execution.cancelledBy))
 			|| (Boolean(execution.workflow) && retiredStates.includes(execution.state)
 				&& !(execution.operation === prepareOperation && !execution.preparation)),

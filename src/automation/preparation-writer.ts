@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Match, Ref } from 'effect';
 import {
 	commitVersion,
-	enableAutoMerge,
+	prepareAutoMerge,
 	pullRequest,
 	resumePreparation,
 } from '@/automation/preparation-pull-requests.ts';
@@ -12,6 +12,7 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { preparationCheckpoint, preparationFinished } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { pendingAutoMerge } from '@/release/domain/execution-facts.ts';
 import type { PreparationRequest } from '@/release/domain/preparation-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
@@ -34,34 +35,38 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 			const lock = yield* CoordinatorLock;
 			const background = yield* Background;
 			const autoMerge = (execution: Execution, result: PreparationResult) => {
-				const method = execution.versionPrMerge
-					?? execution.configuration.streams[execution.stream]?.prepare.versionPrMerge;
-				if (result.kind === 'commit' || result.autoMerge || !method || method === 'manual') return Effect.void;
+				const pending = pendingAutoMerge(execution, result);
+				if (!pending) return Effect.void;
 				return background.fork(
 					Effect.gen(function*() {
-						// Auto-merge retries run outside the coordinator lock.
 						if (yield* executions.releaseStopped(execution)) return;
-						return yield* enableAutoMerge(
+						const { submit } = yield* prepareAutoMerge(
 							gateway,
 							execution.repository,
 							execution.repositoryId,
 							result.url,
-							method,
+							pending.method,
 							'version PR',
 						);
+						// Read the PR outside the lock. Serialize the final check, mutation and
+						// result with Cancel release and any competing Retry.
+						yield* lock.serialized(Effect.gen(function*() {
+							const current = yield* executions.get(execution.id);
+							const next = pendingAutoMerge(current);
+							if (
+								current.releaseCancelledBy || next?.method !== pending.method
+								|| next.result.head !== result.head || next.result.url !== result.url
+								|| (yield* executions.releaseStopped(current))
+							) return;
+							const autoMerge = yield* submit;
+							yield* executions.put(preparationFinished(current, { ...next.result, autoMerge }));
+						}));
 					}).pipe(
 						retryTransient<DomainError>({
 							attempts: 3,
 							delay: 1000,
 							while: error => error.problem.code === 'upstream',
 						}),
-						Effect.flatMap(merge =>
-							lock.serialized(Effect.gen(function*() {
-								const current = yield* executions.get(execution.id);
-								if (!merge || current.releaseCancelledBy || current.preparation?.result?.head !== result.head) return;
-								yield* executions.put(preparationFinished(current, { ...result, autoMerge: merge }));
-							}))
-						),
 						logRecovered('preparation.auto-merge-failed', { executionId: execution.id, url: result.url }),
 					),
 				);

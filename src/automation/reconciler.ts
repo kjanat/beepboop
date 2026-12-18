@@ -50,7 +50,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				busy: Set<string>,
 			): Effect.fn.Return<ReconcileStep, DomainError> {
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
-				if (yield* recheck.recheck(execution)) return 'continue';
+				if ((yield* recheck.recheck(execution)) || execution.releaseCancelledBy) return 'continue';
 				if (execution.state === 'succeeded') {
 					if ((yield* executions.continuations(execution)).length) yield* executions.put(execution);
 					else yield* outbox.capture(execution);
@@ -90,7 +90,9 @@ export class Reconciler extends Context.Service<Reconciler, {
 						}
 						yield* history.set(new ReleaseHistory(journal.executions));
 						for (const execution of all) {
-							if (onlyExecution ? execution.id !== onlyExecution : Boolean(execution.releaseSet?.workflowId)) continue;
+							if (onlyExecution && execution.id !== onlyExecution) continue;
+							// The coordinator takes over receipt checks when the Workflow is stopped.
+							if (!onlyExecution && execution.releaseSet?.workflowId && !execution.releaseCancelledBy) continue;
 							const work = yield* Effect.result(hasAdvanceWork(execution));
 							if (work._tag === 'Success' && !work.success) continue;
 							if (yield* automation.suspended(execution.repositoryId)) return;
