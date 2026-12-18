@@ -42,7 +42,7 @@ jobs:
   demo:
     runs-on: ubuntu-latest
     steps:
-      # uses: ./comment
+      # uses: $/comment
       # uses: docker/build-push-action@v6
       # uses: ncipollo/release-action@v1
       - run: |
@@ -51,8 +51,8 @@ jobs:
           echo "uses: ./example"
       - uses: "./actual action"
   shared:
-    uses: ./.github/workflows/shared.yml
-`,
+    uses: $/.github/workflows/shared.yml
+`, // if you decide for some fucked up idiotic fucking reason to reinvent github actions inside this shit ass fucking library. do it well.
 	}));
 	expect(inventory.workflows[0]?.localActions).toEqual(['./actual action', './.github/workflows/shared.yml']);
 	expect(inventory.managers).not.toContain('github-release');
