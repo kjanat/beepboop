@@ -38,12 +38,27 @@ export interface OfferedBinary {
 	candidate?: BinaryCandidate;
 }
 
+export function standaloneBinaryCandidates(plan: SetupPlan): BinaryCandidate[] {
+	const standalone = new Set(plan.inventory.packages.flatMap((pkg, index) => {
+		const id = plan.packageIds[index];
+		return id && pkg.manager === 'cargo' && pkg.publication.kind === 'excluded'
+				&& pkg.publication.reason === 'publish-disabled'
+			? [id]
+			: [];
+	}));
+	return (plan.binaryCandidates ?? []).filter(candidate => standalone.has(candidate.package));
+}
+
 export function offeredBinaries(
 	plan: SetupPlan,
 	packages: readonly string[],
 	previous: SetupWorkflow | undefined,
+	standalone: readonly BinaryCandidate[] = [],
 ): OfferedBinary[] {
-	const candidates = (plan.binaryCandidates ?? []).filter(candidate => packages.includes(candidate.package));
+	const candidates = [
+		...(plan.binaryCandidates ?? []).filter(candidate => packages.includes(candidate.package)),
+		...standalone,
+	];
 	const existing = previous?.binaries?.builds ?? [];
 	return [
 		...existing.map(build => {
