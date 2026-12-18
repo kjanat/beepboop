@@ -30,8 +30,8 @@ function redactGitDiagnostic(value: string, token?: string): string {
 		if (match.schema !== 'http:' && match.schema !== 'https:') continue;
 		const url = URL.parse(match.raw);
 		if (!url || (!url.username && !url.password)) continue;
-		url.username = 'REDACTED';
-		url.password = '';
+		if (url.username) url.username = 'REDACTED';
+		if (url.password) url.password = 'REDACTED';
 		value = value.slice(0, match.index) + url.href + value.slice(match.lastIndex);
 	}
 	if (token) {
