@@ -141,7 +141,7 @@ test('a stale authorized source release creates precisely its frozen signed tag 
 	const plan = await scenario.plan();
 	const frozen = await scenario.frozen();
 	const change = frozen?.changes[0];
-	if (!change?.object) throw new Error('Expected frozen signed tag');
+	if (!frozen || !change?.object) throw new Error('Expected frozen signed tag');
 	const oid = await Effect.runPromise(tagObjectId(change.object));
 	expect(change.expected).toBeNull();
 	expect(change.commit).toBe(scenario.source);
