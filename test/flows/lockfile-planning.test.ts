@@ -200,3 +200,19 @@ test('an explicit nested Cargo workspace version updates only inheriting members
 		'consumer/Cargo.lock': cargoLock.replace('1.0.0', '1.1.0'),
 	});
 });
+
+test('nested uv batches cannot spend the reserved read for an affected lockfile', async () => {
+	const { reads, snapshot } = load({
+		'package.json': manifest,
+		'package-lock.json': npmLock,
+		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["fixtures/*"]',
+		'app/fixtures/first/pyproject.toml': '[project]\nname="first"',
+		'app/fixtures/second/pyproject.toml': '[project]\nname="second"',
+		...filler(396),
+	});
+	const plan = await Effect.runPromise(planVersionFiles(await snapshot, '1.1.0', [npmRule]));
+	expect(reads).toHaveLength(400);
+	expect(reads.filter(path => path.startsWith('app/fixtures/'))).toHaveLength(1);
+	expect(plan.edits.map(edit => edit.path)).toEqual(['package.json', 'package-lock.json']);
+	expect(plan.requiresPreparation).toBe(false);
+});

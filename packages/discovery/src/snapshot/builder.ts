@@ -327,13 +327,14 @@ export function buildSnapshot(
 				});
 			}
 		}
+		const unreservedReads = () => Math.max(0, discoveryFileLimit - requested.size - reserved);
 		// Nested uv claims provide dependency evidence, not new lockfile write targets.
-		while (requested.size + reserved < discoveryFileLimit) {
+		while (unreservedReads() > 0) {
 			const member = nestedUvMembers(path => read.get(path), [...read.keys()]);
 			const batch = blobs.filter(path =>
 				!requested.has(path) && excluded.test(path) && path.endsWith('/pyproject.toml')
 				&& member(parentDirectory(path))
-			).slice(0, discoveryFileLimit - requested.size);
+			).slice(0, unreservedReads());
 			if (!batch.length) break;
 			for (const path of batch) requested.add(path);
 			yield* readAll(batch, 'any');
@@ -345,7 +346,7 @@ export function buildSnapshot(
 		}
 		const sources = goMainSources(blobs.filter(path => !excluded.test(path))).slice(
 			0,
-			Math.max(0, discoveryFileLimit - requested.size - reserved),
+			unreservedReads(),
 		);
 		const goSources = Object.fromEntries(
 			(yield* Effect.forEach(
