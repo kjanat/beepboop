@@ -5,7 +5,7 @@ import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
-import { ReleaseSets } from '@/automation/release-sets.ts';
+import { ReleaseSets, withWorkflowRecovery } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
@@ -24,12 +24,15 @@ import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { approvalShaPattern } from '@/domain/release-start.ts';
+import type { ReleaseStopProgress } from '@/domain/release-stop.ts';
+import { stopNotice } from '@/domain/release-stop.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { releaseTagInput } from '@/domain/workflow-inputs.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
@@ -124,7 +127,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		actor: Actor,
 		tagSnapshot?: string,
 	) => Effect.Effect<Execution, DomainError>;
-	readonly cancel: (id: string, actor: Actor, scope?: 'release') => Effect.Effect<Execution, DomainError>;
+	readonly cancel: (id: string, actor: Actor, scope?: 'release' | 'finish') => Effect.Effect<Execution, DomainError>;
 	readonly wake: Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/ExecutionControl') {
 	static readonly layer = Layer.effect(
@@ -369,10 +372,29 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const resolveTargets = Effect.fnUntraced(function*(execution: Execution) {
 				return declaredManifestTargets(execution, (yield* revisions.inventoryAt(execution)).packages);
 			});
+			const saveStop = Effect.fnUntraced(function*(
+				members: readonly Execution[],
+				actor: Actor,
+				stopProgress: ReleaseStopProgress | undefined,
+				writes: Write[] = [],
+			) {
+				const now = yield* Clock.currentTimeMillis;
+				const [first, ...rest] = members.map((entry): Committed => {
+					const stopped = entry.state === 'succeeded' || entry.cancelledBy ? entry : cancelledBy(entry, actor);
+					return {
+						entity: 'execution',
+						id: entry.id,
+						repositoryId: entry.repositoryId,
+						value: { ...stopped, releaseCancelledBy: entry.releaseCancelledBy ?? actor, stopProgress, updatedAt: now },
+					};
+				});
+				if (!first) return yield* precondition('Unknown release');
+				yield* executions.commit([first, ...rest], writes);
+			});
 			// A set owns one stop for its workflow and notifications plus an
 			// index entry for each version. When two stops overlap, Retry can
 			// yield the shared entries without lifting the set's own stop.
-			const deferOverlappingSet = Effect.fnUntraced(function*(execution: Execution) {
+			const deferOverlappingSet = Effect.fnUntraced(function*(execution: Execution, actor: Actor) {
 				const owner = releaseScope(execution);
 				const id = releaseSetPreparationId(execution);
 				const preparation = id ? yield* executions.get(id) : execution.releaseStopScope
@@ -383,16 +405,33 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const plan = preparation?.preparation?.plan;
 				if (plan?._tag !== 'ReleaseSet') return false;
 				const writes: Write[] = [];
+				const prior = execution.stopProgress;
+				const released = new Set(prior?.phase === 'waiting-for-overlapping-release' ? prior.released : []);
+				const blockers: { version: string; owners: string[] }[] = [];
 				for (const version of new Set(plan.groups.map(group => group.version))) {
 					const scope = versionScope(execution.repositoryId, execution.stream, version);
 					const holds = (yield* storage.get(Keys.releaseStopped, scope)) ?? [];
 					const others = holds.filter(hold => hold.owner !== owner);
-					if (others.length && others.length !== holds.length) {
+					if (!others.length) continue;
+					blockers.push({ version, owners: others.map(hold => hold.owner) });
+					if (others.length !== holds.length) {
+						released.add(version);
 						writes.push(Keyspace.write(Keys.releaseStopped, scope, others));
 					}
 				}
-				if (!writes.length) return false;
-				yield* storage.writeAll(writes);
+				if (!blockers.length) return false;
+				const progress: ReleaseStopProgress = {
+					phase: 'waiting-for-overlapping-release',
+					released: [...released],
+					blockers,
+				};
+				if (writes.length || !structurallyEqual(prior, progress)) {
+					const members = (yield* executions.all).filter(entry =>
+						entry.releaseCancelledBy && releaseScope(entry) === owner
+					);
+					yield* saveStop(members, actor, progress, writes);
+					yield* store.audit(actor, 'execution.retry-deferred', execution.id);
+				}
 				return true;
 			});
 			const cancelRelease = Effect.fnUntraced(function*(anchor: Execution, actor: Actor) {
@@ -407,19 +446,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (!anchor.releaseCancelledBy && !canCancelRelease(members)) {
 					return yield* precondition('This release has no remaining work to cancel');
 				}
-				const now = yield* Clock.currentTimeMillis;
-				// Commit the stop before contacting GitHub. Even a failed cancellation request
-				// must leave every sibling and future registration unable to start work.
-				const [first, ...rest] = members.map((entry): Committed => {
-					const stopped = entry.state === 'succeeded' || entry.cancelledBy ? entry : cancelledBy(entry, actor);
-					return {
-						entity: 'execution',
-						id: entry.id,
-						repositoryId: entry.repositoryId,
-						value: { ...stopped, releaseCancelledBy: entry.releaseCancelledBy ?? actor, updatedAt: now },
-					};
-				});
-				if (!first) return yield* precondition('Unknown release');
+				if (anchor.stopProgress?.phase === 'waiting-for-overlapping-release') return anchor;
 				const runs = new Set<number>();
 				const events = new Set<string>();
 				for (const entry of members) {
@@ -427,28 +454,37 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (runId !== undefined && entry.state !== 'succeeded' && !entry.github?.completed) runs.add(runId);
 					if (entry.version) events.add(releaseEventId({ ...entry, version: entry.version }));
 				}
-				if (members.some(entry => !entry.releaseCancelledBy)) {
-					const writes = yield* executions.stopWrites(scope, members, [...events]);
-					if (members.some(run => run.publications.some(recheckable))) {
-						writes.push(yield* planner.reconcileWrite(now + reconcileInterval));
-					}
-					yield* executions.commit([first, ...rest], writes);
+				const writes = members.some(entry => !entry.releaseCancelledBy)
+					? yield* executions.stopWrites(scope, members, [...events])
+					: [];
+				if (members.some(run => run.publications.some(recheckable))) {
+					writes.push(yield* planner.reconcileWrite((yield* Clock.currentTimeMillis) + reconcileInterval));
 				}
-				const stops: Effect.Effect<void, DomainError>[] = [...runs].map(id => stopGitHubRun(anchor, id));
-				if (preparationId) stops.push(sets.cancel(preparationId));
-				const results = yield* Effect.forEach(stops, stop => Effect.result(stop), { concurrency: 4 });
-				if (!anchor.releaseCancelledBy) yield* store.audit(actor, 'execution.cancel-release', anchor.id);
-				if (unknownRuns.size || results.some(result => result._tag === 'Failure')) {
-					const detail = unknownRuns.size
-						? ` Could not identify the publication targets of GitHub runs ${
-							[...unknownRuns].join(', ')
-						}. Repeat Cancel release to check again.`
-						: '';
-					return yield* precondition(
-						'Beepboop stopped this release, but could not confirm all workflow cancellations. Check active runs on GitHub.'
-							+ detail,
-					);
+				// Journal the whole outstanding handoff before the first external call.
+				// A lost response leaves a repeatable, visible operation.
+				const pending: ReleaseStopProgress = {
+					phase: 'unconfirmed',
+					unknownRuns: [...unknownRuns],
+					githubRuns: [...runs],
+					preparationId,
+				};
+				const external = pending.githubRuns.length > 0 || preparationId !== undefined;
+				yield* saveStop(members, actor, external || unknownRuns.size ? pending : undefined, writes);
+				const attempts = yield* Effect.forEach(pending.githubRuns, id => Effect.result(stopGitHubRun(anchor, id)), {
+					concurrency: 4,
+				});
+				const failedRuns = pending.githubRuns.filter((_, index) => attempts[index]?._tag === 'Failure');
+				const termination = preparationId ? yield* Effect.result(sets.cancel(preparationId)) : undefined;
+				const workflow = termination?._tag === 'Failure' ? preparationId : undefined;
+				const remaining = unknownRuns.size || failedRuns.length || workflow
+					? { ...pending, githubRuns: failedRuns, preparationId: workflow }
+					: undefined;
+				if (external && !structurallyEqual(remaining, pending)) yield* saveStop(members, actor, remaining);
+				if (remaining) {
+					yield* store.audit(actor, 'execution.cancel-release-unconfirmed', anchor.id);
+					return yield* precondition(stopNotice(remaining));
 				}
+				yield* store.audit(actor, 'execution.cancel-release', anchor.id);
 				return yield* executions.get(anchor.id);
 			});
 
@@ -640,89 +676,96 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						})),
 					} satisfies BinaryProgress;
 				}),
-				recover: Effect.fnUntraced(function*(id: string, action: RecoveryAction, actor: Actor, tagSnapshot?: string) {
-					if (action === 'reconcile') yield* executions.releaseQuarantine(id);
-					const execution = yield* executions.get(id);
-					if (execution.releaseCancelledBy && action === 'reconcile') return yield* precondition(releaseCancelled);
-					const takeover = action === 'reconcile' || execution.operation !== releaseOperation
-						? undefined
-						: (yield* executions.all).find(other =>
-							other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
-							&& other.version === execution.version && (other.reclaims?.length ?? 0) > 0
-							&& !retiredStates.includes(other.state)
-						);
-					if (takeover) {
-						return yield* precondition(
-							`Release ${takeover.id} takes over the version tag of ${execution.version}; retry that release instead`,
-						);
-					}
-					// A stopped member remains retryable until Cloudflare accepts the restart.
-					const stopped = Boolean(execution.releaseCancelledBy);
-					// GitHub retries an entire run. Only the stop owned by the selected
-					// release can be lifted by this request.
-					if (action !== 'reconcile') {
-						const owner = stopped ? releaseScope(execution) : undefined;
-						if (action === 'retry' && stopped && (yield* deferOverlappingSet(execution))) {
-							yield* store.audit(actor, 'execution.retry', id);
+				recover: Effect.fnUntraced(
+					function*(id: string, action: RecoveryAction, actor: Actor, tagSnapshot?: string) {
+						if (action === 'reconcile') yield* executions.releaseQuarantine(id);
+						const execution = yield* executions.get(id);
+						if (execution.releaseCancelledBy && action === 'reconcile') return yield* precondition(releaseCancelled);
+						const takeover = action === 'reconcile' || execution.operation !== releaseOperation
+							? undefined
+							: (yield* executions.all).find(other =>
+								other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
+								&& other.version === execution.version && (other.reclaims?.length ?? 0) > 0
+								&& !retiredStates.includes(other.state)
+							);
+						if (takeover) {
 							return yield* precondition(
-								'Shared version hold released. Resume the other stopped release, then retry this set. No work started.',
+								`Release ${takeover.id} takes over the version tag of ${execution.version}; retry that release instead`,
 							);
 						}
-						if (
-							execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-							&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
-						) execution.manifestTargets = yield* resolveTargets(execution);
-						if (yield* executions.releaseStopped(execution, owner)) {
-							return yield* precondition(
-								'Another release is stopped. Retry the overlapping release set or version first, then retry this run.',
-							);
+						// A stopped member remains retryable until Cloudflare accepts the restart.
+						const stopped = Boolean(execution.releaseCancelledBy);
+						// GitHub retries an entire run. Only the stop owned by the selected
+						// release can be lifted by this request.
+						if (action !== 'reconcile') {
+							const owner = stopped ? releaseScope(execution) : undefined;
+							if (execution.stopProgress?.phase === 'unconfirmed') {
+								return yield* precondition(stopNotice(execution.stopProgress));
+							}
+							if (action === 'retry' && stopped && (yield* deferOverlappingSet(execution, actor))) {
+								return yield* executions.get(id);
+							}
+							if (
+								execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
+								&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
+							) execution.manifestTargets = yield* resolveTargets(execution);
+							if (yield* executions.releaseStopped(execution, owner)) {
+								return yield* precondition(
+									'Another release is stopped. Retry the overlapping release set or version first, then retry this run.',
+								);
+							}
 						}
-					}
-					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
-						yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
-					} else if (action === 'retry' && canResumeSuccessfulExecution(execution)) {
-						// Resume downstream work without publishing a successful stage twice.
-						if (stopped) {
-							yield* sets.resume(execution);
-							yield* executions.put(execution);
-							yield* wake;
-						}
-						if (execution.preparation?.result) yield* writer.autoMerge(execution, execution.preparation.result);
-					} else if (action === 'retry') {
-						if (!retiredStates.includes(execution.state)) {
-							return yield* precondition('Only failed or cancelled executions can be retried');
-						}
-						if (execution.operation === prepareOperation && !execution.preparation) {
-							return yield* precondition('This preparation has no plan; prepare the release from Prepare a release');
-						}
-						// An observation can be stopped before its first callback attaches the run.
-						const runId = execution.runId
-							?? (execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
-								? execution.trigger.runId
-								: undefined);
-						const managed = execution.preparation?._tag === 'Managed';
-						if (managed || (execution.operation === releaseOperation && !runId && neverDispatched(execution))) {
-							yield* prepareRetry(execution, sets);
-							yield* executions.put(managed ? inState(execution, 'ready') : reopenedForApproval(execution));
-							yield* wake;
+						if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {
+							yield* dispatchCurrentWorkflow(execution, action, tagSnapshot);
+						} else if (action === 'retry' && canResumeSuccessfulExecution(execution)) {
+							// Resume downstream work without publishing a successful stage twice.
+							if (stopped) {
+								yield* sets.resume(execution);
+								yield* executions.put(execution);
+								yield* wake;
+							}
+							if (execution.preparation?.result) yield* writer.autoMerge(execution, execution.preparation.result);
+						} else if (action === 'retry') {
+							if (!retiredStates.includes(execution.state)) {
+								return yield* precondition('Only failed or cancelled executions can be retried');
+							}
+							if (execution.operation === prepareOperation && !execution.preparation) {
+								return yield* precondition('This preparation has no plan; prepare the release from Prepare a release');
+							}
+							// An observation can be stopped before its first callback attaches the run.
+							const runId = execution.runId
+								?? (execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
+									? execution.trigger.runId
+									: undefined);
+							const managed = execution.preparation?._tag === 'Managed';
+							if (managed || (execution.operation === releaseOperation && !runId && neverDispatched(execution))) {
+								yield* prepareRetry(execution, sets);
+								yield* executions.put(managed ? inState(execution, 'ready') : reopenedForApproval(execution));
+								yield* wake;
+							} else {
+								yield* dispatcher.redispatch({ ...execution, runId }, reopened(execution.publications), {
+									kind: 'retry-requested',
+								});
+							}
 						} else {
-							yield* dispatcher.redispatch({ ...execution, runId }, reopened(execution.publications), {
-								kind: 'retry-requested',
-							});
+							const published = yield* releases.published(execution);
+							if (published.state === 'succeeded') yield* storeReleasePlan(published, true);
+							if (published !== execution) yield* executions.put(published);
+							yield* wake;
 						}
-					} else {
-						const published = yield* releases.published(execution);
-						if (published.state === 'succeeded') yield* storeReleasePlan(published, true);
-						if (published !== execution) yield* executions.put(published);
-						yield* wake;
-					}
-					if (!stopped) yield* sets.resume(execution);
-					yield* store.audit(actor, `execution.${action}`, id);
-					return yield* executions.get(id);
-				}, (work, id, action) => action === 'reconcile' ? work : Effect.provideService(work, ResumingExecution, id)),
-				cancel: Effect.fnUntraced(function*(id: string, actor: Actor, scope?: 'release') {
+						if (!stopped) yield* sets.resume(execution);
+						yield* store.audit(actor, `execution.${action}`, id);
+						return yield* executions.get(id);
+					},
+					(work, id, action) =>
+						action === 'reconcile'
+							? work
+							: work.pipe(Effect.provideService(ResumingExecution, id), withWorkflowRecovery),
+				),
+				cancel: Effect.fnUntraced(function*(id: string, actor: Actor, scope?: 'release' | 'finish') {
 					const execution = yield* executions.get(id);
-					if (scope === 'release') return yield* cancelRelease(execution, actor);
+					if (scope === 'finish' && execution.stopProgress?.phase !== 'unconfirmed') return execution;
+					if (scope === 'release' || scope === 'finish') return yield* cancelRelease(execution, actor);
 					if (execution.state === 'succeeded' || (execution.state === 'cancelled' && !recoverable(execution))) {
 						return yield* precondition('Execution has already finished');
 					}

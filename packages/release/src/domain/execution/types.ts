@@ -14,6 +14,7 @@ import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import type { StartOrigin } from '@/domain/release-start.ts';
+import type { ReleaseStopProgress } from '@/domain/release-stop.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -106,6 +107,7 @@ export interface ReleaseStarted {
 export interface ExecutionCommonFields {
 	releaseCancelledBy?: Actor;
 	releaseStopScope?: string;
+	stopProgress?: ReleaseStopProgress;
 	// Historical branch observations only stored the versions.
 	manifestVersions?: string[];
 	manifestTargets?: { id: string; version: string }[];

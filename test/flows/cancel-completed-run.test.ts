@@ -366,12 +366,17 @@ test('GitHub cancellation failure leaves the stop in place and the request can b
 	await expect(coordinator.cancel(execution.id, actor, 'release')).rejects.toThrow('could not confirm');
 	const stopped = defined(await coordinator.execution(execution.id));
 	expect(stopped).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	expect(stopped.stopProgress).toMatchObject({ phase: 'unconfirmed', githubRuns: [run.id] });
 	expect(stopped.publications[0]?.outcome).toBe('succeeded');
 	expect(defined(releaseSummaries([stopped])[0]).attention).toBe(true);
 	await expect(coordinator.recover(execution.id, 'reconcile', actor)).rejects.toThrow('This release was cancelled');
 	world.network.serve('api.github.com', request => world.github.handle(request));
-	await coordinator.cancel(execution.id, actor, 'release');
+	await coordinator.cancel(execution.id, actor, 'finish');
 	expect(run.conclusion).toBe('cancelled');
+	expect((await coordinator.execution(execution.id))?.stopProgress).toBeUndefined();
+	await coordinator.recover(execution.id, 'retry', actor);
+	await coordinator.cancel(execution.id, actor, 'finish');
+	expect((await coordinator.execution(execution.id))?.releaseCancelledBy).toBeUndefined();
 });
 
 test('a completed failed workflow can still be cancelled to stop release recovery', async () => {

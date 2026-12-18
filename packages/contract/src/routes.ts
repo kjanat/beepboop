@@ -373,7 +373,7 @@ export const routes = {
 		path: '/api/executions/cancel',
 		auth: 'admin',
 		idempotent: true,
-		request: mutableStruct({ ...executionRef.fields, scope: Schema.optional(Schema.Literal('release')) }),
+		request: mutableStruct({ ...executionRef.fields, scope: Schema.optional(Schema.Literals(['release', 'finish'])) }),
 		response: executionView,
 	}),
 	executionsPublish: route({

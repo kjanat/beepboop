@@ -89,15 +89,15 @@ export function canResumeSuccessfulExecution(execution: Execution): boolean {
 
 export function executionActions(execution: Execution): ExecutionActions {
 	return {
-		retryable: canResumeSuccessfulExecution(execution)
+		retryable: execution.stopProgress?.phase !== 'unconfirmed' && (canResumeSuccessfulExecution(execution)
 			|| (execution.preparation?._tag === 'Managed' && Boolean(execution.cancelledBy))
 			|| (Boolean(execution.workflow) && retiredStates.includes(execution.state)
-				&& !(execution.operation === prepareOperation && !execution.preparation)),
+				&& !(execution.operation === prepareOperation && !execution.preparation))),
 		checksStop: execution.operation === releaseOperation && stoppedByGates(execution)
 			&& (execution.state === 'awaiting-approval'
 				|| (execution.state === 'failed' && execution.attempts === 0 && execution.approvedAt === undefined)),
 		rerunnable: rerunnable(execution),
-		redispatchable: currentWorkflowRedispatchable(execution),
+		redispatchable: execution.stopProgress?.phase !== 'unconfirmed' && currentWorkflowRedispatchable(execution),
 		reconcilable: execution.state === 'uncertain',
 		cancellable: !settledStates.includes(execution.state),
 	};

@@ -22,6 +22,7 @@ import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { operationName, releaseOperation } from '@/domain/release-operation.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
+import { releaseStopProgress } from '@/domain/release-stop.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
@@ -231,6 +232,7 @@ const storedReleaseSet = mutableStruct({
 });
 const executionFields = {
 	releaseCancelledBy: Schema.optional(storedActor),
+	stopProgress: Schema.optional(releaseStopProgress),
 	releaseStopScope: Schema.optional(Schema.String),
 	manifestVersions: Schema.optional(strings),
 	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: Schema.String, version: Schema.String }))),

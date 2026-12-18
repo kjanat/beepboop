@@ -12,6 +12,8 @@ const auditActionLabels = {
 	'execution.backfill': 'Backfill run observed',
 	'execution.cancel': 'Run cancelled',
 	'execution.cancel-release': 'Release cancelled',
+	'execution.cancel-release-unconfirmed': 'Release cancellation unconfirmed',
+	'execution.retry-deferred': 'Release retry deferred',
 	'execution.checks.rerun': 'Failed checks rerun',
 	'execution.checks.skip': 'Checks skipped',
 	'execution.prepare': 'Version preparation started',

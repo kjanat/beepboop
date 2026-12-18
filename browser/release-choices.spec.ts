@@ -328,3 +328,40 @@ for (const card of ['live', 'historical'] as const) {
 		expect(publishRequests).toBe(0);
 	});
 }
+
+test('Finish cancellation after a reload confirms the stop without sending Retry', async ({ page }) => {
+	const requests: unknown[] = [];
+	await page.route('**/unfinished-stop', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>${
+			requests.length ? '<p>Cancelled</p>' : `
+<p>Could not identify the publication targets of GitHub runs 9321.</p>
+<form data-action="cancel"><input type="hidden" name="id" value="publish">
+<input type="hidden" name="scope" value="finish"><button>Finish cancellation</button></form>`
+		}
+<script type="module" src="/app.js"></script>`,
+	}));
+	await page.route('**/api/executions/*', route => {
+		requests.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
+		return route.fulfill({
+			json: {
+				id: 'publish',
+				repositoryId: 1,
+				repository: 'example/repo',
+				stream: 'main',
+				operation: 'release',
+				state: 'cancelled',
+				sourceSha: 'a'.repeat(40),
+				updatedAt: 2,
+				publications: [],
+				requiredPublications: 0,
+			},
+		});
+	});
+	await page.goto('/unfinished-stop');
+	await page.reload();
+	await expect(page.getByText(/GitHub runs 9321/)).toBeVisible();
+	await page.getByRole('button', { name: 'Finish cancellation' }).click();
+	await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+	expect(requests).toEqual([['/api/executions/cancel', { id: 'publish', scope: 'finish' }]]);
+});

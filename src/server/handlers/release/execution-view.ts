@@ -15,6 +15,7 @@ export function executionViewOf(execution: Execution) {
 		stream: execution.stream,
 		operation: execution.operation,
 		state: execution.state,
+		...(execution.stopProgress && { stopProgress: execution.stopProgress }),
 		version: execution.version,
 		sourceSha: execution.sourceSha,
 		updatedAt: execution.updatedAt,

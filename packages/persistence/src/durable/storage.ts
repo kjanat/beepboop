@@ -4,7 +4,7 @@ import type { Readable } from '@/domain/problems/decoding.ts';
 import { readOne } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Singleton, Write } from '@/persistence/durable/keyspace.ts';
-import { Keyspace } from '@/persistence/durable/keyspace.ts';
+import { deletion, Keyspace } from '@/persistence/durable/keyspace.ts';
 
 export interface Unreadable {
 	readonly kind: 'unreadable';
@@ -18,9 +18,7 @@ function stored<A>(decode: (value: unknown) => A, value: unknown): Stored<A> {
 	return readOne(value, decode, (raw, error): Unreadable => ({ kind: 'unreadable', value: raw, error }));
 }
 
-function record(writes: readonly Write[]): Record<string, unknown> {
-	return Object.fromEntries(writes.map(write => [write.key, write.value]));
-}
+const batchSize = 128;
 
 export class DurableStorage extends Context.Service<DurableStorage, {
 	readonly get: <A>(space: Keyspace<A>, id: string) => Effect.Effect<A | undefined, DomainError>;
@@ -29,6 +27,7 @@ export class DurableStorage extends Context.Service<DurableStorage, {
 	readonly list: <A>(
 		space: Keyspace<A>,
 		limit?: number,
+		after?: string,
 	) => Effect.Effect<{ readonly id: string; readonly value: A }[], DomainError>;
 	readonly entries: <A>(space: Keyspace<A>, limit?: number) => Effect.Effect<Entry<A>[], DomainError>;
 	readonly ids: <A>(space: Keyspace<A>) => Effect.Effect<string[], DomainError>;
@@ -48,8 +47,26 @@ export class DurableStorage extends Context.Service<DurableStorage, {
 }>()('beepboopbot/persistence/DurableStorage') {
 	static layer(storage: DurableObjectStorage): Layer.Layer<DurableStorage> {
 		const raw = (key: string) => fromPromise((): Promise<unknown> => storage.get(key));
-		const listed = (prefix: string, limit?: number) =>
-			fromPromise(() => storage.list(limit === undefined ? { prefix } : { prefix, limit }));
+		const listed = (prefix: string, limit?: number, startAfter?: string) =>
+			fromPromise(() =>
+				storage.list({ prefix, ...(limit === undefined ? {} : { limit }), ...(startAfter ? { startAfter } : {}) })
+			);
+		const transaction = (batches: readonly (readonly Write[])[]) =>
+			fromPromise(() =>
+				storage.transaction(async txn => {
+					for (const writes of batches) {
+						const entries = [...new Map(writes.map(write => [write.key, write.value]))];
+						const removed = entries.flatMap(([key, value]) => value === deletion ? [key] : []);
+						const saved = entries.filter(([, value]) => value !== deletion);
+						for (let i = 0; i < saved.length; i += batchSize) {
+							await txn.put(Object.fromEntries(saved.slice(i, i + batchSize)));
+						}
+						for (let i = 0; i < removed.length; i += batchSize) {
+							await txn.delete(removed.slice(i, i + batchSize));
+						}
+					}
+				})
+			);
 		const decoded = <A>(decode: (value: unknown) => A, key: string) =>
 			raw(key).pipe(Effect.flatMap(value => value === undefined ? Effect.undefined : fromSync(() => decode(value))));
 		const found = <A>(decode: (value: unknown) => A, key: string) =>
@@ -59,8 +76,8 @@ export class DurableStorage extends Context.Service<DurableStorage, {
 			get: (space, id) => decoded(space.decode, Keyspace.key(space, id)),
 			find: (space, id) => found(space.decode, Keyspace.key(space, id)),
 			has: (space, id) => raw(Keyspace.key(space, id)).pipe(Effect.map(value => value !== undefined)),
-			list: (space, limit) =>
-				listed(space.prefix, limit).pipe(
+			list: (space, limit, after) =>
+				listed(space.prefix, limit, after === undefined ? undefined : Keyspace.key(space, after)).pipe(
 					Effect.flatMap(entries =>
 						fromSync(() =>
 							[...entries].map(([key, value]) => ({ id: Keyspace.id(space, key), value: space.decode(value) }))
@@ -84,13 +101,11 @@ export class DurableStorage extends Context.Service<DurableStorage, {
 			peek: singleton => found(singleton.decode, singleton.key),
 			write: (singleton, value) => fromPromise(() => storage.put(singleton.key, value)),
 			clear: singleton => remove(singleton.key),
-			writeAll: writes => fromPromise(() => storage.put(record(writes))),
-			transaction: batches =>
-				fromPromise(() =>
-					storage.transaction(async transaction => {
-						for (const writes of batches) await transaction.put(record(writes));
-					})
-				),
+			writeAll: writes =>
+				writes.length > batchSize || writes.some(write => write.value === deletion)
+					? transaction([writes])
+					: fromPromise(() => storage.put(Object.fromEntries(writes.map(write => [write.key, write.value])))),
+			transaction,
 			alarm: fromPromise(() => storage.getAlarm()),
 			setAlarm: at => fromPromise(() => storage.setAlarm(at)),
 			dump: fromPromise(() => storage.list()).pipe(
