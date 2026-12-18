@@ -421,7 +421,11 @@ async function update(original: string, rules: unknown[], current = original) {
 
 test('TOML versions can select a quoted key inside an array of tables', async () => {
 	const path = 'versions.toml';
-	const before = '[[build]]\n"tool.version" = "0.9.0"\n[[build]]\n"tool.version" = "1.0.0" # publish\n';
+	const before = `[[build]]
+"tool.version" = "0.9.0"
+[[build]]
+"tool.version" = "1.0.0" # publish
+`;
 	const rule = decodeSync(versionFileSchema, { path, format: 'toml', key: ['build', 1, 'tool.version'] });
 	const snapshot = {
 		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },

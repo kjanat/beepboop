@@ -1,6 +1,7 @@
 import { Effect, Result } from 'effect';
 import { visit } from 'yaml';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { checksOutSource } from '@/domain/parsing/workflow-expression.ts';
 import { githubActionsYaml, githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
@@ -121,11 +122,7 @@ export function addTaggedDispatch(source: string): string | undefined {
 				if (
 					!checkouts.length || checkouts.some(checkout => {
 						const withInputs = object(checkout.with);
-						const sourceRef = typeof withInputs.ref === 'string'
-							? withInputs.ref.replace(re2(/\s+/g), '').replace(re2(/^\$\{\{fromJSON\(/i), '${{fromJSON(')
-							: '';
-						return withInputs.repository !== undefined
-							|| sourceRef !== expression(`fromJSON(steps.${id}.outputs.context).sourceSha`).replace(re2(/\s+/g), '');
+						return withInputs.repository !== undefined || !checksOutSource(withInputs.ref, id);
 					})
 				) return undefined;
 				document.setIn([...base, 'with', 'execution-id'], dispatchId);

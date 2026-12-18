@@ -450,7 +450,9 @@ jobs:
 				)).graph,
 				'main',
 			);
-		const native = release('builds: [{ id: linux }, { skip: true }]\n# skip: true, plugin.wasm, nfpm\n');
+		const native = release(`builds: [{ id: linux }, { skip: true }]
+# skip: true, plugin.wasm, nfpm
+`);
 		expect(native.facets).not.toContain('no-native-go-binary');
 		expect(native.facets).not.toContain('debian-package');
 		expect(target(native, 'github-release').variants).not.toContain('plugin.wasm');

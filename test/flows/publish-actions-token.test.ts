@@ -22,22 +22,27 @@ eachWorld(created => {
 });
 
 const root = join(import.meta.dir, '../..');
-const workflow = [
-	'name: Verify and publish Actions',
-	'on: { push: { branches: [master] } }',
-	'jobs:',
-	'  verify:',
-	'    uses: $/.github/workflows/ci.yml',
-	'  publish:',
-	'    needs: verify',
-	'    runs-on: ubuntu-latest',
-	'    steps:',
-	'      - uses: $/actions/token',
-	'      - run: bun src/tooling/actions/distribute.ts',
-	'',
-].join('\n');
-const token = 'runs:\n  using: composite\n  steps:\n    - uses: $/actions/deps/bun\n';
-const bun = 'runs:\n  using: composite\n  steps: []\n';
+const workflow = `name: Verify and publish Actions
+on: { push: { branches: [master] } }
+jobs:
+  verify:
+    uses: $/.github/workflows/ci.yml
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/actions/token
+      - run: bun src/tooling/actions/distribute.ts
+`;
+const token = `runs:
+  using: composite
+  steps:
+    - uses: $/actions/deps/bun
+`;
+const bun = `runs:
+  using: composite
+  steps: []
+`;
 const code = Object.fromEntries(
 	actionsPublicationSourcePaths.map(path =>
 		/\.\w+$/.test(path) ? [path, `${path}\n`] : [`${path}/index.ts`, `export {};\n`]
@@ -147,14 +152,25 @@ test('the publication token compares modes and refuses local uses it cannot reso
 	const script = { 'actions/deps/bun/action.yml': file(bun), 'actions/deps/bun/setup.sh': file('echo\n') };
 	const at = (uses: string, extra: Files = script): Files => ({
 		...codeFiles,
-		'.github/workflows/publish-actions.yml': file(`jobs:\n  publish:\n    steps:\n      - uses: ${uses}\n`),
+		'.github/workflows/publish-actions.yml': file(`jobs:
+  publish:
+    steps:
+      - uses: ${uses}
+`),
 		...extra,
 	});
 	expect(await issuedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') })).toBe(true);
 	expect(await issuedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') }, true)).toBe(false);
 	const insertDirectives = {
 		'actions/deps/bun/action.yml': file(
-			'runs:\n  using: composite\n  steps:\n    - uses: kjanat/actions@triage\n      with:\n        ${{ insert }}: ${{ inputs }}\n        ${{ insert }}: ${{ steps.credential.outputs }}\n',
+			`runs:
+  using: composite
+  steps:
+    - uses: kjanat/actions@triage
+      with:
+        \${{ insert }}: \${{ inputs }}
+        \${{ insert }}: \${{ steps.credential.outputs }}
+`,
 		),
 	};
 	expect(
@@ -188,7 +204,10 @@ test('an older run gets the publication token while only code outside the publis
 	const repository = widget(world.github);
 	const run = publishable(repository);
 	world.github.push(repository, {
-		'README.md': '# widget\n\nMoved on.\n',
+		'README.md': `# widget
+
+Moved on.
+`,
 		'src/automation/service.ts': 'export {};\n',
 		'packages/cli/src/index.ts': 'export {};\n',
 	}, 'Change server code');
@@ -231,8 +250,7 @@ test('an older run is refused once a script that the publish job runs changes', 
 });
 
 test('the publish code covers every module the publish job runs or bundles', async () => {
-	const loaded = new Set<string>();
-	await build({
+	const { bundles } = await build({
 		entry: [
 			'src/tooling/actions/distribute.ts',
 			'src/tooling/actions/release.ts',
@@ -245,13 +263,11 @@ test('the publish code covers every module the publish job runs or bundles', asy
 		dts: false,
 		logLevel: 'silent',
 		deps: { neverBundle: true },
-		plugins: [{
-			name: 'loaded',
-			moduleParsed({ id }) {
-				loaded.add(id);
-			},
-		}],
+		treeshake: false,
 	});
+	const loaded = new Set(bundles.flatMap(bundle =>
+		bundle.chunks.flatMap(chunk => chunk.type === 'chunk' ? chunk.moduleIds : [])
+	));
 	expect(loaded.has(join(root, 'packages/actions/src/client.ts'))).toBe(true);
 	expect(loaded.has(join(root, 'src/tooling/actions/runtime-bundle.ts'))).toBe(true);
 	const local = [...loaded].map(path => relative(root, path)).filter(path => !path.includes('node_modules/'));

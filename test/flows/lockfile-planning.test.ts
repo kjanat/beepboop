@@ -248,22 +248,27 @@ test('inherited Cargo versions also update path requirements on unpublished work
 });
 
 test('Cargo updates renamed target dependencies without rewriting metadata', async () => {
-	const consumer = [
-		'[package]',
-		'name = "consumer"',
-		'version = "0.5.0"',
-		'publish = false',
-		'[package.metadata.dependencies]',
-		'widget = "1.0.0"',
-		`[target.'cfg(unix)'.dependencies."alias"]`,
-		'package = "widget"',
-		'path = "../widget"',
-		'version = "^1.0.0" # local',
-		'',
-	].join('\n');
+	const consumer = `[package]
+name = "consumer"
+version = "0.5.0"
+publish = false
+
+[package.metadata.dependencies]
+widget = "1.0.0"
+
+[target.'cfg(unix)'.dependencies."alias"]
+package = "widget"
+path = "../widget"
+version = "^1.0.0" # local
+`;
 	const files = {
-		'Cargo.toml': '[workspace]\nmembers = ["widget", "consumer"]\n',
-		'widget/Cargo.toml': '[package]\nname = "widget"\nversion = "1.0.0"\n',
+		'Cargo.toml': `[workspace]
+members = ["widget", "consumer"]
+`,
+		'widget/Cargo.toml': `[package]
+name = "widget"
+version = "1.0.0"
+`,
 		'consumer/Cargo.toml': consumer,
 	};
 	const snapshot = await load(files).snapshot;

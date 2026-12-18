@@ -1614,6 +1614,9 @@ test('tag recovery updates expressions in workflow values and preserves YAML com
 
 test('automatic recovery refuses a second unpinned checkout and tag-only actions', () => {
 	expect(addTaggedDispatch(taggedPublisher)).toBeDefined();
+	expect(addTaggedDispatch(taggedPublisher.replace('steps.release', "steps['release']"))).toBeDefined();
+	expect(addTaggedDispatch(taggedPublisher.replace('steps.release', "steps['re lease']"))).toBeUndefined();
+	expect(addTaggedDispatch(taggedPublisher.replace('fromJSON', 'from JSON'))).toBeUndefined();
 	expect(addTaggedDispatch(taggedPublisher.replace('      - run: npm publish', '      - uses: actions/checkout@v7')))
 		.toBeUndefined();
 	for (const uses of [

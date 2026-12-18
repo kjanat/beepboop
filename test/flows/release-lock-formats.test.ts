@@ -2,10 +2,11 @@ import { expect, test } from 'bun:test';
 import { updateJavascriptLock } from '@/discovery/domain/managers/javascript-lock.ts';
 import { updateUvLock } from '@/release/domain/planning/uv-lock.ts';
 
+const widgetManifest = { name: 'widget', version: '1.0.0' };
 const widget = {
 	path: 'widget/package.json',
-	before: '{"name":"widget","version":"1.0.0"}',
-	after: '{"name":"widget","version":"2.0.0"}',
+	before: JSON.stringify(widgetManifest),
+	after: JSON.stringify({ ...widgetManifest, version: '2.0.0' }),
 };
 
 test('npm install-links updates packed file dependencies and their v2 copies by resolved path', () => {
@@ -27,16 +28,17 @@ test('npm install-links updates packed file dependencies and their v2 copies by 
 	}
 });
 
+const peerManifest = { peerDependencies: { widget: '^1.0.0' } };
 const peer = {
 	path: 'consumer/package.json',
-	before: '{"peerDependencies":{"widget":"^1.0.0"}}',
-	after: '{"peerDependencies":{"widget":"^2.0.0"}}',
+	before: JSON.stringify(peerManifest),
+	after: JSON.stringify({ peerDependencies: { widget: '^2.0.0' } }),
 };
 
 test('npm updates a peer requirement only when its existing binding is local', () => {
 	const lock = (binding?: unknown) => JSON.stringify({
 		lockfileVersion: 3,
-		packages: { '': JSON.parse(peer.before), 'node_modules/widget': binding },
+		packages: { '': peerManifest, 'node_modules/widget': binding },
 	});
 	const update = (source: string) => updateJavascriptLock('consumer/package-lock.json', source, [widget, peer], {});
 	expect(update(lock({ version: '1.0.0', peer: true }))).toBeUndefined();
@@ -65,7 +67,7 @@ importers:
 test('Bun leaves a peer bound to the registry for preparation', () => {
 	const source = JSON.stringify({
 		lockfileVersion: 1,
-		workspaces: { '': JSON.parse(peer.before) },
+		workspaces: { '': peerManifest },
 		packages: { widget: ['widget@1.0.0', '', {}, 'sha512-test'] },
 	});
 	expect(updateJavascriptLock('consumer/bun.lock', source, [widget, peer], {})).toBeUndefined();
@@ -73,8 +75,15 @@ test('Bun leaves a peer bound to the registry for preparation', () => {
 
 test.each(
 	[
-		['pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"],
-		['yarn.lock', '__metadata:\n  version: 8\n"widget@workspace:.":\n  resolution: "widget@workspace:."\n'],
+		['pnpm-lock.yaml', `lockfileVersion: '9.0'
+importers:
+  .: {}
+`],
+		['yarn.lock', `__metadata:
+  version: 8
+"widget@workspace:.":
+  resolution: "widget@workspace:."
+`],
 	] as const,
 )('version-only releases still validate %s', (file, source) => {
 	const update = (text: string) => updateJavascriptLock(`widget/${file}`, text, [widget], {});
@@ -92,7 +101,10 @@ test.each([
 	['1.0.0', '1.0.0'],
 	['2.0.0-beta.1+Build-02', '2.0.0b1+build.2'],
 ])('uv writes the normalized version of %s in local package and dependency records', (version, normalized) => {
-	const before = '[project]\nname = "widget"\nversion = "1.0.0-rc.1"\n';
+	const before = `[project]
+name = "widget"
+version = "1.0.0-rc.1"
+`;
 	const edit = { path: 'widget/pyproject.toml', before, after: before.replace('1.0.0-rc.1', version) };
 	const source = `version = 1
 
@@ -112,14 +124,15 @@ dependencies = [{ name = "widget", version = "1.0.0rc1", source = { editable = "
 });
 
 test('Bun selects the workspace-specific binding before the global workspace link', () => {
+	const consumerManifest = { name: '@team/consumer', dependencies: { widget: '^1.0.0' } };
 	const consumer = {
 		path: 'packages/app/package.json',
-		before: '{"name":"@team/consumer","dependencies":{"widget":"^1.0.0"}}',
-		after: '{"name":"@team/consumer","dependencies":{"widget":"^2.0.0"}}',
+		before: JSON.stringify(consumerManifest),
+		after: JSON.stringify({ ...consumerManifest, dependencies: { widget: '^2.0.0' } }),
 	};
 	const source = (nested?: unknown[]) => JSON.stringify({
 		lockfileVersion: 1,
-		workspaces: { '': {}, 'packages/app': JSON.parse(consumer.before), widget: JSON.parse(widget.before) },
+		workspaces: { '': {}, 'packages/app': consumerManifest, widget: widgetManifest },
 		packages: { widget: ['widget@workspace:widget'], '@team/consumer/widget': nested },
 	});
 	const update = (lock: string) => updateJavascriptLock('bun.lock', lock, [widget, consumer], {});
@@ -132,11 +145,11 @@ test.each([
 # yarn lockfile v1
 
 "widget@file:./widget":
-version "1.0.0"
+  version "1.0.0"
 `,
 	`\
 __metadata:
-version: 8
+  version: 8
 "widget@file:./widget":
   version: 1.0.0
   resolution: "widget@file:./widget#./widget::hash=abc"
@@ -149,45 +162,50 @@ version: 8
 });
 
 const rangeConsumer = { name: 'root', workspaces: ['widget'], dependencies: { widget: '1.x' } };
-for (
-	const [path, source] of [
-		['yarn.lock', '# yarn lockfile v1\n'],
-		[
-			'yarn.lock',
-			'__metadata:\n  version: 8\n"root@workspace:.":\n  resolution: "root@workspace:."\n  dependencies:\n    widget: "npm:1.x"\n"widget@npm:1.x, widget@workspace:widget":\n  resolution: "widget@workspace:widget"\n',
-		],
-		[
-			'pnpm-lock.yaml',
-			"lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      widget:\n        specifier: 1.x\n        version: link:widget\n  widget: {}\n",
-		],
-		[
-			'bun.lock',
-			JSON.stringify({
-				lockfileVersion: 1,
-				workspaces: { '': rangeConsumer, widget: JSON.parse(widget.before) },
-				packages: { widget: ['widget@workspace:widget'] },
-			}),
-		],
-		[
-			'package-lock.json',
-			JSON.stringify({
-				lockfileVersion: 3,
-				packages: {
-					'': rangeConsumer,
-					widget: JSON.parse(widget.before),
-					'node_modules/widget': { link: true, resolved: 'widget' },
-				},
-			}),
-		],
-	] as const
-) {
-	test(`${path} rechecks unchanged workspace ranges on version bumps (${source.slice(0, 10)})`, () => {
-		const files = { 'package.json': JSON.stringify(rangeConsumer), 'widget/package.json': widget.before };
-		expect(updateJavascriptLock(path, source, [widget], files)).toBeUndefined();
-		const patch = { ...widget, after: widget.after.replace('2.0.0', '1.0.1') };
-		expect(updateJavascriptLock(path, source, [patch], files)).toBe(source.replace('1.0.0', '1.0.1'));
-	});
-}
+const yarnWorkspace = `__metadata:
+  version: 8
+"root@workspace:.":
+  resolution: "root@workspace:."
+  dependencies:
+    widget: "npm:1.x"
+"widget@npm:1.x, widget@workspace:widget":
+  resolution: "widget@workspace:widget"
+`;
+const pnpmWorkspace = `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      widget:
+        specifier: 1.x
+        version: link:widget
+  widget: {}
+`;
+const bunWorkspace = JSON.stringify({
+	lockfileVersion: 1,
+	workspaces: { '': rangeConsumer, widget: widgetManifest },
+	packages: { widget: ['widget@workspace:widget'] },
+});
+const npmWorkspace = JSON.stringify({
+	lockfileVersion: 3,
+	packages: {
+		'': rangeConsumer,
+		widget: widgetManifest,
+		'node_modules/widget': { link: true, resolved: 'widget' },
+	},
+});
+
+test.each([
+	['Yarn Classic', 'yarn.lock', '# yarn lockfile v1\n'],
+	['Yarn Berry', 'yarn.lock', yarnWorkspace],
+	['pnpm', 'pnpm-lock.yaml', pnpmWorkspace],
+	['Bun', 'bun.lock', bunWorkspace],
+	['npm', 'package-lock.json', npmWorkspace],
+] as const)('%s rechecks unchanged workspace ranges on version bumps', (_, path, source) => {
+	const files = { 'package.json': JSON.stringify(rangeConsumer), 'widget/package.json': widget.before };
+	expect(updateJavascriptLock(path, source, [widget], files)).toBeUndefined();
+	const patch = { ...widget, after: JSON.stringify({ ...widgetManifest, version: '1.0.1' }) };
+	expect(updateJavascriptLock(path, source, [patch], files)).toBe(source.replace('1.0.0', '1.0.1'));
+});
 
 test('a Bun lock may omit the project version only inside a valid workspace record', () => {
 	const update = (data: unknown) =>
@@ -207,7 +225,11 @@ test('a Bun lock may omit the project version only inside a valid workspace reco
 });
 
 test('Yarn ignores file locators mentioned only in comments', () => {
-	const source =
-		'# widget@file:./widget\n__metadata:\n  version: 8\n"widget@workspace:widget":\n  resolution: "widget@workspace:widget"\n';
+	const source = `# widget@file:./widget
+__metadata:
+  version: 8
+"widget@workspace:widget":
+  resolution: "widget@workspace:widget"
+`;
 	expect(updateJavascriptLock('yarn.lock', source, [widget], {})).toBe(source);
 });
