@@ -25,12 +25,14 @@ import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo 
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
+import { validRepository } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
+import { httpLinks } from '@/kernel/text/links.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
 
@@ -1726,8 +1728,12 @@ function mirrorOf(snapshot: Snapshot, workflows: Workflow[]): { producer: string
 	if (buildable || workflows.length) return undefined;
 	const readme = snapshot.files['README.md'] ?? '';
 	const own = snapshot.repository.name.toLowerCase();
-	const producer = [...readme.matchAll(/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?(?=[/)#\s"'>]|$)/g)].map(match =>
-		match[1] ?? ''
-	).find(name => name.toLowerCase() !== own);
+	const producer = httpLinks(readme, true).flatMap(({ url }) => {
+		if (url.hostname !== 'github.com') return [];
+		const [, owner, repo] = url.pathname.split('/');
+		if (!owner || !repo) return [];
+		const name = `${owner}/${repo.replace(/\.git$/, '')}`;
+		return validRepository(name) ? [name] : [];
+	}).find(name => name.toLowerCase() !== own);
 	return producer ? { producer, source: 'README.md' } : undefined;
 }

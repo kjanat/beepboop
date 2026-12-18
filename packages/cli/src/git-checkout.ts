@@ -1,7 +1,7 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { failure } from '@/cli/render/output.ts';
-import { repositoryReference } from '@/github/repository-reference.ts';
+import { remoteRepositoryReference } from '@/github/repository-reference.ts';
 import { git } from '@/host/git.ts';
 
 function checkoutGit(cwd: string, args: string[]): Effect.Effect<string, CLIError> {
@@ -16,21 +16,6 @@ function checkoutGit(cwd: string, args: string[]): Effect.Effect<string, CLIErro
 				))
 		),
 	);
-}
-
-function remoteRepository(remote: string): Effect.Effect<string | undefined> {
-	return Effect.gen(function*() {
-		let address = remote;
-		if (/^(?:https?|ssh):\/\//i.test(remote)) {
-			const parsed = URL.parse(remote);
-			if (!parsed || !['github.com', 'www.github.com'].includes(parsed.hostname.toLowerCase())) return undefined;
-			address = `https://github.com${parsed.pathname}`;
-		} else if (!/^git@github\.com:/i.test(remote)) return undefined;
-		return yield* repositoryReference(address).pipe(
-			Effect.map(reference => reference.owner ? `${reference.owner}/${reference.name}` : undefined),
-			Effect.orElseSucceed(() => undefined),
-		);
-	});
 }
 
 export function checkoutRepository(cwd: string): Effect.Effect<string, CLIError> {
@@ -48,9 +33,11 @@ export function checkoutRepository(cwd: string): Effect.Effect<string, CLIError>
 		for (const remote of preferred) {
 			const urls = (yield* checkoutGit(cwd, ['remote', 'get-url', '--all', remote])).split('\n').filter(Boolean);
 			for (const url of urls) {
-				const repository = yield* remoteRepository(url);
-				if (repository) repositories.set(repository.toLowerCase(), repository);
-				else if (remote === 'origin') {
+				const reference = remoteRepositoryReference(url);
+				if (reference) {
+					const repository = `${reference.owner}/${reference.name}`;
+					repositories.set(repository.toLowerCase(), repository);
+				} else if (remote === 'origin') {
 					return yield* Effect.fail(failure(
 						'The origin remote is not a supported GitHub repository',
 						'INVALID_REMOTE',

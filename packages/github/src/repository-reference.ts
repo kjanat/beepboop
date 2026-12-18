@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import gitUp from 'git-up';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
@@ -7,11 +8,54 @@ export interface RepositoryReference {
 	owner?: string;
 	name: string;
 }
+function pathReference(pathname: string, allowSubpath: boolean): Required<RepositoryReference> | undefined {
+	const [, owner, name, ...subpath] = pathname.replace(/\/+$/, '').split('/');
+	if (!owner || !name || (!allowSubpath && subpath.length)) return undefined;
+	const repository = name.length > 4 ? name.replace(/\.git$/i, '') : name;
+	return repositoryNamePattern.test(`${owner}/${repository}`) ? { owner, name: repository } : undefined;
+}
+
+function githubHost(host: string): boolean {
+	return ['github.com', 'www.github.com'].includes(host.toLowerCase());
+}
+
+function scpReference(value: string): Required<RepositoryReference> | undefined {
+	// git-up also treats git@github.com/owner/repo as SSH; require the supported SCP form.
+	if (!value.toLowerCase().startsWith('git@github.com:') || value.includes('#')) return undefined;
+	try {
+		const parsed = gitUp(value);
+		if (
+			parsed.protocol !== 'ssh' || parsed.resource.toLowerCase() !== 'github.com' || parsed.user.toLowerCase() !== 'git'
+			|| parsed.hash || parsed.search
+		) return undefined;
+		return pathReference(parsed.pathname, false);
+	} catch {
+		return undefined;
+	}
+}
+
+export function remoteRepositoryReference(input: string): Required<RepositoryReference> | undefined {
+	const parsed = URL.parse(input);
+	if (parsed && ['https:', 'http:', 'ssh:'].includes(parsed.protocol)) {
+		if (!githubHost(parsed.hostname)) return undefined;
+		return pathReference(parsed.pathname, true);
+	}
+	return scpReference(input.trim());
+}
+
 export function repositoryReference(input: string): Effect.Effect<RepositoryReference, DomainError> {
 	const value = input.trim().replace(/\/+$/, '');
-	const located = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i.exec(value)
-		?? /^git@github\.com:([\w.-]+)\/([\w.-]+?)(?:\.git)?$/i.exec(value);
-	if (located?.[1] && located[2]) return Effect.succeed({ owner: located[1], name: located[2] });
+	const shorthand = ['github.com/', 'www.github.com/'].some(prefix => value.toLowerCase().startsWith(prefix));
+	const url = URL.parse(shorthand ? `https://${value}` : value);
+	if (
+		url && ['https:', 'http:'].includes(url.protocol)
+		&& githubHost(url.hostname) && !url.username && !url.password && !url.port
+	) {
+		const located = pathReference(url.pathname, true);
+		if (located) return Effect.succeed(located);
+	}
+	const scp = scpReference(value);
+	if (scp) return Effect.succeed(scp);
 	const parts = value.replace(/\.git$/, '').split('/');
 	if (parts.length === 1 && parts[0] && /^[\w.-]+$/.test(parts[0])) return Effect.succeed({ name: parts[0] });
 	const [owner, name] = parts;

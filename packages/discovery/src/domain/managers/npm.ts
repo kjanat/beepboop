@@ -13,9 +13,15 @@ import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 
-const defaultRegistry = /^https?:\/\/registry\.(?:npmjs\.org|yarnpkg\.com)(?:[/:?#]|$)/;
+export function defaultNpmRegistry(url: URL): boolean {
+	return (url.protocol === 'https:' || url.protocol === 'http:')
+		&& !url.username && !url.password
+		&& (url.hostname === 'registry.npmjs.org' || url.hostname === 'registry.yarnpkg.com');
+}
 function foreignRegistry(value: unknown): boolean {
-	return typeof value === 'string' && !defaultRegistry.test(value.trim());
+	if (typeof value !== 'string') return false;
+	const url = URL.parse(value);
+	return !url || !defaultNpmRegistry(url);
 }
 
 function reaches(packages: ReadonlyMap<string, Package>, from: string, target: string): boolean {

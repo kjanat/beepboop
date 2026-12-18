@@ -4,6 +4,7 @@ import Time from '@/components/Time.astro';
 import type { Actor } from '@/domain/audit.ts';
 import { actorLabel } from '@/domain/audit.ts';
 import { repositoryNameText } from '@/domain/repository-name.ts';
+import { githubWebUrl } from '@/github/origins.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { executionHref } from '@/server/sections.ts';
@@ -13,19 +14,19 @@ interface Props {
 	data: ViewOf<'activity'>;
 }
 const { data } = Astro.props;
-const runTarget = new RegExp(
-	`^(?:https://github\\.com/)?(${repositoryNameText})`,
-);
+const runTarget = new RegExp(`^(${repositoryNameText})`);
 function runRepository(target: string): string | undefined {
-	return runTarget.exec(target)?.[1];
+	const url = githubWebUrl(target);
+	return runTarget.exec(url ? url.pathname.slice(1) : target)?.[1];
 }
 function activityTarget(action: string, target: string) {
+	const url = githubWebUrl(target);
 	if (
-		action === 'execution.prepared' && target.startsWith('https://github.com/')
+		action === 'execution.prepared' && url
 	) {
 		return {
 			href: target,
-			label: target.includes('/pull/')
+			label: url.pathname.includes('/pull/')
 				? 'View version PR'
 				: 'View version commit',
 		};
@@ -86,7 +87,7 @@ function activityActor(
 					 <td class="break">
 						 {target ? (
 							 <>
-								 {target.href.startsWith('https://') ? (
+								 {URL.parse(target.href)?.protocol === 'https:' ? (
 									 <a
 										 href={target.href}
 										 target="_blank"
