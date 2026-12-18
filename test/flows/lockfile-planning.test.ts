@@ -248,7 +248,8 @@ test('inherited Cargo versions also update path requirements on unpublished work
 });
 
 test('Cargo updates renamed target dependencies without rewriting metadata', async () => {
-	const consumer = `[package]
+	const consumer = `\
+[package]
 name = "consumer"
 version = "0.5.0"
 publish = false
@@ -262,10 +263,12 @@ path = "../widget"
 version = "^1.0.0" # local
 `;
 	const files = {
-		'Cargo.toml': `[workspace]
+		'Cargo.toml': `\
+[workspace]
 members = ["widget", "consumer"]
 `,
-		'widget/Cargo.toml': `[package]
+		'widget/Cargo.toml': `\
+[package]
 name = "widget"
 version = "1.0.0"
 `,
