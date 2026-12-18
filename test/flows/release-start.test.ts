@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
-import { botId } from '@root/test/support/github.ts';
+import { botId, ownerId } from '@root/test/support/github.ts';
 import type { Api, Reply } from '@root/test/support/http.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { executions, releaseExecutions } from '@root/test/support/releases.ts';
@@ -1386,3 +1386,80 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	expect(repository.releases.map(entry => [entry.tag, entry.draft])).toEqual([['0.1.0', false]]);
 	expect((await preview()).status).toBe(422);
 });
+
+for (const state of ['unavailable', 'missing', 'wrong commit'] as const) {
+	test(`an edited owner merge retries ${state} timeline evidence without a second execution`, async () => {
+		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
+		await release(api, repository.id, { force: true });
+		await world.wait(16_000);
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
+		const merged = world.github.merge(repository, pull.number, 'squash');
+		passChecks(repository, merged.sha);
+		let available = false;
+		world.network.serve('api.github.com', async request => {
+			if (
+				!available && new URL(request.url).pathname === '/graphql'
+				&& (await request.clone().text()).includes('PreparationMergeTimeline')
+			) {
+				if (state === 'unavailable') return Response.json({ message: 'Not ready' }, { status: 503 });
+				const nodes = state === 'missing' ? [] : [{ __typename: 'MergedEvent', commit: { oid: 'c'.repeat(40) } }];
+				return Response.json({ data: { node: { timelineItems: { nodes } } } });
+			}
+			return world.github.handle(request);
+		});
+		await landed(repository);
+		const [waiting] = await releaseExecutions(api);
+		expect(waiting?.state).toBe('awaiting-approval');
+		expect(repository.runs).toHaveLength(0);
+		available = true;
+		await landed(repository);
+		const [approved] = await releaseExecutions(api);
+		expect(approved?.id).toBe(waiting?.id);
+		expect(approved?.started?.ownerMerge).toEqual({
+			pullRequest: pull.number,
+			mergeSha: merged.sha,
+			mergerId: ownerId,
+		});
+		expect(approved?.started?.force).toBeUndefined();
+		await publishedOnce(api, repository, 'cli');
+		await landed(repository);
+		expect(repository.runs).toHaveLength(1);
+	});
+}
+
+// GitHub returned both orderings for github/docs#47240 and #47173.
+// A failed queue followed by a manual merge is a separate synthetic case.
+for (const order of ['merged first', 'removed first', 'failed checks', 'unknown reason'] as const) {
+	test(`edited version PR classifies queue removal (${order})`, async () => {
+		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
+		await release(api, repository.id);
+		await world.wait(16_000);
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
+		const merged = world.github.merge(repository, pull.number, 'squash');
+		const reason = order === 'failed checks' ? 'failed_checks' : order === 'unknown reason' ? null : 'merged';
+		const nodes = [
+			{ __typename: 'RemovedFromMergeQueueEvent', reason },
+			{ __typename: 'MergedEvent', commit: { oid: merged.sha } },
+		];
+		if (order === 'merged first') nodes.reverse();
+		world.network.serve('api.github.com', async request => {
+			if (
+				new URL(request.url).pathname === '/graphql'
+				&& (await request.clone().text()).includes('PreparationMergeTimeline')
+			) {
+				return Response.json({ data: { node: { timelineItems: { nodes } } } });
+			}
+			return world.github.handle(request);
+		});
+		await landed(repository);
+		if (order === 'failed checks') await publishedOnce(api, repository, 'cli');
+		else {
+			expect((await releaseExecutions(api))[0]?.state).toBe('awaiting-approval');
+			expect(repository.runs).toHaveLength(0);
+		}
+	});
+}

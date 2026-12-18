@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import type { GitHubRunState } from '@/domain/github-run-state.ts';
 import type { Edit, Package } from '@/domain/inventory.ts';
-import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { OwnerMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
@@ -96,6 +96,7 @@ export type DelegatedPreparation = PreparationProgress & {
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
+	ownerMerge?: OwnerMerge;
 	via: StartOrigin;
 	actor: Actor;
 	force?: true;

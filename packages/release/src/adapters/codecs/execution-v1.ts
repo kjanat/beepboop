@@ -155,6 +155,11 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
 ]);
 const releaseStarted = mutableStruct({
+	ownerMerge: Schema.optional(mutableStruct({
+		pullRequest: Schema.Int,
+		mergeSha: Schema.String,
+		mergerId: Schema.Int,
+	})),
 	via: startOriginSchema,
 	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),

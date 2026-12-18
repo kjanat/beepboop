@@ -3,10 +3,16 @@ import type { AutoMergeMethod, VersionLanding } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
+export interface OwnerMerge {
+	readonly pullRequest: number;
+	readonly mergeSha: string;
+	readonly mergerId: number;
+}
+
 export interface PreparationMerge {
 	readonly sha: string;
 	readonly head: string;
-	readonly manuallyMergedByOwner: boolean;
+	readonly ownerMerge?: OwnerMerge;
 }
 
 export type AutoMerge =
