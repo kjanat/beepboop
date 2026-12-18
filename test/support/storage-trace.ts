@@ -75,7 +75,9 @@ export class StorageTrace {
 		mkdirSync(this.directory, { recursive: true });
 		appendFileSync(
 			join(this.directory, `${this.file.replaceAll('/', '-')}.trace`),
-			`## world ${this.world}\n${this.lines.map(line => `${line}\n`).join('')}`,
+			`\
+## world ${this.world}
+${this.lines.map(line => `${line}\n`).join('')}`,
 		);
 	}
 }

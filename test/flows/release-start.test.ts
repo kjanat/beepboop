@@ -325,7 +325,11 @@ test('merging a version PR releases a mixed manifest and already-tagged Go strea
 		},
 	};
 	world.github.push(repository, {
-		'go/go.mod': 'module github.com/octo/widget/go\n\ngo 1.26\n',
+		'go/go.mod': `\
+module github.com/octo/widget/go
+
+go 1.26
+`,
 		'.github/beepboop.json': JSON.stringify(configuration),
 	}, 'Configure mixed release');
 	const api = bearer(world, await world.cliSession());
@@ -481,7 +485,11 @@ test('a request for only some packages of a shared-version stream cannot start a
 	world.github.recordTag(repository, 'go/v1.0.0', 'd'.repeat(40), world.github.head(repository), true);
 	const packages = ['pkg:npm/widget', 'pkg:golang/github.com/octo/widget/go'];
 	world.github.push(repository, {
-		'go/go.mod': 'module github.com/octo/widget/go\n\ngo 1.26\n',
+		'go/go.mod': `\
+module github.com/octo/widget/go
+
+go 1.26
+`,
 		'version.json': '{"version":"1.0.0"}\n',
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'go', 'workflow'],
@@ -1234,7 +1242,11 @@ test('a stream whose own packages keep no manifest version only prepares and ref
 	world.github.recordTag(repository, 'go/v1.0.0', 'd'.repeat(40), world.github.head(repository), true);
 	const module = 'pkg:golang/github.com/octo/widget/go';
 	world.github.push(repository, {
-		'go/go.mod': 'module github.com/octo/widget/go\n\ngo 1.26\n',
+		'go/go.mod': `\
+module github.com/octo/widget/go
+
+go 1.26
+`,
 		'version.json': '{"version":"1.0.0"}\n',
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'go', 'workflow'],

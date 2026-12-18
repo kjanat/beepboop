@@ -15,13 +15,32 @@ function snapshot(files: Snapshot['files']): Snapshot {
 }
 
 test('managed Cargo edits leave a same-named independent workspace member alone', () => {
-	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
-	const lock = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[package]
+name = "widget"
+version = "1.0.0"
+`;
+	const lock = `\
+version = 4
+
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'Cargo.toml': manifest,
 		'Cargo.lock': lock,
-		'example/Cargo.toml': '[workspace]\nmembers = ["widget"]\n[workspace.package]\nversion = "1.0.0"\n',
-		'example/widget/Cargo.toml': '[package]\nname = "widget"\nversion.workspace = true\n',
+		'example/Cargo.toml': `\
+[workspace]
+members = ["widget"]
+[workspace.package]
+version = "1.0.0"
+`,
+		'example/widget/Cargo.toml': `\
+[package]
+name = "widget"
+version.workspace = true
+`,
 		'example/Cargo.lock': lock,
 	});
 	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
@@ -31,15 +50,28 @@ test('managed Cargo edits leave a same-named independent workspace member alone'
 });
 
 test('uv preparation keeps locks for transitive path consumers but not independent projects', () => {
-	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[project]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'pyproject.toml': manifest,
-		'consumer/pyproject.toml': '[tool.uv.sources]\nwidget = { path = ".." }\n',
+		'consumer/pyproject.toml': `\
+[tool.uv.sources]
+widget = { path = ".." }
+`,
 		'consumer/uv.lock': '',
 		'transitive/pyproject.toml':
-			'[tool.uv.sources]\nconsumer = [{ path = "../consumer", marker = "sys_platform == \'linux\'" }]\n',
+			`\
+[tool.uv.sources]
+consumer = [{ path = "../consumer", marker = "sys_platform == 'linux'" }]
+`,
 		'transitive/uv.lock': '',
-		'preview/pyproject.toml': '[tool.uv.sources]\ntool = { git = "https://example.invalid/tool" }\n',
+		'preview/pyproject.toml': `\
+[tool.uv.sources]
+tool = { git = "https://example.invalid/tool" }
+`,
 		'preview/uv.lock': '',
 	});
 	const edits: Edit[] = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
@@ -50,7 +82,11 @@ test('uv preparation keeps locks for transitive path consumers but not independe
 });
 
 test('unreadable optional Cargo lock contents remain a marker for delegated preparation', async () => {
-	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[package]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': '' });
 	const source = {
 		...input,
@@ -80,13 +116,29 @@ test('unreadable optional Cargo lock contents remain a marker for delegated prep
 });
 
 test('Cargo does not infer package identity from a lock entry for an unread path dependency', () => {
-	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
-	const lock = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[package]
+name = "widget"
+version = "1.0.0"
+`;
+	const lock = `\
+version = 4
+
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'Cargo.toml': manifest,
 		'Cargo.lock': lock,
 		'example/Cargo.toml':
-			'[package]\nname = "example"\nversion = "0.1.0"\n[dependencies]\nwidget = { path = "../fixtures/widget" }\n',
+			`\
+[package]
+name = "example"
+version = "0.1.0"
+[dependencies]
+widget = { path = "../fixtures/widget" }
+`,
 		'example/Cargo.lock': lock,
 	});
 	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
@@ -95,14 +147,32 @@ test('Cargo does not infer package identity from a lock entry for an unread path
 });
 
 test('uv follows named workspace members from a separate consumer', () => {
-	const manifest = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[project]
+name = "my-widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'pyproject.toml':
-			'[project]\nname = "root"\n[tool.uv.workspace]\nmembers = ["lib/*"]\n[tool.uv.sources]\nmy_widget = { workspace = true }\n',
+			`\
+[project]
+name = "root"
+[tool.uv.workspace]
+members = ["lib/*"]
+[tool.uv.sources]
+my_widget = { workspace = true }
+`,
 		'lib/actual/pyproject.toml': manifest,
-		'lib/other/pyproject.toml': '[project]\nname = "other"\nversion = "1.0.0"\n',
+		'lib/other/pyproject.toml': `\
+[project]
+name = "other"
+version = "1.0.0"
+`,
 		'uv.lock': '',
-		'consumer/pyproject.toml': '[tool.uv.sources]\nroot = { path = ".." }\n',
+		'consumer/pyproject.toml': `\
+[tool.uv.sources]
+root = { path = ".." }
+`,
 		'consumer/uv.lock': '',
 	});
 	const locks = ['uv.lock', 'consumer/uv.lock'];
@@ -117,18 +187,48 @@ test('uv follows named workspace members from a separate consumer', () => {
 });
 
 test('uv path-linked members inherit sources relative to the workspace root unless overridden', () => {
-	const widget = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const widget = `\
+[project]
+name = "my-widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'pyproject.toml':
-			'[tool.uv.workspace]\nmembers = ["packages/*"]\n[tool.uv.sources]\nmy_widget = { workspace = true }\nhelper = { path = "vendor/helper" }\n',
-		'packages/lib/pyproject.toml': '[project]\nname = "lib"\ndependencies = ["my-widget>=1", "helper"]\n',
+			`\
+[tool.uv.workspace]
+members = ["packages/*"]
+[tool.uv.sources]
+my_widget = { workspace = true }
+helper = { path = "vendor/helper" }
+`,
+		'packages/lib/pyproject.toml': `\
+[project]
+name = "lib"
+dependencies = ["my-widget>=1", "helper"]
+`,
 		'packages/widget/pyproject.toml': widget,
 		'packages/other/pyproject.toml':
-			'[project]\nname = "other"\ndependencies = ["my-widget"]\n[tool.uv.sources]\nmy-widget = { index = "alternate" }\n',
-		'vendor/helper/pyproject.toml': '[project]\nname = "helper"\nversion = "1.0.0"\n',
-		'consumer/pyproject.toml': '[tool.uv.sources]\nlib = { path = "../packages/lib" }\n',
+			`\
+[project]
+name = "other"
+dependencies = ["my-widget"]
+[tool.uv.sources]
+my-widget = { index = "alternate" }
+`,
+		'vendor/helper/pyproject.toml': `\
+[project]
+name = "helper"
+version = "1.0.0"
+`,
+		'consumer/pyproject.toml': `\
+[tool.uv.sources]
+lib = { path = "../packages/lib" }
+`,
 		'consumer/uv.lock': '',
-		'override/pyproject.toml': '[tool.uv.sources]\nother = { path = "../packages/other" }\n',
+		'override/pyproject.toml': `\
+[tool.uv.sources]
+other = { path = "../packages/other" }
+`,
 		'override/uv.lock': '',
 	});
 	const locks = ['consumer/uv.lock', 'override/uv.lock'];
@@ -140,14 +240,29 @@ test('uv path-linked members inherit sources relative to the workspace root unle
 });
 
 test('uv workspace locks cover external paths declared only by included members', () => {
-	const widget = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const widget = `\
+[project]
+name = "widget"
+version = "1.0.0"
+`;
 	const path = 'libs/widget/pyproject.toml';
-	const dep = '[tool.uv.sources]\nwidget = { path = "../../../libs/widget" }\n';
+	const dep = `\
+[tool.uv.sources]
+widget = { path = "../../../libs/widget" }
+`;
 	const input = snapshot({
 		[path]: widget,
-		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/ignored"]\n',
+		'app/pyproject.toml': `\
+[tool.uv.workspace]
+members = ["packages/*"]
+exclude = ["packages/ignored"]
+`,
 		'app/packages/lib/pyproject.toml': dep,
-		'control/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/ignored"]\n',
+		'control/pyproject.toml': `\
+[tool.uv.workspace]
+members = ["packages/*"]
+exclude = ["packages/ignored"]
+`,
 		'control/packages/ignored/pyproject.toml': dep,
 	});
 	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
@@ -155,12 +270,22 @@ test('uv workspace locks cover external paths declared only by included members'
 });
 
 test('uv workspace source paths resolve to the named member of an external workspace', () => {
-	const widget = '[project]\nname = "my-widget"\nversion = "1.0.0"\n';
+	const widget = `\
+[project]
+name = "my-widget"
+version = "1.0.0"
+`;
 	const path = 'workspace/packages/widget/pyproject.toml';
 	const input = snapshot({
 		[path]: widget,
-		'workspace/pyproject.toml': '[tool.uv.workspace]\nmembers = ["packages/*"]\n',
-		'consumer/pyproject.toml': '[tool.uv.sources]\nmy_widget = { workspace = "../workspace" }\n',
+		'workspace/pyproject.toml': `\
+[tool.uv.workspace]
+members = ["packages/*"]
+`,
+		'consumer/pyproject.toml': `\
+[tool.uv.sources]
+my_widget = { workspace = "../workspace" }
+`,
 	});
 	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
 	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'workspace/uv.lock'])).toEqual([
@@ -170,15 +295,31 @@ test('uv workspace source paths resolve to the named member of an external works
 });
 
 test('uv preparation selects consumers with direct local-file requirements', () => {
-	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[project]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'pyproject.toml': manifest,
-		'consumer/pyproject.toml': '[project]\ndependencies = ["widget[extra] @ file://${PROJECT_ROOT}/.."]\n',
+		'consumer/pyproject.toml': `\
+[project]
+dependencies = ["widget[extra] @ file://\${PROJECT_ROOT}/.."]
+`,
 		'consumer/uv.lock': '',
-		'spaced/pyproject.toml': '[project]\ndependencies = ["widget [extra] @ file://${PROJECT_ROOT}/.."]\n',
+		'spaced/pyproject.toml': `\
+[project]
+dependencies = ["widget [extra] @ file://\${PROJECT_ROOT}/.."]
+`,
 		'bridge-consumer/pyproject.toml':
-			'[project]\ndependencies = ["bridge @ file://${PROJECT_ROOT}/../fixtures/bridge"]\n',
-		'remote/pyproject.toml': '[project]\ndependencies = ["widget @ https://example.invalid/widget.whl"]\n',
+			`\
+[project]
+dependencies = ["bridge @ file://\${PROJECT_ROOT}/../fixtures/bridge"]
+`,
+		'remote/pyproject.toml': `\
+[project]
+dependencies = ["widget @ https://example.invalid/widget.whl"]
+`,
 		'remote/uv.lock': '',
 	});
 	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
@@ -193,13 +334,27 @@ test('uv preparation selects consumers with direct local-file requirements', () 
 });
 
 test('snapshot recovers excluded members claimed by a nested uv workspace', async () => {
-	const manifest = '[project]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[project]
+name = "widget"
+version = "1.0.0"
+`;
 	const input = snapshot({
 		'pyproject.toml': manifest,
-		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["fixtures/*"]\nexclude = ["fixtures/ignored"]\n',
-		'app/fixtures/demo/pyproject.toml': '[tool.uv.sources]\nwidget = { path = "../../.." }\n',
+		'app/pyproject.toml': `\
+[tool.uv.workspace]
+members = ["fixtures/*"]
+exclude = ["fixtures/ignored"]
+`,
+		'app/fixtures/demo/pyproject.toml': `\
+[tool.uv.sources]
+widget = { path = "../../.." }
+`,
 		'app/fixtures/demo/bun.lock': '',
-		'app/fixtures/ignored/pyproject.toml': '[project]\nname = "ignored"\n',
+		'app/fixtures/ignored/pyproject.toml': `\
+[project]
+name = "ignored"
+`,
 		'app/uv.lock': '',
 	});
 	const source = {
@@ -227,8 +382,18 @@ test('snapshot recovers excluded members claimed by a nested uv workspace', asyn
 });
 
 test('managed Cargo lock rewrite must fit the GitHub Contents read limit', () => {
-	const manifest = '[package]\nname = "widget"\nversion = "1.0.0"\n';
-	const header = 'version = 4\n\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const manifest = `\
+[package]
+name = "widget"
+version = "1.0.0"
+`;
+	const header = `\
+version = 4
+
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const lock = header + '#' + 'a'.repeat(1_048_576 - header.length - 2) + '\n';
 	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': lock });
 	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.10.0') }];
@@ -266,10 +431,17 @@ test('snapshot supplies nested pnpm workspace declarations to lockfile planning'
 	const input = snapshot({
 		'package.json': manifest,
 		'app/package.json': '{"name":"app"}',
-		'app/pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+		'app/pnpm-workspace.yaml': `\
+packages:
+  - 'packages/*'
+`,
 		'app/packages/child/package.json': '{"dependencies":{"widget":"file:../../.."}}',
 		'app/pnpm-lock.yaml': '',
-		'other/pnpm-workspace.yml': "packages:\n  - 'packages/*'\n  - '!packages/ignored'\n",
+		'other/pnpm-workspace.yml': `\
+packages:
+  - 'packages/*'
+  - '!packages/ignored'
+`,
 		'other/packages/ignored/package.json': '{"dependencies":{"widget":"file:../../.."}}',
 		'other/pnpm-lock.yaml': '',
 	});
@@ -318,7 +490,15 @@ test.each(
 	[
 		[
 			'pnpm-lock.yaml',
-			"lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      widget:\n        specifier: ^1.0.0\n        version: link:packages/widget\n",
+			`\
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      widget:
+        specifier: ^1.0.0
+        version: link:packages/widget
+`,
 		],
 		[
 			'package-lock.json',
@@ -330,7 +510,17 @@ test.each(
 		],
 		[
 			'yarn.lock',
-			'__metadata:\n  version: 8\n"root@workspace:.":\n  resolution: "root@workspace:."\n  dependencies:\n    widget: "npm:^1.0.0"\n"widget@npm:^1.0.0, widget@workspace:packages/widget":\n  version: 0.0.0-use.local\n  resolution: "widget@workspace:packages/widget"\n',
+			`\
+__metadata:
+  version: 8
+"root@workspace:.":
+  resolution: "root@workspace:."
+  dependencies:
+    widget: "npm:^1.0.0"
+"widget@npm:^1.0.0, widget@workspace:packages/widget":
+  version: 0.0.0-use.local
+  resolution: "widget@workspace:packages/widget"
+`,
 		],
 	] as const,
 )('workspace pins in %s keep the same local target', (path, source) => {
@@ -349,8 +539,17 @@ test.each(
 test('Yarn Classic and pnpm do not store the project version', () => {
 	const files = {
 		'package.json': '{"name":"a","version":"1.0.0"}',
-		'yarn.lock': '# yarn lockfile v1\n\nlib@1.0.0:\n  version "1.0.0"\n',
-		'pnpm-lock.yaml': "lockfileVersion: '9.0'\nimporters:\n  .: {}\n",
+		'yarn.lock': `\
+# yarn lockfile v1
+
+lib@1.0.0:
+  version "1.0.0"
+`,
+		'pnpm-lock.yaml': `\
+lockfileVersion: '9.0'
+importers:
+  .: {}
+`,
 	};
 	expect(managedBump(files, ['package.json'], ['yarn.lock', 'pnpm-lock.yaml'])).toEqual({
 		...files,
@@ -359,13 +558,34 @@ test('Yarn Classic and pnpm do not store the project version', () => {
 });
 
 test('uv follows editable paths and qualified references while preserving registry records', () => {
-	const local = '[[package]]\nname = "my-lib"\nversion = "1.0.0"\nsource = { editable = "lib" }\n';
+	const local = `\
+[[package]]
+name = "my-lib"
+version = "1.0.0"
+source = { editable = "lib" }
+`;
 	const consumer =
-		'[[package]]\nname = "app"\nversion = "2.0.0"\nsource = { virtual = "." }\ndependencies = [\n { name = "my-lib", version = "1.0.0", source = { editable = "lib" } },\n]\n';
-	const remote = '[[package]]\nname = "my-lib"\nversion = "1.0.0"\nsource = { registry = "https://pypi.org/simple" }\n';
+		`\
+[[package]]
+name = "app"
+version = "2.0.0"
+source = { virtual = "." }
+dependencies = [
+ { name = "my-lib", version = "1.0.0", source = { editable = "lib" } },
+]
+`;
+	const remote = `\
+[[package]]
+name = "my-lib"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+`;
 	const files = managedBump(
 		{
-			'lib/pyproject.toml': '[project]\nname="My_Lib"\nversion="1.0.0"',
+			'lib/pyproject.toml': `\
+[project]
+name="My_Lib"
+version="1.0.0"`,
 			'uv.lock': 'version = 1\n' + local + consumer + remote,
 		},
 		['lib/pyproject.toml'],
@@ -376,10 +596,24 @@ test('uv follows editable paths and qualified references while preserving regist
 
 test('Cargo updates disambiguated local references only', () => {
 	const local =
-		'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\ndependencies = ["widget 1.0.0", "widget 2.0.0"]\n';
-	const registry = '[[package]]\nname = "widget"\nversion = "2.0.0"\nsource = "registry+https://example.com"\n';
+		`\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+dependencies = ["widget 1.0.0", "widget 2.0.0"]
+`;
+	const registry = `\
+[[package]]
+name = "widget"
+version = "2.0.0"
+source = "registry+https://example.com"
+`;
 	const files = managedBump(
-		{ 'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"', 'Cargo.lock': local + registry },
+		{ 'Cargo.toml': `\
+[package]
+name="widget"
+version="1.0.0"`, 'Cargo.lock': local + registry },
 		['Cargo.toml'],
 		['Cargo.lock'],
 	);
@@ -401,7 +635,10 @@ test('a change to an external dependency leaves every lock to the resolver', () 
 });
 
 test('Yarn Classic omits local workspace pins but retains external resolutions', () => {
-	const source = '# yarn lockfile v1\n\n';
+	const source = `\
+# yarn lockfile v1
+
+`;
 	const root = '{"private":true,"workspaces":["lib"],"dependencies":{"lib":"1.0.0"}}';
 	const lib = '{"name":"lib","version":"1.0.0"}';
 	const files = { 'package.json': root, 'lib/package.json': lib, 'yarn.lock': source };
@@ -412,14 +649,18 @@ test('Yarn Classic omits local workspace pins but retains external resolutions',
 		after: before.replace('1.0.0', '1.1.0'),
 	}));
 	expect(
-		planLockfileEdits(snapshot({ ...files, 'yarn.lock': source + 'lib@1.0.0:\n  version "1.0.0"\n' }), edits, [
+		planLockfileEdits(snapshot({ ...files, 'yarn.lock': source + `\
+lib@1.0.0:
+  version "1.0.0"
+` }), edits, [
 			'yarn.lock',
 		]),
 	).toEqual(['yarn.lock']);
 });
 
 test('Yarn combines both consumers’ range changes in one workspace resolution key', () => {
-	const source = `__metadata:
+	const source = `\
+__metadata:
   version: 8
 "a@workspace:a":
   resolution: "a@workspace:a"
@@ -447,10 +688,14 @@ test('Yarn combines both consumers’ range changes in one workspace resolution 
 });
 
 test('a Cargo bump cannot collapse distinct local and git sources into one dependency reference', () => {
-	const before = '[package]\nname="widget"\nversion="1.0.0"';
+	const before = `\
+[package]
+name="widget"
+version="1.0.0"`;
 	const input = snapshot({
 		'Cargo.toml': before,
-		'Cargo.lock': `version = 4
+		'Cargo.lock': `\
+version = 4
 [[package]]
 name = "app"
 version = "1.0.0"
@@ -471,12 +716,31 @@ source = "git+https://example.com/widget#123"
 
 test.each(['patch.crates-io', 'replace'])('Cargo follows the dependencies of a local %s target', table => {
 	const key = table === 'replace' ? '"helper:1.0.0"' : 'helper';
-	const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const lock = `\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const files = managedBump(
 		{
-			'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
-			'helper/Cargo.toml': '[package]\nname="helper"\nversion="1.0.0"\n[dependencies]\nwidget={path=".."}',
-			'consumer/Cargo.toml': `[package]\nname="app"\n[dependencies]\nhelper="1"\n[${table}]\n${key}={path="../helper"}`,
+			'Cargo.toml': `\
+[package]
+name="widget"
+version="1.0.0"`,
+			'helper/Cargo.toml': `\
+[package]
+name="helper"
+version="1.0.0"
+[dependencies]
+widget={path=".."}`,
+			'consumer/Cargo.toml': `\
+[package]
+name="app"
+[dependencies]
+helper="1"
+[${table}]
+${key}={path="../helper"}`,
 			'consumer/Cargo.lock': lock,
 		},
 		['Cargo.toml'],
@@ -488,16 +752,39 @@ test.each(['patch.crates-io', 'replace'])('Cargo follows the dependencies of a l
 test.each(['dev-dependencies', "target.'cfg(unix)'.dev-dependencies"])(
 	'Cargo scopes %s to the owning workspace',
 	section => {
-		const pkg = '[package]\nname="widget"\nversion="1.0.0"\n';
-		const helper = `[package]\nname="helper"\nversion="1.0.0"\n[${section}]\nwidget={path=".."}`;
-		const own = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
-		const consumer = 'version = 4\n[[package]]\nname = "helper"\nversion = "1.0.0"\n';
+		const pkg = `\
+[package]
+name="widget"
+version="1.0.0"
+`;
+		const helper = `\
+[package]
+name="helper"
+version="1.0.0"
+[${section}]
+widget={path=".."}`;
+		const own = `\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
+		const consumer = `\
+version = 4
+[[package]]
+name = "helper"
+version = "1.0.0"
+`;
 		const files = managedBump(
 			{
 				'Cargo.toml': pkg,
 				'helper/Cargo.toml': helper,
 				'helper/Cargo.lock': own,
-				'consumer/Cargo.toml': '[package]\nname="app"\n[dependencies]\nhelper={path="../helper"}',
+				'consumer/Cargo.toml': `\
+[package]
+name="app"
+[dependencies]
+helper={path="../helper"}`,
 				'consumer/Cargo.lock': consumer,
 			},
 			['Cargo.toml'],
@@ -509,17 +796,46 @@ test.each(['dev-dependencies', "target.'cfg(unix)'.dev-dependencies"])(
 );
 
 test('Cargo excludes unused patch dependencies without excluding another path to the released crate', () => {
-	const app = '[package]\nname="app"\nversion="0.1.0"\n[patch.crates-io]\nalias={package="helper",path="../helper"}\n';
-	const root = 'version = 4\n[[package]]\nname = "app"\nversion = "0.1.0"\n';
-	const unused = '[[patch.unused]]\nname = "helper"\nversion = "1.0.0"\n';
-	const widget = '[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const app = `\
+[package]
+name="app"
+version="0.1.0"
+[patch.crates-io]
+alias={package="helper",path="../helper"}
+`;
+	const root = `\
+version = 4
+[[package]]
+name = "app"
+version = "0.1.0"
+`;
+	const unused = `\
+[[patch.unused]]
+name = "helper"
+version = "1.0.0"
+`;
+	const widget = `\
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const files = managedBump(
 		{
-			'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
-			'helper/Cargo.toml': '[package]\nname="helper"\nversion="1.0.0"\n[dependencies]\nwidget={path=".."}',
+			'Cargo.toml': `\
+[package]
+name="widget"
+version="1.0.0"`,
+			'helper/Cargo.toml': `\
+[package]
+name="helper"
+version="1.0.0"
+[dependencies]
+widget={path=".."}`,
 			'consumer/Cargo.toml': app,
 			'consumer/Cargo.lock': root + unused,
-			'direct/Cargo.toml': app + '[dependencies]\nwidget={path=".."}',
+			'direct/Cargo.toml': app + `\
+[dependencies]
+widget={path=".."}`,
 			'direct/Cargo.lock': root + widget + unused,
 		},
 		['Cargo.toml'],
@@ -530,13 +846,33 @@ test('Cargo excludes unused patch dependencies without excluding another path to
 });
 
 test('a consuming Cargo lock resolves inherited paths from the external crate’s own workspace', () => {
-	const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const lock = `\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 	const files = managedBump(
 		{
 			'Cargo.toml':
-				'[package]\nname="widget"\nversion="1.0.0"\n[workspace.dependencies]\nhelper={path="helper"}\n[dependencies]\nhelper.workspace=true',
-			'helper/Cargo.toml': '[package]\nname="helper"\nversion="0.1.0"',
-			'consumer/Cargo.toml': '[package]\nname="app"\n[workspace]\n[dependencies]\nwidget={path=".."}',
+				`\
+[package]
+name="widget"
+version="1.0.0"
+[workspace.dependencies]
+helper={path="helper"}
+[dependencies]
+helper.workspace=true`,
+			'helper/Cargo.toml': `\
+[package]
+name="helper"
+version="0.1.0"`,
+			'consumer/Cargo.toml': `\
+[package]
+name="app"
+[workspace]
+[dependencies]
+widget={path=".."}`,
 			'consumer/Cargo.lock': lock,
 		},
 		['Cargo.toml'],
@@ -548,14 +884,37 @@ test('a consuming Cargo lock resolves inherited paths from the external crate’
 test.each(['', 'workspace=".."'])(
 	'an external Cargo member inherits transitive paths from its workspace (%s)',
 	declaration => {
-		const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+		const lock = `\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 		const files = managedBump(
 			{
-				'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
-				'lib/Cargo.toml': '[workspace]\nmembers=["helper"]\n[workspace.dependencies]\nwidget={path=".."}',
+				'Cargo.toml': `\
+[package]
+name="widget"
+version="1.0.0"`,
+				'lib/Cargo.toml': `\
+[workspace]
+members=["helper"]
+[workspace.dependencies]
+widget={path=".."}`,
 				'lib/helper/Cargo.toml':
-					`[package]\nname="helper"\nversion="0.1.0"\n${declaration}\n[dependencies]\nwidget.workspace=true`,
-				'consumer/Cargo.toml': '[package]\nname="app"\n[workspace]\n[dependencies]\nhelper={path="../lib/helper"}',
+					`\
+[package]
+name="helper"
+version="0.1.0"
+${declaration}
+[dependencies]
+widget.workspace=true`,
+				'consumer/Cargo.toml': `\
+[package]
+name="app"
+[workspace]
+[dependencies]
+helper={path="../lib/helper"}`,
 				'consumer/Cargo.lock': lock,
 			},
 			['Cargo.toml'],

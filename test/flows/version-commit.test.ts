@@ -55,7 +55,20 @@ async function configured(publishWhen: PublishWhen, lint = false) {
 			...(lint
 				? {
 					'.github/workflows/lint.yml':
-						'name: Lint\non:\n  workflow_dispatch:\n    inputs:\n      beepboop_execution_id:\n        required: true\n        type: string\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n',
+						`\
+name: Lint
+on:
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id:
+        required: true
+        type: string
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo lint
+`,
 				}
 				: {}),
 		},
@@ -73,7 +86,11 @@ async function squashedVersionPr(publishWhen: PublishWhen, lint = false) {
 	expect((await prepareRelease(api, request, { start: false })).prepared.status).toBe(200);
 	await world.wait(16_000);
 	const pull = one(repository.pulls, 'version PR');
-	world.github.push(repository, { 'CHANGELOG.md': '# 1.0.1\n\nNotes.\n' }, 'Write the release notes', pull.head.ref);
+	world.github.push(repository, { 'CHANGELOG.md': `\
+# 1.0.1
+
+Notes.
+` }, 'Write the release notes', pull.head.ref);
 	const merged = world.github.merge(repository, pull.number, 'squash');
 	return { repository, api, merged };
 }
@@ -394,10 +411,20 @@ test('a change to a reusable workflow that the release workflow calls gets its o
 	const { repository, api } = await configured('approved-in-beepboop');
 	const publish = world.github.file(repository, '.github/workflows/publish.yml') ?? '';
 	const build = (step: string) =>
-		`on: workflow_call\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${step}\n`;
+		`\
+on: workflow_call
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ${step}
+`;
 	const calling = world.github.push(repository, {
 		'.github/workflows/build.yml': build('npm pack'),
-		'.github/workflows/publish.yml': `${publish}  build:\n    uses: ./.github/workflows/build.yml\n`,
+		'.github/workflows/publish.yml': `\
+${publish}  build:
+    uses: ./.github/workflows/build.yml
+`,
 	}, 'Build in a reusable workflow');
 	passChecks(repository, calling.sha);
 	const version = world.github.push(repository, { 'package.json': npmManifest('widget', '1.0.1') }, 'Release 1.0.1');

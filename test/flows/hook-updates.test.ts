@@ -29,7 +29,13 @@ test('a hook update previews the edits for a verified release event, then opens 
 	world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({ ...configuration, managers: [...configuration.managers, 'pre-commit'] }),
 		'.pre-commit-config.yaml':
-			'repos:\n  - repo: https://github.com/octo/hooks\n    rev: v1.0.0\n    hooks:\n      - id: check\n',
+			`\
+repos:
+  - repo: https://github.com/octo/hooks
+    rev: v1.0.0
+    hooks:
+      - id: check
+`,
 	}, 'Use the upstream hooks');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);

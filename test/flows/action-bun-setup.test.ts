@@ -51,7 +51,10 @@ test.each([false, true])('begin, token and publish-refs set up Bun once with pre
 		mkdirSync(bin);
 		writeFileSync(githubEnvironment, '');
 		writeFileSync(githubOutput, '');
-		const installBun = () => writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho 1.4.5\n', { mode: 0o755 });
+		const installBun = () => writeFileSync(join(bin, 'bun'), `\
+#!/bin/sh
+echo 1.4.5
+`, { mode: 0o755 });
 		if (preinstalled) installBun();
 		const bash = Bun.which('bash');
 		if (!bash) throw new Error('The composite action requires Bash');

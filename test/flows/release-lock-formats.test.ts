@@ -48,7 +48,8 @@ test('npm updates a peer requirement only when its existing binding is local', (
 });
 
 test('pnpm auto-installed peers keep their local binding or require preparation', () => {
-	const source = `lockfileVersion: '9.0'
+	const source = `\
+lockfileVersion: '9.0'
 settings:
   autoInstallPeers: true
 importers:
@@ -75,11 +76,13 @@ test('Bun leaves a peer bound to the registry for preparation', () => {
 
 test.each(
 	[
-		['pnpm-lock.yaml', `lockfileVersion: '9.0'
+		['pnpm-lock.yaml', `\
+lockfileVersion: '9.0'
 importers:
   .: {}
 `],
-		['yarn.lock', `__metadata:
+		['yarn.lock', `\
+__metadata:
   version: 8
 "widget@workspace:.":
   resolution: "widget@workspace:."
@@ -101,12 +104,14 @@ test.each([
 	['1.0.0', '1.0.0'],
 	['2.0.0-beta.1+Build-02', '2.0.0b1+build.2'],
 ])('uv writes the normalized version of %s in local package and dependency records', (version, normalized) => {
-	const before = `[project]
+	const before = `\
+[project]
 name = "widget"
 version = "1.0.0-rc.1"
 `;
 	const edit = { path: 'widget/pyproject.toml', before, after: before.replace('1.0.0-rc.1', version) };
-	const source = `version = 1
+	const source = `\
+version = 1
 
 [[package]]
 name = "widget"
@@ -162,7 +167,8 @@ __metadata:
 });
 
 const rangeConsumer = { name: 'root', workspaces: ['widget'], dependencies: { widget: '1.x' } };
-const yarnWorkspace = `__metadata:
+const yarnWorkspace = `\
+__metadata:
   version: 8
 "root@workspace:.":
   resolution: "root@workspace:."
@@ -171,7 +177,8 @@ const yarnWorkspace = `__metadata:
 "widget@npm:1.x, widget@workspace:widget":
   resolution: "widget@workspace:widget"
 `;
-const pnpmWorkspace = `lockfileVersion: '9.0'
+const pnpmWorkspace = `\
+lockfileVersion: '9.0'
 importers:
   .:
     dependencies:
@@ -225,7 +232,8 @@ test('a Bun lock may omit the project version only inside a valid workspace reco
 });
 
 test('Yarn ignores file locators mentioned only in comments', () => {
-	const source = `# widget@file:./widget
+	const source = `\
+# widget@file:./widget
 __metadata:
   version: 8
 "widget@workspace:widget":

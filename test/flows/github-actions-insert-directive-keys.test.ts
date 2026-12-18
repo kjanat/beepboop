@@ -30,44 +30,50 @@ const repeatedInsertDirectiveKeys = [
 const insertDirectiveKeyPattern = /\$\{\{ ?insert ?\}\}/g;
 
 function workflowWithRepeatedInsertDirectiveKeys(runner = 'ubuntu-latest'): string {
-	return [
-		'name: Release',
-		'on:',
-		'  push:',
-		"    tags: ['tool-v*']",
-		'jobs:',
-		'  publish:',
-		`    runs-on: ${runner}`,
-		'    environment: registry',
-		'    steps:',
-		'      - uses: kjanat/beepboop/actions/begin@v1',
-		'      - run: npm publish',
-		'        env:',
-		...repeatedInsertDirectiveKeys,
-		'',
-	].join('\n');
+	return `\
+name: Release
+on:
+  push:
+    tags: ['tool-v*']
+jobs:
+  publish:
+    runs-on: ${runner}
+    environment: registry
+    steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+      - run: npm publish
+        env:
+${repeatedInsertDirectiveKeys.join('\n')}
+`;
 }
 
-const triageActionWithoutInsertDirectiveKeys = [
-	'name: Triage',
-	'inputs:',
-	'  service:',
-	'    required: false',
-	'runs:',
-	'  using: composite',
-	'  steps:',
-	'    - uses: kjanat/actions@triage',
-	'      with:',
-	'        token: ${{ github.token }}',
-	'',
-].join('\n');
+const triageActionWithoutInsertDirectiveKeys = `\
+name: Triage
+inputs:
+  service:
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: kjanat/actions@triage
+      with:
+        token: \${{ github.token }}
+`;
 const triageActionWithRepeatedInsertDirectiveKeys = triageActionWithoutInsertDirectiveKeys.replace(
 	'      with:\n',
-	'      with:\n        ${{ insert }}: ${{ inputs }}\n        ${{ insert }}: ${{ steps.credential.outputs }}\n',
+	`\
+      with:
+        \${{ insert }}: \${{ inputs }}
+        \${{ insert }}: \${{ steps.credential.outputs }}
+`,
 );
 const triageActionWithDuplicatedInput = triageActionWithRepeatedInsertDirectiveKeys.replace(
 	'inputs:\n',
-	'inputs:\n  service:\n    required: true\n',
+	`\
+inputs:
+  service:
+    required: true
+`,
 );
 
 function snapshotOf(files: Record<string, string>): Snapshot {
@@ -80,16 +86,15 @@ function snapshotOf(files: Record<string, string>): Snapshot {
 }
 
 test('GitHub Actions YAML accepts repeated insert directive keys in every spelling GitHub accepts', () => {
-	const source = [
-		'env:',
-		'  ${{ insert }}: ${{ fromJSON(vars.plain) }}',
-		'  "${{ insert }}": ${{ fromJSON(vars.double_quoted) }}',
-		"  '${{ insert }}': ${{ fromJSON(vars.single_quoted) }}",
-		'  ${{insert}}: ${{ fromJSON(vars.without_spaces) }}',
-		'  ${{   insert   }}: ${{ fromJSON(vars.extra_spaces) }}',
-		'  NAME: value',
-		'',
-	].join('\n');
+	const source = `\
+env:
+  \${{ insert }}: \${{ fromJSON(vars.plain) }}
+  "\${{ insert }}": \${{ fromJSON(vars.double_quoted) }}
+  '\${{ insert }}': \${{ fromJSON(vars.single_quoted) }}
+  \${{insert}}: \${{ fromJSON(vars.without_spaces) }}
+  \${{   insert   }}: \${{ fromJSON(vars.extra_spaces) }}
+  NAME: value
+`;
 	expect(Result.isSuccess(githubActionsYaml(source))).toBe(true);
 	expect(Result.isFailure(yaml(source))).toBe(true);
 });
@@ -101,7 +106,11 @@ test.each([
 	['a repeated insert directive with a parameter', '${{ insert parameter }}'],
 	['a repeated expression key that is not an insert directive', '${{ matrix.key }}'],
 ])('GitHub Actions YAML refuses %s', (_, key) => {
-	expect(Result.isFailure(githubActionsYaml(`env:\n  ${key}: first\n  ${key}: second\n`))).toBe(true);
+	expect(Result.isFailure(githubActionsYaml(`\
+env:
+  ${key}: first
+  ${key}: second
+`))).toBe(true);
 });
 
 test('releaseLevel reads action manifests with repeated insert directive keys and refuses duplicated inputs', async () => {
@@ -138,21 +147,27 @@ test('action analysis reads action manifests with repeated insert directive keys
 	expect(actionBindings(triageActionWithRepeatedInsertDirectiveKeys, {}).definition.using).toBe('composite');
 	const snapshot = snapshotOf({ 'actions/triage/action.yml': triageActionWithRepeatedInsertDirectiveKeys });
 	expect(usedActions(snapshot, [{ uses: './actions/triage' }])).toEqual(['./actions/triage', 'kjanat/actions@triage']);
-	const publishAction = [
-		'runs:',
-		'  using: composite',
-		'  steps:',
-		'    - shell: bash',
-		'      run: npm publish',
-		'      env:',
-		...repeatedInsertDirectiveKeys.map(line => line.slice(2)),
-		'',
-	].join('\n');
+	const publishAction = `\
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: npm publish
+      env:
+${repeatedInsertDirectiveKeys.map(line => line.slice(2)).join('\n')}
+`;
 	const effects = workflowModels(snapshotOf({
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
 		'actions/publish/action.yml': publishAction,
 		'.github/workflows/release.yml':
-			"on: { push: { tags: ['v*'] } }\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./actions/publish\n",
+			`\
+on: { push: { tags: ['v*'] } }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./actions/publish
+`,
 	})).flatMap(model => model.jobs).flatMap(job => job.effects);
 	expect(effects.some(effect => effect.kind === 'publish')).toBe(true);
 });
@@ -186,27 +201,26 @@ test('setup describes changes to workflows with repeated insert directive keys',
 });
 
 test('setup integrates a shared release workflow with repeated insert directive keys', () => {
-	const workflow = [
-		'name: Release',
-		'on:',
-		'  workflow_dispatch:',
-		'    inputs:',
-		'      beepboop_execution_id: { type: string, required: true }',
-		'jobs:',
-		'  prepare:',
-		"    if: ${{ inputs.beepboop_operation == 'prepare' }}",
-		'    runs-on: ubuntu-latest',
-		'    steps:',
-		'      - run: npm version patch',
-		'        env:',
-		...repeatedInsertDirectiveKeys,
-		'  publish:',
-		"    if: ${{ inputs.beepboop_operation == 'release' }}",
-		'    runs-on: ubuntu-latest',
-		'    steps:',
-		'      - run: npm publish',
-		'',
-	].join('\n');
+	const workflow = `\
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id: { type: string, required: true }
+jobs:
+  prepare:
+    if: \${{ inputs.beepboop_operation == 'prepare' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm version patch
+        env:
+${repeatedInsertDirectiveKeys.join('\n')}
+  publish:
+    if: \${{ inputs.beepboop_operation == 'release' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`;
 	const snapshot = snapshotOf({
 		'package.json': '{"name":"widget","version":"1.0.0"}\n',
 		'.github/workflows/release.yml': workflow,
@@ -236,7 +250,9 @@ test('setup leaves a workflow unchanged when it needs to remove a step with repe
 	const path = '.github/workflows/release.yml';
 	const workflow = workflowWithRepeatedInsertDirectiveKeys().replace(
 		'      - run: npm publish',
-		'      - id: beepboop_binaries\n        run: npm publish',
+		`\
+      - id: beepboop_binaries
+        run: npm publish`,
 	);
 	const result = integrateWorkflow(
 		testActionRef,

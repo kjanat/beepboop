@@ -21,36 +21,37 @@ const pattern = { path: 'README.md', format: 'text', pattern: 'version="(?<versi
 const changelogRule = decodeSync(versionFileSchema, { path: 'CHANGELOG.md', format: 'keep-a-changelog' });
 const packageVersionRule = decodeSync(versionFileSchema, { path: 'package.json', format: 'json', key: ['version'] });
 const comparison = 'https://github.com/octo/tool/compare/';
-const changelog = [
-	'# Changelog',
-	'',
-	'## [Unreleased]',
-	'',
-	'### Added',
-	'',
-	'- Add a new command.',
-	'',
-	'```markdown',
-	'## [Unreleased]',
-	'```',
-	'',
-	'## [1.0.0] - 2026-01-01',
-	'',
-	'- Initial release.',
-	'',
-	`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
-	'[1.0.0]: https://github.com/octo/tool/releases/tag/tool-v1.0.0',
-	'',
-].join('\r\n');
+const changelog = `\
+# Changelog\r
+\r
+## [Unreleased]\r
+\r
+### Added\r
+\r
+- Add a new command.\r
+\r
+\`\`\`markdown\r
+## [Unreleased]\r
+\`\`\`\r
+\r
+## [1.0.0] - 2026-01-01\r
+\r
+- Initial release.\r
+\r
+[Unreleased]: ${comparison}tool-v1.0.0...HEAD\r
+[1.0.0]: https://github.com/octo/tool/releases/tag/tool-v1.0.0\r
+`;
 
 const rotatedChangelog = changelog
-	.replace('## [Unreleased]', '## [Unreleased]\r\n\r\n## [1.1.0] - 2026-06-14')
+	.replace('## [Unreleased]', `\
+## [Unreleased]\r
+\r
+## [1.1.0] - 2026-06-14`)
 	.replace(
 		`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
-		[
-			`[Unreleased]: ${comparison}tool-v1.1.0...HEAD`,
-			`[1.1.0]: ${comparison}tool-v1.0.0...tool-v1.1.0`,
-		].join('\r\n'),
+		`\
+[Unreleased]: ${comparison}tool-v1.1.0...HEAD\r
+[1.1.0]: ${comparison}tool-v1.0.0...tool-v1.1.0`,
 	);
 
 function planChangelog(content: string, version: string, currentVersion = '1.0.0') {
@@ -280,26 +281,32 @@ function pnpmVersionPreparation(options: {
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
 		'pnpm-lock.yaml':
-			"lockfileVersion: '9.0'\nimporters:\n  .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }\n",
-		'pnpm-workspace.yaml': 'allowBuilds:\n  esbuild: true\n',
+			`\
+lockfileVersion: '9.0'
+importers:
+  .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }
+`,
+		'pnpm-workspace.yaml': `\
+allowBuilds:
+  esbuild: true
+`,
 		'README.md': 'Install version="1.0.0".\n',
 		'CHANGELOG.md': changelog,
 		...(options.workflow
 			? {
-				'.github/workflows/prepare.yml': [
-					'name: Prepare release',
-					'on:',
-					'  workflow_dispatch:',
-					'    inputs:',
-					'      beepboop_execution_id:',
-					'        required: true',
-					'        type: string',
-					'jobs:',
-					'  prepare:',
-					'    runs-on: ubuntu-latest',
-					'    steps:',
-					'      - run: echo prepare',
-				].join('\n'),
+				'.github/workflows/prepare.yml': `\
+name: Prepare release
+on:
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id:
+        required: true
+        type: string
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo prepare`,
 			}
 			: {}),
 		...options.files,
@@ -380,25 +387,30 @@ test('adversarial version patterns finish within an externally enforced deadline
 	const child = Bun.spawnSync([
 		process.execPath,
 		'-e',
-		`
-		import { re2Pattern, textVersionPattern } from './packages/domain/src/version-files.ts';
-		import { Result, Schema } from 'effect';
-		for (const expression of ['(?<version>(a+)+)$', '(?<version>(a|aa)+)$']) {
-			const compiled = textVersionPattern(Schema.decodeUnknownSync(re2Pattern)(expression));
-			if (Result.isFailure(compiled)) throw new Error('Expected supported pattern');
-			if (compiled.success.test('a'.repeat(100_000) + '!')) throw new Error('Unexpected match');
-		}
-	`,
+		`\
+
+\t\timport { re2Pattern, textVersionPattern } from './packages/domain/src/version-files.ts';
+\t\timport { Result, Schema } from 'effect';
+\t\tfor (const expression of ['(?<version>(a+)+)$', '(?<version>(a|aa)+)$']) {
+\t\t\tconst compiled = textVersionPattern(Schema.decodeUnknownSync(re2Pattern)(expression));
+\t\t\tif (Result.isFailure(compiled)) throw new Error('Expected supported pattern');
+\t\t\tif (compiled.success.test('a'.repeat(100_000) + '!')) throw new Error('Unexpected match');
+\t\t}
+\t`,
 	], { cwd: new URL('../..', import.meta.url).pathname, timeout: 5000, killSignal: 'SIGKILL' });
 	expect(child.exitedDueToTimeout).not.toBe(true);
 	expect({ code: child.exitCode, error: child.stderr.toString() }).toEqual({ code: 0, error: '' });
 });
 
 test('pattern replacement preserves UTF-16 offsets around astral Unicode characters', async () => {
-	const source = '😀 version="1.0.0" 🦀\n𐐀 version="1.0.0"';
+	const source = `\
+😀 version="1.0.0" 🦀
+𐐀 version="1.0.0"`;
 	const { result, content } = await update(source, [pattern]);
 	expect(Result.isSuccess(result)).toBe(true);
-	expect(content).toBe('😀 version="1.1.0" 🦀\n𐐀 version="1.1.0"');
+	expect(content).toBe(`\
+😀 version="1.1.0" 🦀
+𐐀 version="1.1.0"`);
 });
 
 async function update(original: string, rules: unknown[], current = original) {
@@ -421,7 +433,8 @@ async function update(original: string, rules: unknown[], current = original) {
 
 test('TOML versions can select a quoted key inside an array of tables', async () => {
 	const path = 'versions.toml';
-	const before = `[[build]]
+	const before = `\
+[[build]]
 "tool.version" = "0.9.0"
 [[build]]
 "tool.version" = "1.0.0" # publish
@@ -438,22 +451,27 @@ test('TOML versions can select a quoted key inside an array of tables', async ()
 });
 
 test('one literal text rule updates every selected version and preserves surrounding text', async () => {
-	const original = 'Current version="1.0.0".\r\nInstall version="1.0.0"; dependency="9.0.0".\r\n';
+	const original = `\
+Current version="1.0.0".\r
+Install version="1.0.0"; dependency="9.0.0".\r
+`;
 	const { result, content } = await update(original, [literal]);
 	expect(Result.isSuccess(result)).toBe(true);
-	expect(content).toBe('Current version="1.1.0".\r\nInstall version="1.1.0"; dependency="9.0.0".\r\n');
+	expect(content).toBe(`\
+Current version="1.1.0".\r
+Install version="1.1.0"; dependency="9.0.0".\r
+`);
 });
 
 test('a pattern updates version captures across varied README formatting', async () => {
-	const original = [
-		'```toml',
-		'fujo = "1.0.0"',
-		"fujo     = '1.0.0' # aligned example",
-		'fujo={ default-features = false, version = "1.0.0" }',
-		'fujo = { version = "1.0.0", default-features = false }',
-		'other = "7.0.0"',
-		'```',
-	].join('\n');
+	const original = `\
+\`\`\`toml
+fujo = "1.0.0"
+fujo     = '1.0.0' # aligned example
+fujo={ default-features = false, version = "1.0.0" }
+fujo = { version = "1.0.0", default-features = false }
+other = "7.0.0"
+\`\`\``;
 	const rule = {
 		path: 'README.md',
 		format: 'text',
@@ -465,35 +483,65 @@ test('a pattern updates version captures across varied README formatting', async
 });
 
 test('patterns select repeated versions in plain prose without dependency syntax', async () => {
-	const original = 'Current release: v1.0.0\nDownload tool-v1.0.0.tar.gz\nDependency 8.0.0\n';
+	const original = `\
+Current release: v1.0.0
+Download tool-v1.0.0.tar.gz
+Dependency 8.0.0
+`;
 	const { result, content } = await update(original, [{
 		path: 'README.md',
 		format: 'text',
 		pattern: '(?:release: v|tool-v)(?<version>\\d+\\.\\d+\\.\\d+)',
 	}]);
 	expect(Result.isSuccess(result)).toBe(true);
-	expect(content).toBe('Current release: v1.1.0\nDownload tool-v1.1.0.tar.gz\nDependency 8.0.0\n');
+	expect(content).toBe(`\
+Current release: v1.1.0
+Download tool-v1.1.0.tar.gz
+Dependency 8.0.0
+`);
 });
 
 for (const rule of [literal, pattern]) {
 	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject conflicts in later occurrences`, async () => {
-		const original = 'version="1.0.0"\nversion="1.0.0"\n';
-		const current = 'version="1.1.0"\nversion="2.0.0"\n';
+		const original = `\
+version="1.0.0"
+version="1.0.0"
+`;
+		const current = `\
+version="1.1.0"
+version="2.0.0"
+`;
 		const { result, content } = await update(original, [rule], current);
 		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
 		expect(content).toBe(current);
 	});
 
 	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules compose old and already updated occurrences`, async () => {
-		const original = 'version="1.0.0"\nversion="1.0.0"\n';
-		const { result, content } = await update(original, [rule], 'version="1.0.0"\nversion="1.1.0"\n');
+		const original = `\
+version="1.0.0"
+version="1.0.0"
+`;
+		const { result, content } = await update(original, [rule], `\
+version="1.0.0"
+version="1.1.0"
+`);
 		expect(Result.isSuccess(result)).toBe(true);
-		expect(content).toBe('version="1.1.0"\nversion="1.1.0"\n');
+		expect(content).toBe(`\
+version="1.1.0"
+version="1.1.0"
+`);
 	});
 
 	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject changed occurrence counts`, async () => {
-		for (const current of ['version="1.0.0"\n', 'version="1.0.0"\nversion="1.0.0"\nversion="1.0.0"\n']) {
-			const { result, content } = await update('version="1.0.0"\nversion="1.0.0"\n', [rule], current);
+		for (const current of ['version="1.0.0"\n', `\
+version="1.0.0"
+version="1.0.0"
+version="1.0.0"
+`]) {
+			const { result, content } = await update(`\
+version="1.0.0"
+version="1.0.0"
+`, [rule], current);
 			expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
 			expect(content).toBe(current);
 		}
@@ -507,12 +555,16 @@ for (const rule of [literal, pattern]) {
 	});
 
 	test(`${'pattern' in rule ? 'pattern' : 'literal'} replacements treat dollar expressions literally`, async () => {
-		const { result, content } = await update('version="1.0.0"\nversion="1.0.0"', [{
+		const { result, content } = await update(`\
+version="1.0.0"
+version="1.0.0"`, [{
 			...rule,
 			template: '{version}-$&-$$-$1',
 		}]);
 		expect(Result.isSuccess(result)).toBe(true);
-		expect(content).toBe('version="1.1.0-$&-$$-$1"\nversion="1.1.0-$&-$$-$1"');
+		expect(content).toBe(`\
+version="1.1.0-$&-$$-$1"
+version="1.1.0-$&-$$-$1"`);
 	});
 
 	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject duplicate selectors`, async () => {
@@ -522,7 +574,12 @@ for (const rule of [literal, pattern]) {
 }
 
 test('literal rules reject a missing suffix in any occurrence without changing the file', async () => {
-	for (const original of ['version="1.0.0"\nversion="unfinished', 'version="1.0.0\nversion="1.0.0"\n']) {
+	for (const original of [`\
+version="1.0.0"
+version="unfinished`, `\
+version="1.0.0
+version="1.0.0"
+`]) {
 		const { result, content } = await update(original, [literal]);
 		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
 		expect(content).toBe(original);
@@ -555,7 +612,10 @@ test('configuration rejects invalid regex syntax and mixed text selectors', () =
 });
 
 function patternEdit(expression: string) {
-	const original = 'version="1.0.0"\nversion="1.0.0"\n';
+	const original = `\
+version="1.0.0"
+version="1.0.0"
+`;
 	const files = { 'README.md': original };
 	const effect = applyVersionFiles(
 		{
@@ -604,11 +664,30 @@ test('pattern replacement edits only the named capture when the same version app
 
 test('a partial Cargo.lock text rule cannot leave a private workspace member behind', async () => {
 	const files = {
-		'Cargo.toml': '[workspace]\nmembers = ["public", "private", "other"]\n[workspace.package]\nversion = "1.0.0"\n',
-		'public/Cargo.toml': '[package]\nname = "widget"\nversion.workspace = true\n',
-		'private/Cargo.toml': '[package]\nname = "session"\nversion.workspace = true\npublish = false\n',
-		'other/Cargo.toml': '[package]\nname = "other"\nversion = "1.0.0"\n',
-		'Cargo.lock': `version = 4
+		'Cargo.toml': `\
+[workspace]
+members = ["public", "private", "other"]
+[workspace.package]
+version = "1.0.0"
+`,
+		'public/Cargo.toml': `\
+[package]
+name = "widget"
+version.workspace = true
+`,
+		'private/Cargo.toml': `\
+[package]
+name = "session"
+version.workspace = true
+publish = false
+`,
+		'other/Cargo.toml': `\
+[package]
+name = "other"
+version = "1.0.0"
+`,
+		'Cargo.lock': `\
+version = 4
 [[package]]
 name = "widget"
 version = "1.0.0"
@@ -639,7 +718,9 @@ source = "registry+https://example.org"
 		decodeSync(versionFileSchema, {
 			path: 'Cargo.lock',
 			format: 'text',
-			prefix: `name = "${name}"\nversion = "`,
+			prefix: `\
+name = "${name}"
+version = "`,
 			suffix: '"',
 		});
 	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [version, rule('widget')]));
@@ -655,16 +736,39 @@ source = "registry+https://example.org"
 });
 
 test.each([
-	'[patch.crates-io]\nhelper = { path = "vendor/helper" }',
-	'[replace]\n"helper:1.0.0" = { path = "vendor/helper" }',
+	`\
+[patch.crates-io]
+helper = { path = "vendor/helper" }`,
+	`\
+[replace]
+"helper:1.0.0" = { path = "vendor/helper" }`,
 ])(
 	'Cargo can bump a project with an unchanged override and delegate changes to the override itself (%s)',
 	async override => {
 		const files = {
-			'Cargo.toml': '[package]\nname = "app"\nversion = "1.0.0"\n[dependencies]\nhelper = "1"\n' + override + '\n',
-			'vendor/helper/Cargo.toml': '[package]\nname = "helper"\nversion = "1.0.0"\n',
+			'Cargo.toml': `\
+[package]
+name = "app"
+version = "1.0.0"
+[dependencies]
+helper = "1"
+` + override + '\n',
+			'vendor/helper/Cargo.toml': `\
+[package]
+name = "helper"
+version = "1.0.0"
+`,
 			'Cargo.lock':
-				'version = 4\n[[package]]\nname = "app"\nversion = "1.0.0"\ndependencies = ["helper"]\n[[package]]\nname = "helper"\nversion = "1.0.0"\n',
+				`\
+version = 4
+[[package]]
+name = "app"
+version = "1.0.0"
+dependencies = ["helper"]
+[[package]]
+name = "helper"
+version = "1.0.0"
+`,
 		};
 		const snapshot = {
 			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },

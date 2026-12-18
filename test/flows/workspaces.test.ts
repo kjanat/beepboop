@@ -50,16 +50,60 @@ test('Cargo workspace members under vendor are discovered, with the path depende
 	expect(
 		await packages({
 			'Cargo.toml':
-				'[workspace]\nmembers = ["crates/*", "vendor/sqlparser"]\nexclude = ["vendor/sqlparser/bench"]\n\n[workspace.package]\nversion = "0.1.0"\n\n[workspace.dependencies]\nsqlparser = { package = "fsql-sqlparser", path = "vendor/sqlparser", version = "0.1.0" }\n',
+				`\
+[workspace]
+members = ["crates/*", "vendor/sqlparser"]
+exclude = ["vendor/sqlparser/bench"]
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+sqlparser = { package = "fsql-sqlparser", path = "vendor/sqlparser", version = "0.1.0" }
+`,
 			'crates/fsql/Cargo.toml':
-				'[package]\nname = "fsql"\nversion.workspace = true\n\n[dependencies]\nsqlparser = { workspace = true }\n',
+				`\
+[package]
+name = "fsql"
+version.workspace = true
+
+[dependencies]
+sqlparser = { workspace = true }
+`,
 			'vendor/sqlparser/Cargo.toml':
-				'[package]\nname = "fsql-sqlparser"\nversion.workspace = true\n\n[dependencies]\nsqlparser_derive = { path = "derive", version = "0.6.0", optional = true }\n\n[dev-dependencies]\nbench = { path = "bench" }\n',
+				`\
+[package]
+name = "fsql-sqlparser"
+version.workspace = true
+
+[dependencies]
+sqlparser_derive = { path = "derive", version = "0.6.0", optional = true }
+
+[dev-dependencies]
+bench = { path = "bench" }
+`,
 			'vendor/sqlparser/derive/Cargo.toml':
-				'[package]\nname = "sqlparser_derive"\nversion = "0.6.0"\npublish = false\n',
-			'vendor/sqlparser/bench/Cargo.toml': '[package]\nname = "sqlparser_bench"\nversion = "0.1.0"\n',
-			'vendor/sqlparser/fuzz/Cargo.toml': '[package]\nname = "fuzz"\nversion = "0.1.0"\n',
-			'vendor/other/Cargo.toml': '[package]\nname = "other"\nversion = "0.1.0"\n',
+				`\
+[package]
+name = "sqlparser_derive"
+version = "0.6.0"
+publish = false
+`,
+			'vendor/sqlparser/bench/Cargo.toml': `\
+[package]
+name = "sqlparser_bench"
+version = "0.1.0"
+`,
+			'vendor/sqlparser/fuzz/Cargo.toml': `\
+[package]
+name = "fuzz"
+version = "0.1.0"
+`,
+			'vendor/other/Cargo.toml': `\
+[package]
+name = "other"
+version = "0.1.0"
+`,
 		}),
 	).toEqual([
 		['cargo', 'fsql', 'crates/fsql/Cargo.toml', 'registry'],
@@ -86,7 +130,10 @@ test('pnpm workspaces under fixtures are discovered', async () => {
 	expect(
 		await packages({
 			'package.json': '{"name":"root","private":true}',
-			'pnpm-workspace.yaml': 'packages:\n  - fixtures/published\n',
+			'pnpm-workspace.yaml': `\
+packages:
+  - fixtures/published
+`,
 			'fixtures/published/package.json': '{"name":"published","version":"1.0.0"}',
 			'fixtures/other/package.json': '{"name":"other","version":"1.0.0"}',
 		}),
@@ -100,9 +147,25 @@ test('uv workspace members under testdata are discovered', async () => {
 	expect(
 		await packages({
 			'pyproject.toml':
-				'[project]\nname = "root"\nversion = "1.0.0"\n\n[tool.uv.workspace]\nmembers = ["testdata/*"]\nexclude = ["testdata/skipped"]\n',
-			'testdata/bench/pyproject.toml': '[project]\nname = "bench"\nversion = "1.0.0"\n',
-			'testdata/skipped/pyproject.toml': '[project]\nname = "skipped"\nversion = "1.0.0"\n',
+				`\
+[project]
+name = "root"
+version = "1.0.0"
+
+[tool.uv.workspace]
+members = ["testdata/*"]
+exclude = ["testdata/skipped"]
+`,
+			'testdata/bench/pyproject.toml': `\
+[project]
+name = "bench"
+version = "1.0.0"
+`,
+			'testdata/skipped/pyproject.toml': `\
+[project]
+name = "skipped"
+version = "1.0.0"
+`,
 		}),
 	).toEqual([
 		['pypi', 'root', 'pyproject.toml', 'registry'],

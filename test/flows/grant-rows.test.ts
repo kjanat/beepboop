@@ -218,91 +218,121 @@ const malformed: [string, unknown, string, { path: string[]; message: string }][
 	[
 		'an empty id',
 		{ ...rows.Runtime, id: '' },
-		'Expected a value with a length of at least 1\n  at ["id"]',
+		`\
+Expected a value with a length of at least 1
+  at ["id"]`,
 		{ path: ['id'], message: 'Expected a valid value' },
 	],
 	[
 		'a missing id',
 		Object.fromEntries(Object.entries(rows.Runtime).filter(([key]) => key !== 'id')),
-		'Missing key\n  at ["id"]',
+		`\
+Missing key
+  at ["id"]`,
 		{ path: ['id'], message: 'Missing key' },
 	],
 	[
 		'an alias with spaces',
 		{ ...rows.Runtime, alias: 'npm token' },
-		`Expected a string matching the RegExp ${credentialAliasPattern.source}\n  at ["alias"]`,
+		`\
+Expected a string matching the RegExp ${credentialAliasPattern.source}
+  at ["alias"]`,
 		{ path: ['alias'], message: 'Expected a valid value' },
 	],
 	[
 		'a zero repository id',
 		{ ...rows.Runtime, repositoryId: 0 },
-		'Expected a value greater than 0\n  at ["repositoryId"]',
+		`\
+Expected a value greater than 0
+  at ["repositoryId"]`,
 		{ path: ['repositoryId'], message: 'Expected a valid value' },
 	],
 	[
 		'a fractional repository id',
 		{ ...rows.Runtime, repositoryId: 4.2 },
-		'Expected an integer\n  at ["repositoryId"]',
+		`\
+Expected an integer
+  at ["repositoryId"]`,
 		{ path: ['repositoryId'], message: 'Expected a valid value' },
 	],
 	[
 		'a string repository id',
 		{ ...rows.Runtime, repositoryId: '42' },
-		'Expected number\n  at ["repositoryId"]',
+		`\
+Expected number
+  at ["repositoryId"]`,
 		{ path: ['repositoryId'], message: 'Expected number' },
 	],
 	[
 		'a repository without owner',
 		{ ...rows.Runtime, repository: 'widget' },
-		'Expected a string matching the RegExp ^[\\w.-]+\\/[\\w.-]+$\n  at ["repository"]',
+		`\
+Expected a string matching the RegExp ^[\\w.-]+\\/[\\w.-]+$
+  at ["repository"]`,
 		{ path: ['repository'], message: 'Expected a valid value' },
 	],
 	[
 		'a workflow outside YAML',
 		{ ...rows.Runtime, workflow: 'release.txt' },
-		'Expected a string matching the RegExp ^[\\w-][\\w.-]*\\.ya?ml$\n  at ["workflow"]',
+		`\
+Expected a string matching the RegExp ^[\\w-][\\w.-]*\\.ya?ml$
+  at ["workflow"]`,
 		{ path: ['workflow'], message: 'Expected a valid value' },
 	],
 	[
 		'a bare ref',
 		{ ...rows.Runtime, ref: 'master' },
-		'Expected a string starting with "refs/"\n  at ["ref"]',
+		`\
+Expected a string starting with "refs/"
+  at ["ref"]`,
 		{ path: ['ref'], message: 'Expected a valid value' },
 	],
 	[
 		'a runtime row with an empty environment',
 		{ ...rows.Runtime, environment: '' },
-		'Expected a value with a length of at least 1\n  at ["environment"]',
+		`\
+Expected a value with a length of at least 1
+  at ["environment"]`,
 		{ path: ['environment'], message: 'Expected a valid value' },
 	],
 	[
 		'a repository row without a secret name',
 		{ ...fields, delivery: 'repository' },
-		'Secret name required\n  at ["secretName"]',
+		`\
+Secret name required
+  at ["secretName"]`,
 		{ path: ['secretName'], message: 'Secret name required' },
 	],
 	[
 		'a repository row with an empty environment',
 		{ ...rows.RepositorySecret, environment: '' },
-		'Expected a value with a length of at least 1\n  at ["environment"]',
+		`\
+Expected a value with a length of at least 1
+  at ["environment"]`,
 		{ path: ['environment'], message: 'Expected a valid value' },
 	],
 	[
 		'an environment row without an environment',
 		{ ...fields, delivery: 'environment', secretName: 'NPM_TOKEN' },
-		'Missing key\n  at ["environment"]',
+		`\
+Missing key
+  at ["environment"]`,
 		{ path: ['environment'], message: 'Missing key' },
 	],
 	[
 		'an environment row with an empty environment',
 		{ ...rows.EnvironmentSecret, environment: '' },
-		'Environment required\n  at ["environment"]',
+		`\
+Environment required
+  at ["environment"]`,
 		{ path: ['environment'], message: 'Expected a valid value' },
 	],
 	[
 		'an environment row without a secret name',
 		{ ...fields, delivery: 'environment', environment: 'release' },
-		'Secret name required\n  at ["secretName"]',
+		`\
+Secret name required
+  at ["secretName"]`,
 		{ path: ['secretName'], message: 'Secret name required' },
 	],
 ];
@@ -324,7 +354,11 @@ test('an empty operation is neither a reserved nor a configured operation name',
 	const row = { ...rows.Runtime, operation: '' };
 	const stored = failure(await Effect.runPromiseExit(parseGrant(row)));
 	expect(stored.detail).toBe(
-		`Expected "prepare" | "release"\n  at ["operation"]\nExpected a string matching the RegExp ${identifierPattern.source}\n  at ["operation"]`,
+		`\
+Expected "prepare" | "release"
+  at ["operation"]
+Expected a string matching the RegExp ${identifierPattern.source}
+  at ["operation"]`,
 	);
 	const requested = failure(await Effect.runPromiseExit(requestGrant(row)));
 	expect(requested.problem).toEqual({

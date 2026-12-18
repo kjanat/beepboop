@@ -6,18 +6,29 @@ import { fileSource } from '@/domain/version-tags.ts';
 import { npmManager } from '@/publication/registries/npm.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 
-const root = [
-	'{',
-	'\t"name": "app",',
-	'\t"version": "1.2.3",',
-	'\t"keywords": ["x509", "pem"],',
-	'\t"dependencies": { "lib": "^1.2.3" },',
-	'\t"files": ["dist", "CHANGELOG.md"]',
-	'}',
-	'',
-].join('\n');
-const lib = '{\n  "name": "lib",\n  "version": "1.2.3",\n  "files": ["dist"]\n}\n';
-const site = '{\n  "name": "site",\n  "private": true,\n  "devDependencies": { "lib": "~1.2.3" }\n}\n';
+const root = `\
+{
+\t"name": "app",
+\t"version": "1.2.3",
+\t"keywords": ["x509", "pem"],
+\t"dependencies": { "lib": "^1.2.3" },
+\t"files": ["dist", "CHANGELOG.md"]
+}
+`;
+const lib = `\
+{
+  "name": "lib",
+  "version": "1.2.3",
+  "files": ["dist"]
+}
+`;
+const site = `\
+{
+  "name": "site",
+  "private": true,
+  "devDependencies": { "lib": "~1.2.3" }
+}
+`;
 
 function snapshot(): Snapshot {
 	const files = { 'package.json': root, 'packages/lib/package.json': lib, 'site/package.json': site };
@@ -47,11 +58,35 @@ test('an npm manifest without a version gets one line and keeps the rest of its 
 		Effect.runPromise(
 			editVersion({ source: fileSource('package.json', 'version'), before, version: '2.0.0', packages: [] }),
 		);
-	expect(await edit('{\n\t"name": "a",\n\t"files": ["a", "b"]\n}\n')).toBe(
-		'{\n\t"name": "a",\n\t"version": "2.0.0",\n\t"files": ["a", "b"]\n}\n',
+	expect(await edit(`\
+{
+\t"name": "a",
+\t"files": ["a", "b"]
+}
+`)).toBe(
+		`\
+{
+\t"name": "a",
+\t"version": "2.0.0",
+\t"files": ["a", "b"]
+}
+`,
 	);
-	expect(await edit('{\r\n  "files": ["a", "b"]\r\n}\r\n')).toBe(
-		'{\r\n  "files": ["a", "b"],\r\n  "version": "2.0.0"\r\n}\r\n',
+	expect(await edit(`\
+{\r
+  "files": ["a", "b"]\r
+}\r
+`)).toBe(
+		`\
+{\r
+  "files": ["a", "b"],\r
+  "version": "2.0.0"\r
+}\r
+`,
 	);
-	expect(await edit('{}\n')).toBe('{\n  "version": "2.0.0"\n}\n');
+	expect(await edit('{}\n')).toBe(`\
+{
+  "version": "2.0.0"
+}
+`);
 });

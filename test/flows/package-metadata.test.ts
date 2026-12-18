@@ -20,9 +20,19 @@ function problems(files: Record<string, string>, extra: string[] = [], links: st
 	return metadataProblems(inventory, inventory.packages);
 }
 
-const workspace = '[workspace]\nmembers = ["crates/core"]\n';
-const coreFields = 'description = "Core"\nrepository = "https://github.com/octo/example"\n';
-const core = (fields: string) => `[package]\nname = "core"\nversion = "1.0.0"\n${fields}`;
+const workspace = `\
+[workspace]
+members = ["crates/core"]
+`;
+const coreFields = `\
+description = "Core"
+repository = "https://github.com/octo/example"
+`;
+const core = (fields: string) => `\
+[package]
+name = "core"
+version = "1.0.0"
+${fields}`;
 
 test('a crate with a README, description, license, license file and repository passes', () => {
 	expect(problems({
@@ -89,8 +99,21 @@ test('a crate license-file must name a file that exists', () => {
 
 test('cargo finds a README in the crate directory and reads inherited workspace fields', () => {
 	const shared =
-		'[workspace]\nmembers = ["crates/core"]\n\n[workspace.package]\ndescription = "Shared"\nlicense-file = "LICENSE"\nrepository = "https://github.com/octo/example"\nreadme = "README.md"\n';
-	const inherited = core('description.workspace = true\nlicense-file.workspace = true\nrepository.workspace = true\n');
+		`\
+[workspace]
+members = ["crates/core"]
+
+[workspace.package]
+description = "Shared"
+license-file = "LICENSE"
+repository = "https://github.com/octo/example"
+readme = "README.md"
+`;
+	const inherited = core(`\
+description.workspace = true
+license-file.workspace = true
+repository.workspace = true
+`);
 	expect(problems({ 'Cargo.toml': workspace, 'crates/core/Cargo.toml': inherited }, ['crates/core/README.txt']))
 		.toEqual(['core (crates/core/Cargo.toml) lacks description, license, repository']);
 	expect(problems({ 'Cargo.toml': shared, 'crates/core/Cargo.toml': `${inherited}readme.workspace = true\n` }, [
@@ -106,7 +129,10 @@ test('readme = false and a readme path that does not exist both block a crate', 
 		'Cargo.toml': workspace,
 		'crates/core/README.md': '# core\n',
 		'crates/core/LICENSE': licenseText,
-		'crates/core/Cargo.toml': core(`${coreFields}license = "MIT"\nreadme = ${readme}\n`),
+		'crates/core/Cargo.toml': core(`\
+${coreFields}license = "MIT"
+readme = ${readme}
+`),
 	});
 	expect(problems(crate('false'))).toEqual(['core (crates/core/Cargo.toml) lacks README']);
 	expect(problems(crate('"../../docs/README.md"'))).toEqual(['core (crates/core/Cargo.toml) lacks README']);
@@ -114,7 +140,12 @@ test('readme = false and a readme path that does not exist both block a crate', 
 });
 
 test('an unpublished crate is never checked', () => {
-	expect(problems({ 'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\npublish = false\n' })).toEqual([]);
+	expect(problems({ 'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+publish = false
+` })).toEqual([]);
 });
 
 test('an npm package needs a README and a license file next to package.json and its metadata fields', () => {
@@ -135,7 +166,11 @@ test('an npm package needs a README and a license file next to package.json and 
 
 test('a Python project needs a readme, a license, a license file and a project URL', () => {
 	const project = (fields: string, files: Record<string, string> = { LICENSE: licenseText }) => ({
-		'pyproject.toml': `[project]\nname = "lint-py"\nversion = "1.0.0"\n${fields}`,
+		'pyproject.toml': `\
+[project]
+name = "lint-py"
+version = "1.0.0"
+${fields}`,
 		...files,
 	});
 	expect(problems(project(pythonMetadata))).toEqual([]);
@@ -143,9 +178,16 @@ test('a Python project needs a readme, a license, a license file and a project U
 	expect(problems(project(`${pythonMetadata}license-files = ["legal/*.txt"]\n`, { 'legal/MIT.txt': licenseText })))
 		.toEqual([]);
 	expect(problems(project(pythonMetadata, { 'LICENSES/MIT.txt': licenseText }))).toEqual([]);
-	expect(problems(project('readme = "README.md"\nlicense = { file = "TERMS" }\n'), ['README.md', 'TERMS']))
+	expect(problems(project(`\
+readme = "README.md"
+license = { file = "TERMS" }
+`), ['README.md', 'TERMS']))
 		.toEqual(['lint-py (pyproject.toml) lacks urls']);
-	expect(problems(project('readme = "README.md"\nlicense = "MIT"\nurls = { Home = "https://x" }\n'))).toEqual([
+	expect(problems(project(`\
+readme = "README.md"
+license = "MIT"
+urls = { Home = "https://x" }
+`))).toEqual([
 		'lint-py (pyproject.toml) lacks README',
 	]);
 	expect(problems(project('dynamic = ["readme", "license", "urls"]\n'))).toEqual([]);
@@ -154,9 +196,20 @@ test('a Python project needs a readme, a license, a license file and a project U
 
 test('the check reports only the selected packages', () => {
 	const inventory = discover(snapshot({
-		'Cargo.toml': '[workspace]\nmembers = ["crates/core", "crates/cli"]\n',
-		'crates/core/Cargo.toml': '[package]\nname = "core"\nversion = "1.0.0"\n',
-		'crates/cli/Cargo.toml': '[package]\nname = "cli"\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/core", "crates/cli"]
+`,
+		'crates/core/Cargo.toml': `\
+[package]
+name = "core"
+version = "1.0.0"
+`,
+		'crates/cli/Cargo.toml': `\
+[package]
+name = "cli"
+version = "1.0.0"
+`,
 	}));
 	const cli = inventory.packages.filter(pkg => pkg.name === 'cli');
 	expect(metadataProblems(inventory, cli)).toEqual([

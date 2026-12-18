@@ -10,7 +10,12 @@ const snapshot = (files: Record<string, string>): Snapshot => ({
 	tags: [],
 });
 
-const caller = (uses: string) => `on: push\njobs:\n  call:\n    uses: ${uses}\n`;
+const caller = (uses: string) => `\
+on: push
+jobs:
+  call:
+    uses: ${uses}
+`;
 
 test.each([
 	{

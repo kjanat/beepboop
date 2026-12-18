@@ -3,7 +3,8 @@ import { gateJobs, gateState, workflowJobs } from '@/discovery/domain/workflow-a
 import type { RunJob } from '@/github/run-state.ts';
 import { parseGitHubRunConclusion } from '@/github/run-values.ts';
 
-const workflow = `on:
+const workflow = `\
+on:
   push:
     tags: ['tool-v*']
 jobs:

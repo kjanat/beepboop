@@ -377,9 +377,13 @@ export class FakeGitHub {
 			const tagger = object(body.tagger);
 			const seconds = Math.floor(Date.parse(stringField(tagger, 'date')) / 1000);
 			const name = stringField(body, 'tag'), message = stringField(body, 'message');
-			const raw = `object ${commit.sha}\ntype ${stringField(body, 'type')}\ntag ${name}\ntagger ${
-				stringField(tagger, 'name')
-			} <${stringField(tagger, 'email')}> ${seconds} +0000\n\n${message}`;
+			const raw = `\
+object ${commit.sha}
+type ${stringField(body, 'type')}
+tag ${name}
+tagger ${stringField(tagger, 'name')} <${stringField(tagger, 'email')}> ${seconds} +0000
+
+${message}`;
 			const oid = gitObject('tag', Buffer.from(raw));
 			const verified = this.verifiesTags && message.includes('-----BEGIN PGP SIGNATURE-----');
 			repository.tagObjects.set(oid, { name, commit: commit.sha, verified, raw });
@@ -881,7 +885,11 @@ export class FakeGitHub {
 			) return new Response('Repository not found.', { status: 401 });
 		}
 		if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/info/refs')) {
-			return new Response('000eversion 2\n0013ls-refs=unborn\n0017object-format=sha1\n0000', {
+			return new Response(`\
+000eversion 2
+0013ls-refs=unborn
+0017object-format=sha1
+0000`, {
 				headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
 			});
 		}

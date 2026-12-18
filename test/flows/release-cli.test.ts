@@ -97,7 +97,8 @@ async function delegated(packages = ['widget'], published: Record<string, string
 	configuration.streams.main.release.workflow.publications = configuration.streams.main.packages;
 	const files: Record<string, string> = {
 		'.github/beepboop.json': JSON.stringify(configuration),
-		'.github/workflows/prepare.yml': `name: Prepare
+		'.github/workflows/prepare.yml': `\
+name: Prepare
 on:
   workflow_dispatch:
     inputs:
@@ -951,7 +952,10 @@ test('an acceptable grant asks for the security key once and stores the grant', 
 	const rows = await world.db.prepare('SELECT alias FROM grants WHERE repository_id=?').bind(repository.id).all();
 	expect(rows.results).toEqual([{ alias: 'npm-token' }]);
 	expect(granted.stdout.join('')).toBe(
-		'Granting octo/widget main/release access to npm-token.\n✔ octo/widget main/release can use npm-token.\n',
+		`\
+Granting octo/widget main/release access to npm-token.
+✔ octo/widget main/release can use npm-token.
+`,
 	);
 	expect(granted.activity).toContainEqual({ type: 'spinner:start', text: 'Reading octo/widget' });
 	const listed = await run(['secrets', 'list']);
@@ -1002,7 +1006,11 @@ test('a version-file-only preparation does not promise or create publication aft
 	const packageId = 'pkg:golang/github.com/octo/tagged';
 	world.network.serve('proxy.golang.org', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/tagged', {
-		'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n',
+		'go.mod': `\
+module github.com/octo/tagged
+
+go 1.26
+`,
 		'VERSION': 'version=1.0.0\n',
 		'.github/workflows/publish.yml': publishWorkflow.replaceAll('pkg:npm/widget', packageId),
 		'.github/beepboop.json': JSON.stringify({
@@ -1210,7 +1218,11 @@ test('release follows a started release through the bump, checks, dispatch and p
 	expect(output).not.toContain('Failing checks or package metadata problems');
 	expect(output).not.toContain('runs publish');
 	expect(output).toContain(
-		'package  registry  version  state      \n-------  --------  -------  -----------\nwidget   npm       1.0.1    ✔ succeeded\n',
+		`\
+package  registry  version  state\x20\x20\x20\x20\x20\x20
+-------  --------  -------  -----------
+widget   npm       1.0.1    ✔ succeeded
+`,
 	);
 	expect(output).toContain(
 		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`,
@@ -1270,7 +1282,9 @@ test('--dry-run plans and previews without a prompt or a release', async () => {
 	expect([previewed.exitCode, previewed.stderr.join('')]).toEqual([0, '']);
 	const output = previewed.stdout.join('');
 	expect(output).toContain('Release octo/widget / main → 1.0.1');
-	expect(output).toContain('package.json\nCurrent:');
+	expect(output).toContain(`\
+package.json
+Current:`);
 	expect(output).toContain('Dry run: Beepboop started nothing.');
 	const json = await run(['release', 'patch', '--repository', repository.name, '--dry-run', '--yes', '--json']);
 	expect(json.exitCode).toBe(0);
@@ -1638,7 +1652,11 @@ test('release --yes stops when the rerun checks fail again', async () => {
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nchecks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`\
+checks failed: test
+checks failed: test
+Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always
+`,
 	]);
 	expect(repository.runs.find(entry => entry.id === 50)?.attempt).toBe(2);
 });
@@ -1654,7 +1672,10 @@ test('release --yes leaves a stop without a failed check to the owner', async ()
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`signature unverified\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`\
+signature unverified
+Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always
+`,
 	]);
 });
 
@@ -1665,7 +1686,11 @@ test('release prints the refusal of a rerun while the failed check still runs, a
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nNo finished check run failed, so none can rerun\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`\
+checks failed: test
+No finished check run failed, so none can rerun
+Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always
+`,
 	]);
 });
 
@@ -1676,7 +1701,10 @@ test('release without a terminal names the command that resolves the stopped che
 	const [releaseExecution] = await releaseExecutions();
 	expect([result.exitCode, result.stderr.join('')]).toEqual([
 		1,
-		`checks failed: test\nChoose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always\n`,
+		`\
+checks failed: test
+Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, skip or always
+`,
 	]);
 	const chosen = await run(['executions', 'checks', releaseExecution?.id ?? '', '--choice', 'always']);
 	expect(chosen.exitCode).toBe(0);

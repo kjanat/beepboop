@@ -27,7 +27,17 @@ const configurationPath = '.github/beepboop.json';
 const releaseWorkflowPath = '.github/workflows/release.yml';
 const mirrorWorkflowPath = '.github/workflows/mirror.yml';
 const mirrorWorkflowBeginningPromote =
-	'name: Mirror\non: workflow_dispatch\njobs:\n  mirror:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: kjanat/beepboop/actions/begin@v1 # v1.15.1\n        with: { stream: main, operation: promote }\n      - run: echo mirror\n';
+	`\
+name: Mirror
+on: workflow_dispatch
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: kjanat/beepboop/actions/begin@v1 # v1.15.1
+        with: { stream: main, operation: promote }
+      - run: echo mirror
+`;
 const mirrorWorkflowBeginningRelease = mirrorWorkflowBeginningPromote.replace(
 	'operation: promote',
 	'operation: release',
@@ -35,7 +45,12 @@ const mirrorWorkflowBeginningRelease = mirrorWorkflowBeginningPromote.replace(
 
 async function managed(): Promise<{ repository: Repository; canonical: string }> {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 	});
 	repository.allowAutoMerge = true;
@@ -124,7 +139,14 @@ test('preview migrates a standalone tag job while keeping publications on the ob
 	const repository = world.github.create('octo/tool', {
 		'package.json': '{"name":"tool","version":"1.0.0","license":"MIT"}',
 		[releaseWorkflowPath]:
-			"on: { push: { tags: ['v*'] } }\njobs:\n  npm:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n",
+			`\
+on: { push: { tags: ['v*'] } }
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	const packages = ['pkg:npm/tool'];
@@ -199,7 +221,10 @@ test('preview migrates a standalone tag job while keeping publications on the ob
 	const separateIdentity = legacy.replace('steps.beepboop_token.outputs.gitId', 'steps.commit_author.outputs.gitId')
 		.replace(
 			'      - id: beepboop_refs',
-			'      - id: commit_author\n        run: ./scripts/commit-author.sh\n      - id: beepboop_refs',
+			`\
+      - id: commit_author
+        run: ./scripts/commit-author.sh
+      - id: beepboop_refs`,
 		);
 	push(repository, { [path]: separateIdentity });
 	const kept = await previewSetup(api, repository.name);
@@ -311,7 +336,18 @@ test('an open setup PR with saved choices takes a later begin step beginning pro
 
 const compositeActionPath = '.github/actions/register/action.yml';
 const compositeActionBeginningPromote =
-	'name: Register\ndescription: Registers the release with Beepboop\nruns:\n  using: composite\n  steps:\n    # registers the approved release\n    - uses: kjanat/beepboop/actions/begin@v1\n      with:\n        execution-id: ${{ inputs.execution-id }}\n        operation: promote\n';
+	`\
+name: Register
+description: Registers the release with Beepboop
+runs:
+  using: composite
+  steps:
+    # registers the approved release
+    - uses: kjanat/beepboop/actions/begin@v1
+      with:
+        execution-id: \${{ inputs.execution-id }}
+        operation: promote
+`;
 const compositeActionBeginningRelease = compositeActionBeginningPromote.replace(
 	'operation: promote',
 	'operation: release',
@@ -343,7 +379,12 @@ test('without workflow access a composite action that begins promote is still mi
 
 function unconfigured(files: Record<string, string>): Repository {
 	const repository = world.github.create('octo/plain', {
-		'Cargo.toml': '[package]\nname = "plain"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "plain"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 		...files,
 	});

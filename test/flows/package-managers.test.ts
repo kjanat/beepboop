@@ -37,14 +37,13 @@ import { vscodeManager } from '@/publication/registries/vscode.ts';
 import { ToolFailure } from '@/tooling/runtime.ts';
 
 const digest = (character: string) => character.repeat(64);
-const checksums = [
-	`${digest('a')}  kprint-aarch64-apple-darwin.zip`,
-	`${digest('b')}  kprint-x86_64-apple-darwin.zip`,
-	`${digest('c')}  kprint-aarch64-unknown-linux-gnu.zip`,
-	`${digest('d')}  kprint-x86_64-unknown-linux-gnu.zip`,
-	`${digest('E')} *kprint-x86_64-pc-windows-msvc.zip`,
-	`${digest('f')}  kprint-aarch64-pc-windows-msvc.zip`,
-].join('\n');
+const checksums = `\
+${digest('a')}  kprint-aarch64-apple-darwin.zip
+${digest('b')}  kprint-x86_64-apple-darwin.zip
+${digest('c')}  kprint-aarch64-unknown-linux-gnu.zip
+${digest('d')}  kprint-x86_64-unknown-linux-gnu.zip
+${digest('E')} *kprint-x86_64-pc-windows-msvc.zip
+${digest('f')}  kprint-aarch64-pc-windows-msvc.zip`;
 
 const kprintCask: HomebrewConfiguration = {
 	token: 'kprint',
@@ -64,7 +63,8 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.resu
 test('a cask puts version, sha256 and url in each architecture and derives its stanzas from the config', async () => {
 	const result = await run(generateCask({ configuration: kprintCask, version: '0.61.0', tag: '0.61.0', checksums }));
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(result.success).toBe(`# frozen_string_literal: true
+	expect(result.success).toBe(`\
+# frozen_string_literal: true
 
 cask "kprint" do
   on_macos do
@@ -140,10 +140,14 @@ test('a naked binary cask renames its download, and a prefixed tag gets a livech
 		},
 		version: '1.2.3',
 		tag: 'fsql-v1.2.3',
-		checksums: `${digest('1')}  fsql-1.2.3-arm64\n${digest('2')}  fsql-1.2.3-amd64\n`,
+		checksums: `\
+${digest('1')}  fsql-1.2.3-arm64
+${digest('2')}  fsql-1.2.3-amd64
+`,
 	}));
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(result.success).toBe(`# frozen_string_literal: true
+	expect(result.success).toBe(`\
+# frozen_string_literal: true
 
 cask "fsql" do
   on_linux do
@@ -228,15 +232,15 @@ test('a naked cask for macOS and Linux moves the download on both and clears qua
 			binaries: [{ path: 'fsql' }],
 		},
 		version: '0.2.0',
-		checksums: [
-			`${digest('1')}  fsql-aarch64-apple-darwin`,
-			`${digest('2')}  fsql-x86_64-apple-darwin`,
-			`${digest('3')}  fsql-aarch64-unknown-linux-gnu`,
-			`${digest('4')}  fsql-x86_64-unknown-linux-gnu`,
-		].join('\n'),
+		checksums: `\
+${digest('1')}  fsql-aarch64-apple-darwin
+${digest('2')}  fsql-x86_64-apple-darwin
+${digest('3')}  fsql-aarch64-unknown-linux-gnu
+${digest('4')}  fsql-x86_64-unknown-linux-gnu`,
 	}));
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(result.success).toContain(`
+	expect(result.success).toContain(`\
+
   container type: :naked
   binary "fsql"
 
@@ -263,7 +267,10 @@ test('a cask url percent-encodes the tag and asset and keeps the version interpo
 		},
 		version: '1.2.3',
 		tag: 'rel/v1.2.3',
-		checksums: `${digest('1')}  tool#mac-1.2.3-arm.zip\n${digest('2')}  tool#mac-1.2.3-intel.zip\n`,
+		checksums: `\
+${digest('1')}  tool#mac-1.2.3-arm.zip
+${digest('2')}  tool#mac-1.2.3-intel.zip
+`,
 	}));
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
 	expect(result.success).toContain(
@@ -369,7 +376,10 @@ test('a generated file is reported in GITHUB_OUTPUT, or on stderr outside a work
 			() => Effect.runPromise(writeRendered(directory, rendered('tool.json'), () => {})),
 		);
 		expect(await readFile(output, 'utf8')).not.toContain('tool.json');
-		expect(stderr.mock.calls.map(([text]) => String(text)).join('')).toContain(`\n${join(directory, 'tool.json')}\n`);
+		expect(stderr.mock.calls.map(([text]) => String(text)).join('')).toContain(`\
+
+${join(directory, 'tool.json')}
+`);
 	} finally {
 		stderr.mockRestore();
 		await rm(directory, { recursive: true, force: true });
@@ -413,7 +423,10 @@ test('WinGet rejects installer typos and maps malformed release URLs to CLI fail
 });
 
 test('WinGet truncates release notes before a split surrogate pair', () => {
-	const tail = '\n\nFull release notes: release';
+	const tail = `\
+
+
+Full release notes: release`;
 	const notes = 'fix🚀 with more details than will fit in the release notes';
 	expect(Effect.runSync(capReleaseNotes(notes, 'release', tail.length + 4))).toBe(`fix${tail}`);
 	expect(Effect.runSync(capReleaseNotes(notes, 'release', tail.length + 5))).toBe(`fix🚀${tail}`);

@@ -103,7 +103,8 @@ test('a tag run binds its managed release only after that exact release succeeds
 				},
 			},
 		}),
-		'.github/workflows/tag.yml': `on: { push: { tags: ['v*'] } }
+		'.github/workflows/tag.yml': `\
+on: { push: { tags: ['v*'] } }
 jobs:
   tag:
     runs-on: ubuntu-latest

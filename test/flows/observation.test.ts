@@ -50,7 +50,9 @@ eachWorld(created => {
 });
 
 function workflow(on: string, run: string): string {
-	return `name: Release\n${runWorkflow(on, run)}`;
+	return `\
+name: Release
+${runWorkflow(on, run)}`;
 }
 
 function npmRelease(name: string, version: string, on: string, run = 'npm publish'): Repository {
@@ -152,7 +154,12 @@ test('a manually dispatched release takes its version from the manifest', async 
 
 test('a tag prefix with a directory is proposed, applied and restored', async () => {
 	const repository = world.github.create('octo/tools', {
-		'Cargo.toml': '[package]\nname = "tools"\nversion = "0.1.0"\npublish = false\n',
+		'Cargo.toml': `\
+[package]
+name = "tools"
+version = "0.1.0"
+publish = false
+`,
 		'.github/workflows/release.yml': workflow(
 			"{ push: { tags: 'tools/v*' } }",
 			'gh release create "$GITHUB_REF_NAME" plugin.wasm',
@@ -170,7 +177,12 @@ test('a tag prefix with a directory is proposed, applied and restored', async ()
 
 test('a dispatch at a prefixed tag is observed as that release', async () => {
 	const repository = world.github.create('octo/tools', {
-		'Cargo.toml': '[package]\nname = "tools"\nversion = "0.1.0"\npublish = false\n',
+		'Cargo.toml': `\
+[package]
+name = "tools"
+version = "0.1.0"
+publish = false
+`,
 		'.github/workflows/release.yml': workflow(
 			"{ push: { tags: 'tools/v*' }, workflow_dispatch: {} }",
 			'gh release create "$GITHUB_REF_NAME" plugin.wasm',
@@ -1369,7 +1381,15 @@ test('every tag family of a workflow is observed', async () => {
 
 test('each adopted tag family gets its own release starter', async () => {
 	const release = (name: string) =>
-		`name: ${name}\non: { push: { tags: ['${name}-v*'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish packages/${name}\n`;
+		`\
+name: ${name}
+on: { push: { tags: ['${name}-v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish packages/${name}
+`;
 	const repository = world.github.create('octo/families', {
 		'packages/alpha/package.json': JSON.stringify({ name: 'alpha', version: '1.0.0' }),
 		'packages/beta/package.json': JSON.stringify({ name: 'beta', version: '2.0.0' }),
@@ -1404,7 +1424,12 @@ test('each adopted tag family gets its own release starter', async () => {
 
 test('a workflow filename with dots is adopted', async () => {
 	const repository = world.github.create('octo/dotted', {
-		'Cargo.toml': '[package]\nname = "dotted"\nversion = "0.1.0"\npublish = false\n',
+		'Cargo.toml': `\
+[package]
+name = "dotted"
+version = "0.1.0"
+publish = false
+`,
 		'.github/workflows/release.plugin.yml': workflow(
 			"{ push: { tags: ['v*'] } }",
 			'gh release create "$GITHUB_REF_NAME" plugin.wasm',
@@ -1502,7 +1527,8 @@ for (const [name, queue] of [['observation', 'observe'], ['tracking', 'track']] 
 	});
 }
 
-const taggedPublisher = `name: Release
+const taggedPublisher = `\
+name: Release
 on:
   push:
     tags: ['widget-v*']
@@ -1621,7 +1647,9 @@ test('automatic recovery refuses a second unpinned checkout and tag-only actions
 		.toBeUndefined();
 	for (const uses of [
 		'kjanat/beepboop/actions/publish-tagged-release@v1',
-		'kjanat/beepboop/actions/token@v1\n        with: { purpose: publish-tagged-release }',
+		`\
+kjanat/beepboop/actions/token@v1
+        with: { purpose: publish-tagged-release }`,
 	]) {
 		expect(addTaggedDispatch(taggedPublisher.replace('      - run: npm publish', `      - uses: ${uses}`)))
 			.toBeUndefined();

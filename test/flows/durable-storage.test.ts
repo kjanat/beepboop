@@ -15,7 +15,9 @@ import { journalLayout } from '@/release/adapters/do/keys.ts';
 
 const notes = Keyspace.make('note:', value => decodeSync(mutableStruct({ text: Schema.String }), value));
 const cursor = Singleton.make('cursor', value => decodeSync(Schema.NullOr(Schema.Finite), value));
-const invalid = 'Expected string\n  at ["text"]';
+const invalid = `\
+Expected string
+  at ["text"]`;
 
 function run<A, E>(storage: MemoryStorage, work: Effect.Effect<A, E, DurableStorage>) {
 	return Effect.runPromiseExit(work.pipe(Effect.provide(DurableStorage.layer(storage))));

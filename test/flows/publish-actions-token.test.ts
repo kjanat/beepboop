@@ -22,7 +22,8 @@ eachWorld(created => {
 });
 
 const root = join(import.meta.dir, '../..');
-const workflow = `name: Verify and publish Actions
+const workflow = `\
+name: Verify and publish Actions
 on: { push: { branches: [master] } }
 jobs:
   verify:
@@ -34,12 +35,14 @@ jobs:
       - uses: $/actions/token
       - run: bun src/tooling/actions/distribute.ts
 `;
-const token = `runs:
+const token = `\
+runs:
   using: composite
   steps:
     - uses: $/actions/deps/bun
 `;
-const bun = `runs:
+const bun = `\
+runs:
   using: composite
   steps: []
 `;
@@ -152,7 +155,8 @@ test('the publication token compares modes and refuses local uses it cannot reso
 	const script = { 'actions/deps/bun/action.yml': file(bun), 'actions/deps/bun/setup.sh': file('echo\n') };
 	const at = (uses: string, extra: Files = script): Files => ({
 		...codeFiles,
-		'.github/workflows/publish-actions.yml': file(`jobs:
+		'.github/workflows/publish-actions.yml': file(`\
+jobs:
   publish:
     steps:
       - uses: ${uses}
@@ -163,7 +167,8 @@ test('the publication token compares modes and refuses local uses it cannot reso
 	expect(await issuedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') }, true)).toBe(false);
 	const insertDirectives = {
 		'actions/deps/bun/action.yml': file(
-			`runs:
+			`\
+runs:
   using: composite
   steps:
     - uses: kjanat/actions@triage
@@ -204,7 +209,8 @@ test('an older run gets the publication token while only code outside the publis
 	const repository = widget(world.github);
 	const run = publishable(repository);
 	world.github.push(repository, {
-		'README.md': `# widget
+		'README.md': `\
+# widget
 
 Moved on.
 `,

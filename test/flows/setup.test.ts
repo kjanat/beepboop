@@ -242,7 +242,8 @@ test('adoption keeps an ordinary checkout before begin on the latest checkout ma
 	world.github.push(repository, {
 		'.github/workflows/publish.yml': publishWorkflow.replace(
 			'    steps:\n',
-			`    steps:
+			`\
+    steps:
       - uses: actions/checkout@v6
         id: source
         with:
@@ -269,7 +270,8 @@ test('adoption keeps an ordinary checkout before begin on the latest checkout ma
 test('integration moves an old checkout to the latest checkout major', async () => {
 	const repository = binaryRepository();
 	world.github.push(repository, {
-		'.github/workflows/release.yml': `name: Release
+		'.github/workflows/release.yml': `\
+name: Release
 on: workflow_dispatch
 jobs:
   publish:
@@ -302,7 +304,8 @@ for (const preparation of ['run: npm install', 'uses: octo/build-artifacts@v1'])
 		world.github.push(repository, {
 			'.github/workflows/publish.yml': publishWorkflow.replace(
 				'    steps:\n',
-				`    steps:
+				`\
+    steps:
       - uses: actions/checkout@v7
       - ${preparation}
 `,
@@ -323,9 +326,17 @@ for (const preparation of ['run: npm install', 'uses: octo/build-artifacts@v1'])
 
 test('a tag-versioned stream needs no preparation workflow once its publication pushes the version tag', async () => {
 	const repository = world.github.create('octo/tagged', {
-		'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n',
+		'go.mod': `\
+module github.com/octo/tagged
+
+go 1.26
+`,
 		'go.sum': '',
-		'cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
+		'cmd/tool/main.go': `\
+package main
+
+func main() {}
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	const stream = (release: Partial<NonNullable<SetupChoices['streams'][number]['release']>>): SetupChoices => ({
@@ -392,7 +403,11 @@ test('a tag-versioned stream needs no preparation workflow once its publication 
 
 for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
 	test(`tag-only packages need a preparation workflow (versionScope=${versionScope})`, async () => {
-		const repository = world.github.create('octo/tagged', { 'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n' });
+		const repository = world.github.create('octo/tagged', { 'go.mod': `\
+module github.com/octo/tagged
+
+go 1.26
+` });
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
 			streams: [{
@@ -422,7 +437,11 @@ for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
 
 test('tag-only packages with a version file can use managed preparation', async () => {
 	const repository = world.github.create('octo/tagged', {
-		'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n',
+		'go.mod': `\
+module github.com/octo/tagged
+
+go 1.26
+`,
 		'VERSION': 'version=1.0.0\n',
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['go', 'workflow'],
@@ -507,7 +526,10 @@ test('uv lock is available when preparation is explicitly selected', async () =>
 		manager: 'npm',
 	};
 	expect(suggestedCommands('prepare', { name: 'main', packages: [widgetPackage] }, plan)).toBe(
-		'npm install\nnpm run test --if-present\nuv lock',
+		`\
+npm install
+npm run test --if-present
+uv lock`,
 	);
 	expect(suggestedCommands('release', { name: 'main', packages: [widgetPackage] }, plan)).toBe(ledgerCommand);
 });
@@ -538,10 +560,25 @@ const binaryWorkflowSchema = mutableStruct({
 });
 function binaryRepository() {
 	return world.github.create('octo/signer', {
-		'client/go.mod': 'module github.com/octo/signer/client\n\ngo 1.26\n',
+		'client/go.mod': `\
+module github.com/octo/signer/client
+
+go 1.26
+`,
 		'client/go.sum': '',
-		'client/cmd/signer/main.go': 'package main\n\nvar version = "dev"\n\nfunc main() {}\n',
-		'tool/Cargo.toml': '[package]\nname = "tool"\nversion = "0.0.0"\nedition = "2024"\n',
+		'client/cmd/signer/main.go': `\
+package main
+
+var version = "dev"
+
+func main() {}
+`,
+		'tool/Cargo.toml': `\
+[package]
+name = "tool"
+version = "0.0.0"
+edition = "2024"
+`,
 		'tool/Cargo.lock': 'version = 4\n',
 		'bun.lock': '{}\n',
 	});
@@ -764,9 +801,21 @@ test('binary builds whose asset names collide block setup', async () => {
 test('a Go binary whose main.version is a non-string variable blocks setup, and a constant gets a note', async () => {
 	const repository = binaryRepository();
 	world.github.push(repository, {
-		'client/cmd/signer/main.go': 'package main\n\nfunc main() {}\n',
+		'client/cmd/signer/main.go': `\
+package main
+
+func main() {}
+`,
 		'client/cmd/signer/version.go':
-			'package main\n\nimport "github.com/urfave/cli/v3"\n\nvar version = &cli.Command{\n\tName: "version",\n}\n',
+			`\
+package main
+
+import "github.com/urfave/cli/v3"
+
+var version = &cli.Command{
+\tName: "version",
+}
+`,
 	}, 'Add a version command');
 	const api = bearer(world, await world.cliSession());
 	const preview = async () =>
@@ -783,7 +832,11 @@ test('a Go binary whose main.version is a non-string variable blocks setup, and 
 		'main: `-X main.version` cannot set the version of signer: `client/cmd/signer/version.go` declares `main.version` as `*cli.Command`. Declare it as a `string` variable or untick signer.',
 	]);
 	world.github.push(repository, {
-		'client/cmd/signer/version.go': 'package main\n\nconst version = "dev"\n',
+		'client/cmd/signer/version.go': `\
+package main
+
+const version = "dev"
+`,
 	}, 'Make the version a constant');
 	const constant = await preview();
 	expect(constant.blockers).toEqual([]);
@@ -795,12 +848,39 @@ test('a Go binary whose main.version is a non-string variable blocks setup, and 
 test('a configured binary takes its problems only from the candidate that builds the same package', async () => {
 	const repository = binaryRepository();
 	world.github.push(repository, {
-		'client/cmd/signer/main.go': 'package main\n\nvar version = 1\n\nfunc main() {}\n',
-		'client/cmd/good/main.go': 'package main\n\nvar version string\n\nfunc main() {}\n',
+		'client/cmd/signer/main.go': `\
+package main
+
+var version = 1
+
+func main() {}
+`,
+		'client/cmd/good/main.go': `\
+package main
+
+var version string
+
+func main() {}
+`,
 		'a/Cargo.toml':
-			'[package]\nname = "a"\nversion = "1.0.0"\nedition = "2024"\n\n[[bin]]\nname = "tool"\npath = "src/main.rs"\n\n[dependencies]\nnix = "0.30"\n',
+			`\
+[package]
+name = "a"
+version = "1.0.0"
+edition = "2024"
+
+[[bin]]
+name = "tool"
+path = "src/main.rs"
+
+[dependencies]
+nix = "0.30"
+`,
 		'a/src/main.rs': 'fn main() {}\n',
-		'Cargo.toml': '[workspace]\nmembers = ["a"]\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["a"]
+`,
 	}, 'Add binaries that share names');
 	const api = bearer(world, await world.cliSession());
 	const choices = binaryChoices({
@@ -898,7 +978,8 @@ test('binary builds join an existing publication workflow and stay stable on a r
 
 test('binary builds leave the other jobs of an existing workflow untouched', async () => {
 	const repository = binaryRepository();
-	const lint = `  lint:
+	const lint = `\
+  lint:
     runs-on: ubuntu-latest
     steps:
       # Pinned for the audit trail.
@@ -907,7 +988,9 @@ test('binary builds leave the other jobs of an existing workflow untouched', asy
 `;
 	world.github.push(
 		repository,
-		{ '.github/workflows/release.yml': publishWorkflow.replace('jobs:\n', `jobs:\n${lint}`) },
+		{ '.github/workflows/release.yml': publishWorkflow.replace('jobs:\n', `\
+jobs:
+${lint}`) },
 		'Add a release workflow',
 	);
 	const api = bearer(world, await world.cliSession());
@@ -994,7 +1077,12 @@ test('bootstrap offers follow the generated release binding when npm is optional
 	const mustPublish = ['pkg:cargo/widget'];
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
-		'Cargo.toml': '[package]\nname = "widget"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "widget"
+version = "1.0.0"
+edition = "2024"
+`,
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'cargo'],
 			streams: { main: { packages, mustPublish } },
@@ -1032,7 +1120,9 @@ test('activation reports a moving publish tag that lost first-publish support', 
 
 test('moving ref warnings ignore action references printed by publication scripts', async () => {
 	const repository = world.github.create('octo/widget', { 'package.json': npmManifest('widget', '1.0.0') });
-	const choices = credentialChoices('release.yml', 'echo kjanat/beepboop/actions/publish@v10\nnpm publish');
+	const choices = credentialChoices('release.yml', `\
+echo kjanat/beepboop/actions/publish@v10
+npm publish`);
 	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
 	expect(plan.edits.some(edit => edit.after.includes('echo kjanat/beepboop/actions/publish@v10'))).toBe(true);
 	expect(plan.notes.join(' ')).not.toContain('kjanat/beepboop/actions/publish@v1');
@@ -1082,7 +1172,9 @@ test('generated npm setup explains the grant and publication trigger without add
 	const mapped = await previewSetup(api, repository.name, choices);
 	expect(mapped.blockers).toEqual([]);
 	const updated = setupBody(mapped, context);
-	expect(updated).toContain(`${grant} widget-publisher\n${grant} -legacy-publisher`);
+	expect(updated).toContain(`\
+${grant} widget-publisher
+${grant} -legacy-publisher`);
 	expect(updated).not.toContain('npm-token');
 	expect(updated).not.toContain('Push a signed commit');
 
@@ -1204,11 +1296,31 @@ test('setup delivers selected credentials to the publishing commands', async () 
 
 test('generated workflows keep every expression on one line', async () => {
 	const repository = world.github.create('octo/lint', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/core", "crates/cli"]\n[workspace.package]\nversion = "1.0.0"\n',
-		'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
-		'crates/cli/Cargo.toml': '[package]\nname = "lint"\nversion.workspace = true\n',
-		'go/go.mod': 'module github.com/octo/lint/go\n\ngo 1.26\n',
-		'mise.toml': '[tools]\nrust = "stable"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/core", "crates/cli"]
+[workspace.package]
+version = "1.0.0"
+`,
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
+		'crates/cli/Cargo.toml': `\
+[package]
+name = "lint"
+version.workspace = true
+`,
+		'go/go.mod': `\
+module github.com/octo/lint/go
+
+go 1.26
+`,
+		'mise.toml': `\
+[tools]
+rust = "stable"
+`,
 	});
 	const packages = ['pkg:cargo/lint-core', 'pkg:cargo/lint', 'pkg:golang/github.com/octo/lint/go'];
 	const api = bearer(world, await world.cliSession());
@@ -1222,14 +1334,18 @@ test('generated workflows keep every expression on one line', async () => {
 				file: 'prepare-release.yml',
 				job: 'prepare',
 				existingTriggers: 'keep-and-report',
-				commands: 'cargo update --workspace\ncargo test --workspace --locked',
+				commands: `\
+cargo update --workspace
+cargo test --workspace --locked`,
 				publicationSteps: {},
 			},
 			release: {
 				file: 'release-crates.yml',
 				job: 'publish',
 				existingTriggers: 'keep-and-report',
-				commands: "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
+				commands: `\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint'`,
 				publicationSteps: {},
 				credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 				tagPrefix: 'lint-v',
@@ -1271,7 +1387,12 @@ test('generated workflows keep every expression on one line', async () => {
 });
 
 test('a shared workflow keeps its deprecated publish job, warns, and renames it when the release job is chosen', () => {
-	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
+	const files = { 'Cargo.toml': `\
+[package]
+name = "lint"
+version = "1.0.0"
+edition = "2024"
+` };
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
@@ -1298,7 +1419,13 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 	if (Result.isFailure(generated)) throw generated.failure;
 	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
 	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
-	const earlier = generated.success.content.replace('\n  release:\n', '\n  publish:\n');
+	const earlier = generated.success.content.replace(`\
+
+  release:
+`, `\
+
+  publish:
+`);
 	expect(jobNames(earlier)).toEqual(['prepare', 'publish']);
 	const deprecated = 'release.yml: the job name publish is deprecated. Choose the job release to rename it.';
 	for (const job of [undefined, 'publish']) {
@@ -1313,7 +1440,12 @@ test('a shared workflow keeps its deprecated publish job, warns, and renames it 
 });
 
 test('a shared workflow from the previous generator migrates its publish guard and promote begin operation to release', () => {
-	const files = { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' };
+	const files = { 'Cargo.toml': `\
+[package]
+name = "lint"
+version = "1.0.0"
+edition = "2024"
+` };
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
@@ -1360,9 +1492,18 @@ test('a shared workflow from the previous generator migrates its publish guard a
 	const previous = current
 		.replace(`if: ${releaseGuard}`, `if: ${previousGuard}`)
 		.replace('operation: release }', 'operation: promote }')
-		.replace('- release\n        default: release\n', '- publish\n        default: publish\n');
+		.replace(`\
+- release
+        default: release
+`, `\
+- publish
+        default: publish
+`);
 	expect([releaseJob(previous)?.if, beginOperation(previous)]).toEqual([previousGuard, 'promote']);
-	expect(previous).toContain('          - publish\n        default: publish\n');
+	expect(previous).toContain(`\
+          - publish
+        default: publish
+`);
 	const migrated = integrate(previous, 'release');
 	expect(migrated.blockers).toEqual([]);
 	expect([releaseJob(migrated.content)?.if, beginOperation(migrated.content)]).toEqual([releaseGuard, 'release']);
@@ -1380,7 +1521,13 @@ test('a shared workflow from the previous generator migrates its publish guard a
 	expect(blocked.blockers).toEqual([
 		'release.yml: job release repeats the ${{ insert }} key in a step that setup must change; change that step by hand',
 	]);
-	const previousWithPublishJob = previous.replace('\n  release:\n', '\n  publish:\n');
+	const previousWithPublishJob = previous.replace(`\
+
+  release:
+`, `\
+
+  publish:
+`);
 	const renamed = integrate(previousWithPublishJob, 'release');
 	expect(renamed.blockers).toEqual([]);
 	expect(renamed.content).toBe(current);
@@ -1400,7 +1547,12 @@ test('a crate script report keeps a failed publish step failed when the job is c
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
-		files: { 'Cargo.toml': '[package]\nname = "lint"\nversion = "1.0.0"\nedition = "2024"\n' },
+		files: { 'Cargo.toml': `\
+[package]
+name = "lint"
+version = "1.0.0"
+edition = "2024"
+` },
 		paths: ['Cargo.toml'],
 	};
 	const integrated = integrateWorkflow(testActionRef, snapshot, defaultStreamName, 'release', {
@@ -1425,7 +1577,10 @@ test('a crate script report keeps a failed publish step failed when the job is c
 	}]);
 });
 
-for (const [file, content] of [['mise.toml', '[tools]\nnode = "24"\n'], ['.tool-versions', 'nodejs 24\n']] as const) {
+for (const [file, content] of [['mise.toml', `\
+[tools]
+node = "24"
+`], ['.tool-versions', 'nodejs 24\n']] as const) {
 	test(`setup installs the mise toolchain from ${file} before the setup commands`, async () => {
 		const repository = widget(world.github, { configured: false });
 		const api = bearer(world, await world.cliSession());
@@ -1460,12 +1615,11 @@ test('adopting a custom publish action checks its credential mappings against th
 	world.github.push(repository, {
 		[path]: source.replace(
 			'      - run: npm publish',
-			[
-				'      - uses: kjanat/beepboop/actions/publish@v1',
-				'        with:',
-				'          execution-id: ${{ steps.begin.outputs.execution-id }}',
-				`          credentials: '${JSON.stringify(credentials)}'`,
-			].join('\n'),
+			`\
+      - uses: kjanat/beepboop/actions/publish@v1
+        with:
+          execution-id: \${{ steps.begin.outputs.execution-id }}
+          credentials: '${JSON.stringify(credentials)}'`,
 		),
 	}, 'Use a custom publish step');
 	const choices = credentialChoices('publish.yml', '');
@@ -1559,7 +1713,11 @@ test('a tag prefix adds ref publication before the report of an existing workflo
 
 test('the release report leaves out observed publications and reports Go modules from the tag push', async () => {
 	const repository = widget(world.github, { configured: false });
-	world.github.push(repository, { 'go/go.mod': 'module github.com/octo/widget/go\n\ngo 1.26\n' }, 'Add a Go module');
+	world.github.push(repository, { 'go/go.mod': `\
+module github.com/octo/widget/go
+
+go 1.26
+` }, 'Add a Go module');
 	const api = bearer(world, await world.cliSession());
 	const inspected = await Effect.runPromise(parseSetupPlan(
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
@@ -1666,7 +1824,13 @@ for (const name of ['build-signer', 'begin']) {
 		const repository = binaryRepository();
 		const workflow = publishWorkflow.replace(
 			'jobs:\n',
-			`jobs:\n  ${name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n`,
+			`\
+jobs:
+  ${name}:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+`,
 		);
 		world.github.push(repository, { '.github/workflows/release.yml': workflow }, 'Add a release workflow');
 		const api = bearer(world, await world.cliSession());
@@ -1679,7 +1843,8 @@ for (const name of ['build-signer', 'begin']) {
 	});
 }
 
-const unpinnedBuild = (name: string) => `  build-${name}:
+const unpinnedBuild = (name: string) => `\
+  build-${name}:
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write }
     steps:
@@ -1697,7 +1862,8 @@ const unpinnedBuild = (name: string) => `  build-${name}:
           persist-credentials: false
       - run: make
 `;
-const unpinnedRelease = `name: Publish packages
+const unpinnedRelease = `\
+name: Publish packages
 run-name: \${{ inputs.beepboop_title || github.workflow }}
 on:
   workflow_dispatch:
@@ -1809,7 +1975,12 @@ test('binary builds upload their files before an existing ref publication', asyn
 	const repository = binaryRepository();
 	const workflow = publishWorkflow.replace(
 		'      - run: npm publish\n',
-		'      - run: npm publish\n      - uses: kjanat/beepboop/actions/publish-refs@v1\n        with:\n          token: ${{ github.token }}\n',
+		`\
+      - run: npm publish
+      - uses: kjanat/beepboop/actions/publish-refs@v1
+        with:
+          token: \${{ github.token }}
+`,
 	);
 	world.github.push(repository, { '.github/workflows/release.yml': workflow }, 'Add a release workflow');
 	const api = bearer(world, await world.cliSession());
@@ -1875,7 +2046,11 @@ test('setup preserves a configured workflow preparation strategy', async () => {
 test('setup names existingTriggers when a workflow Beepboop dispatches also runs on tags', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
-		'.github/workflows/publish.yml': publishWorkflow.replace('on:\n', "on:\n  push:\n    tags: ['v*']\n"),
+		'.github/workflows/publish.yml': publishWorkflow.replace('on:\n', `\
+on:
+  push:
+    tags: ['v*']
+`),
 	}, 'Publish on tags');
 	const api = bearer(world, await world.cliSession());
 	const choices: SetupChoices = {
@@ -1904,7 +2079,8 @@ test('adoption leaves custom checkout refs for explicit integration', async () =
 	const repository = widget(world.github, { configured: false });
 	const workflow = publishWorkflow.replace(
 		'    steps:\n',
-		`    steps:
+		`\
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: another-branch
@@ -1925,13 +2101,15 @@ test('configuration-only adoption does not request workflow write permission', a
 	const repository = widget(world.github, { configured: false });
 	const workflow = publishWorkflow.replace(
 		'    steps:\n',
-		`    timeout-minutes: 15
+		`\
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 `,
 	).replace(
 		'      - run: npm publish',
-		`      - uses: actions/checkout@v7
+		`\
+      - uses: actions/checkout@v7
         with:
           ref: \${{ fromJSON(steps.begin.outputs.context).sourceSha }}
       - run: npm publish`,
@@ -2159,10 +2337,24 @@ test('adoption can add a standalone backfill without delegating release publicat
 
 test('an operation workflow holding plain crate lines is regenerated like the release workflow', async () => {
 	const repository = world.github.create('octo/lint', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.1.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+`,
 		'Cargo.lock': '# Lockfile\n',
-		'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
-		'crates/cli/Cargo.toml': '[package]\nname = "lint"\nversion.workspace = true\n',
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
+		'crates/cli/Cargo.toml': `\
+[package]
+name = "lint"
+version.workspace = true
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	const crates = ['pkg:cargo/lint-core', 'pkg:cargo/lint'];
@@ -2176,7 +2368,9 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 				file: 'prepare-lint.yml',
 				job: 'prepare',
 				existingTriggers: 'keep-and-report',
-				commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
+				commands: `\
+cargo check --workspace --all-targets
+cargo test --workspace`,
 				publicationSteps: {},
 			},
 			release: {
@@ -2191,7 +2385,9 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 				file: 'publish-crates.yml',
 				job: 'crates',
 				existingTriggers: 'keep-and-report',
-				commands: "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
+				commands: `\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint'`,
 				publicationSteps: {},
 				needs: ['release'],
 				publications: crates,
@@ -2210,7 +2406,9 @@ test('an operation workflow holding plain crate lines is regenerated like the re
 });
 
 const lintCrates = ['pkg:cargo/lint-core', 'pkg:cargo/lint'];
-const plainLines = "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'";
+const plainLines = `\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint'`;
 const lintChoices = (commands: string): SetupChoices => ({
 	streams: [{
 		name: defaultStreamName,
@@ -2221,7 +2419,9 @@ const lintChoices = (commands: string): SetupChoices => ({
 			file: 'prepare-lint.yml',
 			job: 'prepare',
 			existingTriggers: 'keep-and-report',
-			commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
+			commands: `\
+cargo check --workspace --all-targets
+cargo test --workspace`,
 			publicationSteps: {},
 		},
 		release: {
@@ -2246,10 +2446,24 @@ const lintChoices = (commands: string): SetupChoices => ({
 });
 const lintRepository = () =>
 	world.github.create('octo/lint', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.1.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+`,
 		'Cargo.lock': '# Lockfile\n',
-		'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
-		'crates/cli/Cargo.toml': '[package]\nname = "lint"\nversion.workspace = true\n',
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
+		'crates/cli/Cargo.toml': `\
+[package]
+name = "lint"
+version.workspace = true
+`,
 	});
 
 type PlainVariant = {
@@ -2284,7 +2498,8 @@ const rewrittenPlain = async (variant: PlainVariant = {}) => {
 	expect(ledger).toContain('kjanat/beepboop/actions/publish@');
 	const plainWorkflow = ledger.replace(
 		/ {6}- id: beepboop_publish\n {8}name: Publish selected packages\n {8}uses: [^\n]+\n {8}with:\n(?: {10}[^\n]+\n)+/,
-		`${variant.earlier ? `      - ${variant.earlier}\n` : ''}      - id: beepboop_credentials
+		`\
+${variant.earlier ? `      - ${variant.earlier}\n` : ''}      - id: beepboop_credentials
         uses: kjanat/beepboop/actions/credentials@v1
         with:
           execution-id: \${{ steps.beepboop.outputs.execution-id }}
@@ -2295,16 +2510,14 @@ ${variant.publishIf ? `        if: ${variant.publishIf}\n` : ''}${variant.publis
           cargo publish --locked --package 'lint-core'
           cargo publish --locked --package 'lint'
         env:${variant.envAnchor ? ' &publish_env' : ''}
-${
-	variant.publishEnv
-		?? ''
-}          CARGO_REGISTRY_TOKEN: \${{ fromJSON(steps.beepboop_credentials.outputs.values)['crates-io'] }}
+${variant.publishEnv
+		?? ''}          CARGO_REGISTRY_TOKEN: \${{ fromJSON(steps.beepboop_credentials.outputs.values)['crates-io'] }}
       - uses: kjanat/beepboop/actions/report@v1
 ${variant.reportKeys ?? ''}        if: \${{ always() && steps.beepboop.outcome == 'success' }}
         with:
           execution-id: \${{ steps.beepboop.outputs.execution-id }}
-${variant.reportWith ?? ''}          publications: ${
-	variant.publications?.concat('\n') ?? `|
+${variant.reportWith ?? ''}          publications: ${variant.publications?.concat('\n') ?? `\
+|
             [
               {
                 "id": "pkg:cargo/lint-core",
@@ -2323,8 +2536,7 @@ ${variant.reportWith ?? ''}          publications: ${
                 "outcome": "\${{ case(steps.beepboop_publish.outcome == 'success', 'succeeded', steps.beepboop_publish.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed') }}"
               }
             ]
-`
-}${variant.later ? `      - ${variant.later}\n` : ''}`,
+`}${variant.later ? `      - ${variant.later}\n` : ''}`,
 	);
 	expect(plainWorkflow).toContain("cargo publish --locked --package 'lint'");
 	expect(plainWorkflow).toContain('beepboop_credentials');
@@ -2333,11 +2545,16 @@ ${variant.reportWith ?? ''}          publications: ${
 		? '      - uses: kjanat/beepboop/actions/report@v1'
 		: '      - id: beepboop_credentials';
 	const stepped = variant.untouched
-		? plainWorkflow.replace(anchor, `      - ${variant.untouched}\n${anchor}`)
+		? plainWorkflow.replace(anchor, `\
+      - ${variant.untouched}
+${anchor}`)
 		: plainWorkflow;
 	expect(stepped).toContain(variant.untouched ?? 'cargo publish');
 	const seeded = variant.jobOutputs
-		? stepped.replace(/^ {2}crates:\n/m, `  crates:\n    outputs:\n${variant.jobOutputs}`)
+		? stepped.replace(/^ {2}crates:\n/m, `\
+  crates:
+    outputs:
+${variant.jobOutputs}`)
 		: stepped;
 	expect(seeded).toContain(variant.jobOutputs ?? 'cargo publish');
 	const content = variant.ending === undefined ? seeded : `${seeded.trimEnd()}${variant.ending}`;
@@ -2351,8 +2568,15 @@ ${variant.reportWith ?? ''}          publications: ${
 		);
 	}
 	if (variant.jobToken !== undefined) {
-		source = 'env:\n  CARGO_REGISTRY_TOKEN: workflow-token\n'
-			+ source.replace(/^  crates:\n/m, `  crates:\n    env:\n      CARGO_REGISTRY_TOKEN: '${variant.jobToken}'\n`);
+		source = `\
+env:
+  CARGO_REGISTRY_TOKEN: workflow-token
+`
+			+ source.replace(/^  crates:\n/m, `\
+  crates:
+    env:
+      CARGO_REGISTRY_TOKEN: '${variant.jobToken}'
+`);
 	}
 	world.github.push(repository, { '.github/workflows/publish-crates.yml': source }, 'Integrate crates workflow');
 	const plan = await Effect.runPromise(
@@ -2431,7 +2655,9 @@ test('the rewrite keeps the trailing comment of a step it does not change', asyn
 test('an untouched step aliasing the replaced step keeps working', async () => {
 	const rewritten = await rewrittenPlain({
 		envAnchor: true,
-		untouched: 'uses: acme/tool@0123456789abcdef0123456789abcdef01234567\n        env: *publish_env',
+		untouched: `\
+uses: acme/tool@0123456789abcdef0123456789abcdef01234567
+        env: *publish_env`,
 	});
 	expect(rewritten).toContain('uses: acme/tool@0123456789abcdef0123456789abcdef01234567\n');
 	expect(rewritten).toContain('CARGO_REGISTRY_TOKEN:');
@@ -2439,14 +2665,21 @@ test('an untouched step aliasing the replaced step keeps working', async () => {
 });
 
 const tokenValue = "${{ fromJSON(steps.beepboop_credentials.outputs.values)['crates-io'] }}";
-const aliasingStep = 'uses: acme/tool@0123456789abcdef0123456789abcdef01234567\n        env: *publish_env';
-const anchoringStep = 'run: echo other\n        env: &publish_env\n          VALUE: second';
+const aliasingStep = `\
+uses: acme/tool@0123456789abcdef0123456789abcdef01234567
+        env: *publish_env`;
+const anchoringStep = `\
+run: echo other
+        env: &publish_env
+          VALUE: second`;
 
 test('an untouched step keeps the environment it aliased when a later step reuses the anchor name', async () => {
 	const rewritten = await rewrittenPlain({
 		envAnchor: true,
 		publishEnv: '          VALUE: first\n',
-		untouched: `${aliasingStep}\n      - ${anchoringStep}`,
+		untouched: `\
+${aliasingStep}
+      - ${anchoringStep}`,
 	});
 	const steps = crateSteps(rewritten);
 	expect(steps.find(step => step.uses === 'acme/tool@0123456789abcdef0123456789abcdef01234567')).toMatchObject({
@@ -2472,8 +2705,17 @@ test('an untouched step keeps the environment it aliased when an earlier step re
 });
 
 test('a kept block scalar at the end of the file keeps its trailing newlines', async () => {
-	const rewritten = await rewrittenPlain({ ending: '\nnotes: |+\n  line\n\n' });
-	expect(rewritten.endsWith('notes: |+\n  line\n\n')).toBe(true);
+	const rewritten = await rewrittenPlain({ ending: `\
+
+notes: |+
+  line
+
+` });
+	expect(rewritten.endsWith(`\
+notes: |+
+  line
+
+`)).toBe(true);
 });
 
 test.each(['\n', ''])('the rewrite ends the workflow like the original (%j)', async ending => {
@@ -2568,7 +2810,8 @@ const reportedIds = (step: Record<string, unknown> | undefined) =>
 test('the rewrite leaves the report of another execution as written', async () => {
 	const rewritten = await rewrittenPlain({
 		reportWith: '          artifacts: "[]"\n',
-		later: `uses: kjanat/beepboop/actions/report@v1
+		later: `\
+uses: kjanat/beepboop/actions/report@v1
         with:
           execution-id: \${{ inputs.other_execution_id }}
           publications: '[{"id":"pkg:cargo/lint-core"},{"id":"pkg:cargo/lint"}]'`,
@@ -2580,7 +2823,8 @@ test('the rewrite leaves the report of another execution as written', async () =
 
 test('the rewrite removes its emptied report and leaves the report of another execution', async () => {
 	const rewritten = await rewrittenPlain({
-		later: `uses: kjanat/beepboop/actions/report@v1
+		later: `\
+uses: kjanat/beepboop/actions/report@v1
         with:
           execution-id: \${{ inputs.other_execution_id }}
           publications: '[{"id":"pkg:cargo/lint-core"},{"id":"pkg:cargo/lint"}]'`,
@@ -2593,7 +2837,8 @@ test('the rewrite removes its emptied report and leaves the report of another ex
 test('the rewrite leaves the report sent to another service as written', async () => {
 	const rewritten = await rewrittenPlain({
 		reportWith: '          artifacts: "[]"\n',
-		later: `uses: kjanat/beepboop/actions/report@v1
+		later: `\
+uses: kjanat/beepboop/actions/report@v1
         with:
           service: https://staging.example
           execution-id: \${{ steps.beepboop.outputs.execution-id }}
@@ -2739,10 +2984,24 @@ describe('a saved plain crate publish script', () => {
 	const crates = ['pkg:cargo/lint-core', 'pkg:cargo/lint'];
 	const releaseCommands = async (commands: string) => {
 		const repository = world.github.create('octo/lint', {
-			'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.1.0"\n',
+			'Cargo.toml': `\
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+`,
 			'Cargo.lock': '# Lockfile\n',
-			'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
-			'crates/cli/Cargo.toml': '[package]\nname = "lint"\nversion.workspace = true\n',
+			'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
+			'crates/cli/Cargo.toml': `\
+[package]
+name = "lint"
+version.workspace = true
+`,
 		});
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
@@ -2755,7 +3014,9 @@ describe('a saved plain crate publish script', () => {
 					file: 'release-lint.yml',
 					job: 'prepare',
 					existingTriggers: 'keep-and-report',
-					commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
+					commands: `\
+cargo check --workspace --all-targets
+cargo test --workspace`,
 					publicationSteps: {},
 				},
 				release: {
@@ -2775,8 +3036,12 @@ describe('a saved plain crate publish script', () => {
 	};
 	for (
 		const commands of [
-			"cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
-			"cargo publish --locked --package 'lint'\ncargo publish --locked --package 'lint-core'",
+			`\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint'`,
+			`\
+cargo publish --locked --package 'lint'
+cargo publish --locked --package 'lint-core'`,
 		]
 	) {
 		test(`is regenerated as ${ledgerCommand}: ${commands.split('\n')[0]}`, async () => {
@@ -2786,10 +3051,19 @@ describe('a saved plain crate publish script', () => {
 	for (
 		const commands of [
 			"cargo publish --locked --package 'lint-core'",
-			"cargo publish --package 'lint-core' --locked\ncargo publish --package 'lint' --locked",
-			'cargo publish --locked --package lint-core\ncargo publish --locked --package lint',
-			"cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint' --dry-run",
-			"cargo publish --locked --package 'lint-core'\nsleep 30\ncargo publish --locked --package 'lint'",
+			`\
+cargo publish --package 'lint-core' --locked
+cargo publish --package 'lint' --locked`,
+			`\
+cargo publish --locked --package lint-core
+cargo publish --locked --package lint`,
+			`\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint' --dry-run`,
+			`\
+cargo publish --locked --package 'lint-core'
+sleep 30
+cargo publish --locked --package 'lint'`,
 		]
 	) {
 		test(`stays as the owner wrote it: ${commands.replaceAll('\n', ' | ')}`, async () => {
@@ -2802,13 +3076,41 @@ test('a refreshed crate setup publishes every selected crate in order, with trus
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
 		'Cargo.toml':
-			'[workspace]\nmembers = ["crates/*", "vendor/parser"]\n\n[workspace.package]\nversion = "0.1.0"\n\n[workspace.dependencies]\nparser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }\nsql = { path = "crates/sql", version = "0.1.0" }\n',
+			`\
+[workspace]
+members = ["crates/*", "vendor/parser"]
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+parser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }
+sql = { path = "crates/sql", version = "0.1.0" }
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'crates/sql/Cargo.toml':
-			'[package]\nname = "sql"\nversion.workspace = true\n\n[dependencies]\nparser = { workspace = true }\n',
+			`\
+[package]
+name = "sql"
+version.workspace = true
+
+[dependencies]
+parser = { workspace = true }
+`,
 		'crates/sql-cli/Cargo.toml':
-			'[package]\nname = "sql-cli"\nversion.workspace = true\n\n[dependencies]\nsql = { workspace = true }\n',
-		'vendor/parser/Cargo.toml': '[package]\nname = "sql-parser"\nversion.workspace = true\n',
+			`\
+[package]
+name = "sql-cli"
+version.workspace = true
+
+[dependencies]
+sql = { workspace = true }
+`,
+		'vendor/parser/Cargo.toml': `\
+[package]
+name = "sql-parser"
+version.workspace = true
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -2826,7 +3128,9 @@ test('a refreshed crate setup publishes every selected crate in order, with trus
 				file: 'release-sql.yml',
 				job: 'prepare',
 				existingTriggers: 'keep-and-report',
-				commands: 'cargo check --workspace --all-targets\ncargo test --workspace',
+				commands: `\
+cargo check --workspace --all-targets
+cargo test --workspace`,
 				publicationSteps: {},
 			},
 			release: {
@@ -2961,11 +3265,31 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
 		'Cargo.toml':
-			'[workspace]\nmembers = ["crates/*", "vendor/parser"]\n\n[workspace.package]\nversion = "0.1.0"\n\n[workspace.dependencies]\nparser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }\n',
+			`\
+[workspace]
+members = ["crates/*", "vendor/parser"]
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+parser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'crates/sql/Cargo.toml':
-			'[package]\nname = "sql"\nversion.workspace = true\n\n[dependencies]\nparser = { workspace = true }\n',
-		'vendor/parser/Cargo.toml': '[package]\nname = "sql-parser"\nversion.workspace = true\n',
+			`\
+[package]
+name = "sql"
+version.workspace = true
+
+[dependencies]
+parser = { workspace = true }
+`,
+		'vendor/parser/Cargo.toml': `\
+[package]
+name = "sql-parser"
+version.workspace = true
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -3004,15 +3328,35 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 	expect(pull.body).toMatch(/- \[x\] <!-- beepboop:choice:package:main:pkg%3Acargo%2Fsql%2Dparser -->/);
 	const before = pull.body;
 	expect(before.startsWith('<!-- beepboop:setup:start -->\n')).toBe(true);
-	expect(before.endsWith('\n<!-- beepboop:setup:end -->\n')).toBe(true);
-	const unticked = `Written above.\n\n${before.replace(box, '- [ ] $1')}\nCloses #26\n`;
+	expect(before.endsWith(`\
+
+<!-- beepboop:setup:end -->
+`)).toBe(true);
+	const unticked = `\
+Written above.
+
+${before.replace(box, '- [ ] $1')}
+Closes #26
+`;
 	const framed = (body: string) =>
-		body.startsWith('Written above.\n\n<!-- beepboop:setup:start -->\n')
-		&& body.endsWith('\n<!-- beepboop:setup:end -->\n\nCloses #26\n');
+		body.startsWith(`\
+Written above.
+
+<!-- beepboop:setup:start -->
+`)
+		&& body.endsWith(`\
+
+<!-- beepboop:setup:end -->
+
+Closes #26
+`);
 	await editPull(world, repository, pull, unticked);
 	await world.wait(1_000);
 	expect(pull.body).toContain(
-		'<!-- beepboop:setup-status -->\nBeepboop is rebuilding the proposal from your edit.\n<!-- /beepboop:setup-status -->',
+		`\
+<!-- beepboop:setup-status -->
+Beepboop is rebuilding the proposal from your edit.
+<!-- /beepboop:setup-status -->`,
 	);
 	expect(framed(pull.body)).toBe(true);
 	await world.wait(7_000);
@@ -3029,7 +3373,11 @@ test('an unticked dependency in the setup PR body stays unticked through edits a
 	expect(configured(repository, initialSetupBranch)).toEqual(['pkg:cargo/sql']);
 	expect(pull.body).toMatch(untickedBox);
 	expect(framed(pull.body)).toBe(true);
-	world.github.push(repository, { 'README.md': '# sql\n\nUsage.\n' }, 'Document usage');
+	world.github.push(repository, { 'README.md': `\
+# sql
+
+Usage.
+` }, 'Document usage');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.body).toMatch(untickedBox);
 	expect(framed(pull.body)).toBe(true);
@@ -3040,15 +3388,33 @@ test('a setup PR body from before the markers keeps the lines its owner added', 
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const legacy = pull.body.replace('<!-- beepboop:setup:start -->\n', '').replace('\n<!-- beepboop:setup:end -->', '');
 	pull.edits = [{ editor: 'beepboop-test', body: legacy }];
-	pull.body = `Closes #26\n\n${legacy.replace('Change `versionScope`', 'Owner note.\n\nChange `versionScope`')}`;
+	pull.body = `\
+Closes #26
+
+${legacy.replace('Change `versionScope`', `\
+Owner note.
+
+Change \`versionScope\``)}`;
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.body.startsWith('<!-- beepboop:setup:start -->\n')).toBe(true);
-	expect(pull.body.endsWith('\n<!-- beepboop:setup:end -->\n\nCloses #26\n\nOwner note.\n')).toBe(true);
+	expect(pull.body.endsWith(`\
+
+<!-- beepboop:setup:end -->
+
+Closes #26
+
+Owner note.
+`)).toBe(true);
 });
 
 test('a saved crate script becomes beepboop publish', async () => {
 	const repository = world.github.create('octo/mixed', {
-		'Cargo.toml': '[package]\nname = "mixed-cli"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "mixed-cli"
+version = "1.0.0"
+edition = "2024"
+`,
 		'js/package.json': '{"name":"mixed-js","version":"1.0.0"}',
 	});
 	const api = bearer(world, await world.cliSession());
@@ -3138,24 +3504,61 @@ test('a body edit ticks a package that the saved options from an older discovery
 
 test('the rebuilding status replaces the settled line once', () => {
 	const section = (status: string) =>
-		`Proposal\n\n<!-- beepboop:setup-status -->\n${status}\n<!-- /beepboop:setup-status -->`;
-	const rebuilding = 'Inspected abc.\n\nBeepboop is rebuilding the proposal from your edit.';
-	expect(rebuildingStatus(section('Inspected abc.\n\nThe proposal is up to date.'))).toBe(rebuilding);
+		`\
+Proposal
+
+<!-- beepboop:setup-status -->
+${status}
+<!-- /beepboop:setup-status -->`;
+	const rebuilding = `\
+Inspected abc.
+
+Beepboop is rebuilding the proposal from your edit.`;
+	expect(rebuildingStatus(section(`\
+Inspected abc.
+
+The proposal is up to date.`))).toBe(rebuilding);
 	expect(rebuildingStatus(section(rebuilding))).toBe(rebuilding);
 	expect(rebuildingStatus('Proposal')).toBe('Beepboop is rebuilding the proposal from your edit.');
 });
 
 test('a setup update describes each changed file', () => {
 	const workflow = (publishStep: string, timeout: string) =>
-		`jobs:\n  publish:\n${timeout}    steps:\n      - uses: actions/checkout@v7\n${publishStep}  old:\n    steps: []\n`;
+		`\
+jobs:
+  publish:
+${timeout}    steps:
+      - uses: actions/checkout@v7
+${publishStep}  old:
+    steps: []
+`;
 	const before = workflow(
-		'      - id: beepboop_refs\n        uses: kjanat/beepboop/actions/publish-refs@v1\n        env:\n          "${{ insert }}": ${{ fromJSON(steps.beepboop_token.outputs.gitId) }}\n      - run: echo done\n',
+		`\
+      - id: beepboop_refs
+        uses: kjanat/beepboop/actions/publish-refs@v1
+        env:
+          "\${{ insert }}": \${{ fromJSON(steps.beepboop_token.outputs.gitId) }}
+      - run: echo done
+`,
 		'',
 	);
 	const after = workflow(
-		'      - id: beepboop_refs\n        uses: kjanat/beepboop/actions/publish-refs@v1\n        env:\n          "${{ insert }}": ${{ fromJSON(steps.beepboop_token.outputs.git-identity || \'{}\') }}\n      - id: beepboop_token\n        uses: kjanat/beepboop/actions/token@v2\n',
+		`\
+      - id: beepboop_refs
+        uses: kjanat/beepboop/actions/publish-refs@v1
+        env:
+          "\${{ insert }}": \${{ fromJSON(steps.beepboop_token.outputs.git-identity || '{}') }}
+      - id: beepboop_token
+        uses: kjanat/beepboop/actions/token@v2
+`,
 		'    timeout-minutes: 90\n',
-	).replace('  old:\n    steps: []\n', '  new:\n    steps: []\n');
+	).replace(`\
+  old:
+    steps: []
+`, `\
+  new:
+    steps: []
+`);
 	const edits = [
 		{ path: '.github/workflows/release.yml', before, after },
 		{
@@ -3195,25 +3598,76 @@ test('a setup update describes each changed file', () => {
 	expect(setupTitle(initialSetupBranch, edits)).toBe('chore: configure release automation');
 	const uses = describeEdits([{
 		path: '.github/workflows/x.yml',
-		before: 'jobs:\n  a:\n    steps:\n      - id: s\n        uses: o/a@v1\n',
-		after: 'jobs:\n  a:\n    steps:\n      - id: s\n        uses: o/a@v2\n',
+		before: `\
+jobs:
+  a:
+    steps:
+      - id: s
+        uses: o/a@v1
+`,
+		after: `\
+jobs:
+  a:
+    steps:
+      - id: s
+        uses: o/a@v2
+`,
 	}]);
 	expect(uses[0]?.changes).toEqual([{ text: 'job `a`, step `s`: uses `o/a@v2`', label: 'action references' }]);
-	const step = (fields: string) => `jobs:\n  a:\n    steps:\n      - id: s\n${fields}      - id: t\n`;
+	const step = (fields: string) => `\
+jobs:
+  a:
+    steps:
+      - id: s
+${fields}      - id: t
+`;
 	expect(describeEdits([
-		{ path: 'a.yml', before: 'on: push\njobs: {}\n', after: 'on: workflow_dispatch\njobs: {}\n' },
+		{ path: 'a.yml', before: `\
+on: push
+jobs: {}
+`, after: `\
+on: workflow_dispatch
+jobs: {}
+` },
 		{
 			path: 'b.yml',
-			before: 'jobs:\n  a:\n    timeout-minutes: 5\n    env: {}\n',
-			after: 'jobs:\n  a:\n    if: true\n',
+			before: `\
+jobs:
+  a:
+    timeout-minutes: 5
+    env: {}
+`,
+			after: `\
+jobs:
+  a:
+    if: true
+`,
 		},
-		{ path: 'c.yml', before: step('        run: x\n'), after: step('        run: y\n        shell: bash\n') },
+		{ path: 'c.yml', before: step('        run: x\n'), after: step(`\
+        run: y
+        shell: bash
+`) },
 		{
 			path: 'd.yml',
-			before: 'jobs:\n  a:\n    steps:\n      - id: s\n      - id: t\n',
-			after: 'jobs:\n  a:\n    steps:\n      - id: t\n      - id: s\n',
+			before: `\
+jobs:
+  a:
+    steps:
+      - id: s
+      - id: t
+`,
+			after: `\
+jobs:
+  a:
+    steps:
+      - id: t
+      - id: s
+`,
 		},
-		{ path: 'e.yml', before: 'jobs: {}\n', after: 'jobs: {}\n\n' },
+		{ path: 'e.yml', before: 'jobs: {}\n', after: `\
+jobs: {}
+
+` },
 		{ path: 'f.yml', before: 'a: [', after: 'a: 1\n' },
 		{ path: 'g.json', before: '{"a":1,"b":2}', after: '{"b":2,"c":3}' },
 	])).toEqual([
@@ -3244,7 +3698,11 @@ test('a setup update names each edited file that does not parse instead of guess
 	const release = {
 		path: '.github/workflows/release.yml',
 		before: 'jobs: [',
-		after: 'jobs:\n  build-cli:\n    steps: []\n',
+		after: `\
+jobs:
+  build-cli:
+    steps: []
+`,
 	};
 	const edits = [
 		release,
@@ -3304,11 +3762,19 @@ test('a setup update body leads with old and new values, then held packages, cho
 		prepare: { versionLands: 'via-version-pr' },
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
 	}, ['github-release', 'npm']);
-	const releaseOnly = 'jobs:\n  release:\n    steps: []\n';
+	const releaseOnly = `\
+jobs:
+  release:
+    steps: []
+`;
 	const binaries = {
 		path: '.github/workflows/release-rshellcheck.yml',
 		before: releaseOnly,
-		after: `jobs:\n  build-rshellcheck:\n    steps: []\n${releaseOnly.slice('jobs:\n'.length)}`,
+		after: `\
+jobs:
+  build-rshellcheck:
+    steps: []
+${releaseOnly.slice('jobs:\n'.length)}`,
 	};
 	const edits = [
 		{ path: '.github/beepboop.json', before, after },
@@ -3436,11 +3902,18 @@ test('a setup update body leads with old and new values, then held packages, cho
 	).toBe('  - Publication: observes `release.yml`');
 
 	expect(body.slice(0, body.indexOf('### Choices'))).toBe(
-		`Beepboop inspected [\`${'a'.repeat(12)}\`](https://github.com/octo/shellcheck/commit/${
-			'a'.repeat(40)
-		}), the head of \`master\`.\n\n### What changes\n\n${
-			changes.join('\n')
-		}\n\n### Held packages\n\n- \`@kjanat/rshellcheck\` (\`npm/package.json\`) lacks a license file. Beepboop holds its release until the package has them.\n\n`,
+		`\
+Beepboop inspected [\`${'a'.repeat(12)}\`](https://github.com/octo/shellcheck/commit/${'a'.repeat(40)}), the head of \`master\`.
+
+### What changes
+
+${changes.join('\n')}
+
+### Held packages
+
+- \`@kjanat/rshellcheck\` (\`npm/package.json\`) lacks a license file. Beepboop holds its release until the package has them.
+
+`,
 	);
 	expect(body).toContain(
 		'  - `versionLands`: How a new version reaches the default branch, here `master`. Tick one.\n',
@@ -3491,14 +3964,30 @@ test('a setup update gets its own branch, a title naming its changes and a chang
 	const described = () => {
 		const sha = world.github.head(repository);
 		const opening =
-			`<!-- beepboop:setup:start -->\nBeepboop inspected [\`${
-				sha.slice(0, 12)
-			}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`master\`.\n\n`
-			+ '### What changes\n\n- Workflows\n  - Jobs get timeouts that stop a hung run.\n\n### Choices\n\n';
+			`\
+<!-- beepboop:setup:start -->
+Beepboop inspected [\`${sha.slice(0, 12)}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`master\`.
+
+`
+			+ `\
+### What changes
+
+- Workflows
+  - Jobs get timeouts that stop a hung run.
+
+### Choices
+
+`;
 		const details =
-			`<details>\n<summary>Every changed file and path</summary>\n\n- \`${file}\`\n  - job \`release\`: sets \`timeout-minutes\` to ${
-				publishMinutes(1)
-			}, which stops a hung run\n\n</details>\n`;
+			`\
+<details>
+<summary>Every changed file and path</summary>
+
+- \`${file}\`
+  - job \`release\`: sets \`timeout-minutes\` to ${publishMinutes(1)}, which stops a hung run
+
+</details>
+`;
 		expect([update.head.ref, update.title, update.body.slice(0, opening.length)]).toEqual([
 			updateBranch,
 			'chore: update release setup (job timeouts)',
@@ -3508,7 +3997,11 @@ test('a setup update gets its own branch, a title naming its changes and a chang
 		expect(update.body.indexOf('Release after merge')).toBeLessThan(update.body.indexOf('<details>'));
 	};
 	described();
-	world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the default branch');
+	world.github.push(repository, { 'README.md': `\
+# widget
+
+Moved on.
+` }, 'Move the default branch');
 	const head = update.head.sha;
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(update.head.sha).not.toBe(head);
@@ -3522,7 +4015,11 @@ test('a setup rebuild keeps a ticked Release after merge box', async () => {
 	expect(pull.body).toContain(`- [ ] ${box}`);
 	pull.body = pull.body.replace(`- [ ] ${box}`, `- [x] ${box}`);
 	const head = pull.head.sha;
-	world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the default branch');
+	world.github.push(repository, { 'README.md': `\
+# widget
+
+Moved on.
+` }, 'Move the default branch');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.head.sha).not.toBe(head);
 	expect(pull.body).toContain(`- [x] ${box}`);
@@ -3531,7 +4028,11 @@ test('a setup rebuild keeps a ticked Release after merge box', async () => {
 test('a refresh that started before a newer setup edit neither pushes nor rewrites the PR', async () => {
 	const { repository, api, pull } = await gadgetSetup();
 	const head = pull.head.sha, body = pull.body;
-	world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the default branch');
+	world.github.push(repository, { 'README.md': `\
+# widget
+
+Moved on.
+` }, 'Move the default branch');
 	world.network.serve('api.github.com', async request => {
 		if (new URL(request.url).pathname.includes('/rules/branches/')) {
 			const saved = decodeSync(looseStruct({}), await storedSetupDocument(world, repository.id));
@@ -3566,9 +4067,15 @@ test('a package ticked again in an observed stream becomes required again', () =
 	}));
 	const box = (id: string) =>
 		`- [x] <!-- beepboop:choice:package:rshellcheck:${encodeURIComponent(id).replaceAll('-', '%2D')} -->`;
-	const chosen = bodyChoices(`${box(npm)}\n${box(go)}\n`, options, { streams: [stream] }).streams[0];
+	const chosen = bodyChoices(`\
+${box(npm)}
+${box(go)}
+`, options, { streams: [stream] }).streams[0];
 	expect(chosen).toMatchObject({ packages: [npm, go], mustPublish: [npm, go] });
-	const unticked = bodyChoices(`${box(npm)}\n${box(go).replace('[x]', '[ ]')}\n`, options, {
+	const unticked = bodyChoices(`\
+${box(npm)}
+${box(go).replace('[x]', '[ ]')}
+`, options, {
 		streams: [{ ...stream, packages: [npm, go] }],
 	}).streams[0];
 	expect(unticked).toMatchObject({ packages: [npm], mustPublish: [npm] });
@@ -3620,7 +4127,8 @@ test('a shared preparation and publication workflow keeps step comments and its 
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());
 	const gate = (operation: string) => `\${{ inputs.beepboop_operation == '${operation}' }}`;
-	const existing = `name: Release
+	const existing = `\
+name: Release
 on:
   workflow_dispatch:
     inputs:
@@ -3684,7 +4192,8 @@ jobs:
 test('integrating a workflow keeps a step that aliases an anchor in a dispatch input default', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
-		'.github/workflows/ship.yml': `name: Ship
+		'.github/workflows/ship.yml': `\
+name: Ship
 on:
   workflow_dispatch:
     inputs:

@@ -5,7 +5,8 @@ test('the retry opens a keyboard-accessible menu and writes only after choosing 
 	const head = 'a'.repeat(40);
 	await page.route('**/recovery-fixture', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html><title>Recovery fixture</title>
+		body: `\
+<!doctype html><title>Recovery fixture</title>
 <button data-recovery-setup="setup" aria-haspopup="dialog">Enable manual runs</button>
 <dialog id="setup" aria-label="Enable manual runs">
 <form data-action="recovery-setup"><input type="hidden" name="id" value="failed">
@@ -56,7 +57,8 @@ test('the release tag conflict requires a choice and only moving tags sends the 
 	};
 	await page.route('**/conflict-fixture*', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html><title>Release conflict</title>
+		body: `\
+<!doctype html><title>Release conflict</title>
 <div style="height:120vh"></div>
 <details><summary>Release</summary><details><summary>Stage</summary>
 <article class="execution-card" id="failed">

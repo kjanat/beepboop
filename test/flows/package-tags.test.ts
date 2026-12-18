@@ -84,7 +84,11 @@ async function released(packageTags = ['pkg:npm/widget'], fields: Record<string,
 	});
 	const first = world.github.head(repository);
 	passChecks(repository, first);
-	const second = world.github.push(repository, { 'README.md': '# widget\n\nUsage.\n' }, 'Document usage').sha;
+	const second = world.github.push(repository, { 'README.md': `\
+# widget
+
+Usage.
+` }, 'Document usage').sha;
 	passChecks(repository, second);
 	world.github.recordTag(repository, 'v0.9.0', '1'.repeat(40), first, true);
 	world.github.recordTag(repository, 'v1.0.0', '2'.repeat(40), second, true);

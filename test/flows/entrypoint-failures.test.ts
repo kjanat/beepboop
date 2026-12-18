@@ -60,7 +60,9 @@ test('a defect keeps its stack, an interruption exits 130 and success exits 0', 
 		exitOf(inline('await runMain(Effect.void);')),
 	]);
 	expect(defect.code).toBe(1);
-	expect(defect.output).toStartWith('Error: broken invariant\n    at ');
+	expect(defect.output).toStartWith(`\
+Error: broken invariant
+    at `);
 	expect([interrupted, succeeded]).toEqual([{ code: 130, output: '' }, { code: 0, output: '' }]);
 });
 

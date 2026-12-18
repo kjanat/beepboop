@@ -59,7 +59,8 @@ eachWorld(created => {
 	world = created;
 });
 
-const releaseWorkflow = `name: Release
+const releaseWorkflow = `\
+name: Release
 on:
   push:
     tags: ['lint-v*']
@@ -84,7 +85,8 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" dist/*
 `;
 
-const stagedWorkflow = `name: Release
+const stagedWorkflow = `\
+name: Release
 on:
   push:
     tags: ['lint-v*']
@@ -134,19 +136,44 @@ jobs:
 
 function lintRepository(workflow = releaseWorkflow): Repository {
 	return world.github.create('octo/lint', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/core", "crates/cli"]\n\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/core", "crates/cli"]
+
+[workspace.package]
+version = "1.0.0"
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'README.md': '# lint\n',
 		LICENSE: licenseText,
-		'crates/core/Cargo.toml': `[package]\nname = "lint-core"\nversion.workspace = true\n${crateMetadata}`,
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+${crateMetadata}`,
 		'crates/cli/Cargo.toml':
-			`[package]\nname = "lint"\nversion.workspace = true\n${crateMetadata}\n[dependencies]\nlint-core = { path = "../core", version = "1.0.0" }\n`,
+			`\
+[package]
+name = "lint"
+version.workspace = true
+${crateMetadata}
+[dependencies]
+lint-core = { path = "../core", version = "1.0.0" }
+`,
 		'bindings/js/package.json': npmManifest('@octo/lint', '1.0.0'),
 		'bindings/js/README.md': '# lint\n',
 		'bindings/js/LICENSE': licenseText,
 		'bindings/python/LICENSE': licenseText,
-		'bindings/python/pyproject.toml': `[project]\nname = "lint-py"\nversion = "1.0.0"\n${pythonMetadata}`,
-		'go/go.mod': 'module github.com/octo/lint/go\n\ngo 1.26\n',
+		'bindings/python/pyproject.toml': `\
+[project]
+name = "lint-py"
+version = "1.0.0"
+${pythonMetadata}`,
+		'go/go.mod': `\
+module github.com/octo/lint/go
+
+go 1.26
+`,
 		'.github/workflows/release.yml': workflow,
 	});
 }
@@ -219,7 +246,9 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 		file: 'prepare-release.yml',
 		job: 'prepare',
 		existingTriggers: 'keep-and-report',
-		commands: 'cargo update --workspace\ncargo test --workspace --locked',
+		commands: `\
+cargo update --workspace
+cargo test --workspace --locked`,
 		publicationSteps: {},
 	});
 	expect(stream.release).toEqual({
@@ -493,7 +522,11 @@ test('one approval pushes the tags, then the tag workflow publishes, then the cr
 
 test('a Go module with its own released tags becomes its own stream', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'sdk/go.mod': 'module github.com/octo/lint/sdk\n\ngo 1.26\n' }, 'Add the SDK');
+	world.github.push(repository, { 'sdk/go.mod': `\
+module github.com/octo/lint/sdk
+
+go 1.26
+` }, 'Add the SDK');
 	repository.refs.set('tags/sdk/v0.3.0', world.github.head(repository));
 	const api = bearer(world, await world.cliSession());
 	const plan = await previewSetup(api, repository.name);
@@ -535,7 +568,11 @@ test('a Go module with its own released tags becomes its own stream', async () =
 
 test('a Go module stream whose tag names an existing stream takes the next free name', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'lint/go.mod': 'module github.com/octo/lint/lint\n\ngo 1.26\n' }, 'Add a module');
+	world.github.push(repository, { 'lint/go.mod': `\
+module github.com/octo/lint/lint
+
+go 1.26
+` }, 'Add a module');
 	repository.refs.set('tags/lint/v0.3.0', world.github.head(repository));
 	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name);
 	expect(plan.choices.streams.map(stream => [stream.name, stream.packages.filter(id => id.startsWith('pkg:golang/'))]))
@@ -547,7 +584,11 @@ test('a Go module stream whose tag names an existing stream takes the next free 
 
 test('a released Go module that tracks the stream tags is proposed as a companion and changed only on request', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'sdk/go.mod': 'module github.com/octo/lint/sdk\n\ngo 1.26\n' }, 'Add the SDK');
+	world.github.push(repository, { 'sdk/go.mod': `\
+module github.com/octo/lint/sdk
+
+go 1.26
+` }, 'Add the SDK');
 	for (const tag of ['sdk/v0.3.0', 'lint-v0.3.0']) repository.refs.set(`tags/${tag}`, world.github.head(repository));
 	const api = bearer(world, await world.cliSession());
 	const sdk = 'pkg:golang/github.com/octo/lint/sdk';
@@ -732,7 +773,10 @@ async function mergedSetup(
 		world.github.push(
 			repository,
 			{
-				'.github/workflows/publish-crates.yml': 'on: workflow_dispatch\njobs: {}\n',
+				'.github/workflows/publish-crates.yml': `\
+on: workflow_dispatch
+jobs: {}
+`,
 			},
 			'Change the crates workflow',
 			initialSetupBranch,
@@ -928,17 +972,19 @@ test('a later workflow edit skips bootstrap but preserves the approved ordinary 
 });
 
 test('an audit outage rolls back merge activation and the retry records the grant once', async () => {
-	world.db.sqlite.run(`
-		CREATE TRIGGER fail_grant_audit BEFORE INSERT ON audit WHEN NEW.action='credential.grant'
-		BEGIN SELECT RAISE(ABORT,'D1_ERROR: audit unavailable'); END
-	`);
+	world.db.sqlite.run(`\
+
+\t\tCREATE TRIGGER fail_grant_audit BEFORE INSERT ON audit WHEN NEW.action='credential.grant'
+\t\tBEGIN SELECT RAISE(ABORT,'D1_ERROR: audit unavailable'); END
+\t`);
 	expect(await mergedSetup(false)).toEqual([]);
 	world.db.sqlite.run('DROP TRIGGER fail_grant_audit');
 	await world.wait(65_000);
-	const activations = world.db.sqlite.query(`
-		SELECT grants.alias, audit.actor FROM grants JOIN audit ON audit.target=grants.id
-		WHERE audit.action='credential.grant'
-	`).all();
+	const activations = world.db.sqlite.query(`\
+
+\t\tSELECT grants.alias, audit.actor FROM grants JOIN audit ON audit.target=grants.id
+\t\tWHERE audit.action='credential.grant'
+\t`).all();
 	expect(activations).toEqual([{ alias: 'crates-io', actor: 'merge:octo' }]);
 });
 
@@ -1024,7 +1070,11 @@ test('an uncustomized setup PR follows the current proposal when the default bra
 	const plan = await discoverSetup(api, repository.name);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
-	world.github.push(repository, { 'sdk/go.mod': 'module github.com/octo/lint/sdk\n\ngo 1.26\n' }, 'Add the SDK');
+	world.github.push(repository, { 'sdk/go.mod': `\
+module github.com/octo/lint/sdk
+
+go 1.26
+` }, 'Add the SDK');
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(5_000);
 	const configured = decodeSync(
@@ -1208,9 +1258,20 @@ for (const scenario of ['observed', 'unobserved', 'renamed'] as const) {
 			world.npm.publish('@octo/lint', '1.0.0');
 			if (scenario === 'renamed') {
 				world.github.push(repository, {
-					'crates/core/Cargo.toml': '[package]\nname = "lint-engine"\nversion.workspace = true\n',
+					'crates/core/Cargo.toml': `\
+[package]
+name = "lint-engine"
+version.workspace = true
+`,
 					'crates/cli/Cargo.toml':
-						'[package]\nname = "lint"\nversion.workspace = true\n\n[dependencies]\nlint-engine = { path = "../core", version = "1.0.0" }\n',
+						`\
+[package]
+name = "lint"
+version.workspace = true
+
+[dependencies]
+lint-engine = { path = "../core", version = "1.0.0" }
+`,
 				}, 'Name the engine crate');
 			}
 			const tagged = world.github.head(repository);
@@ -1233,9 +1294,20 @@ for (const scenario of ['observed', 'unobserved', 'renamed'] as const) {
 				'README.md': '# Lint\n',
 				...(scenario === 'renamed'
 					? {
-						'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
+						'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
 						'crates/cli/Cargo.toml':
-							'[package]\nname = "lint"\nversion.workspace = true\n\n[dependencies]\nlint-core = { path = "../core", version = "1.0.0" }\n',
+							`\
+[package]
+name = "lint"
+version.workspace = true
+
+[dependencies]
+lint-core = { path = "../core", version = "1.0.0" }
+`,
 					}
 					: {}),
 			}, 'Document the tool');

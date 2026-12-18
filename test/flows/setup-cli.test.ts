@@ -109,7 +109,12 @@ async function propose(repository: string, choices: unknown) {
 
 test('interactive adoption offers action refs for a repository with no publishable packages', async () => {
 	const repository = world.github.create('octo/composite', {
-		'action.yaml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n',
+		'action.yaml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+`,
 	});
 	const session = defaults(
 		{ 'main: adopt action release refs?': 'source' },
@@ -130,7 +135,12 @@ test('interactive adoption offers action refs for a repository with no publishab
 for (const mode of ['off', 'distribution'] as const) {
 	test(`interactive adoption reads the ${mode} action release answer`, async () => {
 		const repository = world.github.create(`octo/action-${mode}`, {
-			'action.yml': 'name: Tool\nruns:\n  using: node24\n  main: dist/index.js\n',
+			'action.yml': `\
+name: Tool
+runs:
+  using: node24
+  main: dist/index.js
+`,
 			'dist/index.js': 'console.log(1);\n',
 		});
 		const distributionFiles =
@@ -159,7 +169,12 @@ for (const mode of ['off', 'distribution'] as const) {
 
 test('interactive adoption gives a release stream added after the proposal its own default prefix', async () => {
 	const repository = world.github.create('octo/composite', {
-		'action.yaml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n',
+		'action.yaml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+`,
 	});
 	const session = defaults(
 		{
@@ -283,7 +298,10 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 		'uses: kjanat/beepboop/actions/publish@v1',
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
-	expect(repository.pulls[0]?.body).toContain(`\`\`\`sh\n${grant}\n\`\`\``);
+	expect(repository.pulls[0]?.body).toContain(`\
+\`\`\`sh
+${grant}
+\`\`\``);
 	expect(world.github.resolve(repository, initialSetupBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
@@ -310,7 +328,12 @@ test('adopt only offers stored first-publication aliases for confirmed missing p
 
 test('Cargo adoption generates one workflow and advanced renaming keeps the shared binding', async () => {
 	const repository = world.github.create('octo/crates', {
-		'Cargo.toml': '[package]\nname = "my-crate"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "my-crate"
+version = "1.0.0"
+edition = "2024"
+`,
 		'Cargo.lock': '# Lockfile\n',
 	});
 	const result = await run(
@@ -372,7 +395,8 @@ test('existing steps are explicitly mapped per package and new commands cover on
 	const repository = world.github.create('octo/packages', {
 		'packages/a/package.json': '{"name":"package-a","version":"1.0.0"}',
 		'packages/b/package.json': '{"name":"package-b","version":"1.0.0"}',
-		'.github/workflows/ship.yml': `name: Ship
+		'.github/workflows/ship.yml': `\
+name: Ship
 on: workflow_dispatch
 jobs:
   checks:
@@ -441,9 +465,18 @@ jobs:
 for (const mixed of ['pypi', 'npm'] as const) {
 	test(`a cargo and ${mixed} selection adopts with generated commands and no commands prompt`, async () => {
 		const repository = world.github.create('octo/mixed', {
-			'Cargo.toml': '[package]\nname = "mixed-cli"\nversion = "1.0.0"\nedition = "2024"\n',
+			'Cargo.toml': `\
+[package]
+name = "mixed-cli"
+version = "1.0.0"
+edition = "2024"
+`,
 			...(mixed === 'pypi'
-				? { 'bench/pyproject.toml': '[project]\nname = "mixed-bench"\nversion = "1.0.0"\n' }
+				? { 'bench/pyproject.toml': `\
+[project]
+name = "mixed-bench"
+version = "1.0.0"
+` }
 				: { 'js/package.json': '{"name":"mixed-js","version":"1.0.0"}' }),
 		});
 		const result = await run(
@@ -480,7 +513,12 @@ for (const mixed of ['pypi', 'npm'] as const) {
 
 test('adoption stops when no commands are entered for packages without generated commands', async () => {
 	const repository = world.github.create('octo/generated', {
-		'Cargo.toml': '[workspace]\nmembers = []\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = []
+[workspace.package]
+version = "1.0.0"
+`,
 		'npm/targets.json': JSON.stringify({
 			scope: '@octo',
 			facade: '@octo/widget',
@@ -495,7 +533,12 @@ test('adoption stops when no commands are entered for packages without generated
 
 test('generated npm targets require explicit commands instead of an npm publish suggestion', async () => {
 	const repository = world.github.create('octo/generated', {
-		'Cargo.toml': '[workspace]\nmembers = []\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = []
+[workspace.package]
+version = "1.0.0"
+`,
 		'npm/targets.json': JSON.stringify({
 			scope: '@octo',
 			facade: '@octo/widget',
@@ -564,14 +607,35 @@ test('scripted adoption previews choices and applies only the saved review, refu
 
 function bindingsRepository() {
 	return world.github.create('octo/lint', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/core", "crates/cli"]\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/core", "crates/cli"]
+[workspace.package]
+version = "1.0.0"
+`,
 		'Cargo.lock': '# Lockfile\n',
-		'crates/core/Cargo.toml': '[package]\nname = "lint-core"\nversion.workspace = true\n',
-		'crates/cli/Cargo.toml': '[package]\nname = "lint"\nversion.workspace = true\n',
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version.workspace = true
+`,
+		'crates/cli/Cargo.toml': `\
+[package]
+name = "lint"
+version.workspace = true
+`,
 		'bindings/js/package.json': '{"name":"@octo/lint","version":"1.0.0"}\n',
-		'bindings/python/pyproject.toml': '[project]\nname = "lint"\nversion = "1.0.0"\n',
-		'mise.toml': '[tools]\nrust = "stable"\n',
-		'.github/workflows/release.yml': `name: Release
+		'bindings/python/pyproject.toml': `\
+[project]
+name = "lint"
+version = "1.0.0"
+`,
+		'mise.toml': `\
+[tools]
+rust = "stable"
+`,
+		'.github/workflows/release.yml': `\
+name: Release
 on:
   push:
     tags: ['lint-v*']
@@ -601,14 +665,18 @@ const bindingsChoices = {
 			file: 'prepare-release.yml',
 			job: 'prepare',
 			triggers: 'review',
-			commands: 'cargo update --workspace\ncargo test --workspace --locked',
+			commands: `\
+cargo update --workspace
+cargo test --workspace --locked`,
 			publicationSteps: {},
 		},
 		release: {
 			file: 'release-crates.yml',
 			job: 'publish',
 			triggers: 'review',
-			commands: "cargo publish --locked --package 'lint-core'\ncargo publish --locked --package 'lint'",
+			commands: `\
+cargo publish --locked --package 'lint-core'
+cargo publish --locked --package 'lint'`,
 			publicationSteps: {},
 			credentials: { CARGO_REGISTRY_TOKEN: 'crates-io' },
 			tagPrefix: 'lint-v',
@@ -744,19 +812,31 @@ test('one adopt in a terminal shows the proposal, asks once and opens the setup 
 	]);
 	const body = repository.pulls[0]?.body ?? '';
 	expect(body).toContain(
-		'  - Publication order\n    1. `@octo/lint` on npm\n    2. In parallel: `lint` on crates.io, `lint-core` on crates.io\n',
+		`\
+  - Publication order
+    1. \`@octo/lint\` on npm
+    2. In parallel: \`lint\` on crates.io, \`lint-core\` on crates.io
+`,
 	);
 	expect(body).toContain(
-		`## Release plan\n\n### Stream \`lint\`\n\n${
-			lintSummary.slice(1).join('\n').replaceAll(' @octo/lint', ' `@octo/lint`')
-		}\n- Start a release with \`beepboop release\` in a checkout or from the dashboard.`,
+		`\
+## Release plan
+
+### Stream \`lint\`
+
+${lintSummary.slice(1).join('\n').replaceAll(' @octo/lint', ' `@octo/lint`')}
+- Start a release with \`beepboop release\` in a checkout or from the dashboard.`,
 	);
 	expect(body).toContain('  - Publication: `release-lint.yml` (job `release`), new in this PR\n');
 	expect(body).toContain(
 		'- `prepare-release.yml`, `release-lint.yml` and `publish-crates.yml`: this PR creates them, and only Beepboop dispatches them.',
 	);
 	expect(body).toContain(
-		'### Held packages\n\n- `lint` (`crates/cli/Cargo.toml`) lacks README, description, license, repository. Beepboop holds its release until the package has them.\n',
+		`\
+### Held packages
+
+- \`lint\` (\`crates/cli/Cargo.toml\`) lacks README, description, license, repository. Beepboop holds its release until the package has them.
+`,
 	);
 	expect(body).toContain('- `@octo/lint` (`bindings/js/package.json`) lacks README');
 	expect(body).not.toMatch(/(?:^|[\s(])@octo\//m);
@@ -976,9 +1056,22 @@ for (const scripted of [true, false]) {
 
 test('saved Cargo commands are kept for the same packages and regenerated after changing packages', async () => {
 	const repository = world.github.create('octo/crates', {
-		'Cargo.toml': '[workspace]\nmembers = ["a", "b"]\n[workspace.package]\nversion = "1.0.0"\n',
-		'a/Cargo.toml': '[package]\nname = "crate-a"\nversion.workspace = true\n',
-		'b/Cargo.toml': '[package]\nname = "crate-b"\nversion.workspace = true\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["a", "b"]
+[workspace.package]
+version = "1.0.0"
+`,
+		'a/Cargo.toml': `\
+[package]
+name = "crate-a"
+version.workspace = true
+`,
+		'b/Cargo.toml': `\
+[package]
+name = "crate-b"
+version.workspace = true
+`,
 	});
 	await propose(repository.name, {
 		streams: [{
@@ -1036,7 +1129,16 @@ test('changing publishing-step mappings regenerates commands for the newly unmap
 		'packages/a/package.json': '{"name":"package-a","version":"1.0.0"}',
 		'packages/b/package.json': '{"name":"package-b","version":"1.0.0"}',
 		'.github/workflows/ship.yml':
-			'on: workflow_dispatch\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish_existing\n        name: Publish existing package\n        run: ./scripts/publish.sh\n',
+			`\
+on: workflow_dispatch
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish_existing
+        name: Publish existing package
+        run: ./scripts/publish.sh
+`,
 	});
 	await propose(repository.name, {
 		streams: [{
@@ -1081,7 +1183,16 @@ test('automatic triggers default to review and retain an explicit saved handover
 	const repository = world.github.create('octo/widget', {
 		'package.json': '{"name":"widget","version":"1.0.0"}',
 		'.github/workflows/ship.yml':
-			'on: push\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish_existing\n        name: Publish\n        run: npm publish\n',
+			`\
+on: push
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish_existing
+        name: Publish
+        run: npm publish
+`,
 	});
 	const observe = 'ship: use this setup? Answer no to pick the packages and workflows yourself.';
 	const initial = defaults({ 'ship: publish packages': 'ship.yml' }, { [observe]: false });
@@ -1128,7 +1239,11 @@ test('automatic triggers default to review and retain an explicit saved handover
 
 test('shared preparation does not ask for a second trigger handover', async () => {
 	const repository = world.github.create('octo/crates', {
-		'Cargo.toml': '[package]\nname = "my-crate"\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[package]
+name = "my-crate"
+version = "1.0.0"
+`,
 		'Cargo.lock': '# Lockfile\n',
 	});
 	expect(
@@ -1142,7 +1257,10 @@ test('shared preparation does not ask for a second trigger handover', async () =
 	const source = world.github.file(repository, '.github/workflows/release-my-crate.yml') ?? '';
 	world.github.push(
 		repository,
-		{ '.github/workflows/release-my-crate.yml': source.replace('on:\n', 'on:\n  push:\n') },
+		{ '.github/workflows/release-my-crate.yml': source.replace('on:\n', `\
+on:
+  push:
+`) },
 		'Add an incompatible automatic trigger',
 	);
 	const session = defaults();
@@ -1180,7 +1298,11 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 	);
 	expect(session.prompts.some(prompt => prompt.message.includes('publish packages'))).toBe(false);
 	expect(result.stdout.join('')).toContain(
-		'Release stream main:\n- When a release publishes, release-main.yml (new) pushes the tag v<version>.\n- Tags matching v* start release.yml. It publishes the GitHub release, and Beepboop records each run. Its triggers stay as they are.\n',
+		`\
+Release stream main:
+- When a release publishes, release-main.yml (new) pushes the tag v<version>.
+- Tags matching v* start release.yml. It publishes the GitHub release, and Beepboop records each run. Its triggers stay as they are.
+`,
 	);
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.body).toContain('## Release plan');
@@ -1212,7 +1334,15 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 
 test('interactive setup asks for each proposed binary, its targets and every advanced field', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[dependencies]\nnix = "0.30"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+nix = "0.30"
+`,
 		'src/main.rs': 'fn main() {}\n',
 	});
 	const customize =
@@ -1305,7 +1435,25 @@ test('interactive setup asks for each proposed binary, its targets and every adv
 });
 
 const dependentMatrixPublish =
-	'name: Publish\non:\n  release:\n    types: [published]\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo validate\n  publish:\n    needs: [validate]\n    strategy:\n      matrix:\n        package: [a, b]\n    runs-on: ubuntu-latest\n    steps:\n      - run: bun run repo release publish\n';
+	`\
+name: Publish
+on:
+  release:
+    types: [published]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo validate
+  publish:
+    needs: [validate]
+    strategy:
+      matrix:
+        package: [a, b]
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun run repo release publish
+`;
 
 function vwShaped() {
 	return world.github.create('octo/vw', {
@@ -1379,7 +1527,11 @@ test('a dispatch-only workflow whose only job is a dependent matrix names why it
 	world.github.create('octo/vw', {
 		'package.json': '{"name":"vw-pkg","version":"1.0.0"}',
 		'.github/workflows/publish.yml': dependentMatrixPublish
-			.replace('on:\n  release:\n    types: [published]\n', 'on: workflow_dispatch\n')
+			.replace(`\
+on:
+  release:
+    types: [published]
+`, 'on: workflow_dispatch\n')
 			.replace(/  validate:[\s\S]*?  publish:\n/, '  publish:\n')
 			.replace('    needs: [validate]\n', ''),
 	});
@@ -1398,7 +1550,15 @@ for (const name of ['constructor', 'toString', '__proto__']) {
 		world.github.create('octo/vw', {
 			'package.json': '{"name":"vw-pkg","version":"1.0.0"}',
 			'.github/workflows/publish.yml':
-				`name: Publish\non: workflow_dispatch\njobs:\n  "${name}":\n    runs-on: ubuntu-latest\n    steps:\n      - run: bun run repo release publish\n`,
+				`\
+name: Publish
+on: workflow_dispatch
+jobs:
+  "${name}":
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun run repo release publish
+`,
 		});
 		const session = stubborn('publish.yml');
 		const result = await app.execute(['adopt', 'octo/vw'], {
@@ -1507,8 +1667,16 @@ test('a choices file with the earlier names previews like the readable names and
 for (const shared of [false, true]) {
 	test(`interactive Go adoption needs no shell commands for tags and binaries (prepare job: ${shared})`, async () => {
 		const repository = world.github.create('octo/tool', {
-			'go.mod': 'module github.com/octo/tool\n\ngo 1.26\n',
-			'cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
+			'go.mod': `\
+module github.com/octo/tool
+
+go 1.26
+`,
+			'cmd/tool/main.go': `\
+package main
+
+func main() {}
+`,
 		});
 		const session = defaults(shared ? { 'main: prepare release changes': 'same' } : {}, {
 			'Open or refresh the setup PR with these exact changes?': true,
@@ -1548,7 +1716,13 @@ for (const shared of [false, true]) {
 
 test('interactive adoption offers unpublished Cargo binaries unchecked', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n',
+		'Cargo.toml': `\
+[package]
+name = "wit-cli"
+version = "0.0.0"
+edition = "2024"
+publish = false
+`,
 		'src/bin/wit.rs': 'fn main() {}',
 		'src/bin/xtask.rs': 'fn main() {}',
 	});

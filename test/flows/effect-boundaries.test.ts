@@ -191,7 +191,11 @@ test('the incoming CLI token body is cancelled when its request is aborted', asy
 test('invalid YAML inputs remain recoverable before and after an edit', async () => {
 	const valid = 'version: "1.0.0"\n';
 	const excessive =
-		`${valid}a: &a [x, x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n`;
+		`\
+${valid}a: &a [x, x, x, x, x, x, x, x, x, x]
+b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+c: [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+`;
 	for (const malformed of [`${valid}other: *missing\n`, 'version: [\n', excessive]) {
 		for (const [original, current] of [[malformed, malformed], [valid, malformed]] as const) {
 			const files = { 'version.yml': current };

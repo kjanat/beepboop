@@ -21,7 +21,9 @@ const done = [
 
 function summary(findings: boolean | null): string {
 	const state = { code_review: { commit_sha: head, has_any_findings: findings, status: 'completed' } };
-	return `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`;
+	return `\
+<!-- codex-pull-request-review-summary -->
+<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`;
 }
 
 function comment(login: string, body: string) {

@@ -13,10 +13,11 @@ const folds: {
 
 function page(open: { release: boolean; run: boolean }) {
 	const window = new Window();
-	window.document.body.innerHTML = `
-		<details data-fold="release:1" ${open.release ? 'open' : ''}><summary>Release</summary></details>
-		<details data-fold="run:a" ${open.run ? 'open' : ''}><summary>Run</summary></details>
-		<details><summary>Unnamed</summary></details>`;
+	window.document.body.innerHTML = `\
+
+\t\t<details data-fold="release:1" ${open.release ? 'open' : ''}><summary>Release</summary></details>
+\t\t<details data-fold="run:a" ${open.run ? 'open' : ''}><summary>Run</summary></details>
+\t\t<details><summary>Unnamed</summary></details>`;
 	const state = () => [...window.document.querySelectorAll('details')].map(fold => fold.hasAttribute('open'));
 	return { window, state };
 }

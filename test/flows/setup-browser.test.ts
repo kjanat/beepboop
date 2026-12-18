@@ -129,7 +129,12 @@ function role(form: HTMLFormElement, name: string): HTMLElement {
 
 test('the dashboard offers action releases for nested metadata without requiring a package', async () => {
 	const repository = world.github.create('octo/composite', {
-		'actions/tool/action.yaml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n',
+		'actions/tool/action.yaml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+`,
 	});
 	const form = await open(repository.name);
 	const action = control(form, 'GitHub Action release refs', window.HTMLSelectElement);
@@ -395,7 +400,8 @@ test('managed preparation hides and disables all job and command inputs', async 
 test('existing workflows ask for a job only when the choice is ambiguous', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
-		'.github/workflows/other.yml': `name: Other
+		'.github/workflows/other.yml': `\
+name: Other
 on: push
 jobs:
   test:
@@ -432,7 +438,8 @@ test('mapping one existing publishing step to multiple packages requires explici
 	const repository = world.github.create('octo/packages', {
 		'packages/a/package.json': '{"name":"package-a","version":"1.0.0"}',
 		'packages/b/package.json': '{"name":"package-b","version":"1.0.0"}',
-		'.github/workflows/publish.yml': `name: Publish
+		'.github/workflows/publish.yml': `\
+name: Publish
 on: workflow_dispatch
 jobs:
   publish:
@@ -493,7 +500,12 @@ jobs:
 
 test('Cargo setup creates one workflow with preparation and publishing jobs', async () => {
 	const repository = world.github.create('octo/crates', {
-		'Cargo.toml': '[package]\nname = "my-crate"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "my-crate"
+version = "1.0.0"
+edition = "2024"
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'src/lib.rs': '',
 	});
@@ -576,7 +588,12 @@ test('extension manifests require explicit publishing commands instead of npm su
 
 test('generated npm targets require publishing commands and allow optional prepare checks', async () => {
 	const repository = world.github.create('octo/generated', {
-		'Cargo.toml': '[workspace]\nmembers = []\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = []
+[workspace.package]
+version = "1.0.0"
+`,
 		'npm/targets.json': JSON.stringify({
 			scope: '@octo',
 			facade: '@octo/widget',
@@ -611,7 +628,9 @@ test('generated npm targets require publishing commands and allow optional prepa
 	);
 	expect(checks.value).toBe('');
 	expect(checks.required).toBe(false);
-	commands.value = './scripts/generate-npm.sh\n./scripts/publish-npm.sh';
+	commands.value = `\
+./scripts/generate-npm.sh
+./scripts/publish-npm.sh`;
 	commands.dispatchEvent(new window.Event('input', { bubbles: true }));
 	await act(form, 'preview');
 	const prepareFile = '.github/workflows/prepare-generated.yml';
@@ -633,7 +652,11 @@ test('generated npm targets require publishing commands and allow optional prepa
 
 test('a nested Go module can publish its tag without a shell command', async () => {
 	const repository = world.github.create('octo/tagged', {
-		'sdk/go.mod': 'module github.com/octo/tagged/sdk\n\ngo 1.26\n',
+		'sdk/go.mod': `\
+module github.com/octo/tagged/sdk
+
+go 1.26
+`,
 	});
 	const form = await open(repository.name);
 	const publishing = role(form, 'release');
@@ -647,7 +670,11 @@ test('a nested Go module can publish its tag without a shell command', async () 
 });
 
 test('existing shared Go workflows do not require replacement preparation commands', async () => {
-	const repository = world.github.create('octo/tagged', { 'go.mod': 'module github.com/octo/tagged\n\ngo 1.26\n' });
+	const repository = world.github.create('octo/tagged', { 'go.mod': `\
+module github.com/octo/tagged
+
+go 1.26
+` });
 	const api = bearer(world, await world.cliSession());
 	const choices = {
 		streams: [{
@@ -720,7 +747,16 @@ test('an observed stream rejects a package its workflows do not publish', async 
 		'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 		'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
 		'.github/workflows/release.yml':
-			"name: Release\non:\n  push: { tags: ['v*'] }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm --prefix packages/a publish\n",
+			`\
+name: Release
+on:
+  push: { tags: ['v*'] }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm --prefix packages/a publish
+`,
 		'.github/beepboop.json': JSON.stringify({
 			streams: {
 				main: {
@@ -775,13 +811,34 @@ test('an observed stream rejects a package its workflows do not publish', async 
 
 test('an observed workflow keeps its needs, its publications without a box and the optional packages', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[workspace]\nmembers = ["tool", "extra"]\n',
-		'tool/Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["tool", "extra"]
+`,
+		'tool/Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'tool/src/main.rs': 'fn main() {}\n',
-		'extra/Cargo.toml': '[package]\nname = "extra"\nversion = "1.0.0"\nedition = "2024"\n',
+		'extra/Cargo.toml': `\
+[package]
+name = "extra"
+version = "1.0.0"
+edition = "2024"
+`,
 		'extra/src/lib.rs': '\n',
 		'.github/workflows/github-release.yml':
-			'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
@@ -794,7 +851,9 @@ test('an observed workflow keeps its needs, its publications without a box and t
 				file: 'release.yml',
 				job: 'publish',
 				existingTriggers: 'keep-and-report',
-				commands: "cargo publish --package 'tool' --locked\ncargo publish --package 'extra' --locked",
+				commands: `\
+cargo publish --package 'tool' --locked
+cargo publish --package 'extra' --locked`,
 				publicationSteps: {},
 			},
 			observe: [{
@@ -824,13 +883,34 @@ test('an observed workflow keeps its needs, its publications without a box and t
 
 test('a package ticked for an observed stream with its own publishing workflow is required', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[workspace]\nmembers = ["tool", "extra"]\n',
-		'tool/Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["tool", "extra"]
+`,
+		'tool/Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'tool/src/main.rs': 'fn main() {}\n',
-		'extra/Cargo.toml': '[package]\nname = "extra"\nversion = "1.0.0"\nedition = "2024"\n',
+		'extra/Cargo.toml': `\
+[package]
+name = "extra"
+version = "1.0.0"
+edition = "2024"
+`,
 		'extra/src/lib.rs': '\n',
 		'.github/workflows/github-release.yml':
-			'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
@@ -866,11 +946,24 @@ test('a package ticked for an observed stream with its own publishing workflow i
 
 test('an observed stream with only a preparation workflow gets no publishing workflow', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'src/main.rs': 'fn main() {}\n',
 		'.github/workflows/github-release.yml':
-			"name: Release\non: { push: { tags: ['v*'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo publish\n",
+			`\
+name: Release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo publish
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(api, repository.name, {
@@ -907,7 +1000,16 @@ test('an observed branch publisher without publication checks keeps its proposed
 	const repository = world.github.create('octo/branchy', {
 		'package.json': JSON.stringify({ name: 'branchy', version: '1.0.0' }),
 		'.github/workflows/release.yml':
-			'name: Release\non:\n  push: { branches: [release] }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
+			`\
+name: Release
+on:
+  push: { branches: [release] }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`,
 	});
 	passChecks(repository, world.github.head(repository));
 	const form = await open('octo/branchy');
@@ -919,7 +1021,16 @@ test('a tag publisher gets a Beepboop release workflow that only pushes the tag'
 	const repository = world.github.create('octo/tagged', {
 		'package.json': JSON.stringify({ name: 'tagged', version: '1.0.0' }),
 		'.github/workflows/release.yml':
-			"name: Release\non:\n  push: { tags: ['v*'] }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n",
+			`\
+name: Release
+on:
+  push: { tags: ['v*'] }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`,
 	});
 	passChecks(repository, world.github.head(repository));
 	const form = await open('octo/tagged');
@@ -974,7 +1085,15 @@ test('an inferred stream keeps its workflow until observation is cleared', async
 function toolRepository() {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	return world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[dependencies]\nnix = "0.30"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+nix = "0.30"
+`,
 		'src/main.rs': 'fn main() {}\n',
 	});
 }
@@ -1225,9 +1344,15 @@ test('switching from a configured version PR to direct commits only offers appli
 
 test('dashboard review displays Cargo publishing prerequisites for customized choices', async () => {
 	const repository = world.github.create('octo/cargo-tool', {
-		'Cargo.toml': '[package]\nname = "cargo-tool"\nversion = "0.1.0"\nlicense = "MIT"\n',
+		'Cargo.toml': `\
+[package]
+name = "cargo-tool"
+version = "0.1.0"
+license = "MIT"
+`,
 		'src/lib.rs': '',
-		'.github/workflows/publish.yml': `on: { push: { tags: ['v*'] } }
+		'.github/workflows/publish.yml': `\
+on: { push: { tags: ['v*'] } }
 jobs:
   publish:
     runs-on: ubuntu-latest

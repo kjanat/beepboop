@@ -83,8 +83,15 @@ function open(repository: Repository, dir: string, inputs: Record<string, string
 
 test('changes in the checkout become one verified commit and a pull request', async () => {
 	const { repository, checkout, trees, versions } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
-	writeFileSync(join(checkout.dir, 'run.sh'), '#!/bin/sh\necho run\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
+	writeFileSync(join(checkout.dir, 'run.sh'), `\
+#!/bin/sh
+echo run
+`);
 	chmodSync(join(checkout.dir, 'run.sh'), 0o755);
 	rmSync(join(checkout.dir, 'LICENSE'));
 
@@ -106,13 +113,23 @@ test('changes in the checkout become one verified commit and a pull request', as
 	const commit = world.github.resolve(repository, pull.head.sha);
 	expect(commit).toMatchObject({
 		parents: [checkout.sha],
-		message: 'style: apply formatting\n\nBeepboop-Pull-Request: octo/widget autofix/format master',
+		message: `\
+style: apply formatting
+
+Beepboop-Pull-Request: octo/widget autofix/format master`,
 		verified: true,
 		authorId: botId,
 	});
 	const files = filesAt(repository, pull.head.sha);
-	expect(files['README.md']).toBe('# widget\n\nFormatted.\n');
-	expect(files['run.sh']).toBe('#!/bin/sh\necho run\n');
+	expect(files['README.md']).toBe(`\
+# widget
+
+Formatted.
+`);
+	expect(files['run.sh']).toBe(`\
+#!/bin/sh
+echo run
+`);
 	expect(files.LICENSE).toBeUndefined();
 	expect(files['package.json']).toBe(readFileSync(join(checkout.dir, 'package.json'), 'utf8'));
 	expect(one(trees, 'tree request').map(entry => [entry.path, entry.mode, entry.sha === null]).sort()).toEqual([
@@ -126,7 +143,11 @@ test('changes in the checkout become one verified commit and a pull request', as
 
 test('a rerun pushes nothing for the same changes and replaces the commit for new ones', async () => {
 	const { repository, checkout, requests } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	const created = await opened(repository, checkout.dir);
 
 	requests.length = 0;
@@ -151,7 +172,10 @@ test('a rerun pushes nothing for the same changes and replaces the commit for ne
 	expect(repository.pulls[0]?.head.sha).toBe(updated.headSha);
 	expect(world.github.resolve(repository, updated.headSha ?? '')).toMatchObject({
 		parents: [checkout.sha],
-		message: 'style: format again\n\nBeepboop-Pull-Request: octo/widget autofix/format master',
+		message: `\
+style: format again
+
+Beepboop-Pull-Request: octo/widget autofix/format master`,
 	});
 	expect(Object.keys(filesAt(repository, updated.headSha ?? ''))).toContain('NOTES.md');
 });
@@ -199,8 +223,14 @@ test('a branch that moved before final outputs is refused without polling it', a
 
 test('labels and assignees are added on creation and repaired without replacing existing metadata', async () => {
 	const { repository, checkout, requests } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
-	const inputs = { PR_LABELS: ' release \nmaintenance', PR_ASSIGNEES: 'octocat' };
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
+	const inputs = { PR_LABELS: `\
+ release\x20
+maintenance`, PR_ASSIGNEES: 'octocat' };
 	const created = await opened(repository, checkout.dir, inputs);
 	const pull = one(repository.pulls, 'pull request');
 	expect(pull.labels).toEqual(['release', 'maintenance']);
@@ -226,7 +256,11 @@ test('labels and assignees are added on creation and repaired without replacing 
 test('add-paths limits the commit and base names the target branch', async () => {
 	const { repository, checkout, trees } = checkedOut();
 	repository.refs.set('heads/next', checkout.sha);
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	writeFileSync(join(checkout.dir, 'scratch.txt'), 'local\n');
 	gitOutput(checkout.dir, ['checkout', '--detach']);
 	await expect(open(repository, checkout.dir)).rejects.toThrow('The checkout is on no branch. Set the base input.');
@@ -253,7 +287,11 @@ test('a clean checkout opens no pull request and a branch cannot target itself',
 
 test('a GitHub refusal fails the step with the status and route', async () => {
 	const { repository, checkout } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	repository.protectedBranches.add('autofix/format');
 	repository.refs.set('heads/autofix/format', checkout.sha);
 	await expect(open(repository, checkout.dir, { PR_ALLOW_EXISTING_BRANCH: 'true' })).rejects.toThrow(
@@ -304,7 +342,11 @@ test('a file name with pathspec characters keeps its own contents', async () => 
 
 test('a branch name that needs URL encoding is created under its own name', async () => {
 	const { repository, checkout } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	const result = await opened(repository, checkout.dir, { PR_BRANCH: 'autofix/café' });
 	expect(result.change).toBe('created');
 	expect(repository.refs.get('heads/autofix/café')).toBe(result.headSha);
@@ -314,7 +356,11 @@ test('a branch name that needs URL encoding is created under its own name', asyn
 
 test('a detached checkout of a pushed branch targets that branch', async () => {
 	const { repository, checkout } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	gitOutput(checkout.dir, ['checkout', '--detach']);
 	await open(repository, checkout.dir, { GITHUB_REF: 'refs/heads/master', GITHUB_REF_NAME: 'master' });
 	expect(repository.pulls.map(pull => [pull.head.ref, pull.base])).toEqual([['autofix/format', 'master']]);
@@ -322,7 +368,11 @@ test('a detached checkout of a pushed branch targets that branch', async () => {
 
 test('the merge commit of a pull request run is refused, also with a base', async () => {
 	const { repository, checkout, requests } = checkedOut();
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	gitOutput(checkout.dir, ['checkout', '--detach']);
 	const event = {
 		GITHUB_REF: 'refs/pull/7/merge',
@@ -341,7 +391,11 @@ test('a pull request run that checked out its head branch opens a pull request a
 	const { repository, checkout } = checkedOut();
 	repository.refs.set('heads/feature', checkout.sha);
 	gitOutput(checkout.dir, ['checkout', '-b', 'feature']);
-	writeFileSync(join(checkout.dir, 'README.md'), '# widget\n\nFormatted.\n');
+	writeFileSync(join(checkout.dir, 'README.md'), `\
+# widget
+
+Formatted.
+`);
 	await open(repository, checkout.dir, {
 		GITHUB_REF: 'refs/pull/7/merge',
 		GITHUB_REF_NAME: '7/merge',

@@ -7,25 +7,33 @@ import { Effect, Exit } from 'effect';
 import { publishDistribution } from '@/tooling/actions/distribute.ts';
 import { releaseLevel } from '@/tooling/actions/release.ts';
 
-const begin = [
-	'name: Begin',
-	'description: Example $/packages/actions/actions/token',
-	'# $/packages/actions/actions/token',
-	'inputs:',
-	'  stream:',
-	'    default: main',
-	'runs:',
-	'  using: composite',
-	'  steps:',
-	'    - uses: $/actions/deps/bun',
-	'    - uses: $/actions/token',
-	'    - shell: bash',
-	'      run: echo $/packages/actions/actions/token',
-	'',
-].join('\n');
-const token = 'runs:\n  using: composite\n  steps:\n    - uses: $/actions/deps/bun\n';
+const begin = `\
+name: Begin
+description: Example $/packages/actions/actions/token
+# $/packages/actions/actions/token
+inputs:
+  stream:
+    default: main
+runs:
+  using: composite
+  steps:
+    - uses: $/actions/deps/bun
+    - uses: $/actions/token
+    - shell: bash
+      run: echo $/packages/actions/actions/token
+`;
+const token = `\
+runs:
+  using: composite
+  steps:
+    - uses: $/actions/deps/bun
+`;
 const untouched = {
-	'actions/deps/bun/action.yml': 'runs:\n  using: composite\n  steps: []\n',
+	'actions/deps/bun/action.yml': `\
+runs:
+  using: composite
+  steps: []
+`,
 	'actions/publish-refs/README.md': 'The source tree names $/packages/actions/actions/token.\n',
 	'actions/token/my-action.yml': 'uses: $/packages/actions/actions/deps/bun\n',
 };
@@ -34,7 +42,10 @@ const bundled = {
 	'client.ts': 'import "./shared/client.js";\n',
 	'shared/client.js': 'console.log("client");\n',
 	'shared/data.json': '{"value":1}\n',
-	'generate-winget.ts': '#!/usr/bin/env bun\nconsole.log(1);\n',
+	'generate-winget.ts': `\
+#!/usr/bin/env bun
+console.log(1);
+`,
 };
 
 function publishedTree(dir: string, commit: string): string {
@@ -77,7 +88,11 @@ test('distribution reproduces the published actions tree from packages/actions a
 			commit: legacy,
 		});
 
-		const versioned = begin.replace('inputs:\n', 'inputs:\n  version:\n    default: ""\n');
+		const versioned = begin.replace('inputs:\n', `\
+inputs:
+  version:
+    default: ""
+`);
 		writeFileSync(join(dir, 'packages/actions/actions/begin/action.yml'), moving(versioned));
 		const changed = commitAll(dir, 'Add a version input');
 		const published = await Effect.runPromise(publishDistribution(dir, changed, bundles));
@@ -192,7 +207,10 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		]));
 		expect(await Bun.file(output).text()).toMatch(new RegExp(`^commit<<(value_[0-9a-f-]+)\\n${commit}\\n\\1\\n$`));
 		expect(await Bun.file(summary).text()).toBe(
-			`Source commit: ${link(sha)}\nPublished Actions commit: ${link(commit)}\n`,
+			`\
+Source commit: ${link(sha)}
+Published Actions commit: ${link(commit)}
+`,
 		);
 
 		writeFileSync(summary, '');

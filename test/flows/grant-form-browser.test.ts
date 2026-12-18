@@ -40,14 +40,15 @@ const repositories = JSON.stringify([{
 	name: 'owner/widget',
 	workflows: [{ stream: 'main', operation: 'release', file: 'release.yml', ref: 'refs/tags/v*', credentials: [] }],
 }]);
-window.document.body.innerHTML = `<form data-action="grant-save">
-	<select name="repositoryId"><option value="7" selected>owner/widget</option></select>
-	<select name="workflow"><option value="0" selected>main / release</option></select>
-	<input name="alias" value="">
-	<select name="delivery"><option value="runtime">Runtime</option><option value="repository" selected>Repository</option></select>
-	<input name="secretName" value="NPM_TOKEN">
-	<input name="environment" value="">
-	<button value="save">Save</button>
+window.document.body.innerHTML = `\
+<form data-action="grant-save">
+\t<select name="repositoryId"><option value="7" selected>owner/widget</option></select>
+\t<select name="workflow"><option value="0" selected>main / release</option></select>
+\t<input name="alias" value="">
+\t<select name="delivery"><option value="runtime">Runtime</option><option value="repository" selected>Repository</option></select>
+\t<input name="secretName" value="NPM_TOKEN">
+\t<input name="environment" value="">
+\t<button value="save">Save</button>
 </form>`;
 const grantForm = window.document.querySelector('form');
 if (!(grantForm instanceof window.HTMLFormElement)) throw new Error('Expected the grant form');

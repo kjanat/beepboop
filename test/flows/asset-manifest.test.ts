@@ -8,18 +8,31 @@ const second = { asset: 'dist/pkg 2.zip' };
 test('all structured manifests retain paths, digest, display label and optional filename', () => {
 	const expected = [first, second];
 	const csv =
-		`\uFEFFasset,sha256,displayname,name\r\n"dist/pkg,1.zip",SHA256:${digest.toUpperCase()},"Linux ""x86""",linux.zip\r\ndist/pkg 2.zip,,,\r\n`;
+		`\
+\uFEFFasset,sha256,displayname,name\r
+"dist/pkg,1.zip",SHA256:${digest.toUpperCase()},"Linux ""x86""",linux.zip\r
+dist/pkg 2.zip,,,\r
+`;
 	expect(parseAssetManifest(csv, 'csv')).toEqual(expected);
 	const tsv =
-		`name\tdisplayname\tsha256\tasset\nlinux.zip\t"Linux ""x86"""\t${digest}\tdist/pkg,1.zip\n\t\t\tdist/pkg 2.zip`;
+		`\
+name\tdisplayname\tsha256\tasset
+linux.zip\t"Linux ""x86"""\t${digest}\tdist/pkg,1.zip
+\t\t\tdist/pkg 2.zip`;
 	expect(parseAssetManifest(tsv, 'tsv')).toEqual(expected);
 	expect(parseAssetManifest(JSON.stringify(expected), 'json')).toEqual(expected);
 	expect(parseAssetManifest(expected.map(item => JSON.stringify(item)).join('\r\n'), 'ndjson')).toEqual(expected);
-	expect(parseAssetManifest('dist/a,,Mac binary\ndist/b', 'csv')).toEqual([
+	expect(parseAssetManifest(`\
+dist/a,,Mac binary
+dist/b`, 'csv')).toEqual([
 		{ asset: 'dist/a', label: 'Mac binary' },
 		{ asset: 'dist/b' },
 	]);
-	expect(parseAssetManifest(`\n${first.asset}\r\n${second.asset}\n`, 'nl-sv')).toEqual([
+	expect(parseAssetManifest(`\
+
+${first.asset}\r
+${second.asset}
+`, 'nl-sv')).toEqual([
 		{ asset: first.asset },
 		second,
 	]);
@@ -30,13 +43,19 @@ test('invalid records and duplicate output names fail before upload', () => {
 		const [format, source] of [
 			['csv', '"unclosed'],
 			['csv', 'a,b,c,d,e'],
-			['csv', 'asset,name,name\na,b,c'],
-			['csv', 'asset,sha265\nfile,'],
+			['csv', `\
+asset,name,name
+a,b,c`],
+			['csv', `\
+asset,sha265
+file,`],
 			['json', '[{"asset":"a","sha256":"bad"}]'],
 			['json', '[{"asset":"a","sha265":"bad"}]'],
 			['json', '[{"asset":"a","name":"../out"}]'],
 			['ndjson', '{"asset":"  "}'],
-			['nl-sv', 'dist/a\nother/a'],
+			['nl-sv', `\
+dist/a
+other/a`],
 			['json', '[]'],
 			['tsv', '\n'],
 			['json', '{"asset":"file"}'],
@@ -50,7 +69,9 @@ test('invalid records and duplicate output names fail before upload', () => {
 });
 
 test('a label column names the display label, and the deprecated displayname column still does', () => {
-	expect(parseAssetManifest('asset,label\ndist/a,Linux', 'csv')).toEqual([{ asset: 'dist/a', label: 'Linux' }]);
+	expect(parseAssetManifest(`\
+asset,label
+dist/a,Linux`, 'csv')).toEqual([{ asset: 'dist/a', label: 'Linux' }]);
 	expect(parseAssetManifest('[{"asset":"dist/a","displayname":"Linux"}]', 'json')).toEqual([
 		{ asset: 'dist/a', label: 'Linux' },
 	]);
@@ -73,7 +94,10 @@ test('inline asset manifests infer the format and keep labels and digests', () =
 	expect(parseAssetManifest('dist/archive,,Compressed archive')).toEqual([
 		{ asset: 'dist/archive', label: 'Compressed archive' },
 	]);
-	expect(parseAssetManifest('dist/pkg 1.zip\r\ndist/pkg 2.zip\n')).toEqual([{ asset: 'dist/pkg 1.zip' }, second]);
+	expect(parseAssetManifest(`\
+dist/pkg 1.zip\r
+dist/pkg 2.zip
+`)).toEqual([{ asset: 'dist/pkg 1.zip' }, second]);
 	expect(() => parseAssetManifest('[{"asset": "missing closing bracket"}')).toThrow();
 });
 
@@ -94,7 +118,10 @@ test('single-column CSV quoting survives automatic detection across records', ()
 		{ asset: 'dist/part,1.zip' },
 		{ asset: 'dist/part,2.zip' },
 	]);
-	expect(parseAssetManifest('asset\r\nplain.zip\r\n"part ""two"".zip"')).toEqual([
+	expect(parseAssetManifest(`\
+asset\r
+plain.zip\r
+"part ""two"".zip"`)).toEqual([
 		{ asset: 'plain.zip' },
 		{ asset: 'part "two".zip' },
 	]);

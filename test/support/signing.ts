@@ -10,7 +10,9 @@ function gpg(home: string, args: string[], input?: string): string {
 		encoding: 'utf8',
 		input,
 	});
-	if (result.status !== 0) throw new Error(`gpg ${args.join(' ')} failed\n${result.stderr}`);
+	if (result.status !== 0) throw new Error(`\
+gpg ${args.join(' ')} failed
+${result.stderr}`);
 	return result.stdout;
 }
 

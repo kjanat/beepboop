@@ -35,18 +35,19 @@ Object.defineProperty(globalThis, 'location', {
 		assign: () => {},
 	},
 });
-window.document.body.innerHTML = `<article>
-	<details><summary><h2>owner/widget</h2><span class="badge" data-tone="ok">Ready</span></summary></details>
-	<form data-action="discover">
-		<input type="hidden" name="repository" value="owner/widget">
-		<button value="discover">Inspect</button>
-	</form>
+window.document.body.innerHTML = `\
+<article>
+\t<details><summary><h2>owner/widget</h2><span class="badge" data-tone="ok">Ready</span></summary></details>
+\t<form data-action="discover">
+\t\t<input type="hidden" name="repository" value="owner/widget">
+\t\t<button value="discover">Inspect</button>
+\t</form>
 </article>
 <article id="enroll">
-	<form data-action="discover">
-		<input name="repository" value="owner/gadget">
-		<button value="discover">Inspect</button>
-	</form>
+\t<form data-action="discover">
+\t\t<input name="repository" value="owner/gadget">
+\t\t<button value="discover">Inspect</button>
+\t</form>
 </article>`;
 const form = window.document.querySelector('form');
 const enroll = window.document.querySelector('#enroll form');

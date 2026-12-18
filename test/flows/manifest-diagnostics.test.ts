@@ -16,7 +16,11 @@ test.each([
 	{ path: 'Cargo.toml', source: '[package\n', message: 'Cargo.toml: invalid TOML' },
 	{
 		path: 'Cargo.toml',
-		source: '[package]\nname = "widget"\nversion = 1\n',
+		source: `\
+[package]
+name = "widget"
+version = 1
+`,
 		message: 'Cargo.toml: package version is not a string',
 	},
 	{ path: '.goreleaser.yaml', source: 'builds: [\n', message: '.goreleaser.yaml: invalid YAML' },
@@ -37,7 +41,8 @@ test.each([
 
 test('workflow discovery uses action references and ignores comments and printed examples', () => {
 	const inventory = discover(snapshot({
-		'.github/workflows/test.yml': `on: push
+		'.github/workflows/test.yml': `\
+on: push
 jobs:
   demo:
     runs-on: ubuntu-latest
@@ -62,7 +67,8 @@ jobs:
 test('workflow publication follows the steps even when the name suggests otherwise', () => {
 	const workflow = (name: string, run: string) =>
 		discover(snapshot({
-			'.github/workflows/release.yml': `name: ${name}
+			'.github/workflows/release.yml': `\
+name: ${name}
 on: push
 jobs:
   task:

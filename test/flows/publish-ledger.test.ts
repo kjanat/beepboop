@@ -74,7 +74,8 @@ const ledgerWorkflow = (stream: string) =>
 		`Publish ${stream}`,
 		stream,
 		'beepboop',
-		`      - uses: kjanat/beepboop/actions/publish@actions
+		`\
+      - uses: kjanat/beepboop/actions/publish@actions
         with:
           execution-id: \${{ steps.beepboop.outputs.execution-id }}
           credentials: '{"CARGO_REGISTRY_TOKEN":"crates-io"}'
@@ -89,9 +90,20 @@ const manifests: Record<string, string> = {
 
 function manifestsAt(version: string): Record<string, string> {
 	return {
-		'crates/core/Cargo.toml': `[package]\nname = "lint-core"\nversion = "${version}"\n${crateMetadata}`,
+		'crates/core/Cargo.toml': `\
+[package]
+name = "lint-core"
+version = "${version}"
+${crateMetadata}`,
 		'crates/cli/Cargo.toml':
-			`[package]\nname = "lint"\nversion = "${version}"\n${crateMetadata}\n[dependencies]\nlint-core = { path = "../core", version = "${version}" }\n`,
+			`\
+[package]
+name = "lint"
+version = "${version}"
+${crateMetadata}
+[dependencies]
+lint-core = { path = "../core", version = "${version}" }
+`,
 	};
 }
 
@@ -104,7 +116,10 @@ const cargoLayout: Layout = {
 	managers: ['cargo', 'workflow'],
 	secrets: { 'crates-io': 'crates-secret' },
 	files: version => ({
-		'Cargo.toml': '[workspace]\nmembers = ["crates/core", "crates/cli"]\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/core", "crates/cli"]
+`,
 		'Cargo.lock': '# Lockfile\n',
 		'README.md': '# lint\n',
 		LICENSE: licenseText,
@@ -119,7 +134,11 @@ const bindingsLayout: Layout = {
 		'bindings/js/README.md': '# lint\n',
 		'bindings/js/LICENSE': licenseText,
 		'bindings/python/LICENSE': licenseText,
-		'bindings/python/pyproject.toml': `[project]\nname = "lint-py"\nversion = "${version}"\n${pythonMetadata}`,
+		'bindings/python/pyproject.toml': `\
+[project]
+name = "lint-py"
+version = "${version}"
+${pythonMetadata}`,
 	}),
 };
 
@@ -254,11 +273,10 @@ function cargo(state: Cargo) {
 function fakeCargo(bin: string, trace: string, metadata: string): void {
 	writeFileSync(
 		join(bin, 'cargo'),
-		`#!/usr/bin/env bash
+		`\
+#!/usr/bin/env bash
 ${trace}case "$1 $2" in
-  metadata*)${metadata}printf '{"target_directory":"%s","packages":[%s]}\\n' "$TARGET" '${
-		JSON.stringify({ name: 'lint-core', ...crateFields })
-	}' ;;
+  metadata*)${metadata}printf '{"target_directory":"%s","packages":[%s]}\\n' "$TARGET" '${JSON.stringify({ name: 'lint-core', ...crateFields })}' ;;
   "package --list") printf 'Cargo.toml\\nLICENSE\\nREADME.md\\nsrc/lib.rs\\n' ;;
   package*) mkdir -p "$TARGET/package"; printf 'lint-core 1.1.0\\n' > "$TARGET/package/lint-core-1.1.0.crate"; echo packaged ;;
   publish*) echo "error: crates.io rejected lint-core" >&2; exit 101 ;;
@@ -745,7 +763,11 @@ test('a retry after the branch moved finishes a published release whose run left
 	const jobs = [...publishFailed, { name: 'Binaries', status: 'completed' as const, conclusion: 'failure' }];
 	expect((await failRun(repository, identity, execution.id, jobs)).slice(0, 2)).toEqual([1, 'failed']);
 
-	world.github.push(repository, { 'README.md': '# lint\n\nMoved on.\n' }, 'Move the branch');
+	world.github.push(repository, { 'README.md': `\
+# lint
+
+Moved on.
+` }, 'Move the branch');
 	expect((await api('/api/executions/recover', { id: execution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(2_000);
 	const reopened = await executionOf(repository, execution.id);
@@ -880,9 +902,18 @@ function sdist(version: string) {
 	return `lint-py ${version} sdist\n`;
 }
 function pkgInfo(version: string, readme: boolean) {
-	return `Metadata-Version: 2.4\nName: lint-py\nVersion: ${version}\nSummary: A test project\nProject-URL: Repository, https://github.com/octo/example\nLicense-Expression: MIT\nDescription-Content-Type: text/plain\n${
-		readme ? '\nA test project\n' : ''
-	}`;
+	return `\
+Metadata-Version: 2.4
+Name: lint-py
+Version: ${version}
+Summary: A test project
+Project-URL: Repository, https://github.com/octo/example
+License-Expression: MIT
+Description-Content-Type: text/plain
+${readme ? `\
+
+A test project
+` : ''}`;
 }
 interface Bindings {
 	commands: { command: string; cwd: string; env: Record<string, string> }[];
@@ -908,8 +939,12 @@ function bindings(state: Bindings, version: string): Runner<unknown>['run'] {
 				state.limited = (state.limited ?? 0) - 1;
 				return {
 					code: 2,
-					stdout: 'error: Upload failed with status code 429 Too Many Requests\nRetry-After: 45',
-					output: 'error: Upload failed with status code 429 Too Many Requests\nRetry-After: 45',
+					stdout: `\
+error: Upload failed with status code 429 Too Many Requests
+Retry-After: 45`,
+					output: `\
+error: Upload failed with status code 429 Too Many Requests
+Retry-After: 45`,
 				};
 			}
 			if (argv[0] === 'uv') {
@@ -944,14 +979,19 @@ function bindings(state: Bindings, version: string): Runner<unknown>['run'] {
 					!state.stripped?.includes(path)
 				)
 					.map(path => ({ path }));
-				const stdout = `> @octo/lint@${version} prepack\n> tsc\n\n${
-					JSON.stringify(
+				const stdout = `\
+> @octo/lint@${version} prepack
+> tsc
+
+${JSON.stringify(
 						[{ filename: `octo-lint-${version}.tgz`, integrity: npmIntegrity(npm, version), files }],
 						null,
 						2,
-					)
-				}\n`;
-				return { code: 0, stdout, output: `npm notice Tarball Contents\n${stdout}` };
+					)}
+`;
+				return { code: 0, stdout, output: `\
+npm notice Tarball Contents
+${stdout}` };
 			}
 			world.npm.publish(npm, version, argv[argv.indexOf('--tag') + 1]);
 			return { code: 0, stdout: `+ ${npm}@${version}`, output: `+ ${npm}@${version}` };
@@ -1043,19 +1083,22 @@ test.each(['one ledger', 'two ledgers'])('the publisher reports a hard dependenc
 }, 60_000);
 
 test('a failed npm publication reports provenance errors and the dependent package separately', () => {
-	const cause = 'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error cause (502) Bad Gateway';
+	const cause = `\
+npm error code TLOG_CREATE_ENTRY_ERROR
+npm error cause (502) Bad Gateway`;
 	const result = Effect.runSync(Effect.result(requireAll([
-		{ purl: 'pkg:npm/core@1', required: true, state: 'failed-retryable', error: `npm notice total files: 6\n${cause}` },
+		{ purl: 'pkg:npm/core@1', required: true, state: 'failed-retryable', error: `\
+npm notice total files: 6
+${cause}` },
 		{ purl: 'pkg:npm/cli@1', required: true, state: 'failed-retryable', error: 'pkg:npm/core did not publish' },
 	])));
-	expect(result._tag === 'Failure' && result.failure.message).toBe([
-		'2 required publications did not publish:',
-		'pkg:npm/core@1 [failed-retryable]',
-		cause,
-		'pkg:npm/cli@1 [failed-retryable]',
-		'pkg:npm/core did not publish',
-		'npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.',
-	].join('\n'));
+	expect(result._tag === 'Failure' && result.failure.message).toBe(`\
+2 required publications did not publish:
+pkg:npm/core@1 [failed-retryable]
+${cause}
+pkg:npm/cli@1 [failed-retryable]
+pkg:npm/core did not publish
+npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.`);
 });
 
 test('npm and PyPI packages publish through npm and uv and verify their integrity and sha256', async () => {
@@ -1120,7 +1163,10 @@ test('npm and PyPI versions the registries already have are reused or refused by
 	]);
 	const required = Effect.runSync(Effect.result(requireAll(result.success)));
 	expect(required._tag === 'Failure' && required.failure.message).toBe(
-		'1 required publication did not publish:\npkg:pypi/lint-py@1.1.0 [failed-permanent]\nPyPI has a different lint-py 1.1.0',
+		`\
+1 required publication did not publish:
+pkg:pypi/lint-py@1.1.0 [failed-permanent]
+PyPI has a different lint-py 1.1.0`,
 	);
 }, 60_000);
 
@@ -1181,7 +1227,11 @@ const generatedLayout: Layout = {
 	managers: ['npm', 'workflow'],
 	secrets: { 'npm-token': 'npm-secret' },
 	files: version => ({
-		'Cargo.toml': `[package]\nname = "tool"\nversion = "${version}"\n`,
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "${version}"
+`,
 		'distribution/npm/targets.json': JSON.stringify({
 			scope: '@octo',
 			facades: [{ name: '@octo/tool', pkg: 'tool' }],
@@ -1202,7 +1252,12 @@ function tarballs(state: Tarballs) {
 			state.commands.push(`${argv.slice(0, 2).join(' ')} ${manifest?.name ?? file}`);
 			if (!manifest) return { code: 2, stdout: '', output: `tar: ${file}: Cannot open` };
 			if (argv[0] === 'tar' && argv[1] === '-tzf') {
-				const listing = 'package/package.json\npackage/README.md\npackage/LICENSE\npackage/bin/tool\n';
+				const listing = `\
+package/package.json
+package/README.md
+package/LICENSE
+package/bin/tool
+`;
 				return { code: 0, stdout: listing, output: listing };
 			}
 			if (argv[0] === 'tar') {
@@ -1326,7 +1381,9 @@ test('a crate that fails to package is reported failed and its dependent does no
 		[
 			'pkg:cargo/lint-core@1.1.0',
 			'failed-retryable',
-			'cargo package exited 101\nerror: failed to verify package lint-core',
+			`\
+cargo package exited 101
+error: failed to verify package lint-core`,
 		],
 		['pkg:cargo/lint@1.1.0', 'failed-retryable', 'pkg:cargo/lint-core did not publish'],
 	]);
@@ -1421,16 +1478,33 @@ test('npm and PyPI packages built without a README fail before their claims', as
 test('Python core metadata needs a long description, a license, a license file and a project URL', () => {
 	expect(pythonMissing(pkgInfo('1.1.0', true), true)).toEqual([]);
 	expect(pythonMissing(pkgInfo('1.1.0', true), false)).toEqual(['a license file']);
-	expect(pythonMissing('Metadata-Version: 2.1\nName: lint-py\nVersion: 1.1.0\nDescription: Lint bindings\n', true))
+	expect(pythonMissing(`\
+Metadata-Version: 2.1
+Name: lint-py
+Version: 1.1.0
+Description: Lint bindings
+`, true))
 		.toEqual(['license', 'urls']);
 	expect(
 		pythonMissing(
-			'Metadata-Version: 2.1\r\nName: lint-py\r\nLicense: MIT\r\nHome-page: https://example.com\r\n\r\nLong text\r\n',
+			`\
+Metadata-Version: 2.1\r
+Name: lint-py\r
+License: MIT\r
+Home-page: https://example.com\r
+\r
+Long text\r
+`,
 			true,
 		),
 	).toEqual([]);
 	expect(
-		pythonMissing('Metadata-Version: 2.4\nName: lint-py\nLicense-File: LICENSE\nProject-URL: Docs, https://x\n', true),
+		pythonMissing(`\
+Metadata-Version: 2.4
+Name: lint-py
+License-File: LICENSE
+Project-URL: Docs, https://x
+`, true),
 	).toEqual(['README']);
 });
 
@@ -1467,7 +1541,12 @@ test('a crate whose license-file path is in the package passes without a LICENSE
 	const { execution, identity } = started(begun, 'main');
 	const state: Cargo = { commands: [], outcomes: {} };
 	const run = cargo(state);
-	const listing = 'Cargo.toml\nREADME.md\nlegal/TERMS.txt\nsrc/lib.rs\n';
+	const listing = `\
+Cargo.toml
+README.md
+legal/TERMS.txt
+src/lib.rs
+`;
 	const { result } = await publishing(identity, execution.id, {
 		run: (argv, options) =>
 			argv[1] === 'metadata'
@@ -1755,7 +1834,8 @@ interface NodeOutcome {
 	import: string;
 }
 const loads: NodeOutcome = { require: 'loaded', import: 'loaded' };
-const nodeLoader = `
+const nodeLoader = `\
+
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -1763,20 +1843,20 @@ import { pathToFileURL } from 'node:url';
 const { root, cases } = JSON.parse(await new Response(process.stdin).text());
 const verdicts = [];
 for (const [index, { exports, files, specifier }] of cases.entries()) {
-	const home = join(root, String(index));
-	const pkg = join(home, 'node_modules', 'pkg');
-	mkdirSync(pkg, { recursive: true });
-	writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', exports }));
-	for (const file of files) {
-		mkdirSync(dirname(join(pkg, file)), { recursive: true });
-		writeFileSync(join(pkg, file), 'module.exports = 1;');
-	}
-	writeFileSync(join(home, 'entry.mjs'), 'export * from ' + JSON.stringify(specifier) + ';');
-	const outcome = error => error.code ?? error.name;
-	let required = 'loaded', imported = 'loaded';
-	try { createRequire(join(home, 'entry.cjs'))(specifier); } catch (error) { required = outcome(error); }
-	try { await import(pathToFileURL(join(home, 'entry.mjs')).href); } catch (error) { imported = outcome(error); }
-	verdicts.push({ require: required, import: imported });
+\tconst home = join(root, String(index));
+\tconst pkg = join(home, 'node_modules', 'pkg');
+\tmkdirSync(pkg, { recursive: true });
+\twriteFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', exports }));
+\tfor (const file of files) {
+\t\tmkdirSync(dirname(join(pkg, file)), { recursive: true });
+\t\twriteFileSync(join(pkg, file), 'module.exports = 1;');
+\t}
+\twriteFileSync(join(home, 'entry.mjs'), 'export * from ' + JSON.stringify(specifier) + ';');
+\tconst outcome = error => error.code ?? error.name;
+\tlet required = 'loaded', imported = 'loaded';
+\ttry { createRequire(join(home, 'entry.cjs'))(specifier); } catch (error) { required = outcome(error); }
+\ttry { await import(pathToFileURL(join(home, 'entry.mjs')).href); } catch (error) { imported = outcome(error); }
+\tverdicts.push({ require: required, import: imported });
 }
 process.stdout.write(JSON.stringify(verdicts));
 `;
@@ -2239,7 +2319,10 @@ test('the publish runtime spawns the native tools and fails when a required publ
 		})
 	);
 	expect(result._tag === 'Failure' && result.failure.message).toBe(
-		'1 required publication did not publish:\npkg:cargo/lint-core@1.1.0 [failed-retryable]\nerror: crates.io rejected lint-core',
+		`\
+1 required publication did not publish:
+pkg:cargo/lint-core@1.1.0 [failed-retryable]
+error: crates.io rejected lint-core`,
 	);
 	const [record] = (await ledgerOf(repository, execution.id)).records;
 	expect([record?.digest, record?.status]).toEqual([
@@ -2254,10 +2337,14 @@ test('the publish runtime installs the pinned toolchain and reads cargo metadata
 	const bin = join(target, 'bin'), checkout = join(target, 'checkout'), calls = join(target, 'calls');
 	mkdirSync(bin);
 	mkdirSync(checkout);
-	writeFileSync(join(checkout, 'rust-toolchain.toml'), '[toolchain]\nchannel = "1.99.1"\n');
+	writeFileSync(join(checkout, 'rust-toolchain.toml'), `\
+[toolchain]
+channel = "1.99.1"
+`);
 	writeFileSync(
 		join(bin, 'rustup'),
-		`#!/usr/bin/env bash
+		`\
+#!/usr/bin/env bash
 echo "rustup $*" >> "$CALLS"
 echo "info: syncing channel updates for '1.99.1-x86_64-unknown-linux-gnu'"
 echo "info: downloading 8 components" >&2
@@ -2267,7 +2354,8 @@ echo "info: downloading 8 components" >&2
 	fakeCargo(
 		bin,
 		'echo "cargo $1 $2" >> "$CALLS"\n',
-		`
+		`\
+
     echo "info: syncing channel updates for '1.99.1-x86_64-unknown-linux-gnu'" >&2
     echo "warn: the missing active toolchain '1.99.1' has been auto-installed" >&2
     `,
@@ -2285,10 +2373,19 @@ echo "info: downloading 8 components" >&2
 		})
 	).finally(() => process.chdir(cwd));
 	expect(result._tag === 'Failure' && result.failure.message).toBe(
-		'1 required publication did not publish:\npkg:cargo/lint-core@1.1.0 [failed-retryable]\nerror: crates.io rejected lint-core',
+		`\
+1 required publication did not publish:
+pkg:cargo/lint-core@1.1.0 [failed-retryable]
+error: crates.io rejected lint-core`,
 	);
 	expect(readFileSync(calls, 'utf8')).toBe(
-		'rustup toolchain install\ncargo metadata --format-version\ncargo package --list\ncargo package --manifest-path\ncargo publish --manifest-path\n',
+		`\
+rustup toolchain install
+cargo metadata --format-version
+cargo package --list
+cargo package --manifest-path
+cargo publish --manifest-path
+`,
 	);
 	const [record] = (await ledgerOf(repository, execution.id)).records;
 	expect([record?.digest, record?.status]).toEqual([

@@ -139,7 +139,15 @@ const repositories: [string, (github: FakeGitHub) => Repository][] = [
 	['a configured npm package', github => widget(github)],
 	['a crate with a release binary', github =>
 		github.create('octo/tool', {
-			'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[dependencies]\nnix = "0.30"\n',
+			'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+nix = "0.30"
+`,
 			'src/main.rs': 'fn main() {}\n',
 		})],
 	['a tag-triggered release workflow', plugin],
@@ -147,20 +155,50 @@ const repositories: [string, (github: FakeGitHub) => Repository][] = [
 		github.create('octo/single', {
 			'package.json': '{"name":"single","version":"1.0.0"}',
 			'.github/workflows/publish.yml':
-				'name: Publish\non: workflow_dispatch\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish\n        name: Publish to npm\n        run: npm publish\n',
+				`\
+name: Publish
+on: workflow_dispatch
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish
+        name: Publish to npm
+        run: npm publish
+`,
 		})],
 	['a workflow with automatic triggers and two jobs', github =>
 		github.create('octo/pushed', {
 			'package.json': '{"name":"pushed","version":"1.0.0"}',
 			'.github/workflows/release.yml':
-				'name: Release\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish\n        name: Publish\n        run: npm publish\n',
+				`\
+name: Release
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish
+        name: Publish
+        run: npm publish
+`,
 		})],
 	['a workflow that already runs Beepboop in several jobs', refsRepository],
 ];
 
 function refsRepository(github: FakeGitHub): Repository {
 	return github.create('octo/refs', {
-		'Cargo.toml': '[package]\nname = "git-remote-refs"\nversion = "0.1.0"\nedition = "2024"\nlicense = "MIT"\n',
+		'Cargo.toml': `\
+[package]
+name = "git-remote-refs"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+`,
 		'package.json': '{"name":"git-remote-refs","version":"0.1.0","license":"MIT"}\n',
 		'.github/workflows/publish.yml': readFileSync(
 			join(import.meta.dir, '../fixtures/workflows/multi-job-publish.yml'),
@@ -197,10 +235,17 @@ test('the version controls preserve each file format and submit explicit removal
 	Object.assign(configuration.streams.main, { versionSource, versionFiles });
 	world.github.push(repository, {
 		'.github/beepboop.json': jsonFile(configuration),
-		'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n',
+		'CHANGELOG.md': `\
+# Changelog
+
+## [Unreleased]
+`,
 		'versions.json': '{"releases":[{"1":"v1.0.0"}]}',
 		'versions.yml': 'pkg.with.dots: { version: "1.0.0" }',
-		'versions.toml': '[package]\nversion = "1.0.0"\n',
+		'versions.toml': `\
+[package]
+version = "1.0.0"
+`,
 		VERSION: 'Version 1.0.0\r\n',
 		'release.txt': 'v1.0.0',
 	}, 'Add version file rules');
@@ -228,7 +273,16 @@ test('the CLI and the dashboard keep the saved existingTriggers of an automatic 
 	const repository = world.github.create('octo/shipped', {
 		'package.json': '{"name":"shipped","version":"1.0.0"}',
 		'.github/workflows/ship.yml':
-			'on: push\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish_existing\n        name: Publish\n        run: npm publish\n',
+			`\
+on: push
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish_existing
+        name: Publish
+        run: npm publish
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await discoverSetup(api, repository.name);
@@ -261,7 +315,17 @@ test('the CLI suggests the one publishing step of a chosen workflow for one pack
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
 		'.github/workflows/other.yml':
-			'name: Other\non: workflow_dispatch\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - id: publish\n        name: Publish to npm\n        run: npm publish\n',
+			`\
+name: Other
+on: workflow_dispatch
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish
+        name: Publish to npm
+        run: npm publish
+`,
 	}, 'Add a second publishing workflow');
 	const asked: { message: string; first: string }[] = [];
 	const prompter: PromptEngine = {

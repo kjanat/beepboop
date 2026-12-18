@@ -8,8 +8,17 @@ import { planRelease } from '@/release/domain/planning/managers.ts';
 
 function snapshot(versionSource?: unknown): Snapshot {
 	const files = {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/tool"]\n[workspace.package]\nversion = "9.0.0"\n',
-		'crates/tool/Cargo.toml': '[package]\nname = "tool"\nversion = "1.2.3"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/tool"]
+[workspace.package]
+version = "9.0.0"
+`,
+		'crates/tool/Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.2.3"
+`,
 		'distribution/npm/targets.json': JSON.stringify({
 			scope: '@example',
 			versionSource,

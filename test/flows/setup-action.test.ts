@@ -67,7 +67,9 @@ test('Yarn build suggestions respect the packageManager major version', () => {
 				'package.json': JSON.stringify({ packageManager: `yarn@${version}`, scripts: { build: 'tsdown' } }),
 			}),
 		);
-		expect(offer?.commands).toBe(`yarn install ${install}\nyarn build`);
+		expect(offer?.commands).toBe(`\
+yarn install ${install}
+yarn build`);
 	}
 });
 
@@ -199,7 +201,12 @@ test('an identical build before the reviewed checkout does not satisfy distribut
 test('adoption offers action refs only for action metadata at root or nested paths', async () => {
 	expect(actionReleaseOffer(snapshot({ 'README.md': 'hi' }))).toBeUndefined();
 	for (const path of ['action.yml', 'action.yaml', 'actions/tool/action.yml', 'packages/tool/action.yaml']) {
-		const source = snapshot({ [path]: 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
+		const source = snapshot({ [path]: `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+` });
 		const plan = await preview(source);
 		expect(plan.actionReleaseOffer).toEqual({ manifests: [path], files: [], missing: [], commands: '' });
 		expect(plan.choices.streams.every(stream => stream.actionRelease === undefined)).toBe(true);
@@ -210,22 +217,44 @@ test('adoption offers action refs only for action metadata at root or nested pat
 test('JavaScript entry points resolve against their metadata folder and reject unsafe paths', () => {
 	const source = snapshot({
 		'packages/a/action.yaml':
-			'runs:\n  using: node24\n  main: ./bundle/start.mjs\n  post: bundle/finish.mjs\n  pre: ../../shared/pre.mjs\n',
+			`\
+runs:
+  using: node24
+  main: ./bundle/start.mjs
+  post: bundle/finish.mjs
+  pre: ../../shared/pre.mjs
+`,
 		'packages/a/bundle/finish.mjs': '// saved',
-		'action.yml': 'runs:\n  using: node24\n  main: /absolute.mjs\n  post: ${{ inputs.path }}\n  pre: ../escape.mjs\n',
+		'action.yml': `\
+runs:
+  using: node24
+  main: /absolute.mjs
+  post: \${{ inputs.path }}
+  pre: ../escape.mjs
+`,
 		'package.json': JSON.stringify({ private: true, packageManager: 'bun@1.4.4', scripts: { build: 'tsdown' } }),
 	});
 	expect(actionReleaseOffer(source)).toEqual({
 		manifests: ['action.yml', 'packages/a/action.yaml'],
 		files: ['packages/a/bundle/finish.mjs', 'packages/a/bundle/start.mjs', 'shared/pre.mjs'],
 		missing: ['packages/a/bundle/start.mjs', 'shared/pre.mjs'],
-		commands: 'bun install --frozen-lockfile\nbun run build',
+		commands: `\
+bun install --frozen-lockfile
+bun run build`,
 	});
 });
 
 test('composite and Docker actions can adopt immutable patch releases and dependent major/minor refs', async () => {
-	for (const runs of ['using: composite\n  steps: []', 'using: docker\n  image: Dockerfile']) {
-		const source = snapshot({ 'action.yml': `name: Tool\nruns:\n  ${runs}\n` });
+	for (const runs of [`\
+using: composite
+  steps: []`, `\
+using: docker
+  image: Dockerfile`]) {
+		const source = snapshot({ 'action.yml': `\
+name: Tool
+runs:
+  ${runs}
+` });
 		const plan = await preview(source, {
 			streams: [{
 				name: defaultStreamName,
@@ -258,7 +287,12 @@ test('composite and Docker actions can adopt immutable patch releases and depend
 });
 
 test('an action-only stream retains its selected prefix across patch, minor and major refs', async () => {
-	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
+	const source = snapshot({ 'action.yml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+` });
 	const plan = await preview(source, {
 		streams: [{
 			name: streamName('tool'),
@@ -278,7 +312,12 @@ test('an action-only stream retains its selected prefix across patch, minor and 
 });
 
 test('adopting action aliases blocks an unrelated aliases operation without replacing it', async () => {
-	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
+	const source = snapshot({ 'action.yml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+` });
 	const choices: SetupChoices = {
 		streams: [{
 			name: defaultStreamName,
@@ -312,7 +351,12 @@ test('adopting action aliases blocks an unrelated aliases operation without repl
 test('switching an existing managed source action to distribution inserts the chosen build before publication', async () => {
 	for (const shared of [false, true]) {
 		const source = snapshot({
-			'action.yml': 'name: Tool\nruns:\n  using: node24\n  main: main.mjs\n',
+			'action.yml': `\
+name: Tool
+runs:
+  using: node24
+  main: main.mjs
+`,
 			'main.mjs': 'original',
 			'package.json': JSON.stringify({ private: true, packageManager: 'bun@1.4.4', scripts: { build: 'tsdown' } }),
 		});
@@ -348,7 +392,9 @@ test('switching an existing managed source action to distribution inserts the ch
 			...source.files,
 			...Object.fromEntries(first.edits.map(edit => [edit.path, edit.after])),
 		});
-		const commands = 'bun install --frozen-lockfile\nbun run build';
+		const commands = `\
+bun install --frozen-lockfile
+bun run build`;
 		const plan = await preview(adopted, {
 			streams: [{
 				...defined(first.choices.streams[0]),
@@ -369,7 +415,13 @@ test('switching an existing managed source action to distribution inserts the ch
 
 test('distribution adoption publishes the reviewed file list and builds using packageManager', async () => {
 	const source = snapshot({
-		'action.yaml': 'name: Tool\nruns:\n  using: node24\n  main: output/start.mjs\n  post: output/finish.mjs\n',
+		'action.yaml': `\
+name: Tool
+runs:
+  using: node24
+  main: output/start.mjs
+  post: output/finish.mjs
+`,
 		'package.json': JSON.stringify({
 			name: 'tool',
 			version: '1.0.0',
@@ -469,7 +521,12 @@ test('distribution adoption publishes the reviewed file list and builds using pa
 });
 
 test('a new stream beside a configured one gets its own default prefix', async () => {
-	const source = snapshot({ 'action.yml': 'name: Tool\nruns:\n  using: composite\n  steps: []\n' });
+	const source = snapshot({ 'action.yml': `\
+name: Tool
+runs:
+  using: composite
+  steps: []
+` });
 	const first = await preview(source, {
 		streams: [{
 			name: defaultStreamName,
