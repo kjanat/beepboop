@@ -57,3 +57,10 @@ test('a cancelled release job reports unfinished publications as cancelled and k
 		['jsr', 'failed'],
 	]);
 });
+
+test('the CLI reports both publications from the approved checkout when the workflow branch advances', async () => {
+	expect(await report({ GITHUB_SHA: 'b'.repeat(40), NPM_OUTCOME: 'success', JSR_OUTCOME: 'success' })).toEqual([
+		['npm', 'succeeded'],
+		['jsr', 'succeeded'],
+	]);
+});

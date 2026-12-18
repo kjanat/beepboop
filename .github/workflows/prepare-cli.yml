@@ -16,28 +16,47 @@ concurrency:
   group: cli-prepare-${{ inputs.beepboop_execution_id }}
   cancel-in-progress: false
 jobs:
-  prepare:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: kjanat/mise-action@v6
-
-      - uses: kjanat/beepboop/actions/begin@v1
+      - &begin
+        uses: kjanat/beepboop/actions/begin@v1
         id: release
         with: { execution-id: "${{ inputs.beepboop_execution_id }}", stream: cli, operation: prepare }
 
-      - name: Checkout planned source
+      - &source
+        name: Checkout planned source
         uses: actions/checkout@v7
         with: { ref: "${{ fromJSON(steps.release.outputs.context).sourceSha }}", persist-credentials: false }
 
-      - name: Apply release changes
+      - &apply
+        name: Apply release changes
         uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: apply, context: &ctx "${{ steps.release.outputs.context }}" }
 
+      - uses: kjanat/mise-action@v6
+        if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
       - run: bun install
-      - run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate') }}
+        if: *verify
+      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        if: *verify
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test
+    steps:
+      - *begin
+      - *source
+      - uses: kjanat/mise-action@v6
+      - *apply
+      - run: bun install
+      - if: *verify
+        run: run -pk check lint purl:check schema:check actions:check boundaries
+      - run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate:cli') }}
 
       - name: Submit release changes
         uses: kjanat/beepboop/actions/prepare@v1
