@@ -114,13 +114,7 @@ export function tagRefs(github: GitHubRequests, name: string, token: string): Ef
 				owner,
 				name: repository,
 				after,
-			}).pipe(
-				Effect.mapError(error =>
-					error.problem.code === 'invalid'
-						? precondition('GitHub tag discovery returned missing or invalid repository/ref data')
-						: error
-				),
-			);
+			});
 			const { nodes, pageInfo } = response.repository.refs;
 			for (const { name: tag, target } of nodes) {
 				let peeled = target;

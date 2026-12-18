@@ -181,9 +181,9 @@ test.each([
 		'api.github.com',
 		request => new URL(request.url).pathname === '/graphql' ? Response.json(answer) : world.github.handle(request),
 	);
-	const result = await Effect.runPromiseExit(
-		new RepositoryGateway(world.env, Number(world.env.OWNER_ID)).tagRefs(repository.name, repository.id),
-	);
-	expect(result._tag).toBe('Failure');
-	expect(JSON.stringify(result)).toContain('missing or invalid repository/ref data');
+	const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
+	const error = await Effect.runPromise(Effect.flip(gateway.tagRefs(repository.name, repository.id)));
+	expect(error.problem).toMatchObject({ code: 'upstream', service: 'github' });
+	expect(error.message).toContain('TagRefs');
+	expect(error.cause).toMatchObject({ _tag: 'GraphQLSchemaError', stage: 'response' });
 });
