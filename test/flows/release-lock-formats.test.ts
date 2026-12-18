@@ -105,3 +105,27 @@ dependencies = [{ name = "widget", version = "1.0.0rc1", source = { editable = "
 	expect(updateUvLock('uv.lock', source, [edit])).toBe(source.replaceAll('1.0.0rc1', normalized));
 	expect(updateUvLock('uv.lock', source.replace('rc1', 'rc3'), [edit])).toBeUndefined();
 });
+
+test('Bun selects the workspace-specific binding before the global workspace link', () => {
+	const consumer = {
+		path: 'packages/app/package.json',
+		before: '{"name":"@team/consumer","dependencies":{"widget":"^1.0.0"}}',
+		after: '{"name":"@team/consumer","dependencies":{"widget":"^2.0.0"}}',
+	};
+	const source = (nested?: unknown[]) => JSON.stringify({
+		workspaces: { 'packages/app': JSON.parse(consumer.before), widget: JSON.parse(widget.before) },
+		packages: { widget: ['widget@workspace:widget'], '@team/consumer/widget': nested },
+	});
+	const update = (lock: string) => updateJavascriptLock('bun.lock', lock, [widget, consumer], {});
+	expect(update(source(['widget@1.0.0', '', {}, 'sha512-test']))).toBeUndefined();
+	expect(update(source())).toBe(source().replaceAll('1.0.0', '2.0.0'));
+});
+
+test.each([
+	'# yarn lockfile v1\n\n"widget@file:./widget":\n  version "1.0.0"\n',
+	'__metadata:\n  version: 8\n"widget@file:./widget":\n  version: 1.0.0\n  resolution: "widget@file:./widget#./widget::hash=abc"\n  checksum: xyz\n',
+])('a Yarn file copy requires regeneration even when the descriptor did not change (%#)', source => {
+	expect(updateJavascriptLock('yarn.lock', source, [widget], {
+		'package.json': '{"dependencies":{"widget":"file:./widget"}}',
+	})).toBeUndefined();
+});

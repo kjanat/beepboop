@@ -252,16 +252,16 @@ function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readon
 	const changed = new Set([...manifests, ...(versions?.keys() ?? [])]);
 	const graphs = new Map<string, ReturnType<typeof localCargoGraph>>();
 	const required = new Set<string>();
-	const overrides = new Set<string>();
+	const needsResolver = new Set<string>();
 	for (const path of cargoLocks) {
 		const graph = localCargoGraph(snapshot, path);
-		if (changesCargoOverride(snapshot, path, changed)) overrides.add(path);
+		if (changesCargoOverride(snapshot, path, changed)) needsResolver.add(path);
 		else if ([...changed].some(manifest => graph.reached.has(manifest))) required.add(path);
 		else if (graph.complete) continue;
 		graphs.set(path, graph);
 		affected.add(path);
 	}
-	return { affected, versions, graphs, required, overrides };
+	return { affected, versions, graphs, required, needsResolver };
 }
 
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
@@ -271,7 +271,7 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 function inspectLocks(
 	snapshot: Snapshot,
 	edits: Edit[],
-	{ affected, versions, graphs, required, overrides }: ReturnType<typeof lockScope>,
+	{ affected, versions, graphs, required, needsResolver }: ReturnType<typeof lockScope>,
 	notify?: (message: string) => void,
 ) {
 	const unread = new Set<string>();
@@ -282,13 +282,14 @@ function inspectLocks(
 			unread.add(path);
 			continue;
 		}
-		if (overrides.has(path)) continue;
+		if (needsResolver.has(path)) continue;
+		const defer = () => needsResolver.add(path);
 		const graph = graphs.get(path);
 		const after = graph
-			? versions && updateCargoLock(before, versions, graph)
+			? versions && updateCargoLock(before, versions, graph, defer)
 			: path.endsWith('uv.lock')
 			? updateUvLock(path, before, edits)
-			: updateJavascriptLock(path, before, edits, snapshot.files);
+			: updateJavascriptLock(path, before, edits, snapshot.files, defer);
 		if (after === undefined || (required.has(path) && after === before)) continue;
 		// Managed preparation reads the edited file back through GitHub Contents.
 		if (after !== before && new TextEncoder().encode(after).length > 1_048_576) {
@@ -375,7 +376,7 @@ export const planLocks = Effect.fn('planLocks')(
 		const { unresolved, unread } = inspectLocks(snapshot, edits, scope, notify);
 		if (!unresolved.length) return;
 		const resolutions = unresolved.filter(path => !unread.has(path));
-		const invalid = resolutions.filter(path => !scope.overrides.has(path));
+		const invalid = resolutions.filter(path => !scope.needsResolver.has(path));
 		if (invalid.length) {
 			const changed = Result.try(() => edits.some(constraintsChanged));
 			if (!Result.isSuccess(changed) || !changed.success) {

@@ -66,10 +66,20 @@ export function resolveJavascriptDirectory(base: string, ref: string): string | 
 	}
 }
 
-function localBinding(root: string, entries: Record<string, unknown>, key: string, pin: Pin, bun: boolean) {
+function localBinding(
+	root: string,
+	entries: Record<string, unknown>,
+	key: string,
+	pin: Pin,
+	bun: boolean,
+	consumer?: string,
+) {
 	const peer = pin.section === 'peerDependencies';
 	if (bun) {
-		const resolution = entries[pin.name];
+		// Bun keys nested bindings by the package name, not the workspace directory.
+		if (key && !consumer) return false;
+		const nested = key ? `${consumer}/${pin.name}` : pin.name;
+		const resolution = entries[Object.hasOwn(entries, nested) ? nested : pin.name];
 		if (resolution === undefined) return peer;
 		const locator = Array.isArray(resolution) ? resolution[0] : undefined;
 		const prefix = `${pin.name}@workspace:`;
@@ -132,7 +142,16 @@ function jsonLock(source: string, root: string, changes: Map<string, Change>, bu
 		}
 		set([table, key, 'version'], change.old, change.next);
 		for (const pin of change.pins) {
-			if (!localBinding(root, bindings, key, pin, bun)) return;
+			if (
+				!localBinding(
+					root,
+					bindings,
+					key,
+					pin,
+					bun,
+					change.name ?? (typeof entry.name === 'string' ? entry.name : undefined),
+				)
+			) return;
 			set([table, key, pin.section, pin.name], pin.old, pin.next);
 		}
 	}
@@ -236,11 +255,21 @@ export function updateJavascriptLock(
 	source: string,
 	edits: readonly Edit[],
 	files: Snapshot['files'],
+	needsResolver?: () => void,
 ): string | undefined {
 	try {
 		const changes = changesFor(edits);
 		if (!changes || !source.trim()) return;
 		const root = parentDirectory(path);
+		// File copies embed versions and, in modern Yarn, content hashes. A
+		// version-only edit changes those even with an unchanged descriptor.
+		if (
+			path.endsWith('yarn.lock') && source.includes('@file:')
+			&& [...changes.values()].some(change => !change.name || source.includes(`${change.name}@file:`))
+		) {
+			needsResolver?.();
+			return;
+		}
 		if (path.endsWith('yarn.lock') && /^# yarn lockfile v1\s*$/m.test(source)) {
 			return classicWorkspace(source, root, changes, files);
 		}

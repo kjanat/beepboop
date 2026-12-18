@@ -445,3 +445,42 @@ test('Yarn combines both consumers’ range changes in one workspace resolution 
 	);
 	expect(files['yarn.lock']).toBe(source.replaceAll('1.0.0', '1.1.0'));
 });
+
+test('a Cargo bump cannot collapse distinct local and git sources into one dependency reference', () => {
+	const before = '[package]\nname="widget"\nversion="1.0.0"';
+	const input = snapshot({
+		'Cargo.toml': before,
+		'Cargo.lock': `version = 4
+[[package]]
+name = "app"
+version = "1.0.0"
+dependencies = ["widget 1.0.0", "widget 2.0.0"]
+[[package]]
+name = "widget"
+version = "1.0.0"
+[[package]]
+name = "widget"
+version = "2.0.0"
+source = "git+https://example.com/widget#123"
+`,
+	});
+	const edits = [{ path: 'Cargo.toml', before, after: before.replace('1.0.0', '2.0.0') }];
+	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
+	expect(edits).toHaveLength(1);
+});
+
+test.each(['patch.crates-io', 'replace'])('Cargo follows the dependencies of a local %s target', table => {
+	const key = table === 'replace' ? '"helper:1.0.0"' : 'helper';
+	const lock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const files = managedBump(
+		{
+			'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
+			'helper/Cargo.toml': '[package]\nname="helper"\nversion="1.0.0"\n[dependencies]\nwidget={path=".."}',
+			'consumer/Cargo.toml': `[package]\nname="app"\n[dependencies]\nhelper="1"\n[${table}]\n${key}={path="../helper"}`,
+			'consumer/Cargo.lock': lock,
+		},
+		['Cargo.toml'],
+		['consumer/Cargo.lock'],
+	);
+	expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+});

@@ -100,6 +100,10 @@ export function cargoVersionChanges(snapshot: Snapshot, edits: readonly Edit[]) 
 
 const manifestPath = (directory: string) => directory ? `${directory}/Cargo.toml` : 'Cargo.toml';
 
+function overrideTables(root: Record<string, unknown> | undefined) {
+	return [object(root?.replace), ...Object.values(object(root?.patch)).map(object)];
+}
+
 export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 	const reached = new Set<string>();
 	const directory = parentDirectory(lockfile);
@@ -130,7 +134,11 @@ export function localCargoGraph(snapshot: Snapshot, lockfile: string) {
 		const inheritsHere = lookup
 			? !lookup.escaped && lookup.path === directory
 			: path === workspaceRoot || (base.startsWith(prefix) && members(base.slice(prefix.length)));
-		for (const table of dependencyTables(manifest, false)) {
+		const tables = dependencyTables(manifest, false);
+		// Cargo only honors overrides at the workspace root. Their targets
+		// can themselves depend on changed crates by unversioned paths.
+		if (path === workspaceRoot) tables.push(...overrideTables(manifest));
+		for (const table of tables) {
 			for (const [name, value] of Object.entries(table)) {
 				const dependency = object(value);
 				const inherited = dependency.workspace === true;
@@ -159,8 +167,7 @@ export function changesCargoOverride(
 ) {
 	const directory = parentDirectory(lockfile);
 	const root = tomlTable(snapshot.files[manifestPath(directory)]);
-	const overrides = [object(root?.replace), ...Object.values(object(root?.patch)).map(object)];
-	return overrides.some(table => Object.values(table).some(value => {
+	return overrideTables(root).some(table => Object.values(table).some(value => {
 		const location = object(value).path;
 		if (typeof location !== 'string') return false;
 		const target = walkRelative(directory, location);
@@ -172,6 +179,7 @@ export function updateCargoLock(
 	source: string,
 	changes: ReadonlyMap<string, PackageChange>,
 	graph: ReturnType<typeof localCargoGraph>,
+	needsResolver?: () => void,
 ): string | undefined {
 	const lock = tomlTable(source);
 	if (
@@ -203,6 +211,11 @@ export function updateCargoLock(
 		);
 		const entry = local[0];
 		if (local.length !== 1 || !entry) return;
+		// Cargo must add source qualifiers to every newly ambiguous reference.
+		if (entries.some(other => other !== entry && other.name === name && other.version === change.after)) {
+			needsResolver?.();
+			return;
+		}
 		entry.version = change.after;
 		refs.set(`${name} ${change.before}`, `${name} ${change.after}`);
 	}
