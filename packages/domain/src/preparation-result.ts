@@ -3,6 +3,12 @@ import type { AutoMergeMethod, VersionLanding } from '@/domain/setup-terms.ts';
 import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 
+export interface PreparationMerge {
+	readonly sha: string;
+	readonly head: string;
+	readonly manuallyMergedByOwner: boolean;
+}
+
 export type AutoMerge =
 	| { method: AutoMergeMethod; state: 'enabled' }
 	| { method: AutoMergeMethod; state: 'refused'; note: string };

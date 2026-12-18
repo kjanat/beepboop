@@ -3,7 +3,7 @@ import { GraphQL } from 'effect/graphql';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
-import type { AutoMerge, PreparationResult } from '@/domain/preparation-result.ts';
+import type { AutoMerge, PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
@@ -319,24 +319,6 @@ export function releaseSetTargets(
 	});
 }
 
-/** Bind release execution to the merged version PR. */
-function mergedPreparationPull(
-	gateway: RepositoryGateway,
-	repository: string,
-	repositoryId: number,
-	result: { url: string; head: string },
-	token: string,
-): Effect.Effect<{ mergeSha: string; base: string; defaultBranch: string; head: string }, DomainError> {
-	return Effect.gen(function*() {
-		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
-		const { number, base } = pull;
-		const mergeSha = pull.merged === true ? yield* gateway.mergeCommit(repository, number, token) : undefined;
-		if (!mergeSha) {
-			return yield* precondition('The version PR is not merged');
-		}
-		return { mergeSha, base: base.ref, defaultBranch: base.repo.default_branch, head: pull.head.sha };
-	});
-}
 export function preparedSnapshot(
 	gateway: RepositoryGateway,
 	repository: string,
@@ -354,43 +336,79 @@ export function preparedSnapshot(
 		return { snapshot, workflowBranch: target === merged ? undefined : branch };
 	});
 }
+const PreparationMergeTimeline = GraphQL.query('PreparationMergeTimeline', {
+	document: `query PreparationMergeTimeline($id: ID!) {
+		node(id: $id) {
+			... on PullRequest {
+				timelineItems(last: 2, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, MERGED_EVENT]) {
+					nodes { __typename ... on MergedEvent { commit { oid } } }
+				}
+			}
+		}
+	}`,
+	variables: { id: Schema.String },
+	result: mutableStruct({
+		node: mutableStruct({
+			timelineItems: mutableStruct({
+				nodes: mutableArray(mutableStruct({
+					__typename: Schema.String,
+					commit: Schema.optional(Schema.NullOr(mutableStruct({ oid: Schema.String }))),
+				})),
+			}),
+		}),
+	}),
+});
+
+// A completed automatic merge can have an empty live auto_merge field.
+// Match the actual merge commit and its most recent automation event.
+const manualMerge = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	token: string,
+	id: string,
+	mergeSha: string,
+	prior?: AutoMerge,
+) {
+	const timeline = yield* gateway.graphql(token, PreparationMergeTimeline, { id });
+	const events = timeline.node.timelineItems.nodes;
+	const merged = events.at(-1);
+	if (merged?.__typename !== 'MergedEvent' || merged.commit?.oid !== mergeSha) return false;
+	const previous = events.at(-2);
+	return previous ? previous.__typename === 'AutoMergeDisabledEvent' : prior?.state !== 'enabled';
+});
+
 export function preparationMerge(
 	gateway: RepositoryGateway,
 	repository: string,
 	repositoryId: number,
-	result: { url: string; head: string },
+	result: Extract<PreparationResult, { kind: 'pull-request' }>,
 	target: string,
-): Effect.Effect<{ sha: string; extended: boolean } | undefined, DomainError> {
+	purpose: 'start' | 'lineage',
+): Effect.Effect<PreparationMerge | undefined, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
-		const pull = yield* mergedPreparationPull(gateway, repository, repositoryId, result, token);
-		if (pull.base !== pull.defaultBranch) return undefined;
-		const extended = pull.head !== result.head;
-		if (extended) {
-			const carried = yield* readEndpoint(
-				gateway,
-				comparisonSchema,
-				token,
-				'GET /repos/{owner}/{repo}/compare/{basehead}',
-				{
-					...restRepository(repository),
-					basehead: `${yield* Effect.fromResult(sha(result.head))}...${yield* Effect.fromResult(sha(pull.head))}`,
-				},
-			);
-			if (carried.status !== 'ahead') {
-				return yield* precondition('The merged version PR no longer carries its version commit');
-			}
-		}
+		const pull = yield* versionPull(gateway, repository, repositoryId, result, token);
+		if (pull.base.ref !== pull.base.repo.default_branch) return undefined;
+		const mergeSha = pull.merged ? yield* gateway.mergeCommit(repository, pull.number, token) : undefined;
+		if (!mergeSha) return yield* precondition('The version PR is not merged');
 		const comparison = yield* readEndpoint(
 			gateway,
 			comparisonSchema,
 			token,
 			'GET /repos/{owner}/{repo}/compare/{basehead}',
-			{ ...restRepository(repository), basehead: `${pull.mergeSha}...${yield* Effect.fromResult(sha(target))}` },
+			{ ...restRepository(repository), basehead: `${mergeSha}...${yield* Effect.fromResult(sha(target))}` },
 		);
-		return comparison.status === 'identical' || comparison.status === 'ahead'
-			? { sha: pull.mergeSha, extended }
-			: undefined;
+		if (comparison.status !== 'identical' && comparison.status !== 'ahead') return undefined;
+		const edited = pull.head.sha !== result.head;
+		if (
+			edited && purpose === 'lineage'
+			&& !(yield* gateway.contains(repository, repositoryId, result.head, pull.head.sha))
+		) return undefined;
+		return {
+			sha: mergeSha,
+			head: pull.head.sha,
+			manuallyMergedByOwner: edited && purpose === 'start' && !pull.auto_merge && pull.merged_by?.id === gateway.ownerId
+				&& (yield* manualMerge(gateway, token, pull.node_id, mergeSha, result.autoMerge)),
+		};
 	});
 }
 /** Resume only the exact commit checkpointed before branch publication. */

@@ -70,7 +70,7 @@ async function configured(publishWhen: PublishWhen, lint = false) {
 async function squashedVersionPr(publishWhen: PublishWhen, lint = false) {
 	const { repository, api } = await configured(publishWhen, lint);
 	const request = { repositoryId: repository.id, stream: 'main', version: '1.0.1' };
-	expect((await prepareRelease(api, request)).prepared.status).toBe(200);
+	expect((await prepareRelease(api, request, { start: false })).prepared.status).toBe(200);
 	await world.wait(16_000);
 	const pull = one(repository.pulls, 'version PR');
 	world.github.push(repository, { 'CHANGELOG.md': '# 1.0.1\n\nNotes.\n' }, 'Write the release notes', pull.head.ref);
@@ -136,7 +136,7 @@ async function publishTagged(repository: Repository, api: Api, releaseExecution:
 }
 
 for (const publishWhen of ['version-pr-merged', 'approved-in-beepboop', 'version-commit-pushed'] as const) {
-	test(`a squash-merged version PR with a commit of its own follows publishWhen ${publishWhen}`, async () => {
+	test(`a squash-merged version PR prepared without starting follows publishWhen ${publishWhen}`, async () => {
 		const { repository, api, merged } = await squashedVersionPr(publishWhen);
 		passChecks(repository, merged.sha);
 		await pushed(repository);

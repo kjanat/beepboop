@@ -29,6 +29,7 @@ export interface Pull {
 	state: 'open' | 'closed';
 	merged: boolean;
 	mergeSha?: string;
+	mergedById?: number | null;
 	title: string;
 	body: string;
 	labels: string[];
@@ -37,6 +38,7 @@ export interface Pull {
 	author?: string;
 	edits?: { editor: string; body: string }[];
 	autoMerge?: string;
+	lastMergeEvent?: string;
 	comments?: string[];
 }
 export interface Run {
@@ -485,6 +487,17 @@ export class FakeGitHub {
 				}
 				return json({ data: { updateRefs: { clientMutationId: null } } });
 			}
+			if (stringField(body, 'operationName') === 'PreparationMergeTimeline') {
+				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
+				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
+				if (!repository) return json({ data: null, errors: [{ message: 'Repository not found' }] });
+				const pull = this.pull(repository, Number(number));
+				const nodes = [
+					...(pull.lastMergeEvent ? [{ __typename: pull.lastMergeEvent }] : []),
+					...(pull.merged ? [{ __typename: 'MergedEvent', commit: { oid: pull.mergeSha } }] : []),
+				];
+				return json({ data: { node: { timelineItems: { nodes } } } });
+			}
 			if (stringField(body, 'operationName') === 'DisablePullRequestAutoMerge') {
 				const [, repositoryId, number] = /^PR_(\d+)_(\d+)$/.exec(stringField(variables, 'id')) ?? [];
 				const repository = [...this.repositories.values()].find(entry => entry.id === Number(repositoryId));
@@ -518,6 +531,7 @@ export class FakeGitHub {
 					});
 				}
 				pull.autoMerge = method;
+				pull.lastMergeEvent = 'AutoMergeEnabledEvent';
 				return json({
 					data: {
 						enablePullRequestAutoMerge: { pullRequest: { autoMergeRequest: { mergeMethod: pull.autoMerge } } },
@@ -977,6 +991,7 @@ export class FakeGitHub {
 		repository.refs.set(`heads/${repository.defaultBranch}`, commit.sha);
 		pull.state = 'closed';
 		pull.merged = true;
+		pull.mergedById = ownerId;
 		pull.mergeSha = commit.sha;
 		return commit;
 	}
@@ -1124,6 +1139,7 @@ export class FakeGitHub {
 			html_url: `https://github.com/${repository.name}/pull/${pull.number}`,
 			state: pull.state,
 			merged: pull.merged,
+			merged_by: pull.mergedById == null ? null : { id: pull.mergedById },
 			merged_at: pull.merged ? '2026-01-01T00:00:00Z' : null,
 			title: pull.title,
 			body: pull.body,

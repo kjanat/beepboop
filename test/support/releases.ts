@@ -19,7 +19,7 @@ export interface ReleaseRequest {
 export async function prepareRelease(
 	api: Api,
 	request: ReleaseRequest,
-	preparation: { versionPrMerge?: VersionPrMerge } = {},
+	preparation: { versionPrMerge?: VersionPrMerge; start?: boolean } = {},
 ): Promise<{ plan: Reply; prepared: Reply }> {
 	const plan = await api('/api/releases/plan', request);
 	const prepared = await api('/api/releases/prepare', {
@@ -27,7 +27,7 @@ export async function prepareRelease(
 		...preparation,
 		sourceSha: text(plan.body, 'sourceSha'),
 		planId: text(plan.body, 'planId'),
-		start: field(plan.body, 'starts') === true,
+		start: preparation.start ?? (field(plan.body, 'starts') === true),
 	});
 	return { plan, prepared };
 }

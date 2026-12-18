@@ -710,9 +710,14 @@ Applying the workflow edit does not retry or publish the release.
 
 Starting a release also publishes it. Beepboop runs the version bump, the
 publication, the binaries, the tags and the GitHub release, and nothing asks
-again. A commit added to the version PR before the merge ends that: the
-release then follows `release.publishWhen`. Failing checks or package metadata problems stop the release with a
-reason on the executions page. Starting the same version again restarts a stopped
+again for the prepared revision. The configured GitHub owner can also
+merge an edited version PR manually to authorize the changes. Disable
+auto-merge before merging by hand. Beepboop verifies the merge commit and
+the last automation event on GitHub. Ordinary `version-pr-merged` approval
+requires the prepared commit to remain in the PR branch history. Beepboop
+checks and publishes the merge commit. Failing checks or package metadata
+problems stop the release and appear on the executions page.
+Starting the same version again restarts a stopped
 release whose workflow has not run yet, and Retry on the executions page does the same.
 
 When the commit signature, a check, the commit status or package metadata
@@ -866,7 +871,8 @@ lockfile regeneration. When Beepboop updates an existing preparation branch, it
 checks the branch head and the generated file contents. Manual edits produce a
 conflict for review.
 
-Merge the version PR. With `approved-in-beepboop`, publish the release
+Merge the version PR. If you prepared without starting and use
+`approved-in-beepboop`, publish the release
 commit in the dashboard. Repeating an operation for the same release attaches
 to its existing execution. You can retry failed jobs from the execution page.
 An ambiguous workflow dispatch offers reconciliation. If a release was
@@ -876,9 +882,14 @@ again.
 A release is the commit that set its version: the merge of the version PR, the
 version commit Beepboop pushed, or the first pushed commit with the new
 version. Commits you add to the version PR before you merge it belong to that
-release. A started release whose version PR gained such commits follows
-`release.publishWhen` instead of publishing on merge. The checks, the approval
-and the version tag all use the release commit.
+release. The start applies to the recorded head of that PR, stream and
+version. After edits, a rebase or a force-push, only a manual merge by
+the configured GitHub owner can authorize the changed head through that
+start. Beepboop verifies the owner's numeric GitHub ID. A changed head
+never inherits `--force`. Automatic merges, unknown or different mergers
+of edited PRs, changes of version, other PRs and releases prepared without
+starting follow `release.publishWhen`. The checks, the approval and the version tag all use
+the release commit.
 
 A later commit on the default branch creates no other release of the version
 when it leaves the stream's manifests, `versionFiles`, workflow files, the

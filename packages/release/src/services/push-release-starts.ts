@@ -8,7 +8,7 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import type { PreparationResult } from '@/domain/preparation-result.ts';
+import type { PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -59,9 +59,10 @@ export interface PushReleaseStartPorts {
 	readonly preparationMerge: (
 		repository: string,
 		repositoryId: number,
-		result: Pick<PreparationResult, 'url' | 'head'>,
+		result: Extract<PreparationResult, { kind: 'pull-request' }>,
 		target: string,
-	) => Effect.Effect<{ sha: string; extended: boolean } | undefined, DomainError>;
+		purpose: 'start' | 'lineage',
+	) => Effect.Effect<PreparationMerge | undefined, DomainError>;
 	readonly unchangedSince: (
 		repository: string,
 		repositoryId: number,
@@ -110,12 +111,20 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { started, result } of results) {
 				if (!started) continue;
-				const merge = result.kind === 'commit'
-					? (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target))
-						? { sha: result.head, extended: false }
-						: undefined
-					: yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
-				if (merge && !merge.extended) return { sha: merge.sha, started };
+				if (result.kind === 'commit') {
+					if (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target)) {
+						return { sha: result.head, started };
+					}
+					continue;
+				}
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start');
+				if (!merge) continue;
+				if (merge.head === result.head) return { sha: merge.sha, started };
+				// Only a deliberate owner merge authorizes an edited head. A force
+				// override applies exclusively to the originally prepared revision.
+				if (merge.manuallyMergedByOwner) {
+					return { sha: merge.sha, started: { via: started.via, actor: started.actor } };
+				}
 			}
 			return undefined;
 		}).pipe(
@@ -136,13 +145,14 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { result } of results) {
 				if (result.kind === 'commit') continue;
-				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target).pipe(
-					recover(error =>
-						logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
-							Effect.as(undefined),
-						)
-					),
-				);
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'lineage')
+					.pipe(
+						recover(error =>
+							logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
+								Effect.as(undefined),
+							)
+						),
+					);
 				if (merge) return merge.sha;
 			}
 			return undefined;
