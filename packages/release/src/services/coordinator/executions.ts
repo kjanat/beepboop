@@ -172,12 +172,36 @@ export class Executions extends Context.Service<Executions, {
 						scopes.add(versionScope(member.repositoryId, member.stream, group.version));
 					}
 				}
-				return yield* Effect.forEach(scopes, scope => Effect.gen(function*() {
+				const writes: Write[] = [];
+				const previous = new Set<string>();
+				for (const scope of scopes) {
 					const prior = (yield* storage.get(Keys.releaseStopped, scope)) ?? [];
+					for (const hold of prior) {
+						if (hold.owner !== owner) continue;
+						for (const id of hold.events) previous.add(id);
+					}
 					const holds = prior.filter(hold => hold.owner !== owner);
 					if (events) holds.push({ owner, events: scope === owner ? events : [] });
-					return Keyspace.write(Keys.releaseStopped, scope, holds);
-				}));
+					writes.push(
+						holds.length
+							? Keyspace.write(Keys.releaseStopped, scope, holds)
+							: Keyspace.remove(Keys.releaseStopped, scope),
+					);
+				}
+				// Index only the changes, retaining any other owner of the same event.
+				const next = new Set(events);
+				for (const id of new Set([...previous, ...next])) {
+					if (previous.has(id) === next.has(id)) continue;
+					const owners = new Set(yield* storage.get(Keys.releaseEventHeld, id));
+					if (next.has(id)) owners.add(owner);
+					else owners.delete(owner);
+					writes.push(
+						owners.size
+							? Keyspace.write(Keys.releaseEventHeld, id, [...owners])
+							: Keyspace.remove(Keys.releaseEventHeld, id),
+					);
+				}
+				return writes;
 			});
 			const put = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -190,6 +214,7 @@ export class Executions extends Context.Service<Executions, {
 				if (reopening) {
 					delete execution.releaseCancelledBy;
 					delete execution.releaseStopScope;
+					delete execution.stopProgress;
 					if (execution.releaseSet) delete execution.releaseSet.workflowError;
 				} else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
 					return yield* precondition(releaseCancelled);
@@ -215,6 +240,7 @@ export class Executions extends Context.Service<Executions, {
 					for (const sibling of members) {
 						if (sibling.id === execution.id) continue;
 						const { releaseCancelledBy: _stopped, releaseStopScope: _scope, ...value } = sibling;
+						delete value.stopProgress;
 						if (value.releaseSet) delete value.releaseSet.workflowError;
 						lifted.push({ execution: value, previous: sibling });
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });

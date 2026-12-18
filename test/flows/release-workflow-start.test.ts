@@ -105,3 +105,60 @@ test.each(['running', 'errored'])(
 		expect((await stored('release')).releaseSet?.workflowError).toBeUndefined();
 	},
 );
+
+test.each(['restart reply', 'GitHub rerun', 'commit', 'commit reply'])(
+	'when the %s fails after restart, the Workflow only runs if Retry committed',
+	async failure => {
+		const { repository, preparation, workflowId, operation, stored, transport, idle } = await releaseSet(world);
+		await world.wait(1_000);
+		await idle();
+		const id = operation('build').id;
+		const build = lastRun(repository, 'build.yml');
+		await call(routes.executionsCancel, { id, scope: 'release' }, transport);
+		const retry = () => call(routes.executionsRecover, { id, recovery: 'retry' }, transport);
+		const instance = world.releaseWorkflow.instances.get(workflowId);
+		if (!instance) throw new Error('Missing release Workflow');
+		if (failure === 'restart reply') {
+			const handle = await world.releaseWorkflow.get(workflowId);
+			const restart = handle.restart.bind(handle);
+			spyOn(handle, 'restart').mockImplementationOnce(async () => {
+				await restart();
+				throw new Error('Restart reply lost');
+			});
+			spyOn(world.releaseWorkflow, 'get').mockResolvedValueOnce(handle);
+		} else if (failure === 'GitHub rerun') {
+			world.network.serve('api.github.com', request =>
+				new URL(request.url).pathname.endsWith('/rerun-failed-jobs')
+					? new Response(null, { status: 422 })
+					: world.github.handle(request));
+		} else {
+			const storage = world.coordinators.instance(String(repository.id)).storage;
+			const transaction = storage.transaction.bind(storage);
+			spyOn(storage, 'transaction').mockImplementationOnce(async closure => {
+				// Recovery removes the last version hold in the same transaction.
+				// Losing the response after commit must not simulate a rollback.
+				if (failure === 'commit reply') await transaction(closure);
+				throw new Error('Recovery write interrupted');
+			});
+		}
+		await expect(retry()).rejects.toThrow();
+		expect(instance.restarts).toBe(1);
+		const reran = failure === 'commit' || failure === 'commit reply';
+		expect(build.attempt).toBe(reran ? 2 : 1);
+		const committed = failure === 'commit reply';
+		if (committed) await idle();
+		expect(await world.coordinator(repository).releaseStopped(repository.id, preparation.stream, '1.1.0')).toBe(
+			!committed,
+		);
+		expect(instance.status).toBe(committed ? 'running' : 'terminated');
+		if (!reran) {
+			world.network.serve('api.github.com', request => world.github.handle(request));
+			await retry();
+			await idle();
+			expect(instance.restarts).toBe(2);
+			expect(instance.status).toBe('running');
+			expect((await stored('build')).releaseCancelledBy).toBeUndefined();
+			expect(build.attempt).toBe(2);
+		}
+	},
+);

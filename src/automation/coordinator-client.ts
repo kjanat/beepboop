@@ -70,7 +70,7 @@ export interface CoordinatorRpc {
 	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
 	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<unknown>;
 	recover(id: ExecutionId, action: RecoveryAction, actor: Actor, tagSnapshot?: string): Promise<unknown>;
-	cancel(id: ExecutionId, actor: Actor, scope?: 'release'): Promise<unknown>;
+	cancel(id: ExecutionId, actor: Actor, scope?: 'release' | 'finish'): Promise<unknown>;
 	wake(): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
 	observeRun(repositoryId: number, runId: number): Promise<unknown>;
@@ -219,7 +219,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		id: ExecutionId,
 		actor: Actor,
-		scope?: 'release',
+		scope?: 'release' | 'finish',
 	) => Effect.Effect<Execution, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
 	readonly receive: (repositoryId: number, delivery: string, event: InboxEvent) => Effect.Effect<void, DomainError>;

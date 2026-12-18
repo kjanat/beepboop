@@ -901,14 +901,20 @@ the entire GitHub run and its dependent jobs. Beepboop also skips delayed
 observations of that run, including reports for the other versions. Separate
 runs for other versions can still proceed from the same commit.
 
-If Beepboop cannot read the manifests for an older run, it stops confirmed
-runs and reports the GitHub run IDs it could not match. Repeat **Cancel
-release** when the manifests are accessible again. **Retry** resumes work.
+If a manifest lookup, GitHub cancellation or Cloudflare termination fails,
+the release shows **Needs attention**. Beepboop saves the affected run or
+preparation IDs. Open **Workflow runs** and choose **Finish cancellation**
+to check again, even after reloading the page. That action leaves the release
+stopped. **Retry** becomes available once cancellation is confirmed.
 
 If two stopped releases share a version, retry the release set first.
 Beepboop releases its claim on the shared version while the other stop
 still blocks publication. The set and its notifications remain paused.
-Retry the other release, then retry the set to resume its workflow.
+Retry the other release, then retry the set to resume its workflow. A
+deferred retry returns `stopProgress.phase` set to
+`waiting-for-overlapping-release`. The response lists the released claims
+and the other owners that still held those versions at the last attempt.
+Repeating the request checks the remaining claims again.
 
 An explicit cancellation shows **Cancelled**. If a package has already reached
 a public registry, the release shows **Needs attention** because cancellation

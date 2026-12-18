@@ -64,6 +64,7 @@ import { PublishPacing } from '@/publication/publish-pace.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import { projectionRules } from '@/release/adapters/d1/completions.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
+import { migrateReleaseEventHolds } from '@/release/adapters/do/release-event-holds.ts';
 import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import type { Artifact, AutomationEvent, Execution, PreparationOutcome } from '@/release/domain/execution/types.ts';
@@ -168,6 +169,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	) {
 		super(ctx, env);
 		void ctx.blockConcurrencyWhile(async () => {
+			await migrateReleaseEventHolds(ctx.storage);
 			await migrateStoredExecutionsToReleaseStageName(ctx.storage, Keys.execution.prefix);
 			await repairStoredExecutionNeedsJobsKeysAfterReleaseStageRename(ctx.storage, Keys.execution.prefix);
 			await migrateStoredPublishKinds(ctx.storage, { execution: Keys.execution.prefix, ledger: Keys.ledger.prefix });
@@ -554,7 +556,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			},
 		);
 	}
-	cancel(id: ExecutionId, actor: Actor, scope?: 'release'): Promise<Execution> {
+	cancel(id: ExecutionId, actor: Actor, scope?: 'release' | 'finish'): Promise<Execution> {
 		return this.serial(ExecutionControl.use(control => control.cancel(id, actor, scope)), 'coordinator.cancel', {
 			executionId: id,
 		});

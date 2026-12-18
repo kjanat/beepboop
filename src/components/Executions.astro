@@ -8,8 +8,11 @@ import Field from '@/components/Field.astro';
 import Publications from '@/components/Publications.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RepositoryPicker from '@/components/RepositoryPicker.astro';
+import { routes } from '@/contract/routes.ts';
 import { recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
+import { stopNotice } from '@/domain/release-stop.ts';
+import { releaseScope } from '@/release/domain/cancellation.ts';
 import {
 	executionStateLabel,
 	needingUser,
@@ -38,6 +41,11 @@ const { repositories, selected, platformParents, tagDispatch } =
 	Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
 const { now, inventory = [] } = Astro.props.data;
+const outstandingStops = new Map(executions.flatMap(run =>
+	run.stopProgress
+		? [[releaseScope(run), { run, progress: run.stopProgress }] as const]
+		: []
+));
 const latest = Math.max(0, ...executions.map(execution => execution.updatedAt));
 const position = new Map<string, number>(
 	executions.map((execution, index) => [execution.id, index]),
@@ -79,6 +87,29 @@ const history = new Set(
 		<button type="submit">Filter runs</button>
 	</form>
 )}
+{[...outstandingStops.values()].map(({ run, progress }) => (
+	<article class="execution-card">
+		<div class="section-heading">
+			<h2>
+				{run.repository} / {run.stream} ·
+				{run.version ?? run.sourceSha.slice(0, 12)}
+			</h2>
+			<Badge tone="warn" label="Needs attention" />
+		</div>
+		<p class="notice">{stopNotice(progress)}</p>
+		{progress.phase === 'unconfirmed' && (
+			<form
+				data-action="cancel"
+				method="post"
+				action={routes.executionsCancel.path}
+			>
+				<input type="hidden" name="id" value={run.id}>
+				<input type="hidden" name="scope" value="finish">
+				<button>Finish cancellation</button>
+			</form>
+		)}
+	</article>
+))}
 {sets.map(release => (
 	<article class="execution-card">
 		<div class="section-heading">

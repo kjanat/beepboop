@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer } from 'effect';
+import { Clock, Context, Effect, Exit, Layer, Scope } from 'effect';
 import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
 import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
@@ -10,7 +10,7 @@ import { sha } from '@/domain/parsing/schema-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { logFailure } from '@/domain/problems/failure-log.ts';
+import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { PublicationLedger } from '@/publication/ledger/service.ts';
 import { PublishPacing, paced } from '@/publication/publish-pace.ts';
@@ -26,6 +26,14 @@ import { Executions } from '@/release/services/coordinator/executions.ts';
 import { ReleaseSetStore } from '@/release/services/coordinator/release-set-store.ts';
 
 const interruption = `Release coordination interrupted. ${recoveryActionLabels.reconcile}.`;
+
+const WorkflowRecovery = Context.Reference<Scope.Scope | undefined>('beepboop/automation/WorkflowRecovery', {
+	defaultValue: () => undefined,
+});
+
+export function withWorkflowRecovery<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+	return Effect.scopedWith(scope => Effect.provideService(work, WorkflowRecovery, scope));
+}
 
 export class ReleaseSets extends Context.Service<ReleaseSets, {
 	readonly start: (preparationId: ExecutionId, target: string) => Effect.Effect<Execution[], DomainError>;
@@ -360,6 +368,16 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 					}
 					const instance = lookup.success;
 					if ((yield* instance.status) === 'interrupted') {
+						const scope = yield* WorkflowRecovery;
+						if (scope && execution.releaseCancelledBy) {
+							// A restart or journal write can succeed despite a lost reply.
+							// Only the durable stop tells us whether to undo this restart.
+							const held = cancelled(preparationId);
+							yield* Scope.addFinalizerExit(scope, exit =>
+								Exit.isSuccess(exit) ? Effect.void : Effect.gen(function*() {
+									if ((yield* held) && (yield* instance.status) === 'active') yield* instance.terminate;
+								}).pipe(logRecovered('release-workflow.termination-failed', { preparationId, workflowId })));
+						}
 						yield* instance.restart;
 						if (!execution.releaseCancelledBy) yield* workflowError(preparationId, workflowId, undefined);
 					}

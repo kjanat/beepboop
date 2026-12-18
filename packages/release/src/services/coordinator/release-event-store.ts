@@ -18,9 +18,6 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 		Effect.gen(function*() {
 			const storage = yield* DurableStorage;
 			const executions = yield* Executions;
-			const heldEvents = storage.list(Keys.releaseStopped).pipe(
-				Effect.map(stops => new Set(stops.flatMap(stop => stop.value.flatMap(hold => hold.events)))),
-			);
 			return ReleaseEventStore.of({
 				emitted: id => storage.has(Keys.releaseEmitted, id),
 				record: (repositoryId, event) =>
@@ -32,20 +29,28 @@ export class ReleaseEventStore extends Context.Service<ReleaseEventStore, {
 						],
 					),
 				pending: Effect.fnUntraced(function*(limit: number) {
-					let entries = yield* storage.list(Keys.releaseEventOutbox, limit);
-					if (!entries.length) return [];
-					// Leave undelivered events in the outbox until Retry lifts the stop.
-					// An acknowledgement can still remove an event already in flight.
-					const held = yield* heldEvents;
-					if (entries.length === limit && entries.some(entry => held.has(entry.id))) {
-						entries = yield* storage.list(Keys.releaseEventOutbox, limit + held.size);
+					// Keep held events available for Retry. Page past them without
+					// reading unrelated stops or starving later notifications.
+					const pending: AutomationEvent[] = [];
+					const size = Math.min(limit, 128);
+					let after: string | undefined;
+					while (pending.length < limit) {
+						const entries = yield* storage.list(Keys.releaseEventOutbox, size, after);
+						if (!entries.length) break;
+						const holds = yield* storage.values(entries.map(entry => Keyspace.key(Keys.releaseEventHeld, entry.id)));
+						for (const entry of entries) {
+							if (!holds.has(Keyspace.key(Keys.releaseEventHeld, entry.id))) pending.push(entry.value);
+							if (pending.length === limit) return pending;
+						}
+						if (entries.length < size) break;
+						after = entries.at(-1)?.id;
 					}
-					return entries.filter(entry => !held.has(entry.id)).slice(0, limit).map(entry => entry.value);
+					return pending;
 				}),
 				// Serialized with cancellation. A list read alone never grants delivery.
 				beginDelivery: Effect.fnUntraced(function*(id: string) {
 					const event = yield* storage.get(Keys.releaseEventOutbox, id);
-					if (!event || (yield* heldEvents).has(id)) return;
+					if (!event || (yield* storage.has(Keys.releaseEventHeld, id))) return;
 					return event;
 				}),
 				acknowledge: id => storage.remove(Keys.releaseEventOutbox, id),

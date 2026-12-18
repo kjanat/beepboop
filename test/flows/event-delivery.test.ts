@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
+import { durableObjectState } from '@root/test/support/do-storage.ts';
 import { jsonFile, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -14,6 +15,7 @@ import { sql } from '@/persistence/d1/database.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-record-decoders-v1.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
+import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import { ScheduledSweep } from '@/server/scheduled/sweep.ts';
 
 let world: World;
@@ -236,15 +238,60 @@ test('the scheduled sweep delivers an outbox release event before it acknowledge
 	expect(await deliveryRows()).toMatchObject([{ state: 'delivered', error: null }]);
 });
 
+test('notification hand-offs read only the outbox and matching holds after a large cancellation history', async () => {
+	const storage = world.storage();
+	for (let batch = 0; batch < 10; batch++) {
+		await storage.put(Object.fromEntries(Array.from({ length: 128 }, (_, i) => {
+			const owner = String(batch * 128 + i);
+			return [`release-stopped:${owner}`, batch < 8 ? [] : [{ owner, events: [`other-${owner}`] }]];
+		})));
+	}
+	const ready = { ...release, id: 'ready' };
+	await storage.put({
+		'release-stopped:first': [{ owner: 'first', events: [release.id] }],
+		'release-stopped:second': [{ owner: 'second', events: [release.id] }],
+		[`release-event:${release.id}`]: release,
+		'release-event:ready': ready,
+	});
+	const startups: Promise<unknown>[] = [];
+	const coordinator = new AutomationCoordinator(
+		durableObjectState('99', storage, startups),
+		world.env,
+		world.application,
+	);
+	try {
+		await Promise.all(startups);
+		storage.operations.length = 0;
+		expect(await coordinator.releaseEvents()).toEqual([ready]);
+		expect(await coordinator.beginReleaseEventDelivery(release.id)).toBeUndefined();
+		expect(await coordinator.beginReleaseEventDelivery(ready.id)).toEqual(ready);
+		expect(storage.operations.reduce((total, operation) => total + operation.keys, 0)).toBeLessThan(32);
+		expect((await storage.list({ prefix: 'release-stopped:' })).size).toBe(258);
+		expect(await storage.get(`release-event-held:${release.id}`)).toEqual(['first', 'second']);
+	} finally {
+		await AutomationCoordinator.dispose(coordinator);
+	}
+});
+
+test('a full outbox page of held notifications does not hide a later event', async () => {
+	const { object, storage, startupFinished } = world.coordinators.instance('99');
+	await startupFinished();
+	const held = Array.from({ length: 100 }, (_, i) => `held-${i}`);
+	await storage.put(Object.fromEntries(held.map(id => [`release-event:${id}`, { ...release, id }])));
+	await storage.put(Object.fromEntries(held.map(id => [`release-event-held:${id}`, ['owner']])));
+	await storage.put(`release-event:${release.id}`, release);
+	expect(await object.releaseEvents()).toEqual([release]);
+});
+
 test('a release stopped after listing cannot reach subscriptions until recovery', async () => {
 	const { repository } = await follower();
 	const { object, storage } = world.coordinators.instance(String(repository.id));
-	const key = `release-stopped:${repository.id}`;
+	const key = `release-event-held:${release.id}`;
 	await storage.put(`release-event:${release.id}`, release);
 	const list = object.releaseEvents.bind(object);
 	spyOn(object, 'releaseEvents').mockImplementationOnce(async () => {
 		const batch = await list();
-		await storage.put(key, [{ owner: 'cancelled', events: [release.id] }]);
+		await storage.put(key, ['cancelled']);
 		return batch;
 	});
 	const sweep = () =>

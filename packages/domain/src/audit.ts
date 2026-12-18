@@ -38,6 +38,8 @@ export const auditActions = [
 	'execution.backfill',
 	'execution.cancel',
 	'execution.cancel-release',
+	'execution.cancel-release-unconfirmed',
+	'execution.retry-deferred',
 	'execution.checks.rerun',
 	'execution.checks.skip',
 	'execution.prepare',

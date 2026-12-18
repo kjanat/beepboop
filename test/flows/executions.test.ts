@@ -1,4 +1,4 @@
-import { expect, setSystemTime, test } from 'bun:test';
+import { expect, setSystemTime, spyOn, test } from 'bun:test';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import { Effect, Exit, Layer } from 'effect';
@@ -79,6 +79,54 @@ function run<A, E>(memory: MemoryStorage, audited: Audited[], work: Effect.Effec
 	return Effect.runPromiseExit(work.pipe(Effect.provide(coordinatorLayer(memory).pipe(Layer.provide(ports)))))
 		.finally(() => setSystemTime());
 }
+
+test('recovery removes only its own event holds and deletes the last stop with the execution', async () => {
+	const memory = new MemoryStorage();
+	const exit = await run(
+		memory,
+		[],
+		Effect.gen(function*() {
+			const executions = yield* Executions;
+			const update = Effect.fnUntraced(function*(owner: string, events?: string[]) {
+				const writes = yield* executions.stopWrites(owner, [], events);
+				yield* executions.put(execution(owner), writes);
+			});
+			yield* update('a', ['shared', 'old']);
+			yield* update('b', ['shared']);
+			yield* update('a', ['shared']);
+			const both = memory.snapshot();
+			yield* update('a');
+			const one = memory.snapshot();
+			yield* update('b');
+			return { both, one };
+		}),
+	);
+	if (Exit.isFailure(exit)) throw new Error(String(exit.cause));
+	expect(exit.value.both.has('release-event-held:old')).toBe(false);
+	expect(exit.value.both.get('release-event-held:shared')).toEqual(['a', 'b']);
+	expect(exit.value.one.has('release-stopped:a')).toBe(false);
+	expect(exit.value.one.get('release-event-held:shared')).toEqual(['b']);
+	expect(memory.snapshot().has('release-stopped:b')).toBe(false);
+	expect(memory.snapshot().has('release-event-held:shared')).toBe(false);
+});
+
+test('a failed hold deletion rolls back recovery and its journal entry', async () => {
+	const memory = new MemoryStorage();
+	const ids = Array.from({ length: 130 }, (_, i) => String(i));
+	const update = (events?: string[]) => Executions.use(executions => Effect.gen(function*() {
+		const writes = yield* executions.stopWrites('a', [], events);
+		yield* executions.put(execution('a', { state: events ? 'cancelled' : 'ready' }), writes);
+	}));
+	expect(await run(memory, [], update(ids))).toEqual(Exit.void);
+	const stopped = memory.snapshot();
+	const remove = spyOn(memory, 'delete').mockRejectedValueOnce(new Error('Storage unavailable'));
+	const failed = await run(memory, [], update());
+	remove.mockRestore();
+	expect(Exit.isFailure(failed)).toBe(true);
+	expect(memory.snapshot()).toEqual(stopped);
+	expect(await run(memory, [], update())).toEqual(Exit.void);
+	expect((await memory.list({ prefix: 'release-event-held:' })).size).toBe(0);
+});
 
 test('putting an execution stamps it, asks for a reconcile within fifteen seconds, then tells each listener in order', async () => {
 	const memory = new MemoryStorage();

@@ -10,6 +10,7 @@ import { managerNames } from '@/domain/catalog.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
 import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
 import { startsFrom } from '@/domain/release-start.ts';
+import { stopNotice } from '@/domain/release-stop.ts';
 import type { RepositoryView } from '@/domain/repository-release-view.ts';
 import { defaultVersionLanding } from '@/domain/setup-terms.ts';
 import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
@@ -136,6 +137,7 @@ export function executionView(out: Out, execution: ExecutionView) {
 				execution.version ? ` ${look.version(execution.version)}` : ''
 			} at ${look.sha(execution.sourceSha)}`,
 		);
+		if (execution.stopProgress) out.log(look.note(stopNotice(execution.stopProgress)));
 		const reason = safeDecode(reasoned, execution);
 		if (reason.success && reason.data.reason) out.log(look.note(reason.data.reason));
 	});

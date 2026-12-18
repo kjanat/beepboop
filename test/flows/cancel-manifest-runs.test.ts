@@ -17,6 +17,7 @@ import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { createExecution, inState } from '@/release/domain/execution/execution.ts';
+import { releaseSummaries } from '@/release/domain/summaries.ts';
 
 let world: World;
 eachWorld(created => {
@@ -144,6 +145,20 @@ test('before reports, only runs targeting the stopped version and their continua
 	}
 	expect(await coordinator.execution(second.execution.id)).toEqual(second.execution);
 	const otherVersion = '2.0.0';
+	const stopped = defined(await coordinator.execution(mixed.execution.id));
+	const widgetPackage = defined(ready.inventory.packages.find(pkg => pkg.name === 'widget'));
+	const attention = (published: string, execution = stopped) =>
+		releaseSummaries(
+			[execution],
+			[{
+				...ready,
+				inventory: { ...ready.inventory, packages: [{ ...widgetPackage, publicationStatus: 'published', published }] },
+			}],
+		)[0]?.attention;
+	expect([attention(version), attention(otherVersion)]).toEqual([true, false]);
+	// Without a manifest binding for widget, the declared version still applies to it.
+	const partial = { ...stopped, manifestTargets: [{ id: two, version: otherVersion }] };
+	expect([attention(version, partial), attention(otherVersion, partial)]).toEqual([false, true]);
 	const other = await coordinator.enqueue(
 		await world.run(createExecution(ready, {
 			stream,
@@ -217,7 +232,13 @@ test('another preparation cannot enqueue or start a frozen group whose version i
 	// while the other still holds this version.
 	await coordinator.cancel(preparation.id, actor, 'release');
 	await expect(coordinator.recover(other.id, 'retry', actor)).rejects.toThrow('Another release is stopped');
-	await expect(coordinator.recover(preparation.id, 'retry', actor)).rejects.toThrow('Shared version hold released');
+	const waiting = await coordinator.recover(preparation.id, 'retry', actor);
+	expect(waiting.stopProgress).toMatchObject({
+		phase: 'waiting-for-overlapping-release',
+		released: [version],
+		blockers: [{ version }],
+	});
+	expect(await coordinator.recover(preparation.id, 'retry', actor)).toEqual(waiting);
 	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(true);
 	expect((await coordinator.execution(preparation.id))?.releaseCancelledBy).toBeDefined();
 	expect(world.releaseWorkflow.instances.size).toBe(0);
@@ -305,8 +326,14 @@ test('a failed historical lookup stops known work and repeating Cancel resolves 
 	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(true);
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
 	expect(run.conclusion).toBeNull();
+	const pending = defined(await coordinator.execution(release.id));
+	expect(pending.stopProgress).toMatchObject({ phase: 'unconfirmed', unknownRuns: [run.id] });
+	expect(releaseSummaries([pending])[0]).toMatchObject({ attention: true, cancelledAfterPublication: false });
+	await expect(coordinator.recover(release.id, 'retry', actor)).rejects.toThrow('Finish cancellation');
 	await storage.put(`execution:${observation.id}`, legacy);
-	await coordinator.cancel(release.id, actor, 'release');
+	const confirmed = await coordinator.cancel(release.id, actor, 'finish');
+	expect(confirmed.stopProgress).toBeUndefined();
+	expect(confirmed.releaseCancelledBy).toEqual(actor);
 	expect(run.conclusion).toBe('cancelled');
 	expect(await coordinator.execution(observation.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
 });
@@ -339,4 +366,53 @@ test('a version stop pauses a launched release set until Retry', async () => {
 	await world.wait(1000);
 	await idle();
 	expect(repository.runs.filter(run => run.path.endsWith('/build.yml'))).toHaveLength(1);
+});
+
+test('three owners can retry two shared versions independently after a lost response', async () => {
+	const { repository, preparation } = await prepareReleaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const prepared = defined(await coordinator.execution(preparation.id));
+	const plan = prepared.preparation?.plan;
+	if (plan?._tag !== 'ReleaseSet') throw new Error('Missing preparation');
+	plan.groups.push({ id: 'other', version: '2.0.0', packages: ['pkg:npm/other'] });
+	await world.coordinators.instance(String(repository.id)).storage.put(`execution:${preparation.id}`, prepared);
+	const stop = async (version: string) => {
+		const sourceSha = ready.sha;
+		const other = await coordinator.enqueue(
+			await world.run(createExecution(ready, {
+				stream,
+				sourceSha,
+				version,
+				operation: 'release',
+				trigger: { kind: 'release', sourceSha, version },
+			})),
+		);
+		await coordinator.cancel(other.id, actor, 'release');
+		return other.id;
+	};
+	const a = await stop('1.1.0'), b = await stop('2.0.0');
+	await coordinator.cancel(preparation.id, actor, 'release');
+	const resume = () => coordinator.recover(preparation.id, 'retry', actor);
+	await resume();
+	expect((await resume()).stopProgress).toMatchObject({
+		phase: 'waiting-for-overlapping-release',
+		released: ['1.1.0', '2.0.0'],
+		blockers: [{ version: '1.1.0' }, { version: '2.0.0' }],
+	});
+	await coordinator.recover(a, 'retry', actor);
+	expect((await resume()).stopProgress).toMatchObject({
+		released: ['1.1.0', '2.0.0'],
+		blockers: [{ version: '2.0.0' }],
+	});
+	expect(await coordinator.releaseStopped(repository.id, stream, '1.1.0')).toBe(false);
+	expect(await coordinator.releaseStopped(repository.id, stream, '2.0.0')).toBe(true);
+	await coordinator.recover(b, 'retry', actor);
+	const done = await resume();
+	expect(done.stopProgress).toBeUndefined();
+	expect(done.releaseCancelledBy).toBeUndefined();
 });

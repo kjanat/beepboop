@@ -16,6 +16,7 @@ import { gateFindings, releaseGate, sameGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
 import { startOriginSchema } from '@/domain/release-start.ts';
+import { releaseStopProgress } from '@/domain/release-stop.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import {
@@ -91,6 +92,7 @@ export const executionPublicationView = mutableStruct({
 export type ExecutionPublicationView = Decoded<typeof executionPublicationView>;
 
 export const executionView = mutableStruct({
+	stopProgress: Schema.optional(releaseStopProgress),
 	id: executionIdentifier,
 	repositoryId: Schema.Finite,
 	repository: Schema.String,

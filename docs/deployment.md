@@ -159,6 +159,11 @@ adding a snapshot.
 
 ### Rolling back release cancellation
 
+On startup the coordinator indexes active notification holds by event ID
+and removes empty stop entries. A failed migration can run again before the
+coordinator serves requests. Earlier releases cannot maintain the event
+index or track incomplete cancellations.
+
 A coordinator predating **Cancel release** cannot enforce stored stops.
 Roll forward with a fix or backport the stop checks to the rollback build.
 If a downgrade is unavoidable, first pause scheduled delivery, coordinator

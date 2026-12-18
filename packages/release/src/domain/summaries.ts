@@ -148,17 +148,15 @@ function registryPublications(executions: readonly Execution[], repositories: re
 			if (plan.groups.some(group => publishedInInventory(inventory, group.version, group.packages))) scopes.add(scope);
 			continue;
 		}
-		if (!execution.version) {
-			// Bind each manifest or receipt to its own version. Testing a
-			// cross product would flag an unrelated package in a mixed run.
-			const targets = [...execution.manifestTargets ?? [], ...execution.publications];
-			if (
-				targets.some(target =>
-					!target.id.startsWith('refs:') && publishedInInventory(inventory, target.version, [target.id])
-				)
-			) scopes.add(scope);
+		// A branch run can declare a version while publishing other manifest versions.
+		const targets = [...execution.manifestTargets ?? [], ...execution.publications]
+			.filter(target => !target.id.startsWith('refs:'));
+		if (targets.some(target => publishedInInventory(inventory, target.version, [target.id]))) {
+			scopes.add(scope);
 			continue;
 		}
+		if (!execution.version) continue;
+		const bound = new Set(targets.map(target => selectorKey(target.id, inventory.packages)));
 		const stream = execution.configuration.streams[execution.stream];
 		const ids = [
 			...execution.releaseSet?.mustPublish ?? stream?.mustPublish ?? [],
@@ -166,9 +164,8 @@ function registryPublications(executions: readonly Execution[], repositories: re
 			...execution.discoveredPublicationIds ?? [],
 			...(plan?._tag === 'Release' ? plan.packages.map(packageId) : []),
 			...(execution.releaseSet ? [] : stream?.packages ?? []),
-			...execution.publications.map(publication => publication.id),
 			...(execution.package ? [execution.package.id] : []),
-		];
+		].filter(id => !bound.size || !bound.has(selectorKey(id, inventory.packages)));
 		if (publishedInInventory(inventory, execution.version, ids)) scopes.add(scope);
 	}
 	return scopes;
@@ -213,7 +210,7 @@ export function needingUser(
 		const replaced = newest.get(key) !== execution;
 		if (execution.releaseCancelledBy || execution.cancelledBy) {
 			const scope = releaseScope(execution);
-			if (!published.has(scope) || replaced || superseded(execution)) continue;
+			if (!execution.stopProgress && (!published.has(scope) || replaced || superseded(execution))) continue;
 			// A release-wide cancellation also marks completed members. Surface
 			// one warning and prefer a cancelled run that can be retried.
 			const prior = stopped.get(scope);
@@ -239,11 +236,8 @@ export function releaseSummaries(
 ) {
 	const groups = new Map<string, [Execution, ...Execution[]]>();
 	// The selected retry may be a versionless observation in a different display group.
-	const warningScopes = new Set<string>();
+	const warningScopes = registryPublications(executions, repositories);
 	for (const execution of executions) {
-		if (needing.has(execution.id) && (execution.releaseCancelledBy || execution.cancelledBy)) {
-			warningScopes.add(releaseScope(execution));
-		}
 		const identity = JSON.stringify([
 			execution.repositoryId,
 			execution.stream,
@@ -282,7 +276,7 @@ export function releaseSummaries(
 		const cancelledAfterPublication = executions.some(run =>
 			(run.releaseCancelledBy || run.cancelledBy) && warningScopes.has(releaseScope(run))
 		);
-		const attention = outstanding.length > 0 || cancelledAfterPublication;
+		const attention = outstanding.length > 0 || cancelledAfterPublication || executions.some(run => run.stopProgress);
 		const cancellable = !latest.releaseCancelledBy
 			&& (latest.version !== undefined || latest.preparation?.plan._tag === 'ReleaseSet')
 			&& (unfinished || attention || latest.state !== 'succeeded'
@@ -369,7 +363,9 @@ export function releaseSetSummaries(executions: Execution[], repositories: reado
 		const attention = Boolean(error && !first.releaseCancelledBy)
 			|| executions.some(execution => !execution.cancelledBy && statesNeedingAttention.includes(execution.state))
 			|| cancelledAfterPublication;
-		const state: ReleaseSetState = complete === total
+		const state: ReleaseSetState = executions.some(run => run.stopProgress)
+			? 'attention'
+			: complete === total
 			? 'succeeded'
 			: attention
 			? 'attention'
