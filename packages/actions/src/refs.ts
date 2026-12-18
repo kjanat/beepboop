@@ -29,12 +29,10 @@ function redactGitDiagnostic(value: string, token?: string): string {
 	for (const match of (diagnosticLinks.match(value) ?? []).reverse()) {
 		if (match.schema !== 'http:' && match.schema !== 'https:') continue;
 		const url = URL.parse(match.raw);
-		if (url && !url.username && !url.password) continue;
-		if (url) {
-			url.username = 'REDACTED';
-			url.password = '';
-		}
-		value = value.slice(0, match.index) + (url?.href ?? '[REDACTED URL]') + value.slice(match.lastIndex);
+		if (!url || (!url.username && !url.password)) continue;
+		url.username = 'REDACTED';
+		url.password = '';
+		value = value.slice(0, match.index) + url.href + value.slice(match.lastIndex);
 	}
 	if (token) {
 		for (const secret of [token, Buffer.from(`x-access-token:${token}`).toString('base64')]) {
