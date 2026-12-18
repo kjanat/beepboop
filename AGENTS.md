@@ -26,7 +26,13 @@ Please if you see that tests can be faster, proactively clean them up so they ru
 
 ## Error reporting
 
-Never discard the cause of an error and replace it with a generic message.
+Preserve causal information at every boundary, not just subprocesses. Never
+discard an error and replace it with a generic message, or catch arbitrary
+failures and turn them into false, undefined, empty results or apparent success.
+Recover only from explicitly understood conditions; distinguish an expected
+absence from an operational failure. Retain the typed cause, upstream details,
+and relevant context through wrapping, retries, cleanup, serialization,
+background tasks, and reporting.
 When a subprocess fails, report the operation, exit status or signal, error
 message and actionable stdout/stderr (including upstream rejection details).
 For external services, preserve their error code, message and causal context.
