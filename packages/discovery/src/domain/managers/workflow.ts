@@ -3,6 +3,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { workflowEvents } from '@/discovery/domain/release-graph/calls.ts';
+import { executed, lines } from '@/discovery/domain/release-graph/shell.ts';
 import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
@@ -10,7 +11,7 @@ import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { taggedRecoveryInputs } from '@/domain/workflow-inputs.ts';
 import { workflowDirectory } from '@/domain/workflow-path.ts';
-import { findAll, re2 } from '@/kernel/text/re2.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 	name: 'workflow',
 	discover(snapshot) {
@@ -32,25 +33,19 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 			const jobs = object(workflow.jobs);
 			const inputs = object(object(object(trigger).workflow_dispatch).inputs);
 			const push = object(object(trigger).push);
-			const createsRelease = Object.values(jobs).some(job => {
-				const steps = object(job).steps;
-				return Array.isArray(steps) && steps.some(step => {
-					const { uses, run } = object(step);
-					return (typeof uses === 'string'
-						&& re2(
-							/^(?:softprops\/action-gh-release|ncipollo\/release-action|kjanat\/beepboop\/actions\/publish-tagged-release)@/,
-						)
-							.test(uses))
-						|| (typeof run === 'string' && re2(/\bgh release create\b/).test(run));
-				});
+			const steps = Object.values(jobs).flatMap(job => {
+				const record = object(job);
+				return Array.isArray(record.steps) ? record.steps.map(object) : [record];
 			});
-			const ledger = Object.values(jobs).some(job => {
-				const steps = object(job).steps;
-				return Array.isArray(steps) && steps.some(step => actionRole(object(step).uses) === 'publish');
-			});
-			const localActions = [
-				...findAll(source, re2(/uses:\s*["']?((?:\.\/|\$\/)[^\s"']+)/g)),
-			].flatMap((m) => m[1] ?? []);
+			const actions = steps.flatMap(({ uses }) => typeof uses === 'string' ? [uses] : []);
+			const scripts = steps.flatMap(({ run }) => typeof run === 'string' ? lines(run).flatMap(executed) : []);
+			const createsRelease = actions.some(uses =>
+				re2(
+					/^(?:softprops\/action-gh-release|ncipollo\/release-action|kjanat\/beepboop\/actions\/publish-tagged-release)@/,
+				).test(uses)
+			) || scripts.some(run => re2(/\bgh release create\b/).test(run));
+			const ledger = actions.some(uses => actionRole(uses) === 'publish');
+			const localActions = actions.filter(uses => uses.startsWith('./') || uses.startsWith('$/'));
 			inventory.workflows.push({
 				...(Array.isArray(push.tags) ? { tagPatterns: push.tags.map(String) } : {}),
 				...(Array.isArray(push.branches) ? { branchPatterns: push.branches.map(String) } : {}),
@@ -69,10 +64,16 @@ export const workflowDiscoverer: DiscovererOf<'workflow'> = {
 					)),
 			});
 			detected.add('workflow');
-			if (events.includes('release') || createsRelease || re2(/gh release|releases\/|release-action/).test(source)) {
+			if (
+				events.includes('release') || createsRelease || actions.some(uses => uses.includes('release-action'))
+				|| scripts.some(run => re2(/gh release|releases\//).test(run))
+			) {
 				detected.add('github-release');
 			}
-			if (re2(/docker\/(?:build-push|metadata)-action|skopeo copy/).test(source)) detected.add('oci');
+			if (
+				actions.some(uses => re2(/^docker\/(?:build-push|metadata)-action@/).test(uses))
+				|| scripts.some(run => run.includes('skopeo copy'))
+			) detected.add('oci');
 		}
 
 		inventory.managers = [...detected];

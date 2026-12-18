@@ -34,3 +34,27 @@ test.each([
 		message,
 	});
 });
+
+test('workflow discovery uses action references and ignores comments and printed examples', () => {
+	const inventory = discover(snapshot({
+		'.github/workflows/test.yml': `on: push
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      # uses: ./comment
+      # uses: docker/build-push-action@v6
+      # uses: ncipollo/release-action@v1
+      - run: |
+          # gh release create test
+          echo "skopeo copy"
+          echo "uses: ./example"
+      - uses: "./actual action"
+  shared:
+    uses: ./.github/workflows/shared.yml
+`,
+	}));
+	expect(inventory.workflows[0]?.localActions).toEqual(['./actual action', './.github/workflows/shared.yml']);
+	expect(inventory.managers).not.toContain('github-release');
+	expect(inventory.managers).not.toContain('oci');
+});
