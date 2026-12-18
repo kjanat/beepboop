@@ -1,5 +1,5 @@
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { Scope } from 'effect';
 import { Effect, Schema } from 'effect';
 import { isMap, isScalar, isSeq } from 'yaml';
@@ -80,12 +80,11 @@ export const distributionTree = Effect.fn('distributionTree')(function*(
 	yield* git(root, ['read-tree', source], env);
 	yield* git(root, ['read-tree', '--prefix=actions/', `${source}:${actionsSource}`], env);
 	yield* publishedActions(root, env);
-	for (
-		const name of (yield* attempt(() => readdirSync(bundles))).filter(name =>
-			name.endsWith('.ts') || name.endsWith('.ts.map')
-		).sort()
-	) {
-		const path = join(bundles, name);
+	const files = yield* attempt(() => readdirSync(bundles, { recursive: true, withFileTypes: true }));
+	for (const file of files) {
+		if (!file.isFile()) continue;
+		const path = join(file.parentPath, file.name);
+		const name = relative(bundles, path).split(sep).join('/');
 		const blob = yield* git(root, ['hash-object', '-w', '--', path]);
 		const executable = name.endsWith('.ts') && (yield* attempt(() => readFileSync(path, 'utf8'))).startsWith('#!');
 		yield* git(root, [

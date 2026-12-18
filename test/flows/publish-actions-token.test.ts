@@ -5,6 +5,7 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema } from 'effect';
+import { build } from 'tsdown';
 import { parse } from 'yaml';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenIssuer } from '@/auth/workflow-token.ts';
@@ -231,25 +232,28 @@ test('an older run is refused once a script that the publish job runs changes', 
 
 test('the publish code covers every module the publish job runs or bundles', async () => {
 	const loaded = new Set<string>();
-	const result = await Bun.build({
-		entrypoints: [
+	await build({
+		entry: [
 			'src/tooling/actions/distribute.ts',
 			'src/tooling/actions/release.ts',
 			...entrypoints.map(entry => `packages/actions/src/${entry}.ts`),
-		].map(path => join(root, path)),
-		target: 'bun',
+		],
+		cwd: root,
 		tsconfig: join(root, 'tsconfig.json'),
+		write: false,
+		clean: false,
+		dts: false,
+		logLevel: 'silent',
+		deps: { neverBundle: true },
 		plugins: [{
 			name: 'loaded',
-			setup(build) {
-				build.onLoad({ filter: /.*/ }, args => {
-					loaded.add(args.path);
-					return undefined;
-				});
+			moduleParsed({ id }) {
+				loaded.add(id);
 			},
 		}],
 	});
-	expect(result.success).toBe(true);
+	expect(loaded.has(join(root, 'packages/actions/src/client.ts'))).toBe(true);
+	expect(loaded.has(join(root, 'src/tooling/actions/runtime-bundle.ts'))).toBe(true);
 	const local = [...loaded].map(path => relative(root, path)).filter(path => !path.includes('node_modules/'));
 	expect(
 		local.filter(path => !actionsPublicationSourcePaths.some(code => path === code || path.startsWith(`${code}/`))),

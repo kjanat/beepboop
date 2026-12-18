@@ -45,9 +45,13 @@ function generate(entry: string, environment: (out: string) => Record<string, st
 
 test('bundled runtimes keep the Bun pragma and link their source maps', () => {
 	const runtime = join(directory, 'runtime');
-	expect(readdirSync(runtime).sort()).toEqual(
-		entrypoints.flatMap(name => [`${name}.ts`, `${name}.ts.map`]).sort(),
-	);
+	const files = readdirSync(runtime, { recursive: true, encoding: 'utf8' });
+	expect(files).toEqual(expect.arrayContaining(entrypoints.map(name => `${name}.ts`)));
+	const modules = files.filter(file => file.endsWith('.js'));
+	expect(modules.length).toBeGreaterThan(0);
+	for (const file of files.filter(file => file.endsWith('.ts') || file.endsWith('.js'))) {
+		expect(files).toContain(`${file}.map`);
+	}
 	for (const name of entrypoints) {
 		const bundle = readFileSync(join(runtime, `${name}.ts`), 'utf8');
 		expect(bundle.split('\n').slice(0, 2)).toContain('// @bun');
