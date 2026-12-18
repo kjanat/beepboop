@@ -313,12 +313,10 @@ export function buildSnapshot(
 			// A claimed workspace marker was counted during discovery but has not been read.
 			for (const path of optional) requested.delete(path);
 			const remaining = discoveryFileLimit - requested.size;
-			if (optional.length <= remaining) {
-				yield* readAll(optional, 'unsupported');
-				for (const path of optional) requested.add(path);
-			} else if (remaining > 0) {
-				// Only the release planner knows which manifests change and which locks consume them.
-				reserved = remaining;
+			// Only the release planner knows which locks consume changed manifests.
+			// Reserve their discovery budget without fetching unrelated sibling locks.
+			reserved = Math.min(optional.length, remaining);
+			if (reserved > 0) {
 				const candidates = new Set(optional);
 				readLockfiles = Effect.fnUntraced(function*(paths: readonly string[]) {
 					const batch = [...new Set(paths)].filter(path => candidates.has(path) && !requested.has(path))

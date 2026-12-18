@@ -240,6 +240,7 @@ export class AutomationService {
 				execution.operation !== prepareOperation
 				|| execution.preparation
 				|| !execution.version
+				|| !versionsInFiles(repository.inventory)
 				|| stream?.prepare.strategy === 'workflow'
 			) return execution;
 			const snapshot = yield* repositorySnapshot(
@@ -248,9 +249,7 @@ export class AutomationService {
 				repository.id,
 				execution.sourceSha,
 				(stream?.versionFiles ?? []).map(rule => rule.path),
-				true,
 			);
-			if (!versionsInFiles(repository.inventory)) return execution;
 			const plan = yield* planRelease(
 				snapshot,
 				repository.inventory,

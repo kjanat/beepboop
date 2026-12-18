@@ -886,7 +886,9 @@ as lockfiles. Beepboop updates local versions in the same commit as the
 manifests. When a lockfile omits the project version, it can stay unchanged.
 Choose a preparation job if dependencies need resolving, the snapshot has
 too many files to read every affected lockfile, or you want to run checks.
-Correct malformed lockfiles before planning.
+In managed preparation, correct malformed lockfiles before planning.
+With a preparation workflow, regenerate the affected lockfiles in the
+workflow. Only lockfiles listed in `versionFiles` must match exact planned edits.
 
 A private repository with an affected `package-lock.json` larger than
 1,048,576 bytes cannot use managed preparation. A configured job can still

@@ -13,13 +13,16 @@ eachWorld(created => {
 	world = created;
 });
 
-async function submitVersionCommit() {
+async function submitVersionCommit(regenerate = false) {
 	const repository = widget(world.github, { configured: false });
 	repository.refs.set('tags/v0.6.1', world.github.head(repository));
 	const stream = {
 		packages: [],
 		versionSource: { kind: 'tags', prefix: 'v' },
-		versionFiles: [{ path: 'CHANGELOG.md', format: 'keep-a-changelog' }],
+		versionFiles: [
+			{ path: 'CHANGELOG.md', format: 'keep-a-changelog' },
+			...(regenerate ? [{ path: 'package.json', format: 'json', key: ['version'] }] : []),
+		],
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
 		prepare: { workflow: { file: 'prepare.yml' }, versionLands: 'via-direct-commit' },
 		release: {
@@ -30,6 +33,9 @@ async function submitVersionCommit() {
 	const head = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({ managers: ['workflow'], streams: { main: stream } }),
 		'.github/workflows/prepare.yml': prepareWorkflow,
+		...(regenerate
+			? { 'package-lock.json': '{"version":"1.0.0","lockfileVersion":3,"packages":{"":{"version":"1.0.0"}}}' }
+			: {}),
 		'CHANGELOG.md': `## [Unreleased]
 
 - New feature
@@ -56,6 +62,17 @@ async function submitVersionCommit() {
 	expect((await prepare('/api/workflow/begin', { executionId })).status).toBe(200);
 	const edits = (await only(api, 'prepare')).preparation?.plan.edits ?? [];
 	const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
+	if (regenerate) {
+		expect(edits.map(edit => edit.path)).not.toContain('package-lock.json');
+		files.push({
+			path: 'package-lock.json',
+			content: JSON.stringify(
+				{ version: '0.7.0', lockfileVersion: 3, packages: { '': { version: '0.7.0' } } },
+				null,
+				2,
+			),
+		});
+	}
 	const prepared = await prepare('/api/workflow/prepared', { executionId, files });
 	const sha = world.github.head(repository);
 	expect(sha).not.toBe(head.sha);
@@ -113,4 +130,9 @@ test('a direct push before preparation finishes still waits for checks', async (
 	passChecks(repository, sha);
 	await world.wait(60_000);
 	expect(repository.runs.filter(run => run.path === '.github/workflows/publish.yml')).toHaveLength(1);
+});
+
+test('a configured workflow can regenerate a lock even when a managed edit is possible', async () => {
+	const { repository, sha } = await submitVersionCommit(true);
+	expect(world.github.file(repository, 'package-lock.json', sha)).toContain('"version": "0.7.0"');
 });

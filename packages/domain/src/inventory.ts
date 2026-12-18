@@ -26,7 +26,7 @@ export interface Snapshot {
 	files: Record<string, string>;
 	/** Marker paths are distinct from successfully read, empty lockfiles. */
 	unreadLockfiles?: string[];
-	/** When the remaining discovery budget cannot cover all locks, read only those selected by planning. */
+	/** Read only locks selected by planning within the remaining discovery budget. */
 	readLockfiles?: (paths: readonly string[]) => Effect.Effect<Record<string, string>, DomainError>;
 	goSources?: Record<string, string>;
 	paths: string[];

@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { planLockfileEdits } from '@/release/domain/planning/lockfiles.ts';
+import { planLockfileEdits, planLocks } from '@/release/domain/planning/lockfiles.ts';
 
 function snapshot(files: Snapshot['files']): Snapshot {
 	return {
@@ -66,16 +66,17 @@ test('unreadable optional Cargo lock contents remain a marker for delegated prep
 	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
 	expect(planLockfileEdits(loaded, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
 	await expect(Effect.runPromise(buildSnapshot(source, ['Cargo.lock'], true))).rejects.toThrow('Unsupported file');
-	await expect(
-		Effect.runPromise(buildSnapshot(
-			{
-				...source,
-				read: path => path === 'Cargo.lock' ? Effect.fail(precondition('Read failed')) : source.read(path),
-			},
-			[],
-			true,
-		)),
-	).rejects.toThrow('Read failed');
+	const failing = await Effect.runPromise(buildSnapshot(
+		{
+			...source,
+			read: path => path === 'Cargo.lock' ? Effect.fail(precondition('Read failed')) : source.read(path),
+		},
+		[],
+		true,
+	));
+	// An unrelated release must never request the failing file.
+	await Effect.runPromise(planLocks(failing, [], ['Cargo.lock'], () => {}));
+	await expect(Effect.runPromise(planLocks(failing, edits, ['Cargo.lock'], () => {}))).rejects.toThrow('Read failed');
 });
 
 test('Cargo does not infer package identity from a lock entry for an unread path dependency', () => {
