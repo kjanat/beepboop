@@ -125,6 +125,65 @@ test('a replacing ref plan moves the version tag to the new release commit under
 	}
 });
 
+test('a rejected push reports the remote reason without exposing credentials', async () => {
+	const { checkout, origin, old, plan, dispose } = moving();
+	const token = 'example-test-token';
+	const encoded = Buffer.from(`x-access-token:${token}`).toString('base64');
+	try {
+		gitOutput(checkout.dir, ['config', `url.${origin}.insteadOf`, 'https://github.com/octo/widget.git']);
+		writeFileSync(
+			join(origin, 'hooks/pre-receive'),
+			[
+				'#!/bin/sh',
+				"printf '%s\\n' 'Release tag rejected by policy' >&2",
+				`printf '%s\\n' 'token=${token}' 'credential=${encoded}' 'Authorization: Bearer another-secret' >&2`,
+				'exit 1',
+				'',
+			].join('\n'),
+			{ mode: 0o755 },
+		);
+		const error = await runRuntime('refs', {
+			REF_PLAN: JSON.stringify(plan(old)),
+			REF_TOKEN: token,
+			GITHUB_WORKSPACE: checkout.dir,
+			GITHUB_OUTPUT: join(checkout.dir, 'github-output'),
+			GITHUB_ACTIONS: 'true',
+		}).then(
+			() => {
+				throw new Error('Rejected push unexpectedly succeeded');
+			},
+			(error: Error) => error.message,
+		);
+		expect(error).toContain('Git push failed (exit 1)');
+		expect(error).toContain('Release tag rejected by policy');
+		expect(error).toContain('pre-receive hook declined');
+		expect(error).toContain('[REDACTED]');
+		for (const secret of [token, encoded, 'another-secret']) {
+			expect(error).not.toContain(secret);
+		}
+		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0'])).toBe(old);
+	} finally {
+		dispose();
+	}
+});
+
+test('a successful push reporting a bypass still fails with its diagnostic', async () => {
+	const { checkout, origin, old, fixed, plan, dispose } = moving();
+	try {
+		writeFileSync(
+			join(origin, 'hooks/pre-receive'),
+			"#!/bin/sh\nprintf '%s\\n' 'Bypassed rule violations for refs/tags/v1.0.0' >&2\nexit 0\n",
+			{ mode: 0o755 },
+		);
+		const exit = await Effect.runPromiseExit(publishRefs(plan(old), checkout.dir, origin));
+		expect(Exit.isFailure(exit)).toBe(true);
+		expect(JSON.stringify(exit)).toContain('Bypassed rule violations for refs/tags/v1.0.0');
+		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0^{commit}'])).toBe(fixed);
+	} finally {
+		dispose();
+	}
+});
+
 test('a ref plan publishes from a job without a checkout and removes its scratch repository', async () => {
 	const { checkout, origin, fixed, dispose } = moving();
 	const workspace = mkdtempSync(join(tmpdir(), 'beepboop-workspace-'));

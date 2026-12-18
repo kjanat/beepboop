@@ -24,6 +24,10 @@ No waste my time and CI on shit.
 
 Please if you see that tests can be faster, proactively clean them up so they run way, way faster thx.
 
+## Error handling
+
+- Preserve actionable error causes and context; never swallow failures or replace them with generic messages. Redact secrets, not diagnostics.
+
 ## Vocabulary
 
 Name things with the terms in `docs/ubiquitous-language.md`.

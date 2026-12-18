@@ -4,12 +4,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect, Result } from 'effect';
+import { LinkifyIt } from 'linkify-it';
 import { ActionFailure, attempt, refuse } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { DistributionEvidence, RefChange, RefPlan, RefState } from '@/domain/refs.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { githubWebOrigin } from '@/github/origins.ts';
+import type { GitResult } from '@/host/git.ts';
 import { git } from '@/host/git.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
@@ -19,6 +21,42 @@ interface Git {
 	read(...args: string[]): Effect.Effect<string, ActionFailure>;
 	write(input: string, ...args: string[]): Effect.Effect<string, ActionFailure>;
 	exists(ref: string): Effect.Effect<boolean>;
+}
+
+const diagnosticLinks = new LinkifyIt({ fuzzyLink: false, fuzzyEmail: false, urlAuth: true });
+
+function redactGitDiagnostic(value: string, token?: string): string {
+	for (const match of (diagnosticLinks.match(value) ?? []).reverse()) {
+		if (match.schema !== 'http:' && match.schema !== 'https:') continue;
+		const url = URL.parse(match.raw);
+		if (!url || (!url.username && !url.password)) continue;
+		if (url.username) url.username = 'REDACTED';
+		if (url.password) url.password = 'REDACTED';
+		value = value.slice(0, match.index) + url.href + value.slice(match.lastIndex);
+	}
+	if (token) {
+		for (const secret of [token, Buffer.from(`x-access-token:${token}`).toString('base64')]) {
+			value = value.replaceAll(secret, '[REDACTED]');
+		}
+	}
+	return value.replace(/(authorization:[ \t]*)[^\r\n]+/gi, '$1[REDACTED]');
+}
+
+function gitFailure(
+	command: string | undefined,
+	result: Extract<GitResult, { ok: false }>,
+	token?: string,
+): ActionFailure {
+	const status = result.status === null
+		? (result.signal ? `signal ${result.signal}` : 'could not complete')
+		: `exit ${result.status}`;
+	const detail = [...new Set([result.error, result.stderr, result.stdout].map(value => value?.trim()).filter(Boolean))]
+		.join('\n');
+	return new ActionFailure({
+		message: `Git ${command} failed (${status}): ${
+			detail ? redactGitDiagnostic(detail, token) : 'no diagnostic output'
+		}`,
+	});
 }
 
 function createGit(root: string, token?: string, keyring?: string): Git {
@@ -38,12 +76,14 @@ function createGit(root: string, token?: string, keyring?: string): Git {
 					&& /bypass(?:ed|ing)?[^\r\n]*(?:rule|protect)|(?:rule|protect)[^\r\n]*bypass/i.test(result.stderr)
 					? Effect.fail(
 						new ActionFailure({
-							message: 'Git push reported a repository protection bypass; stop and inspect the remote state',
+							message: `Git push reported a repository protection bypass; stop and inspect the remote state: ${
+								redactGitDiagnostic(result.stderr.trim(), token)
+							}`,
 						}),
 					)
 					: result.ok
 					? Effect.succeed(result.stdout)
-					: Effect.fail(new ActionFailure({ message: `Git ${args[0]} failed; inspect the repository and ref plan` }))
+					: Effect.fail(gitFailure(args[0], result, token))
 			),
 		);
 	return {
