@@ -1,4 +1,4 @@
-import type { RE2ExecArray } from '@kjanat/re2-wasm';
+import type { RE2MatchArray } from '@kjanat/re2-wasm';
 import { RE2 } from '@kjanat/re2-wasm';
 
 const compiled = new Map<string, RE2>();
@@ -26,27 +26,14 @@ export function splitFields(input: string, separator: RE2): string[] {
 	throw new TypeError('Field separators cannot contain unmatched capturing groups');
 }
 
-// RE2's matchAll clones the WASM program on every scan. Keep the cursor local
-// so concurrent scans can safely reuse a compiled expression.
 export function* findAll(input: string, pattern: RE2 | RegExp) {
-	if (pattern instanceof RegExp) {
-		yield* input.matchAll(pattern);
-		return;
-	}
 	if (!pattern.global) throw new TypeError('Expected a global expression');
-	let cursor = 0;
-	while (cursor <= input.length) {
-		pattern.lastIndex = cursor;
-		const match = pattern.exec(input);
-		pattern.lastIndex = 0;
-		if (!match) return;
+	for (const match of pattern[Symbol.matchAll](input)) {
 		assertWholeMatch(match);
-		cursor = match.index + match[0].length;
-		if (!match[0].length) cursor += (input.codePointAt(cursor) ?? 0) > 0xffff ? 2 : 1;
 		yield match;
 	}
 }
 
-function assertWholeMatch(match: RE2ExecArray): asserts match is RE2ExecArray & { 0: string } {
-	if (match[0] === undefined) throw new TypeError('RE2 returned an incomplete match');
+function assertWholeMatch(match: RE2MatchArray): asserts match is RE2MatchArray & { 0: string; index: number } {
+	if (match[0] === undefined || match.index === undefined) throw new TypeError('RE2 returned an incomplete match');
 }

@@ -9,7 +9,7 @@
         "@cfworker/json-schema": "^4.1.6",
         "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/openauth": "^0.7.0",
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
         "@simplewebauthn/server": "^14.0.3",
         "astro": "^7.5.0",
         "effect": "^4.1.2",
@@ -84,7 +84,7 @@
       },
       "dependencies": {
         "@kjanat/dreamcli": "^5.1.0",
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
       },
       "devDependencies": {
         "@beepboopbot/auth": "workspace:*",
@@ -145,7 +145,7 @@
       "dependencies": {
         "@beepboopbot/kernel": "workspace:*",
         "@cfworker/json-schema": "^4.1.6",
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
         "cron-parser": "^5.10.3",
         "effect": "^4.1.2",
         "packageurl-js": "^2.0.1",
@@ -177,7 +177,7 @@
       "name": "@beepboopbot/kernel",
       "version": "0.0.0",
       "dependencies": {
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
         "effect": "^4.1.2",
         "linkify-it": "^6.1.2",
       },
@@ -592,7 +592,7 @@
 
     "@kjanat/openauth": ["@kjanat/openauth@0.7.1", "", { "dependencies": { "@hono/aws-lambda": "1.0.3", "@standard-schema/spec": "1.1.0", "aws4fetch": "1.0.20", "micro509": "0.22.0" }, "peerDependencies": { "arctic": "^2.2.2 || ^3.0.0", "hono": "^4.13.9 || ^5.0.0" }, "optionalPeers": ["arctic"] }, "sha512-GdalxPTkikXg2dli25QGmUlFBi/mU361jRF5qzqCE4hdDb6NvBD2SXk4k00h7CBySU9pGfbsSVJSNDS7telaKA=="],
 
-    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.7.0", "", {}, "sha512-VKhH3gARm169CpJPEGZ/8uew+ZzchfOXdKWkR8BajkAEMBa7EHTc2IvGpsMqq7QfOUgsrNLtg3QknG8PxMVkzA=="],
+    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.7.1", "", {}, "sha512-gSpexl6rJ1N3RrR0y81YfS+C4HqGRzOZsV/V7aXX05A1HG5lGo63R1/AudoNZC/nqcaScEO5M5GigR6dKNjNMg=="],
 
     "@kprint/kprint": ["@kprint/kprint@0.68.0", "", { "optionalDependencies": { "@kprint/kprint-android-arm64": "0.68.0", "@kprint/kprint-android-x64": "0.68.0", "@kprint/kprint-darwin-arm64": "0.68.0", "@kprint/kprint-darwin-x64": "0.68.0", "@kprint/kprint-freebsd-x64": "0.68.0", "@kprint/kprint-linux-arm64-glibc": "0.68.0", "@kprint/kprint-linux-arm64-musl": "0.68.0", "@kprint/kprint-linux-loong64-glibc": "0.68.0", "@kprint/kprint-linux-loong64-musl": "0.68.0", "@kprint/kprint-linux-ppc64-glibc": "0.68.0", "@kprint/kprint-linux-ppc64-musl": "0.68.0", "@kprint/kprint-linux-riscv64-glibc": "0.68.0", "@kprint/kprint-linux-x64-glibc": "0.68.0", "@kprint/kprint-linux-x64-musl": "0.68.0", "@kprint/kprint-win32-arm64": "0.68.0", "@kprint/kprint-win32-x64": "0.68.0" }, "hasInstallScript": true, "bin": { "dprint": "bin.cjs", "kprint": "bin.cjs" } }, "sha512-LZW4pB0K6lIh1e9+6IwiLBI99mT40/s3nZ4cFnttdniOwiPQ9dw5TBPW/tXUgLpHp4aUdPWXr+Lf2nFRXztL9w=="],
 

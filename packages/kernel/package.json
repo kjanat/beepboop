@@ -7,7 +7,7 @@
 		"./*": "./src/*"
 	},
 	"dependencies": {
-		"@kjanat/re2-wasm": "1.7.0",
+		"@kjanat/re2-wasm": "1.7.1",
 		"effect": "^4.1.2",
 		"linkify-it": "^6.1.2"
 	}

@@ -150,7 +150,7 @@ export function addTaggedDispatch(source: string): string | undefined {
 	document.setIn(['run-name'], expression(`inputs.${titleInput}`));
 	const group = object(parsed.success.concurrency).group;
 	if (typeof group === 'string') {
-		document.setIn(['concurrency', 'group'], group.replace(tagRefExpression, () => recoveredRef));
+		document.setIn(['concurrency', 'group'], group.replace(tagRefExpression, recoveredRef));
 	}
 	const updated = document.toString({ lineWidth: 0 });
 	// Ref and event assumptions outside these exact tag expressions need a human edit.
@@ -159,7 +159,7 @@ export function addTaggedDispatch(source: string): string | undefined {
 		.replaceAll(originalShellTag, '');
 	if (re2(/\b(?:github\.(?:event|ref|sha)\w*|GITHUB_(?:EVENT|REF|SHA)\w*)\b/).test(otherRefs)) return undefined;
 	document.setIn(['env', tagInputEnvironment], originalTag);
-	const patched = document.toString({ lineWidth: 0 }).replace(tagNameExpression, () => originalTag)
+	const patched = document.toString({ lineWidth: 0 }).replace(tagNameExpression, originalTag)
 		.replaceAll(originalShellTag, `\${${tagInputEnvironment}}`);
 	return supportsTaggedRecovery(patched) ? patched : undefined;
 }
