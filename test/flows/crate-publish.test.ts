@@ -17,7 +17,8 @@ ${body}`);
 	};
 	tool(
 		'cargo',
-		String.raw`if [ "$1" = metadata ]; then
+		`\
+if [ "$1" = metadata ]; then
   echo '{"packages":[{"name":"core","version":"1.0.1"},{"name":"cli","version":"1.0.1"}]}'
   exit 0
 fi
@@ -35,7 +36,8 @@ esac
 	);
 	tool(
 		'curl',
-		String.raw`url="${'$'}{@: -1}"
+		`\
+url="\${@: -1}"
 crate="$(basename "$(dirname "$url")")"
 if [ -e "$STUB/published-$crate" ]; then echo 200; else echo 404; fi
 `,
