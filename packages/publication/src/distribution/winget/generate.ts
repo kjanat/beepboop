@@ -3,7 +3,7 @@ import type { Encoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 import { installerArchitecture, installerType } from '@/publication/distribution/winget/schema.ts';
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Kaj Kowalski; Copyright (c) 2021 rhysd
+// Copyright (c) 2026 Kaj Kowalski
 
 import { stringify } from 'yaml';
 import { fromSync } from '@/domain/problems/classify.ts';

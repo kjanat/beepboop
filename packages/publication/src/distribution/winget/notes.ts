@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Kaj Kowalski; Copyright (c) 2021 rhysd
+// Copyright (c) 2026 Kaj Kowalski
 import type { Code, Html, Nodes, Table } from 'mdast';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
