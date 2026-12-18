@@ -115,7 +115,11 @@ test('distribution reproduces the published actions tree from packages/actions a
 test('the publish step bundles the runtime, pushes the first distribution and reports it', async () => {
 	const remote = mkdtempSync(join(tmpdir(), 'beepboop-actions-remote-'));
 	const reports = mkdtempSync(join(tmpdir(), 'beepboop-actions-reports-'));
-	const { dir, sha } = materialize({ 'packages/actions/actions/begin/action.yml': begin, 'README.md': 'one\n' });
+	const { dir, sha } = materialize({
+		'packages/actions/actions/begin/action.yml': begin,
+		'README.md': 'one\n',
+		'package.json': await Bun.file(join(import.meta.dir, '../../package.json')).text(),
+	});
 	const output = join(reports, 'output'), summary = join(reports, 'summary');
 	const environment = {
 		GITHUB_SHA: sha,
@@ -189,7 +193,6 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		gitOutput(dir, ['checkout', commit, '--', 'actions/runtime/client.ts', 'actions/runtime/client.ts.map']);
 		const probe = Bun.spawnSync([
 			'bun',
-			'--no-install',
 			'-e',
 			'import { run } from "./actions/runtime/client.ts"; await run("invalid", {});',
 		], { cwd: dir });

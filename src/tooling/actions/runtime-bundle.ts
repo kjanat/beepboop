@@ -1,6 +1,5 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
-import type { BunPlugin } from 'bun';
 import { Effect } from 'effect';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, refuse } from '@/tooling/runtime.ts';
@@ -18,25 +17,10 @@ export const entrypoints = [
 	'upload-release-assets',
 ] as const;
 
-// Embed RE2 so Actions run with bun --no-install and an empty cache.
-const embeddedRe2: BunPlugin = {
-	name: 'embedded-re2',
-	setup(build) {
-		build.onResolve({ filter: /^@kjanat\/re2-wasm$/ }, () => ({ path: 're2', namespace: 'embedded-re2' }));
-		build.onLoad({ filter: /^re2$/, namespace: 'embedded-re2' }, async () => {
-			const module = Bun.resolveSync('@kjanat/re2-wasm/module', root);
-			const wasm = await Bun.file(new URL(import.meta.resolve('@kjanat/re2-wasm/re2.wasm'))).bytes();
-			return {
-				loader: 'js',
-				contents: `
-import { initializeRE2 } from ${JSON.stringify(module)};
-const bytes = Buffer.from('${wasm.toBase64()}', 'base64');
-export const RE2 = await initializeRE2(await WebAssembly.compile(bytes));
-`,
-			};
-		});
-	},
-};
+export function runtimeEnvironment(home: string) {
+	const { PATH, HTTPS_PROXY, NODE_EXTRA_CA_CERTS, BUN_INSTALL_CACHE_DIR } = process.env;
+	return { HOME: home, PATH, HTTPS_PROXY, NODE_EXTRA_CA_CERTS, BUN_INSTALL_CACHE_DIR };
+}
 
 export function bundleRuntime(output: string): Effect.Effect<void, ToolFailure> {
 	return Effect.gen(function*() {
@@ -48,7 +32,7 @@ export function bundleRuntime(output: string): Effect.Effect<void, ToolFailure> 
 			sourcemap: 'linked',
 			naming: '[name].ts',
 			tsconfig: join(root, 'tsconfig.json'),
-			plugins: [embeddedRe2],
+			external: ['@kjanat/re2-wasm'],
 		}));
 		if (!result.success || result.outputs.length !== entrypoints.length * 2) {
 			return yield* refuse(`Bundling action runtimes failed: ${result.logs.join('\n')}`);

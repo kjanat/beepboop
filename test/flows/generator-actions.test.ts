@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
-import { bundleRuntime, entrypoints } from '@/tooling/actions/runtime-bundle.ts';
+import { bundleRuntime, entrypoints, runtimeEnvironment } from '@/tooling/actions/runtime-bundle.ts';
 
 const examples = join(import.meta.dir, '../../examples');
 const digest = (seed: string) => seed.repeat(64).slice(0, 64);
@@ -11,6 +11,7 @@ let directory = '';
 
 beforeAll(async () => {
 	directory = mkdtempSync(join(tmpdir(), 'beepboop-generator-actions-'));
+	copyFileSync(join(import.meta.dir, '../../package.json'), join(directory, 'package.json'));
 	await Effect.runPromise(bundleRuntime(join(directory, 'runtime')));
 	writeFileSync(
 		join(directory, 'SHA256SUMS'),
@@ -33,9 +34,9 @@ function generate(entry: string, environment: (out: string) => Record<string, st
 	const out = join(directory, entry);
 	const output = join(directory, `${entry}.output`);
 	writeFileSync(output, '');
-	const run = Bun.spawnSync(['bun', '--no-install', join(directory, 'runtime', `${entry}.ts`)], {
+	const run = Bun.spawnSync(['bun', join(directory, 'runtime', `${entry}.ts`)], {
 		cwd: directory,
-		env: { PATH: process.env.PATH ?? '', HOME: directory, GITHUB_OUTPUT: output, ...environment(out) },
+		env: { ...runtimeEnvironment(directory), GITHUB_OUTPUT: output, ...environment(out) },
 		stdout: 'pipe',
 		stderr: 'pipe',
 	});
@@ -54,7 +55,7 @@ test('bundled runtimes keep the Bun pragma and link their source maps', () => {
 	}
 });
 
-test('the bundled generator actions run without installed packages', () => {
+test('the bundled generator actions run with Bun auto-install', () => {
 	const scoop = generate('generate-scoop', out => ({
 		SCOOP_MANIFEST_CONFIG: join(examples, 'scoop/manifest.json'),
 		SCOOP_MANIFEST_VERSION: '1.2.3',
