@@ -116,6 +116,7 @@ export function localCargoGraph(
 	snapshot: Snapshot,
 	lockfile: string,
 	changes: ReadonlyMap<string, PackageChange> | undefined,
+	unused = new Set<string>(),
 ) {
 	const reached = new Set<string>();
 	const directory = parentDirectory(lockfile);
@@ -150,7 +151,8 @@ export function localCargoGraph(
 		const tables = dependencyTables(manifest, false, inheritsHere);
 		// Cargo only honors overrides at the workspace root. Their targets
 		// can themselves depend on changed crates by unversioned paths.
-		if (path === workspaceRoot) tables.push(...overrideTables(manifest));
+		const patches = path === workspaceRoot ? Object.values(object(manifest.patch)).map(object) : [];
+		if (path === workspaceRoot) tables.push(object(manifest.replace), ...patches);
 		for (const table of tables) {
 			for (const [name, value] of Object.entries(table)) {
 				const dependency = object(value);
@@ -167,6 +169,15 @@ export function localCargoGraph(
 				if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(location)) complete = false;
 				else {
 					const manifest = manifestPath(target.path);
+					// An unused patch removes only this edge. The same crate may
+					// still be reachable via an ordinary path dependency.
+					if (unused.size && patches.includes(table)) {
+						const pkg = object(tomlTable(snapshot.files[manifest])?.package);
+						if (
+							typeof pkg.name === 'string' && typeof pkg.version === 'string'
+							&& unused.has(`${pkg.name} ${pkg.version}`)
+						) continue;
+					}
 					const change = changes?.get(manifest);
 					if (
 						change && typeof resolved.version === 'string' && !cargoRequirementAllows(resolved.version, change.after)
@@ -199,7 +210,12 @@ export function changesCargoOverride(
 export function updateCargoLock(
 	source: string,
 	changes: ReadonlyMap<string, PackageChange>,
-	graph: ReturnType<typeof localCargoGraph>,
+	scope: {
+		graph: ReturnType<typeof localCargoGraph>;
+		updated: Snapshot;
+		path: string;
+		changed: ReadonlySet<string>;
+	},
 	needsResolver?: () => void,
 ): string | undefined {
 	const lock = tomlTable(source);
@@ -213,11 +229,32 @@ export function updateCargoLock(
 		...(lock.root ? [object(lock.root)] : []),
 		...(Array.isArray(lock.package) ? lock.package.map(object) : []),
 	];
+	// Candidate selection precedes lazy lockfile loading. Now Cargo's own
+	// resolution can exclude patches which contributed no dependencies.
+	const patches = object(lock.patch).unused;
+	const unused = new Set<string>();
+	if (Array.isArray(patches)) {
+		for (const { name, version, source } of patches.map(object)) {
+			if (source === undefined && typeof name === 'string' && typeof version === 'string') {
+				unused.add(`${name} ${version}`);
+			}
+		}
+	}
+	// Separate local patches can share the same name and version.
+	for (const { name, version, source } of entries) {
+		if (source === undefined && typeof name === 'string' && typeof version === 'string') {
+			unused.delete(`${name} ${version}`);
+		}
+	}
+	const { reached, complete } = unused.size
+		? localCargoGraph(scope.updated, scope.path, changes, unused)
+		: scope.graph;
+	const required = [...scope.changed].some(manifest => reached.has(manifest));
+	if (!required && complete) return source;
 	const names = new Set([...changes.values()].map(change => change.name));
 	if (!entries.some(entry => typeof entry.name === 'string' && entry.source === undefined && names.has(entry.name))) {
-		return source;
+		return required ? undefined : source;
 	}
-	const { reached, complete } = graph;
 	if (!complete) return;
 	const applicable = new Map<string, PackageChange>();
 	for (const [manifest, change] of changes) {
@@ -225,6 +262,7 @@ export function updateCargoLock(
 		if (applicable.has(change.name)) return;
 		applicable.set(change.name, change);
 	}
+	if (required && !applicable.size) return;
 	const refs = new Map<string, string>();
 	for (const [name, change] of applicable) {
 		const local = entries.filter(entry =>

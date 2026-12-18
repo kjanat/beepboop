@@ -507,3 +507,24 @@ test.each(['dev-dependencies', "target.'cfg(unix)'.dev-dependencies"])(
 		expect(files['consumer/Cargo.lock']).toBe(consumer);
 	},
 );
+
+test('Cargo excludes unused patch dependencies without excluding another path to the released crate', () => {
+	const app = '[package]\nname="app"\nversion="0.1.0"\n[patch.crates-io]\nalias={package="helper",path="../helper"}\n';
+	const root = 'version = 4\n[[package]]\nname = "app"\nversion = "0.1.0"\n';
+	const unused = '[[patch.unused]]\nname = "helper"\nversion = "1.0.0"\n';
+	const widget = '[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+	const files = managedBump(
+		{
+			'Cargo.toml': '[package]\nname="widget"\nversion="1.0.0"',
+			'helper/Cargo.toml': '[package]\nname="helper"\nversion="1.0.0"\n[dependencies]\nwidget={path=".."}',
+			'consumer/Cargo.toml': app,
+			'consumer/Cargo.lock': root + unused,
+			'direct/Cargo.toml': app + '[dependencies]\nwidget={path=".."}',
+			'direct/Cargo.lock': root + widget + unused,
+		},
+		['Cargo.toml'],
+		['consumer/Cargo.lock', 'direct/Cargo.lock'],
+	);
+	expect(files['consumer/Cargo.lock']).toBe(root + unused);
+	expect(files['direct/Cargo.lock']).toBe(root + widget.replace('1.0.0', '1.1.0') + unused);
+});

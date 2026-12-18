@@ -271,7 +271,6 @@ function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readon
 	const versions = cargoLocks.length ? cargoVersionChanges(snapshot, edits) : undefined;
 	const changed = new Set([...manifests, ...(versions?.keys() ?? [])]);
 	const graphs = new Map<string, ReturnType<typeof localCargoGraph>>();
-	const required = new Set<string>();
 	const needsResolver = new Set(
 		[...affected].filter(path => /(?:^|\/)pnpm-lock\.yaml$/.test(path) && pnpmNeedsResolver(snapshot, path)),
 	);
@@ -282,12 +281,11 @@ function lockScope(snapshot: Snapshot, edits: readonly Edit[], lockfiles: readon
 	for (const path of cargoLocks) {
 		const graph = localCargoGraph(updated, path, versions);
 		if (changesCargoOverride(snapshot, path, changed)) needsResolver.add(path);
-		else if ([...changed].some(manifest => graph.reached.has(manifest))) required.add(path);
-		else if (graph.complete) continue;
+		else if (graph.complete && ![...changed].some(manifest => graph.reached.has(manifest))) continue;
 		graphs.set(path, graph);
 		affected.add(path);
 	}
-	return { affected, versions, graphs, required, needsResolver };
+	return { affected, versions, graphs, updated, changed, needsResolver };
 }
 
 export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: readonly string[]): string[] {
@@ -297,7 +295,7 @@ export function planLockfileEdits(snapshot: Snapshot, edits: Edit[], lockfiles: 
 function inspectLocks(
 	snapshot: Snapshot,
 	edits: Edit[],
-	{ affected, versions, graphs, required, needsResolver }: ReturnType<typeof lockScope>,
+	{ affected, versions, graphs, updated, changed, needsResolver }: ReturnType<typeof lockScope>,
 	notify?: (message: string) => void,
 ) {
 	const unread = new Set<string>();
@@ -312,11 +310,11 @@ function inspectLocks(
 		const defer = () => needsResolver.add(path);
 		const graph = graphs.get(path);
 		const after = graph
-			? versions && updateCargoLock(before, versions, graph, defer)
+			? versions && updateCargoLock(before, versions, { graph, updated, changed, path }, defer)
 			: path.endsWith('uv.lock')
 			? updateUvLock(path, before, edits)
 			: updateJavascriptLock(path, before, edits, snapshot.files, defer);
-		if (after === undefined || (required.has(path) && after === before)) continue;
+		if (after === undefined) continue;
 		// Managed preparation reads the edited file back through GitHub Contents.
 		if (after !== before && new TextEncoder().encode(after).length > 1_048_576) {
 			unread.add(path);
