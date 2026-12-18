@@ -60,7 +60,7 @@
 		"prestart": "run -pk types db:local",
 		"start": "astro dev",
 		"sync": "astro sync",
-		"test": "bun scripts/test.ts --check --parallel=6",
+		"test": "bun scripts/test.ts --check --runExternalCode --parallel=6",
 		"test:browser": "playwright test --config browser/playwright.config.ts",
 		"test:pinned-actions": "bun scripts/test-pinned-actions.ts",
 		"types": "cf workers types --quiet",
