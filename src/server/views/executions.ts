@@ -1,3 +1,4 @@
+import { Array as Arr } from 'effect';
 import type { Status, Tone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
@@ -44,9 +45,11 @@ export function dashboardRuns(executions: readonly Execution[]) {
 	const history = new Set<Execution>();
 	const completed = new Set<Execution>();
 	const versioned = executions.filter(run => run.version && !run.releaseSet && !run.releaseStopScope);
-	for (const runs of Map.groupBy(versioned, releaseScope).values()) {
+	for (const runs of Object.values(Arr.groupBy(versioned, releaseScope))) {
 		if (runs.some(run => run.stopProgress)) continue;
-		const original = runs.sort(byAge).findLast(run => run.operation === releaseOperation && run.state === 'succeeded');
+		const original = runs.sort((a, b) => byAge(b, a)).find(run =>
+			run.operation === releaseOperation && run.state === 'succeeded'
+		);
 		const required = original?.configuration.streams[original.stream]?.mustPublish;
 		if (!original || !required?.length) continue;
 		const successful = runs.filter(run => run.state === 'succeeded');
