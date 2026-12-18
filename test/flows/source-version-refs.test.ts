@@ -27,7 +27,11 @@ async function fixture(advance: boolean | 'diverge' = true) {
 		identity: async () => ({ publicKey: 'test public key', userId: 'Release Bot (CI) <release@example.com>' }),
 		sign: async (data, caller) => {
 			calls.push({ data, caller });
-			return '-----BEGIN PGP SIGNATURE-----\nmock\n-----END PGP SIGNATURE-----\n';
+			return `\
+-----BEGIN PGP SIGNATURE-----
+mock
+-----END PGP SIGNATURE-----
+`;
 		},
 	};
 	world.env.SIGNER = signer;
@@ -56,7 +60,10 @@ async function fixture(advance: boolean | 'diverge' = true) {
 	});
 	const initial = world.github.head(repository);
 	const source = advance === 'diverge'
-		? world.github.push(repository, { 'README.md': '# widget\nRelease source.\n' }, 'Release source').sha
+		? world.github.push(repository, { 'README.md': `\
+# widget
+Release source.
+` }, 'Release source').sha
 		: initial;
 	passChecks(repository, source);
 	const api = bearer(world, await world.cliSession());
@@ -107,7 +114,10 @@ async function fixture(advance: boolean | 'diverge' = true) {
 		workflowSha: source,
 	});
 	if (advance === 'diverge') repository.refs.set(`heads/${repository.defaultBranch}`, initial);
-	if (advance) world.github.push(repository, { 'README.md': '# widget\nNew.\n' }, 'Unrelated advance');
+	if (advance) world.github.push(repository, { 'README.md': `\
+# widget
+New.
+` }, 'Unrelated advance');
 	let tags = 0, refs = 0, wrongOid = false;
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;

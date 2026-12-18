@@ -66,6 +66,7 @@ import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { ReleaseEvents } from '@/notifications/adapters/d1/events.ts';
 import { d1NotificationStores } from '@/notifications/adapters/d1/notification-stores.ts';
 import { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
@@ -528,7 +529,7 @@ export class AutomationService {
 					id: delivery,
 					source: repository.name,
 					event: 'workflow_run',
-					workflow: run.path.replace(/^\.github\/workflows\//, ''),
+					workflow: run.path.replace(re2(/^\.github\/workflows\//), ''),
 				});
 			}
 		});

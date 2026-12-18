@@ -118,7 +118,11 @@ test('tags backfill explains a repository without packageTags', async () => {
 test('tags backfill exits 1 when a tag name targets another commit, also when declined, or a tag fails', async () => {
 	try {
 		const { created } = await repository();
-		const moved = world.github.push(created, { 'README.md': '# widget\n\nMoved.\n' }, 'Move on');
+		const moved = world.github.push(created, { 'README.md': `\
+# widget
+
+Moved.
+` }, 'Move on');
 		world.github.recordTag(created, 'widget-v0.9.0', '3'.repeat(40), moved.sha, true);
 		world.npm.publish('widget', '0.9.0');
 		const args = ['tags', 'backfill', '--repository', 'octo/widget'];

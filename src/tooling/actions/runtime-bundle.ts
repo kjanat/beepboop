@@ -1,8 +1,8 @@
-import { mkdir } from 'node:fs/promises';
-import { basename, join, relative, resolve } from 'node:path';
-import { Effect } from 'effect';
+import { dirname, join, relative, resolve } from 'node:path';
+import type { Effect } from 'effect';
+import { build } from 'tsdown';
 import type { ToolFailure } from '@/tooling/runtime.ts';
-import { attemptPromise, refuse } from '@/tooling/runtime.ts';
+import { attemptPromise } from '@/tooling/runtime.ts';
 
 const root = resolve(import.meta.dir, '../../..');
 export const entrypoints = [
@@ -17,31 +17,34 @@ export const entrypoints = [
 	'upload-release-assets',
 ] as const;
 
+export function runtimeEnvironment(home: string) {
+	const { PATH, HTTPS_PROXY, NODE_EXTRA_CA_CERTS, BUN_INSTALL_CACHE_DIR } = process.env;
+	return { HOME: home, PATH, HTTPS_PROXY, NODE_EXTRA_CA_CERTS, BUN_INSTALL_CACHE_DIR };
+}
+
 export function bundleRuntime(output: string): Effect.Effect<void, ToolFailure> {
-	return Effect.gen(function*() {
-		yield* attemptPromise(() => mkdir(output, { recursive: true }));
-		const result = yield* attemptPromise(() => Bun.build({
-			entrypoints: entrypoints.map(entry => join(root, 'packages/actions/src', `${entry}.ts`)),
-			target: 'bun',
-			format: 'esm',
-			sourcemap: 'linked',
-			naming: '[name].ts',
+	return attemptPromise(async () => {
+		await build({
+			cwd: root,
+			entry: Object.fromEntries(entrypoints.map(name => [name, `packages/actions/src/${name}.ts`])),
+			outDir: output,
 			tsconfig: join(root, 'tsconfig.json'),
-		}));
-		if (!result.success || result.outputs.length !== entrypoints.length * 2) {
-			return yield* refuse(`Bundling action runtimes failed: ${result.logs.join('\n')}`);
-		}
-		for (const artifact of result.outputs) {
-			yield* attemptPromise(async () => {
-				const destination = join(output, basename(artifact.path));
-				if (artifact.kind === 'sourcemap') {
-					// Bun emits sources relative to the build cwd. The runner loads maps from actions/runtime.
-					const map: { sources: string[] } = await artifact.json();
-					map.sources = map.sources.map(source => relative(join(root, 'actions/runtime'), resolve(source)));
-					return Bun.write(destination, JSON.stringify(map));
-				}
-				return Bun.write(destination, artifact);
-			});
-		}
+			platform: 'node',
+			format: 'esm',
+			sourcemap: true,
+			dts: false,
+			clean: false,
+			logLevel: 'silent',
+			outExtensions: () => ({ js: '.ts' }),
+			deps: { alwaysBundle: [/.*/], neverBundle: ['@kjanat/re2-wasm', /^bun:/], onlyBundle: false },
+			outputOptions: {
+				banner: '// @bun',
+				chunkFileNames: 'shared/[name]-[hash].js',
+				sourcemapPathTransform: (source, map) => {
+					const directory = dirname(map);
+					return relative(join(root, 'actions/runtime', relative(output, directory)), resolve(directory, source));
+				},
+			},
+		});
 	});
 }

@@ -21,6 +21,7 @@ import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
 export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}
@@ -73,7 +74,7 @@ function scratch(name: string): Effect.Effect<string, RunnerFailure, Scope.Scope
 	return Effect.acquireRelease(
 		Effect.sync(() =>
 			attempt(() =>
-				mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), `beepboop-${name.replace(/[^\w.-]+/g, '-')}-`))
+				mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), `beepboop-${name.replace(re2(/[^\w.-]+/g), '-')}-`))
 			)
 		).pipe(Effect.flatMap(Effect.fromResult)),
 		directory => Effect.sync(() => rmSync(directory, { recursive: true, force: true })),
@@ -137,7 +138,7 @@ function tarballIndex(runner: Runner<unknown>): Effect.Effect<Map<string, string
 function prebuilt(runner: Runner<unknown>, file: string): Effect.Effect<Artifact, RunnerFailure> {
 	return Effect.gen(function*() {
 		const listing = yield* checked(runner, ['tar', '-tzf', file], '.');
-		const files = listing.split('\n').map(line => line.trim().replace(/^package\//, ''))
+		const files = listing.split('\n').map(line => line.trim().replace(re2(/^package\//), ''))
 			.filter(line => line !== '' && !line.endsWith('/'));
 		const manifest = yield* packedManifest(runner, file);
 		const bytes = yield* Effect.fromResult(attempt(() => readFileSync(file)));
@@ -263,8 +264,8 @@ function publishCommand(
 }
 
 const httpDate = String.raw`, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT`;
-const retryAfter = new RegExp(`try again after ((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)${httpDate})`, 'i');
-const retryHeader = new RegExp(String.raw`retry-after:\s*(\d+|[A-Z][a-z]{2}${httpDate})`, 'i');
+const retryAfter = re2(`try again after ((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)${httpDate})`, 'i');
+const retryHeader = re2(String.raw`retry-after:\s*(\d+|[A-Z][a-z]{2}${httpDate})`, 'i');
 
 type Report =
 	| { outcome: 'published' }
@@ -272,16 +273,16 @@ type Report =
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
 function diagnostic(output: string): string {
-	const lines = output.trim().split(/\r?\n/);
-	const start = lines.findIndex(line => /^npm (?:error|ERR!)\s/i.test(line));
+	const lines = splitFields(output.trim(), re2(/\r?\n/));
+	const start = lines.findIndex(line => re2(/^npm (?:error|ERR!)\s/i).test(line));
 	if (start < 0) return lines.slice(-20).join('\n');
-	const errors = lines.slice(start).filter(line => !/^npm notice\b/i.test(line));
+	const errors = lines.slice(start).filter(line => !re2(/^npm notice\b/i).test(line));
 	return (errors.length > 20 ? [...errors.slice(0, 10), '…', ...errors.slice(-10)] : errors).join('\n');
 }
 
 function classify(result: Command): Report {
 	if (result.code === 0) return { outcome: 'published' };
-	if (/\b429\b|too many requests/i.test(result.output)) {
+	if (re2(/\b429\b|too many requests/i).test(result.output)) {
 		const after = retryAfter.exec(result.output)?.[1] ?? retryHeader.exec(result.output)?.[1];
 		return { outcome: 'rate-limited', ...(after ? { retryAfter: after } : {}) };
 	}
@@ -452,7 +453,9 @@ export function requireAll(entries: LedgerEntry[]): Effect.Effect<void, RunnerFa
 	const details = missing.map(entry =>
 		`${entry.purl} [${entry.state}]${'error' in entry ? `\n${diagnostic(entry.error)}` : ''}`
 	);
-	if (missing.some(entry => 'error' in entry && /npm (?:error|ERR!) code TLOG_CREATE_ENTRY_ERROR/i.test(entry.error))) {
+	if (
+		missing.some(entry => 'error' in entry && re2(/npm (?:error|ERR!) code TLOG_CREATE_ENTRY_ERROR/i).test(entry.error))
+	) {
 		details.push(
 			'npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.',
 		);

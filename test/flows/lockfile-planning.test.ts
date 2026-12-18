@@ -21,8 +21,17 @@ import { preparedFilesMatchingPlan } from '@/release/domain/planning/workflow-ru
 const manifest = '{"name":"widget","version":"1.0.0"}';
 const npmLock = '{"name":"widget","version":"1.0.0","lockfileVersion":3}';
 const npmRule = decodeSync(versionFileSchema, { path: 'package.json', format: 'json', key: ['version'] });
-const crate = '[package]\nname = "widget"\nversion = "1.0.0"\n';
-const cargoLock = 'version = 4\n[[package]]\nname = "widget"\nversion = "1.0.0"\n';
+const crate = `\
+[package]
+name = "widget"
+version = "1.0.0"
+`;
+const cargoLock = `\
+version = 4
+[[package]]
+name = "widget"
+version = "1.0.0"
+`;
 const cargoRule = decodeSync(versionFileSchema, { path: 'Cargo.toml', format: 'toml', key: ['package', 'version'] });
 
 function load(files: Record<string, string>, unsupported: string[] = [], readLocks = true) {
@@ -129,7 +138,11 @@ test('Cargo validates only the edited crate and its reachable manifests', async 
 		'Cargo.lock': cargoLock,
 		'examples/demo/Cargo.toml': '[invalid',
 		'examples/demo/Cargo.lock': cargoLock.replace('widget', 'demo'),
-		'example/Cargo.toml': '[package]\nname = "example"\nversion = "1.0.0"\n',
+		'example/Cargo.toml': `\
+[package]
+name = "example"
+version = "1.0.0"
+`,
 		'example/Cargo.lock': '',
 	};
 	const plan = async (root: string) => {
@@ -139,7 +152,10 @@ test('Cargo validates only the edited crate and its reachable manifests', async 
 	const managed = await plan(crate);
 	expect(managed.edits.map(edit => edit.path)).toEqual(['Cargo.toml', 'Cargo.lock']);
 	expect(managed.requiresPreparation).toBe(false);
-	await expect(plan(crate + '[dependencies]\ndemo = { path = "examples/demo" }\n')).rejects.toThrow(
+	await expect(plan(crate + `\
+[dependencies]
+demo = { path = "examples/demo" }
+`)).rejects.toThrow(
 		'Cannot update Cargo.lock',
 	);
 });
@@ -148,9 +164,15 @@ test('Cargo keeps unreadable locks for path consumers and incomplete graphs', as
 	const input = await load(
 		{
 			'Cargo.toml': crate,
-			'consumer/Cargo.toml': '[package]\nname="app"\n[dependencies]\nwidget={path=".."}',
+			'consumer/Cargo.toml': `\
+[package]
+name="app"
+[dependencies]
+widget={path=".."}`,
 			'consumer/Cargo.lock': cargoLock,
-			'incomplete/Cargo.toml': '[workspace]\nmembers=["fixtures/*"]',
+			'incomplete/Cargo.toml': `\
+[workspace]
+members=["fixtures/*"]`,
 			'incomplete/fixtures/app/Cargo.toml': crate,
 			'incomplete/Cargo.lock': cargoLock,
 			'independent/Cargo.toml': crate,
@@ -167,7 +189,11 @@ test('a Cargo override names the consumer lock in a managed preparation refusal'
 	const input = await load({
 		'Cargo.toml': crate,
 		'Cargo.lock': cargoLock,
-		'consumer/Cargo.toml': '[package]\nname="app"\n[patch.crates-io]\nwidget={path=".."}',
+		'consumer/Cargo.toml': `\
+[package]
+name="app"
+[patch.crates-io]
+widget={path=".."}`,
 		'consumer/Cargo.lock': cargoLock,
 	}).snapshot;
 	const plan = await Effect.runPromise(planVersionFiles(input, '1.1.0', [cargoRule]));
@@ -179,15 +205,33 @@ test('a Cargo override names the consumer lock in a managed preparation refusal'
 test('an explicit nested Cargo workspace version updates only inheriting members and their consumers', async () => {
 	const path = 'rust/Cargo.toml';
 	const root =
-		'[workspace]\nmembers = ["members/*"]\nexclude = ["members/independent"]\n[workspace.package]\nversion = "1.0.0"\n';
-	const member = '[package]\nname = "widget"\nversion.workspace = true\n';
-	const fixed = '[[package]]\nname = "fixed"\nversion = "1.0.0"\n';
+		`\
+[workspace]
+members = ["members/*"]
+exclude = ["members/independent"]
+[workspace.package]
+version = "1.0.0"
+`;
+	const member = `\
+[package]
+name = "widget"
+version.workspace = true
+`;
+	const fixed = `\
+[[package]]
+name = "fixed"
+version = "1.0.0"
+`;
 	const input = await load({
 		[path]: root,
 		'rust/members/widget/Cargo.toml': member,
 		'rust/members/fixed/Cargo.toml': crate.replace('widget', 'fixed'),
 		'rust/Cargo.lock': cargoLock + fixed,
-		'consumer/Cargo.toml': '[package]\nname="app"\n[dependencies]\nwidget={path="../rust/members/widget"}',
+		'consumer/Cargo.toml': `\
+[package]
+name="app"
+[dependencies]
+widget={path="../rust/members/widget"}`,
 		'consumer/Cargo.lock': cargoLock,
 		'sibling/Cargo.toml': root,
 		'sibling/members/widget/Cargo.toml': member,
@@ -206,9 +250,15 @@ test('nested uv batches cannot spend the reserved read for an affected lockfile'
 	const { reads, snapshot } = load({
 		'package.json': manifest,
 		'package-lock.json': npmLock,
-		'app/pyproject.toml': '[tool.uv.workspace]\nmembers = ["fixtures/*"]',
-		'app/fixtures/first/pyproject.toml': '[project]\nname="first"',
-		'app/fixtures/second/pyproject.toml': '[project]\nname="second"',
+		'app/pyproject.toml': `\
+[tool.uv.workspace]
+members = ["fixtures/*"]`,
+		'app/fixtures/first/pyproject.toml': `\
+[project]
+name="first"`,
+		'app/fixtures/second/pyproject.toml': `\
+[project]
+name="second"`,
 		...filler(396),
 	});
 	const plan = await Effect.runPromise(planVersionFiles(await snapshot, '1.1.0', [npmRule]));
@@ -220,13 +270,43 @@ test('nested uv batches cannot spend the reserved read for an affected lockfile'
 
 test('inherited Cargo versions also update path requirements on unpublished workspace members', async () => {
 	const files = {
-		'Cargo.toml': '[workspace]\nmembers=["widget","helper","app"]\n[workspace.package]\nversion="1.0.0"\n',
-		'widget/Cargo.toml': '[package]\nname="widget"\nversion.workspace=true\n',
-		'unrelated/Cargo.toml': '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\nhelper="=1.0.0"',
-		'helper/Cargo.toml': '[package]\nname="helper"\nversion.workspace=true\npublish=false\n',
+		'Cargo.toml': `\
+[workspace]
+members=["widget","helper","app"]
+[workspace.package]
+version="1.0.0"
+`,
+		'widget/Cargo.toml': `\
+[package]
+name="widget"
+version.workspace=true
+`,
+		'unrelated/Cargo.toml': `\
+[package]
+name="other"
+version="0.1.0"
+[dependencies]
+helper="=1.0.0"`,
+		'helper/Cargo.toml': `\
+[package]
+name="helper"
+version.workspace=true
+publish=false
+`,
 		'app/Cargo.toml':
-			'[package]\nname="app"\nversion="0.5.0"\npublish=false\n[dependencies]\nhelper={path="../helper", version="=1.0.0"}\n',
-		'Cargo.lock': cargoLock + '[[package]]\nname = "helper"\nversion = "1.0.0"\n',
+			`\
+[package]
+name="app"
+version="0.5.0"
+publish=false
+[dependencies]
+helper={path="../helper", version="=1.0.0"}
+`,
+		'Cargo.lock': cargoLock + `\
+[[package]]
+name = "helper"
+version = "1.0.0"
+`,
 	};
 	const snapshot = await load(files).snapshot;
 	const inventory = discover(snapshot, ['cargo']);
@@ -244,6 +324,42 @@ test('inherited Cargo versions also update path requirements on unpublished work
 	});
 	await expect(Effect.runPromise(planVersionFiles(snapshot, '2.0.0', [workspaceRule]))).rejects.toThrow(
 		'Cannot update Cargo.lock',
+	);
+});
+
+test('Cargo updates renamed target dependencies without rewriting metadata', async () => {
+	const consumer = `\
+[package]
+name = "consumer"
+version = "0.5.0"
+publish = false
+
+[package.metadata.dependencies]
+widget = "1.0.0"
+
+[target.'cfg(unix)'.dependencies."alias"]
+package = "widget"
+path = "../widget"
+version = "^1.0.0" # local
+`;
+	const files = {
+		'Cargo.toml': `\
+[workspace]
+members = ["widget", "consumer"]
+`,
+		'widget/Cargo.toml': `\
+[package]
+name = "widget"
+version = "1.0.0"
+`,
+		'consumer/Cargo.toml': consumer,
+	};
+	const snapshot = await load(files).snapshot;
+	const plan = await Effect.runPromise(
+		planRelease(snapshot, discover(snapshot, ['cargo']), '2.0.0', ['pkg:cargo/widget']),
+	);
+	expect(plan.edits.find(edit => edit.path === 'consumer/Cargo.toml')?.after).toBe(
+		consumer.replace('^1.0.0', '^2.0.0'),
 	);
 });
 

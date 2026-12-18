@@ -13,14 +13,13 @@ beforeEach(() => {
 	directory = mkdtempSync(join(tmpdir(), 'beepboop-tagged-release-'));
 	writeFileSync(
 		join(directory, 'gh'),
-		[
-			'#!/usr/bin/env bash',
-			'printf "%s\\n" "$GH_REPO" "$GH_TOKEN" "$@"',
-			'for arg in "$@"; do',
-			'  if [[ $arg == --notes-file ]]; then cat; break; fi',
-			'done',
-			'',
-		].join('\n'),
+		`\
+#!/usr/bin/env bash
+printf "%s\\n" "$GH_REPO" "$GH_TOKEN" "$@"
+for arg in "$@"; do
+  if [[ $arg == --notes-file ]]; then cat; break; fi
+done
+`,
 		{ mode: 0o700 },
 	);
 });
@@ -42,30 +41,25 @@ function publish(env: Record<string, string> = {}) {
 }
 
 test('publishes only the exact changelog section and passes each downloaded asset as one argument', () => {
-	const notes = [
-		'',
-		'### Changed',
-		'Change for this release.',
-		'```markdown',
-		'## [example]',
-		'```',
-		'Notes after the fenced example.',
-	];
-	writeFileSync(
-		join(directory, 'CHANGELOG.md'),
-		[
-			'# Changelog',
-			'',
-			'## [v1x2x3]',
-			'Do not match a similar tag.',
-			'',
-			'## [v1.2.3] — 2026-11-23',
-			...notes,
-			'',
-			'## [v1.2.2]',
-			'Earlier change.',
-		].join('\r\n'),
-	);
+	const notes = `
+### Changed
+Change for this release.
+\`\`\`markdown
+## [example]
+\`\`\`
+Notes after the fenced example.`;
+	const changelog = `\
+# Changelog
+
+## [v1x2x3]
+Do not match a similar tag.
+
+## [v1.2.3] — 2026-11-23
+${notes}
+
+## [v1.2.2]
+Earlier change.`;
+	writeFileSync(join(directory, 'CHANGELOG.md'), changelog.replaceAll('\n', '\r\n'));
 	mkdirSync(join(directory, 'build'));
 	writeFileSync(join(directory, 'build/first binary.tgz'), '');
 	writeFileSync(join(directory, 'build/sha256sum.txt'), '');
@@ -85,7 +79,7 @@ test('publishes only the exact changelog section and passes each downloaded asse
 		'v1.2.3',
 		'build/first binary.tgz',
 		'build/sha256sum.txt',
-		...notes,
+		...notes.split('\n'),
 	]);
 });
 
@@ -99,14 +93,28 @@ test('can publish a prerelease with its own title and notes', () => {
 	});
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toEndWith(
-		'--title\nDemo preview\n--prerelease\n--latest=false\n--notes-file\n-\n--\nv1.2.3-pre.1\nWASI Preview 1 guest.\n',
+		`\
+--title
+Demo preview
+--prerelease
+--latest=false
+--notes-file
+-
+--
+v1.2.3-pre.1
+WASI Preview 1 guest.
+`,
 	);
 });
 
 test('can generate GitHub notes without publishing assets', () => {
 	const result = publish();
 	expect(result.exitCode).toBe(0);
-	expect(result.stdout.toString()).toEndWith('--generate-notes\n--\nv1.2.3\n');
+	expect(result.stdout.toString()).toEndWith(`\
+--generate-notes
+--
+v1.2.3
+`);
 });
 
 function createNotesAndAssets() {
@@ -178,20 +186,19 @@ test('a retry against an existing release exits with the create error after a si
 	const calls = join(directory, 'gh-calls');
 	writeFileSync(
 		join(directory, 'gh'),
-		[
-			'#!/usr/bin/env bash',
-			'set -euo pipefail',
-			'{',
-			"  printf 'gh'",
-			'  for arg in "$@"; do printf \'\\t%s\' "${arg}"; done',
-			"  printf '\\n'",
-			'} >> "$GH_CALLS"',
-			'if [[ ${1:-} == release && ${2:-} == create ]]; then',
-			'  printf "a release with the same tag name already exists\\n" >&2',
-			'  exit 1',
-			'fi',
-			'',
-		].join('\n'),
+		`\
+#!/usr/bin/env bash
+set -euo pipefail
+{
+  printf 'gh'
+  for arg in "$@"; do printf '\\t%s' "\${arg}"; done
+  printf '\\n'
+} >> "$GH_CALLS"
+if [[ \${1:-} == release && \${2:-} == create ]]; then
+  printf "a release with the same tag name already exists\\n" >&2
+  exit 1
+fi
+`,
 		{ mode: 0o700 },
 	);
 	const result = publish({
@@ -212,7 +219,9 @@ test('a retry against an existing release exits with the create error after a si
 });
 
 test('rejects invalid release inputs before calling GitHub CLI', () => {
-	writeFileSync(join(directory, 'CHANGELOG.md'), '## [v1.2.2]\nEarlier release.');
+	writeFileSync(join(directory, 'CHANGELOG.md'), `\
+## [v1.2.2]
+Earlier release.`);
 	for (
 		const [env, message] of [
 			[{ RELEASE_CHANGELOG: 'CHANGELOG.md' }, 'Changelog has no notes'],

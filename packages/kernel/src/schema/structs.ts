@@ -1,4 +1,5 @@
 import { Effect, Result, Schema, SchemaGetter, SchemaIssue, Struct } from 'effect';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export type Contract = Schema.Codec<unknown, unknown>;
 export type Decoded<S extends Schema.Constraint> = S['Type'];
@@ -25,8 +26,8 @@ export function looseStruct<const F extends Schema.Struct.Fields>(fields: F) {
 	]);
 }
 function otherKeys(fields: Schema.Struct.Fields) {
-	const excluded = Object.keys(fields).map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-	return Schema.String.check(matchesPattern(new RegExp(`^(?!(?:${excluded})$)[\\s\\S]*$`, 'u')));
+	const excluded = Object.keys(fields).map(key => key.replace(re2(/[.*+?^${}()|[\]\\]/g), '\\$&')).join('|');
+	return Schema.String.check(matchesNativePattern(new RegExp(`^(?!(?:${excluded})$)[\\s\\S]*$`, 'u')));
 }
 export function mutableArray<S extends Schema.Constraint>(item: S) {
 	return Schema.mutable(Schema.Array(item));
@@ -169,6 +170,15 @@ export function mutableRecord<K extends Schema.Record.Key, V extends Schema.Cons
 export const numberFromInput = mapped(Schema.Unknown, Schema.Finite, value => Number(value), value => value);
 
 export function matchesPattern(pattern: RegExp, annotations?: Schema.Annotations.Filter) {
+	const matcher = re2(pattern);
+	return Schema.makeFilter<string>(value => matcher.test(value), {
+		expected: `a string matching the RegExp ${pattern.source}`,
+		...annotations,
+		toJsonSchema: () => ({ pattern: pattern.source }),
+	});
+}
+
+export function matchesNativePattern(pattern: RegExp, annotations?: Schema.Annotations.Filter) {
 	return Schema.isPattern(pattern, { ...annotations, toJsonSchema: () => ({ pattern: pattern.source }) });
 }
 

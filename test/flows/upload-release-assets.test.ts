@@ -41,7 +41,10 @@ function run(transport: Fetcher, extra: Record<string, string> = {}) {
 test('uploads exact bytes with an optional filename and display label to the draft by ID', async () => {
 	const name = 'download.tgz';
 	const label = 'Installer (arm64 & amd64)';
-	writeFileSync(join(workspace, 'assets.csv'), `asset,sha256,displayname,name\n${file},${digest},${label},${name}\n`);
+	writeFileSync(join(workspace, 'assets.csv'), `\
+asset,sha256,displayname,name
+${file},${digest},${label},${name}
+`);
 	const requests: string[] = [];
 	await run(async (input, init) => {
 		const url = new URL(String(input));
@@ -134,7 +137,9 @@ test('a remote digest conflict prevents all uploads in the batch', async () => {
 	await expect(run(async (input, init) => {
 		methods.push(String(init?.method));
 		return Response.json(String(input).endsWith(releasePath) ? draft : [{ ...remote, digest: 'sha256:wrong' }]);
-	}, { ASSETS: `one\n${file}` })).rejects.toThrow('asset ID 17');
+	}, { ASSETS: `\
+one
+${file}` })).rejects.toThrow('asset ID 17');
 	expect(methods).toEqual(['GET', 'GET']);
 });
 

@@ -14,9 +14,15 @@ eachWorld(created => {
 });
 
 const files = {
-	'Cargo.toml': '[package]\nname = "tool"\nversion = "0.1.0"\nlicense = "MIT"\n',
+	'Cargo.toml': `\
+[package]
+name = "tool"
+version = "0.1.0"
+license = "MIT"
+`,
 	'src/lib.rs': '',
-	'.github/workflows/publish.yml': `on: { push: { tags: ['v[0-9]*'] } }
+	'.github/workflows/publish.yml': `\
+on: { push: { tags: ['v[0-9]*'] } }
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -40,7 +46,8 @@ test.each(['crates-io', 'release-cargo', 'reusable-cargo'])(
 			reusable
 				? {
 					...files,
-					'.github/workflows/publish.yml': `on: { push: { tags: ['v[0-9]*'] } }
+					'.github/workflows/publish.yml': `\
+on: { push: { tags: ['v[0-9]*'] } }
 jobs:
   publish:
     permissions: { id-token: write }
@@ -135,7 +142,10 @@ test('setup rechecks registry state and rejects applying a stale readiness propo
 	const repository = world.github.create('octo/tool', {
 		...files,
 		'.github/workflows/publish.yml': files['.github/workflows/publish.yml'].replace('    environment: release\n', '')
-			.replace('        env:\n          CARGO_REGISTRY_TOKEN: ${{ secrets.cargo_token }}\n', ''),
+			.replace(`\
+        env:
+          CARGO_REGISTRY_TOKEN: \${{ secrets.cargo_token }}
+`, ''),
 	});
 	const api = bearer(world, await world.cliSession());
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));

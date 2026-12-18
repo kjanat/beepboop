@@ -100,7 +100,10 @@ function fixture(options: {
 			if (path.endsWith(`/git/blobs/${other}`)) {
 				return Response.json({
 					encoding: 'base64',
-					content: `${options.sourceBytes?.slice(0, 4)}\n${options.sourceBytes?.slice(4)}\n`,
+					content: `\
+${options.sourceBytes?.slice(0, 4)}
+${options.sourceBytes?.slice(4)}
+`,
 				});
 			}
 			if (path.endsWith('/git/blobs') && method === 'POST') {
@@ -242,9 +245,12 @@ test('distribution overlays the full reviewed tree and signs an ours ancestry co
 		expect(commit.committer).toEqual(identity);
 		expect(commit.signature).toBe(`signature-${index + 1}`);
 		expect(scenario.signatures[index]).toEqual({
-			payload: `tree ${commit.tree}\n${
-				commit.parents.map(parent => `parent ${parent}\n`).join('')
-			}author Release Maintainer <release@example.com> 1700000000 +0000\ncommitter Release Maintainer <release@example.com> 1700000000 +0000\n\n${commit.message}`,
+			payload: `\
+tree ${commit.tree}
+${commit.parents.map(parent => `parent ${parent}\n`).join('')}author Release Maintainer <release@example.com> 1700000000 +0000
+committer Release Maintainer <release@example.com> 1700000000 +0000
+
+${commit.message}`,
 			caller: `beepboop:${repository}`,
 		});
 	}

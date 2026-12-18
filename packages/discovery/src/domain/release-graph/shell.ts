@@ -1,15 +1,16 @@
 import { defaultNpmRegistry } from '@/discovery/domain/managers/npm.ts';
 import { within } from '@/kernel/text/patterns.ts';
+import { findAll, re2, splitFields } from '@/kernel/text/re2.ts';
 
 const dryRun =
 	/--dry-run(?![\w-]|=(?:false|0)\b)|\bnpm_config_dry_run=["']?(?:true|1)\b|\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s-[a-z]*n[a-z]*\b/i;
 const cargoRehearsalRegistry =
 	/\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
-const registryFlag = /(?:^|\s)--(registry|repository(?:-url)?)[= ]["']?([^\s"';&|]+)/g;
+const registryFlag = re2(/(?:^|\s)--(registry|repository(?:-url)?)[= ]["']?([^\s"';&|]+)/g);
 function rehearsing(command: string): boolean {
-	const literal = command.replace(/\$\{\{[^}]*\}\}/g, '');
+	const literal = command.replace(re2(/\$\{\{[^}]*\}\}/g), '');
 	if (dryRun.test(literal) || cargoRehearsalRegistry.test(literal)) return true;
-	for (const [, flag, value] of literal.matchAll(registryFlag)) {
+	for (const [, flag, value] of findAll(literal, registryFlag)) {
 		if (!value) continue;
 		if (flag !== 'registry' && value === 'testpypi') return true;
 		const url = URL.parse(value);
@@ -29,7 +30,7 @@ function withoutComment(line: string): string {
 			index++;
 		} else if (character === '"' || character === "'") {
 			quote = character;
-		} else if (character === '#' && (index === 0 || /\s/.test(line[index - 1] ?? ''))) {
+		} else if (character === '#' && (index === 0 || re2(/\s/).test(line[index - 1] ?? ''))) {
 			return line.slice(0, index);
 		}
 	}
@@ -37,10 +38,10 @@ function withoutComment(line: string): string {
 }
 const heredoc = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/;
 export function posixShell(command: string): boolean {
-	return /^(?:bash|sh|zsh|dash)\b/.test(command);
+	return re2(/^(?:bash|sh|zsh|dash)\b/).test(command);
 }
 function logicalLines(text: string): string[] {
-	return text.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+	return splitFields(text.replace(re2(/\\\r?\n\s*/g), ' '), re2(/\r?\n/)).map(line => line.trim()).filter(Boolean);
 }
 export function lines(text: string): string[] {
 	const found: string[] = [];
@@ -59,7 +60,7 @@ export function lines(text: string): string[] {
 		found.push(line);
 		const opened = heredoc.exec(line);
 		if (opened && !line.includes('<<<')) {
-			delimiter = { word: opened[2] ?? '', run: posixShell(line.replace(/^sudo\s+/, '')) };
+			delimiter = { word: opened[2] ?? '', run: posixShell(line.replace(re2(/^sudo\s+/), '')) };
 		}
 	}
 	return found;
@@ -108,7 +109,7 @@ function parentheses(part: string): { open: number; close: number; leading: numb
 			close++;
 		}
 	}
-	return { open, close, leading: /^\(+/.exec(part)?.[0].length ?? 0 };
+	return { open, close, leading: re2(/^\(+/).exec(part)?.[0]?.length ?? 0 };
 }
 
 export function walkDirectories(text: string, directory: string, visit: (command: string, here: string) => void): void {
@@ -116,13 +117,13 @@ export function walkDirectories(text: string, directory: string, visit: (command
 	const enclosing: string[] = [];
 	for (const line of lines(text)) {
 		for (const part of splitCommands(line)) {
-			const trimmed = part.replace(/^(?:if|then|elif|else|do|fi|done)\b\s*/, '').trim();
+			const trimmed = part.replace(re2(/^(?:if|then|elif|else|do|fi|done)\b\s*/), '').trim();
 			const { open, close, leading } = parentheses(trimmed);
 			const closing = Math.max(0, close - (open - leading));
 			let command = trimmed.slice(leading).trim();
-			for (let index = 0; index < closing; index++) command = command.replace(/\)\s*$/, '').trim();
+			for (let index = 0; index < closing; index++) command = command.replace(re2(/\)\s*$/), '').trim();
 			for (let index = 0; index < leading; index++) enclosing.push(here);
-			const change = /^cd\s+["']?([^\s"';&|)]+)["']?$/.exec(command);
+			const change = re2(/^cd\s+["']?([^\s"';&|)]+)["']?$/).exec(command);
 			if (change) {
 				here = within(here, change[1] ?? '');
 			} else if (command && !rehearsing(command)) {
@@ -132,7 +133,7 @@ export function walkDirectories(text: string, directory: string, visit: (command
 		}
 	}
 }
-const packCommand = /\b(?:npm|pnpm|yarn|bun(?:\s+pm)?)\s+pack\b|\bcargo\s+(?:\+\S+\s+)?package\b/;
+const packCommand = re2(/\b(?:npm|pnpm|yarn|bun(?:\s+pm)?)\s+pack\b|\bcargo\s+(?:\+\S+\s+)?package\b/);
 export function packDirectories(run: string): string[] {
 	const found: string[] = [];
 	walkDirectories(run, '', (line, here) => {
@@ -141,10 +142,10 @@ export function packDirectories(run: string): string[] {
 	return found;
 }
 
-const logging = /^(?:echo|printf)\b/;
+const logging = re2(/^(?:echo|printf)\b/);
 export function executed(command: string): string[] {
 	if (!logging.test(command)) return [command];
-	return [...command.replace(/'[^']*'/g, "''").matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)].map(match =>
+	return [...findAll(command.replace(re2(/'[^']*'/g), "''"), re2(/\$\(([^()]*)\)|`([^`]*)`/g))].map(match =>
 		(match[1] ?? match[2] ?? '').trim()
 	).filter(Boolean);
 }

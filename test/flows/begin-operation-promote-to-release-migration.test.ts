@@ -19,7 +19,15 @@ function migrated(source: string, streams: ReadonlySet<string> = noStreamConfigu
 	return migration.kind === 'begin-operation-renamed-from-promote-to-release' ? migration.migratedSource : undefined;
 }
 function beginStep(uses: string, inputs: string): string {
-	return `on: workflow_dispatch\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}\n        with: ${inputs}\n`;
+	return `\
+on: workflow_dispatch
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ${uses}
+        with: ${inputs}
+`;
 }
 
 test('the begin operation promote becomes release and every other byte of the workflow stays', () => {
@@ -45,22 +53,30 @@ test.each([
 });
 
 test('every begin step of every job is migrated', () => {
-	const source = `${
-		beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }')
-	}  mirror:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo mirror\n      - uses: kjanat/beepboop/actions/begin@v1\n        with:\n          operation: promote\n`;
+	const source = `\
+${beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }')}  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo mirror
+      - uses: kjanat/beepboop/actions/begin@v1
+        with:
+          operation: promote
+`;
 	expect(migrated(source)).toBe(source.replaceAll('operation: promote', 'operation: release'));
 });
 
 test('a begin step with repeated inserts requires a manual change while ordinary steps migrate', () => {
 	const path = '.github/workflows/release.yml';
-	const repeated = [
-		beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }').trimEnd(),
-		'        env:',
-		'          ${{ insert }}: ${{ fromJSON(vars.first_env) }}',
-		'          ${{ insert }}: ${{ fromJSON(vars.second_env) }}',
-		'',
-	].join('\n');
-	const ordinary = '      - uses: kjanat/beepboop/actions/begin@v1\n        with: { operation: promote }\n';
+	const repeated = `\
+${beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }').trimEnd()}
+        env:
+          \${{ insert }}: \${{ fromJSON(vars.first_env) }}
+          \${{ insert }}: \${{ fromJSON(vars.second_env) }}
+`;
+	const ordinary = `\
+      - uses: kjanat/beepboop/actions/begin@v1
+        with: { operation: promote }
+`;
 	const mixed = repeated + ordinary;
 	const expected = repeated + ordinary.replace('operation: promote', 'operation: release');
 	const message =
@@ -96,11 +112,27 @@ test.each([
 	['an escaped promote spelling', beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: "pr\\x6fmote" }')],
 	[
 		'inputs from an alias',
-		`x: &inputs { operation: promote }\n${beginStep('kjanat/beepboop/actions/begin@v1', '*inputs')}`,
+		`\
+x: &inputs { operation: promote }
+${beginStep('kjanat/beepboop/actions/begin@v1', '*inputs')}`,
 	],
-	['a begin step without inputs', 'jobs:\n  release:\n    steps:\n      - uses: kjanat/beepboop/actions/begin@v1\n'],
-	['a job without steps', 'jobs:\n  release:\n    uses: ./.github/workflows/publish.yml\n'],
-	['a step that is not a mapping', 'jobs:\n  release:\n    steps:\n      - kjanat/beepboop/actions/begin@v1\n'],
+	['a begin step without inputs', `\
+jobs:
+  release:
+    steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+`],
+	['a job without steps', `\
+jobs:
+  release:
+    uses: ./.github/workflows/publish.yml
+`],
+	['a step that is not a mapping', `\
+jobs:
+  release:
+    steps:
+      - kjanat/beepboop/actions/begin@v1
+`],
 	['a workflow without jobs', 'on: workflow_dispatch\n'],
 	['invalid YAML', 'jobs: [\n'],
 ])('a workflow with %s is left unchanged', (_case, source) => {
@@ -164,7 +196,17 @@ test('an edit is a begin operation migration only when its after is the migratio
 });
 
 const promoteCompositeAction =
-	'name: Register\nruns:\n  using: composite\n  steps:\n    # registers the release\n    - uses: kjanat/beepboop/actions/begin@v1\n      with: { stream: main, operation: promote }\n    - run: echo registered\n      shell: bash\n';
+	`\
+name: Register
+runs:
+  using: composite
+  steps:
+    # registers the release
+    - uses: kjanat/beepboop/actions/begin@v1
+      with: { stream: main, operation: promote }
+    - run: echo registered
+      shell: bash
+`;
 const releaseCompositeAction = promoteCompositeAction.replace('operation: promote', 'operation: release');
 
 test('a composite action step that begins promote becomes release and the rest of the action stays', () => {
@@ -175,7 +217,12 @@ test('a composite action step that begins promote becomes release and the rest o
 test.each([
 	['a configured promote workflow of its stream', promoteCompositeAction, new Set(['main'])],
 	['no runs', 'name: Register\n', new Set<string>()],
-	['runs without steps', 'name: Register\nruns:\n  using: node24\n  main: index.js\n', new Set<string>()],
+	['runs without steps', `\
+name: Register
+runs:
+  using: node24
+  main: index.js
+`, new Set<string>()],
 	['steps outside runs', beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }'), new Set<string>()],
 ])('a composite action with %s is left unchanged', (_case, source, streams) => {
 	expect(migrateBeginOperationFromPromoteToReleaseInSource('composite-action', source, streams)).toEqual({
@@ -215,7 +262,10 @@ test('setup edits gain the migrated workflows and a note for each when workflow 
 	const files = {
 		'.github/beepboop.json': '{}\n',
 		'.github/workflows/release.yml': promoteWorkflow,
-		'.github/workflows/ci.yml': 'on: push\njobs: {}\n',
+		'.github/workflows/ci.yml': `\
+on: push
+jobs: {}
+`,
 	};
 	const migratedEdit = { path: '.github/workflows/release.yml', before: promoteWorkflow, after: releaseWorkflow };
 	expect(

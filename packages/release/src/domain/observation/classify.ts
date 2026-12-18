@@ -1,4 +1,5 @@
 import { matchesRef } from '@/domain/ref-pattern.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Stream } from '@/release/domain/execution/types.ts';
 
 export interface RefShape {
@@ -8,7 +9,8 @@ export interface RefShape {
 
 export function refShape(patterns: readonly string[], branch: string): RefShape {
 	return {
-		tagLike: patterns.some(pattern => matchesRef(pattern, `refs/tags/${branch}`)) || /^v?\d+\.\d+\.\d+/.test(branch),
+		tagLike: patterns.some(pattern => matchesRef(pattern, `refs/tags/${branch}`))
+			|| re2(/^v?\d+\.\d+\.\d+/).test(branch),
 		branchLike: patterns.some(pattern =>
 			!pattern.startsWith('refs/tags/') && matchesRef(pattern, `refs/heads/${branch}`)
 		),
@@ -26,9 +28,9 @@ export function taggedVersion(stream: Pick<Stream, 'versionSource'>, pattern: st
 		tagName === undefined
 			? undefined
 			: tagName.endsWith('*')
-			? /^[^*?[]*/.exec(tagName)?.[0]?.replace(/(?<![\d.])\d[\d.]*$/, '')
-			: /^(.*?)v?\d+\.\d+/.exec(tagName)?.[1],
+			? re2(/^[^*?[]*/).exec(tagName)?.[0]?.replace(/(?<![\d.])\d[\d.]*$/, '')
+			: re2(/^(.*?)v?\d+\.\d+/).exec(tagName)?.[1],
 	].filter((value): value is string => value !== undefined && tag.startsWith(value))
 		.sort((a, b) => b.length - a.length)[0] ?? '';
-	return tag.slice(prefix.length).replace(/^v/, '');
+	return tag.slice(prefix.length).replace(re2(/^v/), '');
 }

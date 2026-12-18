@@ -1,5 +1,6 @@
 import type { publicationTone } from '@/contract/views.ts';
 import type { Package } from '@/domain/inventory.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface PublicationRow {
 	label: string;
@@ -25,8 +26,9 @@ export function platformParents(packages: readonly Pick<Package, 'name' | 'manag
 }
 
 // Older runs may predate discovery of a repository's generated package map.
-const platformSuffix =
-	/-(?:android|darwin|freebsd|linux|netbsd|openbsd|sunos|win32|aix|windows|macos)-(?:x64|x86_64|ia32|x86|arm64|aarch64|arm|armv7|riscv64|loong64|ppc64|s390x|mips64el)(?:-(?:gnu|glibc|musl|msvc|gnueabihf|musleabihf|eabi))?$/;
+const platformSuffix = re2(
+	/-(?:android|darwin|freebsd|linux|netbsd|openbsd|sunos|win32|aix|windows|macos)-(?:x64|x86_64|ia32|x86|arm64|aarch64|arm|armv7|riscv64|loong64|ppc64|s390x|mips64el)(?:-(?:gnu|glibc|musl|msvc|gnueabihf|musleabihf|eabi))?$/,
+);
 
 export function publicationGroups(
 	rows: readonly PublicationRow[],

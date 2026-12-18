@@ -25,6 +25,7 @@ import {
 	versionScopeOfLegacyVersioning,
 	versionScopes,
 } from '@/domain/setup-terms.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import type { SetupOption, SetupWorkflow } from '@/setup/types.ts';
 
 const operations: readonly ReservedOperation[] = reservedOperations;
@@ -168,7 +169,7 @@ export function selected(option: SetupOption, choices: SetupChoices): boolean {
 export function bodyChoices(body: string, options: SetupOption[], base: SetupChoices): SetupChoices {
 	const known = new Set(options.map(optionId));
 	const ticked = new Map<string, boolean>();
-	for (const [, mark, marker] of body.matchAll(/^[ \t]*[-*+] \[([ xX])\] <!-- beepboop:choice:([^\s>]+) -->/gm)) {
+	for (const [, mark, marker] of findAll(body, re2(/^[ \t]*[-*+] \[([ xX])\] <!-- beepboop:choice:([^\s>]+) -->/gm))) {
 		const id = marker && currentOptionId(marker);
 		if (id && known.has(id) && !ticked.has(id)) ticked.set(id, mark !== ' ');
 	}

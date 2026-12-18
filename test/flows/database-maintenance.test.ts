@@ -146,10 +146,11 @@ test.concurrent('Node backfill bridge reports cleanup failures without exposing 
 					build.onResolve({ filter: /^wrangler$/ }, () => ({ path: 'wrangler', namespace: 'fixture' }));
 					build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
 						loader: 'js',
-						contents: `export async function getPlatformProxy() {
-							return { env: { DB: { prepare() { return { bind() { return this; }, async all() { return { results: [] }; } }; } } },
-								async dispose() { throw new Error('synthetic-private-database-value'); } };
-						}`,
+						contents: `\
+export async function getPlatformProxy() {
+\t\t\t\t\t\t\treturn { env: { DB: { prepare() { return { bind() { return this; }, async all() { return { results: [] }; } }; } } },
+\t\t\t\t\t\t\t\tasync dispose() { throw new Error('synthetic-private-database-value'); } };
+\t\t\t\t\t\t}`,
 					}));
 				},
 			}],

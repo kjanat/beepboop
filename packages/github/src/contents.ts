@@ -24,6 +24,7 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { mutableArray } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface TreeEntry {
 	path: string;
@@ -64,7 +65,7 @@ export function readFile(
 		}
 		return yield* fromSync(() =>
 			new TextDecoder('utf-8', { fatal: true }).decode(
-				Uint8Array.from(atob(content.replace(/\s/g, '')), (c) => c.charCodeAt(0)),
+				Uint8Array.from(atob(content.replace(re2(/\s/g), '')), (c) => c.charCodeAt(0)),
 			)
 		);
 	});
@@ -111,7 +112,7 @@ function matchingTags(
 				token,
 				'GET /repos/{owner}/{repo}/git/matching-refs/{ref}',
 				// Octokit rejects empty path segments. Restore the exact prefix below.
-				{ ...restRepository(name), ref: `tags/${prefix}`.replace(/\/$/, '') },
+				{ ...restRepository(name), ref: `tags/${prefix}`.replace(re2(/\/$/), '') },
 			).pipe(Effect.map(rows =>
 				(rows ?? [])
 					.filter(row => row.ref.startsWith(tagRefPrefix + prefix))

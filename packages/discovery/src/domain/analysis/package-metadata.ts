@@ -1,6 +1,7 @@
 import { Result } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
-import { glob, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { matchesPathGlob } from '@/discovery/domain/globs.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -16,7 +17,7 @@ function exists(snapshot: Snapshot, base: string, relative: string): boolean {
 	const { path, escaped } = walkRelative(base, relative);
 	return !escaped && shipped(snapshot).includes(path);
 }
-function beside(snapshot: Snapshot, dir: string, pattern: RegExp): boolean {
+function beside(snapshot: Snapshot, dir: string, pattern: Pick<RegExp, 'test'>): boolean {
 	return shipped(snapshot).some(path =>
 		parentDirectory(path) === dir && pattern.test(path.slice(path.lastIndexOf('/') + 1))
 	);
@@ -78,7 +79,7 @@ function pypiMissing(snapshot: Snapshot, pkg: Package): string[] {
 			|| (Array.isArray(project['license-files']) && project['license-files'].length > 0),
 		'a license file': file(object(license).file) || beside(snapshot, dir, licenseFile)
 			|| shipped(snapshot).some(path =>
-				path.startsWith(`${prefix}LICENSES/`) || patterns.some(pattern => glob(`${prefix}${pattern}`, path))
+				path.startsWith(`${prefix}LICENSES/`) || patterns.some(pattern => matchesPathGlob(`${prefix}${pattern}`, path))
 			),
 		urls: dynamic.includes('urls') || Object.values(object(project.urls)).some(filled),
 	});

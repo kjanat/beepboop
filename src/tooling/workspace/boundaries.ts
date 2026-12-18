@@ -1,6 +1,7 @@
 import { builtinModules } from 'node:module';
 import { dirname, join } from 'node:path';
 import { Effect, Result, Schema } from 'effect';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, main, parse, readJson, refuse } from '@/tooling/runtime.ts';
 import type { Workspace } from '@/tooling/workspace/manifests.ts';
@@ -23,12 +24,12 @@ import {
 	trackedFiles,
 } from '@/tooling/workspace/modules.ts';
 
-const platformModules = /^(?:node:|bun:|cloudflare:|astro:|virtual:)|^bun$/;
+const platformModules = re2(/^(?:node:|bun:|cloudflare:|astro:|virtual:)|^bun$/);
 const builtins = new Set(builtinModules);
 const rootAssets = ['schemas/', 'presets/'];
 const effectManifests = new Bun.Glob('**/node_modules/effect/package.json');
 const agentWorktrees = '.claude/worktrees/';
-const extension = /\.[a-z]+$/i;
+const extension = re2(/\.[a-z]+$/i);
 export const baselinePath = 'packages/tooling/boundaries-baseline.json';
 const baselineSchema = Schema.Array(Schema.Struct({ file: Schema.String, specifier: Schema.String }));
 
@@ -42,7 +43,7 @@ const allowedTargets: Record<Layer, readonly Layer[]> = {
 
 export function layerOf(path: string): Layer {
 	if (path.startsWith('packages/kernel/')) return 'kernel';
-	if (path.startsWith('packages/domain/') || /^packages\/[^/]+\/src\/domain\//.test(path)) return 'domain';
+	if (path.startsWith('packages/domain/') || re2(/^packages\/[^/]+\/src\/domain\//).test(path)) return 'domain';
 	return 'adapter';
 }
 

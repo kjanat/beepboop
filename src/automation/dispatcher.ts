@@ -27,6 +27,7 @@ import {
 } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
 import { released, runHolder } from '@/publication/ledger.ts';
@@ -245,7 +246,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						(run) =>
 							run.display_title === expectedRunTitle(execution)
 							&& run.path === workflowPath(workflow.file)
-							&& run.head_branch === workflow.ref?.replace(/^refs\/(heads|tags)\//, '')
+							&& run.head_branch === workflow.ref?.replace(re2(/^refs\/(heads|tags)\//), '')
 							&& run.repository.id === execution.repositoryId
 							&& !execution.supersededRuns?.includes(run.id),
 					);

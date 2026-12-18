@@ -101,7 +101,11 @@ test('merging a setup PR with Release after merge unticked starts no release', a
 	expect((await releaseExecutions(api)).filter(releaseExecution => releaseExecution.sourceSha === merged.sha)).toEqual(
 		[],
 	);
-	const next = world.github.push(repository, { 'README.md': '# widget\n\nUsage.\n' }, 'Document usage');
+	const next = world.github.push(repository, { 'README.md': `\
+# widget
+
+Usage.
+` }, 'Document usage');
 	passChecks(repository, next.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
@@ -218,7 +222,11 @@ async function taggedFailure(
 	return { repository, api, merged, first, run, oid };
 }
 async function pushFix(repository: Repository, checks = true) {
-	const fixed = world.github.push(repository, { 'README.md': '# widget\n\nFixed.\n' }, 'Fix the release');
+	const fixed = world.github.push(repository, { 'README.md': `\
+# widget
+
+Fixed.
+` }, 'Fix the release');
 	if (checks) passChecks(repository, fixed.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
@@ -466,7 +474,11 @@ test('a takeover that a later takeover supersedes cannot be retried or redispatc
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
 	const moved = repository.refs.get('tags/v1.0.0');
-	const again = world.github.push(repository, { 'README.md': '# widget\n\nFixed again.\n' }, 'Fix the release again');
+	const again = world.github.push(repository, { 'README.md': `\
+# widget
+
+Fixed again.
+` }, 'Fix the release again');
 	passChecks(repository, again.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
@@ -599,7 +611,11 @@ test('a takeover refuses a version tag that a companion module of the stream sha
 		JSON.parse(world.github.file(repository, file) ?? ''),
 	);
 	world.github.push(repository, {
-		'go.mod': 'module github.com/octo/widget\n\ngo 1.22\n',
+		'go.mod': `\
+module github.com/octo/widget
+
+go 1.22
+`,
 		[file]: JSON.stringify({
 			...configuration,
 			...(configuration.managers ? { managers: [...configuration.managers, 'go'] } : {}),
@@ -719,7 +735,11 @@ test('a retry refuses a tagged release whose run built another commit after the 
 
 test('a retry after an unrelated commit dispatches a new run for the release commit', async () => {
 	const { repository, merged, retry } = await failedRelease();
-	const moved = world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the branch');
+	const moved = world.github.push(repository, { 'README.md': `\
+# widget
+
+Moved on.
+` }, 'Move the branch');
 	const retried = await retry();
 	const runs = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === retried?.id);
 	expect([retried?.sourceSha, runs.at(-1)?.headSha]).toEqual([merged.sha, moved.sha]);
@@ -1012,7 +1032,11 @@ test('a redispatch runs the workflow of the renamed default branch', async () =>
 test('a redispatch requires confirmation when the version tag targets another commit', async () => {
 	const { repository, merged, run } = await failedRelease(true);
 	const api = bearer(world, await world.cliSession());
-	const moved = world.github.push(repository, { 'README.md': '# widget\n\nMoved on.\n' }, 'Move the branch');
+	const moved = world.github.push(repository, { 'README.md': `\
+# widget
+
+Moved on.
+` }, 'Move the branch');
 	repository.refs.set('tags/v1.0.0', moved.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
@@ -1149,7 +1173,11 @@ test('a redispatch refuses a branch that no longer contains the release commit',
 	const api = bearer(world, await world.cliSession());
 	world.github.recordTag(repository, 'v1.0.0', 'f'.repeat(40), merged.sha, true);
 	repository.refs.set('heads/rewrite', world.github.resolve(repository, merged.sha).parents[0] ?? '');
-	const diverged = world.github.push(repository, { 'README.md': '# widget\n\nRewritten.\n' }, 'Rewrite', 'rewrite');
+	const diverged = world.github.push(repository, { 'README.md': `\
+# widget
+
+Rewritten.
+` }, 'Rewrite', 'rewrite');
 	repository.refs.set(`heads/${repository.defaultBranch}`, diverged.sha);
 	const [releaseExecution] = await releaseExecutions(api);
 	if (!releaseExecution) throw new Error('Expected the failed release');
@@ -1600,20 +1628,19 @@ test.each(
 				},
 			},
 		}),
-		'.github/workflows/actions.yml': [
-			'on: push',
-			'jobs:',
-			'  verify:',
-			'    runs-on: ubuntu-latest',
-			'    steps:',
-			'      - run: bun test',
-			'  publish:',
-			'    needs: verify',
-			`${environment}    runs-on: ubuntu-latest`,
-			'    steps:',
-			'      - run: bun run publish-actions',
-			'',
-		].join('\n'),
+		'.github/workflows/actions.yml': `\
+on: push
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun test
+  publish:
+    needs: verify
+${environment}    runs-on: ubuntu-latest
+    steps:
+      - run: bun run publish-actions
+`,
 	}, 'Publish the Actions after verification');
 	passChecks(repository, world.github.head(repository));
 	world.npm.publish('widget', '1.0.0');

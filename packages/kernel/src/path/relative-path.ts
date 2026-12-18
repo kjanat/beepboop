@@ -1,13 +1,14 @@
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 export function hasPathSegment(path: string, segments: readonly string[]): boolean {
-	return path.split(/[\\/]/).some(part => segments.includes(part));
+	return splitFields(path, re2(/[\\/]/)).some(part => segments.includes(part));
 }
 
 export function unsafeRelativePath(path: string, segments: readonly string[]): boolean {
-	return /^[\\/]|^[A-Za-z]:/.test(path) || hasPathSegment(path, segments);
+	return re2(/^[\\/]|^[A-Za-z]:/).test(path) || hasPathSegment(path, segments);
 }
 
 export function repositoryRelativePath(path: string): boolean {
-	return path.length > 0 && !/^\/|^[A-Za-z]:|[\\\0]/.test(path)
+	return path.length > 0 && !re2(/^\/|^[A-Za-z]:|[\\\0]/).test(path)
 		&& path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
 }
 

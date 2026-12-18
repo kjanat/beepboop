@@ -24,6 +24,7 @@ import {
 import type { StreamName } from '@/domain/stream-name.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { behaviourChanges, changeDetails } from '@/setup/changes.ts';
 import { optionId, selected, setupOptions } from '@/setup/options.ts';
 import { registryPublishingSteps } from '@/setup/summary.ts';
@@ -44,7 +45,7 @@ export const heldNote = 'Beepboop holds its release until the package has them.'
 export const setupEditDelaySeconds = 5;
 const releaseMarker = '<!-- beepboop:release-after-merge -->';
 export function releaseAfterMerge(body: string): boolean {
-	return /^[ \t]*[-*+] \[[xX]\] <!-- beepboop:release-after-merge -->/m.test(body);
+	return re2(/^[ \t]*[-*+] \[[xX]\] <!-- beepboop:release-after-merge -->/m).test(body);
 }
 export function releaseAfterMergeBox(release: boolean): string {
 	return `Tick this box to release the current version when this PR merges.\n\n- [${
@@ -52,7 +53,7 @@ export function releaseAfterMergeBox(release: boolean): string {
 	}] ${releaseMarker} Release after merge`;
 }
 function mentionFree(text: string): string {
-	return text.replace(/(^|[\s(])(@[\w.-]+\/[\w.-]+)/g, '$1`$2`');
+	return text.replace(re2(/(^|[\s(])(@[\w.-]+\/[\w.-]+)/g), '$1`$2`');
 }
 function noteMarkdown(plan: SetupPlan, note: string): string {
 	const pkg = plan.inventory.packages.find(entry => note.startsWith(`${entry.name} (${entry.manifest}) `));

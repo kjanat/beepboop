@@ -3,8 +3,7 @@ import type { GitHubOperation } from '@kjanat/effect-octokit/graphql';
 import { graphql } from '@kjanat/effect-octokit/graphql';
 import { Clock, Effect } from 'effect';
 import type { GraphQL } from 'effect/graphql';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { invalidRequest, precondition } from '@/domain/problems/domain-error.ts';
+import { DomainError, invalidRequest, precondition } from '@/domain/problems/domain-error.ts';
 import { execute, GitHubRejection, rateLimited } from '@/github/execute.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
@@ -18,7 +17,14 @@ export function githubGraphql<Op extends GitHubOperation>(
 		graphql(operation, variables).pipe(
 			Effect.provideService(GitHub, client),
 			Effect.catchTags({
-				SchemaError: error => Effect.fail(invalidRequest(error)),
+				GraphQLSchemaError: error =>
+					Effect.fail(
+						error.stage === 'variables' ? invalidRequest(error.cause) : new DomainError({
+							problem: { code: 'upstream', service: 'github', retryable: true },
+							message: `GitHub returned an invalid response for GraphQL ${operation.name}`,
+							cause: error,
+						}),
+					),
 				GitHubGraphQLError: error => Effect.gen(function*() {
 					const reason = error.errors.map(issue => issue.message).join('; ') || error.message;
 					if (error.errors.some(issue => rateLimited(issue.message, issue.type))) {

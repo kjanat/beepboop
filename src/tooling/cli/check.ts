@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
+import { re2 } from '@/kernel/text/re2.ts';
 import { leakedSpecifiers, packageManifest } from '@/tooling/cli/manifest.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import {
@@ -44,7 +45,7 @@ await main(Effect.scoped(Effect.gen(function*() {
 	const binary = join(temporary, 'node_modules/.bin/beepboop');
 	const version = (yield* capture([binary, '--version'], { cwd: temporary })).trim();
 	yield* expect(version === manifest.version, `beepboop --version printed ${version}`);
-	yield* expect(/auth/.test(yield* capture([binary, '--help'], { cwd: temporary })), 'Help omits auth');
+	yield* expect(re2(/auth/).test(yield* capture([binary, '--help'], { cwd: temporary })), 'Help omits auth');
 	const releaseHelp = yield* capture([binary, 'release', '--help'], { cwd: temporary });
 	yield* expect(
 		releaseHelp.includes('[version]') && releaseHelp.includes('--repository') && releaseHelp.includes('--yes'),
@@ -52,16 +53,16 @@ await main(Effect.scoped(Effect.gen(function*() {
 	);
 	for (const command of ['adopt', 'setup']) {
 		yield* expect(
-			/--plan/.test(yield* capture([binary, 'repositories', command, '--help'], { cwd: temporary })),
+			re2(/--plan/).test(yield* capture([binary, 'repositories', command, '--help'], { cwd: temporary })),
 			`repositories ${command} help omits reviewed-plan application`,
 		);
 	}
 	yield* expect(
-		/releaseVersion/.test(yield* capture([binary, 'releases', 'plan', '--help'], { cwd: temporary })),
+		re2(/releaseVersion/).test(yield* capture([binary, 'releases', 'plan', '--help'], { cwd: temporary })),
 		'releases plan help omits releaseVersion',
 	);
 	yield* expect(
-		/^\s+release\)$/m.test(yield* capture([binary, 'completions', 'bash'], { cwd: temporary })),
+		re2(/^\s+release\)$/m).test(yield* capture([binary, 'completions', 'bash'], { cwd: temporary })),
 		'Bash completions omit release',
 	);
 	yield* capture([

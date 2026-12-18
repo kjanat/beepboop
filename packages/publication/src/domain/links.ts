@@ -1,4 +1,5 @@
 import type { ManagerDestinationId } from '@/domain/catalog.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function encodePath(...parts: string[]): string {
 	return parts.flatMap(part => part.split('/')).filter(Boolean).map(part =>
@@ -43,12 +44,12 @@ export function registryHref(
 		return `https://pypi.org/project/${encodePath(name)}/${version ? `${encodePath(version)}/` : ''}`;
 	}
 	if (destination === 'crates-io') {
-		return `https://crates.io/crates/${encodePath(name, version?.replace(/^v/, '') ?? '')}`;
+		return `https://crates.io/crates/${encodePath(name, version?.replace(re2(/^v/), '') ?? '')}`;
 	}
 	if (destination === 'jsr') return `${packagePages.jsr(name)}${version ? `@${encodeURIComponent(version)}` : ''}`;
 	if (destination === 'go-proxy') {
 		return `https://pkg.go.dev/${encodePath(name)}${
-			version ? `@v${encodeURIComponent(version.replace(/^v/, ''))}` : ''
+			version ? `@v${encodeURIComponent(version.replace(re2(/^v/), ''))}` : ''
 		}`;
 	}
 	if (destination === 'github-release') {
@@ -61,7 +62,7 @@ export function registryHref(
 	}
 	if (destination === 'oci') {
 		const [host, ...components] = name.split('/');
-		if (components.length < 2 || !components.every(part => /^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(part))) {
+		if (components.length < 2 || !components.every(part => re2(/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/).test(part))) {
 			return undefined;
 		}
 		if (host === 'ghcr.io') return `https://ghcr.io/${components.join('/')}`;

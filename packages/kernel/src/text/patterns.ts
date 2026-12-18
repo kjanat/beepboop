@@ -1,4 +1,5 @@
 import { walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export function within(directory: string, change: string): string {
 	if (change.startsWith('/') || change.includes('$')) return directory;
@@ -6,22 +7,5 @@ export function within(directory: string, change: string): string {
 }
 
 export function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function globMatches(pattern: string, name: string): boolean {
-	const source = [...pattern].map(character =>
-		character === '*'
-			? '.*'
-			: character === '?'
-			? '.'
-			: character === '[' || character === ']'
-			? character
-			: escapeRegExp(character)
-	).join('');
-	try {
-		return new RegExp(`^${source}$`).test(name);
-	} catch {
-		return pattern === name;
-	}
+	return value.replace(re2(/[.*+?^${}()|[\]\\]/g), '\\$&');
 }

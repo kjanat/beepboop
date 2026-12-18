@@ -501,7 +501,11 @@ test('releases plan-set, prepare-set and start show the release set with spinner
 	const planned = await modes(args, 'Reading octo/widget');
 	expect(planned.tty).toContain('Release set from ');
 	expect(planned.tty).toContain(
-		'group   version  packages      \n------  -------  --------------\nwidget  1.1.0    pkg:npm/widget\n',
+		`\
+group   version  packages\x20\x20\x20\x20\x20\x20
+------  -------  --------------
+widget  1.1.0    pkg:npm/widget
+`,
 	);
 	const reviewed = decodeSync(mutableStruct({ sourceSha: Schema.String, planId: Schema.String }), planned.parsed);
 	expect(planned.tty).toContain(

@@ -1,7 +1,8 @@
-import { parse as parseToml } from 'smol-toml';
+import { Result } from 'effect';
 import { cargoBinaryNames } from '@/discovery/domain/analysis/binary-candidates.ts';
+import { matchesPackageGlob } from '@/discovery/domain/globs.ts';
 import { parseGoMod } from '@/discovery/domain/managers/go.ts';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { normalizedProject } from '@/discovery/domain/managers/pypi.ts';
 import { isPyproject, privateProject } from '@/discovery/domain/managers/pyproject.ts';
 import {
@@ -20,21 +21,22 @@ import {
 	literalPrefix,
 	workflowModels,
 } from '@/discovery/domain/release-graph/workflows.ts';
-import { mentionsAction } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
+import { yaml, yamlStrings } from '@/domain/parsing/yaml.ts';
 import { validRepository } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
-import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
-import { escapeRegExp, globMatches, within } from '@/kernel/text/patterns.ts';
+import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { findAll, re2, splitFields } from '@/kernel/text/re2.ts';
 
 export type EvidenceStatus = 'declared' | 'inferred' | 'conflicting' | 'unresolved';
 export type ReleaseCadence = 'stable' | 'prerelease' | 'nightly' | 'snapshot';
@@ -124,7 +126,7 @@ export interface ReleaseGraph {
 	unresolved: string[];
 }
 
-const registryLikeOption = /^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/;
+const registryLikeOption = re2(/^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/);
 const entryEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
 const downstreamDestinations: readonly ObservedDestination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
 const optionalDestinations: readonly ObservedDestination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
@@ -134,7 +136,7 @@ export function code(value: string): string {
 }
 function identifier(value: string): string {
 	const result = slug(value).slice(0, 63) || 'main';
-	return /^[a-z]/.test(result) ? result : `release-${result}`.slice(0, 63);
+	return re2(/^[a-z]/).test(result) ? result : `release-${result}`.slice(0, 63);
 }
 
 class Graph {
@@ -277,46 +279,67 @@ function streamKey(graph: Graph, workflow: Workflow, seen = new Set<string>()): 
 function pyprojects(snapshot: Snapshot): { path: string; name: string; private: boolean }[] {
 	return Object.entries(snapshot.files).flatMap(([path, source]) => {
 		if (!isPyproject(path) || !source) return [];
-		try {
-			const document = object(parseToml(source));
-			const name = object(document.project).name;
-			return typeof name === 'string' ? [{ path, name, private: privateProject(document) }] : [];
-		} catch {
-			return [];
-		}
+		const document = tomlTable(source);
+		if (!document) return [];
+		const name = object(document.project).name;
+		return typeof name === 'string' ? [{ path, name, private: privateProject(document) }] : [];
 	});
 }
-function goreleaserConfigs(snapshot: Snapshot, text: string): string[] {
-	if (!/\bgoreleaser(?:\/goreleaser-action@|\s+release\b)/.test(text)) return [];
+function goreleaserConfigs(snapshot: Snapshot, text: string): Record<string, unknown>[] {
+	if (!re2(/\bgoreleaser(?:\/goreleaser-action@|\s+release\b)/).test(text)) return [];
 	const configured = new Set(
-		[...text.matchAll(/(?:--config|-f)[= ]["']?([^\s"']+)/g)].flatMap(match => match[1] ?? []),
+		[...findAll(text, re2(/(?:--config|-f)[= ]["']?([^\s"']+)/g))].flatMap(match => match[1] ?? []),
 	);
-	return Object.entries(snapshot.files).filter(([path]) => goreleaserConfig.test(path) || configured.has(path)).map((
-		[, source],
-	) => source);
+	return Object.entries(snapshot.files).flatMap(([path, source]) => {
+		if (!configured.has(path) && !goreleaserConfig.test(path)) return [];
+		const parsed = yaml(source);
+		return Result.isSuccess(parsed) ? [parsed.success] : [];
+	});
+}
+function artifactHints(config: Record<string, unknown>): string[] {
+	const release = object(config.release);
+	const hints: string[] = [];
+	for (const section of ['archives', 'builds', 'nfpms', 'sboms', 'checksum', 'contents']) {
+		const value = config[section];
+		if (!value) continue;
+		hints.push(section);
+		for (const item of Array.isArray(value) ? value : [value]) {
+			const record = object(item);
+			for (const field of ['name_template', 'binary', 'src', 'dst', 'format', 'formats', 'goarch']) {
+				const fieldValue = record[field];
+				if (typeof fieldValue === 'string') hints.push(fieldValue);
+				if (Array.isArray(fieldValue)) hints.push(...fieldValue.filter(entry => typeof entry === 'string'));
+			}
+		}
+	}
+	for (const file of Array.isArray(release.extra_files) ? release.extra_files : []) {
+		const glob = typeof file === 'string' ? file : object(file).glob;
+		if (typeof glob === 'string') hints.push(glob);
+	}
+	return hints;
 }
 function cargoBinaries(snapshot: Snapshot): { name: string; manifest: string }[] {
 	return Object.keys(snapshot.files).flatMap(path =>
-		/(?:^|\/)Cargo\.toml$/.test(path)
+		re2(/(?:^|\/)Cargo\.toml$/).test(path)
 			? cargoBinaryNames(snapshot, path).map(binary => ({ name: binary, manifest: path }))
 			: []
 	);
 }
 function compatibilityNames(snapshot: Snapshot, text: string, binaries: readonly string[]): Map<string, string[]> {
 	const scripts = Object.entries(snapshot.files).filter(([path]) =>
-		/\.(?:sh|bash|ps1|py|[cm]?[jt]s|rb)$/.test(path) && text.includes(path)
+		re2(/\.(?:sh|bash|ps1|py|[cm]?[jt]s|rb)$/).test(path) && text.includes(path)
 	).map(([, source]) => source);
 	const corpus = [text, ...scripts].join('\n');
 	const result = new Map<string, string[]>();
 	for (const binary of new Set(binaries)) {
 		const escaped = escapeRegExp(binary);
 		const patterns = [
-			new RegExp(`\\bbinary\\s+["']${escaped}["']\\s*,\\s*target:\\s*["']([\\w.-]+)["']`, 'g'),
-			new RegExp(`\\[\\s*["']${escaped}(?:\\.exe)?["']\\s*,\\s*["']([\\w.-]+)["']\\s*\\]`, 'g'),
-			new RegExp(`\\bln\\s+(?:-\\w+\\s+)*["']?\\S*/${escaped}["']?\\s+["']?\\S*/([\\w.-]+)["']?`, 'g'),
+			re2(`\\bbinary\\s+["']${escaped}["']\\s*,\\s*target:\\s*["']([\\w.-]+)["']`, 'g'),
+			re2(`\\[\\s*["']${escaped}(?:\\.exe)?["']\\s*,\\s*["']([\\w.-]+)["']\\s*\\]`, 'g'),
+			re2(`\\bln\\s+(?:-\\w+\\s+)*["']?\\S*/${escaped}["']?\\s+["']?\\S*/([\\w.-]+)["']?`, 'g'),
 		];
 		const names = [
-			...new Set(patterns.flatMap(pattern => [...corpus.matchAll(pattern)].flatMap(match => match[1] ?? []))),
+			...new Set(patterns.flatMap(pattern => [...findAll(corpus, pattern)].flatMap(match => match[1] ?? []))),
 		].filter(name => name !== binary && !binaries.includes(name));
 		if (names.length) result.set(binary, names.sort());
 	}
@@ -326,18 +349,22 @@ function mentions(text: string, name: string): boolean {
 	return new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`).test(text);
 }
 function normalized(name: string): string {
-	return `(?<![\\w-])${name.toLowerCase().split(/[-_.]+/).map(escapeRegExp).join('[-_.]')}(?![\\w]|-[A-Za-z])`;
+	return `(?<![\\w-])${
+		splitFields(name.toLowerCase(), re2(/[-_.]+/)).map(escapeRegExp).join('[-_.]')
+	}(?![\\w]|-[A-Za-z])`;
 }
 function goModules(snapshot: Snapshot): string[] {
 	return Object.entries(snapshot.files).flatMap(([path, source]) => {
-		if (!/(?:^|\/)go\.mod$/.test(path)) return [];
+		if (!re2(/(?:^|\/)go\.mod$/).test(path)) return [];
 		const parsed = parseGoMod(source);
 		return parsed ? [parsed.module] : [];
 	});
 }
 function images(text: string, repository: string): string[] {
 	const expanded = text.replace(
-		/\$\{\{\s*github\.repository\s*\}\}|\$\{(?:GITHUB_REPOSITORY|repository)(?:,,)?\}|\$(?:GITHUB_REPOSITORY|repository)\b/g,
+		re2(
+			/\$\{\{\s*github\.repository\s*\}\}|\$\{(?:GITHUB_REPOSITORY|repository)(?:,,)?\}|\$(?:GITHUB_REPOSITORY|repository)\b/g,
+		),
 		repository,
 	);
 	const found = [
@@ -347,22 +374,23 @@ function images(text: string, repository: string): string[] {
 	].map(match => (match[1] ?? '').toLowerCase());
 	return [...new Set(found)];
 }
-const assetKinds: readonly [RegExp, string][] = [
-	[/\.tar\.(?:gz|xz|zst)\b|\.tgz\b/, 'archives'],
-	[/\.zip\b/, 'zip archives'],
-	[/\.deb\b|nfpm/, 'Debian packages'],
-	[/\.whl\b/, 'Python wheels'],
-	[/\bplugin\.wasm\b/, 'plugin.wasm'],
-	[/\bplugin\.json\b/, 'plugin.json'],
-	[/\bschema\.json\b/, 'schema.json'],
-	[/\.vsix\b/, 'VSIX packages'],
-	[/checksums?|sha256sums|\.sha256\b/i, 'checksums'],
-	[/\bsbom\b|\.spdx\b|cyclonedx/i, 'SBOMs'],
-	[/\.wasm\b/, 'WebAssembly modules'],
+const assetKinds: readonly [RegExp | RE2, string][] = [
+	[re2(/\.tar\.(?:gz|xz|zst)\b|\.tgz\b/), 'archives'],
+	[re2(/\.zip\b/), 'zip archives'],
+	[re2(/\.deb\b|nfpm/), 'Debian packages'],
+	[re2(/\.whl\b/), 'Python wheels'],
+	[re2(/\bplugin\.wasm\b/), 'plugin.wasm'],
+	[re2(/\bplugin\.json\b/), 'plugin.json'],
+	[re2(/\bschema\.json\b/), 'schema.json'],
+	[re2(/\.vsix\b/), 'VSIX packages'],
+	[re2(/checksums?|sha256sums|\.sha256\b/i), 'checksums'],
+	[re2(/\bsbom\b|\.spdx\b|cyclonedx/i), 'SBOMs'],
+	[re2(/\.wasm\b/), 'WebAssembly modules'],
 ];
 
-const verificationOnly =
-	/\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|check|typecheck)|cargo\s+(?:test|clippy|check|fmt)|deno\s+(?:test|lint|check|fmt)|go\s+(?:test|vet))\b/;
+const verificationOnly = re2(
+	/\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|check|typecheck)|cargo\s+(?:test|clippy|check|fmt)|deno\s+(?:test|lint|check|fmt)|go\s+(?:test|vet))\b/,
+);
 function publicationRuns(
 	graph: Graph,
 	workflow: string,
@@ -381,28 +409,25 @@ function publicationRuns(
 	}
 	const own = new Set(found.filter(entry => entry.workflow === workflow).map(entry => entry.job.id));
 	return jobs.filter(job => reached.has(job.id) && !(scoped && own.has(job.id))).flatMap(job => job.runs).filter(run =>
-		!verificationOnly.test(run) || /\b(?:publish|pack|package|build)\b/.test(run)
+		!verificationOnly.test(run) || re2(/\b(?:publish|pack|package|build)\b/).test(run)
 	);
 }
 const qualified = crossesDirectories;
-const pathArgument = /\bpublish\s+["']?\$|\bpublish\b[^\n;&|]*\s["']?(?:\.{0,2}\/|[\w.-]+\/|[^\s"']+\.tgz\b)/;
-const scripted = /\b(?:npm|pnpm|yarn|bun)\b[^\n]*\s(?:run|run-script)(?:\s|$)/;
-const installing =
-	/\b(?:npx|bunx|pnpm\s+(?:dlx|add|i|install)|yarn\s+(?:dlx|add)|npm\s+(?:view|info|show|install|i|ci|add|exec|x))\b/;
+const pathArgument = re2(/\bpublish\s+["']?\$|\bpublish\b[^\n;&|]*\s["']?(?:\.{0,2}\/|[\w.-]+\/|[^\s"']+\.tgz\b)/);
+const scripted = re2(/\b(?:npm|pnpm|yarn|bun)\b[^\n]*\s(?:run|run-script)(?:\s|$)/);
+const installing = re2(
+	/\b(?:npx|bunx|pnpm\s+(?:dlx|add|i|install)|yarn\s+(?:dlx|add)|npm\s+(?:view|info|show|install|i|ci|add|exec|x))\b/,
+);
 function directoryOf(pkg: Package): string {
 	return parentDirectory(pkg.manifest);
 }
 function defaultMembers(snapshot: Snapshot, directory: string): string[] {
 	const source = snapshot.files[directory ? `${directory}/Cargo.toml` : 'Cargo.toml'];
 	if (source === undefined) return [];
-	try {
-		const members = object(object(parseToml(source)).workspace)['default-members'];
-		return Array.isArray(members)
-			? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
-			: [];
-	} catch {
-		return [];
-	}
+	const members = object(tomlTable(source)?.workspace)['default-members'];
+	return Array.isArray(members)
+		? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
+		: [];
 }
 function sourceText(subset: { job: Job; effect: StepEffect }[]): string {
 	const scoped = subset.some(entry => entry.effect.kind === 'publish' && entry.effect.condition !== undefined);
@@ -521,16 +546,16 @@ function targetsOf(
 						'm',
 					).test(supplementing);
 				const descriptors = Object.entries(snapshot.files).filter(([path]) =>
-					path.endsWith('.json') && !/(?:^|\/)(?:package|deno|jsr|composer|tsconfig[^/]*)\.json$/.test(path)
+					path.endsWith('.json') && !re2(/(?:^|\/)(?:package|deno|jsr|composer|tsconfig[^/]*)\.json$/).test(path)
 					&& cites(path)
 				).map(([, source]) => source);
 				const workspaces = workspaceSelectors(supplementing).map(selector =>
-					selector.replace(/^\.\//, '').replace(/\/$/, '')
+					selector.replace(re2(/^\.\//), '').replace(re2(/\/$/), '')
 				);
 				const negated = workspaces.filter(selector => selector.startsWith('!')).map(selector => selector.slice(1));
 				const positive = workspaces.filter(selector => !selector.startsWith('!'));
 				const selects = (selector: string, pkg: Package) =>
-					selector === pkg.name || globMatches(selector, pkg.name) || (directoryOf(pkg) !== ''
+					selector === pkg.name || matchesPackageGlob(selector, pkg.name) || (directoryOf(pkg) !== ''
 						&& (directoryOf(pkg) === selector || directoryOf(pkg).startsWith(`${selector}/`)));
 				const filtered = (pkg: Package) => negated.some(selector => selects(selector, pkg));
 				const covered = (pkg: Package) =>
@@ -546,18 +571,18 @@ function targetsOf(
 					|| descriptors.some(source => new RegExp(`"${escapeRegExp(pkg.name)}"(?!\\s*:)`).test(source));
 				if (destination === 'crates-io') {
 					const resolve = ({ command, directory }: { command: string; directory: string }) => {
-						const named = [...command.matchAll(/(?:-p|--package)(?:\s+|=)["']?([\w*?[\]-]+)/g)].flatMap(match =>
+						const named = [...findAll(command, re2(/(?:-p|--package)(?:\s+|=)["']?([\w*?[\]-]+)/g))].flatMap(match =>
 							match[1] ?? []
 						);
-						const manifests = [...command.matchAll(/--manifest-path[= ]["']?(?:\.\/)?([^\s"';&|]*Cargo\.toml)/g)]
+						const manifests = [...findAll(command, re2(/--manifest-path[= ]["']?(?:\.\/)?([^\s"';&|]*Cargo\.toml)/g))]
 							.flatMap(match => within(directory, match[1] ?? ''));
-						const everyCrate = /--workspace\b|--all\b/.test(command);
+						const everyCrate = re2(/--workspace\b|--all\b/).test(command);
 						const scope = directory ? [directory] : [''];
 						const excluded = everyCrate
-							? [...command.matchAll(/--exclude[= ]["']?([^\s"';&|]+)/g)].flatMap(match => match[1] ?? [])
+							? [...findAll(command, re2(/--exclude[= ]["']?([^\s"';&|]+)/g))].flatMap(match => match[1] ?? [])
 							: [];
-						return (named.length && named.every(name => candidates.some(pkg => globMatches(name, pkg.name)))
-							? candidates.filter(pkg => named.some(name => globMatches(name, pkg.name)))
+						return (named.length && named.every(name => candidates.some(pkg => matchesPackageGlob(name, pkg.name)))
+							? candidates.filter(pkg => named.some(name => matchesPackageGlob(name, pkg.name)))
 							: !everyCrate && manifests.length
 									&& manifests.every(path => candidates.some(pkg => pkg.manifest === path))
 							? candidates.filter(pkg => manifests.includes(pkg.manifest))
@@ -565,7 +590,7 @@ function targetsOf(
 							? candidates.filter(pkg => inWorkspaces(defaultMembers(snapshot, directory), directoryOf(pkg)))
 							: !everyCrate && scope.every(path => candidates.some(pkg => directoryOf(pkg) === path))
 							? candidates.filter(pkg => scope.includes(directoryOf(pkg)))
-							: candidates).filter(pkg => !excluded.some(pattern => globMatches(pattern, pkg.name)));
+							: candidates).filter(pkg => !excluded.some(pattern => matchesPackageGlob(pattern, pkg.name)));
 					};
 					const resolved = (invoked.length ? invoked : [{ command: '', directory: '' }]).map(resolve);
 					return {
@@ -606,10 +631,11 @@ function targetsOf(
 					? [
 						...new Set(
 							[
-								...workflowText.matchAll(
-									/\bnpm\s+(?:view|info|show|dist-tag\s+add)\s+["']?((?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*)/g,
+								...findAll(
+									workflowText,
+									re2(/\bnpm\s+(?:view|info|show|dist-tag\s+add)\s+["']?((?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*)/g),
 								),
-								...workflowText.matchAll(/npmjs\.com\/package\/((?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*)/g),
+								...findAll(workflowText, re2(/npmjs\.com\/package\/((?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*)/g)),
 							].flatMap(match => match[1] ?? []),
 						),
 					]
@@ -730,13 +756,15 @@ function targetsOf(
 		if (destination === 'github-release') {
 			const releaseText = `${text}\n${effectText}`;
 			const goreleaser = goreleaserConfigs(snapshot, releaseText);
-			const kindsText = [releaseText, ...goreleaser].join('\n');
+			const kindsText = [releaseText, ...goreleaser.flatMap(artifactHints)].join('\n');
 			const matched = assetKinds.filter(([pattern]) => pattern.test(kindsText)).map(([, label]) => label);
 			const kinds = matched.includes('plugin.wasm') ? matched.filter(kind => kind !== 'WebAssembly modules') : matched;
 			const callerText = files.flatMap(file => graph.jobs(file)).filter(({ job }) =>
 				found.some(entry => job.calls === entry.workflow)
 			).flatMap(({ job }) => job.runs).join('\n');
-			const shipping = `${effectText}\n${callerText}`.split('\n').filter(line => !/\bcargo\s+(?:run|r)\b/.test(line))
+			const shipping = `${effectText}\n${callerText}`.split('\n').filter(line =>
+				!re2(/\bcargo\s+(?:run|r)\b/).test(line)
+			)
 				.join('\n');
 			const binaries = [
 				...new Set(cargoBinaries(snapshot).map(binary => binary.name).filter(name => mentions(shipping, name))),
@@ -865,21 +893,25 @@ function carrierPaths(graph: Graph, files: string[]): string[] {
 	const { snapshot } = graph;
 	const scripts = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => job.actions);
 	const declared = new Set<string>();
-	const carrier =
-		/(?:^|\/)(?:package\.json|tree-sitter\.json|Makefile|CMakeLists\.txt|pyproject\.toml|build\.zig\.zon|pom\.xml|extension\.toml|Cargo\.toml|deno\.jsonc?|jsr\.json|[^/]+\.csproj|VERSION|version\.txt)$/;
+	const carrier = re2(
+		/(?:^|\/)(?:package\.json|tree-sitter\.json|Makefile|CMakeLists\.txt|pyproject\.toml|build\.zig\.zon|pom\.xml|extension\.toml|Cargo\.toml|deno\.jsonc?|jsr\.json|[^/]+\.csproj|VERSION|version\.txt)$/,
+	);
 	const quoted = (source: string, value: string) =>
 		source.includes(`'${value}'`) || source.includes(`"${value}"`) || source.includes(`\`${value}\``);
 	const candidates = snapshot.paths.filter(candidate => carrier.test(candidate));
 	for (const action of new Set(scripts)) {
-		if (!/version|carrier/i.test(action)) continue;
+		if (!re2(/version|carrier/i).test(action)) continue;
 		for (const [path, source] of Object.entries(snapshot.files)) {
 			if (!path.startsWith(`${action}/`)) continue;
+			const values = re2(/\.ya?ml$/).test(path) ? yamlStrings(source) : [source];
 			for (const candidate of candidates) {
 				const name = candidate.slice(candidate.lastIndexOf('/') + 1);
 				const parent = candidate.split('/').slice(-2, -1)[0];
 				if (
-					quoted(source, candidate)
-					|| (parent !== undefined && quoted(source, parent) && source.includes(`/${name}\``))
+					values.some(value =>
+						value === candidate || quoted(value, candidate)
+						|| (parent !== undefined && quoted(value, parent) && value.includes(`/${name}\``))
+					)
 				) declared.add(candidate);
 			}
 		}
@@ -887,7 +919,8 @@ function carrierPaths(graph: Graph, files: string[]): string[] {
 	for (const { job } of files.flatMap(file => graph.jobs(file))) {
 		for (const run of job.runs) {
 			if (
-				!/\b(?:bump|set-version|npm\s+version|cargo\s+set-version|sed\b[^\n]*version|version\s*[:=]\s*["'$])/i.test(run)
+				!re2(/\b(?:bump|set-version|npm\s+version|cargo\s+set-version|sed\b[^\n]*version|version\s*[:=]\s*["'$])/i)
+					.test(run)
 			) continue;
 			const quotedCarriers = candidates.filter(candidate => quoted(run, candidate));
 			if (quotedCarriers.length >= 2) { for (const path of quotedCarriers) declared.add(path); }
@@ -916,15 +949,7 @@ function versionGroupOf(
 			detail: `A version check lists ${carriers.size} version carriers.`,
 		});
 	}
-	const workspace = object(
-		(() => {
-			try {
-				return parseToml(snapshot.files['Cargo.toml'] ?? '');
-			} catch {
-				return {};
-			}
-		})(),
-	).workspace;
+	const workspace = tomlTable(snapshot.files['Cargo.toml'])?.workspace;
 	const inherited = typeof object(object(workspace).package).version === 'string';
 	for (const pkg of packages) {
 		const source = pkg.versionSource;
@@ -940,7 +965,7 @@ function versionGroupOf(
 		const manifest = pkg.manifest;
 		const derived = files.flatMap(file => graph.jobs(file)).some(({ job }) =>
 			job.runs.some(run =>
-				run.includes(manifest.split('/').pop() ?? manifest) && /write|generate|sync|version/i.test(run)
+				run.includes(manifest.split('/').pop() ?? manifest) && re2(/write|generate|sync|version/i).test(run)
 			)
 		);
 		if (derived) carriers.set(manifest, 'derived');
@@ -985,7 +1010,7 @@ function versionGroupOf(
 	}
 	const counts = new Map<string, number>();
 	for (const tag of snapshot.tags ?? []) {
-		const prefix = /^(.*?)v?\d+\.\d+\.\d+/.exec(tag)?.[1];
+		const prefix = re2(/^(.*?)v?\d+\.\d+\.\d+/).exec(tag)?.[1];
 		if (prefix !== undefined) {
 			const full = tag.slice(prefix.length).startsWith('v') ? `${prefix}v` : prefix;
 			counts.set(full, (counts.get(full) ?? 0) + 1);
@@ -1021,42 +1046,56 @@ function versionGroupOf(
 }
 
 function streamName(key: string, members: Workflow[], repository: string): string {
-	const [kind, value = ''] = key.split(/:(.*)/s);
+	const [kind, value = ''] = splitFields(key, re2(/:(.*)/s));
 	if (kind === 'tags') {
-		const stem = value.replace(/[-_/.]?v?$/, '');
+		const stem = value.replace(re2(/[-_/.]?v?$/), '');
 		return stem ? identifier(stem) : 'main';
 	}
-	const file = (value || members[0]?.file || 'release').replace(/\.ya?ml$/, '');
-	const stem = file.replace(/(?:^|[-_])(?:publish|release|deploy)(?:[-_]|$)/g, '-').replace(/^-+|-+$/g, '');
-	if (stem && !/^(?:ci|main|build|prepare|nightly|snapshot)$/.test(stem)) return identifier(stem);
+	const file = (value || members[0]?.file || 'release').replace(re2(/\.ya?ml$/), '');
+	const stem = file.replace(re2(/(?:^|[-_])(?:publish|release|deploy)(?:[-_]|$)/g), '-').replace(re2(/^-+|-+$/g), '');
+	if (stem && !re2(/^(?:ci|main|build|prepare|nightly|snapshot)$/).test(stem)) return identifier(stem);
 	return identifier(repository.split('/').pop() ?? 'main');
 }
 
 function facetsOf(graph: Graph, files: string[], targets: Target[]): StreamFacet[] {
-	const text = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => job.runs).join('\n')
-		+ Object.entries(graph.snapshot.files).filter(([path]) => /goreleaser|nfpm/.test(path)).map(([, source]) => source)
-			.join('\n');
+	const commands = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => [
+		...job.runs,
+		...job.effects.flatMap(effect => effect.kind === 'release' ? [effect.text] : []),
+	]).join('\n');
+	const configs = goreleaserConfigs(graph.snapshot, commands);
+	const nfpm = Object.entries(graph.snapshot.files).flatMap(([path, source]) => {
+		if (!re2(/(?:^|\/)\.?nfpm[^/]*\.ya?ml$/).test(path)) return [];
+		const parsed = yaml(source);
+		return Result.isSuccess(parsed) ? [parsed.success] : [];
+	});
+	const text = [commands, ...[...configs, ...nfpm].flatMap(artifactHints)].join('\n');
 	const facets = new Set<StreamFacet>();
-	if (/\bplugin\.wasm\b|wasm32-(?:unknown|wasip)/.test(text)) facets.add('wasm-plugin');
-	if (/\bplugin\.json\b/.test(text) && /checksum/i.test(text)) facets.add('process-plugin');
-	if (/\bnfpm|\.deb\b|debuild/.test(text)) facets.add('debian-package');
+	if (re2(/\bplugin\.wasm\b|wasm32-(?:unknown|wasip)/).test(text)) facets.add('wasm-plugin');
+	if (re2(/\bplugin\.json\b/).test(text) && re2(/checksum/i).test(text)) facets.add('process-plugin');
+	if (re2(/\bnfpm|\.deb\b|debuild/).test(text)) facets.add('debian-package');
 	if (targets.some(target => target.destination === 'oci')) facets.add('container-image');
 	if (targets.some(target => target.destination === 'oci-artifact')) facets.add('oci-binary-artifact');
-	if (targets.some(target => target.variants.some(variant => /linux|darwin|win32|windows/.test(variant)))) {
+	if (targets.some(target => target.variants.some(variant => re2(/linux|darwin|win32|windows/).test(variant)))) {
 		facets.add('native-platform-packages');
 	}
-	if (/\bskip:\s*true\b/.test(text) && /goreleaser/i.test(text)) facets.add('no-native-go-binary');
 	if (
-		/\btree-sitter\b/.test(text)
-		|| graph.snapshot.paths.some(path => /(?:^|\/)grammars?\/[^/]+\/grammar\.js$/.test(path))
+		configs.length
+		&& configs.every(({ builds }) =>
+			Array.isArray(builds) && builds.length > 0 && builds.every(build => object(build).skip === true)
+		)
+	) facets.add('no-native-go-binary');
+	if (
+		re2(/\btree-sitter\b/).test(text)
+		|| graph.snapshot.paths.some(path => re2(/(?:^|\/)grammars?\/[^/]+\/grammar\.js$/).test(path))
 	) {
 		facets.add('grammar');
 	}
 	return [...facets].sort();
 }
 
-const dependencyManifest =
-	/(?:^|\/)(?:Cargo\.(?:toml|lock)|go\.(?:mod|sum)|package\.json|[\w.-]*lock[\w.-]*|deno\.jsonc?)$/;
+const dependencyManifest = re2(
+	/(?:^|\/)(?:Cargo\.(?:toml|lock)|go\.(?:mod|sum)|package\.json|[\w.-]*lock[\w.-]*|deno\.jsonc?)$/,
+);
 function releaseEvidenceOfWorkflow(workflow: Workflow): Evidence[] {
 	const evidence: Evidence[] = [];
 	const file = workflow.file;
@@ -1072,9 +1111,9 @@ function releaseEvidenceOfWorkflow(workflow: Workflow): Evidence[] {
 		});
 	}
 	const text = workflow.jobs.flatMap(job => job.runs).join('\n');
-	const commits = /["']commit["']|\bgit\s+(?:-c\s+\S+\s+)*commit\b/.test(text);
-	const tagOnly = /\bpush\b[^\n]*refs\/tags\//.test(text)
-		&& !/\bpush\b[^\n]*(?:\bHEAD\b|refs\/heads\/|--all\b|github\.ref_name|\bmaster\b|\bmain\b)/.test(text);
+	const commits = re2(/["']commit["']|\bgit\s+(?:-c\s+\S+\s+)*commit\b/).test(text);
+	const tagOnly = re2(/\bpush\b[^\n]*refs\/tags\//).test(text)
+		&& !re2(/\bpush\b[^\n]*(?:\bHEAD\b|refs\/heads\/|--all\b|github\.ref_name|\bmaster\b|\bmain\b)/).test(text);
 	if (commits && tagOnly) {
 		evidence.push({
 			status: 'declared',
@@ -1085,7 +1124,7 @@ function releaseEvidenceOfWorkflow(workflow: Workflow): Evidence[] {
 			} commits the version bump and pushes only the release tag. The released commit is not on the source branch, so the tag's commit is the release source.`,
 		});
 	}
-	if (/\bgit\s+bundle\s+(?:create|verify)\b/.test(text)) {
+	if (re2(/\bgit\s+bundle\s+(?:create|verify)\b/).test(text)) {
 		evidence.push({
 			status: 'declared',
 			rule: 'prepared candidate',
@@ -1098,8 +1137,8 @@ function releaseEvidenceOfWorkflow(workflow: Workflow): Evidence[] {
 	const embedded = [
 		...new Set(
 			[
-				...text.matchAll(/\bgo\s+list\s+-m\b[^\n]*?\s["']?([a-z0-9.-]+\.[a-z]{2,}\/[^\s'"()]+)/g),
-				...text.matchAll(/\bcargo\s+pkgid\s+["']?([\w-]+)/g),
+				...findAll(text, re2(/\bgo\s+list\s+-m\b[^\n]*?\s["']?([a-z0-9.-]+\.[a-z]{2,}\/[^\s'"()]+)/g)),
+				...findAll(text, re2(/\bcargo\s+pkgid\s+["']?([\w-]+)/g)),
 			].flatMap(match => match[1] ?? []),
 		),
 	];
@@ -1132,7 +1171,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		}
 		const effects = graph.effects(workflow.file);
 		const previews = effects.filter(({ effect }) => effect.kind === 'preview');
-		if (previews.length && workflow.events.every(event => /^pull_request/.test(event) || event === 'push')) {
+		if (previews.length && workflow.events.every(event => re2(/^pull_request/).test(event) || event === 'push')) {
 			omissions.push({
 				subject: workflow.file,
 				reason: 'publishes pull-request preview packages, which are not releases',
@@ -1150,7 +1189,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}
 			continue;
 		}
-		if (workflow.events.every(event => /^pull_request/.test(event))) continue;
+		if (workflow.events.every(event => re2(/^pull_request/).test(event))) continue;
 		const own = effects.filter(entry => entry.workflow === workflow.file).map(entry => entry.effect);
 		const callees = [...new Set(workflow.jobs.flatMap(job => job.calls ? [job.calls] : []))];
 		const tagged = new Set(
@@ -1248,7 +1287,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		const entries = memberFiles.flatMap(file => graph.memberEffects(file, memberFiles));
 		const orders = publicationOrdersOf(graph, files);
 		const targets = targetsOf(graph, memberFiles, entries, orders);
-		const [kind, value = ''] = key.split(/:(.*)/s);
+		const [kind, value = ''] = splitFields(key, re2(/:(.*)/s));
 		const tagWorkflow = heads.find(head => tagFamilies(head).length);
 		const trigger: StreamProposal['trigger'] = kind === 'tags'
 			? { kind: 'tags', prefix: value, patterns: tagWorkflow?.tagPatterns ?? [] }
@@ -1263,7 +1302,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			const modules = inventory.packages.filter(pkg => {
 				if (pkg.manager !== 'go' || !publishable(pkg)) return false;
 				const prefix = tagPrefix(pkg.versionSource);
-				return prefix !== undefined && (trigger.prefix === prefix || trigger.prefix === prefix.replace(/v$/, ''));
+				return prefix !== undefined && (trigger.prefix === prefix || trigger.prefix === prefix.replace(re2(/v$/), ''));
 			});
 			const last = Math.max(0, ...targets.map(target => target.order));
 			if (modules.length) {
@@ -1286,7 +1325,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			streamNameSchema,
 			unusedName(base, index => {
 				const suffix = `-${index}`;
-				return `${base.slice(0, 63 - suffix.length).replace(/-+$/, '')}${suffix}`;
+				return `${base.slice(0, 63 - suffix.length).replace(re2(/-+$/), '')}${suffix}`;
 			}, taken => used.has(taken)),
 		);
 		used.add(name);
@@ -1294,7 +1333,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			const workflow = graph.byFile.get(file);
 			const recovery = !!workflow && workflow.events.includes('workflow_dispatch')
 				&& (workflow.callInputs.length > 0 || (graph.callers.get(file)?.size ?? 0) > 0
-					|| workflow.dispatchInputs.some(input => /run[-_]?id|recover|backfill|destination/i.test(input)));
+					|| workflow.dispatchInputs.some(input => re2(/run[-_]?id|recover|backfill|destination/i).test(input)));
 			const calledHere = files.some(other =>
 				other !== file
 				&& (graph.jobs(other).some(entry => entry.job.calls === file) || graph.starts(other).includes(file))
@@ -1330,7 +1369,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			{ job },
 		) => [...job.runs, job.condition ?? ''])
 			.join('\n');
-		if (!untagged && /prerelease|\bnext\b|-rc|alpha|beta|preview/i.test(allText)) cadences.add('prerelease');
+		if (!untagged && re2(/prerelease|\bnext\b|-rc|alpha|beta|preview/i).test(allText)) cadences.add('prerelease');
 		const cadenceRoots = heads.filter(head => merged.get(head.file) !== 'maintenance');
 		const afterTag = (head: Workflow) => {
 			const reached = new Set<string>();
@@ -1349,7 +1388,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			cadenceRoots.some(head =>
 				head.events.includes('schedule') || (head.events.includes('workflow_run') && !afterTag(head))
 			)
-			|| /\b(?:dist-tag|--tag|channel|tag_name|release)[\s=:]+["']?nightly\b|\bnightly\s+release/i.test(allText)
+			|| re2(/\b(?:dist-tag|--tag|channel|tag_name|release)[\s=:]+["']?nightly\b|\bnightly\s+release/i).test(allText)
 		) cadences.add('nightly');
 		if (
 			trigger.kind === 'branch'
@@ -1362,7 +1401,9 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			if (!workflow) return [];
 			return Object.entries(workflow.dispatchDefinitions).filter(([input, value]) => {
 				if (
-					/run[-_]?id|existing|resume|recover|backfill|destination|registry/i.test(`${input} ${JSON.stringify(value)}`)
+					re2(/run[-_]?id|existing|resume|recover|backfill|destination|registry/i).test(
+						`${input} ${JSON.stringify(value)}`,
+					)
 				) {
 					return true;
 				}
@@ -1626,11 +1667,10 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}. Make adoption changes in the generator and regenerate; edits to the generated files would be overwritten.`,
 		);
 	}
-	const notes = workflows.filter(workflow =>
-		workflow.jobs.some(job => job.actions.length || job.runs.length)
-		&& mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['token'])
-		&& !mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['begin', 'report'])
-	).map(workflow =>
+	const notes = workflows.filter(workflow => {
+		const roles = new Set(workflow.jobs.flatMap(job => job.roles));
+		return roles.has('token') && !roles.has('begin') && !roles.has('report');
+	}).map(workflow =>
 		`${code(workflow.file)} already requests a Beepboop token, but reports no executions; observation adds that.`
 	);
 	if (!streams.length && !mirror) unresolved.push('No workflow publishes a release.');
@@ -1656,7 +1696,7 @@ function incompleteProducts(
 	);
 	const products: IncompleteProduct[] = [];
 	for (const [path, source] of Object.entries(snapshot.files)) {
-		if (/(?:^|\/)package\.json$/.test(path) && source) {
+		if (re2(/(?:^|\/)package\.json$/).test(path) && source) {
 			let manifest: Record<string, unknown>;
 			try {
 				manifest = object(JSON.parse(source));
@@ -1670,13 +1710,13 @@ function incompleteProducts(
 			if (targeted.has(name)) continue;
 			const scripts = object(manifest.scripts);
 			const recipe = Object.entries(scripts).find(([, command]) =>
-				typeof command === 'string' && /\bvsce\s+package\b/.test(command)
+				typeof command === 'string' && re2(/\bvsce\s+package\b/).test(command)
 			)?.[0];
 			const dependencies = object(manifest.dependencies);
 			const local = Object.entries(dependencies).filter(([, spec]) =>
-				typeof spec === 'string' && /^(?:file|link|workspace):/.test(spec)
+				typeof spec === 'string' && re2(/^(?:file|link|workspace):/).test(spec)
 			).map(([dependency]) => dependency);
-			const servers = [...new Set([...source.matchAll(/\b([a-z][\w-]*-lsp)\b/g)].map(match => match[1] ?? ''))];
+			const servers = [...new Set([...findAll(source, re2(/\b([a-z][\w-]*-lsp)\b/g))].map(match => match[1] ?? ''))];
 			const gaps = [
 				'No release workflow publishes this extension to the Visual Studio Marketplace.',
 				'Open VSX is a possible second destination; no workflow publishes there.',
@@ -1695,13 +1735,9 @@ function incompleteProducts(
 				gaps,
 			});
 		}
-		if (/(?:^|\/)extension\.toml$/.test(path) && source && !published.has('zed-extensions')) {
-			let manifest: Record<string, unknown>;
-			try {
-				manifest = object(parseToml(source));
-			} catch {
-				continue;
-			}
+		if (re2(/(?:^|\/)extension\.toml$/).test(path) && source && !published.has('zed-extensions')) {
+			const manifest = tomlTable(source);
+			if (!manifest) continue;
 			const grammars = Object.entries(object(manifest.grammars)).map(([grammar, value]) =>
 				`${grammar}@${String(object(value).rev ?? object(value).commit ?? 'unpinned')}`
 			);
@@ -1722,8 +1758,8 @@ function incompleteProducts(
 
 function mirrorOf(snapshot: Snapshot, workflows: Workflow[]): { producer: string; source: string } | undefined {
 	const buildable = snapshot.paths.some(path =>
-		/(?:^|\/)(?:Cargo\.toml|package\.json|go\.mod|pyproject\.toml|deno\.jsonc?|build\.zig|Makefile)$/.test(path)
-		|| /\.(?:rs|ts|go|py|zig|c|cs|ps1)$/.test(path)
+		re2(/(?:^|\/)(?:Cargo\.toml|package\.json|go\.mod|pyproject\.toml|deno\.jsonc?|build\.zig|Makefile)$/).test(path)
+		|| re2(/\.(?:rs|ts|go|py|zig|c|cs|ps1)$/).test(path)
 	);
 	if (buildable || workflows.length) return undefined;
 	const readme = snapshot.files['README.md'] ?? '';
@@ -1732,7 +1768,7 @@ function mirrorOf(snapshot: Snapshot, workflows: Workflow[]): { producer: string
 		if (url.hostname !== 'github.com') return [];
 		const [, owner, repo] = url.pathname.split('/');
 		if (!owner || !repo) return [];
-		const name = `${owner}/${repo.replace(/\.git$/, '')}`;
+		const name = `${owner}/${repo.replace(re2(/\.git$/), '')}`;
 		return validRepository(name) ? [name] : [];
 	}).find(name => name.toLowerCase() !== own);
 	return producer ? { producer, source: 'README.md' } : undefined;

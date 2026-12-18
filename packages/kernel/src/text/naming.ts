@@ -1,5 +1,6 @@
+import { re2 } from '@/kernel/text/re2.ts';
 export function slug(value: string): string {
-	return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+	return value.toLowerCase().replace(re2(/[^a-z0-9]+/g), '-').replace(re2(/^-+|-+$/g), '');
 }
 export function unusedName(first: string, next: (index: number) => string, taken: (name: string) => boolean): string {
 	let name = first;

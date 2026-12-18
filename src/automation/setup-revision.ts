@@ -6,6 +6,7 @@ import { decode } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromPromise } from '@/domain/problems/classify.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import type { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import { proposalText } from '@/setup/blocks.ts';
 import type { SetupDocument } from '@/setup/document.ts';
@@ -16,7 +17,7 @@ const digest = (value: unknown) => fromPromise(() => sha256Hex(JSON.stringify(va
 // The release checkbox starts a release independently of the grants.
 function revisionKey(branch: string, head: string, text: string) {
 	const normalized = text.replaceAll('\r\n', '\n').trim().replace(
-		/^- \[[xX]\] <!-- beepboop:release-after-merge -->/m,
+		re2(/^- \[[xX]\] <!-- beepboop:release-after-merge -->/m),
 		'- [ ] <!-- beepboop:release-after-merge -->',
 	);
 	return digest([branch, head, normalized]);
@@ -92,7 +93,7 @@ export function legacyApprovals(saved: SetupDocument, repository: RepositoryReco
 			const configure =
 				`Configure ${registry} trusted publishing for \`${repository.name}\` and \`${workflow.file}\` after the first publication of ${names}.`;
 			if (!lines.includes(configure)) continue;
-			const approved = Array.from(names.matchAll(/`([^`]+)`/g), match => match[0]);
+			const approved = Array.from(findAll(names, re2(/`([^`]+)`/g)), match => match[0]);
 			if (!approved.length || listed(approved) !== names) continue;
 			const packages = repository.inventory.packages.filter(pkg =>
 				pkg.manager === manager && approved.includes(`\`${pkg.name}\``) && stream.packages.includes(packageId(pkg))

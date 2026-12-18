@@ -7,6 +7,7 @@ import { prepareOperation, releaseOperation } from '@/domain/release-operation.t
 import { compareCommits, readCommitAtRef } from '@/github/commit-resources.ts';
 import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -91,10 +92,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 			const head = Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
 				const configured = execution.workflow?.ref;
 				if (configured === undefined) return undefined;
-				const prefix = /^refs\/(heads|tags)\//.exec(configured)?.[1];
+				const prefix = re2(/^refs\/(heads|tags)\//).exec(configured)?.[1];
 				const namespace = gitRefNamespaces.find(candidate => candidate === prefix) ?? execution.refNamespace;
-				const pattern = configured.replace(/^refs\/(heads|tags)\//, '');
-				const patterned = /[*?[]/.test(pattern);
+				const pattern = configured.replace(re2(/^refs\/(heads|tags)\//), '');
+				const patterned = re2(/[*?[]/).test(pattern);
 				const ref = patterned ? observedRef : pattern;
 				if (!ref) return undefined;
 				if (patterned || namespace !== undefined) {

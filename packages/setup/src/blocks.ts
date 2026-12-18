@@ -1,3 +1,5 @@
+import { re2 } from '@/kernel/text/re2.ts';
+
 const start = '<!-- beepboop:setup:start -->';
 const end = '<!-- beepboop:setup:end -->';
 const statusStart = '<!-- beepboop:setup-status -->';
@@ -38,7 +40,7 @@ export function authored(current: string, previous: string): string {
 		const count = line.trim() ? remaining.get(line) ?? 0 : 0;
 		if (count) remaining.set(line, count - 1);
 		return !count;
-	}).join('\n').replace(/\n(?:[ \t]*\n)+/g, '\n\n').trim();
+	}).join('\n').replace(re2(/\n(?:[ \t]*\n)+/g), '\n\n').trim();
 }
 export function placeBlock(current: string, generated: string, previous: string): string {
 	const range = block(current);

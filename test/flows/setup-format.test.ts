@@ -33,7 +33,12 @@ const releaseBox = '<!-- beepboop:release-after-merge --> Release after merge';
 
 async function managed(): Promise<{ repository: Repository; canonical: string }> {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 	});
 	const api = bearer(world, await world.cliSession());
@@ -180,10 +185,16 @@ test.each([
 	['no Beepboop step', '      - run: npm publish\n', {}],
 	[
 		'only the credentials action',
-		'      - uses: kjanat/beepboop/actions/credentials@v1\n      - run: npm publish\n',
+		`\
+      - uses: kjanat/beepboop/actions/credentials@v1
+      - run: npm publish
+`,
 		{},
 	],
-	['only a local action', '      - uses: ./actions/setup\n      - run: npm publish\n', {}],
+	['only a local action', `\
+      - uses: ./actions/setup
+      - run: npm publish
+`, {}],
 ])(
 	'a repository without the configuration file stays unconfigured when its publish workflow has %s',
 	async (_case, steps, extra: Record<string, string>) => {
@@ -192,7 +203,15 @@ test.each([
 			'README.md': '# lib\n',
 			LICENSE: licenseText,
 			'.github/workflows/publish.yml':
-				`name: Publish\non: workflow_dispatch\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n${steps}`,
+				`\
+name: Publish
+on: workflow_dispatch
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+${steps}`,
 			...extra,
 		});
 		const api = bearer(world, await world.cliSession());
@@ -574,7 +593,12 @@ test('canonical configuration rewrites manager:name references of discovered pac
 
 test('a setup preview refuses a configured stream key that is no stream name', async () => {
 	const repository = world.github.create('octo/odd', {
-		'Cargo.toml': '[package]\nname = "odd"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "odd"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 		[configurationPath]: '{ "streams": { "Odd Name": { "packages": ["pkg:cargo/odd"] } } }\n',
 	});

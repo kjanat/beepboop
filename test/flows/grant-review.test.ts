@@ -24,9 +24,16 @@ const packages = names.map(name => `pkg:cargo/${name}`);
 
 async function setup(bootstrap: boolean) {
 	const repository = world.github.create('octo/widget', {
-		'Cargo.toml': '[workspace]\nmembers = ["widget", "helper"]\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["widget", "helper"]
+`,
 		...Object.fromEntries(
-			names.map(name => [`${name}/Cargo.toml`, `[package]\nname = "${name}"\nversion = "1.0.0"\n`]),
+			names.map(name => [`${name}/Cargo.toml`, `\
+[package]
+name = "${name}"
+version = "1.0.0"
+`]),
 		),
 		'.github/workflows/publish.yml': publishWorkflow,
 		'.github/beepboop.json': JSON.stringify({
@@ -160,14 +167,15 @@ test('flag stale runtime bindings independently of the alias without revoking th
 test('trusted publications still count after more than a page of unrelated successes', async () => {
 	const ready = await setup(true);
 	registry(false);
-	await world.db.prepare(`
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<201),
-		sample AS (SELECT * FROM executions WHERE repository_id=? LIMIT 1)
-		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
-		SELECT 'later-'||i, repository_id,state,
-			json_set(document,'$.id','later-'||i,'$.createdAt',json_extract(document,'$.createdAt')+i,'$.publications',json_array()),
-			updated_at+i, revision,state_version,state_revision FROM sample,n
-	`).bind(ready.id).run();
+	await world.db.prepare(`\
+
+\t\tWITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<201),
+\t\tsample AS (SELECT * FROM executions WHERE repository_id=? LIMIT 1)
+\t\tINSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+\t\tSELECT 'later-'||i, repository_id,state,
+\t\t\tjson_set(document,'$.id','later-'||i,'$.createdAt',json_extract(document,'$.createdAt')+i,'$.publications',json_array()),
+\t\t\tupdated_at+i, revision,state_version,state_revision FROM sample,n
+\t`).bind(ready.id).run();
 	await world.run(Effect.gen(function*() {
 		const service = yield* Automation;
 		const recent = yield* service.store.filteredExecutions({ repository: ready.name, states: ['succeeded'] });
@@ -181,12 +189,13 @@ test('trusted publications still count after more than a page of unrelated succe
 test('reusing a trusted package in another run preserves the original publishing evidence', async () => {
 	const ready = await setup(true);
 	registry(false);
-	await world.db.prepare(`
-		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
-		SELECT 'reused', repository_id,state,
-			json_set(document,'$.id','reused','$.createdAt',json_extract(document,'$.createdAt')+1,'$.runId',200),
-			updated_at+1, revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
-	`).bind(ready.id).run();
+	await world.db.prepare(`\
+
+\t\tINSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+\t\tSELECT 'reused', repository_id,state,
+\t\t\tjson_set(document,'$.id','reused','$.createdAt',json_extract(document,'$.createdAt')+1,'$.runId',200),
+\t\t\tupdated_at+1, revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
+\t`).bind(ready.id).run();
 	await world.run(Effect.gen(function*() {
 		const service = yield* Automation;
 		yield* reviewGrants(service, ready, epoch);
@@ -207,7 +216,8 @@ test('a publisher run outside the recorded executions cannot retire a grant', as
 test('a newer run from a different ref cannot hide matching trusted publication evidence', async () => {
 	const ready = await setup(true);
 	registry(false);
-	await world.db.prepare(`
+	await world.db.prepare(`\
+
  INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
  SELECT 'other-ref',repository_id,state,
  json_set(document,'$.id','other-ref','$.createdAt',json_extract(document,'$.createdAt')+1,'$.workflow.ref','release'),
@@ -240,13 +250,14 @@ test('an audit write failure leaves the bootstrap grant available for the next s
 test('a later skipped optional publication cannot hide a successful publication on the same ref', async () => {
 	const ready = await setup(true);
 	registry(false);
-	await world.db.prepare(`
-		INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
-		SELECT 'optional',repository_id,state,
-			json_set(document,'$.id','optional','$.createdAt',json_extract(document,'$.createdAt')+1,
-				'$.runId',200,'$.publications[0].required',json('false'),'$.publications[0].outcome','skipped'),
-			updated_at+1,revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
-	`).bind(ready.id).run();
+	await world.db.prepare(`\
+
+\t\tINSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision)
+\t\tSELECT 'optional',repository_id,state,
+\t\t\tjson_set(document,'$.id','optional','$.createdAt',json_extract(document,'$.createdAt')+1,
+\t\t\t\t'$.runId',200,'$.publications[0].required',json('false'),'$.publications[0].outcome','skipped'),
+\t\t\tupdated_at+1,revision,state_version,state_revision FROM executions WHERE repository_id=? LIMIT 1
+\t`).bind(ready.id).run();
 	await world.run(Effect.gen(function*() {
 		const service = yield* Automation;
 		yield* reviewGrants(service, ready, epoch);

@@ -69,8 +69,7 @@ installer success codes are only emitted when explicitly configured.
 The generator is in `packages/publication/src/distribution/winget`, and its
 command line is `packages/publication/src/bins/winget.ts`. `bun run winget` runs
 `packages/actions/src/generate-winget.ts`. Publication bundles it with the
-other Action runtimes into `actions/runtime/generate-winget.ts`, so the Action
-installs no packages.
+other Action runtimes into `actions/runtime/generate-winget.ts`.
 
 ## Publish the Action
 

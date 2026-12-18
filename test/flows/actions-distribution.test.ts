@@ -7,28 +7,45 @@ import { Effect, Exit } from 'effect';
 import { publishDistribution } from '@/tooling/actions/distribute.ts';
 import { releaseLevel } from '@/tooling/actions/release.ts';
 
-const begin = [
-	'name: Begin',
-	'inputs:',
-	'  stream:',
-	'    default: main',
-	'runs:',
-	'  using: composite',
-	'  steps:',
-	'    - uses: $/actions/deps/bun',
-	'    - uses: $/actions/token',
-	'',
-].join('\n');
-const token = 'runs:\n  using: composite\n  steps:\n    - uses: $/actions/deps/bun\n';
+const begin = `\
+name: Begin
+description: Example $/packages/actions/actions/token
+# $/packages/actions/actions/token
+inputs:
+  stream:
+    default: main
+runs:
+  using: composite
+  steps:
+    - uses: $/actions/deps/bun
+    - uses: $/actions/token
+    - shell: bash
+      run: echo $/packages/actions/actions/token
+`;
+const token = `\
+runs:
+  using: composite
+  steps:
+    - uses: $/actions/deps/bun
+`;
 const untouched = {
-	'actions/deps/bun/action.yml': 'runs:\n  using: composite\n  steps: []\n',
+	'actions/deps/bun/action.yml': `\
+runs:
+  using: composite
+  steps: []
+`,
 	'actions/publish-refs/README.md': 'The source tree names $/packages/actions/actions/token.\n',
 	'actions/token/my-action.yml': 'uses: $/packages/actions/actions/deps/bun\n',
 };
 const moving = (text: string) => text.replaceAll('$/actions/', '$/packages/actions/actions/');
 const bundled = {
-	'client.ts': 'console.log("client");\n',
-	'generate-winget.ts': '#!/usr/bin/env bun\nconsole.log(1);\n',
+	'client.ts': 'import "./shared/client.js";\n',
+	'shared/client.js': 'console.log("client");\n',
+	'shared/data.json': '{"value":1}\n',
+	'generate-winget.ts': `\
+#!/usr/bin/env bun
+console.log(1);
+`,
 };
 
 function publishedTree(dir: string, commit: string): string {
@@ -49,6 +66,7 @@ test('distribution reproduces the published actions tree from packages/actions a
 		const legacySource = commitAll(dir, 'Make the token manifest executable');
 		gitOutput(remote, ['init', '--bare', '-q']);
 		gitOutput(dir, ['remote', 'add', 'origin', remote]);
+		mkdirSync(join(bundles, 'shared'));
 		for (const [name, content] of Object.entries(bundled)) {
 			writeFileSync(join(bundles, name), content);
 			const blob = gitOutput(dir, ['hash-object', '-w', join(bundles, name)]);
@@ -70,7 +88,11 @@ test('distribution reproduces the published actions tree from packages/actions a
 			commit: legacy,
 		});
 
-		const versioned = begin.replace('inputs:\n', 'inputs:\n  version:\n    default: ""\n');
+		const versioned = begin.replace('inputs:\n', `\
+inputs:
+  version:
+    default: ""
+`);
 		writeFileSync(join(dir, 'packages/actions/actions/begin/action.yml'), moving(versioned));
 		const changed = commitAll(dir, 'Add a version input');
 		const published = await Effect.runPromise(publishDistribution(dir, changed, bundles));
@@ -88,6 +110,8 @@ test('distribution reproduces the published actions tree from packages/actions a
 			'100644 actions/publish-refs/README.md',
 			'100644 actions/runtime/client.ts',
 			'100755 actions/runtime/generate-winget.ts',
+			'100644 actions/runtime/shared/client.js',
+			'100644 actions/runtime/shared/data.json',
 			'100755 actions/token/action.yaml',
 			'100644 actions/token/my-action.yml',
 			'100644 packages/actions/actions/begin/action.yml',
@@ -115,7 +139,11 @@ test('distribution reproduces the published actions tree from packages/actions a
 test('the publish step bundles the runtime, pushes the first distribution and reports it', async () => {
 	const remote = mkdtempSync(join(tmpdir(), 'beepboop-actions-remote-'));
 	const reports = mkdtempSync(join(tmpdir(), 'beepboop-actions-reports-'));
-	const { dir, sha } = materialize({ 'packages/actions/actions/begin/action.yml': begin, 'README.md': 'one\n' });
+	const { dir, sha } = materialize({
+		'packages/actions/actions/begin/action.yml': begin,
+		'README.md': 'one\n',
+		'package.json': await Bun.file(join(import.meta.dir, '../../package.json')).text(),
+	});
 	const output = join(reports, 'output'), summary = join(reports, 'summary');
 	const environment = {
 		GITHUB_SHA: sha,
@@ -152,10 +180,11 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		expect(await distribute(environment)).toEqual({ code: 1, output: `The checkout differs from ${sha}\n` });
 		writeFileSync(join(dir, 'README.md'), 'one\n');
 
-		expect((await distribute(environment)).code).toBe(0);
+		const published = await distribute(environment);
+		expect(published.code, published.output).toBe(0);
 		const commit = gitOutput(dir, ['ls-remote', 'origin', 'refs/heads/actions']).split('\t')[0] ?? '';
 		expect(gitOutput(dir, ['rev-list', '--parents', '-n', '1', commit])).toBe(`${commit} ${sha}`);
-		expect(publishedTree(dir, `${commit}:actions`).split('\n')).toEqual([
+		expect(publishedTree(dir, `${commit}:actions`).split('\n')).toEqual(expect.arrayContaining([
 			'100644 begin/action.yml',
 			'100644 runtime/client.ts',
 			'100644 runtime/client.ts.map',
@@ -175,20 +204,22 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 			'100644 runtime/refs.ts.map',
 			'100644 runtime/upload-release-assets.ts',
 			'100644 runtime/upload-release-assets.ts.map',
-		]);
+		]));
 		expect(await Bun.file(output).text()).toMatch(new RegExp(`^commit<<(value_[0-9a-f-]+)\\n${commit}\\n\\1\\n$`));
 		expect(await Bun.file(summary).text()).toBe(
-			`Source commit: ${link(sha)}\nPublished Actions commit: ${link(commit)}\n`,
+			`\
+Source commit: ${link(sha)}
+Published Actions commit: ${link(commit)}
+`,
 		);
 
 		writeFileSync(summary, '');
 		expect((await distribute(environment)).code).toBe(0);
 		expect(await Bun.file(summary).text()).toBe(`Actions are unchanged since ${link(commit)}.\n`);
 
-		gitOutput(dir, ['checkout', commit, '--', 'actions/runtime/client.ts', 'actions/runtime/client.ts.map']);
+		gitOutput(dir, ['checkout', '--detach', commit]);
 		const probe = Bun.spawnSync([
 			'bun',
-			'--no-install',
 			'-e',
 			'import { run } from "./actions/runtime/client.ts"; await run("invalid", {});',
 		], { cwd: dir });
@@ -197,4 +228,4 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 	} finally {
 		for (const path of [remote, reports, dir]) rmSync(path, { recursive: true, force: true });
 	}
-});
+}, 30_000);

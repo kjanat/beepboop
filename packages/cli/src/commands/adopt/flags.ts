@@ -19,6 +19,7 @@ import {
 import type { StreamName } from '@/domain/stream-name.ts';
 import { parseStreamName } from '@/domain/stream-name.ts';
 import { mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { suggestedCommands, ungenerated } from '@/setup/editing/commands.ts';
 import type { ChoicesField, StreamField, WorkflowField } from '@/setup/editing/fields.ts';
@@ -119,7 +120,8 @@ export interface SetupFlagPath {
 }
 
 function named(path: SetupFlagPathName, kind: FlagKind): SetupFlagPath {
-	const names = fixedNames[path] ?? [path.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`).replaceAll('.', '-')];
+	const names = fixedNames[path]
+		?? [path.replace(re2(/[A-Z]/g), letter => `-${letter.toLowerCase()}`).replaceAll('.', '-')];
 	const previousNames = names.flatMap(name =>
 		name.startsWith(releaseFlagPrefix) ? [`${previousReleaseFlagPrefix}${name.slice(releaseFlagPrefix.length)}`] : []
 	);

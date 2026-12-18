@@ -10,6 +10,7 @@ import { compareVersions } from '@/domain/semver.ts';
 import { git as runGit } from '@/host/git.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { attempt, parse as decode, main, refuse, ToolFailure } from '@/tooling/runtime.ts';
 
 const actionSchema = mutableStruct({
@@ -36,7 +37,7 @@ function git(cwd: string, ...args: string[]): Effect.Effect<string, ToolFailure>
 function contracts(cwd: string, revision: string): Effect.Effect<Map<string, Contract>, ToolFailure> {
 	return Effect.gen(function*() {
 		const files = (yield* git(cwd, 'ls-tree', '-r', '--name-only', revision, '--', 'actions')).split('\n')
-			.filter(path => /^actions\/[^/]+\/action\.ya?ml$/.test(path));
+			.filter(path => re2(/^actions\/[^/]+\/action\.ya?ml$/).test(path));
 		const entries = yield* Effect.forEach(files, path =>
 			Effect.gen(function*() {
 				const source = yield* git(cwd, 'show', `${revision}:${path}`);
@@ -94,14 +95,14 @@ const release = Effect.gen(function*() {
 	const tags = new Map<string, { oid: string; commit: string }>();
 	for (const line of (yield* git(root, 'ls-remote', '--tags', 'origin', 'refs/tags/v*')).split('\n').filter(Boolean)) {
 		const [oid = '', ref = ''] = line.split('\t');
-		const name = ref.replace(/^refs\/tags\//, '').replace(/\^\{\}$/, '');
+		const name = ref.replace(re2(/^refs\/tags\//), '').replace(re2(/\^\{\}$/), '');
 		const known = tags.get(name);
 		tags.set(
 			name,
 			ref.endsWith('^{}') ? { oid: known?.oid ?? oid, commit: oid } : { oid, commit: known?.commit ?? oid },
 		);
 	}
-	const latest = [...tags.keys()].filter(name => /^v\d+\.\d+\.\d+$/.test(name))
+	const latest = [...tags.keys()].filter(name => re2(/^v\d+\.\d+\.\d+$/).test(name))
 		.sort((a, b) => compareVersions(a.slice(1), b.slice(1))).at(-1);
 	const latestCommit = latest ? tags.get(latest)?.commit : undefined;
 

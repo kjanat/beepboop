@@ -27,7 +27,10 @@ test('a pull request commit carries the administrator trailer only for work that
 		);
 		return world.github.resolve(repository, head).message;
 	};
-	expect(await commit('automation/by-hand', true)).toBe(`chore: notes\n\n${trailer}`);
+	expect(await commit('automation/by-hand', true)).toBe(`\
+chore: notes
+
+${trailer}`);
 	expect(await commit('automation/by-schedule', false)).toBe('chore: notes');
 });
 

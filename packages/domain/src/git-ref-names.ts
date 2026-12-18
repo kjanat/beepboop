@@ -1,4 +1,6 @@
-const branchOrTagPrefix = /^refs\/(?:heads|tags)\//;
+import { re2 } from '@/kernel/text/re2.ts';
+
+const branchOrTagPrefix = re2(/^refs\/(?:heads|tags)\//);
 
 export function shortRefName(ref: string): string {
 	return ref.replace(branchOrTagPrefix, '');

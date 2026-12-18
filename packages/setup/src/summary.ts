@@ -6,6 +6,7 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { usesPublishLedger } from '@/setup/editing/commands.ts';
 
 type Stream = SetupChoices['streams'][number];
@@ -143,8 +144,8 @@ export function streamSummary(
 	const named = (file: string) => existing.has(file) ? file : `${file} (new)`;
 	const publishes = (ids: readonly string[]) => {
 		const groups = new Map<string, string[]>();
-		const release = ids.some(id => /^(?:pkg:github\/|github-release:)/.test(id));
-		for (const id of ids.filter(id => !/^(?:pkg:github\/|github-release:)/.test(id))) {
+		const release = ids.some(id => re2(/^(?:pkg:github\/|github-release:)/).test(id));
+		for (const id of ids.filter(id => !re2(/^(?:pkg:github\/|github-release:)/).test(id))) {
 			const pkg = packages.get(id);
 			const registry = pkg?.manager ? registries[pkg.manager] ?? pkg.manager : 'its registry';
 			groups.set(registry, [...groups.get(registry) ?? [], pkg?.name ?? id]);

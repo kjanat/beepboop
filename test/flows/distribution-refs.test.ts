@@ -45,8 +45,15 @@ interface FixtureOptions {
 function build(options: FixtureOptions) {
 	const checkout = materialize({
 		'.gitignore': 'dist/\n',
-		'.github/workflows/ci.yml': 'name: Test source\non: push\njobs: {}\n',
-		'action.yml': 'name: Test action\nruns: {using: node24, main: dist/main.mjs, post: dist/post.mjs}\n',
+		'.github/workflows/ci.yml': `\
+name: Test source
+on: push
+jobs: {}
+`,
+		'action.yml': `\
+name: Test action
+runs: {using: node24, main: dist/main.mjs, post: dist/post.mjs}
+`,
 		'README.md': 'Source checkout\n',
 		'src/main.ts': 'export const source = true;\n',
 	});
@@ -156,7 +163,10 @@ test('Git publication atomically records signed distribution ancestry while keep
 		expect(key.verifies(scenario.origin, 'refs/tags/v1.2.3')).toBe(true);
 		expect(gitOutput(scenario.origin, ['ls-tree', '-r', '--name-only', 'refs/heads/master'])).not.toContain('dist/');
 		expect(gitOutput(scenario.origin, ['show', `${proof.commit}:.github/workflows/ci.yml`])).toBe(
-			'name: Test source\non: push\njobs: {}',
+			`\
+name: Test source
+on: push
+jobs: {}`,
 		);
 	} finally {
 		scenario.dispose();
@@ -222,7 +232,12 @@ test('a remote tag rejection keeps the ancestry merge and every tag unpublished'
 	try {
 		writeFileSync(
 			join(scenario.origin, 'hooks/pre-receive'),
-			'#!/bin/sh\nwhile read -r old new ref; do\n  if [ "$ref" = refs/tags/v1.2.3 ]; then exit 1; fi\ndone\n',
+			`\
+#!/bin/sh
+while read -r old new ref; do
+  if [ "$ref" = refs/tags/v1.2.3 ]; then exit 1; fi
+done
+`,
 			{ mode: 0o755 },
 		);
 		expect(Result.isFailure(await scenario.publish())).toBe(true);
@@ -291,7 +306,11 @@ test('a successful push reporting a protection bypass refuses completion after t
 	try {
 		writeFileSync(
 			join(scenario.origin, 'hooks/pre-receive'),
-			"#!/bin/sh\nprintf '%s\\n' 'Bypassed rule violations for refs/heads/master' >&2\nexit 0\n",
+			`\
+#!/bin/sh
+printf '%s\\n' 'Bypassed rule violations for refs/heads/master' >&2
+exit 0
+`,
 			{ mode: 0o755 },
 		);
 		const result = await scenario.publish();

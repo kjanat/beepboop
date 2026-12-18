@@ -11,16 +11,17 @@ import {
 	refined,
 	strictStruct,
 } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { assetName, checksumOf, expand, https, parseChecksums, releaseTag } from '@/publication/distribution/assets.ts';
 
 const executable = refined(
 	text,
-	path => !/^(?:[\\/]|[A-Za-z]:)/.test(path) && !path.split(/[\\/]/).includes('..'),
+	path => !re2(/^(?:[\\/]|[A-Za-z]:)/).test(path) && !splitFields(path, re2(/[\\/]/)).includes('..'),
 	'Expected a relative path inside the archive',
 );
 const alias = refined(
 	text,
-	name => !/[\\/:]/.test(name) && name !== '.' && name !== '..',
+	name => !re2(/[\\/:]/).test(name) && name !== '.' && name !== '..',
 	'Expected a shim name without a path',
 );
 const architectures = ['64bit', '32bit', 'arm64'] as const;

@@ -1,16 +1,17 @@
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 export const directoryFlagPattern = '--prefix|--cwd|--dir|-C';
 export const selectorFlagPattern = '-w|--workspace|--filter|-F';
 const argument = `[= ]["']?`;
 const word = `([^\\s"';&|]+)`;
 
-const directoryFlag = new RegExp(`(?:^|\\s)(?:${directoryFlagPattern})${argument}${word}`);
-const valueFlag = new RegExp(`(?:^|\\s)(?:${directoryFlagPattern}|${selectorFlagPattern})${argument}${word}`, 'g');
-const selectorFlag = new RegExp(`(?:^|\\s)(?:${selectorFlagPattern})${argument}${word}`, 'g');
-const yarnWorkspace = /\byarn\s+workspace\s+["']?([^\s"';&|]+)/g;
+const directoryFlag = re2(`(?:^|\\s)(?:${directoryFlagPattern})${argument}${word}`);
+const valueFlag = re2(`(?:^|\\s)(?:${directoryFlagPattern}|${selectorFlagPattern})${argument}${word}`, 'g');
+const selectorFlag = re2(`(?:^|\\s)(?:${selectorFlagPattern})${argument}${word}`, 'g');
+const yarnWorkspace = re2(/\byarn\s+workspace\s+["']?([^\s"';&|]+)/g);
 const recursive = /(?:^|\s)(?:-r|--recursive)(?=\s|$)/;
 const everyWorkspace = /(?:^|\s)(?:--workspaces|-ws)(?=\s|$)/;
 const workspaceRoot = /(?:^|\s)(?:--include-workspace-root|-iwr)(?:=true)?(?=\s|$)/;
-const forwarded = /\s--\s+(.+)$/;
+const forwarded = re2(/\s--\s+(.+)$/);
 const folder =
 	/\b(?:publish|pack)\s+(?:-\S+\s+)*["']?(\.{1,2}(?=[\s"';&|]|$|\/)[^\s"';&|]*|[\w@][^\s"';&|$]*\/[^\s"';&|]*)/;
 
@@ -86,7 +87,7 @@ export function withoutValueFlags(text: string): string {
 }
 
 export function workspaceSelectors(command: string): string[] {
-	return [...command.matchAll(selectorFlag), ...command.matchAll(yarnWorkspace)].flatMap(match => match[1] ?? []);
+	return [...findAll(command, selectorFlag), ...findAll(command, yarnWorkspace)].flatMap(match => match[1] ?? []);
 }
 
 export function workspaceScope(command: string): { all: boolean; recursive: boolean; root: boolean } {
@@ -99,10 +100,10 @@ export function forwardedArguments(command: string): string | undefined {
 
 export function publishesTarball(command: string): boolean {
 	const found = folder.exec(command)?.[1];
-	return found !== undefined && /\.(?:tgz|tar\.gz)$/.test(found);
+	return found !== undefined && re2(/\.(?:tgz|tar\.gz)$/).test(found);
 }
 
 export function publishFolder(command: string): string | undefined {
 	const found = folder.exec(command)?.[1];
-	return found === undefined || /\.(?:tgz|tar\.gz)$/.test(found) ? undefined : found;
+	return found === undefined || re2(/\.(?:tgz|tar\.gz)$/).test(found) ? undefined : found;
 }

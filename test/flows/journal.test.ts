@@ -163,7 +163,11 @@ test('an outage retries in the inbox for eight attempts, and other failures dead
 		throw new TypeError('Connection reset by peer');
 	};
 
-	const docs = world.github.push(repository, { 'README.md': '# widget\n\nDocs.\n' }, 'Document the widget');
+	const docs = world.github.push(repository, { 'README.md': `\
+# widget
+
+Docs.
+` }, 'Document the widget');
 	world.network.serve('api.github.com', outage);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(1_000);

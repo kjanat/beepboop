@@ -1,11 +1,12 @@
 import { appendFileSync } from 'node:fs';
 import { Data, Effect, Result } from 'effect';
 import { hostEnvironment } from '@/host/host-environment.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export class OutputFailure extends Data.TaggedError('OutputFailure')<{ readonly message: string }> {}
 
 export function outputEntry(name: string, value: string): Result.Result<string, OutputFailure> {
-	if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name)) {
+	if (!re2(/^[a-zA-Z_][a-zA-Z0-9_-]*$/).test(name)) {
 		return Result.fail(new OutputFailure({ message: `Invalid output name: ${name}` }));
 	}
 	const marker = `value_${crypto.randomUUID()}`;

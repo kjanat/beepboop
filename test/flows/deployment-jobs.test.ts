@@ -1,30 +1,29 @@
 import { expect, test } from 'bun:test';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 
-const workflow = [
-	'on: push',
-	'jobs:',
-	'  verify:',
-	'    runs-on: ubuntu-latest',
-	'  publish:',
-	'    environment: tag',
-	'    strategy: { matrix: { os: [ubuntu-latest] } }',
-	'  pages:',
-	'    name: Deploy pages',
-	'    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }',
-	'  integration:',
-	'    name: pages (integration)',
-	'  secrets:',
-	'    environment: null',
-	'  release:',
-	'    name: Publish ${{ matrix.target }}.x',
-	'    environment: registry',
-	'    strategy: { matrix: { target: [npm, jsr] } }',
-	'  test:',
-	'    name: Test ${{ matrix.os }}',
-	'    strategy: { matrix: { os: [ubuntu-latest] } }',
-	'',
-].join('\n');
+const workflow = `\
+on: push
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+  publish:
+    environment: tag
+    strategy: { matrix: { os: [ubuntu-latest] } }
+  pages:
+    name: Deploy pages
+    environment: { name: github-pages, url: "\${{ steps.deploy.outputs.page_url }}" }
+  integration:
+    name: pages (integration)
+  secrets:
+    environment: null
+  release:
+    name: Publish \${{ matrix.target }}.x
+    environment: registry
+    strategy: { matrix: { target: [npm, jsr] } }
+  test:
+    name: Test \${{ matrix.os }}
+    strategy: { matrix: { os: [ubuntu-latest] } }
+`;
 
 test('checkJobs labels each job by name or id and marks matrices and environments', () => {
 	expect(checkJobs(workflow)).toEqual([
@@ -59,15 +58,14 @@ test.each([
 
 test('deploys keeps a check that matches a deployment job and a job without an environment', () => {
 	const jobs = checkJobs(
-		[
-			'jobs:',
-			'  verify:',
-			'    environment: tag',
-			'    strategy: { matrix: { suite: [unit] } }',
-			'  other:',
-			'    name: verify (unit)',
-			'',
-		].join('\n'),
+		`\
+jobs:
+  verify:
+    environment: tag
+    strategy: { matrix: { suite: [unit] } }
+  other:
+    name: verify (unit)
+`,
 	);
 	expect(deploys('verify (unit)', jobs)).toBe(false);
 });
@@ -79,23 +77,26 @@ test.each([
 	['${{ matrix.suite'],
 ])('deploys keeps a check that a plain job called %p can render', name => {
 	const jobs = checkJobs(
-		[
-			'jobs:',
-			'  publish:',
-			'    environment: tag',
-			'    strategy: { matrix: { target: [npm] } }',
-			'  suites:',
-			`    name: "${name}"`,
-			'    strategy: { matrix: { suite: [integration] } }',
-			'',
-		].join('\n'),
+		`\
+jobs:
+  publish:
+    environment: tag
+    strategy: { matrix: { target: [npm] } }
+  suites:
+    name: "${name}"
+    strategy: { matrix: { suite: [integration] } }
+`,
 	);
 	expect(deploys('publish (integration)', jobs)).toBe(false);
 	expect(deploys('publish (npm)', jobs)).toBe(name === "${{ format('}}', matrix.suite) }} (integration)");
 });
 
 test('checkJobs marks a reusable workflow caller as a job without an environment', () => {
-	expect(checkJobs(['jobs:', '  tests:', '    uses: ./.github/workflows/tests.yml', ''].join('\n'))).toEqual([
+	expect(checkJobs(`\
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+`)).toEqual([
 		{ label: 'tests', matrix: false, deploys: false, calls: true },
 	]);
 });
@@ -109,17 +110,16 @@ test.each([
 	['Run ${{ matrix.suite }}', 'publish', true],
 ])('deploys keeps a check that the caller %p of a reusable workflow can own: %p', (caller, check, expected) => {
 	const jobs = checkJobs(
-		[
-			'jobs:',
-			'  deployment:',
-			`    name: "${check}"`,
-			'    environment: tag',
-			'  tests:',
-			`    name: "${caller}"`,
-			'    uses: ./.github/workflows/tests.yml',
-			'    strategy: { matrix: { suite: [unit] } }',
-			'',
-		].join('\n'),
+		`\
+jobs:
+  deployment:
+    name: "${check}"
+    environment: tag
+  tests:
+    name: "${caller}"
+    uses: ./.github/workflows/tests.yml
+    strategy: { matrix: { suite: [unit] } }
+`,
 	);
 	expect(deploys(check, jobs)).toBe(expected);
 });
@@ -128,18 +128,30 @@ test.each([
 	['Ship npm to jsr', true],
 	['Ship npm jsr', false],
 	['Ship to', false],
-	['Ship n\npm to jsr', false],
+	[`\
+Ship n
+pm to jsr`, false],
 	['Ship npm to j\u2028sr', false],
 ])('deploys matches %p against the literal text around each expression: %p', (check, expected) => {
 	const jobs = checkJobs(
-		['jobs:', '  ship:', '    name: Ship ${{ matrix.a }} to ${{ matrix.b }}', '    environment: tag', ''].join('\n'),
+		`\
+jobs:
+  ship:
+    name: Ship \${{ matrix.a }} to \${{ matrix.b }}
+    environment: tag
+`,
 	);
 	expect(deploys(check, jobs)).toBe(expected);
 });
 
 test('deploys rejects a check against many adjacent expressions in linear time', () => {
 	const jobs = checkJobs(
-		['jobs:', '  ship:', `    name: ${'${{ matrix.x }}'.repeat(12)}Z`, '    environment: tag', ''].join('\n'),
+		`\
+jobs:
+  ship:
+    name: ${'${{ matrix.x }}'.repeat(12)}Z
+    environment: tag
+`,
 	);
 	const started = performance.now();
 	expect(deploys('a'.repeat(24), jobs)).toBe(false);

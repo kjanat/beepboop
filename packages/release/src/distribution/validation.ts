@@ -12,6 +12,7 @@ import { createdSchema, gitCommitSchema, repositorySchema } from '@/github/resou
 import type { Signer } from '@/github/signing.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { DistributionFile } from '@/release/domain/distribution-files.ts';
 
 interface DistributionRequest {
@@ -98,7 +99,7 @@ export function readDistributionFile(
 			'GET /repos/{owner}/{repo}/git/blobs/{file_sha}',
 			{ ...restRepository(repository), file_sha: metadata.sha },
 		);
-		const content = blob.content.replace(/\s/g, '');
+		const content = blob.content.replace(re2(/\s/g), '');
 		if (blob.encoding !== 'base64' || !canonicalBase64(content)) {
 			return yield* precondition(`Unsupported distribution source encoding: ${path}`);
 		}
@@ -179,7 +180,7 @@ export function createDistribution(
 			}
 		}
 		const identity = yield* signer.identity;
-		const user = /^([^<>\r\n]+) <([^<>\s]+)>$/.exec(identity.userId);
+		const user = re2(/^([^<>\r\n]+) <([^<>\s]+)>$/).exec(identity.userId);
 		const name = user?.[1], email = user?.[2];
 		if (!name || !email) return yield* precondition('The signing key needs a user ID with a name and email');
 		const clock = yield* Clock.Clock;

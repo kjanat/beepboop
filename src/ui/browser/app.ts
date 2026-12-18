@@ -571,7 +571,12 @@ function reflectStream() {
 	}
 }
 streamSelection?.addEventListener('change', reflectStream);
-window.addEventListener('pageshow', reflectStream);
+// WebAssembly initialization can finish after the initial pageshow.
+function onPageShow(show: (persisted: boolean) => void) {
+	if (document.readyState === 'complete') show(false);
+	window.addEventListener('pageshow', event => show(event.persisted));
+}
+onPageShow(reflectStream);
 const repositorySelection = find(document, '.selection select[name="repository"]', HTMLSelectElement);
 repositorySelection?.addEventListener('change', () => {
 	location.assign(`${sectionPages.releases.path}?repository=${encodeURIComponent(repositorySelection.value)}`);
@@ -594,11 +599,11 @@ if (menu) {
 rememberFolds(document, () => sessionStorage);
 
 // A linked or restarted run can be inside a collapsed release or workflow history.
-window.addEventListener('pageshow', event => {
+onPageShow(persisted => {
 	const recovered = history.state?.recoveredExecution;
 	const linked = new URLSearchParams(location.search).get('execution');
 	const id = recovered
-		?? (!event.persisted && linked && location.hash === `#${encodeURIComponent(linked)}` ? linked : undefined);
+		?? (!persisted && linked && location.hash === `#${encodeURIComponent(linked)}` ? linked : undefined);
 	if (typeof id !== 'string') return;
 	if (recovered) history.replaceState({ ...history.state, recoveredExecution: undefined }, '');
 	const card = document.getElementById(id);

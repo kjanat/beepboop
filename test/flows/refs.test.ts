@@ -133,13 +133,12 @@ test('a rejected push reports the remote reason without exposing credentials', a
 		gitOutput(checkout.dir, ['config', `url.${origin}.insteadOf`, 'https://github.com/octo/widget.git']);
 		writeFileSync(
 			join(origin, 'hooks/pre-receive'),
-			[
-				'#!/bin/sh',
-				"printf '%s\\n' 'Release tag rejected by policy' >&2",
-				`printf '%s\\n' 'token=${token}' 'credential=${encoded}' 'Authorization: Bearer another-secret' >&2`,
-				'exit 1',
-				'',
-			].join('\n'),
+			`\
+#!/bin/sh
+printf '%s\\n' 'Release tag rejected by policy' >&2
+printf '%s\\n' 'token=${token}' 'credential=${encoded}' 'Authorization: Bearer another-secret' >&2
+exit 1
+`,
 			{ mode: 0o755 },
 		);
 		const error = await runRuntime('refs', {
@@ -172,7 +171,11 @@ test('a successful push reporting a bypass still fails with its diagnostic', asy
 	try {
 		writeFileSync(
 			join(origin, 'hooks/pre-receive'),
-			"#!/bin/sh\nprintf '%s\\n' 'Bypassed rule violations for refs/tags/v1.0.0' >&2\nexit 0\n",
+			`\
+#!/bin/sh
+printf '%s\\n' 'Bypassed rule violations for refs/tags/v1.0.0' >&2
+exit 0
+`,
 			{ mode: 0o755 },
 		);
 		const exit = await Effect.runPromiseExit(publishRefs(plan(old), checkout.dir, origin));

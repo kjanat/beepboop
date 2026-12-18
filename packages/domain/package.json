@@ -7,9 +7,10 @@
 		"./*": "./src/*"
 	},
 	"dependencies": {
+		"@actions/expressions": "0.3.62",
 		"@beepboopbot/kernel": "workspace:*",
 		"@cfworker/json-schema": "^4.1.6",
-		"@kjanat/re2-wasm": "1.7.0",
+		"@kjanat/re2-wasm": "1.7.1",
 		"cron-parser": "^5.10.3",
 		"effect": "^4.1.2",
 		"packageurl-js": "^2.0.1",

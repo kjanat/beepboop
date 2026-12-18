@@ -4,6 +4,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import type { CheckOutcome } from '@/publication/registries/outcome.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
@@ -16,10 +17,10 @@ import {
 } from '@/publication/registries/verification.ts';
 
 export function escapeModule(value: string): string {
-	return value.replace(/[A-Z]/g, letter => `!${letter.toLowerCase()}`);
+	return value.replace(re2(/[A-Z]/g), letter => `!${letter.toLowerCase()}`);
 }
 function verifyModule(publication: Publication, request: Fetcher): Effect.Effect<CheckOutcome> {
-	const version = `v${publication.version.replace(/^v/, '')}`;
+	const version = `v${publication.version.replace(re2(/^v/), '')}`;
 	const url = `https://proxy.golang.org/${escapeModule(publication.name)}/@v/${escapeModule(version)}.info`;
 	const result = checkOutcomes(publication, url);
 	return Effect.gen(function*() {
@@ -48,7 +49,7 @@ export const goManager: Adapter<'go'> = {
 				body => {
 					const version = object(body).Version;
 					const module = splitModulePath(name);
-					return typeof version === 'string' && /^v\d/.test(version)
+					return typeof version === 'string' && re2(/^v\d/).test(version)
 							&& module?.majors.includes(Number(version.slice(1).split('.')[0]))
 						? version
 						: undefined;

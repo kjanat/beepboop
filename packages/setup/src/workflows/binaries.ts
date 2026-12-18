@@ -7,6 +7,7 @@ import {
 import type { BinaryBuild, BinaryRelease, BinaryTarget } from '@/domain/binary-platforms.ts';
 import { binaryAssetName, platforms } from '@/domain/binary-platforms.ts';
 import { hostedRunners } from '@/domain/runners.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { ActionRef } from '@/setup/workflows/actions.ts';
 import { actionRepositories } from '@/setup/workflows/actions.ts';
 
@@ -30,7 +31,7 @@ export function assetConflicts(release: BinaryRelease): string[] {
 }
 
 export function buildJobId(build: BinaryBuild): string {
-	return `${binaryBuildJobPrefix}${build.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
+	return `${binaryBuildJobPrefix}${build.name.toLowerCase().replace(re2(/[^a-z0-9-]+/g), '-')}`;
 }
 
 const cargoAuditable = '0.7.7';

@@ -31,6 +31,8 @@ Bun.serve({
 				return new Response(polling, { headers: { 'content-type': 'text/html' } });
 			case '/repository-picker':
 				return new Response(Bun.file(new URL('browser/fixtures/repository-picker.html', root)));
+			case '/re2.wasm':
+				return new Response(Bun.file(new URL(import.meta.resolve('@kjanat/re2-wasm/re2.wasm'))));
 			case '/app.js':
 			case '/folds.js':
 				return new Response(scripts.get(new URL(request.url).pathname.slice(1)), {

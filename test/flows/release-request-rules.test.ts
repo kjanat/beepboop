@@ -28,9 +28,22 @@ import {
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
 
 const files: Record<string, string> = {
-	'Cargo.toml': '[workspace]\nmembers = ["a", "b"]\n[workspace.package]\nversion = "1.2.0"\n',
-	'a/Cargo.toml': '[package]\nname = "a"\nversion.workspace = true\n',
-	'b/Cargo.toml': '[package]\nname = "b"\nversion.workspace = true\n',
+	'Cargo.toml': `\
+[workspace]
+members = ["a", "b"]
+[workspace.package]
+version = "1.2.0"
+`,
+	'a/Cargo.toml': `\
+[package]
+name = "a"
+version.workspace = true
+`,
+	'b/Cargo.toml': `\
+[package]
+name = "b"
+version.workspace = true
+`,
 	'version.json': '{ "version": "1.2.0" }\n',
 };
 const snapshot: Snapshot = {

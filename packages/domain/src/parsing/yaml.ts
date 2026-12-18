@@ -3,8 +3,9 @@ import type { Document, Node, ParsedNode } from 'yaml';
 import { isScalar, parseDocument, visit } from 'yaml';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
-const githubActionsInsertDirectiveKeyPattern = /^\$\{\{\s*insert\s*\}\}$/;
+const githubActionsInsertDirectiveKeyPattern = re2(/^\$\{\{\s*insert\s*\}\}$/);
 
 export function isGithubActionsInsertDirectiveKeyText(keyText: string): boolean {
 	return githubActionsInsertDirectiveKeyPattern.test(keyText);
@@ -33,6 +34,17 @@ export function yamlDocument(source: string): Document.Parsed {
 }
 export function githubActionsYamlDocument(source: string): Document.Parsed {
 	return parseDocument(source, { uniqueKeys: githubActionsMappingKeysAreDuplicates });
+}
+export function yamlStrings(source: string): string[] {
+	const document = githubActionsYamlDocument(source);
+	if (document.errors.length) return [];
+	const values: string[] = [];
+	visit(document, {
+		Scalar(key, node) {
+			if (key !== 'key' && typeof node.value === 'string') values.push(node.value);
+		},
+	});
+	return values;
 }
 function validDocument(document: Document.Parsed, message: string): Result.Result<Document.Parsed, DomainError> {
 	return document.errors.length ? Result.fail(precondition(message)) : Result.succeed(document);

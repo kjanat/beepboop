@@ -1,9 +1,10 @@
 import { Cause, Effect } from 'effect';
 import { classify } from '@/domain/problems/classify.ts';
 import { envelope, messageOf, statusOf } from '@/domain/problems/domain-error.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 function escapeHtml(value: string): string {
-	return value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
+	return value.replace(re2(/[&<>"']/g), character => `&#${character.charCodeAt(0)};`);
 }
 
 export interface ErrorPage {

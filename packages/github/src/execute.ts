@@ -11,13 +11,14 @@ import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { parseRetryAfter } from '@/kernel/http/http-date.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export type GitHubAuth = string | AppCredentials;
 export const githubApiVersion = '2026-03-10';
 
 // GitHub signals a rate limit by GraphQL error type RATE_LIMITED with HTTP 200, or by HTTP 403 or 429 naming the limit.
 export function rateLimited(message: string, type?: string): boolean {
-	return type === 'RATE_LIMITED' || /rate limit|HTTP 429/i.test(message);
+	return type === 'RATE_LIMITED' || re2(/rate limit|HTTP 429/i).test(message);
 }
 function detailOf(body: unknown): string {
 	if (typeof body === 'object' && body !== null && 'message' in body) return String(body.message);

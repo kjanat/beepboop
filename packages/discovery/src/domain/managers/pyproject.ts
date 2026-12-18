@@ -1,7 +1,8 @@
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export function isPyproject(path: string): boolean {
-	return /(?:^|\/)pyproject\.toml$/.test(path) && !path.startsWith('.github/');
+	return re2(/(?:^|\/)pyproject\.toml$/).test(path) && !path.startsWith('.github/');
 }
 export function privateProject(document: Record<string, unknown>): boolean {
 	const project = object(document.project);

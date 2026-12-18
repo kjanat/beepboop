@@ -13,6 +13,7 @@ import type {
 } from '@/domain/setup-terms.ts';
 import { defaultExistingTriggers, publishWhens, versionLandings, versionPrMerges } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Selection } from '@/setup/editing/commands.ts';
 import { ledgerCommand } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
@@ -133,7 +134,7 @@ export function publicationStepDefault(
 		if (step !== undefined) return step;
 	}
 	const [only] = steps;
-	return packages === 1 && only && steps.length === 1 && /publish/i.test(only.label) ? only.id : '';
+	return packages === 1 && only && steps.length === 1 && re2(/publish/i).test(only.label) ? only.id : '';
 }
 
 export function keptDistributionCommands(previous: SetupWorkflow | undefined): string | undefined {

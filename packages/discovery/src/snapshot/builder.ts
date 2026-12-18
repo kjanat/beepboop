@@ -1,6 +1,6 @@
 import { Effect, Result } from 'effect';
 import { goMainSources } from '@/discovery/domain/analysis/binary-candidates.ts';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { pkgbuildFile } from '@/discovery/domain/managers/pkgbuild.ts';
 import { nestedUvMembers, workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
 import { bindInputs, matrixCombinations, substitute } from '@/discovery/domain/release-graph/bindings.ts';
@@ -26,36 +26,38 @@ import { isUnsupportedFile } from '@/github/contents.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { parentDirectory, repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
+import type { RE2 } from '@/kernel/text/re2.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 
-const excluded = /(?:^|\/)(?:node_modules|vendor|target|testdata|fixtures|\.git)\//;
-const releaseEvidence: readonly RegExp[] = [
-	/(?:^|\/)action\.ya?ml$/,
-	/^\.github\/actions\/.+\.(?:ya?ml|[cm]?[jt]s|sh|py)$/,
+const excluded = re2(/(?:^|\/)(?:node_modules|vendor|target|testdata|fixtures|\.git)\//);
+const releaseEvidence: readonly (RegExp | RE2)[] = [
+	re2(/(?:^|\/)action\.ya?ml$/),
+	re2(/^\.github\/actions\/.+\.(?:ya?ml|[cm]?[jt]s|sh|py)$/),
 	/^\.github\/(?!workflows\/)[^/]+\/.+\.(?:py|sh|bash|ps1|[cm]?[jt]s|rb)$/,
-	/^\.github\/workflows\/[^/]+\.[cm]?[jt]s$/,
-	/(?:^|\/)\.?nfpm[^/]*\.ya?ml$/,
-	/^(?:[^/]+\/)?(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile)$/,
-	/(?:^|\/)pyproject\.toml$/,
-	/(?:^|\/)extension\.toml$/,
-	/(?:^|\/)\.vscodeignore$/,
-	/(?:^|\/)(?:Dockerfile|Containerfile)(?:\.[^/]+)?$/,
-	/(?:^|\/)targets\.json$/,
-	/(?:^|\/)\.cargo\/config(?:\.toml)?$/,
-	/^README\.md$/,
-	/(?:^|\/)\.?mise(?:\.[\w-]+)?\.toml$/,
-	/^\.tool-versions$/,
-	/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+$/,
+	re2(/^\.github\/workflows\/[^/]+\.[cm]?[jt]s$/),
+	re2(/(?:^|\/)\.?nfpm[^/]*\.ya?ml$/),
+	re2(/^(?:[^/]+\/)?(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile)$/),
+	re2(/(?:^|\/)pyproject\.toml$/),
+	re2(/(?:^|\/)extension\.toml$/),
+	re2(/(?:^|\/)\.vscodeignore$/),
+	re2(/(?:^|\/)(?:Dockerfile|Containerfile)(?:\.[^/]+)?$/),
+	re2(/(?:^|\/)targets\.json$/),
+	re2(/(?:^|\/)\.cargo\/config(?:\.toml)?$/),
+	re2(/^README\.md$/),
+	re2(/(?:^|\/)\.?mise(?:\.[\w-]+)?\.toml$/),
+	re2(/^\.tool-versions$/),
+	re2(/^(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+$/),
 ];
 const discoveryFileLimit = 400;
-const contents: readonly RegExp[] = [
-	new RegExp(`^${escapeRegExp(configurationPath)}$`),
-	/(?:^|\/)pnpm-workspace\.ya?ml$/,
-	/^actions\/(?:begin|prepare|report)\/action\.ya?ml$/,
+const contents: readonly (RegExp | RE2)[] = [
+	re2(`^${escapeRegExp(configurationPath)}$`),
+	re2(/(?:^|\/)pnpm-workspace\.ya?ml$/),
+	re2(/^actions\/(?:begin|prepare|report)\/action\.ya?ml$/),
 	pkgbuildFile,
 	...managerNames.flatMap(name => managerSpec(name).manifests),
 	...releaseEvidence,
 ];
-const markers: readonly RegExp[] = managerNames.flatMap(name => managerSpec(name).markers);
+const markers: readonly (RegExp | RE2)[] = managerNames.flatMap(name => managerSpec(name).markers);
 
 function marker(path: string): boolean {
 	return isLockfile(path) || markers.some(pattern => pattern.test(path));
@@ -66,7 +68,7 @@ function content(path: string): boolean {
 
 function workflowTagPrefixes(files: ReadonlyMap<string, string>): string[] {
 	return [...files].flatMap(([path, source]) => {
-		if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) return [];
+		if (!re2(/^\.github\/workflows\/[^/]+\.ya?ml$/).test(path)) return [];
 		const parsed = githubActionsYaml(source);
 		if (Result.isFailure(parsed)) return [];
 		const tags = object(object(parsed.success.on).push).tags;
@@ -77,13 +79,17 @@ function workflowTagPrefixes(files: ReadonlyMap<string, string>): string[] {
 	});
 }
 
-const script = /\.(?:sh|bash|ps1|py|[cm]?[jt]s|rb)$/;
-const actionManifest = /(?:^|\/)action\.ya?ml$/;
-const taskFile = /\/(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile|deno\.jsonc?|\.?mise(?:\.local)?\.toml)$/;
-const recipe =
-	/(?:^|\/)(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile|package\.json|deno\.jsonc?|\.?mise(?:\.local)?\.toml|\.config\/mise\.toml|(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+)$/;
-function workflowDirectories(read: ReadonlyMap<string, string>, repository: string): string[] {
-	const documents = workflowDocuments(read);
+const script = re2(/\.(?:sh|bash|ps1|py|[cm]?[jt]s|rb)$/);
+const actionManifest = re2(/(?:^|\/)action\.ya?ml$/);
+const taskFile = re2(/\/(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile|deno\.jsonc?|\.?mise(?:\.local)?\.toml)$/);
+const recipe = re2(
+	/(?:^|\/)(?:Makefile|GNUmakefile|[Jj]ustfile|\.justfile|package\.json|deno\.jsonc?|\.?mise(?:\.local)?\.toml|\.config\/mise\.toml|(?:\.mise\/tasks|mise-tasks|\.config\/mise\/tasks)\/[^/]+)$/,
+);
+function workflowDirectories(
+	read: ReadonlyMap<string, string>,
+	repository: string,
+	documents: ReturnType<typeof workflowDocuments>,
+): string[] {
 	const { calls } = workflowCalls(documents, repository);
 	const composite = (action: string, supplied: Record<string, unknown>, trail: readonly string[]): string[] => {
 		if (trail.includes(action)) return [];
@@ -118,9 +124,10 @@ function workflowDirectories(read: ReadonlyMap<string, string>, repository: stri
 			const bindings = incoming.length ? incoming : [{}];
 			const steps = (Array.isArray(job.steps) ? job.steps : []).map(object);
 			const declared = [
+				object(object(document.defaults).run)['working-directory'],
 				object(object(job.defaults).run)['working-directory'],
 				...steps.map(step => step['working-directory']),
-			].filter((value): value is string => typeof value === 'string' && value.includes('${{'));
+			].filter((value): value is string => typeof value === 'string');
 			const applied = steps.flatMap(step => {
 				const action = typeof step.uses === 'string' ? localAction(step.uses) : undefined;
 				return action ? [{ action, supplied: object(step.with) }] : [];
@@ -141,7 +148,7 @@ function workflowDirectories(read: ReadonlyMap<string, string>, repository: stri
 								[],
 							)
 						),
-					].map(value => value.replace(/^\.\//, '').replace(/\/$/, ''));
+					].map(value => value.replace(re2(/^\.\//), '').replace(re2(/\/$/), ''));
 				})
 			).filter(value => value && !value.includes('${{'));
 		})
@@ -154,60 +161,70 @@ function referencedScripts(
 	read: ReadonlyMap<string, string>,
 	requested: ReadonlySet<string>,
 ): string[] {
-	const text = [...read].filter(([path]) =>
-		path.startsWith('.github/') || recipe.test(path) || script.test(path) || actionManifest.test(path)
-	).map(([, source]) => source).join('\n');
-	const qualified = new RegExp(
-		`\\buses:\\s*["']?${escapeRegExp(repository)}/([\\w./-]+?)/?@[^\\s"']+["']?\\s*$`,
-		'gim',
-	);
-	const actions = [
-		...new Set(
-			[
-				...text.matchAll(/\buses:\s*["']?(?:\.|\$)\/([\w./-]+?)\/?["']?\s*$/gm),
-				...text.matchAll(qualified),
-			].flatMap(match => match[1] ?? []),
-		),
-	];
-	const matrixDirectories = workflowDirectories(read, repository);
-	const taskDirectories = [...read].flatMap(([path, source]) =>
-		/(?:^|\/)\.?mise(?:\.[\w-]+)?\.toml$/.test(path)
-			? [...source.matchAll(/^\s*dir\s*=\s*["']([^"']+)["']/gm)].flatMap(match =>
-				within(
-					path.replace(/\/?(?:\.config\/)?[^/]*$/, ''),
-					(match[1] ?? '').replace(/^\{\{\s*config_root\s*\}\}\/?/, '').replace(/^\.\//, '').replace(/\/$/, ''),
-				)
-			)
-			: []
-	);
-	const changes = /(?:^|[;&|(]|&&|\brun:)\s*cd\s+["']?(?:\.\/)?([\w.-][\w./-]*?)\/?["']?(?=\s|$|[;&|)])/g;
+	const documents = workflowDocuments(read);
+	const configured = workflowDirectories(read, repository, documents);
+	const qualified = re2(`^${escapeRegExp(repository)}/([^@]+?)/?@.+$`, 'i');
+	const actions = new Set<string>();
+	const scripts: string[] = [];
+	const collect = (job: Record<string, unknown>) => {
+		for (const entry of Array.isArray(job.steps) ? job.steps : []) {
+			const step = object(entry);
+			if (typeof step.uses === 'string') {
+				const action = localAction(step.uses) ?? qualified.exec(step.uses)?.[1];
+				if (action) actions.add(action);
+			}
+			if (typeof step.run === 'string') scripts.push(step.run);
+			for (const value of Object.values(object(step.with))) {
+				if (typeof value === 'string') scripts.push(value);
+			}
+		}
+	};
+	for (const { document } of documents) {
+		for (const [, job] of liveJobs(document)) collect(job);
+	}
+	for (const [path, source] of read) {
+		if (actionManifest.test(path)) collect(actionBindings(source, {}).definition);
+		else if (recipe.test(path) || script.test(path)) scripts.push(source);
+	}
+	const text = scripts.join('\n');
+	const taskDirectories = [...read].flatMap(([path, source]) => {
+		if (!re2(/(?:^|\/)\.?mise(?:\.[\w-]+)?\.toml$/).test(path)) return [];
+		const tasks = object(tomlTable(source)?.tasks);
+		return Object.values(tasks).flatMap(task => {
+			const dir = object(task).dir;
+			return typeof dir === 'string'
+				? [
+					within(
+						path.replace(re2(/\/?(?:\.config\/)?[^/]*$/), ''),
+						dir.replace(re2(/^\{\{\s*config_root\s*\}\}\/?/), ''),
+					),
+				]
+				: [];
+		});
+	});
+	const changes = /(?:^|[;&|(]|&&)\s*cd\s+["']?(?:\.\/)?([\w.-][\w./-]*?)\/?["']?(?=\s|$|[;&|)])/gm;
 	const chained: string[] = [];
-	let current = '';
-	for (const line of text.split('\n')) {
-		if (/^\s*-\s|\brun:/.test(line)) current = '';
-		for (const change of line.matchAll(changes)) {
+	for (const body of scripts) {
+		let current = '';
+		for (const change of body.matchAll(changes)) {
 			current = within(current, change[1] ?? '');
 			if (current) chained.push(current);
 		}
 	}
-	const configured = [...text.matchAll(/working-directory:\s*["']?(?:\.\/)?([\w./-]+?)\/?["']?\s*$/gm)].flatMap(
-		match => match[1] ?? [],
-	);
 	const crossed = configured.flatMap(directory =>
 		[...text.matchAll(changes)].map(change => within(directory, change[1] ?? ''))
 	);
 	const directories = [
 		...new Set(
 			[
-				...text.matchAll(/working-directory:\s*["']?(?:\.\/)?([\w./-]+?)\/?["']?\s*$/gm),
-				...text.matchAll(/(?:^|[;&|(]|&&|\brun:)\s*cd\s+["']?(?:\.\/)?([\w.-][\w./-]*?)\/?["']?(?=\s|$|[;&|)])/gm),
+				...text.matchAll(changes),
 				...text.matchAll(
 					new RegExp(
 						`(?:^|\\s)(?:${directoryFlagPattern}|${selectorFlagPattern})[= ]["']?(?:\\./)?([\\w.-][\\w./-]*?)/?["']?(?=\\s|$|[;&|)"'])`,
 						'gm',
 					),
 				),
-			].flatMap(match => match[1] ?? []).concat(matrixDirectories, taskDirectories, chained, crossed),
+			].flatMap(match => match[1] ?? []).concat(configured, taskDirectories, chained, crossed),
 		),
 	];
 	const parents = new Set(
@@ -215,7 +232,7 @@ function referencedScripts(
 			['', ...directories].map(directory => within(directory, match[1] ?? ''))
 		),
 	);
-	const modules = [...text.matchAll(/\bpython3?\s+-m\s+([A-Za-z_][\w.]*)/g)].flatMap(match => {
+	const modules = [...findAll(text, re2(/\bpython3?\s+-m\s+([A-Za-z_][\w.]*)/g))].flatMap(match => {
 		const relative = (match[1] ?? '').replaceAll('.', '/');
 		return ['', 'src', ...directories].flatMap(directory => {
 			const base = directory ? `${directory}/${relative}` : relative;
@@ -224,9 +241,9 @@ function referencedScripts(
 	});
 	return blobs.filter(path =>
 		!requested.has(path) && !excluded.test(path)
-		&& (actions.some(action =>
+		&& ([...actions].some(action =>
 			path.startsWith(`${action}/`)
-			&& (script.test(path) || /^(?:action\.ya?ml|Dockerfile)$/.test(path.slice(action.length + 1)))
+			&& (script.test(path) || re2(/^(?:action\.ya?ml|Dockerfile)$/).test(path.slice(action.length + 1)))
 		)
 			|| taskFile.test(path) && directories.includes(parentDirectory(path))
 			|| modules.includes(path)

@@ -3,7 +3,8 @@ import { setupStream } from '@/domain/setup-choices-and-requests.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
 
-const releaseWorkflow = `name: Release
+const releaseWorkflow = `\
+name: Release
 on: workflow_dispatch
 jobs:
   build:
@@ -18,7 +19,8 @@ jobs:
         with:
           aliases: '["npm-token"]'
 `;
-const aliasesWorkflow = `name: Aliases
+const aliasesWorkflow = `\
+name: Aliases
 on: workflow_dispatch
 jobs:
   aliases:

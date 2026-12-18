@@ -1,6 +1,12 @@
 import { Schema } from 'effect';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, matchesPattern, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import {
+	looseStruct,
+	matchesNativePattern,
+	matchesPattern,
+	mutableArray,
+	mutableStruct,
+} from '@/kernel/schema/structs.ts';
 
 const token = Schema.String.check(matchesPattern(/^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$/));
 const packageName = Schema.String.check(matchesPattern(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/));
@@ -8,7 +14,7 @@ const segment = Schema.String.check(matchesPattern(/^[a-z0-9][a-z0-9._-]*$/));
 const scope = Schema.String.check(matchesPattern(/^@[a-z0-9][a-z0-9._-]*$/));
 const selection = Schema.Union([token, mutableArray(token).check(Schema.isMinLength(1))]);
 const versionSource = Schema.String.check(
-	matchesPattern(
+	matchesNativePattern(
 		/^(?:tags:[^\s]*|(?!(?:.*\/)?\.\.?\/)(?:[\w.-]+\/)*(?:Cargo\.toml#(?:workspace\.)?package\.version|package\.json#version))$/,
 	),
 );
@@ -65,7 +71,7 @@ export const npmTargetDescriptor = Schema.Union([
 ]);
 const platformEntry = looseStruct({ ...targetFields.schema.fields, ...{ os: selection, cpu: selection } });
 export const platformMap = Schema.StructWithRest(mutableStruct({ $schema: Schema.optional(Schema.String) }), [
-	Schema.Record(Schema.String.check(matchesPattern(/^(?!\$schema$)[\s\S]*$/u)), Schema.mutableKey(platformEntry)),
+	Schema.Record(Schema.String.check(matchesNativePattern(/^(?!\$schema$)[\s\S]*$/u)), Schema.mutableKey(platformEntry)),
 ]);
 const buildTarget = Schema.Union([
 	looseStruct({

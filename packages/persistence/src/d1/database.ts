@@ -4,6 +4,7 @@ import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { DomainError, messageOf } from '@/domain/problems/domain-error.ts';
 import { parseWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface SqlResult {
 	results: unknown[];
@@ -30,7 +31,7 @@ export interface Sql {
 	readonly batch: (statements: SqlStatement[]) => Effect.Effect<unknown[], DomainError>;
 }
 
-const d1Failure = /^D1_ERROR\b/;
+const d1Failure = re2(/^D1_ERROR\b/);
 const d1Unavailable: ApiError = { code: 'upstream', service: 'd1', retryable: true };
 
 function d1Error(error: unknown): DomainError {

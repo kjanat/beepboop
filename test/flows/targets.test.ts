@@ -69,9 +69,13 @@ test('known fields reject malformed types while platform and build extensions st
 test('real npm descriptors discover every package with the correct shared version source', async () => {
 	for (
 		const [name, count, versionSource, files] of [
-			['runner', 15, 'Cargo.toml#workspace.package.version', { 'Cargo.toml': '[workspace.package]\nversion="0.28.0"' }],
+			['runner', 15, 'Cargo.toml#workspace.package.version', { 'Cargo.toml': `\
+[workspace.package]
+version="0.28.0"` }],
 			['kprint', 18, 'crates/kprint/Cargo.toml#package.version', {
-				'crates/kprint/Cargo.toml': '[package]\nversion="0.60.7"',
+				'crates/kprint/Cargo.toml': `\
+[package]
+version="0.60.7"`,
 			}],
 			['actionlint', 12, 'tags:', { 'go.mod': 'module example/tool\n' }],
 		] as const
@@ -304,7 +308,9 @@ test('shared maps support nested facades with independent versions and more spec
 		'scripts/platforms.json': linuxMap,
 		'packages/a/package.json': facadeManifest('@example/a', '1.2.3'),
 		'packages/b/package.json': facadeManifest('@example/b', '4.5.6'),
-		'Cargo.toml': '[package]\nversion="9.9.9"',
+		'Cargo.toml': `\
+[package]
+version="9.9.9"`,
 	};
 	for (const nested of [false, true]) {
 		const result = npmManager.discover(
@@ -339,7 +345,9 @@ test('duplicate targets fail discovery instead of double counting a publication'
 	const source = await fixture('runner').json();
 	source.targets.push(source.targets[0]);
 	const result = npmManager.discover(
-		snapshot({ 'npm/targets.json': JSON.stringify(source), 'Cargo.toml': '[workspace.package]\nversion="1.0.0"' }),
+		snapshot({ 'npm/targets.json': JSON.stringify(source), 'Cargo.toml': `\
+[workspace.package]
+version="1.0.0"` }),
 	);
 	expect(result.packages).toEqual([]);
 	expect(result.diagnostics[0]?.message).toContain('duplicate');
@@ -505,7 +513,9 @@ test.each([
 test('explicit null version sources fail rather than defaulting to a workspace', () => {
 	const result = npmManager.discover(
 		snapshot({
-			'Cargo.toml': '[workspace.package]\nversion="9.0.0"',
+			'Cargo.toml': `\
+[workspace.package]
+version="9.0.0"`,
 			'targets.json': JSON.stringify({
 				scope: '@example',
 				facade: 'tool',

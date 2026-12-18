@@ -9,7 +9,7 @@ import {
 	beepboopAction,
 	beepboopActionReference,
 } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
-import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
+import { checksNonSuccessStatus, jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import {
 	beginJobId,
 	begunSource,
@@ -19,6 +19,7 @@ import {
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { checkoutSource, checksOutSource, identityOutput, tokenStep } from '@/domain/parsing/workflow-expression.ts';
 import {
 	githubActionsYaml,
 	githubActionsYamlDocument,
@@ -39,6 +40,7 @@ import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
@@ -117,10 +119,13 @@ function stepsOf(job: unknown): Record<string, unknown>[] {
 	const steps = object(job).steps;
 	return Array.isArray(steps) ? steps.map(object) : [];
 }
-export function workflowActions(source: string | undefined): Set<string> {
-	return new Set(
-		Object.values(jobsOf(source)).flatMap(job => stepsOf(job).flatMap(step => beepboopAction(step.uses) ?? [])),
+export function workflowActionRefs(source: string | undefined): string[] {
+	return Object.values(jobsOf(source)).flatMap(job =>
+		stepsOf(job).flatMap(step => typeof step.uses === 'string' ? [step.uses] : [])
 	);
+}
+export function workflowActions(source: string | undefined): Set<string> {
+	return new Set(workflowActionRefs(source).flatMap(ref => beepboopAction(ref) ?? []));
 }
 export interface WorkflowCredential {
 	alias: string;
@@ -135,7 +140,7 @@ function operationGate(operation: Operation): string {
 }
 function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
-	return (/^\$\{\{([\s\S]*)\}\}$/.exec(source)?.[1] ?? source).replace(/\s+/g, '');
+	return (re2(/^\$\{\{([\s\S]*)\}\}$/).exec(source)?.[1] ?? source).replace(re2(/\s+/g), '');
 }
 function guards(job: unknown, operation: Operation): boolean {
 	return condition(object(job).if) === condition(operationGate(operation));
@@ -162,8 +167,10 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 		if (visited.has(name)) return skipped.has(name);
 		visited.add(name);
 		const job = object(jobs[name]);
-		const resilient = /\b(?:always|cancelled|failure)\(\)/.test(condition(job.if).replace(/'(?:[^']|'')*'/g, "''"));
-		if (disabled(job) || (!resilient && jobNeeds(job.needs).some(need => visit(String(need))))) skipped.add(name);
+		const requiresSuccessfulNeeds = !checksNonSuccessStatus(String(job.if ?? ''));
+		if (disabled(job) || (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))) {
+			skipped.add(name);
+		}
 		return skipped.has(name);
 	};
 	for (const name of Object.keys(jobs)) visit(name);
@@ -259,11 +266,9 @@ function acrossJobs(
 	distributionFiles: string[] | undefined,
 ): string[] {
 	const problems: string[] = [], jobs = object(root.jobs);
-	const inner = (value: unknown) => /^\$\{\{\s*(.*?)\s*\}\}$/.exec(String(value ?? ''))?.[1]?.replace(/\s+/g, '');
 	const beginId = (job: unknown) => stepsOf(job).find(step => actionRole(step.uses) === 'begin')?.id;
-	const sourceOf = (job: unknown) => `fromJSON(steps.${String(beginId(job))}.outputs.context).sourceSha`;
 	const carriesSource = (job: string, output: string) =>
-		wired.includes(job) && inner(object(object(jobs[job]).outputs)[output]) === sourceOf(jobs[job]);
+		wired.includes(job) && checksOutSource(object(object(jobs[job]).outputs)[output], beginId(jobs[job]));
 	if (workflowEvents(root).some(event => event !== 'workflow_dispatch')) {
 		problems.push('a workflow that runs Beepboop in several jobs must run only on workflow_dispatch');
 	}
@@ -294,7 +299,7 @@ function acrossJobs(
 		const begins = steps.filter(step => actionRole(step.uses) === 'begin');
 		const id = begins[0]?.id;
 		if (begins.length > 1) problems.push(`job ${name} has more than one begin step`);
-		if (typeof id !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)) {
+		if (typeof id !== 'string' || !re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(id)) {
 			problems.push(`job ${name}: begin needs a static step ID`);
 		}
 		if (object(begins[0]?.with)['execution-id'] !== executionInput) {
@@ -309,10 +314,11 @@ function acrossJobs(
 		}
 		const started = steps.findIndex(step => actionRole(step.uses) === 'begin');
 		const planned = (value: unknown) => {
-			const ref = inner(value), needed = /^needs\.([\w-]+)\.outputs\.([\w-]+)$/.exec(ref ?? '');
-			return ref === sourceOf(job)
-				|| !!(needed?.[1] && needed[2] && jobNeeds(object(job).needs).includes(needed[1])
-					&& carriesSource(needed[1], needed[2]));
+			const ref = checkoutSource(value);
+			if (!ref) return false;
+			return ref.job !== undefined
+				? jobNeeds(object(job).needs).includes(ref.job) && carriesSource(ref.job, ref.output)
+				: ref.step === beginId(job);
 		};
 		const first = plannedCheckout(steps, started, planned), unconditional = first >= 0;
 		const early = unconditional && sourceBefore(steps, first);
@@ -327,7 +333,7 @@ function acrossJobs(
 			const action = beepboopAction(step.uses), runs = !skipped.has(name) && !disabled(step);
 			if (action && runs) used.add(action);
 			const ref = object(step.with).ref;
-			if (isCheckout(step) && inner(ref) === sourceOf(job) && index < started) {
+			if (isCheckout(step) && checksOutSource(ref, beginId(job)) && index < started) {
 				problems.push(`job ${name}: check out the begin context sourceSha after the begin step`);
 			} else if (isCheckout(step) && !planned(ref)) {
 				const replaced = plannedCheckout(steps, started, planned, checkoutLocation(step));
@@ -928,7 +934,7 @@ function integrate(
 	const uploaded = steps.findIndex(step => step.id === 'beepboop_binaries');
 	if (!binaries && operation === releaseOperation && uploaded >= 0) {
 		const download = steps.findIndex(step =>
-			typeof step.uses === 'string' && /^actions\/download-artifact@/.test(step.uses)
+			typeof step.uses === 'string' && re2(/^actions\/download-artifact@/).test(step.uses)
 		);
 		const start = download >= 0 && download < uploaded ? download : uploaded;
 		steps.splice(start, uploaded - start + 1);
@@ -944,7 +950,7 @@ function integrate(
 	}
 	const existingBegin = steps.find(step => actionRole(step.uses) === 'begin');
 	const id = typeof existingBegin?.id === 'string' ? existingBegin.id : 'beepboop';
-	if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)) fail('begin action needs a static step ID');
+	if (!re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(id)) fail('begin action needs a static step ID');
 	if (!existingBegin && steps.some(step => step.id === id)) fail(`step ID ${id} is already used`);
 	const context = expression(`steps.${id}.outputs.context`);
 	const action = (name: string) => {
@@ -985,8 +991,9 @@ function integrate(
 		);
 	}
 	const beginIndex = steps.findIndex(step => actionRole(step.uses) === 'begin');
-	const sourceRef = expression(`fromJSON(steps.${id}.outputs.context).sourceSha`);
-	if (existingBegin && plannedCheckout(steps, beginIndex, ref => ref === sourceRef, rootCheckout) < 0) {
+	const source = `fromJSON(steps.${id}.outputs.context).sourceSha`;
+	const plannedSource = (ref: unknown) => checksOutSource(ref, id);
+	if (existingBegin && plannedCheckout(steps, beginIndex, plannedSource, rootCheckout) < 0) {
 		const checkouts = steps.filter(isCheckout);
 		if (steps.slice(0, beginIndex).some(step => !checkouts.includes(step))) {
 			fail(
@@ -1014,13 +1021,13 @@ function integrate(
 			}
 			steps.splice(steps.indexOf(existingBegin) + 1, 0, {
 				uses: actionRef(actionRepositories.checkout),
-				with: { ...object(checkout.with), ref: sourceRef, 'persist-credentials': false },
+				with: { ...object(checkout.with), ref: expression(source), 'persist-credentials': false },
 			});
 			notes.push(`${choice.file}: checks out the planned release commit after the existing begin step.`);
 		}
 	}
 	const integratedBeginIndex = steps.findIndex(step => actionRole(step.uses) === 'begin');
-	const approvedIndex = plannedCheckout(steps, integratedBeginIndex, ref => ref === sourceRef, rootCheckout);
+	const approvedIndex = plannedCheckout(steps, integratedBeginIndex, plannedSource, rootCheckout);
 	const firstCheckout = steps.findIndex(isCheckout);
 	if (approvedIndex < 0) fail('checkout the execution sourceSha after begin');
 	else if (sourceBefore(steps, approvedIndex)) {
@@ -1183,7 +1190,7 @@ function integrate(
 		} else fail('use one combined step or an ordered apply and submit pair with the begin context');
 	} else if (binaries && steps.some(step => ['report', 'publish'].includes(actionRole(step.uses) ?? ''))) {
 		const download = steps.findIndex(step =>
-			typeof step.uses === 'string' && /^actions\/download-artifact@/.test(step.uses)
+			typeof step.uses === 'string' && re2(/^actions\/download-artifact@/).test(step.uses)
 		);
 		const release = steps.findIndex(step => beepboopAction(step.uses) === 'publish-release');
 		const tagging = steps.findIndex(step =>
@@ -1228,7 +1235,7 @@ function integrate(
 			const step = choice.publicationSteps[packageId(pkg)]
 				?? (tagged(pkg) ? 'beepboop_refs' : choice.commands.trim() ? 'beepboop_publish' : '');
 			if (
-				!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(step)
+				!re2(/^[A-Za-z_][A-Za-z0-9_-]*$/).test(step)
 				|| !steps.some(entry => entry.id === step && (entry.run || step === 'beepboop_refs'))
 			) {
 				fail(`select the publishing command step for ${packageId(pkg)}`);
@@ -1269,17 +1276,15 @@ function integrate(
 	steps = steps.map(step => {
 		if (beepboopAction(step.uses) !== 'publish-refs') return step;
 		const env = object(step.env);
-		const source = /^\$\{\{\s*steps\.([A-Za-z_][\w-]*)\.outputs\.token\s*\}\}$/.exec(String(object(step.with).token))
-			?.[1];
+		const source = tokenStep(object(step.with).token);
 		const issuer = steps.find(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
 		if (!source || !issuer) return step;
 		const stale = (key: string) => {
 			if (!isGithubActionsInsertDirectiveKeyText(key)) return false;
-			const identity =
-				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/
-					.exec(String(env[key]));
-			return identity?.[1] === source
-				&& (identity[2] === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
+			const identity = identityOutput(env[key]);
+			return identity?.step === source
+				&& (identity.name === 'git-identity'
+					|| issuer.uses === beepboopActionReference('token', undefined));
 		};
 		const identified = Object.keys(env).some(key =>
 			(isGithubActionsInsertDirectiveKeyText(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME'

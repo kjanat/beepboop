@@ -12,7 +12,8 @@ eachDirectory('beepboop-workspace-', directory => {
 	root = directory;
 });
 
-const tsconfig = `{
+const tsconfig = `\
+{
 \t"compilerOptions": {
 \t\t"paths": {
 \t\t\t"@/*": ["./src/*"],
@@ -22,7 +23,9 @@ const tsconfig = `{
 \t}
 }
 `;
-const kernelAlias = '"@root/*": ["./*"],\n\t\t\t"@/kernel/*": ["./packages/kernel/src/*"]';
+const kernelAlias = `\
+"@root/*": ["./*"],
+\t\t\t"@/kernel/*": ["./packages/kernel/src/*"]`;
 const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
 
 function git(...args: string[]): string {
@@ -54,22 +57,22 @@ async function refusal<A>(effect: Effect.Effect<A, unknown>): Promise<string> {
 
 describe('module references', () => {
 	test('only imports in code count, never text inside strings, comments, templates or regexes', () => {
-		const source = [
-			"import a from './a';",
-			'const fixture = "import { d } from \'./a\';";',
-			"// moved from './a'",
-			"/* import './a' */",
-			"const pattern = /from '.\\/a'/;",
-			"const template = `${import('./b')} import './a'`;",
-			"export * from './c';",
-			"import d = require('./d');",
-			"await import(/* lazy */ './e');",
-			"mock.module('./f', () => ({}));",
-			"import /* why */ './g';",
-			"import { h } from /* why */ './h';",
-			"const i = import( // lazy\n './i');",
-			"const j = require /* cjs */ ('./j');",
-		].join('\n');
+		const source = `\
+import a from './a';
+const fixture = "import { d } from './a';";
+// moved from './a'
+/* import './a' */
+const pattern = /from '.\\/a'/;
+const template = \`\${import('./b')} import './a'\`;
+export * from './c';
+import d = require('./d');
+await import(/* lazy */ './e');
+mock.module('./f', () => ({}));
+import /* why */ './g';
+import { h } from /* why */ './h';
+const i = import( // lazy
+ './i');
+const j = require /* cjs */ ('./j');`;
 
 		expect(references('x.ts', source).map(reference => reference.specifier)).toEqual([
 			'./a',
@@ -86,27 +89,42 @@ describe('module references', () => {
 	});
 
 	test('JSX text and attributes are never imports, while expressions inside JSX and type parameters stay code', () => {
-		const source = [
-			'const f = <T,>(x: T) => x;',
-			'const g = <T extends object>(x: T) => x;',
-			"const v = <div title=\"from './no'\" data={{ a: 1 }}>Don't import './no' {on && <b>{import('./c')}</b>}<br/></div>;",
-			"const w = <>from './fragment'</>;",
-			"import d from './d';",
-		].join('\n');
+		const source = `\
+const f = <T,>(x: T) => x;
+const g = <T extends object>(x: T) => x;
+const v = <div title="from './no'" data={{ a: 1 }}>Don't import './no' {on && <b>{import('./c')}</b>}<br/></div>;
+const w = <>from './fragment'</>;
+import d from './d';`;
 
 		expect(references('view.tsx', source).map(reference => reference.specifier)).toEqual(['./c', './d']);
-		expect(references('view.jsx', "export default <p>from './a'</p>;\nimport b from './b';\n").map(r => r.specifier))
+		expect(references('view.jsx', `\
+export default <p>from './a'</p>;
+import b from './b';
+`).map(r => r.specifier))
 			.toEqual(['./b']);
 	});
 
+	test('comment masking preserves import edit offsets after supplementary characters', () => {
+		const source = `\
+// 🚀
+import /* 🌍 */ './widget';`;
+		expect(references('x.ts', source).map(({ start, end }) => source.slice(start, end))).toEqual(['./widget']);
+	});
+
 	test('comment openers inside strings never hide later imports', () => {
-		const source = `import './first';\n${"const s = 'from /*';\n".repeat(3000)}import './last';\n`;
+		const source = `\
+import './first';
+${"const s = 'from /*';\n".repeat(3000)}import './last';
+`;
 
 		expect(references('x.ts', source).map(reference => reference.specifier)).toEqual(['./first', './last']);
 	});
 
 	test('a shebang line is neither code nor an import, with or without a following line', () => {
-		expect(references('cli.ts', "#!/usr/bin/env bun\nimport { a } from './a';\n").map(r => r.specifier)).toEqual([
+		expect(references('cli.ts', `\
+#!/usr/bin/env bun
+import { a } from './a';
+`).map(r => r.specifier)).toEqual([
 			'./a',
 		]);
 		expect([...codeMask('#!/usr/bin/env bun')]).toEqual(Array.from({ length: 18 }, () => 0));
@@ -124,7 +142,9 @@ describe('module references', () => {
 		const prefixes = [
 			'const h = i++ / 2 + `/`;',
 			'const h = i-- / 2 + `/`;',
-			'const b = a\nreturn /`/.test(b);',
+			`\
+const b = a
+return /\`/.test(b);`,
 			'for (const m of /`/g.exec(s) ?? []) {}',
 			'async function f() { return await /`/.exec(s); }',
 			'if (x) /`/.test(y);',
@@ -133,21 +153,23 @@ describe('module references', () => {
 		];
 
 		for (const prefix of prefixes) {
-			expect([prefix, references('x.ts', `${prefix}\nimport('./a');\n`).map(r => r.specifier)]).toEqual([prefix, [
+			expect([prefix, references('x.ts', `\
+${prefix}
+import('./a');
+`).map(r => r.specifier)]).toEqual([prefix, [
 				'./a',
 			]]);
 		}
 	});
 
 	test('Astro files contribute frontmatter, inline script imports and script sources', () => {
-		const source = [
-			'---',
-			"import Card from '@/Card.astro';",
-			'---',
-			"<p>import nothing from './text';</p>",
-			'<script src="@/app.ts"></script>',
-			"<script>import { run } from './inline.ts';</script>",
-		].join('\n');
+		const source = `\
+---
+import Card from '@/Card.astro';
+---
+<p>import nothing from './text';</p>
+<script src="@/app.ts"></script>
+<script>import { run } from './inline.ts';</script>`;
 
 		expect(references('Page.astro', source).map(reference => reference.specifier)).toEqual([
 			'@/Card.astro',
@@ -160,13 +182,30 @@ describe('module references', () => {
 describe('move', () => {
 	test('a moved module keeps every importer, relative neighbour and tsconfig alias working', async () => {
 		repository({
-			'src/distinct.ts': "import { other } from './other';\nexport const distinct = other;\n",
+			'src/distinct.ts': `\
+import { other } from './other';
+export const distinct = other;
+`,
 			'src/other.ts': 'export const other = 1;\n',
-			'src/uses.ts': "import { distinct } from '@/distinct';\nimport type { distinct as D } from '@/distinct.ts';\n",
-			'src/nested/near.ts': "export { distinct } from '../distinct.ts';\nconst lazy = import('../distinct');\n",
+			'src/uses.ts': `\
+import { distinct } from '@/distinct';
+import type { distinct as D } from '@/distinct.ts';
+`,
+			'src/nested/near.ts': `\
+export { distinct } from '../distinct.ts';
+const lazy = import('../distinct');
+`,
 			'src/Page.astro':
-				'---\nimport { distinct } from \'@/distinct.ts\';\n---\n<script src="@/distinct.ts"></script>\n',
-			'test/mocked.test.ts': "mock.module('@/distinct.ts', () => ({}));\nimport '@root/src/distinct.ts';\n",
+				`\
+---
+import { distinct } from '@/distinct.ts';
+---
+<script src="@/distinct.ts"></script>
+`,
+			'test/mocked.test.ts': `\
+mock.module('@/distinct.ts', () => ({}));
+import '@root/src/distinct.ts';
+`,
 			'docs/notes.md': 'See src/distinct.ts.\n',
 			'test/fixtures/copy.ts': "import { distinct } from '@/distinct';\n",
 		});
@@ -183,24 +222,49 @@ describe('move', () => {
 			review: [],
 		});
 		expect(read('packages/kernel/src/collections/distinct.ts')).toBe(
-			"import { other } from '@/other.ts';\nexport const distinct = other;\n",
+			`\
+import { other } from '@/other.ts';
+export const distinct = other;
+`,
 		);
 		expect(read('src/uses.ts')).toBe(
-			"import { distinct } from '@/kernel/collections/distinct.ts';\nimport type { distinct as D } from '@/kernel/collections/distinct.ts';\n",
+			`\
+import { distinct } from '@/kernel/collections/distinct.ts';
+import type { distinct as D } from '@/kernel/collections/distinct.ts';
+`,
 		);
 		expect(read('src/nested/near.ts')).toBe(
-			"export { distinct } from '@/kernel/collections/distinct.ts';\nconst lazy = import('@/kernel/collections/distinct.ts');\n",
+			`\
+export { distinct } from '@/kernel/collections/distinct.ts';
+const lazy = import('@/kernel/collections/distinct.ts');
+`,
 		);
 		expect(read('src/Page.astro')).toBe(
-			'---\nimport { distinct } from \'@/kernel/collections/distinct.ts\';\n---\n<script src="@/kernel/collections/distinct.ts"></script>\n',
+			`\
+---
+import { distinct } from '@/kernel/collections/distinct.ts';
+---
+<script src="@/kernel/collections/distinct.ts"></script>
+`,
 		);
 		expect(read('test/mocked.test.ts')).toBe(
-			"mock.module('@/kernel/collections/distinct.ts', () => ({}));\nimport '@/kernel/collections/distinct.ts';\n",
+			`\
+mock.module('@/kernel/collections/distinct.ts', () => ({}));
+import '@/kernel/collections/distinct.ts';
+`,
 		);
 		expect(read('test/fixtures/copy.ts')).toBe("import { distinct } from '@/kernel/collections/distinct.ts';\n");
 		expect(read('tsconfig.json')).toBe(tsconfig.replace('"@root/*": ["./*"]', kernelAlias));
 		expect(git('status', '--short')).toBe(
-			'RM src/distinct.ts -> packages/kernel/src/collections/distinct.ts\n M src/Page.astro\n M src/nested/near.ts\n M src/uses.ts\n M test/fixtures/copy.ts\n M test/mocked.test.ts\n M tsconfig.json\n',
+			`\
+RM src/distinct.ts -> packages/kernel/src/collections/distinct.ts
+ M src/Page.astro
+ M src/nested/near.ts
+ M src/uses.ts
+ M test/fixtures/copy.ts
+ M test/mocked.test.ts
+ M tsconfig.json
+`,
 		);
 	});
 
@@ -208,7 +272,10 @@ describe('move', () => {
 		repository({
 			'tsconfig.json': tsconfig.replace('"@root/*": ["./*"]', kernelAlias),
 			'packages/kernel/src/a.ts': 'export const a = 1;\n',
-			'src/words/json.ts': "import { a } from '@/kernel/a.ts';\nexport { a };\n",
+			'src/words/json.ts': `\
+import { a } from '@/kernel/a.ts';
+export { a };
+`,
 			'src/words/listing.ts': "export { a } from './json.ts';\n",
 			'src/uses.ts': "import { a } from '@/words/listing';\n",
 		});
@@ -216,7 +283,10 @@ describe('move', () => {
 
 		expect(report).toEqual({ moved: 2, rewritten: 1, files: 1, addedAliases: [], mentions: [], review: [] });
 		expect(read('tsconfig.json')).toBe(tsconfig.replace('"@root/*": ["./*"]', kernelAlias));
-		expect(read('packages/kernel/src/words/json.ts')).toBe("import { a } from '@/kernel/a.ts';\nexport { a };\n");
+		expect(read('packages/kernel/src/words/json.ts')).toBe(`\
+import { a } from '@/kernel/a.ts';
+export { a };
+`);
 		expect(read('packages/kernel/src/words/listing.ts')).toBe("export { a } from './json.ts';\n");
 		expect(read('src/uses.ts')).toBe("import { a } from '@/kernel/words/listing.ts';\n");
 	});
@@ -225,12 +295,18 @@ describe('move', () => {
 		repository({
 			'src/distinct.ts': 'export const distinct = 1;\n',
 			'src/kernel/foo.ts': 'export const f = 1;\n',
-			'src/uses.ts': "import { f } from '@/kernel/foo';\nimport { distinct } from '@/distinct';\n",
+			'src/uses.ts': `\
+import { f } from '@/kernel/foo';
+import { distinct } from '@/distinct';
+`,
 		});
 		await Effect.runPromise(move(root, [['src/distinct.ts', 'packages/kernel/src/distinct.ts']]));
 
 		expect(read('src/uses.ts')).toBe(
-			"import { f } from '@root/src/kernel/foo.ts';\nimport { distinct } from '@/kernel/distinct.ts';\n",
+			`\
+import { f } from '@root/src/kernel/foo.ts';
+import { distinct } from '@/kernel/distinct.ts';
+`,
 		);
 	});
 
@@ -238,62 +314,78 @@ describe('move', () => {
 		repository({
 			'src/lib/index.ts': 'export const lib = 1;\n',
 			'src/lib/raw.css': 'a {}\n',
-			'src/lib/inner/use.ts': "import { lib } from '..';\nexport * from '../index.js';\n",
-			'src/app.ts': "import l = require('./lib');\nimport css from './lib/raw.css?raw';\n",
+			'src/lib/inner/use.ts': `\
+import { lib } from '..';
+export * from '../index.js';
+`,
+			'src/app.ts': `\
+import l = require('./lib');
+import css from './lib/raw.css?raw';
+`,
 		});
 		await Effect.runPromise(move(root, [['src/lib', 'packages/kernel/src/lib']]));
 
 		expect(read('packages/kernel/src/lib/inner/use.ts')).toBe(
-			"import { lib } from '..';\nexport * from '../index.js';\n",
+			`\
+import { lib } from '..';
+export * from '../index.js';
+`,
 		);
 		expect(read('src/app.ts')).toBe(
-			"import l = require('@/kernel/lib/index.ts');\nimport css from '@/kernel/lib/raw.css?raw';\n",
+			`\
+import l = require('@/kernel/lib/index.ts');
+import css from '@/kernel/lib/raw.css?raw';
+`,
 		);
 	});
 
 	test('an executable script with a shebang has its imports rewritten and verified', async () => {
 		repository({
 			'src/a.ts': 'export const a = 1;\n',
-			'scripts/run.ts': "#!/usr/bin/env bun\nimport { a } from '@/a';\nimport { b } from './b.ts';\n",
+			'scripts/run.ts': `\
+#!/usr/bin/env bun
+import { a } from '@/a';
+import { b } from './b.ts';
+`,
 			'scripts/b.ts': 'export const b = 1;\n',
 		});
 		await Effect.runPromise(move(root, [['src/a.ts', 'packages/kernel/src/a.ts']]));
 
 		expect(read('scripts/run.ts')).toBe(
-			"#!/usr/bin/env bun\nimport { a } from '@/kernel/a.ts';\nimport { b } from './b.ts';\n",
+			`\
+#!/usr/bin/env bun
+import { a } from '@/kernel/a.ts';
+import { b } from './b.ts';
+`,
 		);
 	});
 
 	test('import.meta paths in moved files and paths that name moved files are rewritten', async () => {
 		repository({
 			'schemas/v1.json': '{}\n',
-			'src/tooling/build.ts': [
-				"const root = resolve(import.meta.dir, '../..');",
-				"const schema = new URL('../../schemas/v1.json', import.meta.url).pathname;",
-				'console.log(import.meta.url);',
-			].join('\n'),
+			'src/tooling/build.ts': `\
+const root = resolve(import.meta.dir, '../..');
+const schema = new URL('../../schemas/v1.json', import.meta.url).pathname;
+console.log(import.meta.url);`,
 			'src/components/Executions.astro': '<p>runs</p>\n',
 			'src/components/Overview.astro': '<p>overview</p>\n',
-			'test/flows/runs.test.ts': [
-				"const runs = join(import.meta.dir, '../../src/components/Executions.astro');",
-				'const any = (name: string) => join(import.meta.dir, `../../src/components/${name}.astro`);',
-				'const output = `${import.meta.dir}/prepared.json`;',
-			].join('\n'),
+			'test/flows/runs.test.ts': `\
+const runs = join(import.meta.dir, '../../src/components/Executions.astro');
+const any = (name: string) => join(import.meta.dir, \`../../src/components/\${name}.astro\`);
+const output = \`\${import.meta.dir}/prepared.json\`;`,
 		});
 		const report = await Effect.runPromise(
 			move(root, [['src/tooling', 'packages/tooling/src'], ['src/components', 'packages/ui/src/components']]),
 		);
 
-		expect(read('packages/tooling/src/build.ts')).toBe([
-			"const root = resolve(import.meta.dir, '../../..');",
-			"const schema = new URL('../../../schemas/v1.json', import.meta.url).pathname;",
-			'console.log(import.meta.url);',
-		].join('\n'));
-		expect(read('test/flows/runs.test.ts')).toBe([
-			"const runs = join(import.meta.dir, '../../packages/ui/src/components/Executions.astro');",
-			'const any = (name: string) => join(import.meta.dir, `../../packages/ui/src/components/${name}.astro`);',
-			'const output = `${import.meta.dir}/prepared.json`;',
-		].join('\n'));
+		expect(read('packages/tooling/src/build.ts')).toBe(`\
+const root = resolve(import.meta.dir, '../../..');
+const schema = new URL('../../../schemas/v1.json', import.meta.url).pathname;
+console.log(import.meta.url);`);
+		expect(read('test/flows/runs.test.ts')).toBe(`\
+const runs = join(import.meta.dir, '../../packages/ui/src/components/Executions.astro');
+const any = (name: string) => join(import.meta.dir, \`../../packages/ui/src/components/\${name}.astro\`);
+const output = \`\${import.meta.dir}/prepared.json\`;`);
 		expect(report.review).toEqual([
 			'packages/tooling/src/build.ts:3 uses import.meta in a way the move cannot rewrite',
 		]);
@@ -320,29 +412,30 @@ describe('move', () => {
 
 	test('a moved file keeps reaching untracked, generated and out-of-repo paths at their old location', async () => {
 		repository({
-			'.gitignore': 'dist/\nsrc/tooling/generated.ts\n',
+			'.gitignore': `\
+dist/
+src/tooling/generated.ts
+`,
 			'src/env.d.ts': 'declare const env: string;\n',
-			'src/tooling/build.ts': [
-				"import type { Env } from '../env';",
-				"import { built } from './generated.ts';",
-				"const cli = join(import.meta.dir, '../../dist/cli.js');",
-				"const local = new URL('../../wrangler.local.jsonc', import.meta.url);",
-				"const sibling = join(import.meta.dir, '../../../sibling-repo/config.ts');",
-				'const data = `${import.meta.dir}/../../data/v.json`;',
-				"const parts = join(import.meta.dir, '..', '..', 'dist', 'cli.js');",
-			].join('\n'),
+			'src/tooling/build.ts': `\
+import type { Env } from '../env';
+import { built } from './generated.ts';
+const cli = join(import.meta.dir, '../../dist/cli.js');
+const local = new URL('../../wrangler.local.jsonc', import.meta.url);
+const sibling = join(import.meta.dir, '../../../sibling-repo/config.ts');
+const data = \`\${import.meta.dir}/../../data/v.json\`;
+const parts = join(import.meta.dir, '..', '..', 'dist', 'cli.js');`,
 		});
 		const report = await Effect.runPromise(move(root, [['src/tooling', 'packages/tooling/src']]));
 
-		expect(read('packages/tooling/src/build.ts')).toBe([
-			"import type { Env } from '@/env';",
-			"import { built } from '../../../src/tooling/generated.ts';",
-			"const cli = join(import.meta.dir, '../../../dist/cli.js');",
-			"const local = new URL('../../../wrangler.local.jsonc', import.meta.url);",
-			"const sibling = join(import.meta.dir, '../../../../sibling-repo/config.ts');",
-			'const data = `${import.meta.dir}/../../../data/v.json`;',
-			"const parts = join(import.meta.dir, '../../../dist/cli.js');",
-		].join('\n'));
+		expect(read('packages/tooling/src/build.ts')).toBe(`\
+import type { Env } from '@/env';
+import { built } from '../../../src/tooling/generated.ts';
+const cli = join(import.meta.dir, '../../../dist/cli.js');
+const local = new URL('../../../wrangler.local.jsonc', import.meta.url);
+const sibling = join(import.meta.dir, '../../../../sibling-repo/config.ts');
+const data = \`\${import.meta.dir}/../../../data/v.json\`;
+const parts = join(import.meta.dir, '../../../dist/cli.js');`);
 		expect(report.review).toEqual([]);
 	});
 
@@ -364,12 +457,18 @@ describe('move', () => {
 	test('require.resolve and import.meta.resolve follow the move like imports', async () => {
 		repository({
 			'src/a.ts': 'export const a = 1;\n',
-			'src/lib/use.ts': "const path = require.resolve('../a.ts');\nconst url = import.meta.resolve('../a.ts');\n",
+			'src/lib/use.ts': `\
+const path = require.resolve('../a.ts');
+const url = import.meta.resolve('../a.ts');
+`,
 		});
 		await Effect.runPromise(move(root, [['src/lib', 'packages/kernel/src/lib']]));
 
 		expect(read('packages/kernel/src/lib/use.ts')).toBe(
-			"const path = require.resolve('@/a.ts');\nconst url = import.meta.resolve('@/a.ts');\n",
+			`\
+const path = require.resolve('@/a.ts');
+const url = import.meta.resolve('@/a.ts');
+`,
 		);
 	});
 
@@ -430,26 +529,26 @@ describe('move', () => {
 
 	test('absolute URLs and absolute resolve arguments stay untouched when their file moves', async () => {
 		repository({
-			'src/lib/use.ts': [
-				"const api = new URL('https://example.invalid/x', import.meta.url);",
-				"const root = new URL('/etc/hosts', import.meta.url);",
-				"const hosts = resolve(import.meta.dir, '/etc/hosts');",
-			].join('\n'),
+			'src/lib/use.ts': `\
+const api = new URL('https://example.invalid/x', import.meta.url);
+const root = new URL('/etc/hosts', import.meta.url);
+const hosts = resolve(import.meta.dir, '/etc/hosts');`,
 		});
 		await Effect.runPromise(move(root, [['src/lib', 'packages/kernel/src/lib']]));
 
-		expect(read('packages/kernel/src/lib/use.ts')).toBe([
-			"const api = new URL('https://example.invalid/x', import.meta.url);",
-			"const root = new URL('/etc/hosts', import.meta.url);",
-			"const hosts = resolve(import.meta.dir, '/etc/hosts');",
-		].join('\n'));
+		expect(read('packages/kernel/src/lib/use.ts')).toBe(`\
+const api = new URL('https://example.invalid/x', import.meta.url);
+const root = new URL('/etc/hosts', import.meta.url);
+const hosts = resolve(import.meta.dir, '/etc/hosts');`);
 	});
 
 	test('a target under another planned file target, an alias name already taken and a target outside the repository refuse', async () => {
 		repository({
 			'tsconfig.json': tsconfig.replace(
 				'"@root/*": ["./*"]',
-				'"@root/*": ["./*"],\n\t\t\t"@/kernel/*": ["./src/kernel/*"]',
+				`\
+"@root/*": ["./*"],
+\t\t\t"@/kernel/*": ["./src/kernel/*"]`,
 			),
 			'src/a.ts': 'export const a = 1;\n',
 			'src/b.ts': 'export const b = 1;\n',
@@ -502,7 +601,10 @@ describe('move', () => {
 			'packages/kernel/src/a.ts': 'export const a = 1;\n',
 			'src/data.json': '{}\n',
 			'src/view.tsx':
-				"import { a } from '@beepboop/kernel/a.ts';\nconst raw = new URL('./data.json?raw#part', import.meta.url);\n",
+				`\
+import { a } from '@beepboop/kernel/a.ts';
+const raw = new URL('./data.json?raw#part', import.meta.url);
+`,
 		});
 		await Effect.runPromise(move(root, [
 			['packages/kernel/src/a.ts', 'packages/kernel/src/b.ts'],
@@ -510,7 +612,10 @@ describe('move', () => {
 		]));
 
 		expect(read('src/view.tsx')).toBe(
-			"import { a } from '@beepboop/kernel/b.ts';\nconst raw = new URL('./assets/data.json?raw#part', import.meta.url);\n",
+			`\
+import { a } from '@beepboop/kernel/b.ts';
+const raw = new URL('./assets/data.json?raw#part', import.meta.url);
+`,
 		);
 	});
 
@@ -532,16 +637,15 @@ describe('move', () => {
 			'src/other.ts': 'export const other = 1;\n',
 			'src/data file.json': '{}\n',
 			"src/it's.json": '{}\n',
-			'src/a.ts': [
-				"const raw = new URL('?raw', import.meta.url);",
-				"const part = new URL('#part', import.meta.url);",
-				"const data = new URL('./data%20file.json', import.meta.url);",
-				"const quote = new URL('./it%27s.json', import.meta.url);",
-				'const double = new URL("./it\'s.json", import.meta.url);',
-				"const template = new URL(`./it's.json`, import.meta.url);",
-				"const escaped = new URL('./data\\x20file.json', import.meta.url);",
-				"const joined = join(import.meta.dir, 'it\\'s.json');",
-			].join('\n'),
+			'src/a.ts': `\
+const raw = new URL('?raw', import.meta.url);
+const part = new URL('#part', import.meta.url);
+const data = new URL('./data%20file.json', import.meta.url);
+const quote = new URL('./it%27s.json', import.meta.url);
+const double = new URL("./it's.json", import.meta.url);
+const template = new URL(\`./it's.json\`, import.meta.url);
+const escaped = new URL('./data\\x20file.json', import.meta.url);
+const joined = join(import.meta.dir, 'it\\'s.json');`,
 		});
 		await Effect.runPromise(move(root, [
 			['src/a.ts', 'packages/kernel/src/a.ts'],
@@ -549,16 +653,15 @@ describe('move', () => {
 			["src/it's.json", "src/assets/it's.json"],
 		]));
 
-		expect(read('packages/kernel/src/a.ts')).toBe([
-			"const raw = new URL('?raw', import.meta.url);",
-			"const part = new URL('#part', import.meta.url);",
-			"const data = new URL('../../../src/assets/data%20file.json', import.meta.url);",
-			"const quote = new URL('../../../src/assets/it%27s.json', import.meta.url);",
-			'const double = new URL("../../../src/assets/it%27s.json", import.meta.url);',
-			'const template = new URL(`../../../src/assets/it%27s.json`, import.meta.url);',
-			"const escaped = new URL('../../../src/assets/data%20file.json', import.meta.url);",
-			"const joined = join(import.meta.dir, '../../../src/assets/it\\'s.json');",
-		].join('\n'));
+		expect(read('packages/kernel/src/a.ts')).toBe(`\
+const raw = new URL('?raw', import.meta.url);
+const part = new URL('#part', import.meta.url);
+const data = new URL('../../../src/assets/data%20file.json', import.meta.url);
+const quote = new URL('../../../src/assets/it%27s.json', import.meta.url);
+const double = new URL("../../../src/assets/it%27s.json", import.meta.url);
+const template = new URL(\`../../../src/assets/it%27s.json\`, import.meta.url);
+const escaped = new URL('../../../src/assets/data%20file.json', import.meta.url);
+const joined = join(import.meta.dir, '../../../src/assets/it\\'s.json');`);
 	});
 
 	test('import and require references follow the export condition they resolve through', async () => {
@@ -569,12 +672,18 @@ describe('move', () => {
 			}),
 			'packages/kernel/src/esm/a.ts': 'export const a = 1;\n',
 			'packages/kernel/src/cjs/a.ts': 'exports.a = 1;\n',
-			'src/use.ts': "import { a } from '@beepboop/kernel/a';\nconst b = require('@beepboop/kernel/a');\n",
+			'src/use.ts': `\
+import { a } from '@beepboop/kernel/a';
+const b = require('@beepboop/kernel/a');
+`,
 		});
 		await Effect.runPromise(move(root, [['packages/kernel/src/esm/a.ts', 'packages/kernel/src/esm/b.ts']]));
 
 		expect(read('src/use.ts')).toBe(
-			"import { a } from '@beepboop/kernel/b';\nconst b = require('@beepboop/kernel/a');\n",
+			`\
+import { a } from '@beepboop/kernel/b';
+const b = require('@beepboop/kernel/a');
+`,
 		);
 	});
 
@@ -603,9 +712,18 @@ describe('move', () => {
 	test('CommonJS, CTS and JSX files have their imports rewritten, and extensionless imports reach CommonJS files', async () => {
 		repository({
 			'src/b.ts': 'export const b = 1;\n',
-			'src/legacy.cjs': "const { b } = require('./b.ts');\nmodule.exports = b;\n",
-			'src/typed.cts': "import b = require('./b');\nexport = b;\n",
-			'src/view.jsx': "import { b } from './b';\nexport const view = <p>{b}</p>;\n",
+			'src/legacy.cjs': `\
+const { b } = require('./b.ts');
+module.exports = b;
+`,
+			'src/typed.cts': `\
+import b = require('./b');
+export = b;
+`,
+			'src/view.jsx': `\
+import { b } from './b';
+export const view = <p>{b}</p>;
+`,
 			'src/use.ts': "const legacy = require('./legacy');\n",
 		});
 		await Effect.runPromise(move(root, [
@@ -613,9 +731,18 @@ describe('move', () => {
 			['src/legacy.cjs', 'packages/kernel/src/legacy.cjs'],
 		]));
 
-		expect(read('packages/kernel/src/legacy.cjs')).toBe("const { b } = require('./b.ts');\nmodule.exports = b;\n");
-		expect(read('src/typed.cts')).toBe("import b = require('@/kernel/b.ts');\nexport = b;\n");
-		expect(read('src/view.jsx')).toBe("import { b } from '@/kernel/b.ts';\nexport const view = <p>{b}</p>;\n");
+		expect(read('packages/kernel/src/legacy.cjs')).toBe(`\
+const { b } = require('./b.ts');
+module.exports = b;
+`);
+		expect(read('src/typed.cts')).toBe(`\
+import b = require('@/kernel/b.ts');
+export = b;
+`);
+		expect(read('src/view.jsx')).toBe(`\
+import { b } from '@/kernel/b.ts';
+export const view = <p>{b}</p>;
+`);
 		expect(read('src/use.ts')).toBe("const legacy = require('@/kernel/legacy.cjs');\n");
 	});
 
@@ -634,7 +761,10 @@ describe('move', () => {
 		repository({
 			'src/lib/a.ts': 'export const a = 1;\n',
 			'src/b.ts': 'export const b = 1;\n',
-			'src/use.ts': "import { a } from './lib/a.ts';\nimport { b } from './b.ts';\n",
+			'src/use.ts': `\
+import { a } from './lib/a.ts';
+import { b } from './b.ts';
+`,
 		});
 		mkdirSync(join(root, 'locked'));
 		chmodSync(join(root, 'locked'), 0o555);
@@ -725,11 +855,10 @@ describe('move', () => {
 
 		expect(await refusal(moveCommand(root, ['src/a.ts']))).toContain('Usage: move <from> <to> [<from> <to>...]');
 		expect(await refusal(moveCommand(root, []))).toContain('Usage: move <from> <to> [<from> <to>...]');
-		expect(await Effect.runPromise(moveCommand(root, ['src/a.ts', 'packages/kernel/src/a.ts']))).toBe([
-			'Moved 1 files; rewrote 0 references in 0 files',
-			'Added tsconfig path @/kernel/*',
-			'Still mentions the old path: README.md:1:Edit src/a.ts.',
-		].join('\n'));
+		expect(await Effect.runPromise(moveCommand(root, ['src/a.ts', 'packages/kernel/src/a.ts']))).toBe(`\
+Moved 1 files; rewrote 0 references in 0 files
+Added tsconfig path @/kernel/*
+Still mentions the old path: README.md:1:Edit src/a.ts.`);
 	});
 
 	test('the move script runs as a process in the current repository', () => {
@@ -740,7 +869,10 @@ describe('move', () => {
 
 		expect([moved.exitCode, moved.stdout.toString()]).toEqual([
 			0,
-			'Moved 1 files; rewrote 0 references in 0 files\nAdded tsconfig path @/kernel/*\n',
+			`\
+Moved 1 files; rewrote 0 references in 0 files
+Added tsconfig path @/kernel/*
+`,
 		]);
 		expect(failed.exitCode).toBe(1);
 		expect(failed.stderr.toString()).toContain('Usage: move <from> <to>');
@@ -750,7 +882,9 @@ describe('move', () => {
 describe('boundaries', () => {
 	const aliases = tsconfig.replace(
 		'"@root/*": ["./*"]',
-		`${kernelAlias},\n\t\t\t"@/domain/*": ["./packages/domain/src/*"]`,
+		`\
+${kernelAlias},
+\t\t\t"@/domain/*": ["./packages/domain/src/*"]`,
 	);
 
 	test('declared package and npm edges, own-package imports, builtins, root assets and declared build output pass', async () => {
@@ -760,12 +894,28 @@ describe('boundaries', () => {
 			'packages/kernel/package.json':
 				'{ "name": "@beepboop/kernel", "files": ["built.js"], "exports": { "./*": "./src/*" }, "dependencies": { "effect": "4", "yaml": "2" }, "devDependencies": { "@types/mdast": "4", "@types/scoped__thing": "1" } }',
 			'packages/kernel/src/a.ts':
-				"import { Effect } from 'effect';\nimport type { Root } from 'mdast';\nimport { type Point } from 'mdast/position';\nexport type { Root as Tree } from 'mdast';\nimport type { Thing } from '@scoped/thing';\nimport { b } from './b.ts';\nimport { c } from '@/kernel/b.ts';\nimport { join } from 'node:path';\nimport { readFileSync } from 'fs';\nimport { mock } from 'bun:test';\nimport raw from 'yaml?raw';\nimport schema from '@root/schemas/v1.json';\n",
+				`\
+import { Effect } from 'effect';
+import type { Root } from 'mdast';
+import { type Point } from 'mdast/position';
+export type { Root as Tree } from 'mdast';
+import type { Thing } from '@scoped/thing';
+import { b } from './b.ts';
+import { c } from '@/kernel/b.ts';
+import { join } from 'node:path';
+import { readFileSync } from 'fs';
+import { mock } from 'bun:test';
+import raw from 'yaml?raw';
+import schema from '@root/schemas/v1.json';
+`,
 			'packages/kernel/src/b.ts': 'export const b = 1;\n',
 			'packages/kernel/mod.ts': "export * from './built.js';\n",
 			'packages/domain/package.json':
 				'{ "name": "@beepboop/domain", "devDependencies": { "@beepboop/kernel": "workspace:*" } }',
-			'packages/domain/src/c.ts': "import { b } from '@/kernel/b.ts';\nexport * from '@beepboop/kernel/b.ts';\n",
+			'packages/domain/src/c.ts': `\
+import { b } from '@/kernel/b.ts';
+export * from '@beepboop/kernel/b.ts';
+`,
 			'src/legacy.ts': "import { b } from '@/kernel/b.ts';\n",
 		});
 		const report = await Effect.runPromise(checkBoundaries(root));
@@ -778,20 +928,40 @@ describe('boundaries', () => {
 		repository({
 			'tsconfig.json': aliases.replace(
 				'"@/domain/*": ["./packages/domain/src/*"]',
-				'"@/domain/*": ["./packages/domain/src/*"],\n\t\t\t"@/cli/*": ["./packages/cli/src/*"]',
+				`\
+"@/domain/*": ["./packages/domain/src/*"],
+\t\t\t"@/cli/*": ["./packages/cli/src/*"]`,
 			),
 			'packages/kernel/package.json':
 				'{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/domain": "workspace:*" } }',
 			'packages/kernel/src/a.ts':
-				"import { legacy } from '@/legacy.ts';\nconst c = await import('@/domain/c.ts');\nimport l = require('../../../src/legacy');\nimport 'jsonc-parser';\nimport { gone } from '@/kernel/gone.ts';\n",
+				`\
+import { legacy } from '@/legacy.ts';
+const c = await import('@/domain/c.ts');
+import l = require('../../../src/legacy');
+import 'jsonc-parser';
+import { gone } from '@/kernel/gone.ts';
+`,
 			'packages/domain/package.json':
 				'{ "name": "@beepboop/domain", "dependencies": { "@beepboop/cli": "workspace:*" } }',
-			'packages/domain/src/c.ts': "export { a } from '@/kernel/a.ts';\nimport '@/cli/d.ts';\n",
+			'packages/domain/src/c.ts': `\
+export { a } from '@/kernel/a.ts';
+import '@/cli/d.ts';
+`,
 			'packages/cli/package.json':
 				'{ "name": "@beepboop/cli", "dependencies": { "@beepboop/kernel": "workspace:*" }, "devDependencies": { "@types/unist": "3", "@types/hast": "3" } }',
 			'packages/cli/src/d.ts':
-				"import '@beepboop/kernel/a.ts';\nimport '@beepboop/kernel/nope.ts';\nimport { type Node, visit } from 'unist';\n",
-			'packages/cli/src/e.astro': "---\nimport type { Root } from 'hast';\n---\n<script>import 'hast';</script>\n",
+				`\
+import '@beepboop/kernel/a.ts';
+import '@beepboop/kernel/nope.ts';
+import { type Node, visit } from 'unist';
+`,
+			'packages/cli/src/e.astro': `\
+---
+import type { Root } from 'hast';
+---
+<script>import 'hast';</script>
+`,
 			'packages/cli/src/f.js': "import type { Root } from 'hast';\n",
 			'src/legacy.ts': 'export const legacy = 1;\n',
 		});
@@ -827,26 +997,45 @@ describe('boundaries', () => {
 		repository({
 			'tsconfig.json': aliases.replace(
 				'"@/domain/*": ["./packages/domain/src/*"]',
-				'"@/domain/*": ["./packages/domain/src/*"],\n\t\t\t"@/release/*": ["./packages/release/src/*"]',
+				`\
+"@/domain/*": ["./packages/domain/src/*"],
+\t\t\t"@/release/*": ["./packages/release/src/*"]`,
 			),
 			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
 			'packages/kernel/src/k.ts': 'export const k = 1;\n',
 			'packages/domain/package.json':
 				'{ "name": "@beepboop/domain", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/release": "workspace:*" } }',
 			'packages/domain/src/d.ts':
-				"import { k } from '@/kernel/k.ts';\nimport { r } from '@beepboop/release/adapters/r.ts';\n",
+				`\
+import { k } from '@/kernel/k.ts';
+import { r } from '@beepboop/release/adapters/r.ts';
+`,
 			'packages/release/package.json':
 				'{ "name": "@beepboop/release", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/domain": "workspace:*" } }',
 			'packages/release/src/domain/model.ts':
-				"import { k } from '@/kernel/k.ts';\nimport { d } from '@/domain/d.ts';\nimport { r } from '@/release/adapters/r.ts';\nimport { s } from '../services/s.ts';\n",
+				`\
+import { k } from '@/kernel/k.ts';
+import { d } from '@/domain/d.ts';
+import { r } from '@/release/adapters/r.ts';
+import { s } from '../services/s.ts';
+`,
 			'packages/release/src/adapters/r.ts':
-				"import { model } from '@/release/domain/model.ts';\nimport { d } from '@/domain/d.ts';\n",
+				`\
+import { model } from '@/release/domain/model.ts';
+import { d } from '@/domain/d.ts';
+`,
 			'packages/release/src/services/s.ts':
-				"import { r } from '@/release/adapters/r.ts';\nimport { k } from '@/kernel/k';\n",
+				`\
+import { r } from '@/release/adapters/r.ts';
+import { k } from '@/kernel/k';
+`,
 			'packages/tooling/boundaries-baseline.json': JSON.stringify([
 				{ file: 'packages/release/src/domain/model.ts', specifier: '../services/s.ts' },
 			]),
-			'src/app.ts': "import { r } from '@/release/adapters/r.ts';\nimport { k } from '@/kernel/k';\n",
+			'src/app.ts': `\
+import { r } from '@/release/adapters/r.ts';
+import { k } from '@/kernel/k';
+`,
 			'test/app.test.ts': "import { model } from '@/release/domain/model';\n",
 		});
 		const report = await Effect.runPromise(checkBoundaries(root));
@@ -866,16 +1055,25 @@ describe('boundaries', () => {
 		repository({
 			'tsconfig.json': aliases.replace(
 				'"@/domain/*": ["./packages/domain/src/*"]',
-				'"@/domain/*": ["./packages/domain/src/*"],\n\t\t\t"@/contract/*": ["./packages/contract/src/*"],\n\t\t\t"@/setup/*": ["./packages/setup/src/*"]',
+				`\
+"@/domain/*": ["./packages/domain/src/*"],
+\t\t\t"@/contract/*": ["./packages/contract/src/*"],
+\t\t\t"@/setup/*": ["./packages/setup/src/*"]`,
 			),
 			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
 			'packages/kernel/src/k.ts': 'export const k = 1;\n',
 			'packages/domain/package.json':
 				'{ "name": "@beepboop/domain", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*" } }',
-			'packages/domain/src/d.ts': "import { k } from '@/kernel/k.ts';\nexport const d = k;\n",
+			'packages/domain/src/d.ts': `\
+import { k } from '@/kernel/k.ts';
+export const d = k;
+`,
 			'packages/setup/package.json':
 				'{ "name": "@beepboop/setup", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/domain": "workspace:*" } }',
-			'packages/setup/src/s.ts': "import { d } from '@/domain/d.ts';\nexport const s = d;\n",
+			'packages/setup/src/s.ts': `\
+import { d } from '@/domain/d.ts';
+export const s = d;
+`,
 			'packages/contract/package.json': JSON.stringify({
 				name: '@beepboop/contract',
 				exports: { './*': './src/*' },
@@ -885,13 +1083,12 @@ describe('boundaries', () => {
 					'@beepboop/setup': 'workspace:*',
 				},
 			}),
-			'packages/contract/src/routes.ts': [
-				"import { k } from '@/kernel/k.ts';",
-				"import { d } from '@beepboop/domain/d.ts';",
-				"import { v } from '@/contract/views.ts';",
-				"import type { S } from '@/setup/s.ts';",
-				"import { s } from '@beepboop/setup/s.ts';",
-			].join('\n'),
+			'packages/contract/src/routes.ts': `\
+import { k } from '@/kernel/k.ts';
+import { d } from '@beepboop/domain/d.ts';
+import { v } from '@/contract/views.ts';
+import type { S } from '@/setup/s.ts';
+import { s } from '@beepboop/setup/s.ts';`,
 			'packages/contract/src/views.ts': 'export const v = 1;\n',
 		});
 		const report = await Effect.runPromise(checkBoundaries(root));
@@ -911,7 +1108,10 @@ describe('boundaries', () => {
 		repository({
 			'tsconfig.json': aliases,
 			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
-			'packages/kernel/src/a.ts': "import { legacy } from '@/legacy.ts';\nimport { other } from '@/other.ts';\n",
+			'packages/kernel/src/a.ts': `\
+import { legacy } from '@/legacy.ts';
+import { other } from '@/other.ts';
+`,
 			'packages/kernel/src/b.ts': "import 'jsonc-parser';\n",
 			'packages/tooling/boundaries-baseline.json': JSON.stringify(baseline),
 			'src/legacy.ts': 'export const legacy = 1;\n',
@@ -954,14 +1154,13 @@ describe('boundaries', () => {
 			'packages/domain/src/view.tsx': "import '@/legacy.ts';\n",
 			'packages/domain/src/old.cjs': "require('@/legacy.ts');\n",
 			'packages/domain/src/old.jsx': "import '@/legacy.ts';\n",
-			'packages/domain/src/c.ts': [
-				"import '@beepboop/kernel';",
-				"import '@beepboop/kernel/ui/button';",
-				"import '@beepboop/kernel/feature';",
-				'await import(`@/legacy.ts`);',
-				"import '@beepboop/kernel/sealed/index';",
-				"require('@beepboop/kernel/sealed/index');",
-			].join('\n'),
+			'packages/domain/src/c.ts': `\
+import '@beepboop/kernel';
+import '@beepboop/kernel/ui/button';
+import '@beepboop/kernel/feature';
+await import(\`@/legacy.ts\`);
+import '@beepboop/kernel/sealed/index';
+require('@beepboop/kernel/sealed/index');`,
 			'src/legacy.ts': 'export const legacy = 1;\n',
 		});
 		const report = await Effect.runPromise(checkBoundaries(root));
@@ -992,12 +1191,11 @@ describe('boundaries', () => {
 				name: '@beepboop/use',
 				dependencies: { '@beepboop/one': 'workspace:*', '@beepboop/two': 'workspace:*' },
 			}),
-			'packages/use/src/u.ts': [
-				"import '@beepboop/one/a.js';",
-				"import '@beepboop/two/a.js';",
-				"import '@beepboop/one/b.js';",
-				"import '@beepboop/two/.js';",
-			].join('\n'),
+			'packages/use/src/u.ts': `\
+import '@beepboop/one/a.js';
+import '@beepboop/two/a.js';
+import '@beepboop/one/b.js';
+import '@beepboop/two/.js';`,
 		});
 		const report = await Effect.runPromise(checkBoundaries(root));
 
@@ -1024,7 +1222,9 @@ describe('boundaries', () => {
 					'"@js/*": ["./ja/*", "./jb/*"]',
 					'"@exact": ["./ex/a*.ts", "./ex/b.ts"]',
 					'"@empty/*": ["./ea/pre*.ts", "./eb/pre*.tsx"]',
-				].join(',\n\t\t\t'),
+				].join(`\
+,
+\t\t\t`),
 			),
 			'packages/server/package.json': '{ "name": "@beepboop/server", "exports": { "./*": "./src/*" } }',
 			'packages/server/src/durable/shell.ts': 'export const shell = 1;\n',

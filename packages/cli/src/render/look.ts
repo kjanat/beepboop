@@ -2,6 +2,7 @@ import type { Colors, Out } from '@kjanat/dreamcli';
 import { osc8 } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { destinationLabels, destinationsOf, isManagerName } from '@/domain/catalog.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export type State = 'published' | 'waiting' | 'attention' | 'failed' | 'skipped';
 
@@ -43,7 +44,7 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 }
 
 export function short(value: string): string {
-	return /^[0-9a-f]{13,}$/.test(value) ? value.slice(0, 12) : value;
+	return re2(/^[0-9a-f]{13,}$/).test(value) ? value.slice(0, 12) : value;
 }
 
 export function lookOf(out: Out): Look {

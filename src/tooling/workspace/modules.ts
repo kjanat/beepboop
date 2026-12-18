@@ -1,6 +1,7 @@
 import { dirname, join, normalize, posix, relative } from 'node:path';
 import { Effect, Schema } from 'effect';
 import { parse as parseJsonc } from 'jsonc-parser';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise, capture, parse } from '@/tooling/runtime.ts';
 
@@ -63,11 +64,12 @@ const moduleReferences: readonly (readonly [RegExp, ReferenceKind])[] = [
 	[new RegExp(String.raw`\bmock\.module\s*\(\s*${callable}`, 'g'), 'import'],
 ];
 const scriptSource = new RegExp(String.raw`<script\b[^>]*\bsrc=${quoted}`, 'g');
-const joinCall = /\b(join|resolve)\(\s*import\.meta\.(?:dir|dirname)\s*,\s*/g;
-const absolute = /^(?:[a-z][a-z\d+.-]*:|\/)/i;
-const urlCall =
-	/\bnew URL\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|\x60((?:[^\x60\\\n]|\\.)*)\x60)\s*,\s*import\.meta\.url\s*\)/g;
-const dirTemplate = /\x60\$\{import\.meta\.(?:dir|dirname)\}\/((?:[^\x60\\\n]|\\.)*)\x60/g;
+const joinCall = re2(/\b(join|resolve)\(\s*import\.meta\.(?:dir|dirname)\s*,\s*/g);
+const absolute = re2(/^(?:[a-z][a-z\d+.-]*:|\/)/i);
+const urlCall = re2(
+	/\bnew URL\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|\x60((?:[^\x60\\\n]|\\.)*)\x60)\s*,\s*import\.meta\.url\s*\)/g,
+);
+const dirTemplate = re2(/\x60\$\{import\.meta\.(?:dir|dirname)\}\/((?:[^\x60\\\n]|\\.)*)\x60/g);
 const singleEscapes: Readonly<Record<string, string>> = {
 	n: '\n',
 	r: '\r',
@@ -77,7 +79,7 @@ const singleEscapes: Readonly<Record<string, string>> = {
 	v: '\v',
 	0: '\0',
 };
-const locationSensitive = /\bimport\.meta\.(?:dir|dirname|url|filename|path)\b/g;
+const locationSensitive = re2(/\bimport\.meta\.(?:dir|dirname|url|filename|path)\b/g);
 
 export function isCode(path: string): boolean {
 	return codeExtensions.some(extension => path.endsWith(extension));
@@ -126,7 +128,7 @@ type Nesting =
 	| { readonly kind: 'template'; level: number }
 	| { readonly kind: 'jsx'; level: number; readonly element: Element };
 
-const typeParameters = /^<[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
+const typeParameters = re2(/^<[A-Za-z_$][\w$]*\s*(?:,|extends\b)/);
 
 function lex(
 	source: string,
@@ -195,7 +197,7 @@ function lex(
 	while (i < source.length) {
 		const char = source[i] ?? '';
 		const next = source[i + 1];
-		if (/[\w$]/.test(char)) {
+		if (re2(/[\w$]/).test(char)) {
 			if (!word) wordAfterDot = lastPunctuation === '.';
 			word += char;
 			code[i] = 1;
@@ -239,11 +241,11 @@ function lex(
 				i++;
 			}
 			i++;
-			while (/[a-z]/i.test(source[i] ?? '')) i++;
+			while (re2(/[a-z]/i).test(source[i] ?? '')) i++;
 			operand = true;
 			previous = '';
 		} else if (
-			jsx && char === '<' && !operand && /[A-Za-z_$>]/.test(next ?? '')
+			jsx && char === '<' && !operand && re2(/[A-Za-z_$>]/).test(next ?? '')
 			&& !typeParameters.test(source.slice(i, i + 80))
 		) {
 			i++;
@@ -269,7 +271,7 @@ function lex(
 			i++;
 		} else {
 			code[i] = 1;
-			if (/\s/.test(char)) {
+			if (re2(/\s/).test(char)) {
 				i++;
 				continue;
 			}
@@ -298,7 +300,7 @@ function blankComments(source: string, comments: readonly (readonly [number, num
 	const parts: string[] = [];
 	let from = 0;
 	for (const [start, stop] of comments) {
-		parts.push(source.slice(from, start), source.slice(start, stop).replace(/[^\n]/g, ' '));
+		parts.push(source.slice(from, start), source.slice(start, stop).replace(re2(/[^\n]+/g), line => ' '.repeat(line.length)));
 		from = stop;
 	}
 	parts.push(source.slice(from));
@@ -327,8 +329,8 @@ interface Region {
 function scriptRegions(path: string, source: string): Region[] {
 	if (!path.endsWith('.astro')) return [{ offset: 0, text: source }];
 	const regions: Region[] = [];
-	const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
-	if (frontmatter?.[1] !== undefined) {
+	const frontmatter = re2(/^---\r?\n([\s\S]*?)\r?\n---/).exec(source);
+	if (frontmatter?.[0] && frontmatter[1] !== undefined) {
 		regions.push({ offset: frontmatter[0].indexOf(frontmatter[1]), text: frontmatter[1] });
 	}
 	for (const match of source.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
@@ -360,14 +362,14 @@ const transpilers = {
 };
 
 function transpilerFor(path: string): Bun.Transpiler {
-	if (/\.[cm]?js$/.test(path)) return transpilers.js;
+	if (re2(/\.[cm]?js$/).test(path)) return transpilers.js;
 	if (path.endsWith('.jsx')) return transpilers.jsx;
 	return path.endsWith('.tsx') ? transpilers.tsx : transpilers.ts;
 }
 
 export function scannedImports(path: string, source: string): { specifier: string; kind: ReferenceKind }[] {
 	const loader = transpilerFor(path);
-	const body = path.endsWith('.astro') ? /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1] ?? '' : source;
+	const body = path.endsWith('.astro') ? re2(/^---\r?\n([\s\S]*?)\r?\n---/).exec(source)?.[1] ?? '' : source;
 	return loader.scanImports(body.slice(shebangLength(body))).map(entry => ({
 		specifier: entry.path,
 		kind: entry.kind === 'require-call' || entry.kind === 'require-resolve' ? 'require' : 'import',
@@ -408,29 +410,29 @@ function literalArguments(text: string, from: number): { list: Argument[]; compl
 		list.push({ quote, text: dynamic ? body.split('${')[0] ?? '' : body, start: i, end: close + 1, dynamic });
 		if (dynamic) return { list, complete: false };
 		i = close + 1;
-		while (/\s/.test(text[i] ?? '')) i++;
+		while (re2(/\s/).test(text[i] ?? '')) i++;
 		if (text[i] === ')') return { list, complete: true };
 		if (text[i] !== ',') return { list, complete: false };
 		i++;
-		while (/\s/.test(text[i] ?? '')) i++;
+		while (re2(/\s/).test(text[i] ?? '')) i++;
 	}
 	return { list, complete: false };
 }
 
 export function unescaped(text: string): string {
 	return text.replace(
-		/\\(?:x([\da-fA-F]{2})|u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|(\r\n|[\s\S]))/g,
+		re2(/\\(?:x([\da-fA-F]{2})|u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|(\r\n|[\s\S]))/g),
 		(_: string, hex: string | undefined, point: string | undefined, unit: string | undefined, other = '') => {
 			const digits = hex ?? point ?? unit;
 			if (digits !== undefined) return String.fromCodePoint(Number.parseInt(digits, 16));
-			if (/^[\r\n\u2028\u2029]/.test(other)) return '';
+			if (re2(/^[\r\n\u2028\u2029]/).test(other)) return '';
 			return singleEscapes[other] ?? other;
 		},
 	);
 }
 
 export function escapedFor(text: string, quote: string): string {
-	const escaped = text.replace(/[\\\n\r]/g, char => char === '\\' ? '\\\\' : char === '\n' ? '\\n' : '\\r')
+	const escaped = text.replace(re2(/[\\\n\r]/g), char => char === '\\' ? '\\\\' : char === '\n' ? '\\n' : '\\r')
 		.replaceAll(quote, `\\${quote}`);
 	return quote === '`' ? escaped.replaceAll('${', '\\${') : escaped;
 }
@@ -452,7 +454,7 @@ export function pathReferences(path: string, source: string): PathReference[] {
 	for (const region of scriptRegions(path, source)) {
 		const text = region.text;
 		const code = codeMask(text, isJsx(path));
-		for (const match of text.matchAll(joinCall)) {
+		for (const match of findAll(text, joinCall)) {
 			if (!code[match.index]) continue;
 			const { list, complete } = literalArguments(text, match.index + match[0].length);
 			const [first] = list;
@@ -472,7 +474,7 @@ export function pathReferences(path: string, source: string): PathReference[] {
 				line: lineOf(source, region.offset + match.index),
 			});
 		}
-		for (const match of text.matchAll(urlCall)) {
+		for (const match of findAll(text, urlCall)) {
 			const [, single, double, template] = match;
 			const quote = single !== undefined ? "'" : double !== undefined ? '"' : '`';
 			const body = single ?? double ?? template;
@@ -480,7 +482,7 @@ export function pathReferences(path: string, source: string): PathReference[] {
 			const dynamic = quote === '`' && body.includes('${');
 			const prefix = dynamic ? body.split('${')[0] ?? '' : body;
 			const [head] = splitQuery(prefix);
-			const open = dynamic && !/[?#]/.test(prefix);
+			const open = dynamic && !re2(/[?#]/).test(prefix);
 			if (head === '' && !open) continue;
 			const decoded = decodedPath(unescaped(head));
 			const start = region.offset + match.index + match[0].indexOf(body);
@@ -496,7 +498,7 @@ export function pathReferences(path: string, source: string): PathReference[] {
 				line: lineOf(source, start),
 			});
 		}
-		for (const match of text.matchAll(dirTemplate)) {
+		for (const match of findAll(text, dirTemplate)) {
 			const [, body] = match;
 			if (body === undefined || !code[match.index + 3]) continue;
 			const dynamic = body.includes('${');
@@ -522,7 +524,7 @@ export function locationSensitiveLines(path: string, source: string): number[] {
 	const lines = new Set<number>();
 	for (const region of scriptRegions(path, source)) {
 		const code = codeMask(region.text, isJsx(path));
-		for (const match of region.text.matchAll(locationSensitive)) {
+		for (const match of findAll(region.text, locationSensitive)) {
 			if (!code[match.index]) continue;
 			lines.add(lineOf(source, region.offset + match.index));
 		}
@@ -531,7 +533,7 @@ export function locationSensitiveLines(path: string, source: string): number[] {
 }
 
 function clean(path: string): string {
-	return normalize(path).replace(/^\.\//, '').replace(/\/$/, '');
+	return normalize(path).replace(re2(/^\.\//), '').replace(re2(/\/$/), '');
 }
 
 export function repositoryPath(path: string): string {
@@ -579,7 +581,7 @@ export function isLocal(aliases: readonly Alias[], specifier: string): boolean {
 }
 
 export function splitQuery(specifier: string): [string, string] {
-	const index = specifier.search(/[?#]/);
+	const index = specifier.search(re2(/[?#]/));
 	return index < 0 ? [specifier, ''] : [specifier.slice(0, index), specifier.slice(index)];
 }
 
@@ -641,7 +643,7 @@ export function specifierCandidates(aliases: readonly Alias[], importer: string,
 				if (repositoryPath(target) === path) candidates.push({ specifier: alias.pattern, length: Infinity });
 				continue;
 			}
-			const base = repositoryPath(target.replace(/\*$/, ''));
+			const base = repositoryPath(target.replace(re2(/\*$/), ''));
 			const start = base ? `${base}/` : '';
 			if (path.startsWith(start)) {
 				candidates.push({ specifier: `${prefix}${path.slice(start.length)}`, length: start.length });

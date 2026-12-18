@@ -31,7 +31,16 @@ function candidates(files: Record<string, string>, extra: string[] = []) {
 test('a crate with src/main.rs or a [[bin]] target proposes each binary for every platform', () => {
 	expect(candidates({
 		'Cargo.toml':
-			'[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n\n[[bin]]\nname = "helper"\npath = "src/helper.rs"\n',
+			`\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+
+[[bin]]
+name = "helper"
+path = "src/helper.rs"
+`,
 	}, ['src/main.rs'])).toEqual([
 		{
 			package: 'pkg:cargo/tool',
@@ -44,14 +53,29 @@ test('a crate with src/main.rs or a [[bin]] target proposes each binary for ever
 			targets: supportedTargets('cargo'),
 		},
 	]);
-	expect(candidates({ 'Cargo.toml': '[package]\nname = "library"\nversion = "1.0.0"\n' }, ['src/lib.rs'])).toEqual([]);
+	expect(candidates({ 'Cargo.toml': `\
+[package]
+name = "library"
+version = "1.0.0"
+` }, ['src/lib.rs'])).toEqual([]);
 });
 
 test('an unpublished workspace crate discovers its conventional Cargo binaries', () => {
 	const manifest = 'crates/wit-cli/Cargo.toml';
 	const found = candidates({
-		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n[workspace.package]\nedition = "2024"\n',
-		[manifest]: '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition.workspace = true\npublish = false\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/*"]
+[workspace.package]
+edition = "2024"
+`,
+		[manifest]: `\
+[package]
+name = "wit-cli"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+`,
 	}, [
 		'crates/wit-cli/src/bin/wit.rs',
 		'crates/wit-cli/src/bin/inspect/main.rs',
@@ -70,7 +94,17 @@ test('Cargo binary autodiscovery respects manifest targets and the edition defau
 		cargoBinaryNames(
 			snapshot({
 				'Cargo.toml':
-					`[package]\nname = "tool"\nversion = "1.0.0"\n${edition}${config}\n[[bin]]\nname = "renamed"\npath = "./src/bin/old.rs"\n[[bin]]\nname = "declared"\n`,
+					`\
+[package]
+name = "tool"
+version = "1.0.0"
+${edition}${config}
+[[bin]]
+name = "renamed"
+path = "./src/bin/old.rs"
+[[bin]]
+name = "declared"
+`,
 			}, ['src/main.rs', 'src/bin/old.rs', 'src/bin/declared.rs', 'src/bin/helper/main.rs']),
 			'Cargo.toml',
 		);
@@ -82,7 +116,14 @@ test('Cargo binary autodiscovery respects manifest targets and the edition defau
 
 test('an unconditional Unix-only dependency leaves out the Windows targets and says why', () => {
 	const [candidate] = candidates({
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\n\n[dependencies]\nnix = "0.30"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+
+[dependencies]
+nix = "0.30"
+`,
 	}, ['src/main.rs']);
 	expect(candidate?.targets).toEqual(supportedTargets('cargo').filter(target => !target.startsWith('windows-')));
 	expect(candidate?.reason).toBe('tool depends on nix, which build only for Unix');
@@ -93,19 +134,37 @@ test('an unconditional Unix-only dependency leaves out the Windows targets and s
 
 test('rustix limits targets only with features beyond its Windows support, and target dependencies stay out', () => {
 	const tool = (dependencies: string) =>
-		snapshot({ 'Cargo.toml': `[package]\nname = "tool"\nversion = "1.0.0"\n\n${dependencies}` }, ['src/main.rs']);
-	expect(unixDependencies(tool('[dependencies]\nrustix = { version = "1", features = ["net"] }\n'), 'Cargo.toml'))
+		snapshot({ 'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+
+${dependencies}` }, ['src/main.rs']);
+	expect(unixDependencies(tool(`\
+[dependencies]
+rustix = { version = "1", features = ["net"] }
+`), 'Cargo.toml'))
 		.toEqual([]);
 	expect(
-		unixDependencies(tool('[dependencies]\nrustix = { version = "1", features = ["process", "fs"] }\n'), 'Cargo.toml'),
+		unixDependencies(tool(`\
+[dependencies]
+rustix = { version = "1", features = ["process", "fs"] }
+`), 'Cargo.toml'),
 	)
 		.toEqual(['rustix (fs, process)']);
-	expect(unixDependencies(tool('[target.\'cfg(unix)\'.dependencies]\nnix = "0.30"\n'), 'Cargo.toml')).toEqual([]);
+	expect(unixDependencies(tool(`\
+[target.'cfg(unix)'.dependencies]
+nix = "0.30"
+`), 'Cargo.toml')).toEqual([]);
 });
 
 test('Go main packages under cmd and at the module root are proposed, internal, testdata and nested modules are not', () => {
 	const found = candidates({
-		'go.mod': 'module github.com/octo/example\n\ngo 1.26\n',
+		'go.mod': `\
+module github.com/octo/example
+
+go 1.26
+`,
 		'tools/go.mod': 'module tools\n',
 	}, [
 		'main.go',
@@ -132,7 +191,10 @@ test('a package-level main.version that -X cannot set is reported with its type,
 		['var version string = `dev`', undefined],
 		['var version = string(build)', undefined],
 		['var version = commit()', undefined],
-		['var version = &cli.Command{\n\tName: "version",\n}', { kind: 'var', type: '*cli.Command' }],
+		[`\
+var version = &cli.Command{
+\tName: "version",
+}`, { kind: 'var', type: '*cli.Command' }],
 		['var version cli.Command', undefined],
 		['var version Unknown', undefined],
 		['var version int', { kind: 'var', type: 'int' }],
@@ -143,40 +205,100 @@ test('a package-level main.version that -X cannot set is reported with its type,
 		['var version = 1.5', { kind: 'var', type: 'float64' }],
 		["var version = 'v'", { kind: 'var', type: 'rune' }],
 		['var version = true', { kind: 'var', type: 'bool' }],
-		['var (\n\tcommit = "abc"\n\tversion = 2\n)', { kind: 'var', type: 'int' }],
-		['var (\n\tcommit string\n\tversion string\n)', undefined],
+		[`\
+var (
+\tcommit = "abc"
+\tversion = 2
+)`, { kind: 'var', type: 'int' }],
+		[`\
+var (
+\tcommit string
+\tversion string
+)`, undefined],
 		['var commit, version = "abc", 7', { kind: 'var', type: 'int' }],
 		['var commit, version = pair()', undefined],
 		['const version = "dev"', { kind: 'const' }],
-		['const (\n\tname = "tool"\n\tversion = "dev"\n)', { kind: 'const' }],
-		['var version =\n\t3', { kind: 'var', type: 'int' }],
-		['func main() {\n\tprintln()\n\tvar version = 1\n\t_ = version\n}', undefined],
+		[`\
+const (
+\tname = "tool"
+\tversion = "dev"
+)`, { kind: 'const' }],
+		[`\
+var version =
+\t3`, { kind: 'var', type: 'int' }],
+		[`\
+func main() {
+\tprintln()
+\tvar version = 1
+\t_ = version
+}`, undefined],
 		['var name = "a;var version = true;" // ;var version = true', undefined],
-		['/*;var version = true;*/\nvar raw = `;var version = true;`', undefined],
-		['var name = 1 /*\n*/var version = true', { kind: 'var', type: 'bool' }],
+		[`\
+/*;var version = true;*/
+var raw = \`;var version = true;\``, undefined],
+		[`\
+var name = 1 /*
+*/var version = true`, { kind: 'var', type: 'bool' }],
 		['type version struct{}', undefined],
 		['var version = info{}.String()', undefined],
 		['var version = []string{"1.0"}[0]', undefined],
 		['var version = -1', { kind: 'var', type: 'int' }],
 		['var version = -1.5', { kind: 'var', type: 'float64' }],
-		['var x = 1.\nvar version = 2', { kind: 'var', type: 'int' }],
+		[`\
+var x = 1.
+var version = 2`, { kind: 'var', type: 'int' }],
 		['var version (string)', undefined],
-		['type V = string\nvar version V', undefined],
-		['type (\n\tV = string\n)\nvar version V', undefined],
-		['type V string\nvar version V', { kind: 'var', type: 'V' }],
-		['type A = string\ntype B = A\nvar version B', undefined],
-		['type A = (string)\nvar version A', undefined],
-		['type A = (int)\nvar version A', { kind: 'var', type: 'A' }],
-		['type A = int\ntype B = A\nvar version B', { kind: 'var', type: 'B' }],
-		['type A = B\ntype B = A\nvar version A', undefined],
-		['const true = "dev"\nvar version = true', undefined],
-		['var (\n\tfalse = "dev"\n)\nvar version = false', undefined],
-		['type bool = string\nvar version = true', { kind: 'var', type: 'bool' }],
-		['type chanñ = string\nvar version chanñ', undefined],
+		[`\
+type V = string
+var version V`, undefined],
+		[`\
+type (
+\tV = string
+)
+var version V`, undefined],
+		[`\
+type V string
+var version V`, { kind: 'var', type: 'V' }],
+		[`\
+type A = string
+type B = A
+var version B`, undefined],
+		[`\
+type A = (string)
+var version A`, undefined],
+		[`\
+type A = (int)
+var version A`, { kind: 'var', type: 'A' }],
+		[`\
+type A = int
+type B = A
+var version B`, { kind: 'var', type: 'B' }],
+		[`\
+type A = B
+type B = A
+var version A`, undefined],
+		[`\
+const true = "dev"
+var version = true`, undefined],
+		[`\
+var (
+\tfalse = "dev"
+)
+var version = false`, undefined],
+		[`\
+type bool = string
+var version = true`, { kind: 'var', type: 'bool' }],
+		[`\
+type chanñ = string
+var version chanñ`, undefined],
 		['var version = ñ{}', { kind: 'var', type: 'ñ' }],
 	];
 	for (const [source, expected] of cases) {
-		expect([source, unsettableVersion([['main.go', `package main\n\n${source}\n`]])]).toEqual([
+		expect([source, unsettableVersion([['main.go', `\
+package main
+
+${source}
+`]])]).toEqual([
 			source,
 			expected && { ...expected, file: 'main.go' },
 		]);
@@ -184,41 +306,150 @@ test('a package-level main.version that -X cannot set is reported with its type,
 });
 
 test('Go files outside the main package build do not decide main.version, and aliases resolve across files', () => {
-	const declared = 'package main\n\nvar version = 1\n';
-	expect(unsettableVersion([['gen.go', `//go:build ignore\n\n${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['gen.go', `// +build ignore\n\n${declared}`]])).toBeUndefined();
+	const declared = `\
+package main
+
+var version = 1
+`;
+	expect(unsettableVersion([['gen.go', `\
+//go:build ignore
+
+${declared}`]])).toBeUndefined();
+	expect(unsettableVersion([['gen.go', `\
+// +build ignore
+
+${declared}`]])).toBeUndefined();
 	expect(
 		unsettableVersion([
-			['a_tools.go', `//go:build tools\n\n${declared}`],
-			['main.go', 'package main\n\nvar version string\n'],
+			['a_tools.go', `\
+//go:build tools
+
+${declared}`],
+			['main.go', `\
+package main
+
+var version string
+`],
 		]),
 	).toBeUndefined();
-	expect(unsettableVersion([['version.go', `// +build linux\n\n${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['gen.go', `\t//go:build ignore\n\n${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['main.go', 'package  /* p */  main\n\nvar version = 1\n']])).toEqual({
+	expect(unsettableVersion([['version.go', `\
+// +build linux
+
+${declared}`]])).toBeUndefined();
+	expect(unsettableVersion([['gen.go', `\
+\t//go:build ignore
+
+${declared}`]])).toBeUndefined();
+	expect(unsettableVersion([['main.go', `\
+package  /* p */  main
+
+var version = 1
+`]])).toEqual({
 		kind: 'var',
 		type: 'int',
 		file: 'main.go',
 	});
 	expect(
 		unsettableVersion([
-			['main.go', 'package main\n\nvar version V\n'],
-			['types.go', '//go:build windows\n\npackage main\n\ntype V struct{}\n'],
+			['main.go', `\
+package main
+
+var version V
+`],
+			['types.go', `\
+//go:build windows
+
+package main
+
+type V struct{}
+`],
 		]),
 	).toBeUndefined();
 	for (
 		const source of [
-			'package main\n\n// #include <stdio.h>\nimport "C"\n\nvar version = 1\n',
-			'package main\n\nimport (\n\t"fmt"\n\t"C"\n)\n\nvar version = 1\n',
-			'package main\n\nimport("C")\n\nvar version = 1\n',
-			'package main\n\nimport "C" // C bindings\n\nvar version = 1\n',
-			'package main\n\nimport "C"/* C */\n\nvar version = 1\n',
-			'package main\nimport /* bindings */ "C"\nvar version = 1\n',
-			'package main\n\nimport (\n\t"fmt" /* x */; _ "C"\n)\n\nvar version = 1\n',
-			'package main\n\nimport "\\x43"\n\nvar version = 1\n',
-			'package main\n\nimport `C`\n\nvar version = 1\n',
-			'package main\n\nimport\n"C"\n\nvar version = 1\n',
-			'package main\n\nimport /*\n*/ "C"\n\nvar version = 1\n',
+			`\
+package main
+
+// #include <stdio.h>
+import "C"
+
+var version = 1
+`,
+			`\
+package main
+
+import (
+\t"fmt"
+\t"C"
+)
+
+var version = 1
+`,
+			`\
+package main
+
+import("C")
+
+var version = 1
+`,
+			`\
+package main
+
+import "C" // C bindings
+
+var version = 1
+`,
+			`\
+package main
+
+import "C"/* C */
+
+var version = 1
+`,
+			`\
+package main
+import /* bindings */ "C"
+var version = 1
+`,
+			`\
+package main
+
+import (
+\t"fmt" /* x */; _ "C"
+)
+
+var version = 1
+`,
+			`\
+package main
+
+import "\\x43"
+
+var version = 1
+`,
+			`\
+package main
+
+import \`C\`
+
+var version = 1
+`,
+			`\
+package main
+
+import
+"C"
+
+var version = 1
+`,
+			`\
+package main
+
+import /*
+*/ "C"
+
+var version = 1
+`,
 		]
 	) {
 		expect([source, unsettableVersion([['cgo.go', source], ['main.go', 'package main\n']])]).toEqual([
@@ -228,8 +459,22 @@ test('Go files outside the main package build do not decide main.version, and al
 	}
 	for (
 		const source of [
-			'package main\n\nimport "Cfg"\n\nvar version = 1\n',
-			'package main\n\nvar s = `\nimport "C"\n`\n\nvar version = 1\n',
+			`\
+package main
+
+import "Cfg"
+
+var version = 1
+`,
+			`\
+package main
+
+var s = \`
+import "C"
+\`
+
+var version = 1
+`,
 		]
 	) {
 		expect([source, unsettableVersion([['main.go', source]])]).toEqual([source, {
@@ -241,26 +486,65 @@ test('Go files outside the main package build do not decide main.version, and al
 	const shadows: [string, string, string][] = [
 		['var version int', 'types_windows.go', 'type int = string'],
 		['var version = true', 'types_windows.go', 'const true = "dev"'],
-		['var version = true', 'shadow.go', 'const\ntrue = "dev"'],
-		['var version int', 'shadow.go', 'type\nint = string'],
-		['var version = true', 'shadow.go', 'var\ntrue = "dev"'],
-		['var version = false', 'shadow.go', 'const\n(\n\tfalse = "dev"\n)'],
-		['var version = true', 'shadow.go', 'var ñvar = 1\nvar x = ñvar\nconst true = "dev"'],
-		['var version = true', 'shadow.go', 'var xñ = 1\nvar y = xñ\nconst true = "dev"'],
-		['var version = true', 'shadow.go', 'var éif = 1\nvar z = éif\nconst true = "dev"'],
+		['var version = true', 'shadow.go', `\
+const
+true = "dev"`],
+		['var version int', 'shadow.go', `\
+type
+int = string`],
+		['var version = true', 'shadow.go', `\
+var
+true = "dev"`],
+		['var version = false', 'shadow.go', `\
+const
+(
+\tfalse = "dev"
+)`],
+		['var version = true', 'shadow.go', `\
+var ñvar = 1
+var x = ñvar
+const true = "dev"`],
+		['var version = true', 'shadow.go', `\
+var xñ = 1
+var y = xñ
+const true = "dev"`],
+		['var version = true', 'shadow.go', `\
+var éif = 1
+var z = éif
+const true = "dev"`],
 		['var version = true', 'shadow.go', 'const ñ, true = "a", "dev"'],
 	];
 	for (const [version, file, declaration] of shadows) {
 		expect([
 			declaration,
-			unsettableVersion([['main.go', `package main\n\n${version}\n`], [file, `package main\n\n${declaration}\n`]]),
+			unsettableVersion([['main.go', `\
+package main
+
+${version}
+`], [file, `\
+package main
+
+${declaration}
+`]]),
 		]).toEqual([declaration, undefined]);
 	}
 	expect(
 		[
-			'package main\n\nvar version int\n',
-			'package main\n\nvar version = true\n',
-			'package main\n\nvar version = 1\n',
+			`\
+package main
+
+var version int
+`,
+			`\
+package main
+
+var version = true
+`,
+			`\
+package main
+
+var version = 1
+`,
 		].map(source => unsettableVersion([['main.go', source], ['bindata.go', undefined]])),
 	).toEqual([undefined, undefined, { kind: 'var', type: 'int', file: 'main.go' }]);
 	for (const file of ['version_windows.go', 'v_linux_arm64.go', 'cmd/x/version_amd64.go']) {
@@ -269,12 +553,24 @@ test('Go files outside the main package build do not decide main.version, and al
 	for (const file of ['linux.go', 'version_tools.go', 'cmd/x_windows/version.go']) {
 		expect([file, unsettableVersion([[file, declared]])]).toEqual([file, { kind: 'var', type: 'int', file }]);
 	}
-	expect(unsettableVersion([['doc.go', 'package other\n\nvar version = 1\n']])).toBeUndefined();
+	expect(unsettableVersion([['doc.go', `\
+package other
+
+var version = 1
+`]])).toBeUndefined();
 	expect(unsettableVersion([['main.go', declared]])).toEqual({ kind: 'var', type: 'int', file: 'main.go' });
 	expect(
 		unsettableVersion([
-			['main.go', 'package main\n\nvar version V\n'],
-			['types.go', 'package main\n\ntype V = string\n'],
+			['main.go', `\
+package main
+
+var version V
+`],
+			['types.go', `\
+package main
+
+type V = string
+`],
 		]),
 	).toBeUndefined();
 	expect(goMainSources(['go.mod', 'main.go', 'gen.go', '_old.go', '.#main.go', 'cmd/_x/main.go'])).toEqual([
@@ -285,15 +581,33 @@ test('Go files outside the main package build do not decide main.version, and al
 
 test('a Go binary names the file that declares an unsettable main.version', () => {
 	const source: Snapshot = {
-		...snapshot({ 'go.mod': 'module github.com/octo/example\n\ngo 1.26\n' }, [
+		...snapshot({ 'go.mod': `\
+module github.com/octo/example
+
+go 1.26
+` }, [
 			'cmd/tool/main.go',
 			'cmd/tool/version.go',
 			'cmd/other/main.go',
 		]),
 		goSources: {
-			'cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
-			'cmd/tool/version.go': 'package main\n\nconst version = "dev"\n',
-			'cmd/other/main.go': 'package main\n\nvar version = "dev"\n\nfunc main() {}\n',
+			'cmd/tool/main.go': `\
+package main
+
+func main() {}
+`,
+			'cmd/tool/version.go': `\
+package main
+
+const version = "dev"
+`,
+			'cmd/other/main.go': `\
+package main
+
+var version = "dev"
+
+func main() {}
+`,
 		},
 	};
 	expect(
@@ -304,7 +618,11 @@ test('a Go binary names the file that declares an unsettable main.version', () =
 
 test('a Go package with an unread or symlinked source leaves main.version = true unresolved', () => {
 	const source: Snapshot = {
-		...snapshot({ 'go.mod': 'module github.com/octo/example\n\ngo 1.26\n' }, [
+		...snapshot({ 'go.mod': `\
+module github.com/octo/example
+
+go 1.26
+` }, [
 			'cmd/read/main.go',
 			'cmd/unread/main.go',
 			'cmd/unread/bindata.go',
@@ -312,9 +630,21 @@ test('a Go package with an unread or symlinked source leaves main.version = true
 		]),
 		links: ['cmd/linked/shared.go'],
 		goSources: {
-			'cmd/read/main.go': 'package main\n\nvar version = true\n',
-			'cmd/unread/main.go': 'package main\n\nvar version = true\n',
-			'cmd/linked/main.go': 'package main\n\nvar version = true\n',
+			'cmd/read/main.go': `\
+package main
+
+var version = true
+`,
+			'cmd/unread/main.go': `\
+package main
+
+var version = true
+`,
+			'cmd/linked/main.go': `\
+package main
+
+var version = true
+`,
 		},
 	};
 	expect(
@@ -333,8 +663,18 @@ test('Go packages that share a binary name stay candidates, and the proposal tak
 			'b/cmd/tool/main.go',
 		]),
 		goSources: {
-			'a/cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
-			'b/cmd/tool/main.go': 'package main\n\nvar version int\n\nfunc main() {}\n',
+			'a/cmd/tool/main.go': `\
+package main
+
+func main() {}
+`,
+			'b/cmd/tool/main.go': `\
+package main
+
+var version int
+
+func main() {}
+`,
 		},
 	};
 	const found = binaryCandidates(source, discover(source));

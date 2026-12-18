@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
 import { matchesPattern } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const prepareOperation = 'prepare';
 export const releaseOperation = 'release';
@@ -8,7 +9,7 @@ export const reservedOperations = [prepareOperation, releaseOperation] as const;
 export type ReservedOperation = (typeof reservedOperations)[number];
 export const observedWorkflowPrefix = 'observe-';
 export const observedReleaseWorkflowName = `${observedWorkflowPrefix}${releaseOperation}`;
-export const observedReleaseWorkflowWithSuffix = new RegExp(`^${observedReleaseWorkflowName}-[0-9]+$`);
+export const observedReleaseWorkflowWithSuffix = re2(`^${observedReleaseWorkflowName}-[0-9]+$`);
 export function isLegacyReleaseWorkflow(name: string): boolean {
 	return name === observedReleaseWorkflowName || observedReleaseWorkflowWithSuffix.test(name);
 }

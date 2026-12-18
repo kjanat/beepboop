@@ -192,15 +192,34 @@ test('a module whose tags diverge from the other stream gets no proposal', () =>
 	expect(companionProposals(choices(), snapshot(), inventory)).toEqual([]);
 });
 
+test('companion tag discovery ignores YAML comments', () => {
+	const proposal = (run: string) =>
+		companionProposals(
+			choices(),
+			snapshot({
+				files: { '.github/workflows/release.yml': `jobs: { release: { steps: [{ run: "${run}" }] } } # go/v{version}` },
+			}),
+			inventory,
+		);
+	expect(proposal('git tag rshellcheck-v{version}')).toEqual([]);
+	expect(proposal('git tag rshellcheck-v{version} && git tag go/v{version}')).toHaveLength(1);
+});
+
 test('a script that builds both tags gets a proposal', () => {
-	const files = { '.github/release/release.py': 'tag = f"rshellcheck-v{version}"\ncompanion = f"go/v{version}"\n' };
+	const files = { '.github/release/release.py': `\
+tag = f"rshellcheck-v{version}"
+companion = f"go/v{version}"
+` };
 	const [note] = companionProposals(choices(), snapshot({ files }), inventory);
 	expect(note).toContain('`.github/release/release.py` refers to `go/v<version>` and `rshellcheck-v<version>`');
 });
 
 test('a file that mentions only one of the tags, or Go sources, gets no proposal', () => {
 	const only = { 'release.sh': 'git tag "go/v${version}"\n' };
-	const code = { 'go/go.mod': 'module x/go/v2\n', 'go/main.go': 'import "x/go/v2"\n"rshellcheck-v1"\n' };
+	const code = { 'go/go.mod': 'module x/go/v2\n', 'go/main.go': `\
+import "x/go/v2"
+"rshellcheck-v1"
+` };
 	expect(companionProposals(choices(), snapshot({ files: only }), inventory)).toEqual([]);
 	expect(companionProposals(choices(), snapshot({ files: code }), inventory)).toEqual([]);
 });

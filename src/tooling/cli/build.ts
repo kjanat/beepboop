@@ -28,7 +28,7 @@ await main(Effect.gen(function*() {
 			clean: false,
 			dts: false,
 			outExtensions: () => ({ js: '.js' }),
-			deps: { neverBundle: [/^bun:/], onlyImport: ['@kjanat/dreamcli', /^bun:/] },
+			deps: { neverBundle: [/^bun:/], onlyImport: ['@kjanat/dreamcli', '@kjanat/re2-wasm', /^bun:/] },
 		})
 	);
 	yield* attemptPromise(() => chmod(`${directory}/cli.js`, 0o755));

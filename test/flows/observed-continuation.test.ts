@@ -31,7 +31,14 @@ async function observed(count = 1) {
 		'.github/beepboop.json': JSON.stringify(config),
 		'.github/workflows/publish.yml': publishWorkflow,
 		'.github/workflows/check.yml':
-			'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n',
+			`\
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: true
+`,
 		'.github/workflows/follow.yml': publishWorkflow,
 	});
 	world.npm.publish('widget', '1.0.0');

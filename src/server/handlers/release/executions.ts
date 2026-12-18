@@ -18,6 +18,7 @@ import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import { readExistingReleaseById } from '@/github/release-resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { approvalModeOfPublishRequest } from '@/release/domain/execution/approval-mode.ts';
 import {
 	createExecution,
@@ -29,7 +30,7 @@ import { backfillSource } from '@/release/domain/execution-facts.ts';
 import { admin } from '@/server/handlers/kit.ts';
 import { executionViewOf, executionViewsOf } from '@/server/handlers/release/execution-view.ts';
 
-const shortId = /^[0-9a-f]{8,63}$/;
+const shortId = re2(/^[0-9a-f]{8,63}$/);
 
 function execution(
 	service: AutomationService,
@@ -197,7 +198,7 @@ export const executionEndpoints = {
 						return { url: result.success.url, delivery: 'direct' as const, autoMerge: false };
 					}
 					// A rejected branch rule is explicit. An ambiguous write or stale head must not create a second change.
-					if (!/GH006|GH013|protected branch|repository rule violations/i.test(result.failure.message)) {
+					if (!re2(/GH006|GH013|protected branch|repository rule violations/i).test(result.failure.message)) {
 						return yield* result.failure;
 					}
 				}

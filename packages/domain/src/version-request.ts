@@ -5,6 +5,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
 import { matchesPattern, safeDecode, strictStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const semanticVersionIncrements = ['patch', 'minor', 'major'] as const;
 export type SemanticVersionIncrement = (typeof semanticVersionIncrements)[number];
@@ -73,8 +74,10 @@ export function nextVersion(current: string, request: VersionRequest): Effect.Ef
 			if (!pre) return yield* precondition('A stable version requires a prerelease');
 			target = core;
 		} else if (request.bump === 'next') {
-			if (!pre || !/\.\d+$/.test(pre)) return yield* precondition('Prerelease increment requires a numeric counter');
-			target = `${core}-${pre.replace(/\d+$/, counter => String(BigInt(counter) + 1n))}`;
+			if (!pre || !re2(/\.\d+$/).test(pre)) {
+				return yield* precondition('Prerelease increment requires a numeric counter');
+			}
+			target = `${core}-${pre.replace(re2(/\d+$/), counter => String(BigInt(counter) + 1n))}`;
 		} else {
 			if (pre) return yield* precondition('Choose next, stable, or an explicit version for a prerelease');
 			const values = core.split('.').map(BigInt);

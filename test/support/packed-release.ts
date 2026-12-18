@@ -37,7 +37,8 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 
-export const prepareWorkflow = `name: Prepare
+export const prepareWorkflow = `\
+name: Prepare
 on:
   workflow_dispatch:
     inputs:
@@ -136,7 +137,11 @@ export async function packedRelease(
 	const pushed = world.github.push(repository, {
 		'.github/beepboop.json': jsonFile(configuration, '\t'),
 		'.github/workflows/prepare.yml': prepareWorkflow,
-		...(companionModule === undefined ? {} : { 'go/go.mod': `module ${companionModule}\n\ngo 1.26\n` }),
+		...(companionModule === undefined ? {} : { 'go/go.mod': `\
+module ${companionModule}
+
+go 1.26
+` }),
 	}, 'Prepare in the workflow');
 	const checkout = materialize(filesAt(repository, pushed.sha));
 	const scratch = mkdtempSync(join(tmpdir(), 'beepboop-refs-'));
@@ -214,9 +219,13 @@ export async function packedRelease(
 		const local = signing && !signing.signer ? signing.key : undefined;
 		writeFileSync(
 			gitconfig,
-			`[url "${origin}"]\n\tinsteadOf = https://github.com/${repository.name}.git\n${
-				local ? `[user]\n\tsigningkey = ${local.fingerprint}\n` : ''
-			}`,
+			`\
+[url "${origin}"]
+\tinsteadOf = https://github.com/${repository.name}.git
+${local ? `\
+[user]
+\tsigningkey = ${local.fingerprint}
+` : ''}`,
 		);
 		gitOutput(scratch, ['init', '--bare', origin]);
 		// Mirror tags already published through the fake GitHub API into its Git transport.

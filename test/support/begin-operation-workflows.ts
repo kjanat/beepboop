@@ -1,4 +1,5 @@
-export const handWrittenReleaseWorkflowBeginningPromote = `# Beepboop-approved dispatch pipeline.
+export const handWrittenReleaseWorkflowBeginningPromote = `\
+# Beepboop-approved dispatch pipeline.
 #
 #   beepboop ── register approved release
 #     └─ verify ── cargo test

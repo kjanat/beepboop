@@ -3,6 +3,7 @@ import { parse } from 'csv-parse/sync';
 import { Effect, Schema } from 'effect';
 import { runWarning } from '@/host/workflow-commands.ts';
 import { decodeSync, matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
 export const assetManifestFormats = ['auto', 'nl-sv', 'csv', 'tsv', 'json', 'ndjson'] as const;
 export type AssetManifestFormat = (typeof assetManifestFormats)[number];
@@ -22,7 +23,7 @@ const nonblank = refined(
 );
 const filename = refined(
 	nonblank,
-	value => !/[\\/]/.test(value) && value !== '.' && value !== '..',
+	value => !re2(/[\\/]/).test(value) && value !== '.' && value !== '..',
 	'Expected a filename',
 );
 const entry = strictStruct({
@@ -69,9 +70,9 @@ function records(input: string, format: RecordFormat): unknown {
 		case 'json':
 			return JSON.parse(input);
 		case 'ndjson':
-			return input.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+			return splitFields(input, re2(/\r?\n/)).filter(line => line.trim()).map(line => JSON.parse(line));
 		case 'nl-sv':
-			return input.split(/\r?\n/).filter(line => line.trim()).map(asset => ({ asset }));
+			return splitFields(input, re2(/\r?\n/)).filter(line => line.trim()).map(asset => ({ asset }));
 	}
 }
 
@@ -86,9 +87,9 @@ function detectFormat(input: string, manifestPath: string): RecordFormat {
 	if (text.startsWith('{')) return 'ndjson';
 
 	// A delimiter inside a quoted filename belongs to the field.
-	const delimiter = text.replace(/"(?:[^"]|"")*"/g, '').match(/[,\t]/)?.[0];
+	const delimiter = re2(/[,\t]/).exec(text.replace(re2(/"(?:[^"]|"")*"/g), ''))?.[0];
 	if (delimiter === '\t') return 'tsv';
-	if (delimiter === ',' || /^"/m.test(text)) return 'csv';
+	if (delimiter === ',' || re2(/^"/m).test(text)) return 'csv';
 	return 'nl-sv';
 }
 
@@ -97,7 +98,7 @@ export function parseAssetManifest(
 	format: AssetManifestFormat = 'auto',
 	manifestPath = '',
 ): AssetManifestEntry[] {
-	const source = input.replace(/^\uFEFF/, '');
+	const source = input.replace(re2(/^\uFEFF/), '');
 	const entries = decodeSync(
 		manifest,
 		records(source, format === 'auto' ? detectFormat(source, manifestPath) : format),
@@ -115,7 +116,7 @@ export function parseAssetManifest(
 		const label = item.label ?? item.displayname;
 		parsed.push({
 			asset: item.asset,
-			...(item.sha256 === undefined ? {} : { sha256: item.sha256.toLowerCase().replace(/^sha256:/, '') }),
+			...(item.sha256 === undefined ? {} : { sha256: item.sha256.toLowerCase().replace(re2(/^sha256:/), '') }),
 			...(label === undefined ? {} : { label }),
 			...(item.name === undefined ? {} : { name: item.name }),
 		});

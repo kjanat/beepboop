@@ -1,14 +1,15 @@
 import { Predicate } from 'effect';
-import { cargoDiscoverer, cargoRequirementAllows } from '@/discovery/domain/managers/cargo.ts';
-import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { cargoDiscoverer, cargoRequirementAllows, dependencyTables } from '@/discovery/domain/managers/cargo.ts';
+import { object, patchToml, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 type VersionChange = { before: string; after: string };
 type PackageChange = VersionChange & { name: string };
-const isManifest = (path: string) => /(?:^|\/)Cargo\.toml$/.test(path);
+const isManifest = (path: string) => re2(/(?:^|\/)Cargo\.toml$/).test(path);
 
 function withoutVersion(value: unknown): Record<string, unknown> {
 	const { version: _, ...rest } = object(value);
@@ -22,15 +23,6 @@ function withoutVersions(manifest: Record<string, unknown>) {
 		package: withoutVersion(manifest.package),
 		workspace: { ...workspace, package: withoutVersion(workspace.package) },
 	};
-}
-
-function dependencyTables(manifest: Record<string, unknown>, includeWorkspace = true, includeDev = true) {
-	const sections = ['dependencies', 'build-dependencies'];
-	if (includeDev) sections.push('dev-dependencies');
-	const workspace = includeWorkspace ? [object(manifest.workspace)] : [];
-	return [manifest, ...workspace, ...Object.values(object(manifest.target)).map(object)].flatMap(table =>
-		sections.map(key => object(table[key]))
-	);
 }
 
 function restoreLocalRequirements(
@@ -49,7 +41,7 @@ function restoreLocalRequirements(
 			const change = target.escaped ? undefined : byPath.get(target.path);
 			if (!change) return true;
 			const prior = object(previous[index]?.[name]);
-			const prefix = typeof prior.version === 'string' ? prior.version.match(/^[~^=]/)?.[0] ?? '' : '';
+			const prefix = typeof prior.version === 'string' ? re2(/^[~^=]/).exec(prior.version)?.[0] ?? '' : '';
 			if (prior.version !== prefix + change.before || next.version !== prefix + change.after) return false;
 			next.version = prior.version;
 			return true;
@@ -115,7 +107,7 @@ function cargoWorkspace(snapshot: Snapshot, path: string, manifest: Record<strin
 	const explicit = object(manifest.package).workspace;
 	if (typeof explicit === 'string') {
 		const target = walkRelative(base, explicit);
-		if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(explicit)) return;
+		if (target.escaped || re2(/^(?:[/\\]|[A-Za-z]:)/).test(explicit)) return;
 		const root = tomlTable(snapshot.files[manifestPath(target.path)]);
 		if (root?.workspace) return { directory: target.path, workspace: object(root.workspace) };
 		return;
@@ -200,7 +192,7 @@ export function localCargoGraph(
 				const location = resolved.path;
 				if (typeof location !== 'string') continue;
 				const target = walkRelative(inherited && owner ? owner.directory : base, location);
-				if (target.escaped || /^(?:[/\\]|[A-Za-z]:)/.test(location)) complete = false;
+				if (target.escaped || re2(/^(?:[/\\]|[A-Za-z]:)/).test(location)) complete = false;
 				else {
 					const manifest = manifestPath(target.path);
 					// An unused patch removes only this edge. The same crate may
@@ -321,19 +313,5 @@ export function updateCargoLock(
 	}
 	if (lock.root) lock.root = entries[0];
 	if (Array.isArray(lock.package)) lock.package = entries.slice(lock.root ? 1 : 0);
-	const next = source.split(/(?=^(?:\[\[package\]\]|\[root\])[ \t]*\r?$)/m).map(block => {
-		const table = tomlTable(block);
-		const entry = object(Array.isArray(table?.package) ? table.package[0] : table?.root);
-		const change = typeof entry.name === 'string' && entry.source === undefined
-				&& applicable.get(entry.name)?.before === entry.version
-			? applicable.get(entry.name)
-			: undefined;
-		return change
-			? block.replace(/^(version[ \t]*=[ \t]*["'])[^"'\r\n]+(["'])/m, (_, prefix, tail) => prefix + change.after + tail)
-			: block;
-	}).join('').replace(
-		/(["'])([\w-]+ [^"'\r\n ]+)\1/g,
-		(match, quote, ref) => refs.has(ref) ? quote + refs.get(ref) + quote : match,
-	);
-	return structurallyEqual(tomlTable(next), lock) ? next : undefined;
+	return patchToml(source, lock);
 }

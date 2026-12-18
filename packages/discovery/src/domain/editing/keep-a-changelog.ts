@@ -3,11 +3,12 @@ import { remark } from 'remark';
 import { validTagPrefix } from '@/domain/catalog.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { bareSemverPattern, compareVersions } from '@/domain/semver.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const markdown = remark().freeze();
 const unreleasedHeading = '## [Unreleased]';
-const datedReleaseHeading = /^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?$/;
-const unreleasedComparison = /^(\/[^/]+\/[^/]+\/compare\/)(.+)\.\.\.HEAD$/;
+const datedReleaseHeading = re2(/^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?$/);
+const unreleasedComparison = re2(/^(\/[^/]+\/[^/]+\/compare\/)(.+)\.\.\.HEAD$/);
 
 export function rotateKeepAChangelog(source: string, version: string, utcDate: string) {
 	const { children } = markdown.parse(source);
@@ -24,7 +25,7 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 		|| headings.slice(1).some(heading => heading.text === unreleasedHeading)
 		|| !previous
 	) return Result.fail(precondition('Expected one Unreleased heading followed by a dated release'));
-	const priorVersion = previous.text.match(datedReleaseHeading)?.[1];
+	const priorVersion = datedReleaseHeading.exec(previous.text)?.[1];
 	if (!priorVersion || !bareSemverPattern.test(priorVersion)) {
 		return Result.fail(precondition('Expected a dated release after Unreleased'));
 	}
@@ -33,7 +34,7 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	const [comparison, duplicate] = definitions.filter(node => node.identifier === 'unreleased');
 	const comparisonStart = comparison?.position?.start.offset, comparisonEnd = comparison?.position?.end.offset;
 	const url = comparison ? URL.parse(comparison.url) : null;
-	const [, comparePath, priorTag] = url?.pathname.match(unreleasedComparison) ?? [];
+	const [, comparePath, priorTag] = unreleasedComparison.exec(url?.pathname ?? '') ?? [];
 	if (
 		!comparison || duplicate || comparisonStart === undefined || comparisonEnd === undefined
 		|| comparisonStart <= previous.end
@@ -45,12 +46,12 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	url.hash = '';
 	const compareUrl = url.href;
 	const tagPrefix = priorTag.slice(0, -priorVersion.length);
-	if (!validTagPrefix(tagPrefix) || /\d$/.test(tagPrefix)) {
+	if (!validTagPrefix(tagPrefix) || re2(/\d$/).test(tagPrefix)) {
 		return Result.fail(precondition('The Unreleased comparison link has an invalid or ambiguous tag prefix'));
 	}
 
 	const releaseLinks = definitions.filter(node => node.identifier === version.toLowerCase());
-	const matchingHeadings = headings.filter(heading => heading.text.match(datedReleaseHeading)?.[1] === version);
+	const matchingHeadings = headings.filter(heading => datedReleaseHeading.exec(heading.text)?.[1] === version);
 	if (priorVersion === version) {
 		const [releaseLink, duplicateReleaseLink] = releaseLinks;
 		const tagPath = `${comparePath.slice(0, -'compare/'.length)}releases/tag/${priorTag}`;
@@ -67,9 +68,6 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	}
 	if (releaseLinks.length || matchingHeadings.length || compareVersions(version, priorVersion) <= 0) {
 		return Result.fail(precondition('The changelog already contains this version or a newer release'));
-	}
-	if (source.slice(unreleased.end, previous.start).trim() === '') {
-		return Result.fail(precondition('The Unreleased section has no notes to release'));
 	}
 
 	const lineEnding = source.slice(unreleased.end).startsWith('\r\n') ? '\r\n' : '\n';

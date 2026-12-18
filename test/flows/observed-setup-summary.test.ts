@@ -20,7 +20,14 @@ test('observed release publishing is described without inventing tag triggers or
 	const files = {
 		'package.json': JSON.stringify({ name: 'example', version: '1.0.0', private: false }),
 		'.github/workflows/publish.yml':
-			'on: { release: { types: [published] } }\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
+			`\
+on: { release: { types: [published] } }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`,
 	};
 	const snapshot: Snapshot = {
 		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
@@ -58,7 +65,8 @@ test('observed release publishing is described without inventing tag triggers or
 function cargoSnapshot(): Snapshot {
 	const names = ['tool-error', 'tool-core', 'tool-output', 'tool-complete', 'tool'];
 	const files: Record<string, string> = {
-		'Cargo.toml': `[workspace]
+		'Cargo.toml': `\
+[workspace]
 members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
@@ -69,7 +77,8 @@ readme = "README.md"
 `,
 		'LICENSE': 'MIT license text',
 		'README.md': '# Example',
-		'.github/workflows/publish.yml': `on:
+		'.github/workflows/publish.yml': `\
+on:
   push:
     tags: ["v[0-9]*"]
 jobs:
@@ -86,7 +95,8 @@ jobs:
 `,
 	};
 	for (const name of names) {
-		files[`crates/${name}/Cargo.toml`] = `[package]
+		files[`crates/${name}/Cargo.toml`] = `\
+[package]
 name = "${name}"
 version.workspace = true
 license.workspace = true
@@ -295,7 +305,8 @@ test('adoption distinguishes missing publisher bindings, access failures and reg
 
 test('adoption verifies environment variables, secret availability and OIDC permissions', async () => {
 	const snapshot = cargoSnapshot();
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v[0-9]*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v[0-9]*'] } }
 jobs:
   publish:
     environment: \${{ vars.RELEASE_ENV }}
@@ -331,7 +342,8 @@ jobs:
 	).toBe(true);
 	access.newActionsSettingsReader = () => testActionsSettings(() => null, 'example/tool');
 	delete snapshot.files['.github/workflows/publish.yml'];
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v[0-9]*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v[0-9]*'] } }
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -368,7 +380,8 @@ test('trusted publisher pagination never sends the Worker credential off crates.
 
 test('adoption checks organization secret pagination after environment and repository scopes', async () => {
 	const snapshot = cargoSnapshot();
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v[0-9]*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v[0-9]*'] } }
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -401,7 +414,8 @@ jobs:
 
 test('each publishing job checks only its selected crate and environment', async () => {
 	const snapshot = cargoSnapshot();
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v*'] } }
 jobs:
   core:
     environment: core
@@ -447,7 +461,8 @@ jobs:
 
 function reusableCargoSnapshot(): Snapshot {
 	const snapshot = cargoSnapshot();
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v*'] } }
 jobs:
   publish:
     strategy:
@@ -463,7 +478,8 @@ jobs:
     secrets:
       caller_token: \${{ secrets.OWNER_TOKEN }}
 `;
-	snapshot.files['.github/workflows/wrapper.yml'] = `on:
+	snapshot.files['.github/workflows/wrapper.yml'] = `\
+on:
   workflow_call:
     inputs:
       crate: { type: string }
@@ -477,7 +493,8 @@ jobs:
     secrets:
       registry_token: \${{ secrets.caller_token }}
 `;
-	snapshot.files['.github/workflows/cargo.yml'] = `on:
+	snapshot.files['.github/workflows/cargo.yml'] = `\
+on:
   workflow_call:
     inputs:
       crate: { type: string }
@@ -543,7 +560,9 @@ test('nested reusable publishers preserve matrix inputs, secret aliases, permiss
 		snapshot.files['.github/workflows/publish.yml']?.replace('id-token: write', 'contents: read') ?? '';
 	snapshot.files['.github/workflows/cargo.yml'] = snapshot.files['.github/workflows/cargo.yml']?.replace(
 		'    environment:',
-		'    permissions: { id-token: write }\n    environment:',
+		`\
+    permissions: { id-token: write }
+    environment:`,
 	) ?? '';
 	const denied = await checkedCargo(access, snapshot);
 	expect(denied.publishingChecks?.filter(check => check.message.includes('needs id-token: write'))).toHaveLength(2);
@@ -564,7 +583,10 @@ test('reusable environment secrets require forwarding before taking precedence',
 		const snapshot = reusableCargoSnapshot();
 		if (forwarding === 'missing') {
 			snapshot.files['.github/workflows/wrapper.yml'] = snapshot.files['.github/workflows/wrapper.yml']?.replace(
-				'    secrets:\n      registry_token: ${{ secrets.caller_token }}\n',
+				`\
+    secrets:
+      registry_token: \${{ secrets.caller_token }}
+`,
 				'',
 			) ?? '';
 		} else if (forwarding === 'inherit') {
@@ -609,7 +631,8 @@ test('customized setup exposes publishing prerequisites in notes and its PR body
 
 test('matrix step guards restrict publisher bindings to the crates actually published in each environment', async () => {
 	const snapshot = cargoSnapshot();
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v*'] } }
 jobs:
   publish:
     strategy:
@@ -680,8 +703,14 @@ test.each(['string', 'boolean', 'number'])(
 		const original = await checkedCargo(missingCrates(), snapshot);
 		snapshot.files['.github/workflows/cargo.yml'] = snapshot.files['.github/workflows/cargo.yml']?.replace(
 			'    inputs:\n',
-			`    inputs:\n      enabled: { type: ${type} }\n`,
-		).replace('  publish:\n', '  publish:\n    if: ${{ inputs.enabled }}\n') ?? '';
+			`\
+    inputs:
+      enabled: { type: ${type} }
+`,
+		).replace('  publish:\n', `\
+  publish:
+    if: \${{ inputs.enabled }}
+`) ?? '';
 		const checks = await Effect.runPromise(checkPublishing(snapshot, inventory, original.choices, missingCrates()));
 		expect(checks.some(check => check.subject.includes(' / publish'))).toBe(false);
 		expect(checks.some(check => check.message.includes('returned 404'))).toBe(true);
@@ -698,7 +727,8 @@ test.each([
 	const snapshot = cargoSnapshot();
 	const inventory = discover(snapshot);
 	const original = await checkedCargo(missingCrates(), snapshot);
-	snapshot.files['.github/workflows/publish.yml'] = `on: { push: { tags: ['v*'] } }
+	snapshot.files['.github/workflows/publish.yml'] = `\
+on: { push: { tags: ['v*'] } }
 jobs:
   publish:
     strategy:
@@ -730,10 +760,20 @@ test.each(['false', '0'])('reusable guards keep string input %s truthy', async v
 	const snapshot = reusableCargoSnapshot();
 	snapshot.files['.github/workflows/cargo.yml'] = snapshot.files['.github/workflows/cargo.yml']?.replace(
 		'    inputs:\n',
-		`    inputs:\n      enabled: { type: string, default: '${value}' }\n`,
-	).replace('  publish:\n', '  publish:\n    if: ${{ inputs.enabled }}\n')
-		.replace('      - uses:', '      - if: ${{ inputs.enabled }}\n        uses:')
-		.replace('      - run:', '      - if: ${{ inputs.enabled }}\n        run:') ?? '';
+		`\
+    inputs:
+      enabled: { type: string, default: '${value}' }
+`,
+	).replace('  publish:\n', `\
+  publish:
+    if: \${{ inputs.enabled }}
+`)
+		.replace('      - uses:', `\
+      - if: \${{ inputs.enabled }}
+        uses:`)
+		.replace('      - run:', `\
+      - if: \${{ inputs.enabled }}
+        run:`) ?? '';
 	const access = registeredCrates();
 	access.newActionsSettingsReader = () => testActionsSettings(() => ({ name: 'available' }), 'example/tool');
 	const plan = await checkedCargo(access, snapshot);

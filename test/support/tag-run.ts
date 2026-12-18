@@ -32,7 +32,9 @@ export async function beginTagRun(
 	config.streams.main.release.workflow.publications = [];
 	const sha = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(config),
-		'.github/workflows/release.yml': `name: Release\n${runWorkflow("{ push: { tags: ['v*'] } }", 'npm publish')}`,
+		'.github/workflows/release.yml': `\
+name: Release
+${runWorkflow("{ push: { tags: ['v*'] } }", 'npm publish')}`,
 	}, 'Configure tag observation').sha;
 	repository.refs.set('tags/v1.2.0', sha);
 	const ready = await world.run(

@@ -11,6 +11,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 interface Entry {
 	repository: string;
@@ -30,8 +31,8 @@ function entries(source: string): Result.Result<Entry[], DomainError> {
 			if (typeof repo !== 'string') return yield* Result.fail(precondition('Expected hook repository URL'));
 			const url = URL.parse(repo);
 			if (url?.origin !== 'https://github.com' || repo !== `${url.origin}${url.pathname}`) continue;
-			const path = url.pathname.slice(1).replace(/\/$/, '');
-			const repository = path.endsWith('/.git') ? path : path.replace(/\.git$/, '');
+			const path = url.pathname.slice(1).replace(re2(/\/$/), '');
+			const repository = path.endsWith('/.git') ? path : path.replace(re2(/\.git$/), '');
 			if (!repositoryNamePattern.test(repository)) continue;
 			const rev = item.get('rev', true);
 			if (!isScalar(rev) || typeof rev.value !== 'string' || !rev.range) {
@@ -86,7 +87,7 @@ export function planHookUpdates(snapshot: Snapshot, release: HookRelease): Effec
 					? `'${target.replaceAll("'", "''")}'`
 					: original.startsWith('"')
 					? JSON.stringify(target)
-					: /^[A-Za-z0-9_./-]+$/.test(target)
+					: re2(/^[A-Za-z0-9_./-]+$/).test(target)
 					? target
 					: JSON.stringify(target);
 				after = after.slice(0, range[0]) + replacement + after.slice(range[1]);

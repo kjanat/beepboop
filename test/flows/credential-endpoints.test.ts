@@ -154,7 +154,15 @@ test('triage delivers only its granted credential to the configured default-bran
 			},
 		}),
 		'.github/workflows/triage.yml':
-			'name: Triage\non: { issues: { types: [opened] } }\njobs:\n  triage:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ready\n',
+			`\
+name: Triage
+on: { issues: { types: [opened] } }
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ready
+`,
 	}, 'Configure triage');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);

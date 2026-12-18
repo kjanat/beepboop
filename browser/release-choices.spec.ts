@@ -8,7 +8,8 @@ test('a stream change disables the previous release and a revised plan requires 
 	let submitted = false;
 	await page.route('**/choice-fixture', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
+		body: `\
+<!doctype html>
 <form class="selection"><select name="stream"><option selected>main</option><option>nightly</option></select><button>Apply stream</button></form>
 <form data-action="release-prepare" data-source-sha="${source}" data-repository="example/repo">
 <input type="hidden" name="repositoryId" value="1"><input type="hidden" name="stream" value="main">
@@ -57,10 +58,9 @@ async function approval(page: Page, mode: 'automatic' | 'manual', readiness: App
 	const automatic = mode === 'automatic';
 	await page.route('**/approval-fixture', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
-<form data-action="publish" data-repository="example/repo" data-repository-id="1" data-stream="main" ${
-	automatic ? 'data-automatic="true"' : ''
-}>
+		body: `\
+<!doctype html>
+<form data-action="publish" data-repository="example/repo" data-repository-id="1" data-stream="main" ${automatic ? 'data-automatic="true"' : ''}>
 <input type="hidden" name="id" value="${release.id}">
 <input type="hidden" name="sourceSha" value="${release.sourceSha}">
 <input type="hidden" name="force" value="false">
@@ -145,7 +145,8 @@ test('choose a PR commit without typing a SHA, then land on its run with the hea
 	await page.setViewportSize({ width: 320, height: 680 });
 	await page.route('**/release-options', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
+		body: `\
+<!doctype html>
 <form data-action="start-set"><input type="hidden" name="preparationId" value="prep">
 <button>Choose release commit</button></form><script type="module" src="/app.js"></script>`,
 	}));
@@ -172,7 +173,8 @@ test('choose a PR commit without typing a SHA, then land on its run with the hea
 	});
 	await page.route('**/executions?*', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
+		body: `\
+<!doctype html>
 <div style="height:120vh"></div><details class="stage-detail"><summary>Build run</summary>
 <article class="execution-card" id="build">Ready</article></details><div style="height:120vh"></div>
 <script type="module" src="/app.js"></script>`,
@@ -198,7 +200,8 @@ test('cancel release confirms the scope while cancel run still targets one execu
 	const requests: unknown[] = [];
 	await page.route('**/cancel-fixture', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
+		body: `\
+<!doctype html>
 <form data-action="cancel" data-target="example/repo / main version 1.0.0">
 <input type="hidden" name="id" value="publish"><input type="hidden" name="scope" value="release">
 <button>Cancel release</button></form>
@@ -244,12 +247,14 @@ async function releaseChecks(page: Page, card: 'live' | 'historical', checks: Ap
 	if (card === 'live') return approval(page, 'automatic', { pending: checks, failed: [], blocked: [] });
 	const rows = checks.map(({ checkName, checkSource, runId }) => {
 		const source = checkSource ? `data-check-source="${checkSource}"` : '';
-		return `<li data-release-check="${checkName}" ${source}>
+		return `\
+<li data-release-check="${checkName}" ${source}>
 <a href="https://github.com/example/repo/actions/runs/${runId}">Deploy Site / ${checkName}</a></li>`;
 	});
 	await page.route('**/history-fixture', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>
+		body: `\
+<!doctype html>
 <details data-release-check-history open><summary>Checks this release waited for</summary>
 <form data-repository-id="1" data-stream="main"><ul class="approval-status">${rows.join('')}</ul></form>
 </details><script type="module" src="/app.js"></script>`,
@@ -333,12 +338,12 @@ test('Finish cancellation after a reload confirms the stop without sending Retry
 	const requests: unknown[] = [];
 	await page.route('**/unfinished-stop', route => route.fulfill({
 		contentType: 'text/html',
-		body: `<!doctype html>${
-			requests.length ? '<p>Cancelled</p>' : `
+		body: `\
+<!doctype html>${requests.length ? '<p>Cancelled</p>' : `\
+
 <p>Could not identify the publication targets of GitHub runs 9321.</p>
 <form data-action="cancel"><input type="hidden" name="id" value="publish">
-<input type="hidden" name="scope" value="finish"><button>Finish cancellation</button></form>`
-		}
+<input type="hidden" name="scope" value="finish"><button>Finish cancellation</button></form>`}
 <script type="module" src="/app.js"></script>`,
 	}));
 	await page.route('**/api/executions/*', route => {

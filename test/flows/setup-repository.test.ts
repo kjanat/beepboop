@@ -44,7 +44,12 @@ eachWorld(created => {
 
 function toolRepository(): Repository {
 	return world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 	});
 }
@@ -251,12 +256,41 @@ test('a repository whose stored choices are not in beepboop.json gets one setup 
 function engineRepository(): Repository {
 	return world.github.create('octo/engine', {
 		'Cargo.toml':
-			'[workspace]\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nengine = { path = "crates/engine", version = "1.0.0" }\nuzers = "0.12"\nrustix = { version = "1", features = ["fs", "process"] }\n',
+			`\
+[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+engine = { path = "crates/engine", version = "1.0.0" }
+uzers = "0.12"
+rustix = { version = "1", features = ["fs", "process"] }
+`,
 		'crates/engine/Cargo.toml':
-			'[package]\nname = "engine"\nversion = "1.0.0"\nedition = "2024"\n\n[dependencies]\nuzers.workspace = true\nrustix.workspace = true\n',
+			`\
+[package]
+name = "engine"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+uzers.workspace = true
+rustix.workspace = true
+`,
 		'crates/engine/src/lib.rs': '',
 		'crates/cli/Cargo.toml':
-			'[package]\nname = "engine-cli"\nversion = "1.0.0"\nedition = "2024"\n\n[[bin]]\nname = "engine"\npath = "src/main.rs"\n\n[dependencies]\nengine.workspace = true\n',
+			`\
+[package]
+name = "engine-cli"
+version = "1.0.0"
+edition = "2024"
+
+[[bin]]
+name = "engine"
+path = "src/main.rs"
+
+[dependencies]
+engine.workspace = true
+`,
 		'crates/cli/src/main.rs': 'fn main() {}\n',
 	});
 }
@@ -290,7 +324,11 @@ test('the migration PR proposes each Cargo binary with the targets its dependenc
 	const [pull] = repository.pulls.filter(entry => entry.state === 'open');
 	if (!pull) throw new Error('Missing migration PR');
 	expect(pull.body).toContain(
-		'  - Release binaries\n    - [x] <!-- beepboop:choice:binary:main:engine --> `engine` (Cargo, `crates/cli/Cargo.toml`)\n  - Binary targets\n',
+		`\
+  - Release binaries
+    - [x] <!-- beepboop:choice:binary:main:engine --> \`engine\` (Cargo, \`crates/cli/Cargo.toml\`)
+  - Binary targets
+`,
 	);
 	for (const target of unixTargets) {
 		expect(pull.body).toContain(
@@ -724,10 +762,23 @@ test('a maintenance rebuild keeps the approval, starts and bump the default bran
 
 test('a rebuild keeps the needs and the GitHub release publication of an observed workflow', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 		'.github/workflows/github-release.yml':
-			'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	const observed = {
@@ -768,10 +819,23 @@ test('a rebuild keeps the needs and the GitHub release publication of an observe
 
 test('a setup update whose saved choices lost observed needs and publications gets them back', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 		'.github/workflows/github-release.yml':
-			'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(
@@ -836,10 +900,23 @@ test('a setup update whose saved choices lost observed needs and publications ge
 
 test('a maintenance rebuild keeps observed needs and publications that explicit choices removed', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
 		'.github/workflows/github-release.yml':
-			'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	const observed = (entry: Partial<NonNullable<SetupChoices['streams'][number]['observe']>[number]>) =>
@@ -882,13 +959,34 @@ test('a maintenance rebuild keeps observed needs and publications that explicit 
 
 test('unticking a package drops it from the observed workflow that publishes it', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[workspace]\nmembers = ["tool", "extra"]\n',
-		'tool/Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["tool", "extra"]
+`,
+		'tool/Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 		'tool/src/main.rs': 'fn main() {}\n',
-		'extra/Cargo.toml': '[package]\nname = "extra"\nversion = "1.0.0"\nedition = "2024"\n',
+		'extra/Cargo.toml': `\
+[package]
+name = "extra"
+version = "1.0.0"
+edition = "2024"
+`,
 		'extra/src/lib.rs': '\n',
 		'.github/workflows/github-release.yml':
-			"name: GitHub release\non: { push: { tags: ['v*'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo publish --package extra\n",
+			`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo publish --package extra
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	await applyChoices(
@@ -929,10 +1027,23 @@ test('unticking a package drops it from the observed workflow that publishes it'
 for (const name of ['octo/tool', 'Octo/Tool']) {
 	test(`setup proposes no binaries when an observed workflow already publishes the GitHub release of ${name}`, async () => {
 		const repository = world.github.create(name, {
-			'Cargo.toml': '[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\n',
+			'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
 			'src/main.rs': 'fn main() {}\n',
 			'.github/workflows/github-release.yml':
-				'name: GitHub release\non: { push: { tags: [\'v*\'] } }\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$GITHUB_REF_NAME"\n',
+				`\
+name: GitHub release
+on: { push: { tags: ['v*'] } }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME"
+`,
 		});
 		const api = bearer(world, await world.cliSession());
 		await applyChoices(
@@ -973,10 +1084,23 @@ for (const name of ['octo/tool', 'Octo/Tool']) {
 
 test('an edit that ticks a target without a build recipe leaves the reason in the pull request', async () => {
 	const repository = world.github.create('octo/mixed', {
-		'Cargo.toml': '[package]\nname = "engine"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "engine"
+version = "1.0.0"
+edition = "2024"
+`,
 		'src/main.rs': 'fn main() {}\n',
-		'go.mod': 'module github.com/octo/mixed\n\ngo 1.27.0\n',
-		'cmd/tool/main.go': 'package main\n\nfunc main() {}\n',
+		'go.mod': `\
+module github.com/octo/mixed
+
+go 1.27.0
+`,
+		'cmd/tool/main.go': `\
+package main
+
+func main() {}
+`,
 	});
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);

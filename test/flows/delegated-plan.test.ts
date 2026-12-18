@@ -13,9 +13,22 @@ import {
 } from '@/release/domain/planning/release-request.ts';
 
 const files: Record<string, string> = {
-	'Cargo.toml': '[workspace]\nmembers = ["a", "b"]\n[workspace.package]\nversion = "1.2.0"\n',
-	'a/Cargo.toml': '[package]\nname = "a"\nversion.workspace = true\n',
-	'b/Cargo.toml': '[package]\nname = "b"\nversion.workspace = true\n',
+	'Cargo.toml': `\
+[workspace]
+members = ["a", "b"]
+[workspace.package]
+version = "1.2.0"
+`,
+	'a/Cargo.toml': `\
+[package]
+name = "a"
+version.workspace = true
+`,
+	'b/Cargo.toml': `\
+[package]
+name = "b"
+version.workspace = true
+`,
 };
 const snapshot: Snapshot = {
 	repository: { id: 1, name: 'octo/crates', defaultBranch: 'master' },
@@ -67,9 +80,14 @@ test('a carried version its registries already publish is refused, not prepared 
 });
 
 test('managed Go releases skip only generated preparation without version file changes', async () => {
-	const files = { 'go.mod': 'module github.com/octo/crates\n\ngo 1.26\n', VERSION: 'version=1.0.0\n' };
+	const files = { 'go.mod': `\
+module github.com/octo/crates
+
+go 1.26
+`, VERSION: 'version=1.0.0\n' };
 	const path = '.github/workflows/release.yml';
-	const prefix = `jobs:
+	const prefix = `\
+jobs:
   release:
     if: \${{ inputs.beepboop_operation == 'release' }}
     steps:
@@ -82,7 +100,8 @@ test('managed Go releases skip only generated preparation without version file c
       - uses: kjanat/beepboop/actions/prepare@v1
 `;
 	const workflow = prefix + '        with: { mode: combined }\n';
-	const split = prefix + `        with: { mode: apply }
+	const split = prefix + `\
+        with: { mode: apply }
       - uses: kjanat/beepboop/actions/prepare@v1
         with: { mode: submit }
 `;

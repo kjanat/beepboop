@@ -67,8 +67,14 @@ test('malformed release URLs remain recoverable input failures', async () => {
 });
 
 test('invalid original and edited TOML version files remain recoverable input failures', async () => {
-	const valid = '[package]\nversion = "1.0.0"\n';
-	const malformed = '[package\nversion = "1.0.0"\n';
+	const valid = `\
+[package]
+version = "1.0.0"
+`;
+	const malformed = `\
+[package
+version = "1.0.0"
+`;
 	for (const [original, current] of [[malformed, malformed], [valid, malformed]] as const) {
 		const files = { 'Cargo.toml': current };
 		const result = await Effect.runPromise(

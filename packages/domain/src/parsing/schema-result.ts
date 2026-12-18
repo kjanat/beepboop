@@ -45,7 +45,7 @@ export function boolean(value: unknown): Parsed<boolean> {
 export function strings(value: unknown): Parsed<string[]> {
 	return array(value).pipe(Result.flatMap(items => Result.all(items.map(text))));
 }
-export function matches(value: unknown, pattern: RegExp): Parsed<string> {
+export function matches(value: unknown, pattern: Pick<RegExp, 'test'>): Parsed<string> {
 	return text(value).pipe(
 		Result.flatMap(result => pattern.test(result) ? Result.succeed(result) : invalid('Invalid value format')),
 	);

@@ -1,7 +1,8 @@
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 
 const stringMark = '\u0000';
-const numeric = /^-?\d+(?:\.\d+)?$/;
+const numeric = re2(/^-?\d+(?:\.\d+)?$/);
 function scalarText(value: string | number | boolean): string {
 	return typeof value === 'string' && (value === 'true' || value === 'false' || numeric.test(value))
 		? `${stringMark}${value}`
@@ -32,8 +33,8 @@ function equal(left: Operand, right: Operand): boolean {
 	if (left.kind === 'number') return Number(left.text) === Number(right.text);
 	return left.text === right.text;
 }
-const wholeInput = /^\s*\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}\s*$/;
-const wholeMatrix = /^\s*\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}\s*$/;
+const wholeInput = re2(/^\s*\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}\s*$/);
+const wholeMatrix = re2(/^\s*\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}\s*$/);
 export function forwardInput(
 	input: unknown,
 	inherited: Readonly<Record<string, string>>,
@@ -105,20 +106,20 @@ export function matrixCombinations(matrix: Record<string, unknown>): Record<stri
 	}
 	return [...combinations, ...added];
 }
-const matrixExpression = /\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
+const matrixExpression = re2(/\$\{\{\s*matrix\.([\w-]+(?:\.[\w-]+)*)\s*\}\}/g);
 export function substitute(text: string, assignment: Record<string, string>): string {
 	return text.replace(matrixExpression, (expression, key: string) => {
 		const value = assignment[key];
 		return value === undefined ? expression : plain(value);
 	});
 }
-const guardKey = /\bmatrix\.([\w-]+(?:\.[\w-]+)*)/g;
+const guardKey = re2(/\bmatrix\.([\w-]+(?:\.[\w-]+)*)/g);
 const reference =
 	'((?:matrix|inputs|github\\.event\\.inputs)\\.[\\w-]+(?:\\.[\\w-]+)*|github\\.(?:ref_name|ref|event\\.release\\.tag_name))';
-const comparison = new RegExp(
+const comparison = re2(
 	`^(?:${reference}\\s*(==|!=)\\s*(?:'([^']*)'|(true|false))|(?:'([^']*)'|(true|false))\\s*(==|!=)\\s*${reference})$`,
 );
-const truthiness = new RegExp(`^(!?)\\s*${reference}$`);
+const truthiness = re2(`^(!?)\\s*${reference}$`);
 export interface GuardValues {
 	matrix?: Readonly<Record<string, string>>;
 	inputs?: Readonly<Record<string, string>>;
@@ -129,7 +130,7 @@ function lookup(path: string, values: GuardValues): string | undefined {
 	if (path.startsWith('github.') && !path.startsWith('github.event.inputs.')) {
 		return values.github?.[path.slice('github.'.length)];
 	}
-	return values.inputs?.[path.replace(/^(?:github\.event\.)?inputs\./, '')];
+	return values.inputs?.[path.replace(re2(/^(?:github\.event\.)?inputs\./), '')];
 }
 function evaluateTerm(term: string, values: GuardValues): boolean | undefined {
 	const trimmed = term.trim();
@@ -144,13 +145,13 @@ function evaluateTerm(term: string, values: GuardValues): boolean | undefined {
 		if (value === undefined) return undefined;
 		return operator === '==' ? equal(operand(value), literal) : !equal(operand(value), literal);
 	}
-	const suffix = /^([\s\S]+?)\s*(==|!=)\s*(true|false)$/.exec(trimmed);
+	const suffix = re2(/^([\s\S]+?)\s*(==|!=)\s*(true|false)$/).exec(trimmed);
 	if (suffix) {
 		const inner = evaluateTerm(suffix[1] ?? '', values);
 		return inner === undefined ? undefined : (inner === (suffix[3] === 'true')) === (suffix[2] === '==');
 	}
 	if (trimmed.startsWith('!') && !trimmed.startsWith('!=')) return inverse(evaluateTerm(trimmed.slice(1), values));
-	const call = /^(startsWith|endsWith|contains)\(\s*([\w.]+)\s*,\s*'([^']*)'\s*\)$/i.exec(trimmed);
+	const call = re2(/^(startsWith|endsWith|contains)\(\s*([\w.]+)\s*,\s*'([^']*)'\s*\)$/i).exec(trimmed);
 	if (call) {
 		const subject = lookup(call[2] ?? '', values);
 		if (subject === undefined) return undefined;
@@ -179,11 +180,11 @@ const either = (left: Truth, right: Truth): Truth =>
 const inverse = (value: Truth): Truth => value === undefined ? undefined : !value;
 export function staticGuard(condition: unknown, values: GuardValues): boolean | undefined {
 	if (typeof condition !== 'string') return undefined;
-	const source = condition.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, '$1').trim();
+	const source = condition.trim().replace(re2(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/), '$1').trim();
 	let position = 0;
 	let malformed = false;
 	const skip = () => {
-		while (/\s/.test(source[position] ?? '')) position++;
+		while (re2(/\s/).test(source[position] ?? '')) position++;
 	};
 	const operator = (token: string) => {
 		skip();
@@ -211,7 +212,7 @@ export function staticGuard(condition: unknown, values: GuardValues): boolean | 
 	};
 	const primary = (): Truth => {
 		skip();
-		const negated = source[position] === '!' && /^!\s*\(/.test(source.slice(position));
+		const negated = source[position] === '!' && re2(/^!\s*\(/).test(source.slice(position));
 		if (negated) position++;
 		skip();
 		if (source[position] !== '(') return atom();
@@ -219,8 +220,8 @@ export function staticGuard(condition: unknown, values: GuardValues): boolean | 
 		const inner = disjunction();
 		if (!operator(')')) malformed = true;
 		const grouped = negated ? inverse(inner) : inner;
-		const compared = /^\s*(==|!=)\s*(true|false)\b/.exec(source.slice(position));
-		if (!compared) return grouped;
+		const compared = re2(/^\s*(==|!=)\s*(true|false)\b/).exec(source.slice(position));
+		if (!compared?.[0]) return grouped;
 		position += compared[0].length;
 		return grouped === undefined ? undefined : (grouped === (compared[2] === 'true')) === (compared[1] === '==');
 	};
@@ -248,10 +249,10 @@ export function expandStep(
 		typeof value === 'string'
 	);
 	const combinations = matrixCombinations(matrix);
-	const guards = typeof step.if === 'string' ? [...step.if.matchAll(guardKey)].flatMap(match => match[1] ?? []) : [];
+	const guards = typeof step.if === 'string' ? [...findAll(step.if, guardKey)].flatMap(match => match[1] ?? []) : [];
 	const keys = [
 		...new Set([
-			...texts.flatMap(text => [...text.matchAll(matrixExpression)].flatMap(match => match[1] ?? [])),
+			...texts.flatMap(text => [...findAll(text, matrixExpression)].flatMap(match => match[1] ?? [])),
 			...guards,
 		]),
 	]
@@ -284,10 +285,10 @@ export function expandStep(
 }
 export function disabled(condition: unknown): boolean {
 	return condition === false
-		|| (typeof condition === 'string' && /^\s*(?:\$\{\{\s*false\s*\}\}|false)\s*$/.test(condition));
+		|| (typeof condition === 'string' && re2(/^\s*(?:\$\{\{\s*false\s*\}\}|false)\s*$/).test(condition));
 }
 
-const inputExpression = /\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}/g;
+const inputExpression = re2(/\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}/g);
 export function literalBindings(values: Record<string, unknown>): Record<string, string> {
 	const bindings: Record<string, string> = {};
 	for (const [key, input] of Object.entries(values)) {

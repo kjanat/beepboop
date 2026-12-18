@@ -10,6 +10,7 @@ import type { GitHubAuth } from '@/github/execute.ts';
 import { execute, GitHubRejection } from '@/github/execute.ts';
 import { githubGraphql } from '@/github/graphql.ts';
 import { githubApiOrigin, githubUserAgent } from '@/github/origins.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export type { GitHubAuth } from '@/github/execute.ts';
 export { GitHubRejection, githubApiVersion, makeGitHubClient, rateLimited } from '@/github/execute.ts';
@@ -61,7 +62,7 @@ export function restEndpoint(transport: Fetcher, baseUrl = githubApiOrigin): Git
 		execute(transport, route, token, client => client.request(route, ...args), { baseUrl }).pipe(
 			Effect.flatMap(response => {
 				if (response.status === 204) return Effect.succeed(null);
-				if (/json/i.test(response.headers['content-type'] ?? '') && response.data !== undefined) {
+				if (re2(/json/i).test(response.headers['content-type'] ?? '') && response.data !== undefined) {
 					return Effect.succeed(response.data);
 				}
 				const data: unknown = response.data;

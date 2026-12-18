@@ -43,7 +43,10 @@ test('repeated lookups return the same recorded ID and upload URL using only GET
 		/^value_.*\n/gm,
 		'',
 	);
-	expect(output).toBe(`release-id=42\nupload-url=${draft.upload_url}\n`.repeat(2));
+	expect(output).toBe(`\
+release-id=42
+upload-url=${draft.upload_url}
+`.repeat(2));
 });
 
 test('a missing draft fails before contacting GitHub', async () => {
@@ -56,7 +59,9 @@ test.each([
 	{ ...draft, draft: false },
 	{ ...draft, tag_name: 'v2' },
 	{ ...draft, upload_url: '' },
-	{ ...draft, upload_url: 'https://uploads.github.com/\nother-output=bad' },
+	{ ...draft, upload_url: `\
+https://uploads.github.com/
+other-output=bad` },
 ])('an invalid release response produces no outputs', async release => {
 	await expect(getDraft(release)).rejects.toThrow();
 	expect(existsSync(join(directory, 'output'))).toBe(false);

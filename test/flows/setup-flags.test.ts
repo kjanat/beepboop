@@ -46,7 +46,18 @@ beforeEach(async () => {
 function tool() {
 	return world.github.create('octo/tool', {
 		'Cargo.toml':
-			'[package]\nname = "tool"\nversion = "1.0.0"\nedition = "2024"\ndescription = "A tool"\nlicense = "MIT"\nrepository = "https://github.com/octo/tool"\n\n[dependencies]\nnix = "0.30"\n',
+			`\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+description = "A tool"
+license = "MIT"
+repository = "https://github.com/octo/tool"
+
+[dependencies]
+nix = "0.30"
+`,
 		'README.md': '# tool\n',
 		'LICENSE': 'MIT\n',
 		'src/main.rs': 'fn main() {}\n',
@@ -663,7 +674,12 @@ test('setup flags name what they cannot resolve', async () => {
 	await refused(['octo/tool', '--actions-revision', 'latest'], '--actions-revision:');
 	await refused(['octo/tool', '--stream', 'Release_Two'], 'Release_Two is not a release stream name');
 	world.github.create('octo/twin', {
-		'Cargo.toml': '[package]\nname = "twin"\nversion = "1.0.0"\nedition = "2024"\n',
+		'Cargo.toml': `\
+[package]
+name = "twin"
+version = "1.0.0"
+edition = "2024"
+`,
 		'js/package.json': '{"name":"twin","version":"1.0.0"}',
 	});
 	await refused(['octo/twin', '--package', 'twin'], '--package twin names several packages');
@@ -672,7 +688,12 @@ test('setup flags name what they cannot resolve', async () => {
 
 test('a flagged new workflow needs commands Beepboop cannot generate and a job it cannot infer', async () => {
 	world.github.create('octo/generated', {
-		'Cargo.toml': '[workspace]\nmembers = []\n[workspace.package]\nversion = "1.0.0"\n',
+		'Cargo.toml': `\
+[workspace]
+members = []
+[workspace.package]
+version = "1.0.0"
+`,
 		'npm/targets.json': JSON.stringify({
 			scope: '@octo',
 			facade: '@octo/widget',
@@ -705,7 +726,19 @@ test('a flagged new workflow needs commands Beepboop cannot generate and a job i
 	world.github.create('octo/packages', {
 		'packages/a/package.json': '{"name":"package-a","version":"1.0.0"}',
 		'.github/workflows/ship.yml':
-			'name: Ship\non: workflow_dispatch\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
+			`\
+name: Ship
+on: workflow_dispatch
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+  ship:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`,
 	});
 	await refused(['octo/packages', '--release-file', 'ship.yml'], '--release-job names the job in ship.yml');
 	const shipped = await app.execute(
@@ -722,8 +755,17 @@ test('a flagged new workflow needs commands Beepboop cannot generate and a job i
 
 test('adopt selects a Cargo binary without a registry package and starts its first tagged release', async () => {
 	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n',
-		'crates/wit-cli/Cargo.toml': '[package]\nname = "wit-cli"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n',
+		'Cargo.toml': `\
+[workspace]
+members = ["crates/*"]
+`,
+		'crates/wit-cli/Cargo.toml': `\
+[package]
+name = "wit-cli"
+version = "0.0.0"
+edition = "2024"
+publish = false
+`,
 		'crates/wit-cli/src/bin/wit.rs': 'fn main() {}',
 	});
 	const args = [...release, '--binary', 'wit', '--target', 'linux-amd64', '--release-tag-prefix', 'wit-v'];

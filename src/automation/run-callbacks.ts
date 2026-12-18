@@ -21,6 +21,7 @@ import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import {
 	dependenciesReady,
@@ -323,7 +324,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 								repository: { id: execution.repositoryId, name: execution.repository },
 								stream: execution.stream,
 								commit: execution.sourceSha,
-								version: execution.version ?? publication.version.replace(/^v/, ''),
+								version: execution.version ?? publication.version.replace(re2(/^v/), ''),
 								artifacts: [],
 								publications: [],
 								...release,

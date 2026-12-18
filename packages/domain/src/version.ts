@@ -5,11 +5,12 @@ import type { RefPolicy } from '@/domain/refs.ts';
 import { bareSemverPattern, semverPattern } from '@/domain/semver.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, matchesPattern, safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const semVer = mapped(
 	Schema.String,
 	Schema.String.check(matchesPattern(bareSemverPattern)),
-	value => value.replace(/^v/, ''),
+	value => value.replace(re2(/^v/), ''),
 	value => value,
 ).pipe(
 	Schema.brand('SemVer'),

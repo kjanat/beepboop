@@ -6,6 +6,7 @@ import { inWorkspace, object } from '@/discovery/domain/managers/manifest-editin
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 type Pin = { section: string; name: string; old: string; next: string; target: string };
@@ -13,7 +14,7 @@ type Change = { name?: string; old?: string; next?: string; pins: Pin[] };
 function changesFor(edits: readonly Edit[]) {
 	const changes = new Map<string, Change>();
 	const names = new Map<string, string[]>();
-	const manifests = edits.filter(edit => /(?:^|\/)package\.json$/.test(edit.path)).map(edit => {
+	const manifests = edits.filter(edit => re2(/(?:^|\/)package\.json$/).test(edit.path)).map(edit => {
 		const before = object(JSON.parse(edit.before)), after = object(JSON.parse(edit.after));
 		const directory = parentDirectory(edit.path);
 		const name = typeof before.name === 'string' ? before.name : undefined;
@@ -41,7 +42,7 @@ function changesFor(edits: readonly Edit[]) {
 					return;
 				}
 				const local = changes.get(target);
-				if (!local?.next || next.replace(/^[~^]/, '') !== local.next) return;
+				if (!local?.next || next.replace(re2(/^[~^]/), '') !== local.next) return;
 				change.pins.push({ section, name, old, next, target });
 				current[name] = old;
 				after[section] = current;
@@ -60,7 +61,7 @@ function resolve(root: string, path: string) {
 export function resolveJavascriptDirectory(base: string, ref: string): string | undefined {
 	try {
 		const path = decodeURIComponent(ref);
-		if (!path || /^(?:[\\/~]|[a-z]:)|[\\\0]|\.t(?:ar\.gz|gz)$/i.test(path)) return;
+		if (!path || re2(/^(?:[\\/~]|[a-z]:)|[\\\0]|\.t(?:ar\.gz|gz)$/i).test(path)) return;
 		return resolve(base, path);
 	} catch {
 		return undefined;
@@ -71,7 +72,7 @@ export function resolveJavascriptDirectory(base: string, ref: string): string | 
 // still gain or lose a workspace binding when its target changes version.
 function rangeChanged(change: Change, specifier: unknown) {
 	if (typeof specifier !== 'string' || !change.old || !change.next || change.old === change.next) return false;
-	const spec = specifier.replace(/^(?:npm|workspace):/, '');
+	const spec = specifier.replace(re2(/^(?:npm|workspace):/), '');
 	if (specifier.startsWith('workspace:') && ['*', '~', '^'].includes(spec)) return false;
 	return satisfies(change.old, spec) !== satisfies(change.next, spec);
 }
@@ -228,12 +229,12 @@ function classicWorkspace(
 	const manifest = object(JSON.parse(files[`${prefix}package.json`] ?? '{}'));
 	const patterns = Array.isArray(manifest.workspaces) ? manifest.workspaces : object(manifest.workspaces).packages;
 	const globs: string[] = Array.isArray(patterns) ? patterns.filter(item => typeof item === 'string') : [];
-	const members = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(/^\.\//, ''));
+	const members = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(re2(/^\.\//), ''));
 	const excluded = globs.filter(glob => glob.startsWith('!')).map(glob => glob.slice(1));
 	const includes = (path: string) =>
 		path === root || path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, excluded);
 	for (const [path, source] of Object.entries(files)) {
-		if (!/(?:^|\/)package\.json$/.test(path) || !includes(parentDirectory(path))) continue;
+		if (!re2(/(?:^|\/)package\.json$/).test(path) || !includes(parentDirectory(path))) continue;
 		if (staleRanges(object(JSON.parse(source)), changes.get(parentDirectory(path)), changes, includes)) {
 			needsResolver?.();
 			return;
@@ -242,11 +243,16 @@ function classicWorkspace(
 	for (const [directory, change] of changes) {
 		if (!includes(directory)) continue;
 		for (const pin of change.pins) {
-			if (!includes(pin.target) || changes.get(pin.target)?.old !== pin.old.replace(/^[~^]/, '')) return;
+			if (!includes(pin.target) || changes.get(pin.target)?.old !== pin.old.replace(re2(/^[~^]/), '')) return;
 			if (source.includes(`${pin.name}@${pin.old}`)) return;
 		}
 	}
 	return source;
+}
+
+function hasFileCopy(value: string, changes: Map<string, Change>) {
+	return value.includes('@file:')
+		&& [...changes.values()].some(change => !change.name || value.includes(`${change.name}@file:`));
 }
 
 // pnpm importers and Yarn workspace locators normally carry no project version.
@@ -269,6 +275,10 @@ function workspaceLock(
 	for (const [key, value] of Object.entries(entries)) {
 		const entry = object(value);
 		const locator = String(entry.resolution ?? '');
+		if (yarn && (hasFileCopy(key, changes) || hasFileCopy(locator, changes))) {
+			needsResolver?.();
+			return;
+		}
 		if (yarn && !locator.includes('@workspace:')) continue;
 		const directory = resolve(root, yarn ? locator.split('@workspace:')[1] ?? '' : key);
 		if (directory === undefined) continue;
@@ -375,16 +385,11 @@ export function updateJavascriptLock(
 		const changes = changesFor(edits);
 		if (!changes || !source.trim()) return;
 		const root = parentDirectory(path);
-		// File copies embed versions and, in modern Yarn, content hashes. A
-		// version-only edit changes those even with an unchanged descriptor.
-		if (
-			path.endsWith('yarn.lock') && source.includes('@file:')
-			&& [...changes.values()].some(change => !change.name || source.includes(`${change.name}@file:`))
-		) {
-			needsResolver?.();
-			return;
-		}
-		if (path.endsWith('yarn.lock') && /^# yarn lockfile v1\s*$/m.test(source)) {
+		if (path.endsWith('yarn.lock') && re2(/^# yarn lockfile v1\s*$/m).test(source)) {
+			if (hasFileCopy(source, changes)) {
+				needsResolver?.();
+				return;
+			}
 			return classicWorkspace(source, root, changes, files, needsResolver);
 		}
 		if (path.endsWith('pnpm-lock.yaml') || path.endsWith('yarn.lock')) {

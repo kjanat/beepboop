@@ -25,6 +25,7 @@ import {
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { AuditStore } from '@/persistence/d1/audit.ts';
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { sql } from '@/persistence/d1/database.ts';
@@ -146,7 +147,7 @@ export class WinGetService {
 			return releases.flatMap(release => {
 				const tag = release.tag_name;
 				return !release.draft && !release.prerelease && typeof tag === 'string' && tag.startsWith(policy.tagPrefix)
-						&& /^\d+\.\d+\.\d+$/.test(tag.slice(policy.tagPrefix.length))
+						&& re2(/^\d+\.\d+\.\d+$/).test(tag.slice(policy.tagPrefix.length))
 					? [{
 						id: Number(release.id),
 						tag,
@@ -198,7 +199,7 @@ export class WinGetService {
 			);
 			if (assets.length === 100) return yield* precondition('Release asset limit exceeded');
 			const checksums = assets.flatMap(asset =>
-				typeof asset.digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(asset.digest)
+				typeof asset.digest === 'string' && re2(/^sha256:[a-f0-9]{64}$/i).test(asset.digest)
 					? [`${asset.digest.slice(7)}  ${asset.name}`]
 					: []
 			).join('\n');
@@ -221,7 +222,7 @@ export class WinGetService {
 				}
 			}
 			const packageIdentifier = manifests.version.PackageIdentifier;
-			if (!/^[A-Za-z0-9]+(?:\.[A-Za-z0-9_-]+)+$/.test(packageIdentifier)) {
+			if (!re2(/^[A-Za-z0-9]+(?:\.[A-Za-z0-9_-]+)+$/).test(packageIdentifier)) {
 				return yield* precondition('Invalid WinGet package path');
 			}
 			const directory = `manifests/${packageIdentifier[0]?.toLowerCase()}/${

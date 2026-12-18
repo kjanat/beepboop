@@ -1,13 +1,16 @@
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { Scope } from 'effect';
 import { Effect, Schema } from 'effect';
+import { isMap, isScalar, isSeq } from 'yaml';
 import { executableFileMode, regularFileMode } from '@/domain/git-file-modes.ts';
+import { githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { git as runGit } from '@/host/git.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
 import { matchesPattern } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { bundleRuntime } from '@/tooling/actions/runtime-bundle.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attempt, main, parse, refuse, temporaryDirectory } from '@/tooling/runtime.ts';
@@ -47,8 +50,21 @@ const publishedActions = Effect.fnUntraced(function*(
 		const read = yield* attempt(() => Bun.spawnSync(['git', 'cat-file', 'blob', blob], { cwd: root }));
 		if (read.exitCode !== 0) return yield* refuse(`git cat-file blob ${blob} failed: ${read.stderr.toString().trim()}`);
 		const source = read.stdout.toString();
-		const published = source.replaceAll(`$/${actionsSource}/`, '$/actions/');
-		if (published === source) continue;
+		const document = githubActionsYamlDocument(source);
+		if (document.errors.length) return yield* refuse(`${path}: ${document.errors.join('\n')}`);
+		const steps = document.getIn(['runs', 'steps']);
+		if (!isSeq(steps)) continue;
+		const prefix = `$/${actionsSource}/`;
+		let changed = false;
+		for (const step of steps.items) {
+			if (!isMap(step)) continue;
+			const uses = step.get('uses', true);
+			if (!isScalar(uses) || typeof uses.value !== 'string' || !uses.value.startsWith(prefix)) continue;
+			uses.value = `$/actions/${uses.value.slice(prefix.length)}`;
+			changed = true;
+		}
+		if (!changed) continue;
+		const published = yield* attempt(() => document.toString({ lineWidth: 0 }));
 		const rewritten = yield* git(root, ['hash-object', '-w', '--stdin'], env, published);
 		yield* git(root, ['update-index', '--cacheinfo', `${mode},${rewritten},${path}`], env);
 	}
@@ -64,12 +80,11 @@ export const distributionTree = Effect.fn('distributionTree')(function*(
 	yield* git(root, ['read-tree', source], env);
 	yield* git(root, ['read-tree', '--prefix=actions/', `${source}:${actionsSource}`], env);
 	yield* publishedActions(root, env);
-	for (
-		const name of (yield* attempt(() => readdirSync(bundles))).filter(name =>
-			name.endsWith('.ts') || name.endsWith('.ts.map')
-		).sort()
-	) {
-		const path = join(bundles, name);
+	const files = yield* attempt(() => readdirSync(bundles, { recursive: true, withFileTypes: true }));
+	for (const file of files) {
+		if (!file.isFile()) continue;
+		const path = join(file.parentPath, file.name);
+		const name = relative(bundles, path).split(sep).join('/');
 		const blob = yield* git(root, ['hash-object', '-w', '--', path]);
 		const executable = name.endsWith('.ts') && (yield* attempt(() => readFileSync(path, 'utf8'))).startsWith('#!');
 		yield* git(root, [
@@ -89,7 +104,7 @@ export const publishDistribution = Effect.fn('publishDistribution')(function*(
 ): Effect.fn.Return<Distribution, ToolFailure> {
 	const tree = yield* distributionTree(root, source, bundles);
 	const parents = ['-p', source];
-	const [previous] = (yield* git(root, ['ls-remote', 'origin', actionsBranch])).split(/\s/);
+	const [previous] = splitFields(yield* git(root, ['ls-remote', 'origin', actionsBranch]), re2(/\s/));
 	if (previous) {
 		yield* git(root, ['fetch', '--no-tags', 'origin', previous]);
 		const previousSource = yield* git(root, ['rev-parse', `${previous}^1`]);

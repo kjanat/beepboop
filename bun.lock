@@ -7,9 +7,10 @@
       "dependencies": {
         "@astrojs/cloudflare": "^15.0.0",
         "@cfworker/json-schema": "^4.1.6",
+        "@decimalturn/toml-patch": "3.3.6",
         "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/openauth": "^0.7.0",
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
         "@simplewebauthn/server": "^14.0.3",
         "astro": "^7.5.0",
         "effect": "^4.1.2",
@@ -19,7 +20,6 @@
         "packageurl-js": "^2.0.1",
         "remark": "15.0.1",
         "remark-gfm": "4.0.1",
-        "smol-toml": "^1.9.1",
         "strip-markdown": "6.0.0",
         "tweetnacl-sealedbox-js": "^1.2.0",
         "yaml": "^2.9.1",
@@ -84,6 +84,7 @@
       },
       "dependencies": {
         "@kjanat/dreamcli": "^5.1.0",
+        "@kjanat/re2-wasm": "1.7.1",
       },
       "devDependencies": {
         "@beepboopbot/auth": "workspace:*",
@@ -127,11 +128,11 @@
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
         "@beepboopbot/persistence": "workspace:*",
+        "@decimalturn/toml-patch": "3.3.6",
         "effect": "^4.1.2",
         "jsonc-parser": "^3.3.1",
         "remark": "15.0.1",
         "semver": "7.8.6",
-        "smol-toml": "^1.9.1",
         "yaml": "^2.9.1",
       },
       "devDependencies": {
@@ -142,9 +143,10 @@
       "name": "@beepboopbot/domain",
       "version": "0.0.0",
       "dependencies": {
+        "@actions/expressions": "0.3.62",
         "@beepboopbot/kernel": "workspace:*",
         "@cfworker/json-schema": "^4.1.6",
-        "@kjanat/re2-wasm": "1.7.0",
+        "@kjanat/re2-wasm": "1.7.1",
         "cron-parser": "^5.10.3",
         "effect": "^4.1.2",
         "packageurl-js": "^2.0.1",
@@ -157,7 +159,7 @@
       "dependencies": {
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
-        "@kjanat/effect-octokit": "https://pkg.pr.new/@kjanat/effect-octokit@1b6ebcb",
+        "@kjanat/effect-octokit": "0.11.4",
         "effect": "^4.1.2",
         "git-up": "^9.0.0",
         "tweetnacl-sealedbox-js": "^1.2.0",
@@ -176,6 +178,7 @@
       "name": "@beepboopbot/kernel",
       "version": "0.0.0",
       "dependencies": {
+        "@kjanat/re2-wasm": "1.7.1",
         "effect": "^4.1.2",
         "linkify-it": "^6.1.2",
       },
@@ -276,6 +279,8 @@
     "workerd",
   ],
   "packages": {
+    "@actions/expressions": ["@actions/expressions@0.3.62", "", {}, "sha512-z3cIOc3phey4kAUZeVQaAlphewdR3UGp68wyC9KKypMGS4RYTi+jr/qxTzKGV+CI5HIb7WwJn/8yuORNyOuV2w=="],
+
     "@apidevtools/json-schema-ref-parser": ["@apidevtools/json-schema-ref-parser@11.9.3", "", { "dependencies": { "@jsdevtools/ono": "^7.1.3", "@types/json-schema": "^7.0.15", "js-yaml": "^4.1.0" } }, "sha512-60vepv88RwcJtSHrD6MjIL6Ta3SOYbgfnkHb+ppAVK+o9mXprRtulx7VlRl3lN3bbvysAfCS7WMVfhUYemB0IQ=="],
 
     "@astrojs/astro2tsx": ["@astrojs/astro2tsx@0.1.6", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.3", "@emnapi/runtime": "2.0.0-beta.3", "@napi-rs/wasm-runtime": "1.2.7" } }, "sha512-dbGUIf6YyX7Rba7pdspLMfixXGz0+0jlcs490FJjeupJHKjACC4kFBpPPSBAUbpCNVuZomr9u1/4F0vNCrHmZQ=="],
@@ -440,6 +445,8 @@
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
 
+    "@decimalturn/toml-patch": ["@decimalturn/toml-patch@3.3.6", "", {}, "sha512-x73HVxlKdeiM7bXkMbnfx/DrT8+T2Yao8YDLBTv+k/YlhBJFad+FbbX5olzjwveqUTyA2doJiUZXy7yI3V+QPg=="],
+
     "@effect/tsgo": ["@effect/tsgo@0.74.3", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.74.3", "@effect/tsgo-darwin-x64": "0.74.3", "@effect/tsgo-linux-arm": "0.74.3", "@effect/tsgo-linux-arm64": "0.74.3", "@effect/tsgo-linux-x64": "0.74.3", "@effect/tsgo-win32-arm64": "0.74.3", "@effect/tsgo-win32-x64": "0.74.3" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-DU3lRVLPhtbmXHf8tbnnv41wmCVeqQ8WxGt/cygqZG3pqAQ0/C1OT/t4h3A7JqrqFNLqfS7ADN7PGiN1B7yBuw=="],
 
     "@effect/tsgo-darwin-arm64": ["@effect/tsgo-darwin-arm64@0.74.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-MKJ7fqUyJQxT/Nc8cBm8wPGUGobwf0b0+tf/0MyATDEPIkNXZw5nwDuEXwQEOp03rLpk6ADUkYF+8MpgFrdjxA=="],
@@ -584,13 +591,13 @@
 
     "@kjanat/dreamcli": ["@kjanat/dreamcli@5.9.0", "", { "dependencies": { "ansispeck": "^0.4.3" } }, "sha512-NMdr+ZVKYh4EgIBfHO5sFGc/fdekzGf4vEVw0hHZAGUjX+OVb44lERW0HJgjWjGAOmTVvlquDlSsXTt42ofrfw=="],
 
-    "@kjanat/effect-octokit": ["@kjanat/effect-octokit@https://pkg.pr.new/@kjanat/effect-octokit@1b6ebcb", { "dependencies": { "git-remote-refs": "^0.2.0", "micro509": "^0.21.0" }, "peerDependencies": { "effect": "^4.1.5", "graphql": "^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-glOv6V2tQMol2I4P1mqFCrMwjR8JgPGhfK8RZN+bLgT3R8zFKAEys7pfcVWb65OD07LHNalTNujxxGz2V6j7rA=="],
+    "@kjanat/effect-octokit": ["@kjanat/effect-octokit@0.11.4", "", { "dependencies": { "git-remote-refs": "^0.2.0", "micro509": "^0.21.0" }, "peerDependencies": { "effect": "^4.1.5", "graphql": "^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-ug1xbX+QPYRzKfl9Jo1N0gppimVj9AtpMZ6vLIshiynJBBEp/vnj8HJqYeD+TMUaZM1t5zQVhsPCyGhkk8B9/w=="],
 
     "@kjanat/fmt": ["@kjanat/fmt@0.68.0", "", { "dependencies": { "@kprint/kprint": "0.68.0" }, "bin": { "fmt": "fmt.cjs", "kfmt": "fmt.cjs" } }, "sha512-cvRouQzfDMJau0S13B1UWFExEaOGIL+9ovpCLThXV5BbFiyFiMk1U0C9epaLb5fq/NKaP2MHyPOmA2g6PJ0z/g=="],
 
     "@kjanat/openauth": ["@kjanat/openauth@0.7.1", "", { "dependencies": { "@hono/aws-lambda": "1.0.3", "@standard-schema/spec": "1.1.0", "aws4fetch": "1.0.20", "micro509": "0.22.0" }, "peerDependencies": { "arctic": "^2.2.2 || ^3.0.0", "hono": "^4.13.9 || ^5.0.0" }, "optionalPeers": ["arctic"] }, "sha512-GdalxPTkikXg2dli25QGmUlFBi/mU361jRF5qzqCE4hdDb6NvBD2SXk4k00h7CBySU9pGfbsSVJSNDS7telaKA=="],
 
-    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.7.0", "", {}, "sha512-VKhH3gARm169CpJPEGZ/8uew+ZzchfOXdKWkR8BajkAEMBa7EHTc2IvGpsMqq7QfOUgsrNLtg3QknG8PxMVkzA=="],
+    "@kjanat/re2-wasm": ["@kjanat/re2-wasm@1.7.1", "", {}, "sha512-gSpexl6rJ1N3RrR0y81YfS+C4HqGRzOZsV/V7aXX05A1HG5lGo63R1/AudoNZC/nqcaScEO5M5GigR6dKNjNMg=="],
 
     "@kprint/kprint": ["@kprint/kprint@0.68.0", "", { "optionalDependencies": { "@kprint/kprint-android-arm64": "0.68.0", "@kprint/kprint-android-x64": "0.68.0", "@kprint/kprint-darwin-arm64": "0.68.0", "@kprint/kprint-darwin-x64": "0.68.0", "@kprint/kprint-freebsd-x64": "0.68.0", "@kprint/kprint-linux-arm64-glibc": "0.68.0", "@kprint/kprint-linux-arm64-musl": "0.68.0", "@kprint/kprint-linux-loong64-glibc": "0.68.0", "@kprint/kprint-linux-loong64-musl": "0.68.0", "@kprint/kprint-linux-ppc64-glibc": "0.68.0", "@kprint/kprint-linux-ppc64-musl": "0.68.0", "@kprint/kprint-linux-riscv64-glibc": "0.68.0", "@kprint/kprint-linux-x64-glibc": "0.68.0", "@kprint/kprint-linux-x64-musl": "0.68.0", "@kprint/kprint-win32-arm64": "0.68.0", "@kprint/kprint-win32-x64": "0.68.0" }, "hasInstallScript": true, "bin": { "dprint": "bin.cjs", "kprint": "bin.cjs" } }, "sha512-LZW4pB0K6lIh1e9+6IwiLBI99mT40/s3nZ4cFnttdniOwiPQ9dw5TBPW/tXUgLpHp4aUdPWXr+Lf2nFRXztL9w=="],
 

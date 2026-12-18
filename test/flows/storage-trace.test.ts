@@ -51,7 +51,10 @@ function summary(randomized: number, differ: number, writes = 4): string {
 
 test('storage traces match across random tokens and report changed documents and write order', () =>
 	inTemp(async temp => {
-		const signature = (body: string) => `-----BEGIN PGP SIGNATURE-----\n${body}\n-----END PGP SIGNATURE-----`;
+		const signature = (body: string) => `\
+-----BEGIN PGP SIGNATURE-----
+${body}
+-----END PGP SIGNATURE-----`;
 		const run = (id: string, folder: string, quarantine: object): Writes => async storage => {
 			const delivery = crypto.randomUUID();
 			await storage.put(`execution:${id}`, { id, tag: signature(id.slice(0, 4)), path: `/tmp/${folder}/x` });
@@ -78,12 +81,11 @@ test('storage traces match across random tokens and report changed documents and
 		expect(await compared(directory('before'), directory('same'))).toEqual({ code: 0, output: summary(1, 0) });
 		expect(await compared(directory('before'), directory('reordered'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}',
-				'+ AutomationCoordinator:1 put "quarantine:x" {"at":1,"error":"e"}',
-				summary(0, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}
++ AutomationCoordinator:1 put "quarantine:x" {"at":1,"error":"e"}
+${summary(0, 1)}`,
 		});
 		expect((await compared(directory('before'), directory('swapped'))).code).toBe(1);
 		expect(await compared(directory('before'), directory('unsettled'), directory('unsettled'))).toEqual({
@@ -92,12 +94,11 @@ test('storage traces match across random tokens and report changed documents and
 		});
 		expect(await compared(directory('before'), directory('reordered'), directory('unsettled'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}',
-				'+ AutomationCoordinator:1 put "quarantine:x" {"at":1,"error":"e"}',
-				summary(0, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}
++ AutomationCoordinator:1 put "quarantine:x" {"at":1,"error":"e"}
+${summary(0, 1)}`,
 		});
 		expect(await compared(directory('before'), directory('same'), directory('rerun'))).toEqual({
 			code: 0,
@@ -105,13 +106,12 @@ test('storage traces match across random tokens and report changed documents and
 		});
 		expect(await compared(directory('before'), directory('extra'), directory('unsettled'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}',
-				'+ AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":2}',
-				'+ AutomationCoordinator:1 put "ledger:y" true',
-				summary(0, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":1}
++ AutomationCoordinator:1 put "quarantine:x" {"error":"e","at":2}
++ AutomationCoordinator:1 put "ledger:y" true
+${summary(0, 1)}`,
 		});
 		expect(await compared(directory('before'), directory('missing'))).toEqual({
 			code: 1,
@@ -132,12 +132,11 @@ test('a key that differs between baseline runs leaves token names of other keys 
 
 		expect(await compared(directory('before'), directory('after'), directory('again'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- AutomationCoordinator:1 put "execution:s" {"id":"s","run":"<random 1>","state":"ready"}',
-				'+ AutomationCoordinator:1 put "execution:s" {"id":"s","run":"<random 1>","state":"failed"}',
-				summary(0, 1, 2),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "execution:s" {"id":"s","run":"<random 1>","state":"ready"}
++ AutomationCoordinator:1 put "execution:s" {"id":"s","run":"<random 1>","state":"failed"}
+${summary(0, 1, 2)}`,
 		});
 	}));
 
@@ -155,12 +154,11 @@ test('a random key that only the second baseline run writes leaves other random 
 
 		expect(await compared(directory('before'), directory('after'), directory('again'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- AutomationCoordinator:1 put "execution:<random 1>" {"value":1}',
-				'+ AutomationCoordinator:1 put "execution:<random 1>" {"value":2}',
-				summary(0, 1, 2),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "execution:<random 1>" {"value":1}
++ AutomationCoordinator:1 put "execution:<random 1>" {"value":2}
+${summary(0, 1, 2)}`,
 		});
 	}));
 
@@ -178,12 +176,11 @@ test('a key that differs between baseline runs fails when the new run writes nei
 
 		expect(await compared(directory('before'), directory('after'), directory('again'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				`- AutomationCoordinator:1 put "execution:${stable}" {"state":"ready"}`,
-				`+ AutomationCoordinator:1 put "execution:${stable}" {"state":"failed"}`,
-				summary(0, 1, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "execution:${stable}" {"state":"ready"}
++ AutomationCoordinator:1 put "execution:${stable}" {"state":"failed"}
+${summary(0, 1, 1)}`,
 		});
 	}));
 
@@ -212,12 +209,11 @@ test('a fixed commit SHA that changes between runs is a difference', () =>
 
 		expect(await compared(directory('before'), directory('sha'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				`- AutomationCoordinator:1 put "release:x" {"sha":"${'a'.repeat(40)}","digest":"${digest}"}`,
-				`+ AutomationCoordinator:1 put "release:x" {"sha":"${'b'.repeat(40)}","digest":"${digest}"}`,
-				summary(0, 1, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "release:x" {"sha":"${'a'.repeat(40)}","digest":"${digest}"}
++ AutomationCoordinator:1 put "release:x" {"sha":"${'b'.repeat(40)}","digest":"${digest}"}
+${summary(0, 1, 1)}`,
 		});
 		expect((await compared(directory('before'), directory('digest'))).code).toBe(1);
 	}));
@@ -243,21 +239,19 @@ test('a token that differs between the baseline runs is random and a token both 
 		});
 		expect(await compared(directory('before'), directory('moved'), directory('again'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				`- AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"${digest}"}`,
-				`+ AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"<random 2>","digest":"${digest}"}`,
-				summary(0, 1, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"${digest}"}
++ AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"<random 2>","digest":"${digest}"}
+${summary(0, 1, 1)}`,
 		});
 		expect(await compared(directory('before'), directory('rehashed'), directory('again'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				`- AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"${digest}"}`,
-				`+ AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"<random 2>"}`,
-				summary(0, 1, 1),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"${digest}"}
++ AutomationCoordinator:1 put "tag:<random 1>" {"oid":"<random 1>","commit":"${commit}","digest":"<random 2>"}
+${summary(0, 1, 1)}`,
 		});
 	}));
 
@@ -281,26 +275,24 @@ test('release workflow steps compare with the storage writes of their world', ()
 		await steps('running')('after');
 		await steps('succeeded')('changed');
 
-		expect(readFileSync(join(directory('before'), traceFile), 'utf8')).toBe([
-			'## world 1',
-			'AutomationCoordinator:1 put "release-set:p" {"ids":["a"]}',
-			'ReleaseWorkflow:release-p do "Load release operations" [{"id":"a"}]',
-			'ReleaseWorkflow:release-p do "a: reconcile 0" "running"',
-			'ReleaseWorkflow:release-p sleep "a: deferred 0" 60000',
-			'ReleaseWorkflow:release-p wait "a: wait 0" "a"',
-			'ReleaseWorkflow:release-p throw "a: reconcile 1" Error("gone")',
-			'ReleaseWorkflow:release-p do "Record coordination failure"',
-			'',
-		].join('\n'));
+		expect(readFileSync(join(directory('before'), traceFile), 'utf8')).toBe(`\
+## world 1
+AutomationCoordinator:1 put "release-set:p" {"ids":["a"]}
+ReleaseWorkflow:release-p do "Load release operations" [{"id":"a"}]
+ReleaseWorkflow:release-p do "a: reconcile 0" "running"
+ReleaseWorkflow:release-p sleep "a: deferred 0" 60000
+ReleaseWorkflow:release-p wait "a: wait 0" "a"
+ReleaseWorkflow:release-p throw "a: reconcile 1" Error("gone")
+ReleaseWorkflow:release-p do "Record coordination failure"
+`);
 		expect(await compared(directory('before'), directory('after'))).toEqual({ code: 0, output: summary(0, 0, 7) });
 		expect(await compared(directory('before'), directory('changed'))).toEqual({
 			code: 1,
-			output: [
-				`${traceFile} world 1:`,
-				'- ReleaseWorkflow:release-p do "a: reconcile 0" "running"',
-				'+ ReleaseWorkflow:release-p do "a: reconcile 0" "succeeded"',
-				summary(0, 1, 7),
-			].join('\n'),
+			output: `\
+${traceFile} world 1:
+- ReleaseWorkflow:release-p do "a: reconcile 0" "running"
++ ReleaseWorkflow:release-p do "a: reconcile 0" "succeeded"
+${summary(0, 1, 7)}`,
 		});
 	}));
 
@@ -311,18 +303,35 @@ test('a trace directory that is not a complete trace is refused', () =>
 			writeFileSync(join(temp, name, 'x.trace'), text);
 			return join(temp, name);
 		};
-		const valid = directory('valid', '## world 1\nAutomationCoordinator:1 put "k" 1\n');
+		const valid = directory('valid', `\
+## world 1
+AutomationCoordinator:1 put "k" 1
+`);
 		const empty = directory('empty', '## world 1\n');
 		const incomplete = 'x.trace is not a complete storage trace';
 		const invalid = (line: number, text: string) => `x.trace:${line} is not a storage trace line: ${text}`;
 		const cases: [string, string][] = [
 			['garbage\n', incomplete],
 			['', incomplete],
-			['## world 1\nAutomationCoordinator:1 put "k" 1', incomplete],
-			['## world 1\nAutomationCoordinator:1 put "k"\n', invalid(2, 'AutomationCoordinator:1 put "k"')],
-			['## world 1\nAutomationCoordinator:1 jump "k"\n', invalid(2, 'AutomationCoordinator:1 jump "k"')],
-			['## world 1\nReleaseWorkflow:x sleep "k"\n', invalid(2, 'ReleaseWorkflow:x sleep "k"')],
-			['## world 1\nReleaseWorkflow:x do "k"1\n', invalid(2, 'ReleaseWorkflow:x do "k"1')],
+			[`\
+## world 1
+AutomationCoordinator:1 put "k" 1`, incomplete],
+			[`\
+## world 1
+AutomationCoordinator:1 put "k"
+`, invalid(2, 'AutomationCoordinator:1 put "k"')],
+			[`\
+## world 1
+AutomationCoordinator:1 jump "k"
+`, invalid(2, 'AutomationCoordinator:1 jump "k"')],
+			[`\
+## world 1
+ReleaseWorkflow:x sleep "k"
+`, invalid(2, 'ReleaseWorkflow:x sleep "k"')],
+			[`\
+## world 1
+ReleaseWorkflow:x do "k"1
+`, invalid(2, 'ReleaseWorkflow:x do "k"1')],
 			['## world one\n', invalid(1, '## world one')],
 		];
 

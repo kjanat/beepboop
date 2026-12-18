@@ -1409,7 +1409,9 @@ test('an execution that publishes once its checks pass is not waiting for the us
 	expect(releaseStatus(release)).toEqual({
 		tone: 'active',
 		label: 'waiting for checks',
-		detail: `${checksPolicy}\n0 of 1 required publications verified`,
+		detail: `\
+${checksPolicy}
+0 of 1 required publications verified`,
 	});
 	const checkingRelease: Execution = {
 		...started,
@@ -2246,7 +2248,10 @@ test('publish-release replaces the draft notes with one copy free of bot attribu
 			});
 			const draft = target.releases.find(release => release.draft);
 			if (!draft) throw new Error('Expected the dispatch to create a draft release');
-			draft.body = "## What's Changed\n* Stale by @claude[bot] in https://github.com/octo/widget/pull/1\n";
+			draft.body = `\
+## What's Changed
+* Stale by @claude[bot] in https://github.com/octo/widget/pull/1
+`;
 		},
 		undefined,
 		true,
@@ -2259,16 +2264,15 @@ test('publish-release replaces the draft notes with one copy free of bot attribu
 	expect(repository.releases.map(release => ({ tag: release.tag, draft: release.draft }))).toEqual([
 		{ tag: 'v1.1.0', draft: false },
 	]);
-	expect(repository.releases[0]?.body).toBe([
-		"## What's Changed",
-		`* ${preparation?.title} in https://github.com/octo/widget/pull/1`,
-		'* Document the widget by @octo in https://github.com/octo/widget/pull/2',
-		'',
-		'## New Contributors',
-		'* @octo made their first contribution in https://github.com/octo/widget/pull/2',
-		'',
-		'**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0',
-	].join('\n'));
+	expect(repository.releases[0]?.body).toBe(`\
+## What's Changed
+* ${preparation?.title} in https://github.com/octo/widget/pull/1
+* Document the widget by @octo in https://github.com/octo/widget/pull/2
+
+## New Contributors
+* @octo made their first contribution in https://github.com/octo/widget/pull/2
+
+**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0`);
 	const releaseExecution = await only(bearer(world, await world.cliSession()), 'release');
 	expect(releaseExecution.state).toBe('succeeded');
 	expect(releaseExecution.publications.find(entry => entry.manager === 'github-release')).toMatchObject({
@@ -2281,12 +2285,11 @@ test('publish-release replaces the draft notes with one copy free of bot attribu
 
 test('publish-release drops the contributor section when only bots contributed', async () => {
 	const { repository } = await packedRelease(world, undefined, undefined, true);
-	expect(repository.releases[0]?.body).toBe([
-		"## What's Changed",
-		`* ${repository.pulls[0]?.title} in https://github.com/octo/widget/pull/1`,
-		'',
-		'**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0',
-	].join('\n'));
+	expect(repository.releases[0]?.body).toBe(`\
+## What's Changed
+* ${repository.pulls[0]?.title} in https://github.com/octo/widget/pull/1
+
+**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0`);
 	expect(repository.releases[0]?.body).not.toContain('[bot]');
 }, 30_000);
 
@@ -2307,12 +2310,11 @@ test('publish-release creates a missing release with the same cleaned notes', as
 	);
 	expect(repository.releases.map(release => ({ draft: release.draft, body: release.body }))).toEqual([{
 		draft: false,
-		body: [
-			"## What's Changed",
-			`* ${repository.pulls[0]?.title} in https://github.com/octo/widget/pull/1`,
-			'',
-			'**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0',
-		].join('\n'),
+		body: `\
+## What's Changed
+* ${repository.pulls[0]?.title} in https://github.com/octo/widget/pull/1
+
+**Full Changelog**: https://github.com/octo/widget/commits/v1.1.0`,
 	}]);
 }, 30_000);
 

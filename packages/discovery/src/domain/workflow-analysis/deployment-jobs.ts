@@ -1,6 +1,7 @@
 import { Result } from 'effect';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface CheckJob {
 	label: string;
@@ -44,7 +45,7 @@ function literals(label: string): string[] | undefined {
 	return [...parts, rest];
 }
 
-const lineBreak = /[\n\r\u2028\u2029]/;
+const lineBreak = re2(/[\n\r\u2028\u2029]/);
 
 function fits(text: string, parts: readonly string[]): boolean {
 	const first = parts[0] ?? '';

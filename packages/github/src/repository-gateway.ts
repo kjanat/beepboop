@@ -39,6 +39,7 @@ import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export class RepositoryGateway {
 	constructor(
@@ -153,7 +154,7 @@ export class RepositoryGateway {
 			const branch = yield* readGitRef(this, name, 'heads', repository.default_branch, token);
 			if (branch?.object.type !== 'commit') return undefined;
 			const files = yield* revisionFiles(this, name, branch.object.sha, token);
-			if (!/^100(?:644|755) /.test(files.entries.get(path) ?? '')) return undefined;
+			if (!re2(/^100(?:644|755) /).test(files.entries.get(path) ?? '')) return undefined;
 			const source = yield* files.read(path);
 			return source === null ? undefined : { repositoryId: repository.id, source };
 		});
@@ -212,7 +213,7 @@ export class RepositoryGateway {
 			Effect.as(true),
 			Effect.catchIf(
 				error =>
-					/^GitHub HTTP (403|422) /.test(error.message)
+					re2(/^GitHub HTTP (403|422) /).test(error.message)
 					|| (error.problem.code === 'precondition' && error.message.startsWith(missingInstallationPermissions)),
 				() => Effect.succeed(false),
 			),
@@ -246,7 +247,7 @@ export const latestActionRef = Effect.fn('latestActionRef')(function*(transport:
 	);
 	let latest = -1;
 	for (const ref of refs.keys()) {
-		const match = /^refs\/(?:tags|heads)\/v(0|[1-9][0-9]*)$/.exec(ref);
+		const match = re2(/^refs\/(?:tags|heads)\/v(0|[1-9][0-9]*)$/).exec(ref);
 		if (!match) continue;
 		const major = Number(match[1]);
 		if (Number.isSafeInteger(major)) latest = Math.max(latest, major);
@@ -266,7 +267,7 @@ export const publishedBootstrapSupport = Effect.fn('publishedBootstrapSupport')(
 		for (const [name, ref] of refs) {
 			if ((ref.peeled ?? ref.oid) !== commit) continue;
 			const tag = name.slice('refs/tags/'.length);
-			if (/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) && compareVersions(tag, 'v1.17.8') >= 0) return true;
+			if (re2(/^v[0-9]+\.[0-9]+\.[0-9]+$/).test(tag) && compareVersions(tag, 'v1.17.8') >= 0) return true;
 		}
 		return false;
 	},

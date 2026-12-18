@@ -1,5 +1,6 @@
-export const readmeFile = /^readme(?:\.[^/]*)?$/i;
-export const licenseFile = /^(?:licen[cs]e|copying)[^/]*$/i;
+import { re2 } from '@/kernel/text/re2.ts';
+export const readmeFile = re2(/^readme(?:\.[^/]*)?$/i);
+export const licenseFile = re2(/^(?:licen[cs]e|copying)[^/]*$/i);
 
 export function filled(value: unknown): boolean {
 	return typeof value === 'string' && value.trim() !== '';

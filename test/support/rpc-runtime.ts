@@ -4,10 +4,16 @@ import cloudflare from '../../cloudflare.config.ts';
 
 const runtime = new Miniflare(convertV4MiniflareOptions({
 	log: new Log(LogLevel.NONE),
-	modules: true,
+	modules: [
+		{ type: 'ESModule', path: 'worker.mjs', contents: readFileSync(0, 'utf8') },
+		{
+			type: 'CompiledWasm',
+			path: 're2.wasm',
+			contents: readFileSync(new URL(import.meta.resolve('@kjanat/re2-wasm/re2.wasm'))),
+		},
+	],
 	compatibilityDate: cloudflare.worker.compatibilityDate,
 	compatibilityFlags: cloudflare.worker.compatibilityFlags,
-	script: readFileSync(0, 'utf8'),
 	durableObjects: { PROBE: 'Probe' },
 }));
 try {

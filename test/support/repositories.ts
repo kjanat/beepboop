@@ -16,7 +16,8 @@ import {
 } from '@/kernel/schema/structs.ts';
 
 export function dispatchedPublishWorkflow(name: string, stream: string, step: string, steps: string): string {
-	return `name: ${name}
+	return `\
+name: ${name}
 run-name: \${{ inputs.beepboop_title || github.workflow }}
 on:
   workflow_dispatch:
@@ -45,7 +46,8 @@ export const publishWorkflow = dispatchedPublishWorkflow(
 	'Publish',
 	'main',
 	'begin',
-	`      - run: npm publish
+	`\
+      - run: npm publish
       - uses: kjanat/beepboop/actions/report@actions
         with:
           execution-id: \${{ steps.begin.outputs.execution-id }}
@@ -54,14 +56,21 @@ export const publishWorkflow = dispatchedPublishWorkflow(
 );
 
 export function workflowJob(on: string, steps: string, job = ''): string {
-	return `on: ${on}\njobs:\n  publish:\n    runs-on: ubuntu-latest\n${job}    steps:\n${steps}`;
+	return `\
+on: ${on}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+${job}    steps:
+${steps}`;
 }
 
 export function runWorkflow(on: string, ...runs: string[]): string {
 	return workflowJob(on, runs.map(run => `      - run: ${run}\n`).join(''));
 }
 
-export const ciWorkflow = `name: CI
+export const ciWorkflow = `\
+name: CI
 on:
   push: { branches: [master] }
   pull_request:
@@ -88,10 +97,19 @@ export const npmMetadata = {
 	repository: 'https://github.com/octo/example',
 };
 export const crateMetadata =
-	'description = "A test crate"\nlicense-file = "../../LICENSE"\nrepository = "https://github.com/octo/example"\nreadme = "../../README.md"\n';
+	`\
+description = "A test crate"
+license-file = "../../LICENSE"
+repository = "https://github.com/octo/example"
+readme = "../../README.md"
+`;
 export const licenseText = 'MIT License\n';
 export const pythonMetadata =
-	'readme = { text = "A test project", content-type = "text/plain" }\nlicense = "MIT"\nurls = { Repository = "https://github.com/octo/example" }\n';
+	`\
+readme = { text = "A test project", content-type = "text/plain" }
+license = "MIT"
+urls = { Repository = "https://github.com/octo/example" }
+`;
 
 export function npmManifest(name: string, version: string, fields: Record<string, unknown> = {}): string {
 	return jsonFile({ name, version, ...npmMetadata, ...fields });
@@ -142,7 +160,8 @@ export function passChecks(repository: Repository, sha: string): void {
 	repository.checks.set(sha, [{ name: 'test', status: 'completed', conclusion: 'success', runId: 1 }]);
 }
 
-export const pluginReleaseWorkflow = `name: Release
+export const pluginReleaseWorkflow = `\
+name: Release
 on:
   push: { tags: ['v*'] }
 permissions: { contents: write }
@@ -157,7 +176,12 @@ jobs:
 
 export function plugin(github: FakeGitHub): Repository {
 	const repository = github.create('octo/plugin', {
-		'Cargo.toml': '[package]\nname = "plugin"\nversion = "0.1.0"\npublish = false\n',
+		'Cargo.toml': `\
+[package]
+name = "plugin"
+version = "0.1.0"
+publish = false
+`,
 		'.github/workflows/release.yml': pluginReleaseWorkflow,
 	});
 	passChecks(repository, github.head(repository));

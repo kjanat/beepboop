@@ -22,6 +22,7 @@ import type { RevisionFiles } from '@/github/contents.ts';
 import type { WorkflowEventName } from '@/github/events.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export const issuablePermissions = ['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata'] as const;
 export type IssuablePermission = (typeof issuablePermissions)[number];
@@ -72,7 +73,7 @@ function localUses(source: string): Option.Option<string[]> {
 	return Option.some(
 		holders.flatMap(holder => [holder, ...objects(holder.steps)]).flatMap(entry => {
 			const uses = entry.uses;
-			return typeof uses === 'string' && /^[$.]\//.test(uses) ? [uses.slice(2).replace(/\/$/, '')] : [];
+			return typeof uses === 'string' && re2(/^[$.]\//).test(uses) ? [uses.slice(2).replace(re2(/\/$/), '')] : [];
 		}),
 	);
 }
@@ -83,7 +84,7 @@ const definitionPaths = Effect.fnUntraced(function*(
 	const covered = new Set<string>(actionsPublicationSourcePaths);
 	if (actionsPublicationSourcePaths.some(path => !files.entries.has(path))) return Option.none();
 	const pending = [publishWorkflow];
-	const isFile = (path: string) => /^1[02]0\d{3} /.test(files.entries.get(path) ?? '');
+	const isFile = (path: string) => re2(/^1[02]0\d{3} /).test(files.entries.get(path) ?? '');
 	for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
 		if (covered.has(path)) continue;
 		covered.add(path);
@@ -192,8 +193,14 @@ export function issueWorkflowToken(
 				) return yield* forbidden('Tagged release publication requires the owner or a registered Beepboop tag push');
 				yield* checkTaggedRelease();
 			}
-			return yield* mintWorkflowToken(identity, { name: identity.repository, id: identity.repositoryId },
-				{ contents: 'write' }, body.includeBotIdentity, issuer, log);
+			return yield* mintWorkflowToken(
+				identity,
+				{ name: identity.repository, id: identity.repositoryId },
+				{ contents: 'write' },
+				body.includeBotIdentity,
+				issuer,
+				log,
+			);
 		}
 		if (identity.actorId !== ownerId && body.purpose !== publishActionsPurpose) {
 			if (!(yield* dispatchedByBeepboop(identity, body.executionId, issuer, log))) {

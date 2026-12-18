@@ -36,7 +36,8 @@ async function submitVersionCommit(regenerate = false) {
 		...(regenerate
 			? { 'package-lock.json': '{"version":"1.0.0","lockfileVersion":3,"packages":{"":{"version":"1.0.0"}}}' }
 			: {}),
-		'CHANGELOG.md': `## [Unreleased]
+		'CHANGELOG.md': `\
+## [Unreleased]
 
 - New feature
 

@@ -1,9 +1,10 @@
 import { npmPackageNamePattern } from '@/domain/catalog.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 const registries = {
 	cargo(name: string, version: string) {
-		if (!/^[a-zA-Z0-9_-]+$/.test(name)) return;
+		if (!re2(/^[a-zA-Z0-9_-]+$/).test(name)) return;
 		const filename = `${name}-${version}.crate`;
 		return { filename, url: `https://static.crates.io/crates/${name}/${filename}`, algorithm: 'sha256' } as const;
 	},
@@ -15,7 +16,7 @@ const registries = {
 };
 
 export function supportsReleaseArchive(key: string) {
-	return !/[?#]/.test(key) && Object.keys(registries).some(type => key.startsWith(`pkg:${type}/`));
+	return !re2(/[?#]/).test(key) && Object.keys(registries).some(type => key.startsWith(`pkg:${type}/`));
 }
 
 export function releaseArchive(manager: string, name: string, version: string, key: string) {

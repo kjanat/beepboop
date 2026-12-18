@@ -98,15 +98,11 @@ function keyPath(parent: HTMLElement, initial: (string | number)[], format: HTML
 		index.min = '0';
 		index.step = '1';
 		function refresh() {
-			const toml = format.value === 'toml';
-			type.disabled = toml;
-			if (type.parentElement) type.parentElement.hidden = toml;
-			index.disabled = toml || type.value !== 'index';
+			index.disabled = type.value !== 'index';
 			name.control.disabled = !index.disabled;
 			if (name.control.parentElement) name.control.parentElement.hidden = name.control.disabled;
 			if (index.parentElement) index.parentElement.hidden = index.disabled;
 		}
-		format.addEventListener('change', refresh);
 		type.addEventListener('change', refresh);
 		refresh();
 		return (): Result.Result<string | number, Refused> => {
@@ -116,10 +112,7 @@ function keyPath(parent: HTMLElement, initial: (string | number)[], format: HTML
 					? Result.succeed(value)
 					: refused('Enter an array index of zero or greater.');
 			}
-			if (!name.value()) return refused('Enter a property name for the version field.');
-			if (format.value === 'toml' && !/^[A-Za-z0-9_-]+$/.test(name.value())) {
-				return refused('Use letters, numbers, underscores or hyphens in a TOML key.');
-			}
+			if (!name.value() && format.value !== 'toml') return refused('Enter a property name for the version field.');
 			return Result.succeed(name.value());
 		};
 	});
@@ -195,7 +188,7 @@ function versionFile(row: HTMLElement, initial: VersionFileRule | undefined) {
 		const key = yield* keys.read();
 		if (!key?.length) return yield* refused('Add at least one key for the version field.');
 		if (format.value === 'toml') {
-			return { ...common, format: 'toml' as const, key: key.map(String) };
+			return { ...common, format: 'toml' as const, key };
 		}
 		return { ...common, format: format.value === 'yaml' ? 'yaml' as const : 'json' as const, key };
 	});

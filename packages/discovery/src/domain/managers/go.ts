@@ -5,12 +5,14 @@ import { excluded, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { latestTag, majorSuffix, tagSource } from '@/domain/version-tags.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
-const pseudoVersion =
-	/^v[0-9]+\.(?:0\.0-|\d+\.\d+-(?:[^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const pseudoVersion = re2(
+	/^v[0-9]+\.(?:0\.0-|\d+\.\d+-(?:[^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
+);
 
 function isGoPseudoVersion(version: string): boolean {
-	return pseudoVersion.test(`v${version.replace(/^v/, '')}`);
+	return pseudoVersion.test(`v${version.replace(re2(/^v/), '')}`);
 }
 
 interface GoMod {
@@ -24,20 +26,20 @@ interface ModulePath {
 }
 
 function unquote(token: string): string {
-	return /^".*"$|^`.*`$/.test(token) ? token.slice(1, -1) : token;
+	return re2(/^".*"$|^`.*`$/).test(token) ? token.slice(1, -1) : token;
 }
 export function parseGoMod(source: string): GoMod | undefined {
 	let module: string | undefined;
 	const requires: string[] = [];
 	let block = false;
 	for (const raw of source.split('\n')) {
-		const line = raw.replace(/\/\/.*$/, '').trim();
+		const line = raw.replace(re2(/\/\/.*$/), '').trim();
 		if (block) {
 			if (line === ')') block = false;
-			else if (line) requires.push(unquote(line.split(/\s+/)[0] ?? ''));
+			else if (line) requires.push(unquote(splitFields(line, re2(/\s+/))[0] ?? ''));
 			continue;
 		}
-		const [verb, ...rest] = line.split(/\s+/);
+		const [verb, ...rest] = splitFields(line, re2(/\s+/));
 		if (verb === 'module' && rest[0]) module = unquote(rest[0]);
 		if (verb === 'require' && rest[0] === '(') block = true;
 		else if (verb === 'require' && rest[0]) requires.push(unquote(rest[0]));
@@ -45,12 +47,12 @@ export function parseGoMod(source: string): GoMod | undefined {
 	return module ? { module, requires: requires.filter(Boolean) } : undefined;
 }
 export function splitModulePath(path: string): ModulePath | undefined {
-	if (!/^[A-Za-z0-9.~_+-]+(?:\/[A-Za-z0-9.~_+-]+)*$/.test(path) || !path.split('/')[0]?.includes('.')) {
+	if (!re2(/^[A-Za-z0-9.~_+-]+(?:\/[A-Za-z0-9.~_+-]+)*$/).test(path) || !path.split('/')[0]?.includes('.')) {
 		return undefined;
 	}
-	const gopkg = /^gopkg\.in\/.+\.v(0|[1-9][0-9]*)$/.exec(path);
+	const gopkg = re2(/^gopkg\.in\/.+\.v(0|[1-9][0-9]*)$/).exec(path);
 	if (gopkg) return { prefix: path, majors: [Number(gopkg[1])] };
-	const versioned = /^(.+)\/v([0-9.]+)$/.exec(path);
+	const versioned = re2(/^(.+)\/v([0-9.]+)$/).exec(path);
 	if (!versioned) return { prefix: path, majors: [0, 1] };
 	const [, prefix, major] = versioned;
 	if (!prefix || !major || !majorSuffix.test(`v${major}`)) return undefined;
@@ -103,7 +105,7 @@ export const goDiscoverer: DiscovererOf<'go'> = {
 					snapshot.tags ?? [],
 					prefix,
 					value =>
-						/^\d/.test(value) && !value.includes('+') && !isGoPseudoVersion(value)
+						re2(/^\d/).test(value) && !value.includes('+') && !isGoPseudoVersion(value)
 						&& split.majors.includes(Number(value.split('.')[0])),
 				)
 				: undefined;

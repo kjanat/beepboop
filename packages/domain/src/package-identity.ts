@@ -4,10 +4,11 @@ import type { Package } from '@/domain/inventory.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { InvalidPackageUrl, PackageIdentity } from '@/domain/purl/index.ts';
 import { invalidPackageUrl, packageIdentity, parsePackageIdentity, purl } from '@/domain/purl/index.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export type PackageRecord = Pick<Package, 'manager' | 'name' | 'version' | 'identity'>;
 export function publishedVersion(manager: Package['manager'], version: string): string {
-	return manager === 'goreleaser' ? `v${version.replace(/^v/, '')}` : version;
+	return manager === 'goreleaser' ? `v${version.replace(re2(/^v/), '')}` : version;
 }
 function identityVersion(type: string, manager: Package['manager'], version: string): string {
 	return type === 'github' ? publishedVersion(manager, version) : version;

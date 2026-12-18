@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
+import { re2, splitFields } from '@/kernel/text/re2.ts';
 
 export const npmManifest = mutableStruct({
 	name: Schema.Unknown,
@@ -23,9 +24,9 @@ export const npmManifest = mutableStruct({
 	peerDependencies: Schema.optional(Schema.Unknown),
 });
 export function pythonMissing(metadata: string, licensed: boolean): string[] {
-	const [head = '', ...body] = metadata.replace(/\r\n/g, '\n').split('\n\n');
+	const [head = '', ...body] = metadata.replace(re2(/\r\n/g), '\n').split('\n\n');
 	const headers = head.split('\n').flatMap(line => {
-		const match = /^([\w-]+):\s*(.*)$/.exec(line);
+		const match = re2(/^([\w-]+):\s*(.*)$/).exec(line);
 		return match?.[1] && filled(match[2]) ? [match[1].toLowerCase()] : [];
 	});
 	const has = (...keys: string[]) => keys.some(key => headers.includes(key));
@@ -39,11 +40,11 @@ export function pythonMissing(metadata: string, licensed: boolean): string[] {
 
 export function pythonArchiveLicensed(file: string, entries: readonly string[]): boolean {
 	if (!file.endsWith('.tar.gz')) {
-		return entries.some(entry => /\.dist-info\/(?:licenses\/[^/]|(?:licen[cs]e|copying)[^/]*$)/i.test(entry));
+		return entries.some(entry => re2(/\.dist-info\/(?:licenses\/[^/]|(?:licen[cs]e|copying)[^/]*$)/i).test(entry));
 	}
 	return entries.some(entry => {
 		const inner = entry.slice(entry.indexOf('/') + 1);
-		return licenseFile.test(inner) || /^LICENSES\/[^/]/.test(inner);
+		return licenseFile.test(inner) || re2(/^LICENSES\/[^/]/).test(inner);
 	});
 }
 
@@ -70,9 +71,9 @@ type Resolution =
 type Chosen = Extract<Resolution, { readonly kind: 'target' | 'unusable' }>;
 
 function validTarget(value: string): boolean {
-	const forbidden = value.slice(2).split(/[/\\]/).some(segment =>
-		/^(?:\.{1,2}|node_modules)$/i.test(
-			segment.replace(/%([0-9a-f]{2})/gi, (_, byte: string) => String.fromCharCode(parseInt(byte, 16))),
+	const forbidden = splitFields(value.slice(2), re2(/[/\\]/)).some(segment =>
+		re2(/^(?:\.{1,2}|node_modules)$/i).test(
+			segment.replace(re2(/%([0-9a-f]{2})/gi), (_, byte: string) => String.fromCharCode(parseInt(byte, 16))),
 		)
 	);
 	return value.startsWith('./') && !forbidden && new URL(value, 'file:///package/').pathname.startsWith('/package/');
@@ -81,7 +82,7 @@ function validTarget(value: string): boolean {
 function exportTarget(value: string, pattern: boolean): Chosen {
 	const { href, pathname, search, hash } = new URL(value, 'file:///package/');
 	const path = posix.normalize(pathname.slice('/package/'.length));
-	if (/%2f|%5c/i.test(href)) return { kind: 'unusable', value };
+	if (re2(/%2f|%5c/i).test(href)) return { kind: 'unusable', value };
 	const decoded = Result.getOrUndefined(Result.try(() => decodeURIComponent(path)));
 	if (pattern && path.includes('*')) {
 		return {
@@ -288,7 +289,7 @@ function packageExports(field: unknown): Resolution[] {
 // A complete %HH occupies three URL characters and contributes one filename byte.
 // This count is additive even when a wildcard splits the escape.
 function urlByteLength(text: string): number {
-	return text.length - 2 * (text.match(/%/g)?.length ?? 0);
+	return text.length - 2 * (re2(/%/g).match(text)?.length ?? 0);
 }
 
 // Offsets into a filename spelled entirely as %HH triplets. Immediately after
@@ -300,9 +301,9 @@ function tripletOffset(length: number, partial: number): number {
 function* wildcardSpellings(raw: string, partial: number, suffix: string) {
 	// A leading hex nibble can also appear as literal text at a repeated star.
 	const head = raw.slice(0, partial === 0 ? 0 : 3 - partial);
-	const body = raw.slice(head.length).replace(/%([\da-f]{2})/gi, (encoded, hex: string) => {
+	const body = raw.slice(head.length).replace(re2(/%([\da-f]{2})/gi), (encoded, hex: string) => {
 		const char = String.fromCharCode(parseInt(hex, 16));
-		return /^[\w./~-]$/.test(char) ? char : encoded;
+		return re2(/^[\w./~-]$/).test(char) ? char : encoded;
 	});
 	const first = head.slice(0, 1);
 	const second = head.slice(1);
@@ -315,7 +316,7 @@ function* wildcardSpellings(raw: string, partial: number, suffix: string) {
 		if (suffix.includes('*')) {
 			for (const index of [0, 1]) {
 				const digit = capture.charAt(index);
-				if (/^[\da-f]$/i.test(digit)) {
+				if (re2(/^[\da-f]$/i).test(digit)) {
 					yield `${capture.slice(0, index)}%${digit.charCodeAt(0).toString(16)}${capture.slice(index + 1)}`;
 				}
 			}
@@ -328,21 +329,21 @@ function patternShipped(files: ReadonlySet<string>, entry: Extract<EntryPoint, {
 	const [literalPrefix = ''] = prefix.split('%', 1);
 	const fixedLength = entry.parts.reduce((sum, part) => sum + urlByteLength(part), 0);
 	const prefixLength = urlByteLength(prefix);
-	const partial = /%[\da-f]?$/i.exec(prefix)?.[0].length ?? 0;
+	const partial = re2(/%[\da-f]?$/i).exec(prefix)?.[0]?.length ?? 0;
 	const start = tripletOffset(prefixLength, partial);
 	return [...files].some(file => {
 		if (!file.startsWith(literalPrefix)) return false;
 		const bytes = Buffer.from(file);
 		const captureLength = (bytes.length - fixedLength) / (entry.parts.length - 1);
 		if (!Number.isInteger(captureLength) || start < 0 || start >= bytes.length * 3) return false;
-		const triplets = bytes.toString('hex').replace(/../g, '%$&');
+		const triplets = bytes.toString('hex').replace(re2(/../g), '%$&');
 		for (const tail of [0, 1, 2]) {
 			const end = tripletOffset(prefixLength + captureLength, tail);
 			if (end <= start || end > triplets.length) continue;
 			for (const capture of wildcardSpellings(triplets.slice(start, end), partial, entry.suffix)) {
 				if (!validTarget(`./${capture}`)) continue;
 				const path = entry.parts.join(capture);
-				if (/%2f|%5c/i.test(path + entry.suffix.replaceAll('*', () => capture))) continue;
+				if (re2(/%2f|%5c/i).test(path + entry.suffix.replaceAll('*', () => capture))) continue;
 				if (Result.getOrUndefined(Result.try(() => decodeURIComponent(path))) === file) return true;
 			}
 		}
@@ -361,7 +362,7 @@ function shipped(files: ReadonlySet<string>, entry: EntryPoint, probes: readonly
 function unresolved(field: unknown): string[] {
 	if (field === null || typeof field !== 'object') return [];
 	return Object.entries(field).flatMap(([name, range]) =>
-		typeof range === 'string' && /^(?:workspace|catalog):/.test(range)
+		typeof range === 'string' && re2(/^(?:workspace|catalog):/).test(range)
 			? [`a published version for ${name} (${range})`]
 			: []
 	);

@@ -11,6 +11,7 @@ import { callLimit, liveJobs, ownWorkflow, workflowDocuments } from '@/discovery
 import type { Job } from '@/discovery/domain/release-graph/workflows.ts';
 import { buildJob } from '@/discovery/domain/release-graph/workflows.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface PublishingJob {
 	file: string;
@@ -46,7 +47,7 @@ export function traversalFailureMessage(failure: TraversalFailure): string {
 	}
 }
 
-const secretReference = /^\s*\$\{\{\s*secrets(?:\.([\w]+)|\[['"]([\w]+)['"]\])\s*\}\}\s*$/;
+const secretReference = re2(/^\s*\$\{\{\s*secrets(?:\.([\w]+)|\[['"]([\w]+)['"]\])\s*\}\}\s*$/);
 
 export function cratesPublishingJobs(
 	snapshot: Snapshot,

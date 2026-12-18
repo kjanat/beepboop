@@ -3,15 +3,16 @@ import gitUp from 'git-up';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export interface RepositoryReference {
 	owner?: string;
 	name: string;
 }
 function pathReference(pathname: string, allowSubpath: boolean): Required<RepositoryReference> | undefined {
-	const [, owner, name, ...subpath] = pathname.replace(/\/+$/, '').split('/');
+	const [, owner, name, ...subpath] = pathname.replace(re2(/\/+$/), '').split('/');
 	if (!owner || !name || (!allowSubpath && subpath.length)) return undefined;
-	const repository = name.length > 4 ? name.replace(/\.git$/i, '') : name;
+	const repository = name.length > 4 ? name.replace(re2(/\.git$/i), '') : name;
 	return repositoryNamePattern.test(`${owner}/${repository}`) ? { owner, name: repository } : undefined;
 }
 
@@ -44,7 +45,7 @@ export function remoteRepositoryReference(input: string): Required<RepositoryRef
 }
 
 export function repositoryReference(input: string): Effect.Effect<RepositoryReference, DomainError> {
-	const value = input.trim().replace(/\/+$/, '');
+	const value = input.trim().replace(re2(/\/+$/), '');
 	const shorthand = ['github.com/', 'www.github.com/'].some(prefix => value.toLowerCase().startsWith(prefix));
 	const url = URL.parse(shorthand ? `https://${value}` : value);
 	if (
@@ -56,10 +57,10 @@ export function repositoryReference(input: string): Effect.Effect<RepositoryRefe
 	}
 	const scp = scpReference(value);
 	if (scp) return Effect.succeed(scp);
-	const parts = value.replace(/\.git$/, '').split('/');
-	if (parts.length === 1 && parts[0] && /^[\w.-]+$/.test(parts[0])) return Effect.succeed({ name: parts[0] });
+	const parts = value.replace(re2(/\.git$/), '').split('/');
+	if (parts.length === 1 && parts[0] && re2(/^[\w.-]+$/).test(parts[0])) return Effect.succeed({ name: parts[0] });
 	const [owner, name] = parts;
-	if (parts.length === 2 && repositoryNamePattern.test(value.replace(/\.git$/, '')) && owner && name) {
+	if (parts.length === 2 && repositoryNamePattern.test(value.replace(re2(/\.git$/), '')) && owner && name) {
 		return Effect.succeed({ owner, name });
 	}
 	return Effect.fail(precondition('Enter a repository as name, owner/name or a GitHub URL'));

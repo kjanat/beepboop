@@ -29,7 +29,7 @@ function processRunning(pid: number): boolean {
 	}
 }
 
-export function removeRuntimeBundlesOfEndedProcesses(directory = tmpdir()): void {
+export function removeRuntimeBundlesOfEndedProcesses(directory: string): void {
 	for (const entry of readdirSync(directory)) {
 		const pid = Number(entry.slice(runtimeBundlePrefix.length));
 		if (!entry.startsWith(runtimeBundlePrefix) || !Number.isSafeInteger(pid) || processRunning(pid)) continue;
@@ -40,8 +40,10 @@ export function removeRuntimeBundlesOfEndedProcesses(directory = tmpdir()): void
 let runtime: Promise<string> | undefined;
 function sharedRuntime(): Promise<string> {
 	return runtime ??= (async () => {
-		removeRuntimeBundlesOfEndedProcesses();
-		const directory = join(tmpdir(), `${runtimeBundlePrefix}${process.pid}`);
+		const output = join(import.meta.dir, '../../output/test');
+		mkdirSync(output, { recursive: true });
+		removeRuntimeBundlesOfEndedProcesses(output);
+		const directory = join(output, `${runtimeBundlePrefix}${process.pid}`);
 		rmSync(directory, { recursive: true, force: true });
 		mkdirSync(directory, { recursive: true });
 		process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
@@ -158,7 +160,9 @@ export function runRuntime(
 		});
 		const stdout = result.stdout.toString();
 		const stderr = result.stderr.toString();
-		if (result.exitCode !== 0) throw new Error(`${entry} exited ${result.exitCode}\n${stdout}${stderr}`);
+		if (result.exitCode !== 0) throw new Error(`\
+${entry} exited ${result.exitCode}
+${stdout}${stderr}`);
 		return stdout;
 	});
 }
@@ -187,6 +191,8 @@ export function commitAll(dir: string, message: string): string {
 
 export function gitOutput(dir: string, args: string[]): string {
 	const result = git(args, { cwd: dir });
-	if (!result.ok) throw new Error(`git ${args.join(' ')} failed\n${result.stderr}`);
+	if (!result.ok) throw new Error(`\
+git ${args.join(' ')} failed
+${result.stderr}`);
 	return result.stdout;
 }

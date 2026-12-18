@@ -6,6 +6,7 @@ import { fromJson, fromPromise } from '@/domain/problems/classify.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { responseBytes, responseJson, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { LookupOutcome } from '@/publication/registries/outcome.ts';
 import { VerificationOutcome } from '@/publication/registries/outcome.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
@@ -42,7 +43,7 @@ export const jsrManager: Adapter<'jsr'> = {
 	...jsrDiscoverer,
 	latest: (pkg, request) => jsrLatest(pkg.name, request),
 	verifyPublication(publication, request) {
-		if (!jsrPackageNamePattern.test(publication.name) || !/^[0-9A-Za-z.+-]+$/.test(publication.version)) {
+		if (!jsrPackageNamePattern.test(publication.name) || !re2(/^[0-9A-Za-z.+-]+$/).test(publication.version)) {
 			return Effect.succeed(VerificationOutcome.Rejected({}));
 		}
 		const url = `https://jsr.io/${publication.name}/${publication.version}_meta.json`;
@@ -78,7 +79,7 @@ export const jsrManager: Adapter<'jsr'> = {
 			const files = Object.values(object(version.manifest));
 			if (
 				!files.length || !Object.keys(object(version.exports)).length
-				|| files.some(file => !/^sha256-[a-f0-9]{64}$/.test(String(object(file).checksum)))
+				|| files.some(file => !re2(/^sha256-[a-f0-9]{64}$/).test(String(object(file).checksum)))
 			) {
 				return result.rejected();
 			}
