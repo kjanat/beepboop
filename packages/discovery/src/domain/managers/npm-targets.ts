@@ -1,6 +1,5 @@
 import { Result } from 'effect';
-import { parse as parseToml } from 'smol-toml';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { npmTargetDescriptor, platformMap, targetFields, targetsSchema } from '@/discovery/domain/managers/targets.ts';
 import { npmTargets } from '@/domain/catalog.ts';
@@ -73,12 +72,10 @@ function readVersion(snapshot: Snapshot, source: VersionSource): { version?: str
 	if (source.kind === 'tags') return { version: latestTag(snapshot.tags ?? [], source.prefix) };
 	const { file, key } = source;
 	if (!file || !key || !repositoryRelativePath(file)) return undefined;
-	const parsed = Result.try(() =>
-		file.endsWith('Cargo.toml') ? parseToml(snapshot.files[file] ?? '') : JSON.parse(snapshot.files[file] ?? '')
-	);
-	const value = Result.isSuccess(parsed)
-		? key.split('.').reduce<unknown>((current, key) => object(current)[key], parsed.success)
-		: undefined;
+	const parsed = file.endsWith('Cargo.toml')
+		? tomlTable(snapshot.files[file])
+		: Result.getOrElse(Result.try((): unknown => JSON.parse(snapshot.files[file] ?? '')), () => undefined);
+	const value = key.split('.').reduce<unknown>((current, key) => object(current)[key], parsed);
 	return typeof value === 'string' ? { version: value } : undefined;
 }
 
@@ -185,8 +182,7 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 			continue;
 		}
 		const facadeManifests = manifests.filter(({ manifest }) => active.some(group => group.name === manifest.name));
-		const cargo = Result.try(() => object(parseToml(snapshot.files['Cargo.toml'] ?? '')));
-		const root = Result.isSuccess(cargo) ? cargo.success : {};
+		const root = tomlTable(snapshot.files['Cargo.toml']) ?? {};
 		const defaultSource = typeof object(object(root.workspace).package).version === 'string'
 			? fileSource('Cargo.toml', 'workspace.package.version')
 			: typeof object(root.package).version === 'string'

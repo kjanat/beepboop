@@ -1,8 +1,7 @@
-import { parse as parseToml } from 'smol-toml';
 import { cargoBinaryNames } from '@/discovery/domain/analysis/binary-candidates.ts';
 import { matchesPackageGlob } from '@/discovery/domain/globs.ts';
 import { parseGoMod } from '@/discovery/domain/managers/go.ts';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { normalizedProject } from '@/discovery/domain/managers/pypi.ts';
 import { isPyproject, privateProject } from '@/discovery/domain/managers/pyproject.ts';
 import {
@@ -280,13 +279,10 @@ function streamKey(graph: Graph, workflow: Workflow, seen = new Set<string>()): 
 function pyprojects(snapshot: Snapshot): { path: string; name: string; private: boolean }[] {
 	return Object.entries(snapshot.files).flatMap(([path, source]) => {
 		if (!isPyproject(path) || !source) return [];
-		try {
-			const document = object(parseToml(source));
-			const name = object(document.project).name;
-			return typeof name === 'string' ? [{ path, name, private: privateProject(document) }] : [];
-		} catch {
-			return [];
-		}
+		const document = tomlTable(source);
+		if (!document) return [];
+		const name = object(document.project).name;
+		return typeof name === 'string' ? [{ path, name, private: privateProject(document) }] : [];
 	});
 }
 function goreleaserConfigs(snapshot: Snapshot, text: string): string[] {
@@ -404,14 +400,10 @@ function directoryOf(pkg: Package): string {
 function defaultMembers(snapshot: Snapshot, directory: string): string[] {
 	const source = snapshot.files[directory ? `${directory}/Cargo.toml` : 'Cargo.toml'];
 	if (source === undefined) return [];
-	try {
-		const members = object(object(parseToml(source)).workspace)['default-members'];
-		return Array.isArray(members)
-			? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
-			: [];
-	} catch {
-		return [];
-	}
+	const members = object(tomlTable(source)?.workspace)['default-members'];
+	return Array.isArray(members)
+		? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
+		: [];
 }
 function sourceText(subset: { job: Job; effect: StepEffect }[]): string {
 	const scoped = subset.some(entry => entry.effect.kind === 'publish' && entry.effect.condition !== undefined);
@@ -930,15 +922,7 @@ function versionGroupOf(
 			detail: `A version check lists ${carriers.size} version carriers.`,
 		});
 	}
-	const workspace = object(
-		(() => {
-			try {
-				return parseToml(snapshot.files['Cargo.toml'] ?? '');
-			} catch {
-				return {};
-			}
-		})(),
-	).workspace;
+	const workspace = tomlTable(snapshot.files['Cargo.toml'])?.workspace;
 	const inherited = typeof object(object(workspace).package).version === 'string';
 	for (const pkg of packages) {
 		const source = pkg.versionSource;
@@ -1715,12 +1699,8 @@ function incompleteProducts(
 			});
 		}
 		if (re2(/(?:^|\/)extension\.toml$/).test(path) && source && !published.has('zed-extensions')) {
-			let manifest: Record<string, unknown>;
-			try {
-				manifest = object(parseToml(source));
-			} catch {
-				continue;
-			}
+			const manifest = tomlTable(source);
+			if (!manifest) continue;
 			const grammars = Object.entries(object(manifest.grammars)).map(([grammar, value]) =>
 				`${grammar}@${String(object(value).rev ?? object(value).commit ?? 'unpinned')}`
 			);

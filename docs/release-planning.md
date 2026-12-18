@@ -197,10 +197,12 @@ structured version edits, `template` defaults to `{version}`. For example,
 plans use the implicit group `release`. Streams that take their version from tags
 can use these files without a Cargo or npm package.
 
-JSON and YAML rules select existing string values; array indices are numbers in
-`key`. TOML supports bare and dotted keys in ordinary tables, with single-line
-string values. Unsupported TOML layouts fail explicitly. YAML anchors, explicit
-tags, and block scalars are rejected to avoid changing other fields indirectly.
+JSON, YAML and TOML rules select existing string values. Use strings for property
+names and numbers for array indexes in `key`. For example, `["build", 1, "tool.version"]`
+selects the quoted key `"tool.version"` in the second TOML `[[build]]` table.
+TOML edits preserve comments but can change the edited value's quote style.
+YAML anchors, explicit tags, and block scalars are rejected to avoid changing
+other fields indirectly.
 Text rules replace every occurrence between the literal `prefix` and its
 following `suffix`. At least one occurrence must exist, and each prefix must
 have a following suffix.

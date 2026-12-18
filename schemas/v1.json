@@ -237,8 +237,16 @@
 											"key": {
 												"type": "array",
 												"items": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9_-]+$"
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														}
+													]
 												},
 												"minItems": 1
 											}

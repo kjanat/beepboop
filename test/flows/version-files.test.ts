@@ -417,6 +417,20 @@ async function update(original: string, rules: unknown[], current = original) {
 	return { result, content: files['README.md'] };
 }
 
+test('TOML versions can select a quoted key inside an array of tables', async () => {
+	const path = 'versions.toml';
+	const before = '[[build]]\n"tool.version" = "0.9.0"\n[[build]]\n"tool.version" = "1.0.0" # publish\n';
+	const rule = decodeSync(versionFileSchema, { path, format: 'toml', key: ['build', 1, 'tool.version'] });
+	const snapshot = {
+		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
+		sha: 'a'.repeat(40),
+		files: { [path]: before },
+		paths: [path],
+	};
+	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [rule]));
+	expect(plan.edits).toEqual([{ path, before, after: before.replace('1.0.0', '1.1.0') }]);
+});
+
 test('one literal text rule updates every selected version and preserves surrounding text', async () => {
 	const original = 'Current version="1.0.0".\r\nInstall version="1.0.0"; dependency="9.0.0".\r\n';
 	const { result, content } = await update(original, [literal]);

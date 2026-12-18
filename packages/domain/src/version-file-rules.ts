@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { matchesPattern, mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
+import { mutableArray, refined, strictStruct } from '@/kernel/schema/structs.ts';
 
 export const maximumTextVersionPatternLength = 4096;
 
@@ -13,10 +13,11 @@ const common = {
 	...location,
 	template: Schema.String.check(Schema.isMaxLength(1000)).pipe(Schema.withDecodingDefault(Effect.succeed('{version}'))),
 };
+const arrayIndex = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0));
 const manifestKey = mutableArray(
 	Schema.Union([
 		Schema.String.check(Schema.isMinLength(1)),
-		Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
+		arrayIndex,
 	]),
 ).check(Schema.isMinLength(1));
 
@@ -28,7 +29,7 @@ export function versionFileRulesWithPattern<P extends Schema.Top>(pattern: P) {
 		strictStruct({
 			...common,
 			format: Schema.Literal('toml'),
-			key: mutableArray(Schema.String.check(matchesPattern(/^[A-Za-z0-9_-]+$/))).check(Schema.isMinLength(1)),
+			key: mutableArray(Schema.Union([Schema.String, arrayIndex])).check(Schema.isMinLength(1)),
 		}),
 		strictStruct({
 			...common,

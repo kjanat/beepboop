@@ -79,7 +79,7 @@ test('answered packages already at the target still refuse it', () => {
 
 test.each([
 	['table header', '[workspace.package] # shared fields\n  version = "0.1.1"  # current', '"0.1.1"', '"0.1.2"'],
-	['dotted key', "  package . version    = '0.1.1'  # current", "'0.1.1'", "'0.1.2'"],
+	['dotted key', "  package . version    = '0.1.1'  # current", "'0.1.1'", '"0.1.2"'],
 ])(
 	'plans a Cargo workspace version using a %s without rewriting neighboring fields',
 	async (_, assignment, prior, next) => {
@@ -129,7 +129,7 @@ test.each([
 	},
 );
 
-test('a version-like line inside TOML text cannot stand in for the workspace field', async () => {
+test('Cargo edits an inline workspace version without touching a multiline example', async () => {
 	const before = [
 		'[package]',
 		'name = "tool"',
@@ -152,6 +152,10 @@ test('a version-like line inside TOML text cannot stand in for the workspace fie
 	};
 	const inventory = discover(snapshot);
 	expect(inventory.packages.map(pkg => pkg.version)).toEqual(['0.1.1']);
-	await expect(Effect.runPromise(planRelease(snapshot, inventory, { version: '0.1.2' })))
-		.rejects.toThrow('Cannot safely edit Cargo.toml#workspace.package.version');
+	const plan = await Effect.runPromise(planRelease(snapshot, inventory, { version: '0.1.2' }));
+	expect(plan.edits).toEqual([{
+		path: 'Cargo.toml',
+		before,
+		after: before.replace('package = { version = "0.1.1" }', 'package = { version = "0.1.2" }'),
+	}]);
 });

@@ -247,6 +247,34 @@ test('inherited Cargo versions also update path requirements on unpublished work
 	);
 });
 
+test('Cargo updates renamed target dependencies without rewriting metadata', async () => {
+	const consumer = [
+		'[package]',
+		'name = "consumer"',
+		'version = "0.5.0"',
+		'publish = false',
+		'[package.metadata.dependencies]',
+		'widget = "1.0.0"',
+		`[target.'cfg(unix)'.dependencies."alias"]`,
+		'package = "widget"',
+		'path = "../widget"',
+		'version = "^1.0.0" # local',
+		'',
+	].join('\n');
+	const files = {
+		'Cargo.toml': '[workspace]\nmembers = ["widget", "consumer"]\n',
+		'widget/Cargo.toml': '[package]\nname = "widget"\nversion = "1.0.0"\n',
+		'consumer/Cargo.toml': consumer,
+	};
+	const snapshot = await load(files).snapshot;
+	const plan = await Effect.runPromise(
+		planRelease(snapshot, discover(snapshot, ['cargo']), '2.0.0', ['pkg:cargo/widget']),
+	);
+	expect(plan.edits.find(edit => edit.path === 'consumer/Cargo.toml')?.after).toBe(
+		consumer.replace('^1.0.0', '^2.0.0'),
+	);
+});
+
 test('workspace claims charge only the manifest for the final discovery read', async () => {
 	const { reads, snapshot } = load({
 		...filler(398),

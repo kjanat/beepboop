@@ -85,9 +85,9 @@ Stream fields:
 - `versionSource: { "kind": "tags", "prefix": "v" }` reads the version from Git
   tags. Without a version file, a tag-only stream needs a preparation workflow.
 - `versionFiles` lists extra version carriers. Each entry has `path`, an
-  optional `group`, a `template` (default `{version}`) and a `format`. `json`
-  and `yaml` take `key` as a path array of strings and indexes. `toml` takes
-  `key` as an array of bare keys. `text` takes `prefix` and `suffix` around the
+  optional `group`, a `template` (default `{version}`) and a `format`. `json`,
+  `yaml` and `toml` take `key` as a path array of property names and numeric
+  array indexes. `text` takes `prefix` and `suffix` around the
   version.
 - `companionModules` lists Go modules (versionless PURLs) whose tag, such as
   `go/v1.2.3`, the stream's release also pushes on the release commit. The

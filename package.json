@@ -69,6 +69,7 @@
 	"dependencies": {
 		"@astrojs/cloudflare": "^15.0.0",
 		"@cfworker/json-schema": "^4.1.6",
+		"@decimalturn/toml-patch": "3.3.6",
 		"@kjanat/dreamcli": "^5.4.0",
 		"@kjanat/openauth": "^0.7.0",
 		"@kjanat/re2-wasm": "1.7.1",
@@ -81,7 +82,6 @@
 		"packageurl-js": "^2.0.1",
 		"remark": "15.0.1",
 		"remark-gfm": "4.0.1",
-		"smol-toml": "^1.9.1",
 		"strip-markdown": "6.0.0",
 		"tweetnacl-sealedbox-js": "^1.2.0",
 		"yaml": "^2.9.1"

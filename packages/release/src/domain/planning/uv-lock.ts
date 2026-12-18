@@ -1,4 +1,4 @@
-import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, patchToml, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
@@ -85,23 +85,5 @@ export function updateUvLock(path: string, source: string, edits: readonly Edit[
 			if (Array.isArray(deps)) { for (const [j, dep] of deps.entries()) deps[j] = update(dep); }
 		}
 	}
-	const versionsList = lock.package;
-	let index = 0;
-	const next = source.split(/(?=^\[\[package\]\][ \t]*\r?$)/m).map(block => {
-		if (!block.startsWith('[[package]]')) return block;
-		const entry = object(versionsList[index++]);
-		const change = changeFor(entry);
-		const updated = change
-			? block.replace(re2(/^(version\s*=\s*["'])[^"'\r\n]+(["'])/m), (_, start, end) => start + change.next + end)
-			: block;
-		return updated.replace(re2(/\{[^{}\n]*source\s*=\s*\{[^{}\n]*\}[^{}\n]*\}/g), inline => {
-			if (!inline.includes('version')) return inline;
-			const dependency = object(tomlTable(`dep = ${inline}`)?.dep);
-			const target = changeFor(dependency);
-			return target && uvVersion(dependency.version, true) === target.old
-				? inline.replace(re2(/(\bversion\s*=\s*["'])[^"']+(["'])/), (_, start, end) => start + target.next + end)
-				: inline;
-		});
-	}).join('');
-	return structurallyEqual(tomlTable(next), lock) ? next : undefined;
+	return patchToml(source, lock);
 }

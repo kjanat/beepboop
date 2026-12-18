@@ -1047,6 +1047,23 @@ test('the dashboard proposes the crate binary for Unix targets and writes edited
 	expect(result).toContain('build-tool:');
 });
 
+test('the dashboard preserves TOML key names and numeric indexes', async () => {
+	const form = await open(toolRepository().name);
+	button(form, 'Add version file').click();
+	change(control(form, 'File path', window.HTMLInputElement), 'metadata.toml');
+	change(control(form, 'File format', window.HTMLSelectElement), 'toml');
+	control(form, 'Property name', window.HTMLTextAreaElement).value = 'release.versions';
+	button(form, 'Add key').click();
+	const row = dom.find(form, '[data-field="key"] .setup-list-row:last-child', window.HTMLDivElement);
+	if (!row) throw new Error('Missing key row');
+	change(control(row, 'Key type', window.HTMLSelectElement), 'index');
+	change(control(row, 'Array index', window.HTMLInputElement), '1');
+	await act(form, 'preview');
+	expect(JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}')).toMatchObject({
+		streams: { main: { versionFiles: [{ path: 'metadata.toml', format: 'toml', key: ['release.versions', 1] }] } },
+	});
+});
+
 test('the dashboard asks for startFrom, versionLands and publishWhen without picking any, and writes the chosen ones', async () => {
 	const form = await open(toolRepository().name);
 	const versionLands = dom.find(form, '[data-field="versionLands"]', window.HTMLSelectElement);

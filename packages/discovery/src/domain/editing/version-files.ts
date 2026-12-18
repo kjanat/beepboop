@@ -1,7 +1,7 @@
 import { DateTime, Effect, Result } from 'effect';
-import { parse as parseToml, TomlError } from 'smol-toml';
 import { isScalar } from 'yaml';
 import { rotateKeepAChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
+import { editTomlVersion, parseToml } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { validYaml, yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
@@ -9,15 +9,6 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { textVersionPattern } from '@/domain/version-files.ts';
-import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
-import { re2 } from '@/kernel/text/re2.ts';
-
-function toml(source: string) {
-	return Effect.suspend(() => Result.match(Result.try(() => parseToml(source)), {
-		onSuccess: Effect.succeed,
-		onFailure: error => error instanceof TomlError ? Effect.fail(precondition(error.message)) : Effect.die(error),
-	}));
-}
 
 function valueAt(data: unknown, key: (string | number)[]): Effect.Effect<unknown, DomainError> {
 	return Effect.gen(function*() {
@@ -76,26 +67,7 @@ type StructuredVersionFile = Exclude<VersionFile, { format: 'text' | 'keep-a-cha
 function edit(source: string, rule: StructuredVersionFile, version: string): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
 		const value = rule.template.replaceAll('{version}', version);
-		if (rule.format === 'toml') {
-			const prior = yield* valueAt(yield* toml(source), rule.key);
-			if (typeof prior !== 'string') return yield* precondition('TOML version field must be a string');
-			let section: string[] = [], count = 0;
-			const result = source.split('\n').map(line => {
-				const heading = re2(/^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$/).exec(line);
-				if (heading) section = (heading[1] ?? '').split('.');
-				else if (re2(/^\s*\[/).test(line)) section = ['<unsupported table>'];
-				const match = re2(/^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*(?:#.*)?\r?)$/).exec(line);
-				if (!match || !structurallyEqual([...section, ...(match[2] ?? '').split('.')], rule.key)) {
-					return line;
-				}
-				count++;
-				return `${match[1]}${match[2]}${match[3]}${JSON.stringify(value)}${match[5]}`;
-			}).join('\n');
-			if (count !== 1 || (yield* valueAt(yield* toml(result), rule.key)) !== value) {
-				return yield* precondition('Cannot safely locate TOML version field');
-			}
-			return result;
-		}
+		if (rule.format === 'toml') return yield* editTomlVersion(source, rule.key, value);
 		if (rule.format === 'json') yield* fromSync((): unknown => JSON.parse(source));
 		const document = yield* Effect.fromResult(validYaml(source, 'Invalid version document'));
 		const node = document.getIn(rule.key, true);
@@ -117,7 +89,7 @@ function edit(source: string, rule: StructuredVersionFile, version: string): Eff
 
 function currentValue(source: string, rule: StructuredVersionFile): Effect.Effect<unknown, DomainError> {
 	const data = rule.format === 'toml'
-		? toml(source)
+		? fromSync(() => parseToml(source))
 		: fromSync((): unknown => rule.format === 'json' ? JSON.parse(source) : yamlData(yamlDocument(source)));
 	return data.pipe(Effect.flatMap(data => valueAt(data, rule.key)));
 }
@@ -175,7 +147,11 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 			files[rule.path] = result + current.slice(cursor);
 			continue;
 		}
-		yield* edit(original, rule, version);
+		const edited = yield* edit(original, rule, version);
+		if (current === original) {
+			files[rule.path] = edited;
+			continue;
+		}
 		const prior = yield* currentValue(original, rule), existing = yield* currentValue(current, rule);
 		if (prior !== existing && existing !== target) {
 			return yield* precondition(`Conflicting version edit: ${rule.path}`);

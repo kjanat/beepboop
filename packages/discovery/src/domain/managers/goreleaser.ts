@@ -1,7 +1,6 @@
 import { Result } from 'effect';
-import { parse as parseToml } from 'smol-toml';
 import { parseGoMod } from '@/discovery/domain/managers/go.ts';
-import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { goreleaserConfig } from '@/domain/catalog.ts';
@@ -15,10 +14,7 @@ import { latestTag, tagSource } from '@/domain/version-tags.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
 function cargoName(snapshot: Snapshot): unknown {
-	return Result.try(() => parseToml(snapshot.files['Cargo.toml'] ?? '')).pipe(
-		Result.map(manifest => object(object(manifest).package).name),
-		Result.getOrElse(() => undefined),
-	);
+	return object(tomlTable(snapshot.files['Cargo.toml'])?.package).name;
 }
 function moduleName(snapshot: Snapshot): string | undefined {
 	return parseGoMod(snapshot.files['go.mod'] ?? '')?.module.split('/').at(-1);

@@ -1,7 +1,6 @@
-import { Effect, Result } from 'effect';
+import { Effect, Predicate } from 'effect';
 import satisfies from 'semver/functions/satisfies.js';
-import { parse as parseToml } from 'smol-toml';
-import { editTomlVersion, object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { editTomlVersion, object, patchToml, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
@@ -9,7 +8,7 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { excluded, publishable, registry } from '@/domain/package-publication.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
+import { fileSource } from '@/domain/version-tags.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
@@ -25,23 +24,13 @@ export function cargoRequirementAllows(requirement: string, version: string): bo
 	return satisfies(version, range);
 }
 
-function workspaceVersion(source: string): unknown {
-	return Result.getOrElse(
-		Result.try(() => object(object(parseToml(source).workspace).package).version),
-		() => undefined,
+export function dependencyTables(manifest: Record<string, unknown>, includeWorkspace = true, includeDev = true) {
+	const sections = ['dependencies', 'build-dependencies'];
+	if (includeDev) sections.push('dev-dependencies');
+	const workspace = includeWorkspace ? [object(manifest.workspace)] : [];
+	return [manifest, ...workspace, ...Object.values(object(manifest.target)).map(object)].flatMap(table =>
+		sections.map(key => Predicate.isObject(table[key]) ? table[key] : {})
 	);
-}
-
-function editWorkspaceVersion(before: string, version: string): string | undefined {
-	const previous = workspaceVersion(before);
-	if (typeof previous !== 'string') return undefined;
-	if (previous === version) return before;
-
-	// Do not accept a line match that did not update the actual parsed workspace field.
-	const table = editTomlVersion(before, heading => heading.replace(re2(/[ \t]/g), '') === 'workspace.package', version);
-	if (table !== undefined && workspaceVersion(table) === version) return table;
-	const after = editTomlVersion(before, heading => heading.trim() === 'workspace', version, 'package.version');
-	return after !== undefined && workspaceVersion(after) === version ? after : undefined;
 }
 
 export const cargoDiscoverer: DiscovererOf<'cargo'> = {
@@ -49,13 +38,10 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 	discover(snapshot) {
 		const inventory = emptyInventory();
 		const detected = new Set<ManagerName>();
-		const root = Result.try(() => object(parseToml(snapshot.files['Cargo.toml'] ?? '')));
-		if (Result.isFailure(root)) {
-			inventory.diagnostics.push(fileProblem('Cargo.toml', 'invalid-manifest', 'invalid TOML'));
-		}
-		const workspace = Result.isSuccess(root) ? object(root.success.workspace) : {};
+		const root = tomlTable(snapshot.files['Cargo.toml']);
+		const workspace = object(root?.workspace);
 		const patched = new Set<string>();
-		for (const source of Object.values(Result.isSuccess(root) ? object(root.success.patch) : {})) {
+		for (const source of Object.values(object(root?.patch))) {
 			for (const entry of Object.values(object(source))) {
 				const location = object(entry).path;
 				if (typeof location === 'string') patched.add(location.replace(re2(/^\.\//), '').replace(re2(/\/+$/), ''));
@@ -65,8 +51,7 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 		for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 			if (path !== 'Cargo.toml' && !path.endsWith('/Cargo.toml')) continue;
 			if (path !== 'Cargo.toml' && !member(parentDirectory(path))) continue;
-			const parsed = Result.try(() => object(parseToml(source)));
-			const manifest = Result.isSuccess(parsed) ? parsed.success : undefined;
+			const manifest = path === 'Cargo.toml' ? root : tomlTable(source);
 			const pkg = object(manifest?.package);
 			const inherited = object(pkg.version).workspace === true;
 			const version = inherited ? object(workspace.package).version : pkg.version;
@@ -123,67 +108,43 @@ export const cargoDiscoverer: DiscovererOf<'cargo'> = {
 		if (source.kind !== 'file' || !source.file || !source.key) {
 			return Effect.fail(precondition('Invalid version source'));
 		}
-		const key = source.key;
-		const section = key.slice(0, -'.version'.length);
-		const after = key === 'workspace.package.version'
-			? editWorkspaceVersion(before, version)
-			: editTomlVersion(before, heading => heading === section, version);
-		return after === undefined
-			? Effect.fail(precondition(`Cannot safely edit ${versionSourceText(source)}`))
-			: Effect.succeed(after);
+		return editTomlVersion(before, source.key.split('.'), version);
 	},
 	updateDependencies({ snapshot, packages, version, changed }) {
-		// Update internal Cargo dependencies in every manifest, including unpublished consumers.
 		return Effect.gen(function*() {
-			const manifests = Object.entries(snapshot.files).filter(([path]) => path.endsWith('Cargo.toml'));
-			for (const [path, original] of manifests) {
-				let current = '';
-				const unsafe: string[] = [];
+			const crates = new Map(packages.map(pkg => [pkg.name, pkg]));
+			for (const [path, original] of Object.entries(snapshot.files)) {
+				if (path !== 'Cargo.toml' && !path.endsWith('/Cargo.toml')) continue;
 				const before = changed.get(path) ?? original;
-				const after = before
-					.split('\n')
-					.map((line) => {
-						const heading = re2(/^\s*\[([^\]]+)\]/).exec(line);
-						if (heading) current = heading[1] ?? '';
-						if (!re2(/(?:^|\.)(?:dependencies|build-dependencies|dev-dependencies)(?:\.|$)/).test(current)) {
-							return line;
+				const manifest = tomlTable(before);
+				if (!manifest) continue;
+				let modified = false;
+				for (const table of dependencyTables(manifest)) {
+					for (const [name, value] of Object.entries(table)) {
+						const dependency = Predicate.isObject(value) ? value : undefined;
+						const pkg = crates.get(typeof dependency?.package === 'string' ? dependency.package : name);
+						if (!pkg) continue;
+						if (!publishable(pkg)) {
+							if (typeof dependency?.path !== 'string') continue;
+							const target = walkRelative(parentDirectory(path), dependency.path);
+							if (target.escaped || target.path !== parentDirectory(pkg.manifest)) continue;
 						}
-						for (const pkg of packages.filter((p) => p.manager === 'cargo')) {
-							const name = re2(/^\s*["']?([\w-]+)["']?\s*=/).exec(line)?.[1];
-							const renamed = re2(/package\s*=\s*["']([^"']+)["']/).exec(line)?.[1];
-							if (
-								name === pkg.name
-								|| renamed === pkg.name
-								|| (current.endsWith(`.${pkg.name}`) && name === 'version')
-							) {
-								// Private workspace members may share a name with an unrelated
-								// registry package. Only edit a confirmed local path for them.
-								if (!publishable(pkg)) {
-									const location = re2(/\bpath\s*=\s*["']([^"']+)["']/).exec(line)?.[1];
-									if (!location) continue;
-									const target = walkRelative(parentDirectory(path), location);
-									if (target.escaped || target.path !== parentDirectory(pkg.manifest)) continue;
-								}
-								const pattern = line.includes('{')
-									? re2(/(version\s*=\s*["'])([^"']+)(["'])/)
-									: re2(/(=\s*["'])([^"']+)(["'])/);
-								return line.replace(pattern, (match, prefix: string, range: string, quote: string) => {
-									if (!re2(/^[~^=]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/).test(range)) {
-										unsafe.push(range);
-										return match;
-									}
-									return `${prefix}${re2(/^[~^=]/).exec(range)?.[0] ?? ''}${version}${quote}`;
-								});
-							}
+						const range = dependency ? dependency.version : value;
+						if (typeof range !== 'string') continue;
+						if (!re2(/^[~^=]?\d+\.\d+\.\d+(?:-[\w.-]+)?$/).test(range)) {
+							return yield* precondition(`Cannot safely update Cargo dependency range ${range} in ${path}`);
 						}
-						return line;
-					})
-					.join('\n');
-				const [range] = unsafe;
-				if (range !== undefined) {
-					return yield* precondition(`Cannot safely update Cargo dependency range ${range} in ${path}`);
+						const next = `${re2(/^[~^=]/).exec(range)?.[0] ?? ''}${version}`;
+						if (range === next) continue;
+						if (dependency) dependency.version = next;
+						else table[name] = next;
+						modified = true;
+					}
 				}
-				if (after !== original) changed.set(path, after);
+				if (!modified) continue;
+				const after = patchToml(before, manifest);
+				if (after === undefined) return yield* precondition(`Cannot safely edit dependencies in ${path}`);
+				changed.set(path, after);
 			}
 		});
 	},

@@ -1,6 +1,6 @@
 import { Predicate } from 'effect';
-import { cargoDiscoverer, cargoRequirementAllows } from '@/discovery/domain/managers/cargo.ts';
-import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { cargoDiscoverer, cargoRequirementAllows, dependencyTables } from '@/discovery/domain/managers/cargo.ts';
+import { object, patchToml, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { cargoMembers } from '@/discovery/domain/managers/workspaces.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -23,15 +23,6 @@ function withoutVersions(manifest: Record<string, unknown>) {
 		package: withoutVersion(manifest.package),
 		workspace: { ...workspace, package: withoutVersion(workspace.package) },
 	};
-}
-
-function dependencyTables(manifest: Record<string, unknown>, includeWorkspace = true, includeDev = true) {
-	const sections = ['dependencies', 'build-dependencies'];
-	if (includeDev) sections.push('dev-dependencies');
-	const workspace = includeWorkspace ? [object(manifest.workspace)] : [];
-	return [manifest, ...workspace, ...Object.values(object(manifest.target)).map(object)].flatMap(table =>
-		sections.map(key => object(table[key]))
-	);
 }
 
 function restoreLocalRequirements(
@@ -322,22 +313,5 @@ export function updateCargoLock(
 	}
 	if (lock.root) lock.root = entries[0];
 	if (Array.isArray(lock.package)) lock.package = entries.slice(lock.root ? 1 : 0);
-	const next = source.split(/(?=^(?:\[\[package\]\]|\[root\])[ \t]*\r?$)/m).map(block => {
-		const table = tomlTable(block);
-		const entry = object(Array.isArray(table?.package) ? table.package[0] : table?.root);
-		const change = typeof entry.name === 'string' && entry.source === undefined
-				&& applicable.get(entry.name)?.before === entry.version
-			? applicable.get(entry.name)
-			: undefined;
-		return change
-			? block.replace(
-				re2(/^(version[ \t]*=[ \t]*["'])[^"'\r\n]+(["'])/m),
-				(_, prefix, tail) => prefix + change.after + tail,
-			)
-			: block;
-	}).join('').replace(
-		/(["'])([\w-]+ [^"'\r\n ]+)\1/g,
-		(match, quote, ref) => refs.has(ref) ? quote + refs.get(ref) + quote : match,
-	);
-	return structurallyEqual(tomlTable(next), lock) ? next : undefined;
+	return patchToml(source, lock);
 }

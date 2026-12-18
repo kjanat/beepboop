@@ -7,6 +7,7 @@
       "dependencies": {
         "@astrojs/cloudflare": "^15.0.0",
         "@cfworker/json-schema": "^4.1.6",
+        "@decimalturn/toml-patch": "3.3.6",
         "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/openauth": "^0.7.0",
         "@kjanat/re2-wasm": "1.7.1",
@@ -19,7 +20,6 @@
         "packageurl-js": "^2.0.1",
         "remark": "15.0.1",
         "remark-gfm": "4.0.1",
-        "smol-toml": "^1.9.1",
         "strip-markdown": "6.0.0",
         "tweetnacl-sealedbox-js": "^1.2.0",
         "yaml": "^2.9.1",
@@ -128,11 +128,11 @@
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/kernel": "workspace:*",
         "@beepboopbot/persistence": "workspace:*",
+        "@decimalturn/toml-patch": "3.3.6",
         "effect": "^4.1.2",
         "jsonc-parser": "^3.3.1",
         "remark": "15.0.1",
         "semver": "7.8.6",
-        "smol-toml": "^1.9.1",
         "yaml": "^2.9.1",
       },
       "devDependencies": {
@@ -441,6 +441,8 @@
     "@cloudflare/workers-utils": ["@cloudflare/workers-utils@0.67.0", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "chalk": "5.3.0", "dotenv": "16.3.1", "undici": "8.13.1" }, "peerDependencies": { "vitest": "^4.1.0 || ^5.0.0" }, "optionalPeers": ["vitest"] }, "sha512-7ZCqJV2qiOYJ91rF+2GZXSlT9IJnTEnVsYUhgujRsnd1OYw3Eq2FBlpsSxHVTG2TWF1vS+0OReZWUStmkPkV8w=="],
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
+
+    "@decimalturn/toml-patch": ["@decimalturn/toml-patch@3.3.6", "", {}, "sha512-x73HVxlKdeiM7bXkMbnfx/DrT8+T2Yao8YDLBTv+k/YlhBJFad+FbbX5olzjwveqUTyA2doJiUZXy7yI3V+QPg=="],
 
     "@effect/tsgo": ["@effect/tsgo@0.74.3", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.74.3", "@effect/tsgo-darwin-x64": "0.74.3", "@effect/tsgo-linux-arm": "0.74.3", "@effect/tsgo-linux-arm64": "0.74.3", "@effect/tsgo-linux-x64": "0.74.3", "@effect/tsgo-win32-arm64": "0.74.3", "@effect/tsgo-win32-x64": "0.74.3" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-DU3lRVLPhtbmXHf8tbnnv41wmCVeqQ8WxGt/cygqZG3pqAQ0/C1OT/t4h3A7JqrqFNLqfS7ADN7PGiN1B7yBuw=="],
 
