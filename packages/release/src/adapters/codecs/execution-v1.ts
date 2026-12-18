@@ -230,6 +230,10 @@ const storedReleaseSet = mutableStruct({
 	required: Schema.optional(strings),
 });
 const executionFields = {
+	releaseCancelledBy: Schema.optional(storedActor),
+	releaseStopScope: Schema.optional(Schema.String),
+	manifestVersions: Schema.optional(strings),
+	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: Schema.String, version: Schema.String }))),
 	preparation: Schema.optional(preparationSchema),
 	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),

@@ -35,6 +35,7 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
+import { manifestTargets } from '@/release/domain/cancellation.ts';
 import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -124,6 +125,8 @@ export class RunObservation extends Context.Service<RunObservation, {
 						...(parent.version ? { version: parent.version } : {}),
 						observedIdentity: { id: gate.id, read: executions.stored },
 					});
+					// Tracking can open a gate before the observed parent has been recorded.
+					if (parent.manifestTargets) next.manifestTargets = parent.manifestTargets;
 					yield* executions.put({ ...next, dependencies: next.dependencies.filter(id => id !== parent.id) });
 				}
 				return waiting;
@@ -166,7 +169,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							continue;
 						}
 						const version = tagged ? taggedVersion(stream, pattern, branch) : undefined;
-						const manifestVersions = !tagged
+						const usesManifestTargets = !tagged
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
 						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
 						const { id, existing } = yield* resolveObservedExecution(
@@ -176,7 +179,11 @@ export class RunObservation extends Context.Service<RunObservation, {
 							operation,
 							trigger,
 						);
-						if (existing && (existing.recoveryTag || existing.state === 'succeeded' || (existing.runAttempt ?? 0) >= run.run_attempt)) {
+						if (
+							existing
+							&& (existing.releaseCancelledBy || existing.recoveryTag || existing.state === 'succeeded'
+								|| (existing.runAttempt ?? 0) >= run.run_attempt)
+						) {
 							continue;
 						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);
@@ -189,6 +196,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							observed: true,
 							observedIdentity: { id, read: executions.stored },
 						});
+						if (!usesManifestTargets && (yield* executions.releaseStopped(created))) continue;
 						const dependencies = (yield* executions.all).filter(other =>
 							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
 							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
@@ -227,10 +235,14 @@ export class RunObservation extends Context.Service<RunObservation, {
 						}
 						const observed = publishablePackages(inventory.packages, stream.packages).filter(
 							(p) =>
-								(Boolean(version) || (manifestVersions && tagPrefix(p.versionSource) === undefined))
+								(Boolean(version) || (usesManifestTargets && tagPrefix(p.versionSource) === undefined))
 								&& (binding.publications === undefined
 									|| binding.publications.some(reference => matchesPackage(reference, p))),
 						);
+						if (usesManifestTargets) {
+							execution.manifestTargets = manifestTargets(observed);
+							if (yield* executions.releaseStopped(execution)) continue;
+						}
 						const mismatched = version !== undefined && stream.versionScope === 'one-for-stream'
 							? observed.filter(p =>
 								tagPrefix(p.versionSource) === undefined && p.version !== undefined && !placeholderVersion(p.version)

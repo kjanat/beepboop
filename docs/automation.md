@@ -883,6 +883,39 @@ An ambiguous workflow dispatch offers reconciliation. If a release was
 cancelled before its first dispatch, retrying it waits for you to publish it
 again.
 
+In **Workflow runs**, use **Cancel run** to stop one operation or **Cancel
+release** to stop the whole version in that repository and stream. For a
+monorepo release, **Cancel release** covers all package groups prepared
+together. Beepboop stops queued work and asks GitHub to cancel active runs.
+Later pushes, tag registrations and delayed callbacks cannot restart the
+stopped release. GitHub may still start workflows from its own triggers.
+
+A stop holds queued notifications until **Retry**. The coordinator authorizes
+each delivery immediately before handing it to subscriptions. A notification
+that has already passed this step is in flight and may still arrive.
+
+For a branch workflow, Beepboop checks the versions in the manifests that the
+workflow publishes, even when the workflow also supplies an explicit version.
+If any of those versions is stopped, cancellation covers
+the entire GitHub run and its dependent jobs. Beepboop also skips delayed
+observations of that run, including reports for the other versions. Separate
+runs for other versions can still proceed from the same commit.
+
+If Beepboop cannot read the manifests for an older run, it stops confirmed
+runs and reports the GitHub run IDs it could not match. Repeat **Cancel
+release** when the manifests are accessible again. **Retry** resumes work.
+
+If two stopped releases share a version, retry the release set first.
+Beepboop releases its claim on the shared version while the other stop
+still blocks publication. The set and its notifications remain paused.
+Retry the other release, then retry the set to resume its workflow.
+
+An explicit cancellation shows **Cancelled**. If a package has already reached
+a public registry, the release shows **Needs attention** because cancellation
+cannot undo publication. **Retry** reopens the release for new work and retries
+the selected run. Other cancelled runs stay cancelled. Retrying a completed
+stage resumes downstream work without publishing that stage again.
+
 A release is the commit that set its version: the merge of the version PR, the
 version commit Beepboop pushed, or the first pushed commit with the new
 version. Commits you add to the version PR before you merge it belong to that
@@ -905,8 +938,9 @@ the workflow commit. A later commit that changes one of those gets its own
 release, and the earlier release can no longer publish while the later one
 still matches the head. The merge of the version PR or the start of the
 release does not publish that new release; with `version-pr-merged` it waits
-for you to publish it. A cancelled or failed release does not hold its
-version, so the next push creates a new one, which can take over its tag. A
+for you to publish it. A failed or individually cancelled run does not hold its
+version, so the next push can create a new release that takes over its tag.
+**Cancel release** blocks this until you explicitly resume the release. A
 stream whose packages depend on another
 stream's package waits for that stream's pending release of the version in
 the manifests, also when the two version commits differ.
@@ -1129,9 +1163,13 @@ cancelled result when the run ends. For npm and JSR packages, the package
 watcher checks it again when the version appears. A version on the registry
 marks the result succeeded, and the execution succeeds once every required
 result has succeeded. A version with the wrong contents marks the result
-failed. A cancel from Beepboop stops these checks. A registry
-outage produces an uncertain result. Beepboop shows optional failures next to
-the required results.
+failed. **Cancel run** stops checks for that run. After **Cancel release**,
+Beepboop still checks pending or uncertain registry results, including
+required results that were under verification when you stopped the release.
+A late publication triggers a warning without restarting the release.
+If GitHub already reported success, **Retry** resumes verification without
+rerunning the workflow. A registry outage produces an uncertain result. Beepboop shows
+optional failures next to the required results.
 
 ## Paced publishing
 

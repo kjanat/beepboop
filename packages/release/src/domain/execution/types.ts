@@ -104,6 +104,11 @@ export interface ReleaseStarted {
 	force?: true;
 }
 export interface ExecutionCommonFields {
+	releaseCancelledBy?: Actor;
+	releaseStopScope?: string;
+	// Historical branch observations only stored the versions.
+	manifestVersions?: string[];
+	manifestTargets?: { id: string; version: string }[];
 	preparation?: Preparation;
 	releaseSet?: {
 		preparationId: ExecutionId;

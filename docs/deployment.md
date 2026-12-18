@@ -145,6 +145,7 @@ gets a minimal environment and a private working directory, but it shares the
 build filesystem and can access build artifacts.
 
 For a hotfix or rollback, use the fixtures and runner from the same revision.
+
 If the archive is missing or damaged, restore it from that revision in a
 known-good checkout or build cache. Run `bun run deploy:dry` and then
 `bun run deploy` so the compatibility check still precedes database changes.
@@ -155,6 +156,19 @@ It fetches the exact distribution commits listed in the script and checks the
 rebuilt archive against the pinned digest before replacing the local copy.
 Review changes to the commit list, archived code and digest together when
 adding a snapshot.
+
+### Rolling back release cancellation
+
+A coordinator predating **Cancel release** cannot enforce stored stops.
+Roll forward with a fix or backport the stop checks to the rollback build.
+If a downgrade is unavoidable, first pause scheduled delivery, coordinator
+alarms, workflows and webhook processing, block new release requests, and
+drain active requests. Check every coordinator for nonempty `release-stopped:`
+entries. Do not start an older reader while holds exist or allow mixed
+coordinator revisions to process the same queue. Resume processing only
+after the active build enforces the holds or operators have explicitly
+resumed each stopped release. Never clear stop or notification records
+manually to enable a rollback.
 
 ## Notifications
 

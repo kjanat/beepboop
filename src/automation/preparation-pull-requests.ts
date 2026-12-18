@@ -497,14 +497,14 @@ export function refreshPullRequest(
 		return yield* finishPullRequest(gateway, snapshot, branch, title, body, expectedHead, token, branchPolicy);
 	});
 }
-export function enableAutoMerge(
+export function prepareAutoMerge(
 	gateway: RepositoryGateway,
 	repository: string,
 	repositoryId: number,
 	url: string,
 	method: AutoMergeMethod,
 	subject: PullRequestSubject,
-): Effect.Effect<AutoMerge, DomainError> {
+): Effect.Effect<{ submit: Effect.Effect<AutoMerge, DomainError> }, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'write', pull_requests: 'write' });
 		const number = yield* pullRequestNumber(repository, url, subject);
@@ -512,35 +512,42 @@ export function enableAutoMerge(
 			...restRepository(repository),
 			pull_number: number,
 		});
-		const response = yield* Effect.result(
-			gateway.graphql(
-				token,
-				EnablePullRequestAutoMerge,
-				{ id: pull.node_id, method: method.toUpperCase() },
-			),
-		);
-		if (response._tag === 'Success' && response.success?.enablePullRequestAutoMerge?.pullRequest.autoMergeRequest) {
-			return { method, state: 'enabled' as const };
-		}
-		if (
-			response._tag === 'Failure' && response.failure.problem.code !== 'precondition'
-			&& response.failure.problem.code !== 'forbidden'
-		) {
-			return yield* response.failure;
-		}
-		const reason = response._tag === 'Failure' ? response.failure.message : 'GitHub returned no auto-merge request';
-		const note =
-			`Beepboop could not turn on ${method} auto-merge for this ${subject}. GitHub said: ${reason}. The PR stays open until you merge it.`;
-		yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
-			...restRepository(repository),
-			issue_number: number,
-			...({ body: note }),
-		}).pipe(
-			Effect.asVoid,
-			logRecovered('pull-request.auto-merge-note-failed', { repository, number }),
-		);
-		return { method, state: 'refused' as const, note };
+		const submit = Effect.gen(function*() {
+			const response = yield* Effect.result(
+				gateway.graphql(
+					token,
+					EnablePullRequestAutoMerge,
+					{ id: pull.node_id, method: method.toUpperCase() },
+				),
+			);
+			if (response._tag === 'Success' && response.success?.enablePullRequestAutoMerge?.pullRequest.autoMergeRequest) {
+				return { method, state: 'enabled' as const };
+			}
+			if (
+				response._tag === 'Failure' && response.failure.problem.code !== 'precondition'
+				&& response.failure.problem.code !== 'forbidden'
+			) {
+				return yield* response.failure;
+			}
+			const reason = response._tag === 'Failure' ? response.failure.message : 'GitHub returned no auto-merge request';
+			const note =
+				`Beepboop could not turn on ${method} auto-merge for this ${subject}. GitHub said: ${reason}. The PR stays open until you merge it.`;
+			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
+				...restRepository(repository),
+				issue_number: number,
+				...({ body: note }),
+			}).pipe(
+				Effect.asVoid,
+				logRecovered('pull-request.auto-merge-note-failed', { repository, number }),
+			);
+			return { method, state: 'refused' as const, note };
+		});
+		return { submit };
 	});
+}
+
+export function enableAutoMerge(...args: Parameters<typeof prepareAutoMerge>): Effect.Effect<AutoMerge, DomainError> {
+	return Effect.flatMap(prepareAutoMerge(...args), request => request.submit);
 }
 export function restatePreparation(
 	gateway: RepositoryGateway,

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { jsonFile, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -234,6 +234,32 @@ test('the scheduled sweep delivers an outbox release event before it acknowledge
 	expect(await coordinator.object.releaseEvents()).toEqual([]);
 	expect(await world.run(new ReleaseEvents(sql(world.db), releaseRecordDecodersV1).event(release.id))).toEqual(release);
 	expect(await deliveryRows()).toMatchObject([{ state: 'delivered', error: null }]);
+});
+
+test('a release stopped after listing cannot reach subscriptions until recovery', async () => {
+	const { repository } = await follower();
+	const { object, storage } = world.coordinators.instance(String(repository.id));
+	const key = `release-stopped:${repository.id}`;
+	await storage.put(`release-event:${release.id}`, release);
+	const list = object.releaseEvents.bind(object);
+	spyOn(object, 'releaseEvents').mockImplementationOnce(async () => {
+		const batch = await list();
+		await storage.put(key, [{ owner: 'cancelled', events: [release.id] }]);
+		return batch;
+	});
+	const sweep = () =>
+		Effect.runPromise(
+			ScheduledSweep.use(service => service.run).pipe(
+				Effect.provide(ScheduledSweep.layer.pipe(Layer.provide(world.application))),
+			),
+		);
+	await sweep();
+	expect(await deliveryRows()).toEqual([]);
+	expect(await storage.get(`release-event:${release.id}`)).toEqual(release);
+	await storage.delete(key);
+	await sweep();
+	expect(await deliveryRows()).toMatchObject([{ state: 'delivered', error: null }]);
+	expect(await list()).toEqual([]);
 });
 
 test('a pending issue delivery reads back with its issue', async () => {

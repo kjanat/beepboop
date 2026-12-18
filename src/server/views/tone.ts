@@ -7,8 +7,16 @@ import type { Readiness } from '@/domain/repository.ts';
 import { readiness } from '@/domain/repository.ts';
 import type { WinGetSubmissionState } from '@/domain/winget-submission.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
 import { checksPolicy, executionStateLabel, releaseProgress } from '@/release/domain/summaries.ts';
+
+export const cancelledPublicationNotice =
+	'Cancelled. At least one package is already published. Check the registry before retrying.';
+
+export function runTone(execution: Execution): Tone {
+	return execution.cancelledBy ? 'neutral' : executionTone[execution.state];
+}
 
 export const submissionTone = {
 	pending: 'waiting',
@@ -21,6 +29,7 @@ export const submissionTone = {
 export const releaseSetTone = {
 	succeeded: 'ok',
 	attention: 'warn',
+	cancelled: 'neutral',
 	'awaiting-approval': 'waiting',
 	'in-progress': 'active',
 } as const satisfies Record<ReleaseSetState, Tone>;
@@ -28,6 +37,7 @@ export const releaseSetTone = {
 export const releaseSetLabels = {
 	succeeded: 'succeeded',
 	attention: 'needs attention',
+	cancelled: 'Cancelled',
 	'awaiting-approval': 'waiting for you to publish',
 	'in-progress': 'in progress',
 } as const satisfies Record<ReleaseSetState, string>;
@@ -65,8 +75,14 @@ function releaseState(release: ReleaseSummary): Status {
 			};
 		case 'awaiting-approval':
 			return { tone: 'warn', label: 'Waiting for you to publish' };
+		case 'cancelled':
+			return { tone: 'neutral', label: 'Cancelled' };
 		case 'attention':
-			return { tone: 'warn', label: 'Needs attention' };
+			return {
+				tone: 'warn',
+				label: 'Needs attention',
+				...(release.cancelledAfterPublication && { detail: cancelledPublicationNotice }),
+			};
 		case 'in-progress':
 			return { tone: 'active', label: 'In progress' };
 		case 'waiting-to-start':

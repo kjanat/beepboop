@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from 'effect';
+import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
@@ -22,7 +22,8 @@ import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 export function unresolved(execution: Execution): boolean {
-	return (execution.state === 'succeeded' || recoverable(execution)) && execution.publications.some(recheckable);
+	return (execution.state === 'succeeded' || Boolean(execution.releaseCancelledBy) || recoverable(execution))
+		&& execution.publications.some(recheckable);
 }
 
 export class PublicationRecheck extends Context.Service<PublicationRecheck, {
@@ -63,7 +64,15 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 						);
 						if (publications.some((publication, i) => publication.outcome !== execution.publications[i]?.outcome)) {
 							const checked = { ...execution, publications };
-							yield* executions.put(publishedAfterFailure(checked) ?? checked);
+							if (execution.releaseCancelledBy) {
+								// Record evidence without scheduling continuations or waking a stopped Workflow.
+								yield* executions.commit([{
+									entity: 'execution',
+									id: execution.id,
+									repositoryId: execution.repositoryId,
+									value: { ...checked, updatedAt: yield* Clock.currentTimeMillis },
+								}]);
+							} else yield* executions.put(publishedAfterFailure(checked) ?? checked);
 							return true;
 						}
 					}

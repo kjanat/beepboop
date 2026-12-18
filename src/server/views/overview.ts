@@ -8,12 +8,12 @@ import { isReleaseExecution } from '@/server/views/executions.ts';
 const failureAttentionWindow = 7 * 24 * 60 * 60 * 1000;
 
 export function overview({ repositories, executions, completed }: ViewOf<'overview'>, now = Date.now()) {
-	const needing = needingUser(executions.readable, completed);
+	const needing = needingUser(executions.readable, completed, repositories.readable);
 	const cutoff = now - failureAttentionWindow;
 	const waiting = executions.readable
 		.filter(run => {
 			if (!needing.has(run.id)) return false;
-			if (run.state === 'cancelled' && run.cancelledBy) return false;
+			if (run.cancelledBy || run.releaseCancelledBy) return true;
 			return run.state !== 'failed' && run.state !== 'cancelled' || run.updatedAt > cutoff;
 		})
 		.sort(newestActiveFirst);

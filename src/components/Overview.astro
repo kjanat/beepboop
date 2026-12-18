@@ -2,12 +2,15 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import ReleaseSummary from '@/components/ReleaseSummary.astro';
-import { executionTone } from '@/contract/views.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { executionHref, sectionPages } from '@/server/sections.ts';
 import { overview } from '@/server/views/overview.ts';
-import { executionLabel } from '@/server/views/tone.ts';
+import {
+	cancelledPublicationNotice,
+	executionLabel,
+	runTone,
+} from '@/server/views/tone.ts';
 
 interface Props {
 	data: ViewOf<'overview'>;
@@ -72,9 +75,12 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 							 {execution.version ? ` ${execution.version}` : ''}:
 							 {executionLabel(execution.operation)}
 							 <Badge
-								 tone={executionTone[execution.state]}
+								 tone={runTone(execution)}
 								 label={executionStateLabel(execution)}
 							 />
+							 {(execution.cancelledBy || execution.releaseCancelledBy) && (
+								 <small>{cancelledPublicationNotice}</small>
+							 )}
 							 <Arrow
 								 href={executionHref(execution.id)}
 								 label={attentionLabel(execution)}

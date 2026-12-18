@@ -101,7 +101,7 @@ export const executionEndpoints = {
 		(input, { service, actor }) =>
 			execution(service, input.id, input.repositoryId).pipe(
 				Effect.flatMap(found =>
-					service.coordinators.cancel(found.repositoryId, found.id, { kind: 'admin', subject: actor })
+					service.coordinators.cancel(found.repositoryId, found.id, { kind: 'admin', subject: actor }, input.scope)
 				),
 				Effect.map(executionViewOf),
 			),

@@ -373,7 +373,7 @@ export const routes = {
 		path: '/api/executions/cancel',
 		auth: 'admin',
 		idempotent: true,
-		request: executionRef,
+		request: mutableStruct({ ...executionRef.fields, scope: Schema.optional(Schema.Literal('release')) }),
 		response: executionView,
 	}),
 	executionsPublish: route({
@@ -427,9 +427,15 @@ export const routes = {
 		auth: 'admin',
 		idempotent: false,
 		request: mutableStruct({
-			...executionRef.fields, head: sha, delivery: Schema.Literals(['direct', 'pull-request']),
+			...executionRef.fields,
+			head: sha,
+			delivery: Schema.Literals(['direct', 'pull-request']),
 		}),
-		response: mutableStruct({ url: text, delivery: Schema.Literals(['direct', 'pull-request']), autoMerge: Schema.Boolean }),
+		response: mutableStruct({
+			url: text,
+			delivery: Schema.Literals(['direct', 'pull-request']),
+			autoMerge: Schema.Boolean,
+		}),
 	}),
 	executionsChecks: route({
 		method: 'POST',

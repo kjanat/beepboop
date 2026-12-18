@@ -49,8 +49,13 @@ export class Reconciler extends Context.Service<Reconciler, {
 				active: Execution[],
 				busy: Set<string>,
 			): Effect.fn.Return<ReconcileStep, DomainError> {
+				// A version can be stopped after a release set was already launched.
+				// Pause the group's work until the workflow is woken after Retry.
+				if (!execution.releaseCancelledBy && execution.releaseSet && (yield* executions.releaseStopped(execution))) {
+					return 'continue';
+				}
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
-				if (yield* recheck.recheck(execution)) return 'continue';
+				if ((yield* recheck.recheck(execution)) || execution.releaseCancelledBy) return 'continue';
 				if (execution.state === 'succeeded') {
 					if ((yield* executions.continuations(execution)).length) yield* executions.put(execution);
 					else yield* outbox.capture(execution);
@@ -90,7 +95,16 @@ export class Reconciler extends Context.Service<Reconciler, {
 						}
 						yield* history.set(new ReleaseHistory(journal.executions));
 						for (const execution of all) {
-							if (onlyExecution ? execution.id !== onlyExecution : Boolean(execution.releaseSet?.workflowId)) continue;
+							if (onlyExecution && execution.id !== onlyExecution) continue;
+							// The coordinator takes over receipt checks when the Workflow is stopped.
+							if (!onlyExecution && execution.releaseSet?.workflowId && !execution.releaseCancelledBy) {
+								// The Workflow owns dispatch. Repair the outbox independently if
+								// Retry committed before a resumed sibling's listener completed.
+								if (execution.state === 'succeeded') {
+									yield* outbox.capture(execution).pipe(recover(error => executions.isolate(execution.id, error)));
+								}
+								continue;
+							}
 							const work = yield* Effect.result(hasAdvanceWork(execution));
 							if (work._tag === 'Success' && !work.success) continue;
 							if (yield* automation.suspended(execution.repositoryId)) return;

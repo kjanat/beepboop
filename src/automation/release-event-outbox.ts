@@ -15,6 +15,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 	readonly owed: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly capture: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly events: Effect.Effect<AutomationEvent[], DomainError>;
+	readonly beginDelivery: ReleaseEventStore['Service']['beginDelivery'];
 	readonly acknowledge: (id: string) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/ReleaseEventOutbox') {
 	static readonly layer = Layer.effect(
@@ -25,7 +26,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 			const history = yield* ReconcileHistory;
 
 			const completedExecutions = Effect.fnUntraced(function*(execution: Execution) {
-				if (!execution.version) return;
+				if (execution.releaseCancelledBy || !execution.version) return;
 				const required = execution.releaseSet?.mustPublish
 					?? execution.configuration.streams[execution.stream]?.mustPublish
 					?? [];
@@ -77,6 +78,7 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 				owed: execution => completedExecutions(execution).pipe(Effect.map(completed => completed !== undefined)),
 				capture,
 				events: store.pending(100),
+				beginDelivery: store.beginDelivery,
 				acknowledge: store.acknowledge,
 			});
 		}),
@@ -90,7 +92,10 @@ export class ReleaseEventSink extends Context.Service<ReleaseEventSink, {
 export const deliverReleaseEvents = Effect.fnUntraced(function*(repositoryId: number) {
 	const coordinators = yield* CoordinatorClient;
 	const sink = yield* ReleaseEventSink;
-	for (const event of yield* coordinators.releaseEvents(repositoryId)) {
+	for (const { id } of yield* coordinators.releaseEvents(repositoryId)) {
+		// Once the coordinator authorizes this hand-off, delivery is in flight.
+		const event = yield* coordinators.beginReleaseEventDelivery(repositoryId, id);
+		if (!event) continue;
 		yield* sink.deliver(event);
 		yield* coordinators.acknowledgeReleaseEvent(repositoryId, event.id);
 	}

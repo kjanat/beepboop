@@ -194,6 +194,52 @@ test('choose a PR commit without typing a SHA, then land on its run with the hea
 	expect(starts).toEqual([{ preparationId: 'prep', sourceSha: head }]);
 });
 
+test('cancel release confirms the scope while cancel run still targets one execution', async ({ page }) => {
+	const requests: unknown[] = [];
+	await page.route('**/cancel-fixture', route => route.fulfill({
+		contentType: 'text/html',
+		body: `<!doctype html>
+<form data-action="cancel" data-target="example/repo / main version 1.0.0">
+<input type="hidden" name="id" value="publish"><input type="hidden" name="scope" value="release">
+<button>Cancel release</button></form>
+<form data-action="cancel"><input type="hidden" name="id" value="build"><button>Cancel run</button></form>
+<script type="module" src="/app.js"></script>`,
+	}));
+	await page.route('**/api/executions/cancel', route => {
+		const request = route.request().postDataJSON();
+		requests.push(request);
+		return route.fulfill({
+			json: {
+				id: request.id,
+				repositoryId: 1,
+				repository: 'example/repo',
+				stream: 'main',
+				operation: 'release',
+				state: 'cancelled',
+				sourceSha: 'a'.repeat(40),
+				updatedAt: 1,
+				publications: [],
+				requiredPublications: 0,
+			},
+		});
+	});
+	await page.goto('/cancel-fixture');
+	const cancel = page.getByRole('button', { name: 'Cancel release' });
+	await cancel.click();
+	const dialog = page.getByRole('dialog', { name: 'Cancel release for example/repo / main version 1.0.0?' });
+	await expect(dialog).toContainText('Already published packages will stay public.');
+	await dialog.getByRole('button', { name: 'Keep release' }).click();
+	await expect(cancel).toBeFocused();
+	expect(requests).toEqual([]);
+	await cancel.press('Enter');
+	const refreshed = page.waitForEvent('load');
+	await dialog.getByRole('button', { name: 'Cancel release' }).click();
+	await refreshed;
+	expect(requests).toEqual([{ id: 'publish', scope: 'release' }]);
+	await page.getByRole('button', { name: 'Cancel run' }).click();
+	await expect.poll(() => requests).toEqual([{ id: 'publish', scope: 'release' }, { id: 'build' }]);
+});
+
 async function releaseChecks(page: Page, card: 'live' | 'historical', checks: ApprovalCheck[]) {
 	if (card === 'live') return approval(page, 'automatic', { pending: checks, failed: [], blocked: [] });
 	const rows = checks.map(({ checkName, checkSource, runId }) => {

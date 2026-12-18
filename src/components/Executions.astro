@@ -1,13 +1,14 @@
 ---
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
+import CancelRelease from '@/components/CancelRelease.astro';
 import Commit from '@/components/Commit.astro';
 import ExecutionCard from '@/components/ExecutionCard.astro';
 import Field from '@/components/Field.astro';
 import Publications from '@/components/Publications.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
 import RepositoryPicker from '@/components/RepositoryPicker.astro';
-import { executionTone, recoveryActionLabels } from '@/contract/views.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import {
 	executionStateLabel,
@@ -23,9 +24,11 @@ import {
 	workflowHistory,
 } from '@/server/views/executions.ts';
 import {
+	cancelledPublicationNotice,
 	executionLabel,
 	releaseSetLabels,
 	releaseSetTone,
+	runTone,
 } from '@/server/views/tone.ts';
 
 interface Props {
@@ -34,15 +37,19 @@ interface Props {
 const { repositories, selected, platformParents, tagDispatch } =
 	Astro.props.data;
 const { readable: executions, unreadable } = Astro.props.data.executions;
-const { now } = Astro.props.data;
+const { now, inventory = [] } = Astro.props.data;
 const latest = Math.max(0, ...executions.map(execution => execution.updatedAt));
 const position = new Map<string, number>(
 	executions.map((execution, index) => [execution.id, index]),
 );
 const first = (members: readonly { id: string }[]) =>
 	Math.min(...members.map(execution => position.get(execution.id) ?? 0));
-const needing = needingUser(executions, Astro.props.data.completed);
-const pipelines = releaseSummaries(executions, [], needing)
+const needing = needingUser(executions, Astro.props.data.completed, inventory);
+const sets = releaseSetSummaries(executions, inventory);
+const startedSets = new Set(
+	sets.map(set => set.executions[0]?.releaseSet?.preparationId),
+);
+const pipelines = releaseSummaries(executions, inventory, needing)
 	.sort((a, b) => first(a.executions) - first(b.executions));
 const historical = workflowHistory(executions, needing);
 const history = new Set(
@@ -72,7 +79,7 @@ const history = new Set(
 		<button type="submit">Filter runs</button>
 	</form>
 )}
-{releaseSetSummaries(executions).map(release => (
+{sets.map(release => (
 	<article class="execution-card">
 		<div class="section-heading">
 			<div>
@@ -127,15 +134,26 @@ const history = new Set(
 				</tbody>
 			</table>
 		</div>
+		{release.cancelledAfterPublication && (
+			<p class="notice">{cancelledPublicationNotice}</p>
+		)}
 		{release.error && <p class="notice">{release.error}</p>}
-		{release.complete !== release.total && (
-			<RecoverForm
-				id={release.recoveryId}
-				recovery="reconcile"
-				label={`${recoveryActionLabels.reconcile} for the ${release.repository} release set`}
-			>
-				{recoveryActionLabels.reconcile}
-			</RecoverForm>
+		{release.cancellable && (
+			<div class="actions">
+				<RecoverForm
+					id={release.recoveryId}
+					recovery="reconcile"
+					label={`${recoveryActionLabels.reconcile} for the ${release.repository} release set`}
+				>
+					{recoveryActionLabels.reconcile}
+				</RecoverForm>
+				<CancelRelease
+					id={release.recoveryId}
+					target={`all package groups in ${release.repository} at ${
+						release.sourceSha.slice(0, 12)
+					}`}
+				/>
+			</div>
 		)}
 		<details>
 			<summary>Release set details</summary>
@@ -169,13 +187,23 @@ const history = new Set(
 )}
 {pipelines.filter(release => !history.has(release)).map(release => {
 	const view = pipeline(release, now);
+	const cancellable = release.cancellable
+		&& !release.latest.releaseSet?.workflowId
+		&& !startedSets.has(release.latest.id);
 	if (!view) return release.executions.map(execution => (
 	 <ExecutionCard
 		 execution={execution}
 		 now={now}
 		 parents={platformParents?.get(execution.repositoryId)}
 		 tagDispatch={tagDispatch?.get(execution.repositoryId)}
-	 />
+	 >
+		 {cancellable && (
+			 <CancelRelease
+				 id={execution.id}
+				 target={`${release.repository} / ${release.stream} at ${release.commit.slice(0, 12)}`}
+			 />
+		 )}
+	 </ExecutionCard>
  ));
 	return (
 	 <article class="execution-card release-pipeline">
@@ -186,6 +214,9 @@ const history = new Set(
 			 </div>
 			 <Badge {...view.status} />
 		 </div>
+		 {release.cancelledAfterPublication && (
+			 <p class="notice">{cancelledPublicationNotice}</p>
+		 )}
 		 <ol class="pipeline">
 			 {view.stages.map(stage => (
 				 <li data-tone={stage.tone}>
@@ -211,6 +242,12 @@ const history = new Set(
 				 </li>
 			 ))}
 		 </ol>
+		 {cancellable && (
+			 <CancelRelease
+				 id={release.latest.id}
+				 target={`${release.repository} / ${release.stream} version ${release.version}`}
+			 />
+		 )}
 		 <details
 			 class="release-detail"
 			 open={view.open}
@@ -235,7 +272,7 @@ const history = new Set(
 						 {entry.execution.package && ` ${packageLabel(entry.execution.package.id)}`}
 						 {entry.earlier && ' (earlier run)'}
 						 <Badge
-							 tone={executionTone[entry.execution.state]}
+							 tone={runTone(entry.execution)}
 							 label={executionStateLabel(entry.execution)}
 						 />
 					 </summary>

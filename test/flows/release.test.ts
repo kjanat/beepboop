@@ -10,10 +10,12 @@ import { ownerId } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
+import { prepareReleaseSet, releaseSet } from '@root/test/support/release-sets.ts';
 import { approveRelease, only, prepareRelease } from '@root/test/support/releases.ts';
 import { editableConfiguration, jsonFile, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import { streamName } from '@root/test/support/streams.ts';
+import { beginTagRun, tagObserver } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
@@ -45,12 +47,14 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { releaseScope } from '@/release/domain/cancellation.ts';
 import { createExecution, inState, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
 import type { ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
+	canCancelRelease,
 	checksPolicy,
 	executionStateLabel,
 	needingUser,
@@ -457,6 +461,196 @@ test('overview removes expired failures and intentional cancellations while keep
 	expect(view.releases.find(release => release.latest.id === 'expired-failure')?.latest.state).toBe('failed');
 });
 
+test('a stopped release needs attention only when a package reached a registry', async () => {
+	const { finished, repository } = await finishedRelease('pending');
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	const stopped = {
+		...inState(finished, 'cancelled'),
+		cancelledBy: actor,
+		releaseCancelledBy: actor,
+		publications: [],
+	};
+	const published = { ...defined(finished.publications[0]), outcome: 'succeeded' as const, required: false };
+	const sibling = {
+		...inState(finished, 'succeeded'),
+		id: executionIdOf('sibling'),
+		operation: operationOf('npm'),
+		publications: [published],
+	};
+	const view = (readable: Execution[]) => overview({
+		section: 'overview',
+		completed: [],
+		repositories: { readable: [], unreadable: [] },
+		executions: { readable, unreadable: [] },
+	});
+	expect(canCancelRelease([finished])).toBe(true);
+	expect(canCancelRelease([stopped])).toBe(false);
+	expect(canCancelRelease([sibling])).toBe(false);
+	const quiet = defined(view([stopped]).releases[0]);
+	expect([quiet.attention, quiet.cancellable, releaseStatus(quiet).label]).toEqual([false, false, 'Cancelled']);
+	expect(pipeline(quiet, Date.now())?.stages[0]?.tone).toBe('neutral');
+	expect(quiet.publications).toEqual([{ id: 'pkg:npm/widget', outcome: 'skipped' }]);
+	const active = defined(
+		releaseSummaries([
+			{ ...inState(sibling, 'running'), publications: [] },
+			{ ...stopped, releaseCancelledBy: undefined, createdAt: sibling.createdAt + 1 },
+		])[0],
+	);
+	expect(releaseStatus(active).label).toBe('In progress');
+	expect(active.cancellable).toBe(true);
+	expect(view([stopped, { ...sibling, version: '1.0.0' }]).attention).toBe(0);
+	expect(view([stopped, { ...sibling, stream: streamName('other') }]).attention).toBe(0);
+	const release = { ...published, manager: 'github-release' as const, id: 'github-release:octo/widget' };
+	expect(view([stopped, { ...sibling, publications: [release] }]).attention).toBe(0);
+	expect(view([stopped, { ...sibling, publications: [{ ...published, id: 'refs:release' }] }]).attention).toBe(0);
+	const partial = view([{ ...sibling, releaseCancelledBy: actor }, { ...stopped, updatedAt: 0 }]);
+	expect(partial.waiting.map(run => run.id)).toEqual([stopped.id]);
+	const status = releaseStatus(defined(partial.releases[0]));
+	expect(status.label).toBe('Needs attention');
+	expect(status.detail).toContain('already published');
+	expect(view([{ ...stopped, releaseCancelledBy: undefined, publications: [published] }]).attention).toBe(1);
+
+	const observed: Execution = {
+		...stopped,
+		trigger: { kind: 'observed', runId: 42 },
+		refNamespace: 'heads',
+		version: undefined,
+		releaseStopScope: releaseScope(sibling),
+	};
+	const branch = view([{ ...sibling, releaseCancelledBy: actor }, observed]);
+	expect(branch.waiting.map(run => run.id)).toEqual([observed.id]);
+	const versioned = defined(branch.releases.find(release => release.version === sibling.version));
+	expect(versioned).toMatchObject({ attention: true, cancelledAfterPublication: true, needing: [] });
+	expect(releaseStatus(versioned).detail).toContain('already published');
+
+	const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
+	const pkg = defined(record.inventory.packages.find(pkg => pkg.manager === 'npm'));
+	pkg.publicationStatus = 'published';
+	pkg.published = '1.1.0';
+	const pending = { ...published, outcome: 'pending' as const, version: '1.1.0' };
+	expect(releaseSummaries([{ ...observed, publications: [pending] }], [record])[0]?.attention).toBe(true);
+	const manifest = {
+		...observed,
+		manifestTargets: [{ id: pending.id, version: '1.1.0' }, { id: 'pkg:npm/other', version: '1.0.0' }],
+	};
+	expect(releaseSummaries([manifest], [record])[0]?.attention).toBe(true);
+	expect(releaseSummaries([stopped], [record])[0]?.attention).toBe(true);
+	pkg.published = '1.0.0';
+	expect(releaseSummaries([manifest], [record])[0]?.attention).toBe(false);
+	expect(releaseSummaries([stopped], [record])[0]?.attention).toBe(false);
+
+	const releaseSet = {
+		workflowId: 'w',
+		preparationId: executionIdOf('p'),
+		group: 'a',
+		operationCount: 2,
+		mustPublish: [],
+	};
+	const first = { ...stopped, releaseSet };
+	const other = { ...sibling, releaseSet: { ...releaseSet, group: 'b' }, version: '2.0.0' };
+	expect(releaseSetSummaries([first])[0]).toMatchObject({ state: 'cancelled', cancellable: false });
+	expect(releaseSetSummaries([first, other])[0]?.state).toBe('attention');
+	expect([...needingUser([first, other])]).toEqual([first.id]);
+});
+
+test('a stopped release set checks the inventory version of each frozen group before publication runs exist', async () => {
+	const { repository, preparation } = await prepareReleaseSet(world);
+	const prepared = defined(await world.coordinator(repository).execution(preparation.id));
+	const plan = prepared.preparation?.plan;
+	if (plan?._tag !== 'ReleaseSet') throw new Error('Expected the frozen release set');
+	plan.groups.unshift({ id: 'other', packages: ['pkg:npm/other'], version: '1.0.0' });
+	const stopped = { ...prepared, releaseCancelledBy: { kind: 'admin' as const, subject: String(ownerId) } };
+	const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
+	const pkg = defined(record.inventory.packages.find(pkg => pkg.manager === 'npm'));
+	const summary = () => defined(releaseSummaries([stopped], [record])[0]);
+	expect(pkg.published).toBe('1.0.0');
+	expect(releaseStatus(summary()).label).toBe('Cancelled');
+	pkg.published = '1.1.0';
+	expect(summary()).toMatchObject({ attention: true, cancelledAfterPublication: true, needing: [prepared.id] });
+	expect(releaseStatus(summary()).detail).toContain('already published');
+});
+
+async function stageWithUnverifiedReceipt(stage: Execution, outcome: 'pending' | 'uncertain') {
+	const version = defined(stage.version);
+	const { storage } = world.coordinators.instance(String(stage.repositoryId));
+	await storage.put(`execution:${stage.id}`, {
+		...inState(stage, 'succeeded'),
+		publications: [{
+			id: 'pkg:npm/widget',
+			manager: 'npm',
+			name: 'widget',
+			version,
+			outcome,
+			required: false,
+		}],
+	});
+	return version;
+}
+
+test('a late registry receipt on a completed stage warns without resuming the stopped release', async () => {
+	const run = await beginTagRun(world, {
+		publish: tagObserver,
+		mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', needs: ['release'], publications: [] },
+	});
+	const coordinator = world.coordinator(run.repository);
+	const parent = defined((await run.executions()).find(entry => entry.operation === 'release'));
+	const version = await stageWithUnverifiedReceipt(parent, 'pending');
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	await coordinator.cancel(parent.id, actor, 'release');
+	await world.wait(61_000);
+	expect(releaseSummaries(await run.executions())[0]?.attention).toBe(false);
+	world.npm.publish('widget', version);
+	await world.wait(61_000);
+	const checked = defined(await coordinator.execution(parent.id));
+	expect(checked.publications[0]?.outcome).toBe('succeeded');
+	expect(checked).toMatchObject({ state: 'succeeded', releaseCancelledBy: actor });
+	const members = await run.executions();
+	expect(members.find(run => run.operation === 'mirror')?.state).toBe('cancelled');
+	expect(releaseSummaries(members)[0]?.cancelledAfterPublication).toBe(true);
+	expect(await coordinator.releaseStopped(parent.repositoryId, parent.stream, version)).toBe(true);
+	const emitted = `release-emitted:${releaseEventId({ ...parent, version })}`;
+	expect(await world.coordinators.instance(String(parent.repositoryId)).storage.get(emitted)).toBeUndefined();
+	expect(await coordinator.releaseEvents()).toEqual([]);
+	expect(world.github.dispatches).toHaveLength(0);
+});
+
+test('the coordinator can still verify an uncertain receipt after a release set Workflow stops', async () => {
+	const { repository, workflowId, stored } = await releaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const build = await stored('build');
+	const version = await stageWithUnverifiedReceipt(build, 'uncertain');
+	await coordinator.cancel(build.id, { kind: 'admin', subject: String(ownerId) }, 'release');
+	world.npm.publish('widget', version);
+	await world.wait(61_000);
+	const checked = await stored('build');
+	expect(checked.publications[0]?.outcome).toBe('succeeded');
+	expect(releaseSetSummaries([checked, await stored('release')])[0]?.state).toBe('attention');
+	expect(world.releaseWorkflow.instances.has(workflowId)).toBe(false);
+	expect(world.github.dispatches).toHaveLength(0);
+});
+
+test('retrying a sibling emits a late publication exactly once for the other frozen group', async () => {
+	const { repository, stored } = await releaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	const build = await stored('build');
+	const group = { ...defined(build.releaseSet), group: 'other', mustPublish: ['pkg:npm/widget'] };
+	const other = { ...build, releaseSet: group };
+	const version = await stageWithUnverifiedReceipt(other, 'pending');
+	const id = releaseEventId({ ...other, version });
+	const sibling = await stored('release');
+	await coordinator.cancel(sibling.id, actor, 'release');
+	world.npm.publish('widget', version);
+	await world.wait(61_000);
+	expect((await stored('build')).publications[0]?.outcome).toBe('succeeded');
+	expect(await coordinator.releaseEvents()).toEqual([]);
+	await coordinator.recover(sibling.id, 'retry', actor);
+	expect(await coordinator.releaseEvents()).toMatchObject([{ id, release: { group: 'other' } }]);
+	await coordinator.acknowledgeReleaseEvent(id);
+	await world.wait(61_000);
+	expect(await coordinator.releaseEvents()).toEqual([]);
+});
+
 test('an execution cancelled after a newer release started stays below the unfinished release', async () => {
 	const { finished, repository } = await finishedRelease('pending');
 	const record = await Effect.runPromise(new Store(world.db).repositories.get(repository.id));
@@ -589,6 +783,7 @@ test.each(['1.1.0', 'v1.1.0', 'widget-v1.1.0', 'tools/v1.1.0'])(
 		const all = (selector: string) => [...page.document.querySelectorAll(selector)];
 		const words = (selector: string) => all(selector).map(element => element.textContent.replace(/\s+/g, ' ').trim());
 		expect(all('.release-pipeline')).toHaveLength(1);
+		expect(all('.release-pipeline > form[data-action="cancel"] [name="scope"][value="release"]')).toHaveLength(1);
 		expect(words('.release-pipeline > .section-heading h2')).toEqual([`Version ${finished.version}`]);
 		expect(
 			all('.pipeline li').map(
@@ -1088,6 +1283,11 @@ test('a release stays publishing until the observed workflow that owns its packa
 		return [releaseStatus(release), release.unfinished, pipeline(release, Date.now())?.open];
 	};
 	const none = '0 of 1 required publications verified';
+	expect(canCancelRelease([succeededRelease])).toBe(true);
+	const stopped = { ...succeededRelease, releaseCancelledBy: { kind: 'admin' as const, subject: String(ownerId) } };
+	expect(shown([stopped])).toEqual([{ tone: 'neutral', label: 'Cancelled', detail: none }, false, false]);
+	expect(canCancelRelease([stopped])).toBe(false);
+	expect(executionCard(stopped, Date.now()).retryable).toBe(true);
 	expect(shown([succeededRelease])).toEqual([{ tone: 'active', label: 'Publishing', detail: none }, true, true]);
 	expect(shown([succeededRelease, observed('succeeded', 'succeeded')])).toEqual([
 		{ tone: 'ok', label: `✓ ${finished.version}`, detail: '1 of 1 required publications verified' },

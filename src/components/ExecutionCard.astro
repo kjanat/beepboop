@@ -9,14 +9,14 @@ import RecoverForm from '@/components/RecoverForm.astro';
 import RecoverySetup from '@/components/RecoverySetup.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
-import { executionTone, recoveryActionLabels } from '@/contract/views.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { githubHref } from '@/publication/domain/links.ts';
 import { observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
-import { executionLabel } from '@/server/views/tone.ts';
+import { executionLabel, runTone } from '@/server/views/tone.ts';
 
 interface Props {
 	execution: Execution;
@@ -47,7 +47,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				</h2>
 			</div>
 			<Badge
-				tone={executionTone[execution.state]}
+				tone={runTone(execution)}
 				label={executionStateLabel(execution)}
 			/>
 		</div>
@@ -213,6 +213,12 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 				recovery="retry"
 				label={`${recoveryActionLabels.retry} for ${card.name}`}
 			>
+				{execution.releaseCancelledBy && (
+					<p slot="detail">
+						Retry allows new runs for this release. Other cancelled runs stay
+						cancelled until you retry them.
+					</p>
+				)}
 				{card.redispatchable && execution.workflow && (
 					<p slot="detail">
 						{execution.runId ? (
@@ -286,6 +292,7 @@ const needsDispatch = observedReleaseRecovery(execution) && execution.workflow
 			</RecoverForm>
 		)}
 	</div>
+	<slot />
 	{card.cancellable && (
 		<form
 			data-action="cancel"

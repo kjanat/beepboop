@@ -1,3 +1,5 @@
+import type { ManagerName } from '@/domain/catalog.ts';
+import { managerSpec } from '@/domain/catalog.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import {
 	activeStates,
@@ -6,14 +8,15 @@ import {
 	statesShowingTheGitHubRunLabel,
 	unfinishedStates,
 } from '@/domain/execution-state-groups.ts';
-import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { matchesPackage, matchesPublication, selectorKey } from '@/domain/package-identity.ts';
+import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
+import { matchesPackage, matchesPublication, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
+import { releaseScope } from '@/release/domain/cancellation.ts';
 import { listOrder } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -62,6 +65,8 @@ function target(execution: Execution): string {
 	return JSON.stringify([
 		execution.version ?? null,
 		execution.releaseSet?.group ?? null,
+		// Only a stopped set retains an independent hold after a later attempt.
+		execution.releaseCancelledBy ? execution.releaseSet?.preparationId ?? (groups ? execution.id : null) : null,
 		execution.package ?? null,
 		groups,
 		known ? null : execution.id,
@@ -104,9 +109,75 @@ export interface CompletedRelease {
 	completedAt: number;
 }
 
+function registry(manager: ManagerName): boolean {
+	const destination = managerSpec(manager).destinations?.primary;
+	return destination !== undefined && destination !== 'github-release';
+}
+
+function publishedInInventory(inventory: Inventory, version: string, ids: readonly string[]): boolean {
+	return inventory.packages.some(pkg =>
+		registry(pkg.manager)
+		&& ((pkg.publicationStatus === 'published' && pkg.published === version)
+			|| pkg.destinations?.some(entry =>
+				entry.state === 'published' && entry.version === version && entry.destination !== 'github-release'
+			))
+		&& ids.some(id => matchesPackage(id, pkg))
+	);
+}
+
+// A package can be published by another job in this release, or reach its
+// registry before that job reports. A tag or GitHub release alone is not proof.
+function registryPublications(executions: readonly Execution[], repositories: readonly RepositoryRecord[]) {
+	const scopes = new Set<string>();
+	const stopped = new Set(executions.filter(run => run.releaseCancelledBy || run.cancelledBy).map(releaseScope));
+	if (!stopped.size) return scopes;
+	for (const execution of executions) {
+		const scope = releaseScope(execution);
+		if (!stopped.has(scope) || scopes.has(scope)) continue;
+		const reported = execution.publications.some(publication =>
+			publication.outcome === 'succeeded' && !publication.id.startsWith('refs:') && registry(publication.manager)
+		);
+		if (reported) {
+			scopes.add(scope);
+			continue;
+		}
+		const inventory = repositories.find(record => record.id === execution.repositoryId)?.inventory;
+		if (!inventory) continue;
+		const plan = execution.preparation?.plan;
+		if (plan?._tag === 'ReleaseSet') {
+			if (plan.groups.some(group => publishedInInventory(inventory, group.version, group.packages))) scopes.add(scope);
+			continue;
+		}
+		if (!execution.version) {
+			// Bind each manifest or receipt to its own version. Testing a
+			// cross product would flag an unrelated package in a mixed run.
+			const targets = [...execution.manifestTargets ?? [], ...execution.publications];
+			if (
+				targets.some(target =>
+					!target.id.startsWith('refs:') && publishedInInventory(inventory, target.version, [target.id])
+				)
+			) scopes.add(scope);
+			continue;
+		}
+		const stream = execution.configuration.streams[execution.stream];
+		const ids = [
+			...execution.releaseSet?.mustPublish ?? stream?.mustPublish ?? [],
+			...execution.workflow?.publications ?? [],
+			...execution.discoveredPublicationIds ?? [],
+			...(plan?._tag === 'Release' ? plan.packages.map(packageId) : []),
+			...(execution.releaseSet ? [] : stream?.packages ?? []),
+			...execution.publications.map(publication => publication.id),
+			...(execution.package ? [execution.package.id] : []),
+		];
+		if (publishedInInventory(inventory, execution.version, ids)) scopes.add(scope);
+	}
+	return scopes;
+}
+
 export function needingUser(
 	executions: readonly Execution[],
 	completed: readonly CompletedRelease[] = [],
+	repositories: readonly RepositoryRecord[] = [],
 ): ReadonlySet<string> {
 	const keys = new Map(
 		executions.map(
@@ -136,8 +207,19 @@ export function needingUser(
 			&& covers(other.version, execution.version, execution.operation === prepareOperation)
 		);
 	const needing = new Set<string>();
+	const stopped = new Map<string, Execution>();
+	const published = registryPublications(executions, repositories);
 	for (const [execution, key] of keys) {
 		const replaced = newest.get(key) !== execution;
+		if (execution.releaseCancelledBy || execution.cancelledBy) {
+			const scope = releaseScope(execution);
+			if (!published.has(scope) || replaced || superseded(execution)) continue;
+			// A release-wide cancellation also marks completed members. Surface
+			// one warning and prefer a cancelled run that can be retried.
+			const prior = stopped.get(scope);
+			if (!prior || (execution.state === 'cancelled' && prior.state !== 'cancelled')) stopped.set(scope, execution);
+			continue;
+		}
 		if (
 			execution.state === 'awaiting-approval'
 				? !publishesAutomatically(execution)
@@ -146,20 +228,27 @@ export function needingUser(
 				: (execution.state === 'failed' || execution.state === 'cancelled') && !replaced && !superseded(execution)
 		) needing.add(execution.id);
 	}
+	for (const execution of stopped.values()) needing.add(execution.id);
 	return needing;
 }
 
 export function releaseSummaries(
 	executions: Execution[],
 	repositories: RepositoryRecord[] = [],
-	needing: ReadonlySet<string> = needingUser(executions),
+	needing: ReadonlySet<string> = needingUser(executions, [], repositories),
 ) {
 	const groups = new Map<string, [Execution, ...Execution[]]>();
+	// The selected retry may be a versionless observation in a different display group.
+	const warningScopes = new Set<string>();
 	for (const execution of executions) {
+		if (needing.has(execution.id) && (execution.releaseCancelledBy || execution.cancelledBy)) {
+			warningScopes.add(releaseScope(execution));
+		}
 		const identity = JSON.stringify([
 			execution.repositoryId,
 			execution.stream,
 			execution.version ?? execution.id,
+			execution.releaseSet?.preparationId,
 			execution.releaseSet?.group,
 		]);
 		const group = groups.get(identity);
@@ -170,6 +259,8 @@ export function releaseSummaries(
 		const executions = group.sort(byAge);
 		const latest = executions[executions.length - 1] ?? executions[0];
 		const required = latest.releaseSet?.mustPublish ?? latest.configuration.streams[latest.stream]?.mustPublish ?? [];
+		const active = executions.some(execution => unfinishedStates.includes(execution.state));
+		const stopped = latest.releaseCancelledBy || (latest.cancelledBy && !active);
 		const publications = required.map(id => {
 			const reports = executions.flatMap(execution =>
 				execution.publications.filter(publication => matchesPublication(id, publication))
@@ -181,11 +272,21 @@ export function releaseSummaries(
 					&& pkg.published === latest.version
 				);
 			const outcome: Publication['outcome'] | 'waiting' = succeeded?.outcome
-				?? (registered ? 'succeeded' : reports.at(-1)?.outcome ?? 'waiting');
+				?? (registered ? 'succeeded' : reports.at(-1)?.outcome ?? (stopped ? 'skipped' : 'waiting'));
 			return { id, outcome };
 		});
 		const verified = publications.filter(p => p.outcome === 'succeeded').length;
-		const awaiting = publishing(executions, latest, publications);
+		const awaiting = !latest.releaseCancelledBy && publishing(executions, latest, publications);
+		const unfinished = awaiting || active;
+		const outstanding = executions.filter(execution => needing.has(execution.id));
+		const cancelledAfterPublication = executions.some(run =>
+			(run.releaseCancelledBy || run.cancelledBy) && warningScopes.has(releaseScope(run))
+		);
+		const attention = outstanding.length > 0 || cancelledAfterPublication;
+		const cancellable = !latest.releaseCancelledBy
+			&& (latest.version !== undefined || latest.preparation?.plan._tag === 'ReleaseSet')
+			&& (unfinished || attention || latest.state !== 'succeeded'
+				|| (latest.operation === prepareOperation && (!publications.length || verified < publications.length)));
 		return {
 			repository: latest.repository,
 			stream: latest.stream,
@@ -197,9 +298,11 @@ export function releaseSummaries(
 			verified,
 			updatedAt: Math.max(...executions.map(execution => execution.updatedAt)),
 			publishing: awaiting,
-			unfinished: awaiting || executions.some(execution => unfinishedStates.includes(execution.state)),
-			attention: executions.some(execution => needing.has(execution.id)),
-			needing: executions.filter(execution => needing.has(execution.id)).map(execution => execution.id),
+			unfinished,
+			attention,
+			cancellable,
+			cancelledAfterPublication,
+			needing: outstanding.map(execution => execution.id),
 		};
 	}).sort((a, b) =>
 		listOrder(
@@ -215,6 +318,7 @@ export type ReleaseProgress =
 	| { kind: 'publishing-automatically' }
 	| { kind: 'awaiting-approval' }
 	| { kind: 'attention' }
+	| { kind: 'cancelled' }
 	| { kind: 'in-progress' }
 	| { kind: 'waiting-to-start' }
 	| { kind: 'verified' }
@@ -227,6 +331,9 @@ export function releaseProgress(release: ReleaseSummary): ReleaseProgress {
 	if (publishesAutomatically(latest)) return { kind: 'publishing-automatically' };
 	if (latest.state === 'awaiting-approval') return { kind: 'awaiting-approval' };
 	if (release.attention) return { kind: 'attention' };
+	if (latest.releaseCancelledBy || latest.cancelledBy) {
+		return release.unfinished ? { kind: 'in-progress' } : { kind: 'cancelled' };
+	}
 	if (activeStates.includes(latest.state)) return { kind: 'in-progress' };
 	if (latest.state === 'pending') return { kind: 'waiting-to-start' };
 	if (release.publications.length && release.verified === release.publications.length) return { kind: 'verified' };
@@ -235,11 +342,11 @@ export function releaseProgress(release: ReleaseSummary): ReleaseProgress {
 	return { kind: 'execution', state: latest.state };
 }
 
-export const releaseSetStates = ['succeeded', 'attention', 'awaiting-approval', 'in-progress'] as const;
+export const releaseSetStates = ['succeeded', 'attention', 'cancelled', 'awaiting-approval', 'in-progress'] as const;
 export type ReleaseSetState = (typeof releaseSetStates)[number];
 
 /** Group the operations of one frozen monorepo release, including independent versions. */
-export function releaseSetSummaries(executions: Execution[]) {
+export function releaseSetSummaries(executions: Execution[], repositories: readonly RepositoryRecord[] = []) {
 	const sets = new Map<string, { first: Execution; operationCount?: number; executions: Execution[] }>();
 	for (const execution of executions) {
 		const id = execution.releaseSet?.workflowId;
@@ -250,16 +357,24 @@ export function releaseSetSummaries(executions: Execution[]) {
 			sets.set(id, { first: execution, operationCount: execution.releaseSet?.operationCount, executions: [execution] });
 		}
 	}
+	if (!sets.size) return [];
+	const published = registryPublications(executions, repositories);
 	return [...sets].map(([id, { first, operationCount, executions }]) => {
 		const total = operationCount ?? executions.length;
 		const complete = executions.filter(execution => execution.state === 'succeeded').length;
 		const error = executions.find(execution => execution.releaseSet?.workflowError)?.releaseSet?.workflowError;
-		const attention = Boolean(error)
-			|| executions.some(execution => statesNeedingAttention.includes(execution.state));
+		const cancelled = executions.some(execution => execution.releaseCancelledBy || execution.cancelledBy);
+		const active = executions.some(execution => unfinishedStates.includes(execution.state));
+		const cancelledAfterPublication = cancelled && published.has(releaseScope(first));
+		const attention = Boolean(error && !first.releaseCancelledBy)
+			|| executions.some(execution => !execution.cancelledBy && statesNeedingAttention.includes(execution.state))
+			|| cancelledAfterPublication;
 		const state: ReleaseSetState = complete === total
 			? 'succeeded'
 			: attention
 			? 'attention'
+			: cancelled && !active
+			? 'cancelled'
 			: executions.some(execution => execution.state === 'awaiting-approval' && !publishesAutomatically(execution))
 			? 'awaiting-approval'
 			: 'in-progress';
@@ -272,7 +387,17 @@ export function releaseSetSummaries(executions: Execution[]) {
 			executions,
 			error,
 			recoveryId: first.id,
+			cancellable: complete !== total && !first.releaseCancelledBy,
+			cancelledAfterPublication,
 			state,
 		};
 	});
+}
+
+/** Re-evaluate the whole scope from the coordinator's current records on submission. */
+export function canCancelRelease(members: Execution[]): boolean {
+	const sets = releaseSetSummaries(members);
+	return sets.length
+		? sets.some(set => set.cancellable)
+		: releaseSummaries(members).some(release => release.cancellable);
 }
