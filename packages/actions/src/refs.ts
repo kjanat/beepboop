@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect, Result } from 'effect';
+import { LinkifyIt } from 'linkify-it';
 import { ActionFailure, attempt, refuse } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { DistributionEvidence, RefChange, RefPlan, RefState } from '@/domain/refs.ts';
@@ -22,23 +23,25 @@ interface Git {
 	exists(ref: string): Effect.Effect<boolean>;
 }
 
+const diagnosticLinks = new LinkifyIt({ fuzzyLink: false, fuzzyEmail: false, urlAuth: true });
+
 function redactGitDiagnostic(value: string, token?: string): string {
+	for (const match of (diagnosticLinks.match(value) ?? []).reverse()) {
+		if (match.schema !== 'http:' && match.schema !== 'https:') continue;
+		const url = URL.parse(match.raw);
+		if (url && !url.username && !url.password) continue;
+		if (url) {
+			url.username = 'REDACTED';
+			url.password = '';
+		}
+		value = value.slice(0, match.index) + (url?.href ?? '[REDACTED URL]') + value.slice(match.lastIndex);
+	}
 	if (token) {
 		for (const secret of [token, Buffer.from(`x-access-token:${token}`).toString('base64')]) {
 			value = value.replaceAll(secret, '[REDACTED]');
 		}
 	}
-	return value
-		.replace(/https?:\/\/[^\s<>"`]+/gi, candidate => {
-			const url = URL.parse(candidate);
-			// Git can also quote malformed URLs; conservatively mask their authority credentials.
-			if (!url) return candidate.replace(/(https?:\/\/)[^\s/?#]+@/i, '$1REDACTED@');
-			if (!url.username && !url.password) return candidate;
-			url.username = 'REDACTED';
-			url.password = '';
-			return url.href;
-		})
-		.replace(/(authorization:[ \t]*)[^\r\n]+/gi, '$1[REDACTED]');
+	return value.replace(/(authorization:[ \t]*)[^\r\n]+/gi, '$1[REDACTED]');
 }
 
 function gitFailure(
