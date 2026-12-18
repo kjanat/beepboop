@@ -28,7 +28,7 @@ import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
-import { declaredManifestVersions } from '@/release/domain/cancellation.ts';
+import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -135,13 +135,13 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 			&& (identity.event === 'workflow_dispatch' || execution.workflow.publications?.length)
 		) {
 			// Freeze the same targets as a webhook observation before entering the coordinator lock.
-			const frozen = existing?.sourceSha === identity.sha ? existing.manifestVersions : undefined;
-			if (frozen) execution.manifestVersions = frozen;
+			const frozen = existing?.sourceSha === identity.sha ? existing.manifestTargets : undefined;
+			if (frozen) execution.manifestTargets = frozen;
 			else {
 				const inventory = enrollment.sha === identity.sha
 					? enrollment.inventory
 					: yield* service.inventoryAt(execution).pipe(Effect.retry({ times: 2, while: retryable }));
-				execution.manifestVersions = declaredManifestVersions(execution, inventory.packages);
+				execution.manifestTargets = declaredManifestTargets(execution, inventory.packages);
 			}
 		}
 		yield* service.coordinators.enqueue(

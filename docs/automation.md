@@ -890,6 +890,11 @@ the entire GitHub run and its dependent jobs. Beepboop also skips delayed
 observations of that run, including reports for the other versions. Separate
 runs for other versions can still proceed from the same commit.
 
+If two stopped releases share a version, retry the release set first.
+Beepboop releases its claim on the shared version while the other stop
+still blocks publication. The set and its notifications remain paused.
+Retry the other release, then retry the set to resume its workflow.
+
 An explicit cancellation shows **Cancelled**. If a package has already reached
 a public registry, the release keeps **Needs attention** because cancellation
 cannot undo publication. **Retry** reopens the release for new work and retries

@@ -527,8 +527,16 @@ test('a stopped release needs attention only when a package reached a registry',
 	const pkg = defined(record.inventory.packages.find(pkg => pkg.manager === 'npm'));
 	pkg.publicationStatus = 'published';
 	pkg.published = '1.1.0';
+	const pending = { ...published, outcome: 'pending' as const, version: '1.1.0' };
+	expect(releaseSummaries([{ ...observed, publications: [pending] }], [record])[0]?.attention).toBe(true);
+	const manifest = {
+		...observed,
+		manifestTargets: [{ id: pending.id, version: '1.1.0' }, { id: 'pkg:npm/other', version: '1.0.0' }],
+	};
+	expect(releaseSummaries([manifest], [record])[0]?.attention).toBe(true);
 	expect(releaseSummaries([stopped], [record])[0]?.attention).toBe(true);
 	pkg.published = '1.0.0';
+	expect(releaseSummaries([manifest], [record])[0]?.attention).toBe(false);
 	expect(releaseSummaries([stopped], [record])[0]?.attention).toBe(false);
 
 	const releaseSet = {

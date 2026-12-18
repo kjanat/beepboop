@@ -103,7 +103,7 @@ export interface ReleaseStarted {
 export interface ExecutionCommonFields {
 	releaseCancelledBy?: Actor;
 	releaseStopScope?: string;
-	manifestVersions?: string[];
+	manifestTargets?: { id: string; version: string }[];
 	preparation?: Preparation;
 	releaseSet?: {
 		preparationId: ExecutionId;

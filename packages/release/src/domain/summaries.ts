@@ -65,6 +65,8 @@ function target(execution: Execution): string {
 	return JSON.stringify([
 		execution.version ?? null,
 		execution.releaseSet?.group ?? null,
+		// Only a stopped set retains an independent hold after a later attempt.
+		execution.releaseCancelledBy ? execution.releaseSet?.preparationId ?? (groups ? execution.id : null) : null,
 		execution.package ?? null,
 		groups,
 		known ? null : execution.id,
@@ -146,7 +148,17 @@ function registryPublications(executions: readonly Execution[], repositories: re
 			if (plan.groups.some(group => publishedInInventory(inventory, group.version, group.packages))) scopes.add(scope);
 			continue;
 		}
-		if (!execution.version) continue;
+		if (!execution.version) {
+			// Bind each manifest or receipt to its own version. Testing a
+			// cross product would flag an unrelated package in a mixed run.
+			const targets = [...execution.manifestTargets ?? [], ...execution.publications];
+			if (
+				targets.some(target =>
+					!target.id.startsWith('refs:') && publishedInInventory(inventory, target.version, [target.id])
+				)
+			) scopes.add(scope);
+			continue;
+		}
 		const stream = execution.configuration.streams[execution.stream];
 		const ids = [
 			...execution.releaseSet?.mustPublish ?? stream?.mustPublish ?? [],

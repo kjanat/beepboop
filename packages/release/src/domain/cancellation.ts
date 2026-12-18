@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { Package } from '@/domain/inventory.ts';
-import { publishablePackages } from '@/domain/package-identity.ts';
+import { packageId, publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -24,17 +24,17 @@ export function releaseScope(execution: Execution): string {
 	return JSON.stringify([execution.repositoryId, 'run', execution.id]);
 }
 
-export function manifestVersions(packages: readonly Package[]): string[] {
-	const versions = new Set<string>();
-	for (const pkg of packages) {
-		if (pkg.version !== undefined && tagPrefix(pkg.versionSource) === undefined) versions.add(pkg.version);
-	}
-	return [...versions];
+export function manifestTargets(packages: readonly Package[]) {
+	return packages.flatMap(pkg =>
+		pkg.version !== undefined && tagPrefix(pkg.versionSource) === undefined
+			? [{ id: packageId(pkg), version: pkg.version }]
+			: []
+	);
 }
 
-export function declaredManifestVersions(execution: Execution, packages: readonly Package[]): string[] {
+export function declaredManifestTargets(execution: Execution, packages: readonly Package[]) {
 	const stream = execution.configuration.streams[execution.stream];
-	return manifestVersions(
+	return manifestTargets(
 		publishablePackages(publishablePackages(packages, stream?.packages), execution.workflow?.publications),
 	);
 }
@@ -44,7 +44,7 @@ export function declaredManifestVersions(execution: Execution, packages: readonl
 export const cancellationMembers = Effect.fnUntraced(function*(
 	anchor: Execution,
 	executions: readonly Execution[],
-	resolveVersions: (execution: Execution) => Effect.Effect<string[], DomainError>,
+	resolveTargets: (execution: Execution) => Effect.Effect<ReturnType<typeof manifestTargets>, DomainError>,
 ) {
 	const scope = releaseScope(anchor);
 	const members = executions.filter(entry => releaseScope(entry) === scope);
@@ -60,24 +60,28 @@ export const cancellationMembers = Effect.fnUntraced(function*(
 	if (!versions.size || anchor.releaseCancelledBy) return members;
 	const candidates = executions.filter(entry =>
 		entry.repositoryId === anchor.repositoryId && entry.stream === anchor.stream
-		&& entry.trigger.kind === 'observed' && !entry.version && !entry.releaseSet && !entry.releaseCancelledBy
+		&& entry.trigger.kind === 'observed' && !entry.releaseSet && !entry.releaseCancelledBy
 	);
 	for (const entry of candidates) {
 		if (entry.trigger.kind !== 'observed' || runs.has(entry.trigger.runId)) continue;
+		if (entry.version) {
+			if (versions.has(entry.version)) runs.add(entry.trigger.runId);
+			continue;
+		}
 		if (entry.refNamespace === 'heads' && entry.publications.some(publication => versions.has(publication.version))) {
 			runs.add(entry.trigger.runId);
 			continue;
 		}
 		// Older registrations did not freeze their publication targets.
-		const targets = entry.manifestVersions ?? (
+		const targets = entry.manifestTargets ?? (
 			entry.refNamespace === 'heads' && !entry.publications.length && entry.workflow?.publications?.length
-				? yield* resolveVersions(entry)
+				? yield* resolveTargets(entry)
 				: []
 		);
-		if (targets.some(version => versions.has(version))) runs.add(entry.trigger.runId);
+		if (targets.some(target => versions.has(target.version))) runs.add(entry.trigger.runId);
 	}
 	for (const entry of candidates) {
-		if (entry.trigger.kind === 'observed' && runs.has(entry.trigger.runId)) {
+		if (entry.trigger.kind === 'observed' && runs.has(entry.trigger.runId) && releaseScope(entry) !== scope) {
 			members.push({ ...entry, releaseStopScope: scope });
 		}
 	}

@@ -16,7 +16,7 @@ import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { createExecution } from '@/release/domain/execution/execution.ts';
+import { createExecution, inState } from '@/release/domain/execution/execution.ts';
 
 let world: World;
 eachWorld(created => {
@@ -201,4 +201,52 @@ test('another preparation cannot enqueue or start a frozen group whose version i
 	const merged = world.github.merge(repository, pull.number);
 	await expect(coordinator.startReleaseSet(preparation.id, merged.sha)).rejects.toThrow('This release was cancelled');
 	expect(world.releaseWorkflow.instances.size).toBe(0);
+
+	// Both owners existed before the first stop. Neither can start work
+	// while the other still holds this version.
+	await coordinator.cancel(preparation.id, actor, 'release');
+	await expect(coordinator.recover(other.id, 'retry', actor)).rejects.toThrow('Another release is stopped');
+	await expect(coordinator.recover(preparation.id, 'retry', actor)).rejects.toThrow('Shared version hold released');
+	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(true);
+	expect((await coordinator.execution(preparation.id))?.releaseCancelledBy).toBeDefined();
+	expect(world.releaseWorkflow.instances.size).toBe(0);
+	await coordinator.recover(other.id, 'retry', actor);
+	expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(false);
+	await coordinator.recover(preparation.id, 'retry', actor);
+	expect((await coordinator.execution(preparation.id))?.releaseCancelledBy).toBeUndefined();
+});
+
+test('release-set cancellation includes active tagged runs and continuations for the group version', async () => {
+	const { repository, preparation } = await prepareReleaseSet(world);
+	const coordinator = world.coordinator(repository);
+	const ready = await world.run(
+		Automation.use(service =>
+			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+		),
+	);
+	const version = '1.1.0', sourceSha = ready.sha;
+	const run = { ...branch(9310, sourceSha, 'build.yml'), headBranch: 'v1.1.0' };
+	repository.runs.push(run);
+	const trigger = { kind: 'observed' as const, runId: run.id };
+	const observed = await coordinator.enqueue(inState({
+		...await world.run(
+			createExecution(ready, { stream, sourceSha, version, operation: 'build', trigger, observed: true }),
+		),
+		refNamespace: 'tags',
+		runId: run.id,
+	}, 'running'));
+	const child = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream,
+			sourceSha,
+			operation: 'release',
+			trigger,
+			version,
+		})),
+	);
+	await coordinator.cancel(preparation.id, actor, 'release');
+	expect(run.conclusion).toBe('cancelled');
+	for (const entry of [observed, child]) {
+		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	}
 });

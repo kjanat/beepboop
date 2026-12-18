@@ -34,13 +34,14 @@ import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-re
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
+import type { Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import {
 	cancellationMembers,
-	declaredManifestVersions,
+	declaredManifestTargets,
 	releaseCancelled,
 	releaseScope,
 	releaseSetPreparationId,
@@ -365,12 +366,38 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				// Completion may have raced the cancellation request.
 				if (cancelled._tag === 'Failure' && (yield* read).status !== 'completed') return yield* cancelled.failure;
 			});
-			const resolveVersions = Effect.fnUntraced(function*(execution: Execution) {
-				return declaredManifestVersions(execution, (yield* revisions.inventoryAt(execution)).packages);
+			const resolveTargets = Effect.fnUntraced(function*(execution: Execution) {
+				return declaredManifestTargets(execution, (yield* revisions.inventoryAt(execution)).packages);
+			});
+			// A set owns one stop for its workflow and notifications plus an
+			// index entry for each version. When two stops overlap, Retry can
+			// yield the shared entries without lifting the set's own stop.
+			const deferOverlappingSet = Effect.fnUntraced(function*(execution: Execution) {
+				const owner = releaseScope(execution);
+				const id = releaseSetPreparationId(execution);
+				const preparation = id ? yield* executions.get(id) : execution.releaseStopScope
+					? (yield* executions.all).find(entry =>
+						entry.preparation?.plan._tag === 'ReleaseSet' && releaseScope(entry) === owner
+					)
+					: undefined;
+				const plan = preparation?.preparation?.plan;
+				if (plan?._tag !== 'ReleaseSet') return false;
+				const writes: Write[] = [];
+				for (const version of new Set(plan.groups.map(group => group.version))) {
+					const scope = versionScope(execution.repositoryId, execution.stream, version);
+					const holds = (yield* storage.get(Keys.releaseStopped, scope)) ?? [];
+					const others = holds.filter(hold => hold.owner !== owner);
+					if (others.length && others.length !== holds.length) {
+						writes.push(Keyspace.write(Keys.releaseStopped, scope, others));
+					}
+				}
+				if (!writes.length) return false;
+				yield* storage.writeAll(writes);
+				return true;
 			});
 			const cancelRelease = Effect.fnUntraced(function*(anchor: Execution, actor: Actor) {
 				const scope = releaseScope(anchor);
-				const members = yield* cancellationMembers(anchor, yield* executions.all, resolveVersions);
+				const members = yield* cancellationMembers(anchor, yield* executions.all, resolveTargets);
 				const preparationId = releaseSetPreparationId(anchor);
 				if (!anchor.releaseCancelledBy && !canCancelRelease(members)) {
 					return yield* precondition('This release has no remaining work to cancel');
@@ -470,9 +497,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					}
 					if (
 						execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-						&& !execution.version && !execution.manifestVersions && execution.workflow?.publications?.length
+						&& !execution.version && !execution.manifestTargets && execution.workflow?.publications?.length
 					) {
-						execution.manifestVersions = yield* resolveVersions(execution);
+						execution.manifestTargets = yield* resolveTargets(execution);
 					}
 					if (yield* executions.releaseStopped(execution)) return yield* precondition(releaseCancelled);
 					const registration = inferredFromRef === undefined
@@ -624,12 +651,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					// release can be lifted by this request.
 					if (action !== 'reconcile') {
 						const owner = stopped ? releaseScope(execution) : undefined;
+						if (action === 'retry' && stopped && (yield* deferOverlappingSet(execution))) {
+							yield* store.audit(actor, 'execution.retry', id);
+							return yield* precondition(
+								'Shared version hold released. Resume the other stopped release, then retry this set. No work started.',
+							);
+						}
 						if (
 							execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-							&& !execution.version && !execution.manifestVersions && execution.workflow?.publications?.length
-						) execution.manifestVersions = yield* resolveVersions(execution);
+							&& !execution.version && !execution.manifestTargets && execution.workflow?.publications?.length
+						) execution.manifestTargets = yield* resolveTargets(execution);
 						if (yield* executions.releaseStopped(execution, owner)) {
-							return yield* precondition('Another release is stopped. Resume it before retrying this run.');
+							return yield* precondition(
+								'Another release is stopped. Retry the overlapping release set or version first, then retry this run.',
+							);
 						}
 					}
 					if (action === 'redispatch' || action === 'redispatch-anyway' || action === 'redispatch-retag') {

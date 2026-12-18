@@ -285,7 +285,7 @@ export class Executions extends Context.Service<Executions, {
 				stopWrites,
 				releaseStopped: Effect.fnUntraced(function*(execution: Execution, resumingOwner?: string) {
 					const scopes = new Set([releaseScope(execution)]);
-					const versions = new Set(execution.manifestVersions);
+					const versions = new Set(execution.manifestTargets?.map(target => target.version));
 					if (execution.version) versions.add(execution.version);
 					const plan = execution.preparation?.plan;
 					if (plan?._tag === 'ReleaseSet') {
