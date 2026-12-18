@@ -715,7 +715,10 @@ again for the prepared revision. The configured GitHub owner can also
 merge an edited version PR manually to authorize the changes. Disable
 auto-merge before merging by hand. Beepboop verifies the merge commit and
 the last automation event on GitHub. Ordinary `version-pr-merged` approval
-requires the prepared commit to remain in the PR branch history. Beepboop
+requires the prepared commit to remain in the PR branch history. If GitHub
+has not returned matching evidence yet, a later refresh can approve the same
+waiting execution. The start record includes the PR number, merge commit and
+owner ID for edited revisions. Beepboop
 checks and publishes the merge commit. Failing checks or package metadata
 problems stop the release and appear on the executions page.
 Starting the same version again restarts a stopped

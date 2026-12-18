@@ -336,6 +336,13 @@ export function preparationCheckpoint(execution: Execution, head: string): Execu
 export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
 	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;
 }
+// A later discovery can supply missing evidence for the same execution.
+// Check this again under the coordinator lock so a concurrent stop wins.
+export function acceptsOwnerMerge(prior: Execution, started: ReleaseStarted | undefined): boolean {
+	return prior.state === 'awaiting-approval' && prior.approvedBy === undefined && prior.runId === undefined
+		&& neverDispatched(prior) && started?.ownerMerge?.mergeSha === prior.sourceSha;
+}
+
 export function neverDispatched(execution: Execution): boolean {
 	return execution.attempts === 0 && execution.approvedAt === undefined;
 }
@@ -352,7 +359,8 @@ export function observedReleaseRecovery(execution: Execution): boolean {
 
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
 	return retiredStates.includes(execution.state) && execution.workflow !== undefined
-		&& (observedReleaseRecovery(execution) || (!neverDispatched(execution) && execution.workflow.refs?.phase === 'version'));
+		&& (observedReleaseRecovery(execution)
+			|| (!neverDispatched(execution) && execution.workflow.refs?.phase === 'version'));
 }
 export function recoverable(execution: Execution): boolean {
 	return execution.state === 'failed' || (execution.state === 'cancelled' && execution.cancelledBy === undefined);

@@ -340,8 +340,8 @@ const PreparationMergeTimeline = GraphQL.query('PreparationMergeTimeline', {
 	document: `query PreparationMergeTimeline($id: ID!) {
 		node(id: $id) {
 			... on PullRequest {
-				timelineItems(last: 2, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, MERGED_EVENT]) {
-					nodes { __typename ... on MergedEvent { commit { oid } } }
+				timelineItems(last: 2, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, MERGED_EVENT]) {
+					nodes { __typename ... on RemovedFromMergeQueueEvent { reason } ... on MergedEvent { commit { oid } } }
 				}
 			}
 		}
@@ -352,6 +352,7 @@ const PreparationMergeTimeline = GraphQL.query('PreparationMergeTimeline', {
 			timelineItems: mutableStruct({
 				nodes: mutableArray(mutableStruct({
 					__typename: Schema.String,
+					reason: Schema.optional(Schema.NullOr(Schema.String)),
 					commit: Schema.optional(Schema.NullOr(mutableStruct({ oid: Schema.String }))),
 				})),
 			}),
@@ -373,6 +374,11 @@ const manualMerge = Effect.fnUntraced(function*(
 	const merged = events.at(-1);
 	if (merged?.__typename !== 'MergedEvent' || merged.commit?.oid !== mergeSha) return false;
 	const previous = events.at(-2);
+	// A queue removal with reason "merged" can appear on either side of the
+	// merge event. Never infer a manual decision from an unknown removal.
+	if (previous?.__typename === 'RemovedFromMergeQueueEvent') {
+		return previous.reason === 'failed_checks' && prior?.state !== 'enabled';
+	}
 	return previous ? previous.__typename === 'AutoMergeDisabledEvent' : prior?.state !== 'enabled';
 });
 
@@ -403,12 +409,14 @@ export function preparationMerge(
 			edited && purpose === 'lineage'
 			&& !(yield* gateway.contains(repository, repositoryId, result.head, pull.head.sha))
 		) return undefined;
-		return {
-			sha: mergeSha,
-			head: pull.head.sha,
-			manuallyMergedByOwner: edited && purpose === 'start' && !pull.auto_merge && pull.merged_by?.id === gateway.ownerId
-				&& (yield* manualMerge(gateway, token, pull.node_id, mergeSha, result.autoMerge)),
-		};
+		const evidence = { sha: mergeSha, head: pull.head.sha };
+		if (
+			edited && purpose === 'start' && !pull.auto_merge && pull.merged_by?.id === gateway.ownerId
+			&& (yield* manualMerge(gateway, token, pull.node_id, mergeSha, result.autoMerge))
+		) {
+			return { ...evidence, ownerMerge: { pullRequest: pull.number, mergerId: pull.merged_by.id, mergeSha } };
+		}
+		return evidence;
 	});
 }
 /** Resume only the exact commit checkpointed before branch publication. */
