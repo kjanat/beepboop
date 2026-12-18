@@ -28,6 +28,11 @@ export function jobNeeds<T>(needs: T | T[] | undefined): T[] {
 	return needs === undefined ? [] : Array.isArray(needs) ? needs : [needs];
 }
 
+export function checksNonSuccessStatus(condition: string): boolean {
+	const unquoted = condition.replace(re2(/'(?:[^']|'')*'/g), "''");
+	return re2(/\b(?:always|failure|cancelled)\s*\(\s*\)/i).test(unquoted);
+}
+
 export function workflowJobs(source: string): WorkflowJobs | undefined {
 	const document = githubActionsYaml(source);
 	if (Result.isFailure(document)) return undefined;
@@ -40,7 +45,7 @@ export function workflowJobs(source: string): WorkflowJobs | undefined {
 			return [key, {
 				...(name.includes('${{') ? {} : { display: name }),
 				needs: jobNeeds(job.needs),
-				plain: !re2(/\b(?:always|failure|cancelled)\s*\(|\.result\b/).test(condition),
+				plain: !checksNonSuccessStatus(condition) && !re2(/\.result\b/).test(condition),
 			}];
 		}),
 	);

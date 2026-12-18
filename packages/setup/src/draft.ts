@@ -84,7 +84,12 @@ import {
 	setupEditsWithBeginOperationMigratedFromPromoteToRelease,
 	streamsConfiguringAnOperationNamedPromote,
 } from '@/setup/workflows/begin-operation-promote-to-release-migration.ts';
-import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
+import {
+	integrateReleaseWorkflow,
+	integrateWorkflow,
+	workflowActionRefs,
+	workflowActions,
+} from '@/setup/workflows/integrate.ts';
 import { startWorkflow } from '@/setup/workflows/start.ts';
 
 export const branchConflictBlocker =
@@ -981,9 +986,8 @@ function drafted(
 			}));
 		const revision = choices.actionsRevision ?? 'v1';
 		if (re2(/^v\d+(?:\.\d+)?$/).test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
-		const moving = [...actionRefs].filter(ref =>
-			edits.some(edit => isWorkflowPath(edit.path) && edit.after.includes(ref))
-		).sort();
+		const usedRefs = new Set(edits.flatMap(edit => isWorkflowPath(edit.path) ? workflowActionRefs(edit.after) : []));
+		const moving = [...actionRefs].filter(ref => usedRefs.has(ref)).sort();
 		if (moving.length) {
 			notes.push(
 				`Setup uses moving refs for ${

@@ -35,6 +35,17 @@ export function yamlDocument(source: string): Document.Parsed {
 export function githubActionsYamlDocument(source: string): Document.Parsed {
 	return parseDocument(source, { uniqueKeys: githubActionsMappingKeysAreDuplicates });
 }
+export function yamlStrings(source: string): string[] {
+	const document = githubActionsYamlDocument(source);
+	if (document.errors.length) return [];
+	const values: string[] = [];
+	visit(document, {
+		Scalar(key, node) {
+			if (key !== 'key' && typeof node.value === 'string') values.push(node.value);
+		},
+	});
+	return values;
+}
 function validDocument(document: Document.Parsed, message: string): Result.Result<Document.Parsed, DomainError> {
 	return document.errors.length ? Result.fail(precondition(message)) : Result.succeed(document);
 }

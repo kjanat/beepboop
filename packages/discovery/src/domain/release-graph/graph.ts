@@ -1,3 +1,4 @@
+import { Result } from 'effect';
 import { cargoBinaryNames } from '@/discovery/domain/analysis/binary-candidates.ts';
 import { matchesPackageGlob } from '@/discovery/domain/globs.ts';
 import { parseGoMod } from '@/discovery/domain/managers/go.ts';
@@ -20,16 +21,15 @@ import {
 	literalPrefix,
 	workflowModels,
 } from '@/discovery/domain/release-graph/workflows.ts';
-import { mentionsAction } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
+import { yaml, yamlStrings } from '@/domain/parsing/yaml.ts';
 import { validRepository } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
-import { workflowPath } from '@/domain/workflow-path.ts';
 import { parentDirectory } from '@/kernel/path/relative-path.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
@@ -285,14 +285,38 @@ function pyprojects(snapshot: Snapshot): { path: string; name: string; private: 
 		return typeof name === 'string' ? [{ path, name, private: privateProject(document) }] : [];
 	});
 }
-function goreleaserConfigs(snapshot: Snapshot, text: string): string[] {
+function goreleaserConfigs(snapshot: Snapshot, text: string): Record<string, unknown>[] {
 	if (!re2(/\bgoreleaser(?:\/goreleaser-action@|\s+release\b)/).test(text)) return [];
 	const configured = new Set(
 		[...findAll(text, re2(/(?:--config|-f)[= ]["']?([^\s"']+)/g))].flatMap(match => match[1] ?? []),
 	);
-	return Object.entries(snapshot.files).filter(([path]) => goreleaserConfig.test(path) || configured.has(path)).map((
-		[, source],
-	) => source);
+	return Object.entries(snapshot.files).flatMap(([path, source]) => {
+		if (!configured.has(path) && !goreleaserConfig.test(path)) return [];
+		const parsed = yaml(source);
+		return Result.isSuccess(parsed) ? [parsed.success] : [];
+	});
+}
+function artifactHints(config: Record<string, unknown>): string[] {
+	const release = object(config.release);
+	const hints: string[] = [];
+	for (const section of ['archives', 'builds', 'nfpms', 'sboms', 'checksum', 'contents']) {
+		const value = config[section];
+		if (!value) continue;
+		hints.push(section);
+		for (const item of Array.isArray(value) ? value : [value]) {
+			const record = object(item);
+			for (const field of ['name_template', 'binary', 'src', 'dst', 'format', 'formats', 'goarch']) {
+				const fieldValue = record[field];
+				if (typeof fieldValue === 'string') hints.push(fieldValue);
+				if (Array.isArray(fieldValue)) hints.push(...fieldValue.filter(entry => typeof entry === 'string'));
+			}
+		}
+	}
+	for (const file of Array.isArray(release.extra_files) ? release.extra_files : []) {
+		const glob = typeof file === 'string' ? file : object(file).glob;
+		if (typeof glob === 'string') hints.push(glob);
+	}
+	return hints;
 }
 function cargoBinaries(snapshot: Snapshot): { name: string; manifest: string }[] {
 	return Object.keys(snapshot.files).flatMap(path =>
@@ -732,7 +756,7 @@ function targetsOf(
 		if (destination === 'github-release') {
 			const releaseText = `${text}\n${effectText}`;
 			const goreleaser = goreleaserConfigs(snapshot, releaseText);
-			const kindsText = [releaseText, ...goreleaser].join('\n');
+			const kindsText = [releaseText, ...goreleaser.flatMap(artifactHints)].join('\n');
 			const matched = assetKinds.filter(([pattern]) => pattern.test(kindsText)).map(([, label]) => label);
 			const kinds = matched.includes('plugin.wasm') ? matched.filter(kind => kind !== 'WebAssembly modules') : matched;
 			const callerText = files.flatMap(file => graph.jobs(file)).filter(({ job }) =>
@@ -879,12 +903,15 @@ function carrierPaths(graph: Graph, files: string[]): string[] {
 		if (!re2(/version|carrier/i).test(action)) continue;
 		for (const [path, source] of Object.entries(snapshot.files)) {
 			if (!path.startsWith(`${action}/`)) continue;
+			const values = re2(/\.ya?ml$/).test(path) ? yamlStrings(source) : [source];
 			for (const candidate of candidates) {
 				const name = candidate.slice(candidate.lastIndexOf('/') + 1);
 				const parent = candidate.split('/').slice(-2, -1)[0];
 				if (
-					quoted(source, candidate)
-					|| (parent !== undefined && quoted(source, parent) && source.includes(`/${name}\``))
+					values.some(value =>
+						value === candidate || quoted(value, candidate)
+						|| (parent !== undefined && quoted(value, parent) && value.includes(`/${name}\``))
+					)
 				) declared.add(candidate);
 			}
 		}
@@ -1031,11 +1058,17 @@ function streamName(key: string, members: Workflow[], repository: string): strin
 }
 
 function facetsOf(graph: Graph, files: string[], targets: Target[]): StreamFacet[] {
-	const text = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => job.runs).join('\n')
-		+ Object.entries(graph.snapshot.files).filter(([path]) => re2(/goreleaser|nfpm/).test(path)).map(([, source]) =>
-			source
-		)
-			.join('\n');
+	const commands = files.flatMap(file => graph.jobs(file)).flatMap(({ job }) => [
+		...job.runs,
+		...job.effects.flatMap(effect => effect.kind === 'release' ? [effect.text] : []),
+	]).join('\n');
+	const configs = goreleaserConfigs(graph.snapshot, commands);
+	const nfpm = Object.entries(graph.snapshot.files).flatMap(([path, source]) => {
+		if (!re2(/(?:^|\/)\.?nfpm[^/]*\.ya?ml$/).test(path)) return [];
+		const parsed = yaml(source);
+		return Result.isSuccess(parsed) ? [parsed.success] : [];
+	});
+	const text = [commands, ...[...configs, ...nfpm].flatMap(artifactHints)].join('\n');
 	const facets = new Set<StreamFacet>();
 	if (re2(/\bplugin\.wasm\b|wasm32-(?:unknown|wasip)/).test(text)) facets.add('wasm-plugin');
 	if (re2(/\bplugin\.json\b/).test(text) && re2(/checksum/i).test(text)) facets.add('process-plugin');
@@ -1045,7 +1078,12 @@ function facetsOf(graph: Graph, files: string[], targets: Target[]): StreamFacet
 	if (targets.some(target => target.variants.some(variant => re2(/linux|darwin|win32|windows/).test(variant)))) {
 		facets.add('native-platform-packages');
 	}
-	if (re2(/\bskip:\s*true\b/).test(text) && re2(/goreleaser/i).test(text)) facets.add('no-native-go-binary');
+	if (
+		configs.length
+		&& configs.every(({ builds }) =>
+			Array.isArray(builds) && builds.length > 0 && builds.every(build => object(build).skip === true)
+		)
+	) facets.add('no-native-go-binary');
 	if (
 		re2(/\btree-sitter\b/).test(text)
 		|| graph.snapshot.paths.some(path => re2(/(?:^|\/)grammars?\/[^/]+\/grammar\.js$/).test(path))
@@ -1629,11 +1667,10 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 			}. Make adoption changes in the generator and regenerate; edits to the generated files would be overwritten.`,
 		);
 	}
-	const notes = workflows.filter(workflow =>
-		workflow.jobs.some(job => job.actions.length || job.runs.length)
-		&& mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['token'])
-		&& !mentionsAction(snapshot.files[workflowPath(workflow.file)] ?? '', ['begin', 'report'])
-	).map(workflow =>
+	const notes = workflows.filter(workflow => {
+		const roles = new Set(workflow.jobs.flatMap(job => job.roles));
+		return roles.has('token') && !roles.has('begin') && !roles.has('report');
+	}).map(workflow =>
 		`${code(workflow.file)} already requests a Beepboop token, but reports no executions; observation adds that.`
 	);
 	if (!streams.length && !mirror) unresolved.push('No workflow publishes a release.');

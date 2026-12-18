@@ -1,5 +1,6 @@
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { yamlStrings } from '@/domain/parsing/yaml.ts';
 import { observedTagPrefix } from '@/domain/ref-pattern.ts';
 import type { TagVersionSource } from '@/domain/version-tags.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
@@ -50,7 +51,11 @@ function evidence(snapshot: Snapshot, module: string, other: string): string | u
 		return `every \`${module}<version>\` tag has a matching \`${other}<version>\` tag`;
 	}
 	const [path] = Object.entries(snapshot.files)
-		.filter(([file, text]) => !code.test(file) && templated(module).test(text) && templated(other).test(text))
+		.filter(([file, source]) => {
+			if (code.test(file)) return false;
+			const text = re2(/\.ya?ml$/).test(file) ? yamlStrings(source).join('\n') : source;
+			return templated(module).test(text) && templated(other).test(text);
+		})
 		.map(([file]) => file)
 		.sort();
 	return path === undefined ? undefined : `\`${path}\` refers to \`${module}<version>\` and \`${other}<version>\``;

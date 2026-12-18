@@ -58,3 +58,19 @@ jobs:
 	expect(inventory.managers).not.toContain('github-release');
 	expect(inventory.managers).not.toContain('oci');
 });
+
+test('workflow publication follows the steps even when the name suggests otherwise', () => {
+	const workflow = (name: string, run: string) =>
+		discover(snapshot({
+			'.github/workflows/release.yml': `name: ${name}
+on: push
+jobs:
+  task:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ${run}
+`,
+		})).workflows[0];
+	expect(workflow('Publish', 'echo done')?.publication).toBe(false);
+	expect(workflow('Build', 'npm publish')?.publication).toBe(true);
+});

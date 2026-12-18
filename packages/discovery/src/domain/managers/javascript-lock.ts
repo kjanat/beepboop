@@ -250,6 +250,11 @@ function classicWorkspace(
 	return source;
 }
 
+function hasFileCopy(value: string, changes: Map<string, Change>) {
+	return value.includes('@file:')
+		&& [...changes.values()].some(change => !change.name || value.includes(`${change.name}@file:`));
+}
+
 // pnpm importers and Yarn workspace locators normally carry no project version.
 // Only rewrite specifiers that still resolve to the same local workspace.
 function workspaceLock(
@@ -270,6 +275,10 @@ function workspaceLock(
 	for (const [key, value] of Object.entries(entries)) {
 		const entry = object(value);
 		const locator = String(entry.resolution ?? '');
+		if (yarn && (hasFileCopy(key, changes) || hasFileCopy(locator, changes))) {
+			needsResolver?.();
+			return;
+		}
 		if (yarn && !locator.includes('@workspace:')) continue;
 		const directory = resolve(root, yarn ? locator.split('@workspace:')[1] ?? '' : key);
 		if (directory === undefined) continue;
@@ -376,16 +385,11 @@ export function updateJavascriptLock(
 		const changes = changesFor(edits);
 		if (!changes || !source.trim()) return;
 		const root = parentDirectory(path);
-		// File copies embed versions and, in modern Yarn, content hashes. A
-		// version-only edit changes those even with an unchanged descriptor.
-		if (
-			path.endsWith('yarn.lock') && source.includes('@file:')
-			&& [...changes.values()].some(change => !change.name || source.includes(`${change.name}@file:`))
-		) {
-			needsResolver?.();
-			return;
-		}
 		if (path.endsWith('yarn.lock') && re2(/^# yarn lockfile v1\s*$/m).test(source)) {
+			if (hasFileCopy(source, changes)) {
+				needsResolver?.();
+				return;
+			}
 			return classicWorkspace(source, root, changes, files, needsResolver);
 		}
 		if (path.endsWith('pnpm-lock.yaml') || path.endsWith('yarn.lock')) {

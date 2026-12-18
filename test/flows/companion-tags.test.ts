@@ -192,6 +192,19 @@ test('a module whose tags diverge from the other stream gets no proposal', () =>
 	expect(companionProposals(choices(), snapshot(), inventory)).toEqual([]);
 });
 
+test('companion tag discovery ignores YAML comments', () => {
+	const proposal = (run: string) =>
+		companionProposals(
+			choices(),
+			snapshot({
+				files: { '.github/workflows/release.yml': `jobs: { release: { steps: [{ run: "${run}" }] } } # go/v{version}` },
+			}),
+			inventory,
+		);
+	expect(proposal('git tag rshellcheck-v{version}')).toEqual([]);
+	expect(proposal('git tag rshellcheck-v{version} && git tag go/v{version}')).toHaveLength(1);
+});
+
 test('a script that builds both tags gets a proposal', () => {
 	const files = { '.github/release/release.py': 'tag = f"rshellcheck-v{version}"\ncompanion = f"go/v{version}"\n' };
 	const [note] = companionProposals(choices(), snapshot({ files }), inventory);

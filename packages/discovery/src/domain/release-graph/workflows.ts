@@ -24,6 +24,8 @@ import {
 	workspaceSelectors,
 } from '@/discovery/domain/release-graph/cli-flags.ts';
 import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/domain/release-graph/shell.ts';
+import type { ActionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
+import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
@@ -83,6 +85,7 @@ export interface Job {
 	effects: StepEffect[];
 	runs: string[];
 	actions: string[];
+	roles: ActionRole[];
 }
 export interface Workflow {
 	file: string;
@@ -480,7 +483,7 @@ export function declaredWorkspaces(snapshot: Snapshot): string[] {
 			patterns.push(...list.filter((entry): entry is string => typeof entry === 'string'));
 		}
 	}
-	const pnpm = snapshot.files['pnpm-workspace.yaml'];
+	const pnpm = snapshot.files['pnpm-workspace.yaml'] ?? snapshot.files['pnpm-workspace.yml'];
 	const parsed = pnpm === undefined ? undefined : yaml(pnpm);
 	const packages = parsed && Result.isSuccess(parsed) ? parsed.success.packages : undefined;
 	if (Array.isArray(packages)) patterns.push(...packages.filter((entry): entry is string => typeof entry === 'string'));
@@ -703,7 +706,7 @@ function actionEffects(
 					!disabled(object(step).if) && staticGuard(object(step).if, { inputs: bindings }) !== false
 				)
 				: definition.steps;
-			const declared = `${text}\n${snapshot.files[`${path}/Dockerfile`] ?? ''}`;
+			const dockerfile = snapshot.files[`${path}/Dockerfile`] ?? '';
 			const stepRuns = (Array.isArray(steps) ? steps : []).flatMap(step => {
 				const bound = bindStep(object(step), bindings);
 				const run = bound['working-directory'] === undefined ? bound.run : undefined;
@@ -715,7 +718,8 @@ function actionEffects(
 				if (re2(/\/(?:action\.ya?ml|Dockerfile)$/).test(entry) || called.has(entry)) continue;
 				const referenced = Array.isArray(steps)
 					? stepRuns.some(run => run.includes(relative))
-					: ['main', 'pre', 'post'].some(key => definition[key] === relative) || declared.includes(relative);
+					: ['main', 'pre', 'post'].some(key => definition[key] === relative || definition[key] === `./${relative}`)
+						|| definition.using === 'docker' && dockerfile.includes(relative);
 				if (!referenced) continue;
 				const result = scriptEffects(snapshot, `bash ${entry}`, seen);
 				effects.push(...result.effects);
@@ -862,6 +866,7 @@ export function buildJob(
 	bindings: Readonly<Record<string, string>> = {},
 ): Job {
 	const effects: StepEffect[] = [], runs: string[] = [], actions: string[] = [];
+	const roles: ActionRole[] = [];
 	const skipped = staticGuard(job.if, { inputs: bindings }) === false;
 	const steps = Array.isArray(job.steps) && !skipped ? job.steps : [];
 	const declared = object(object(job.defaults).run)['working-directory']
@@ -875,6 +880,8 @@ export function buildJob(
 			? { ...raw, 'working-directory': directory }
 			: raw;
 		for (const step of expandStep(located, matrix, bindings)) {
+			const role = actionRole(step.uses);
+			if (role) roles.push(role);
 			const result = stepEffects(snapshot, step, path, new Set());
 			const rehearsed = [document.env, job.env, step.env].reduce<boolean>((current, env) => {
 				const entry = Object.entries(object(env)).find(([key]) => re2(/^npm_config_dry[-_]run$/i).test(key));
@@ -909,6 +916,7 @@ export function buildJob(
 		effects,
 		runs,
 		actions,
+		roles,
 	};
 }
 
@@ -968,6 +976,7 @@ export function workflowModels(snapshot: Snapshot): Workflow[] {
 			job.effects = [];
 			job.runs = [];
 			job.actions = [];
+			job.roles = [];
 		}
 	}
 	const unique = <T>(values: T[]) => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
@@ -988,6 +997,7 @@ export function workflowModels(snapshot: Snapshot): Workflow[] {
 			job.effects = unique([...job.own, ...callers.flatMap(entry => entry.effects)]);
 			job.runs = unique([...direct ? job.runs : [], ...bound.flatMap(variant => variant.runs)]);
 			job.actions = unique([...direct ? job.actions : [], ...bound.flatMap(variant => variant.actions)]);
+			job.roles = unique([...direct ? job.roles : [], ...bound.flatMap(variant => variant.roles)]);
 		}
 	}
 	return workflows;

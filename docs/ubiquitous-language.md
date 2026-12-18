@@ -548,7 +548,7 @@ workflows and stream proposals.
   - *Code* `ObservedDestination`
 - **Beepboop action role** The Beepboop action that a step uses: `begin`, `prepare`, `report`,
   `publish`, `release`, `start` or `token`.
-  - *Code* `actionRole`, `mentionsAction` (`domain/workflow-analysis/beepboop-action.ts`)
+  - *Code* `actionRole` (`domain/workflow-analysis/beepboop-action.ts`)
 
 ## Setup
 

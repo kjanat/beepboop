@@ -189,3 +189,9 @@ test('a Bun lock may omit the project version only inside a valid workspace reco
 		expect(update(malformed)).toBeUndefined();
 	}
 });
+
+test('Yarn ignores file locators mentioned only in comments', () => {
+	const source =
+		'# widget@file:./widget\n__metadata:\n  version: 8\n"widget@workspace:widget":\n  resolution: "widget@workspace:widget"\n';
+	expect(updateJavascriptLock('yarn.lock', source, [widget], {})).toBe(source);
+});

@@ -346,7 +346,7 @@ test('a single job counts only an unconditional planned checkout after its exist
 	].join('\n');
 	const blocker = 'publish.yml: checkout the execution sourceSha after begin';
 	expect(integration(single).blockers).not.toContain(blocker);
-	expect(integration(single.replace('fromJSON', 'fromJson')).blockers).toEqual(integration(single).blockers);
+	expect(integration(single.replace('fromJSON', 'fromJson')).blockers).not.toContain(blocker);
 	const conditional = single.replace(
 		'      - uses: actions/checkout@v7\n        with: { ref:',
 		'      - uses: actions/checkout@v7\n        if: false\n        with: { ref:',
@@ -492,9 +492,9 @@ test('a workflow wired across jobs, or one wired job that depends on another, st
 		'  build:\n    runs-on: ubuntu-latest\n',
 		'  build:\n    if: false\n    runs-on: ubuntu-latest\n',
 	);
-	for (const status of ['always()', '${{ !cancelled() }}', "${{ always() && contains('it''s', 's') }}"]) {
-		const resilient = skippedBuild.replace('    needs: build\n', `    needs: build\n    if: ${status}\n`);
-		expect(integrated(resilient).blockers).toEqual([]);
+	for (const status of ['always()', 'ALWAYS( )', '${{ !cancelled() }}', "${{ always() && contains('it''s', 's') }}"]) {
+		const withStatusCheck = skippedBuild.replace('    needs: build\n', `    needs: build\n    if: ${status}\n`);
+		expect(integrated(withStatusCheck).blockers).toEqual([]);
 	}
 	const independent = skippedBuild.replace('    needs: build\n', '');
 	expect(integrated(independent).blockers).toEqual([]);

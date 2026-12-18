@@ -49,7 +49,7 @@ export function jobObstacles(jobs: Record<string, unknown>): Record<string, stri
 	}
 	return result;
 }
-function evidenceOf(file: string, document: Record<string, unknown>): WorkflowEvidence {
+export function evidenceOf(file: string, document: Record<string, unknown>): WorkflowEvidence {
 	const result: WorkflowEvidence = {
 		file,
 		jobs: Object.keys(object(document.jobs)),

@@ -1030,6 +1030,14 @@ test('activation reports a moving publish tag that lost first-publish support', 
 	}));
 });
 
+test('moving ref warnings ignore action references printed by publication scripts', async () => {
+	const repository = world.github.create('octo/widget', { 'package.json': npmManifest('widget', '1.0.0') });
+	const choices = credentialChoices('release.yml', 'echo kjanat/beepboop/actions/publish@v10\nnpm publish');
+	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
+	expect(plan.edits.some(edit => edit.after.includes('echo kjanat/beepboop/actions/publish@v10'))).toBe(true);
+	expect(plan.notes.join(' ')).not.toContain('kjanat/beepboop/actions/publish@v1');
+});
+
 test('generated npm setup explains the grant and publication trigger without adding a token', async () => {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),

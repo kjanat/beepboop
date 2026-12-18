@@ -9,7 +9,7 @@ import {
 	beepboopAction,
 	beepboopActionReference,
 } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
-import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
+import { checksNonSuccessStatus, jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import {
 	beginJobId,
 	begunSource,
@@ -118,10 +118,13 @@ function stepsOf(job: unknown): Record<string, unknown>[] {
 	const steps = object(job).steps;
 	return Array.isArray(steps) ? steps.map(object) : [];
 }
-export function workflowActions(source: string | undefined): Set<string> {
-	return new Set(
-		Object.values(jobsOf(source)).flatMap(job => stepsOf(job).flatMap(step => beepboopAction(step.uses) ?? [])),
+export function workflowActionRefs(source: string | undefined): string[] {
+	return Object.values(jobsOf(source)).flatMap(job =>
+		stepsOf(job).flatMap(step => typeof step.uses === 'string' ? [step.uses] : [])
 	);
+}
+export function workflowActions(source: string | undefined): Set<string> {
+	return new Set(workflowActionRefs(source).flatMap(ref => beepboopAction(ref) ?? []));
 }
 export interface WorkflowCredential {
 	alias: string;
@@ -163,10 +166,10 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 		if (visited.has(name)) return skipped.has(name);
 		visited.add(name);
 		const job = object(jobs[name]);
-		const resilient = re2(/\b(?:always|cancelled|failure)\(\)/).test(
-			condition(job.if).replace(re2(/'(?:[^']|'')*'/g), "''"),
-		);
-		if (disabled(job) || (!resilient && jobNeeds(job.needs).some(need => visit(String(need))))) skipped.add(name);
+		const requiresSuccessfulNeeds = !checksNonSuccessStatus(String(job.if ?? ''));
+		if (disabled(job) || (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))) {
+			skipped.add(name);
+		}
 		return skipped.has(name);
 	};
 	for (const name of Object.keys(jobs)) visit(name);
@@ -1291,7 +1294,8 @@ function integrate(
 			)
 				.exec(String(env[key]));
 			return identity?.[1] === source
-				&& (identity[2]?.toLowerCase() === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
+				&& (identity[2]?.toLowerCase() === 'git-identity'
+					|| issuer.uses === beepboopActionReference('token', undefined));
 		};
 		const identified = Object.keys(env).some(key =>
 			(isGithubActionsInsertDirectiveKeyText(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME'

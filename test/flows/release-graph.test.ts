@@ -129,6 +129,26 @@ function roleOf(proposal: StreamProposal, file: string): string | undefined {
 }
 
 describe('release streams', () => {
+	test('token notes follow active action steps and ignore comments and printed examples', () => {
+		const workflow = (step: string) => `on: push
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "kjanat/beepboop/actions/token@v1"
+      - uses: ${step}
+`;
+		const files = {
+			'.github/workflows/actual.yml': workflow(
+				'kjanat/beepboop/actions/token@v1 # uses: kjanat/beepboop/actions/report@v1',
+			),
+			'.github/workflows/example.yml': workflow('actions/checkout@v7'),
+		};
+		const { graph } = plan(inMemory(files, 1, 'octo/widget'));
+		expect(graph.notes.join('\n')).toContain('`actual.yml` already requests a Beepboop token');
+		expect(graph.notes.join('\n')).not.toContain('`example.yml`');
+	});
+
 	test('kp2bw and pykeepass-stubs keep their own tag families', async () => {
 		const { graph, choices } = await load('kp2bw');
 		expect(graph.streams.map(proposal => proposal.id).sort()).toEqual([defaultStreamName, streamName('stubs')]);
@@ -388,6 +408,53 @@ describe('release streams', () => {
 		);
 		expect(target(widget, 'npm').names).toEqual(['widget']);
 		expect(markdown).toContain('pushes that run `snapshot.yml`');
+	});
+
+	test('snapshot discovery follows parsed actions and directories, ignoring commented references', async () => {
+		const files = {
+			'.github/workflows/release.yml': `on: push
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      # uses: ./unused
+      # working-directory: stale
+      # run: scripts/old.sh
+      - { uses: "octo/widget/local action@main" }
+      - { working-directory: "tools dir", run: bash publish.sh }
+`,
+			'local action/main.js': 'console.log("active")',
+			'tools dir/publish.sh': 'npm publish',
+			'unused/main.js': 'console.log("unused")',
+			'stale/publish.sh': 'npm publish',
+			'scripts/old.sh': 'npm publish',
+		};
+		const snapshot = await snapshotFrom(files, 1, 'octo/widget');
+		expect(Object.keys(snapshot.files).sort()).toEqual([
+			'.github/workflows/release.yml',
+			'local action/main.js',
+			'tools dir/publish.sh',
+		]);
+	});
+
+	test('GoReleaser infers skipped builds and assets from configuration fields', () => {
+		const release = (config: string) =>
+			stream(
+				plan(inMemory(
+					{
+						'.github/workflows/release.yml': runWorkflow("{ push: { tags: ['v*'] } }", 'goreleaser release'),
+						'.goreleaser.yaml': config,
+					},
+					1,
+					'octo/widget',
+				)).graph,
+				'main',
+			);
+		const native = release('builds: [{ id: linux }, { skip: true }]\n# skip: true, plugin.wasm, nfpm\n');
+		expect(native.facets).not.toContain('no-native-go-binary');
+		expect(native.facets).not.toContain('debian-package');
+		expect(target(native, 'github-release').variants).not.toContain('plugin.wasm');
+		expect(release('builds: [{ "skip": true }]\n').facets).toContain('no-native-go-binary');
 	});
 
 	test('discovery follows wrapper scripts and reads a single tag filter', async () => {

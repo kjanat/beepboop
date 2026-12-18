@@ -14,9 +14,6 @@ export function actionRole(value: unknown): ActionRole | undefined {
 	const action = beepboopAction(value);
 	return actionRoles.find(role => role === action);
 }
-export function mentionsAction(source: string, roles: readonly ActionRole[]): boolean {
-	return re2(String.raw`${actionPath}(?:${roles.join('|')})\b`).test(source);
-}
 export function beepboopActionReference(name: string, revision: string | undefined): string {
 	return `${actionRepository}${name}@${revision ?? 'v1'}`;
 }

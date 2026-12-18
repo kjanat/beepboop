@@ -28,7 +28,7 @@ export interface WorkflowCall {
 	guard?: string;
 }
 
-const workflowYamlFilePattern = re2(`^${escapeRegExp(workflowDirectory)}[^/]+\\.ya?ml$`);
+export const workflowYamlFilePattern = re2(`^${escapeRegExp(workflowDirectory)}[^/]+\\.ya?ml$`);
 
 export function workflowDocuments(files: Iterable<readonly [string, string]>): WorkflowDocument[] {
 	return [...files].flatMap(([path, source]) => {
