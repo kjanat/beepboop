@@ -336,13 +336,53 @@ export function preparedSnapshot(
 		return { snapshot, workflowBranch: target === merged ? undefined : branch };
 	});
 }
-/** The recorded PR identifies the release even when its branch was rebased. */
+const PreparationMergeTimeline = GraphQL.query('PreparationMergeTimeline', {
+	document: `query PreparationMergeTimeline($id: ID!) {
+		node(id: $id) {
+			... on PullRequest {
+				timelineItems(last: 2, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, MERGED_EVENT]) {
+					nodes { __typename ... on MergedEvent { commit { oid } } }
+				}
+			}
+		}
+	}`,
+	variables: { id: Schema.String },
+	result: mutableStruct({
+		node: mutableStruct({
+			timelineItems: mutableStruct({
+				nodes: mutableArray(mutableStruct({
+					__typename: Schema.String,
+					commit: Schema.optional(Schema.NullOr(mutableStruct({ oid: Schema.String }))),
+				})),
+			}),
+		}),
+	}),
+});
+
+// A completed automatic merge can have an empty live auto_merge field.
+// Match the actual merge commit and its most recent automation event.
+const manualMerge = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	token: string,
+	id: string,
+	mergeSha: string,
+	prior?: AutoMerge,
+) {
+	const timeline = yield* gateway.graphql(token, PreparationMergeTimeline, { id });
+	const events = timeline.node.timelineItems.nodes;
+	const merged = events.at(-1);
+	if (merged?.__typename !== 'MergedEvent' || merged.commit?.oid !== mergeSha) return false;
+	const previous = events.at(-2);
+	return previous ? previous.__typename === 'AutoMergeDisabledEvent' : prior?.state !== 'enabled';
+});
+
 export function preparationMerge(
 	gateway: RepositoryGateway,
 	repository: string,
 	repositoryId: number,
-	result: { url: string },
+	result: Extract<PreparationResult, { kind: 'pull-request' }>,
 	target: string,
+	purpose: 'start' | 'lineage',
 ): Effect.Effect<PreparationMerge | undefined, DomainError> {
 	return Effect.gen(function*() {
 		const token = yield* gateway.token(repository, repositoryId, { contents: 'read', pull_requests: 'read' });
@@ -358,10 +398,16 @@ export function preparationMerge(
 			{ ...restRepository(repository), basehead: `${mergeSha}...${yield* Effect.fromResult(sha(target))}` },
 		);
 		if (comparison.status !== 'identical' && comparison.status !== 'ahead') return undefined;
+		const edited = pull.head.sha !== result.head;
+		if (
+			edited && purpose === 'lineage'
+			&& !(yield* gateway.contains(repository, repositoryId, result.head, pull.head.sha))
+		) return undefined;
 		return {
 			sha: mergeSha,
 			head: pull.head.sha,
-			mergedByOwner: !pull.auto_merge && pull.merged_by?.id === gateway.ownerId,
+			manuallyMergedByOwner: edited && purpose === 'start' && !pull.auto_merge && pull.merged_by?.id === gateway.ownerId
+				&& (yield* manualMerge(gateway, token, pull.node_id, mergeSha, result.autoMerge)),
 		};
 	});
 }

@@ -711,7 +711,10 @@ Applying the workflow edit does not retry or publish the release.
 Starting a release also publishes it. Beepboop runs the version bump, the
 publication, the binaries, the tags and the GitHub release, and nothing asks
 again for the prepared revision. The configured GitHub owner can also
-merge an edited version PR manually to authorize the changes. Beepboop
+merge an edited version PR manually to authorize the changes. Disable
+auto-merge before merging by hand. Beepboop verifies the merge commit and
+the last automation event on GitHub. Ordinary `version-pr-merged` approval
+requires the prepared commit to remain in the PR branch history. Beepboop
 checks and publishes the merge commit. Failing checks or package metadata
 problems stop the release and appear on the executions page.
 Starting the same version again restarts a stopped

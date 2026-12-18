@@ -351,8 +351,8 @@ export class AutomationService {
 	get pushReleaseStarts(): PushReleaseStarts {
 		return new PushReleaseStarts({
 			gateway: this.gateway,
-			preparationMerge: (repository, repositoryId, result, target) =>
-				preparationMerge(this.gateway, repository, repositoryId, result, target),
+			preparationMerge: (repository, repositoryId, result, target, purpose) =>
+				preparationMerge(this.gateway, repository, repositoryId, result, target, purpose),
 			unchangedSince: (repository, repositoryId, commit, target, paths) =>
 				unchangedSince(this.gateway, repository, repositoryId, commit, target, paths),
 			preparationResults: (repositoryId, stream, version) =>

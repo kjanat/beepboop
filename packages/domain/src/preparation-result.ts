@@ -6,7 +6,7 @@ import { mutableStruct } from '@/kernel/schema/structs.ts';
 export interface PreparationMerge {
 	readonly sha: string;
 	readonly head: string;
-	readonly mergedByOwner: boolean;
+	readonly manuallyMergedByOwner: boolean;
 }
 
 export type AutoMerge =

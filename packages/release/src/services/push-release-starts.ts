@@ -59,8 +59,9 @@ export interface PushReleaseStartPorts {
 	readonly preparationMerge: (
 		repository: string,
 		repositoryId: number,
-		result: Pick<PreparationResult, 'url'>,
+		result: Extract<PreparationResult, { kind: 'pull-request' }>,
 		target: string,
+		purpose: 'start' | 'lineage',
 	) => Effect.Effect<PreparationMerge | undefined, DomainError>;
 	readonly unchangedSince: (
 		repository: string,
@@ -116,12 +117,12 @@ export class PushReleaseStarts {
 					}
 					continue;
 				}
-				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target);
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start');
 				if (!merge) continue;
 				if (merge.head === result.head) return { sha: merge.sha, started };
 				// Only a deliberate owner merge authorizes an edited head. A force
 				// override applies exclusively to the originally prepared revision.
-				if (merge.mergedByOwner && result.autoMerge?.state !== 'enabled') {
+				if (merge.manuallyMergedByOwner) {
 					return { sha: merge.sha, started: { via: started.via, actor: started.actor } };
 				}
 			}
@@ -144,13 +145,14 @@ export class PushReleaseStarts {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
 			for (const { result } of results) {
 				if (result.kind === 'commit') continue;
-				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target).pipe(
-					recover(error =>
-						logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
-							Effect.as(undefined),
-						)
-					),
-				);
+				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'lineage')
+					.pipe(
+						recover(error =>
+							logFailure('preparation-merge.failed', error, { repository: repository.name, pull: result.url }).pipe(
+								Effect.as(undefined),
+							)
+						),
+					);
 				if (merge) return merge.sha;
 			}
 			return undefined;
