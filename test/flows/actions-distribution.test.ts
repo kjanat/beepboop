@@ -152,7 +152,8 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		expect(await distribute(environment)).toEqual({ code: 1, output: `The checkout differs from ${sha}\n` });
 		writeFileSync(join(dir, 'README.md'), 'one\n');
 
-		expect((await distribute(environment)).code).toBe(0);
+		const published = await distribute(environment);
+		expect(published.code, published.output).toBe(0);
 		const commit = gitOutput(dir, ['ls-remote', 'origin', 'refs/heads/actions']).split('\t')[0] ?? '';
 		expect(gitOutput(dir, ['rev-list', '--parents', '-n', '1', commit])).toBe(`${commit} ${sha}`);
 		expect(publishedTree(dir, `${commit}:actions`).split('\n')).toEqual([

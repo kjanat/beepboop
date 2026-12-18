@@ -18,21 +18,20 @@ export const entrypoints = [
 	'upload-release-assets',
 ] as const;
 
-export const embeddedRe2: BunPlugin = {
+// Embed RE2 so Actions run with bun --no-install and an empty cache.
+const embeddedRe2: BunPlugin = {
 	name: 'embedded-re2',
 	setup(build) {
 		build.onResolve({ filter: /^@kjanat\/re2-wasm$/ }, () => ({ path: 're2', namespace: 'embedded-re2' }));
 		build.onLoad({ filter: /^re2$/, namespace: 'embedded-re2' }, async () => {
 			const module = Bun.resolveSync('@kjanat/re2-wasm/module', root);
-			const wasm = await Bun.file(Bun.resolveSync('@kjanat/re2-wasm/re2.wasm', root)).arrayBuffer();
+			const wasm = await Bun.file(new URL(import.meta.resolve('@kjanat/re2-wasm/re2.wasm'))).bytes();
 			return {
 				loader: 'js',
 				contents: `
 import { initializeRE2 } from ${JSON.stringify(module)};
-const module = await WebAssembly.compile(Buffer.from(${
-	JSON.stringify(Buffer.from(wasm).toString('base64'))
-}, 'base64'));
-export const RE2 = await initializeRE2(module);
+const bytes = Buffer.from('${wasm.toBase64()}', 'base64');
+export const RE2 = await initializeRE2(await WebAssembly.compile(bytes));
 `,
 			};
 		});

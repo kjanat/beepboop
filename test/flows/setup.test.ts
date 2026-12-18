@@ -2895,6 +2895,8 @@ test('a refreshed crate setup publishes every selected crate in order, with trus
 	expect(publishMinutes(3)).toBe(210);
 	const refsEnv = ['jobs', 'publish', 'steps', steps.findIndex(step => step.id === 'beepboop_refs'), 'env'];
 	const staleIdentities = [
+		'${{ fromjson(steps.beepboop_token.outputs.gitId) }}',
+		'${{ FrOmJsOn(steps.beepboop_token.outputs.git-identity) }}',
 		'${{ fromJSON(steps.beepboop_token.outputs.gitId) }}',
 		"${{ fromJSON(steps.beepboop_token.outputs.gitId || '{}') }}",
 		'${{ fromJSON(steps.beepboop_token.outputs.git-identity) }}',

@@ -253,6 +253,12 @@ function wiredJobs(jobs: Record<string, unknown>, stream: StreamName, operation:
 		)
 	);
 }
+function expressionBody(value: unknown) {
+	return re2(/^\$\{\{\s*(.*?)\s*\}\}$/).exec(String(value ?? ''))?.[1]
+		?.replace(re2(/\s+/g), '')
+		.replace(re2(/^fromJSON\(/i), 'fromJSON(');
+}
+
 function acrossJobs(
 	root: Record<string, unknown>,
 	wired: string[],
@@ -262,12 +268,10 @@ function acrossJobs(
 	distributionFiles: string[] | undefined,
 ): string[] {
 	const problems: string[] = [], jobs = object(root.jobs);
-	const inner = (value: unknown) =>
-		re2(/^\$\{\{\s*(.*?)\s*\}\}$/).exec(String(value ?? ''))?.[1]?.replace(re2(/\s+/g), '');
 	const beginId = (job: unknown) => stepsOf(job).find(step => actionRole(step.uses) === 'begin')?.id;
 	const sourceOf = (job: unknown) => `fromJSON(steps.${String(beginId(job))}.outputs.context).sourceSha`;
 	const carriesSource = (job: string, output: string) =>
-		wired.includes(job) && inner(object(object(jobs[job]).outputs)[output]) === sourceOf(jobs[job]);
+		wired.includes(job) && expressionBody(object(object(jobs[job]).outputs)[output]) === sourceOf(jobs[job]);
 	if (workflowEvents(root).some(event => event !== 'workflow_dispatch')) {
 		problems.push('a workflow that runs Beepboop in several jobs must run only on workflow_dispatch');
 	}
@@ -313,7 +317,7 @@ function acrossJobs(
 		}
 		const started = steps.findIndex(step => actionRole(step.uses) === 'begin');
 		const planned = (value: unknown) => {
-			const ref = inner(value), needed = re2(/^needs\.([\w-]+)\.outputs\.([\w-]+)$/).exec(ref ?? '');
+			const ref = expressionBody(value), needed = re2(/^needs\.([\w-]+)\.outputs\.([\w-]+)$/).exec(ref ?? '');
 			return ref === sourceOf(job)
 				|| !!(needed?.[1] && needed[2] && jobNeeds(object(job).needs).includes(needed[1])
 					&& carriesSource(needed[1], needed[2]));
@@ -331,7 +335,7 @@ function acrossJobs(
 			const action = beepboopAction(step.uses), runs = !skipped.has(name) && !disabled(step);
 			if (action && runs) used.add(action);
 			const ref = object(step.with).ref;
-			if (isCheckout(step) && inner(ref) === sourceOf(job) && index < started) {
+			if (isCheckout(step) && expressionBody(ref) === sourceOf(job) && index < started) {
 				problems.push(`job ${name}: check out the begin context sourceSha after the begin step`);
 			} else if (isCheckout(step) && !planned(ref)) {
 				const replaced = plannedCheckout(steps, started, planned, checkoutLocation(step));
@@ -989,8 +993,9 @@ function integrate(
 		);
 	}
 	const beginIndex = steps.findIndex(step => actionRole(step.uses) === 'begin');
-	const sourceRef = expression(`fromJSON(steps.${id}.outputs.context).sourceSha`);
-	if (existingBegin && plannedCheckout(steps, beginIndex, ref => ref === sourceRef, rootCheckout) < 0) {
+	const source = `fromJSON(steps.${id}.outputs.context).sourceSha`;
+	const plannedSource = (ref: unknown) => expressionBody(ref) === source;
+	if (existingBegin && plannedCheckout(steps, beginIndex, plannedSource, rootCheckout) < 0) {
 		const checkouts = steps.filter(isCheckout);
 		if (steps.slice(0, beginIndex).some(step => !checkouts.includes(step))) {
 			fail(
@@ -1018,13 +1023,13 @@ function integrate(
 			}
 			steps.splice(steps.indexOf(existingBegin) + 1, 0, {
 				uses: actionRef(actionRepositories.checkout),
-				with: { ...object(checkout.with), ref: sourceRef, 'persist-credentials': false },
+				with: { ...object(checkout.with), ref: expression(source), 'persist-credentials': false },
 			});
 			notes.push(`${choice.file}: checks out the planned release commit after the existing begin step.`);
 		}
 	}
 	const integratedBeginIndex = steps.findIndex(step => actionRole(step.uses) === 'begin');
-	const approvedIndex = plannedCheckout(steps, integratedBeginIndex, ref => ref === sourceRef, rootCheckout);
+	const approvedIndex = plannedCheckout(steps, integratedBeginIndex, plannedSource, rootCheckout);
 	const firstCheckout = steps.findIndex(isCheckout);
 	if (approvedIndex < 0) fail('checkout the execution sourceSha after begin');
 	else if (sourceBefore(steps, approvedIndex)) {
@@ -1282,11 +1287,11 @@ function integrate(
 		const stale = (key: string) => {
 			if (!isGithubActionsInsertDirectiveKeyText(key)) return false;
 			const identity = re2(
-				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/,
+				/^\$\{\{\s*fromJSON\(steps\.([A-Za-z_][\w-]*)\.outputs\.(gitId|git-identity)(?:\s*\|\|\s*'\{\}')?\)\s*\}\}$/i,
 			)
 				.exec(String(env[key]));
 			return identity?.[1] === source
-				&& (identity[2] === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
+				&& (identity[2]?.toLowerCase() === 'git-identity' || issuer.uses === beepboopActionReference('token', undefined));
 		};
 		const identified = Object.keys(env).some(key =>
 			(isGithubActionsInsertDirectiveKeyText(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME'

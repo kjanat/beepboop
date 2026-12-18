@@ -346,6 +346,7 @@ test('a single job counts only an unconditional planned checkout after its exist
 	].join('\n');
 	const blocker = 'publish.yml: checkout the execution sourceSha after begin';
 	expect(integration(single).blockers).not.toContain(blocker);
+	expect(integration(single.replace('fromJSON', 'fromJson')).blockers).toEqual(integration(single).blockers);
 	const conditional = single.replace(
 		'      - uses: actions/checkout@v7\n        with: { ref:',
 		'      - uses: actions/checkout@v7\n        if: false\n        with: { ref:',
@@ -453,6 +454,7 @@ test('a workflow wired across jobs, or one wired job that depends on another, st
 			'      - id: npm\n',
 			'      - uses: actions/checkout@v7\n        with: { ref: "${{ needs.build-package.outputs.source }}" }\n      - id: npm\n',
 		);
+	expect(integrated(carried.replaceAll('fromJSON', 'FROMJSON')).blockers).toEqual([]);
 	expect(integrated(carried).notes).toEqual([
 		'publish.yml: runs Beepboop in jobs build-package, publish; setup leaves the workflow unchanged.',
 	]);
