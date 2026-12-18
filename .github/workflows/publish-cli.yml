@@ -32,11 +32,19 @@ jobs:
       - name: Checkout approved source
         uses: actions/checkout@v7
         with: { ref: "${{ fromJSON(steps.release.outputs.context).sourceSha }}", persist-credentials: false }
-      - run: runner i -f ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate') }}
+      - name: Verify npm provenance source
+        if: github.sha != fromJSON(steps.release.outputs.context).sourceSha
+        env:
+          SOURCE_SHA: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
+        run: |
+          echo "::error::npm provenance would record $GITHUB_SHA but the approved source is $SOURCE_SHA. Refresh discovery and start a new release for the current commit."
+          exit 1
+      - run: bun install --frozen-lockfile
       - name: Validate release version
-        id: metadata
         run: bun src/tooling/cli/release.ts metadata
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
+      - id: gate
+        run: run ${{ case(fromJSON(steps.release.outputs.context).force == true, 'build:cli', 'gate') }}
       - uses: kjanat/beepboop/actions/credentials@v1
         id: credentials
         with: { aliases: '["npm-token"]' }
@@ -48,12 +56,12 @@ jobs:
           NPM_TOKEN: ${{ fromJSON(steps.credentials.outputs.values || '{}')['npm-token'] }}
       - name: Publish JSR
         id: jsr
-        if: ${{ !cancelled() && steps.metadata.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
         run: bun src/tooling/cli/release.ts jsr
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
       - name: Publication report
         id: report
-        if: ${{ always() && steps.metadata.outcome == 'success' }}
+        if: ${{ always() && steps.gate.outcome == 'success' }}
         run: bun src/tooling/cli/release.ts report
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
