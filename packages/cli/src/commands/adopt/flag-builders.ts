@@ -90,7 +90,7 @@ export const describedSetupFlags = {
 		'Binary to build for the GitHub release',
 	).group('Binary').advanced(),
 	target: flag.array(flag.enum(binaryTargets)).describe('Target platform').group('Binary').advanced(),
-	'actions-revision': flag.string().describe('Actions version tag or full commit').group('Configuration').advanced(),
+	'actions-revision': flag.string().default('v1').describe('Actions version tag or full commit').group('Configuration').advanced(),
 };
 
 export const setupFlagsWithoutEffect = {
