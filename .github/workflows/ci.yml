@@ -22,17 +22,9 @@ jobs:
           GITHUB_WEBHOOK_SECRET: "ci-build-placeholder"
           VAULT_KEYS: "{}"
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: kjanat/mise-action@v6
-      - run: bun install --frozen-lockfile
-      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+    uses: $/.github/workflows/test.yml
+    with:
+      sourceSha: ${{ github.sha }}
   verify:
     needs: [build, test]
     if: always()
