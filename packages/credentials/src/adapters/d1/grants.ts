@@ -1,19 +1,28 @@
-import { Clock, Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { encodeGrant, parseGrant } from '@/credentials/grant.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';
-import type { Grant } from '@/domain/credential-grants.ts';
+import type { CredentialGrant, Grant } from '@/domain/credential-grants.ts';
+import { WorkflowGrant } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { mutableArray } from '@/kernel/schema/structs.ts';
-import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
+import { encodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import type { Sql, SqlDatabase, SqlStatement } from '@/persistence/d1/database.ts';
 import { parse, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
+
+const workflowRows = mutableArray(mutableStruct({ document: Schema.fromJsonString(WorkflowGrant) }));
+const grantById = 'SELECT id FROM grants WHERE id=? UNION ALL SELECT id FROM workflow_grants WHERE id=?';
 
 export class GrantStore {
 	private readonly sql: Sql;
 	constructor(db: SqlDatabase | Sql) {
 		this.sql = sql(db);
+	}
+	all(alias?: string): Effect.Effect<CredentialGrant[], DomainError> {
+		return Effect.all([this.list({ alias }), this.listWorkflow({ alias })]).pipe(
+			Effect.map(([release, workflow]) => [...release, ...workflow]),
+		);
 	}
 	list(filter: { alias?: string; repositoryId?: number } = {}): Effect.Effect<Grant[], DomainError> {
 		const rows = filter.alias === undefined
@@ -33,14 +42,39 @@ export class GrantStore {
 			Effect.flatMap(documents => Effect.forEach(documents, parseGrant)),
 		);
 	}
+	listWorkflow(
+		{ ownerId, repositoryId, alias }: { ownerId?: number; repositoryId?: number; alias?: string } = {},
+	): Effect.Effect<WorkflowGrant[], DomainError> {
+		const conditions: string[] = [];
+		const values: (number | string)[] = [];
+		if (ownerId !== undefined) {
+			conditions.push('owner_id=?');
+			values.push(ownerId);
+		}
+		if (repositoryId !== undefined) {
+			// A wildcard only applies when the repository owner is known.
+			conditions.push(ownerId === undefined ? 'repository_id=?' : '(repository_id=? OR repository_id IS NULL)');
+			values.push(repositoryId);
+		}
+		if (alias !== undefined) {
+			conditions.push('alias=?');
+			values.push(alias);
+		}
+		const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+		return this.sql.all(`SELECT document FROM workflow_grants${where}`, ...values).pipe(
+			Effect.flatMap(rows => parse(workflowRows, rows)),
+			Effect.map(rows => rows.map(row => row.document)),
+		);
+	}
 	has(id: string): Effect.Effect<boolean, DomainError> {
-		return this.sql.first('SELECT id FROM grants WHERE id=?', id).pipe(Effect.map(row => row !== null));
+		return this.sql.first(grantById, id, id).pipe(Effect.map(row => row !== null));
 	}
 	put(grant: Grant, actor: Actor): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const row = yield* fromSync(() => encodeGrant(grant));
-			const now = yield* Clock.currentTimeMillis;
-			yield* this.sql.batch([
+			yield* this.save(
+				row.id,
+				actor,
 				this.sql.statement(
 					`INSERT INTO grants(id,alias,repository_id,document) VALUES(?,?,?,?)
 					 ON CONFLICT(id) DO UPDATE SET alias=excluded.alias,repository_id=excluded.repository_id,document=excluded.document`,
@@ -49,17 +83,43 @@ export class GrantStore {
 					row.repositoryId,
 					JSON.stringify(row),
 				),
+			);
+		});
+	}
+	putWorkflow(grant: WorkflowGrant, actor: Actor): Effect.Effect<void, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			const row = yield* fromSync(() => encodeSync(WorkflowGrant, grant));
+			yield* this.save(
+				row.id,
+				actor,
+				this.sql.statement(
+					`INSERT INTO workflow_grants(id,alias,owner_id,repository_id,document) VALUES(?,?,?,?,?)
+					 ON CONFLICT(id) DO UPDATE SET alias=excluded.alias,owner_id=excluded.owner_id,
+					 repository_id=excluded.repository_id,document=excluded.document`,
+					row.id,
+					row.alias,
+					row.ownerId,
+					row.repositoryId,
+					JSON.stringify(row),
+				),
+			);
+		});
+	}
+	private save(id: string, actor: Actor, write: SqlStatement): Effect.Effect<void, DomainError> {
+		return Effect.clockWith(clock =>
+			this.sql.batch([
+				write,
 				this.sql.statement(
 					`INSERT INTO audit(id,actor,actor_json,action,target,created_at)
 					 VALUES(?,?,?,'credential.grant',?,?)`,
 					crypto.randomUUID(),
 					formatActor(actor),
 					JSON.stringify(actor),
-					row.id,
-					now,
+					id,
+					clock.currentTimeMillisUnsafe(),
 				),
-			]);
-		});
+			]).pipe(Effect.asVoid)
+		);
 	}
 	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
 		// D1 batches roll back together. A concurrent revocation finds no row to audit.
@@ -67,14 +127,16 @@ export class GrantStore {
 			this.sql.batch([
 				this.sql.statement(
 					`INSERT INTO audit(id,actor,actor_json,action,target,created_at)
-					 SELECT ?,?,?,'grant.revoke',id,? FROM grants WHERE id=?`,
+					 SELECT ?,?,?,'grant.revoke',id,? FROM (${grantById})`,
 					crypto.randomUUID(),
 					formatActor(actor),
 					JSON.stringify(actor),
 					clock.currentTimeMillisUnsafe(),
 					id,
+					id,
 				),
 				this.sql.statement('DELETE FROM grants WHERE id=?', id),
+				this.sql.statement('DELETE FROM workflow_grants WHERE id=?', id),
 			]).pipe(Effect.asVoid)
 		);
 	}

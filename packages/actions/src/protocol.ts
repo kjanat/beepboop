@@ -154,11 +154,20 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					artifacts: yield* array(yield* json(environment.ARTIFACTS || '[]')),
 				};
 			}
-			case 'credentials':
-				return {
+			case 'credentials': {
+				if (environment.REGISTRY) {
+					if (environment.ALIASES || environment.EXECUTION_ID || environment.PURL) {
+						return yield* refuse('Use registry without aliases, an execution ID or a purl');
+					}
+					const registry = yield* json(environment.REGISTRY);
+					return yield* decode(modeRoutes.credentials.request, { aliases: [], registry });
+				}
+				if (!environment.ALIASES) return yield* refuse('Set either aliases or registry');
+				return yield* decode(modeRoutes.credentials.request, {
 					executionId,
-					aliases: yield* Result.all((yield* array(yield* json(environment.ALIASES || '[]'))).map(text)),
-				};
+					aliases: yield* json(environment.ALIASES),
+				});
+			}
 			case 'triage':
 				return {};
 			case 'refs-plan': {

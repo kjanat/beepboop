@@ -92,9 +92,6 @@ function runsWithCompletions(service: AutomationService, repositoryId?: number, 
 		return [{ ...rows, ...(replacements.length ? { replacements } : {}) }, completed] as const;
 	});
 }
-function grants(service: AutomationService) {
-	return service.grants.list();
-}
 const concurrent = { concurrency: ioConcurrency } as const;
 
 export const loaders = {
@@ -213,7 +210,7 @@ export const loaders = {
 		return Effect.all([
 			service.authentication.authenticators.list(actor),
 			service.credentials.active(),
-			grants(service),
+			service.grants.all(),
 			service.secretDeliveries.list(),
 			repositories(service),
 		], concurrent).pipe(

@@ -205,13 +205,11 @@ test('the dashboard asks for the security key only for a grant the server accept
 	const refused = await Effect.runPromise(
 		Effect.flip(api.elevatedApi(routes.credentialsGrant, grant(unconfigured.id), prove)),
 	);
-	expect(refused).toMatchObject({
-		status: 422,
-		message: expect.stringContaining('No release streams found for octo/widget on master'),
-	});
+	expect(refused).toMatchObject({ status: 422, message: 'Repository not configured' });
 	expect(prompts).toBe(0);
 
 	world.github.push(unconfigured, { '.github/beepboop.json': widgetConfiguration() }, 'Configure releases');
+	await session('/api/repositories/discover', { repository: unconfigured.name });
 	await world.sealCredential('npm-token');
 	await world.elevate();
 	expect(await Effect.runPromise(api.elevatedApi(routes.credentialsGrant, grant(unconfigured.id), prove))).toEqual({

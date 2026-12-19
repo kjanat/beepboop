@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { SecretWriter } from '@/credentials/vault.ts';
-import type { SecretGrant } from '@/domain/credential-grants.ts';
+import type { SecretGrant, WorkflowSecretGrant } from '@/domain/credential-grants.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { SecretTarget } from '@/github/secrets.ts';
@@ -11,7 +11,7 @@ export interface SecretWriterGateway extends GitHubRequests {
 	token(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
 }
 
-function secretTarget(grant: SecretGrant): SecretTarget {
+function secretTarget(grant: SecretGrant | WorkflowSecretGrant): SecretTarget {
 	return grant.delivery === 'environment'
 		? { scope: 'environment', repository: grant.repository, environment: grant.environment }
 		: { scope: 'repository', repository: grant.repository };

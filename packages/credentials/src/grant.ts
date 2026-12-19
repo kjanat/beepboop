@@ -1,12 +1,14 @@
 import type { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { RuntimeGrant } from '@/domain/credential-grants.ts';
-import { Grant, unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
+import { workflowFilePattern } from '@/domain/catalog.ts';
+import type { RuntimeGrant, WorkflowGrant, WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
+import { Grant, registryAliases, unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { decodeRequest } from '@/domain/problems/domain-error.ts';
-import { matchesRef } from '@/domain/ref-pattern.ts';
-import { workflowRef } from '@/domain/workflow-path.ts';
+import { matchesRef, refNamespace } from '@/domain/ref-pattern.ts';
+import { repositoryNameParts } from '@/domain/repository-name.ts';
+import { workflowDirectory, workflowRef } from '@/domain/workflow-path.ts';
 import { decodeSync, encodeSync } from '@/kernel/schema/structs.ts';
 
 export function parseGrant(value: unknown): Effect.Effect<Grant, DomainError> {
@@ -20,6 +22,38 @@ export function encodeGrant(grant: Grant): typeof Grant.Encoded {
 }
 export function isRuntimeGrant(grant: Grant): grant is RuntimeGrant {
 	return grant.delivery === 'runtime';
+}
+
+// Older installations may still have the original registry aliases without a policy.
+export function legacyRegistryAlias(alias: string): boolean {
+	return Object.values(registryAliases).some(name => name === alias);
+}
+
+export function coversWorkflow(
+	grant: WorkflowGrant,
+	repository: string,
+	file: string,
+	ref: string,
+): grant is WorkflowRuntimeGrant {
+	const parts = repositoryNameParts(repository);
+	if (!parts || grant.delivery !== 'runtime') return false;
+	const target = grant.repositoryId === null ? `${parts.owner}/*` : repository;
+	return grant.repository.toLowerCase() === target.toLowerCase()
+		&& (!grant.workflow || grant.workflow === file)
+		&& (!grant.ref || matchesRef(grant.ref, ref));
+}
+
+export function workflowGrantAllows(grant: WorkflowGrant, run: RunIdentity): grant is WorkflowRuntimeGrant {
+	if (grant.ownerId !== run.ownerId || (grant.repositoryId !== null && grant.repositoryId !== run.repositoryId)) {
+		return false;
+	}
+	if (run.event === 'pull_request' || !refNamespace(run.ref)) return false;
+	const prefix = `${run.repository}/${workflowDirectory}`;
+	const suffix = `@${run.ref}`;
+	const file = run.workflowRef.slice(prefix.length, -suffix.length);
+	return run.workflowRef.startsWith(prefix) && run.workflowRef.endsWith(suffix) && workflowFilePattern.test(file)
+		&& coversWorkflow(grant, run.repository, file, run.ref)
+		&& (!grant.environment || grant.environment === run.deploymentEnvironment);
 }
 export function runtimeGrantFor(grant: Grant, operation: string, repository: string, ref: string): boolean {
 	return isRuntimeGrant(grant) && !grant.bootstrap && matchesOperation(grant, operation, repository, ref);

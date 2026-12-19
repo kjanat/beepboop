@@ -17,7 +17,9 @@ import {
 	workflowBeginView,
 } from '@/contract/views.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
-import { GrantSelection, secretDeliveryStates } from '@/domain/credential-grants.ts';
+import { GrantSelection, secretDeliveryStates, WorkflowGrantTarget } from '@/domain/credential-grants.ts';
+import { credentialAlias } from '@/domain/credential-names.ts';
+import { CredentialPolicy, CredentialRequest } from '@/domain/credential-policy.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
@@ -83,7 +85,6 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );
 const proof = Schema.optional(text);
-const grantSource = mutableStruct({ defaultBranch: text, sha, presets: mutableRecord(text, sha) });
 const gateChange = {
 	repositoryId: id,
 	stream: streamNameSchema,
@@ -534,6 +535,7 @@ export const routes = {
 		request: mutableStruct({
 			alias: text,
 			value: text,
+			policy: Schema.optional(CredentialPolicy),
 			proof,
 			expectedVersion: Schema.optional(Schema.NullOr(Schema.Finite.check(Schema.isInt()))),
 		}),
@@ -555,28 +557,20 @@ export const routes = {
 		request: mutableStruct({ alias: text, proof }),
 		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
 	}),
-	credentialsGrantTarget: route({
+	credentialsGrantWorkflow: route({
 		method: 'POST',
-		path: '/api/credentials/grant/target',
-		auth: 'admin',
-		idempotent: true,
-		request: mutableStruct({
-			repository: text,
-			stream: Schema.optional(streamNameSchema),
-			bootstrap: GrantSelection.fields.bootstrap,
-		}),
-		response: mutableStruct({ id, name: text, stream: streamNameSchema, source: grantSource }),
+		path: '/api/credentials/grant/workflow',
+		auth: 'elevated',
+		idempotent: false,
+		request: mutableStruct({ target: WorkflowGrantTarget, proof }),
+		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	credentialsGrant: route({
 		method: 'POST',
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({
-			selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }),
-			expectedSource: Schema.optional(grantSource),
-			proof,
-		}),
+		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	grantsRevoke: route({
@@ -679,8 +673,9 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			executionId: executionIdentifier,
-			aliases: mutableArray(text),
+			executionId: Schema.optional(executionIdentifier),
+			aliases: mutableArray(credentialAlias),
+			registry: Schema.optional(CredentialRequest),
 			purl: Schema.optional(text),
 		}),
 		response: mutableRecord(Schema.String, Schema.String),

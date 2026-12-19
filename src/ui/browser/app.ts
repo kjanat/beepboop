@@ -6,6 +6,7 @@ import { releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
+import { validRepository } from '@/domain/repository-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -22,6 +23,7 @@ import { githubHref } from '@/publication/domain/links.ts';
 import { executionHref, sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
+import { credentialPolicy, setupCredentialPolicy } from '@/ui/browser/credential-policy.ts';
 import { ask, githubLink } from '@/ui/browser/dialog.ts';
 import {
 	element,
@@ -392,6 +394,20 @@ each('form[data-action="winget-submit"]', form =>
 					}),
 				);
 			}), form);
+	}));
+each('form[data-action="secret-save"]', setupCredentialPolicy);
+each('form[data-action="grant-copy"]', form =>
+	Effect.gen(function*() {
+		const delivery = yield* selectField(form, 'delivery');
+		const environment = yield* field(form, 'environment');
+		const update = () => {
+			environment.required = delivery.value === 'environment';
+			environment.disabled = !environment.required;
+			const label = environment.closest('label');
+			if (label) label.hidden = environment.disabled;
+		};
+		delivery.addEventListener('change', update);
+		update();
 	}));
 each('form[data-action="grant-save"]', form =>
 	Effect.gen(function*() {
@@ -893,9 +909,10 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* navigate(first ? executionHref(first.id) : sectionPages.executions.path);
 		} else if (action === 'secret-save') {
 			const versions = yield* storedVersions(form);
+			const policy = yield* credentialPolicy(data);
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsReplace,
-				data,
+				{ alias: data.alias, value: data.value },
 				'Enter a credential name and a value.',
 			);
 			if (!overwriteConfirmed(form, request.alias, versions)) return;
@@ -903,6 +920,7 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* elevatedApi(routes.credentialsReplace, proof => ({
 				alias: request.alias,
 				value: request.value,
+				policy,
 				proof,
 				expectedVersion: versions[request.alias] ?? null,
 			}), elevated(form));
@@ -950,6 +968,19 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					: `Latest value copied to ${results.length} GitHub destination(s). Refresh to update their status.`,
 				form,
 			);
+		} else if (action === 'grant-workflow' || action === 'grant-copy') {
+			if (form.dataset.registry && !validRepository(data.repository ?? '')) {
+				return yield* refuse('Registry tokens require one repository. Enter owner/repo.');
+			}
+			const { target } = yield* routeRequestFromFormOrRefusal(
+				routes.credentialsGrantWorkflow,
+				{ target: data },
+				action === 'grant-copy'
+					? 'Use owner/repo for one repository and enter a valid GitHub secret name.'
+					: 'Enter a repository. Optional filters use a filename such as ci.yml and a full ref such as refs/heads/main.',
+			);
+			yield* elevatedApi(routes.credentialsGrantWorkflow, proof => ({ target, proof }), elevated(form));
+			yield* reload;
 		} else if (action === 'grant-save') {
 			const selected = yield* selectedWorkflow(form);
 			const { selection } = yield* routeRequestFromFormOrRefusal(routes.credentialsGrant, {

@@ -140,20 +140,34 @@ function identify(context: Context, allowPullRequestTarget = false): Effect.Effe
 	);
 }
 
-export function workflowToken<Q extends Contract, S extends Contract>(
+export function verifiedWorkflow<Q extends Contract, S extends Contract>(
 	route: Route<Q, S>,
 	handle: Handle<Q, S, WorkflowContext>,
+	options?: { readonly allowPullRequestTarget: boolean },
 ): Endpoint<Route<Q, S>> {
 	return {
 		route,
 		run: (context, read) =>
 			Effect.gen(function*() {
-				const identity = yield* identify(context);
+				const identity = yield* identify(context, options?.allowPullRequestTarget);
 				const input = yield* parsed(route, read);
 				return yield* respond(route.response, handle(input, { ...context, identity }));
 			}),
 	};
 }
+
+export const enrolledWorkflow = Effect.fnUntraced(function*(context: WorkflowContext) {
+	const enrollment = yield* context.service.store.repositories.get(context.identity.repositoryId);
+	if (!enrollment || readiness(enrollment).kind === 'suspended') {
+		return yield* forbidden('Repository is not enrolled or has been suspended');
+	}
+	return { ...context, enrollment };
+});
+
+export const checkSuspension = Effect.fnUntraced(function*({ service, identity }: WorkflowContext) {
+	const record = yield* service.store.repositories.enrollment(identity.repositoryId);
+	if (record?.access.kind === 'suspended') return yield* forbidden('Repository has been suspended');
+});
 
 export function workflow<Q extends Contract, S extends Contract>(
 	route: Route<Q, S>,
@@ -165,12 +179,9 @@ export function workflow<Q extends Contract, S extends Contract>(
 		run: (context, read) =>
 			Effect.gen(function*() {
 				const identity = yield* identify(context, options?.allowPullRequestTarget);
-				const enrollment = yield* context.service.store.repositories.get(identity.repositoryId);
-				if (!enrollment || readiness(enrollment).kind === 'suspended') {
-					return yield* forbidden('Repository is not enrolled or has been suspended');
-				}
+				const enrolled = yield* enrolledWorkflow({ ...context, identity });
 				const input = yield* parsed(route, read);
-				return yield* respond(route.response, handle(input, { ...context, identity, enrollment }));
+				return yield* respond(route.response, handle(input, enrolled));
 			}),
 	};
 }

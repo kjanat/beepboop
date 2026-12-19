@@ -115,8 +115,7 @@ export class RepositoryCatalog {
 			return { ...stored, access };
 		});
 	}
-	/** Read the default branch without saving discovery or starting release automation. */
-	inspect(name: string, id: number) {
+	refresh(name: string, id: number): Effect.Effect<RepositoryRecord, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const clock = yield* Clock.Clock;
 
@@ -171,12 +170,6 @@ export class RepositoryCatalog {
 			if (discovered.configuration) {
 				discovered.diagnostics.push(...validateAgainst(discovered.configuration, discovered.inventory, snapshot));
 			}
-			return { discovered, snapshot };
-		});
-	}
-	refresh(name: string, id: number): Effect.Effect<RepositoryRecord, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const { discovered, snapshot } = yield* this.inspect(name, id);
 			discovered.inventory = yield* this.sources.resolvePublished(discovered.inventory, name, id);
 			const { repository, document: saved } = yield* this.sources.store.saveDiscovery(discovered);
 			return yield* this.sources.refreshed(name, repository, saved, snapshot);

@@ -1,7 +1,50 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
+import { bearer } from '@root/test/support/http.ts';
+import type { World } from '@root/test/support/world.ts';
+import { adminSubject, eachWorld } from '@root/test/support/world.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
+import { loaders } from '@/server/loaders.ts';
 import { secretsPage } from '@/server/views/secrets.ts';
+
+describe('Workflow grants without release setup', () => {
+	let world: World;
+	eachWorld(created => {
+		world = created;
+	});
+
+	test('Credentials lists runtime scopes and GitHub destinations and removes revoked grants', async () => {
+		const api = bearer(world, await world.cliSession());
+		const alias = 'team:ci_key';
+		const { name: repository } = world.github.create('octo/tools', {});
+		const policy = { description: 'CI key', allowedIpRanges: ['192.0.2.0/24'] };
+		const save = async (path: string, body: Record<string, unknown>) => {
+			await world.elevate();
+			const response = await api(path, { ...body, proof: 'proof' });
+			expect(response.status, JSON.stringify(response.body)).toBe(200);
+		};
+		await save('/api/credentials/replace', { alias, value: 'sample', policy });
+		const scope = { workflow: 'ci.yml', ref: 'refs/heads/main', environment: 'production' };
+		await save('/api/credentials/grant/workflow', { target: { alias, repository, ...scope } });
+		await save('/api/credentials/grant/workflow', {
+			target: { alias, repository, delivery: 'repository', secretName: 'CI_TOKEN' },
+		});
+		const page = async () =>
+			secretsPage(await world.run(loaders.secrets({ env: world.env, actor: adminSubject, query: {} })));
+		const before = await page();
+		expect(before.configured).toEqual([]);
+		const copy = before.secrets[0]?.grants.find(grant => grant.delivery === 'repository');
+		expect(copy).toMatchObject({ repository, secretName: 'CI_TOKEN' });
+		expect(before.secrets[0]?.synchronized).toBe(true);
+		await save('/api/grants/revoke', { grantId: copy?.id });
+		await save('/api/credentials/replace', { alias, value: 'rotated', expectedVersion: 1 });
+		const after = await page();
+		expect(after.secrets[0]?.grants).toEqual([expect.objectContaining({ repository, ...scope })]);
+		expect(after.secrets[0]?.version).toBe(2);
+		expect(after.secrets[0]?.policy).toEqual(policy);
+		expect(after.secrets[0]?.synchronized).toBe(false);
+	});
+});
 
 test('the secrets view shows the first copy state of each grant for the active secret version', () => {
 	const grant: Grant = {
@@ -32,6 +75,7 @@ test('the secrets view shows the first copy state of each grant for the active s
 		['grant-2', undefined],
 	]]);
 	expect(page.versions).toBe('{"npm-token":2}');
+	expect(page.secrets[0]?.needsRegistry).toBe(true);
 });
 
 test('the secrets view identifies the packages covered by temporary publishing access', () => {
@@ -55,6 +99,7 @@ test('the secrets view identifies the packages covered by temporary publishing a
 	});
 	const secret = page.secrets[0];
 	expect(secret?.synchronized).toBe(false);
+	expect(secret?.needsRegistry).toBe(true);
 	expect(secret?.grants[0]?.runtimeHint).toContain(
 		'cargo bootstrap only on main. First publication of pkg:cargo/foo, pkg:cargo/bar',
 	);

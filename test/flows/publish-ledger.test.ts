@@ -7,7 +7,7 @@ import { begin, runIdentity } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
-import type { Reply } from '@root/test/support/http.ts';
+import type { Api, Reply } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
 import type { Publishing } from '@root/test/support/ledger.ts';
 import {
@@ -37,6 +37,8 @@ import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
+import { credentialsView } from '@/contract/views.ts';
+import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
@@ -157,12 +159,12 @@ function stream(name: string, packages: string[], layout: Layout, tagged: boolea
 	};
 }
 
-function repositoryWith(
+function releaseFiles(
 	layout: Layout,
 	streams: Record<string, string[]>,
 	tagged: boolean,
 	approval = 'push',
-): Repository {
+) {
 	const files: Record<string, string> = {
 		...layout.files('1.0.0'),
 		'.github/beepboop.json': JSON.stringify({
@@ -173,7 +175,11 @@ function repositoryWith(
 		}),
 	};
 	for (const name of Object.keys(streams)) files[`.github/workflows/publish-${name}.yml`] = ledgerWorkflow(name);
-	const repository = world.github.create('octo/lint', files);
+	return files;
+}
+
+function repositoryWith(layout: Layout, streams: Record<string, string[]>, tagged: boolean, approval = 'push') {
+	const repository = world.github.create('octo/lint', releaseFiles(layout, streams, tagged, approval));
 	passChecks(repository, world.github.head(repository));
 	return repository;
 }
@@ -321,9 +327,12 @@ async function grant(
 	}
 }
 
-async function released(streams: Record<string, string[]>, layout = cargoLayout, version = '1.1.0', tagged = false) {
+function released(streams: Record<string, string[]>, layout = cargoLayout, version = '1.1.0', tagged = false) {
+	return releaseIn(repositoryWith(layout, streams, tagged), streams, layout, version);
+}
+
+async function releaseIn(repository: Repository, streams: Record<string, string[]>, layout: Layout, version = '1.1.0') {
 	serveCrates();
-	const repository = repositoryWith(layout, streams, tagged);
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	await grant(api, repository, Object.keys(streams), layout.secrets);
@@ -2556,6 +2565,77 @@ async function bootstrapCrates(packages: string[]) {
 	serveCrates();
 	return { ...started(begun, 'main'), alias };
 }
+
+async function grantCargoToken(
+	api: Api,
+	repository: Repository,
+	alias: string,
+	policy?: CredentialPolicy,
+	binding?: { stream: string; operation: string },
+) {
+	await world.elevate();
+	const saved = await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, policy, proof: 'proof' });
+	expect(saved.status).toBe(200);
+	await world.elevate();
+	const bootstrapOnly = binding && { manager: 'cargo', ...binding };
+	const granted = await api('/api/credentials/grant/workflow', {
+		target: { repository: repository.name, workflow: 'publish-main.yml', alias, bootstrapOnly },
+		proof: 'proof',
+	});
+	expect(granted.status).toBe(200);
+}
+
+async function claimNewCrate({ execution, identity }: ReturnType<typeof started>) {
+	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
+	const run = bearer(world, await world.runToken(identity));
+	const pkg = { executionId: execution.id, purl: 'pkg:cargo/lint-core@1.1.0' };
+	const claim = await run('/api/workflow/publish/claim', { ...pkg, digest: checksum('lint-core', '1.1.0') });
+	expect(claim.body).toMatchObject({ kind: 'publish' });
+	const credentials = (body: unknown) => run('/api/workflow/credentials', body);
+	return { credentials, bootstrap: async () => (await credentials({ ...pkg, aliases: [] })).body };
+}
+
+test('a claimed new crate gets the narrowest eligible workflow token without a release grant', async () => {
+	const { repository, api, begun } = await released({ main: [core] }, { ...cargoLayout, secrets: {} });
+	for (const [alias, scope] of Object.entries({
+		'all-crates': { packages: ['*'] },
+		'cli-only': { packages: ['lint'] },
+		'core-only': { packages: ['lint-core'], expiresAt: Date.now() + 1000 },
+	})) {
+		await grantCargoToken(api, repository, alias, { ecosystem: 'cargo', packageAccess: 'write', ...scope });
+	}
+	const { bootstrap } = await claimNewCrate(started(begun, 'main'));
+	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-core-only' });
+	world.advance(1000);
+	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-all-crates' });
+	serveCrates();
+	expect(await bootstrap()).toEqual({});
+});
+
+test('bootstrap grants made before configuration require the claimed stream and operation', async () => {
+	const repository = world.github.create('octo/lint', {});
+	const api = bearer(world, await world.cliSession());
+	const policy: CredentialPolicy = { ecosystem: 'cargo', packageAccess: 'write', packages: ['lint-core'] };
+	await grantCargoToken(api, repository, 'other-stream', policy, { stream: 'other', operation: 'release' });
+	await grantCargoToken(api, repository, 'other-operation', policy, { stream: 'main', operation: 'nightly' });
+	await grantCargoToken(api, repository, 'crates-io', undefined, { stream: 'main', operation: 'release' });
+
+	const layout = { ...cargoLayout, secrets: {} }, streams = { main: [core] };
+	const configured = world.github.push(repository, releaseFiles(layout, streams, false), 'Configure publishing');
+	passChecks(repository, configured.sha);
+	const { begun } = await releaseIn(repository, streams, layout);
+	const { credentials, bootstrap } = await claimNewCrate(started(begun, 'main'));
+	const registry = { ecosystem: 'cargo', package: 'lint-core', access: 'write' };
+	expect((await credentials({ aliases: ['crates-io'] })).status).toBe(403);
+	expect((await credentials({ aliases: [], registry })).status).toBe(403);
+	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-crates-io' });
+
+	const { grants } = decodeSync(credentialsView, (await api('/api/credentials')).body);
+	const grantId = grants.find(grant => grant.alias === 'crates-io')?.id;
+	await world.elevate();
+	expect((await api('/api/grants/revoke', { grantId, proof: 'proof' })).status).toBe(200);
+	expect(await bootstrap()).toEqual({});
+});
 
 test('the runner scopes bootstrap credentials to the new crate in a mixed publication', async () => {
 	const { execution, identity } = await bootstrapCrates([core, cli]);

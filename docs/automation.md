@@ -508,10 +508,11 @@ its own `if` calls `always()`, `cancelled()` or `failure()`. Setup accepts
 every other condition, such as `if: always()`. A distribution release
 passes its files to each `publish-refs` step.
 
-Setup adds the aliases of each `actions/credentials` step, and the aliases in
-the `credentials` input of `actions/publish`, to the stream's `credentials`.
-It reads the prepare, release and operation workflows. Merging the setup PR
-grants each alias to the operation and environment of its job. The `begin`
+Setup collects credential aliases from the prepare, release and operation
+workflows and adds them to the stream's `credentials`. When an
+`actions/credentials` step uses `registry`, grant the token to the repository
+[separately](#select-a-registry-token). Merging the setup PR grants each
+requested alias to the operation and environment of its job. The `begin`
 step of a job names its operation. A job without `begin` takes the operation of
 its `beepboop_operation` condition, written with or without `${{ }}`. The job
 that setup integrates belongs to the operation it is selected for. A job
@@ -624,7 +625,7 @@ versions are also treated as accepted publications and migrated to `published`.
 | `failed-retryable` | The build, the publish or a dependency failed. The next run attempt retries it. |
 | `failed-permanent` | The registry lists a different digest.                                          |
 
-`credentials` maps environment variables to granted aliases. The action fetches
+`credential-env` maps environment variables to granted aliases. The action fetches
 the values through the grant check and passes them to the publish command only.
 `NODE_AUTH_TOKEN` or `NPM_TOKEN` also authenticates npm to registry.npmjs.org.
 Without a credential, uv and npm use trusted publishing.
@@ -1244,10 +1245,11 @@ ISO 8601 timestamps.
 
 ## Credentials
 
-Store a value under a credential alias, then grant access to a repository,
-operation, workflow, ref and optional environment. Beepboop asks for
-confirmation before it overwrites an existing alias. These actions need a fresh
-touch of an enrolled security key:
+Store a value under a credential alias, then grant it to one repository or
+all repositories under an owner. [Registry tokens](#select-a-registry-token)
+require a single repository. A workflow can use a credential without enrolling
+its repository, adding `.github/beepboop.json` or starting a release.
+These actions need a fresh touch of an enrolled security key:
 
 - setting a value
 - revealing a value
@@ -1257,61 +1259,226 @@ touch of an enrolled security key:
 From a terminal, pipe the value in or type it at the hidden prompt:
 
 ```sh
-printf %s "$TOKEN" | beepboop secrets set npm-token
-beepboop secrets set npm-token
+printf %s "$TOKEN" | beepboop secrets set BUILD_TOKEN
+beepboop secrets set BUILD_TOKEN
 ```
 
 An interactive overwrite asks `Overwrite secret <alias> (version N)?` and stops
 unless you answer yes. A piped value overwrites without asking. The command
-prints the saved version. `beepboop secrets list` shows aliases, versions and
-grants.
+prints the saved version. `beepboop secrets list` shows aliases, versions,
+expiry, permissions and grants. Use `beepboop secrets list --json` for the
+full policy on each version.
 
-`beepboop secrets grant` reads the release streams on the current default
-branch, even when Beepboop is still waiting for the push webhook. It checks
-the repository without starting a release or opening a setup PR. A workflow
-that exists only in an open PR cannot receive a grant. If the branch or its
-release presets change during security-key approval, review the new revision
-and run the command again.
+### Read a credential in a workflow
 
-Choose a delivery method:
+Runtime delivery is the default. To grant `BUILD_TOKEN` to every current
+and future repository owned by `octo`, quote the wildcard so the shell
+passes it through unchanged.
 
-| Delivery      | How the workflow receives it                                                   |
-| ------------- | ------------------------------------------------------------------------------ |
-| `runtime`     | `actions/credentials`, with a JSON `aliases` input and a JSON `values` output. |
-| `repository`  | Beepboop copies the value to a GitHub repository secret.                       |
-| `environment` | Beepboop copies the value to a GitHub environment secret.                      |
+```sh
+beepboop secrets grant 'octo/*' BUILD_TOKEN
+```
 
-Ordinary runtime retrieval also requires the alias in the stream's `credentials` list.
-`actions/credentials` masks the values before it writes its outputs.
+Use an owner-wide grant only if you trust every eligible workflow in those
+repositories. Any matching job with `id-token: write` can request the value.
+Beepboop checks the caller's repository and owner ID in the signed GitHub
+OIDC token. Pull request head runs cannot retrieve credentials.
+
+For a narrower grant, use a repository name such as `octo/cli` or add
+filters. For example, choose one of these alternatives to the grant above.
+
+```sh
+beepboop secrets grant octo/cli BUILD_TOKEN --workflow ci.yml --ref refs/heads/main
+beepboop secrets grant 'octo/*' BUILD_TOKEN --ref 'refs/tags/v*' --environment production
+```
+
+Each specified filter must match. Use the workflow filename for `--workflow`
+and a full branch or tag ref for `--ref`. A trailing `*` matches a ref prefix.
+Omitting `--environment` allows jobs with any environment and jobs without
+one. A narrower grant leaves existing grants in place. To remove a broader
+grant, use its ID from `beepboop secrets list` with `beepboop secrets revoke ID`.
+
+In `.github/workflows/ci.yml`, pass `actions/credentials` a JSON array of
+aliases. No `actions/begin` step or execution ID is required. The action masks
+each value and returns a JSON object in `values`. This example sets the token
+as an environment variable on the build step only.
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kjanat/beepboop/actions/credentials@v1
+        id: credentials
+        with:
+          aliases: '["BUILD_TOKEN"]'
+      - run: ./scripts/build
+        env:
+          BUILD_TOKEN: ${{ fromJSON(steps.credentials.outputs.values).BUILD_TOKEN }}
+```
+
+### Select a registry token
+
+For npm or crates.io, record the token's permissions when you store it. Give
+the alias a runtime grant for a single repository. This example lets
+`.github/workflows/ci.yml` in `octo/cli` request read access to `@octo/sdk`.
+
+```sh
+beepboop secrets set sdk-reader --ecosystem npm --package-access read \
+  --packages @octo/sdk --description 'Read the SDK in CI' \
+  --expires-at 2027-01-15T12:00:00Z
+beepboop secrets grant octo/cli sdk-reader --workflow ci.yml --ref refs/heads/main
+```
+
+In a job with `id-token: write`, ask for the package and permission using
+`registry`. The action returns the selected token in `token`. Omit `aliases`
+and `execution-id`. The registry request is independent of `actions/begin`.
+
+```yaml
+- uses: kjanat/beepboop/actions/credentials@v1
+  id: registry
+  with:
+    registry: '{"ecosystem":"npm","access":"read","package":"@octo/sdk"}'
+- run: npm view @octo/sdk version
+  env:
+    NODE_AUTH_TOKEN: ${{ steps.registry.outputs.token }}
+```
+
+Configure npm to read `NODE_AUTH_TOKEN` from the environment, for example
+with `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}` in `.npmrc`.
+
+Beepboop selects the least privileged unexpired token that matches the
+request and the workflow's grants. **The job receives the original token
+with all permissions the registry gave it.** Create a narrowly scoped token
+at the registry and keep its recorded policy accurate. The registry enforces
+IP restrictions. Owner-wide grants, alias requests and GitHub secret copies
+cannot deliver a credential marked with a registry ecosystem.
+
+Use these policy flags with `beepboop secrets set`. Separate list entries
+with commas.
+
+| Flag                    | Values                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `--ecosystem`           | `npm` or `cargo`. The CLI also accepts `crates.io` and stores it as `cargo`.            |
+| `--expires-at`          | An ISO 8601 timestamp with a time zone, such as `2027-01-15T12:00:00Z`.                 |
+| `--description`         | A note about this credential version.                                                   |
+| `--allowed-ip-ranges`   | IPv4 or IPv6 networks in CIDR notation.                                                 |
+| `--package-access`      | `none`, `read`, `stage` or `write`, in increasing order. Only npm supports `stage`.     |
+| `--packages`            | Exact package names such as `widget,@octo/sdk`. Use `'*'` explicitly for every package. |
+| `--scopes`              | npm package scopes, such as `@octo`.                                                    |
+| `--organization-access` | `none`, `read` or `write` for npm organizations.                                        |
+| `--organizations`       | Exact npm organization names, such as `octo`.                                           |
+
+Package and organization permissions are independent. To request an npm
+organization, use `{"ecosystem":"npm","access":"read","organization":"octo"}`
+as the entire `registry` input. Each request must specify exactly one package
+or organization. Use `cargo` in the action for crates.io.
+
+When rotating a value, omit all policy flags to retain the previous policy.
+Supplying any policy flag replaces the full policy, so include every field
+you want to keep.
+
+### Copy a credential to GitHub
+
+To use GitHub's `secrets` context, choose a single repository and name the
+destination secret. Owner-wide grants support runtime delivery only.
+GitHub secret delivery does not accept `--workflow` or `--ref`.
+
+```sh
+beepboop secrets grant octo/cli BUILD_TOKEN --delivery repository --secret-name BUILD_TOKEN
+beepboop secrets grant octo/cli DEPLOY_TOKEN --delivery environment --environment production --secret-name DEPLOY_TOKEN
+```
+
+The dashboard shows the synchronization result for each destination and
+credential version. Revoking a grant stops future deliveries. Delete copied
+GitHub secrets separately and rotate any credential a workflow already received.
+
+### Grant a credential to a release operation
+
+For a general credential, use `--stream` or `--operation` to grant a configured
+operation in one repository. Beepboop reads the workflow and ref from the
+configuration, so omit `--workflow` and `--ref`. The following grant lets the
+`release` operation of the `main` stream read `SIGNING_KEY` when the stream lists
+it in `credentials`.
+
+```sh
+beepboop secrets grant octo/cli SIGNING_KEY --stream main --operation release
+```
 
 A workflow setup choice can map environment variables to aliases, for example
-`"credentials": { "CARGO_REGISTRY_TOKEN": "crates-io" }`. Setup then makes
+`"credentials": { "RELEASE_SIGNING_KEY": "SIGNING_KEY" }`. Setup then makes
 three changes:
 
 - It adds the aliases to the stream's `credentials`.
 - It adds a `beepboop_credentials` step that runs `actions/credentials`.
 - It sets the variables on the step that runs the setup commands.
 
+The setup preview names the `beepboop secrets grant` command for each alias.
 [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time)
-explains temporary grants for npm and crates.io.
-
-The preview names the `beepboop secrets grant` command for each alias. The
-dashboard shows the synchronization result for each destination and credential
-version.
-
-Revoking a grant stops future access through it. When you remove access, delete
-the synchronized GitHub secrets separately and rotate any credential that a
-workflow already received.
+explains bootstrap grants for npm and crates.io.
 
 See [deployment](deployment.md) for encryption keys, login and security-key
 enrollment.
 
 ### Publish a new crate for the first time
 
-If a registry requires a token to publish a new package, use a bootstrap
-grant. It allows `actions/publish` to fetch the token only after claiming a
-covered package and confirming that its **name** is absent from the registry.
-An existing package with a new version cannot use this grant.
+If npm or crates.io requires a token for the first publication, use a
+bootstrap grant. For each package, `actions/publish` requests a token by
+package URL. Beepboop checks that the current run holds an active claim for
+that package and verifies that the **package name** is absent from the
+registry. A new version of an existing package does not qualify.
+
+Store a token with permission to publish new packages. Record its actual
+permissions, substituting your package names in the command for your registry.
+The token retains its full native permissions, so restrict them at the registry.
+
+```sh
+beepboop secrets set crates-io --ecosystem cargo --package-access write --packages widget
+beepboop secrets set npm-token --ecosystem npm --package-access write --packages @octo/widget
+```
+
+#### Grant bootstrap access before setup
+
+Pass both `--stream` and `--bootstrap` to grant one repository bootstrap
+access without enrollment, discovery or a configuration file. This example
+limits delivery to the `wit-syntax` operation of the `main` stream in the
+`crates-io` GitHub environment.
+
+```sh
+beepboop secrets grant owner/repo crates-io --stream main --operation wit-syntax --environment crates-io --bootstrap cargo
+```
+
+The operation defaults to `release`. You can restrict the grant further with
+`--workflow`, `--ref` and `--environment`. The token policy must match the
+registry and allow `write` for the claimed package. For credentials stored
+before policies were available, Beepboop also recognizes `crates-io` for
+Cargo and `npm-token` for npm.
+
+This grant stays in place until you revoke it with `beepboop secrets revoke ID`.
+It covers future matching packages within the token's policy. Beepboop checks
+registry absence on every claim. The grant never permits retrieval by alias or
+by [registry request](#select-a-registry-token). A separate registry workflow
+grant can serve both requests for first publication and direct registry requests.
+
+#### Grant bootstrap access for a fixed set of packages
+
+Select bootstrap access during adoption and merge the reviewed setup PR as
+the repository owner. For an enrolled repository with a single stream, omit
+`--stream` to infer that stream and grant only the currently unpublished
+packages. Choose the command for your registry.
+
+```sh
+beepboop secrets grant owner/repo crates-io --bootstrap cargo
+beepboop secrets grant owner/repo npm-token --bootstrap npm
+```
 
 Setup checks the published Actions revision before offering temporary access.
 The first compatible release is `v1.17.8`. A moving tag or commit SHA must
@@ -1336,55 +1503,11 @@ before that happens, it uses the package names listed in the merged PR for
 the selected workflow and registry. If the lists disagree, Activity flags
 the affected grant for review.
 
-1. Store a token with permission to publish new packages under an alias such as
-   `crates-io` or `npm-token` using `beepboop secrets set`.
-2. Select bootstrap access during adoption. Review the requested grants and
-   merge the unchanged setup PR as the repository owner. For an existing
-   workflow using `actions/publish`, grant access directly. The package must
-   allow publication to the chosen registry. For example, Cargo excludes
-   crates with `publish = false`. Use `--operation NAME` for a publishing
-   operation other than `release` and `--environment NAME` if the job uses
-   a GitHub environment.
-
-   ```sh
-   beepboop secrets grant owner/repo crates-io --stream main --bootstrap cargo
-   beepboop secrets grant owner/repo npm-token --stream main --bootstrap npm
-   ```
-
-3. Publish the first version. Configure trusted publishing on the registry
-   with the repository, workflow filename and job environment. The job needs
-   `id-token: write`. Setup adds the crates.io authentication step to new
-   Cargo workflows. In an existing workflow, add the authentication step
-   before `actions/publish` and pass its output to that step. Keep your
-   existing publish inputs.
-
-   ```yaml
-   - uses: rust-lang/crates-io-auth-action@v1
-     id: crates
-     continue-on-error: true
-   - uses: kjanat/beepboop/actions/publish@v1
-     with:
-       execution-id: ${{ steps.beepboop.outputs.execution-id }}
-     env:
-       CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
-   ```
-
-   The authentication step can fail before the first publication. Bootstrap
-   access covers that first publication only. Later releases need the token
-   from the authentication step.
-
-4. Release the next version through that workflow. Beepboop checks successful
-   releases daily. Once it verifies
-   trusted publishing for every package covered by the grant, it revokes
-   the grant automatically. The stored credential and other grants remain
-   available. A new package added later needs its own bootstrap access.
-
-A manual bootstrap grant also covers only names the registry confirms are
-unpublished. If the workflow, ref or package scope changes, check Activity
-and revoke any temporary access you no longer need. Activity also reports
-missing, invalid or temporarily unavailable repository configuration.
-Automatic revocation still requires verified trusted publishing for every
-approved package.
+Beepboop checks successful releases daily. Once it verifies trusted publishing
+for every approved package, it revokes the fixed grant automatically. The
+stored credential and other grants remain available. A new package added later
+needs its own grant. If the workflow, ref or package scope changes, check
+Activity and revoke any temporary access you no longer need.
 
 For existing permanent runtime grants named `npm-token` or `crates-io`, the
 same check records a review notice in Activity. Beepboop also flags runtime
@@ -1392,18 +1515,50 @@ grants that no longer match the configured workflow, ref, and credential
 alias, including custom aliases. These grants may serve other
 purposes, so Beepboop leaves them in place.
 
-Bootstrap grants require runtime delivery. Omit the bootstrap alias from the
-stream's `credentials` and the publish action's `credentials` input. Explicit
-credential mappings still request permanent access. To migrate, remove the
-mapping and any unused stream credential, then revoke the old grant by ID
-with `beepboop secrets revoke`. Check other consumers before revoking a shared
+#### Configure the publishing job
+
+After the first publication, configure trusted publishing at the registry
+with the repository, workflow filename and job environment. The job needs
+`id-token: write`. Setup adds the crates.io authentication step to new
+Cargo workflows. In an existing workflow, add it before `actions/publish`
+and keep your existing publish inputs.
+
+```yaml
+- uses: rust-lang/crates-io-auth-action@v1
+  id: crates
+  continue-on-error: true
+- uses: kjanat/beepboop/actions/publish@v1
+  with:
+    execution-id: ${{ steps.beepboop.outputs.execution-id }}
+  env:
+    CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+```
+
+The authentication step can fail before the first publication. Bootstrap
+access covers that first publication only. Later releases need the token
+from the authentication step.
+
+Bootstrap grants require runtime delivery. Omit the bootstrap alias from
+the stream's `credentials` and the publish action's `credential-env` input.
+An explicit mapping asks for a credential by alias and prevents automatic
+bootstrap selection for that registry. To migrate, remove the mapping and
+any unused stream credential, then revoke the old grant by ID with
+`beepboop secrets revoke`. Check other consumers before revoking a shared
 token at the registry.
 
 ### Triage issues and pull requests
 
-`kjanat/beepboop/actions/triage@v1` fetches the stored `TYPESAFE_API_KEY` with
-GitHub OIDC and passes it to the triage action. The job needs no checkout, stored
-GitHub secret, or release execution. Set `apply: "false"` to preview changes.
+Grant `TYPESAFE_API_KEY` like any other alias. This example allows
+`.github/workflows/triage.yml` in every repository owned by `octo`.
+
+```sh
+beepboop secrets set TYPESAFE_API_KEY
+beepboop secrets grant 'octo/*' TYPESAFE_API_KEY --workflow triage.yml
+```
+
+`kjanat/beepboop/actions/triage@v1` fetches the key with GitHub OIDC and
+passes it to the triage action. The job needs no checkout, GitHub secret,
+stream or release execution. Set `apply: "false"` to preview changes.
 
 ```yaml
 name: Triage
@@ -1422,23 +1577,9 @@ jobs:
         with: { labels: "${{ vars.TRIAGE_LABELS }}" }
 ```
 
-Add `TYPESAFE_API_KEY` to the selected stream's `credentials` list in
-`.github/beepboop.json` and add a `workflows.triage` entry to that stream:
-
-```json
-{ "file": "triage.yml", "mode": "observe", "required": false }
-```
-
-After merging that configuration, grant the alias to the workflow:
-
-```sh
-beepboop secrets grant owner/repo TYPESAFE_API_KEY --stream main --operation triage
-```
-
-Beepboop checks the repository, workflow file, default branch, event and any
-granted environment before delivering the key. Keep the triage job limited to
-trusted workflow code, including for `pull_request_target` runs. Manual runs can
-pass a `target` input such as `owner/repo#123`.
+Keep the triage job limited to trusted workflow code. Never check out or run
+pull request code in a `pull_request_target` job with this grant. Manual runs
+can pass a `target` input such as `octo/cli#123`.
 
 ## Repository token
 

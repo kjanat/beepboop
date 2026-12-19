@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { runAction } from '@root/test/support/actions.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { dispatchedPublishWorkflow, editableConfiguration, widget } from '@root/test/support/repositories.ts';
+import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Cause, Effect, Exit, Schema } from 'effect';
@@ -94,46 +94,10 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	});
 });
 
-test('a manual Cargo bootstrap grant names the selected crate with publishing disabled', async () => {
-	const workflow = { file: 'publish.yml', publications: ['pkg:cargo/private-tool'] };
-	const repository = world.github.create('octo/tools', {
-		'Cargo.toml': '[package]\nname = "private-tool"\nversion = "1.0.0"\npublish = false\n',
-		'.github/workflows/publish.yml': dispatchedPublishWorkflow(
-			'Publish',
-			'main',
-			'begin',
-			'      - run: cargo publish\n',
-		),
-		'.github/beepboop.json': JSON.stringify({
-			managers: ['cargo', 'workflow'],
-			streams: { main: { release: { workflow } } },
-		}),
-	});
-	const api = bearer(world, await world.cliSession());
-	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-	await world.sealCredential('crates-io');
-	await world.elevate();
-	const [status, message] = refusal(
-		await api('/api/credentials/grant', {
-			proof: 'proof',
-			selection: {
-				repositoryId: repository.id,
-				stream: 'main',
-				operation: releaseOperation,
-				alias: 'crates-io',
-				delivery: 'runtime',
-				bootstrap: 'cargo',
-			},
-		}),
-	);
-	expect(status).toBe(422);
-	expect(message).toContain('private-tool');
-	expect(message).toContain('publishing disabled');
-});
-
-test('workflow credential delivery refuses an alias the stream does not request before it reads the vault', async () => {
+test('a stream cannot request additional aliases without an independent workflow grant', async () => {
 	const read: string[] = [];
 	const vault = {
+		workflow: () => Effect.undefined,
 		runtime: (alias: string) =>
 			Effect.sync(() => {
 				read.push(alias);
@@ -173,7 +137,7 @@ test('workflow credential delivery refuses an alias the stream does not request 
 		'forbidden',
 		'Credential alias not requested by the stream',
 	]);
-	expect(read).toEqual(['npm-token', 'npm-token']);
+	expect(read).toEqual(['npm-token']);
 });
 
 test('triage delivers only its granted credential to the configured default-branch workflow', async () => {
@@ -190,8 +154,7 @@ test('triage delivers only its granted credential to the configured default-bran
 				},
 			},
 		}),
-		'.github/workflows/triage.yml':
-			`\
+		'.github/workflows/triage.yml': `\
 name: Triage
 on: { issues: { types: [opened] } }
 jobs:
@@ -255,6 +218,30 @@ jobs:
 		403,
 		'Workflow identity is not eligible',
 	]);
+});
+
+test('the credentials action masks the selected registry token and keeps aliases in the values output', async () => {
+	const registry = { ecosystem: 'cargo', access: 'write', package: 'widget' };
+	const aliases = { token: 'fixture-generic', 'docs:build': 'fixture-docs' };
+	const identity = 'fixture-identity';
+	const origin = 'https://credentials.test';
+	const requests: unknown[] = [];
+	world.network.serve('credentials.test', async request => {
+		expect(request.url).toBe(`${origin}/api/workflow/credentials`);
+		expect(request.headers.get('Authorization')).toBe(`Bearer ${identity}`);
+		requests.push(await request.json());
+		return Response.json(requests.length === 1 ? { token: 'fixture-cargo' } : aliases);
+	});
+	const credentials = (inputs: Record<string, string>) =>
+		runAction(world, 'credentials', identity, { SERVICE_ORIGIN: origin, ...inputs });
+	const selected = await credentials({ REGISTRY: JSON.stringify(registry) });
+	expect(selected.outputs).toEqual({ token: 'fixture-cargo' });
+	expect(selected.logs).toEqual([`::add-mask::${identity}`, '::add-mask::fixture-cargo']);
+	expect(selected.environment).toBe('');
+	const named = await credentials({ ALIASES: JSON.stringify(Object.keys(aliases)) });
+	expect(named.outputs).toEqual({ values: JSON.stringify(aliases) });
+	expect(named.logs).toEqual([`::add-mask::${identity}`, '::add-mask::fixture-generic', '::add-mask::fixture-docs']);
+	expect(requests).toEqual([{ aliases: [], registry }, { aliases: Object.keys(aliases) }]);
 });
 
 const deactivatedTypeSafeKeys = [

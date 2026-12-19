@@ -4,7 +4,6 @@ import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-t
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { deliverCredentials } from '@/credentials/http/credentials.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
@@ -27,7 +26,6 @@ import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
 import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
@@ -41,7 +39,7 @@ import {
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { plannedPublicationUrls } from '@/release/domain/publication-urls.ts';
 import type { EnrolledContext } from '@/server/handlers/kit.ts';
-import { deprecatedField, workflow, workflowToken } from '@/server/handlers/kit.ts';
+import { deprecatedField, verifiedWorkflow, workflow } from '@/server/handlers/kit.ts';
 import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
 import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
 
@@ -60,7 +58,7 @@ function owned(context: EnrolledContext, id: ExecutionId): Effect.Effect<Executi
 	});
 }
 
-function bound(context: EnrolledContext, id: ExecutionId): Effect.Effect<Execution, DomainError> {
+export function boundExecution(context: EnrolledContext, id: ExecutionId): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
 		const execution = yield* owned(context, id);
 		const { identity } = context;
@@ -236,7 +234,7 @@ export const registerWhileParentRuns = Effect.fnUntraced(
 );
 
 export const workflowEndpoints = {
-	workflowToken: workflowToken(
+	workflowToken: verifiedWorkflow(
 		routes.workflowToken,
 		(input, { env, identity, service }) =>
 			Effect.gen(function*() {
@@ -379,7 +377,7 @@ export const workflowEndpoints = {
 	),
 	workflowPrepared: workflow(routes.workflowPrepared, (input, context) =>
 		Effect.gen(function*() {
-			const execution = yield* bound(context, input.executionId);
+			const execution = yield* boundExecution(context, input.executionId);
 			const { gateway, store } = context.service;
 			const plan = execution.preparation?._tag === 'Delegated' ? execution.preparation.plan : undefined;
 			if (execution.operation !== prepareOperation || !plan) {
@@ -418,7 +416,7 @@ export const workflowEndpoints = {
 		})),
 	workflowReport: workflow(routes.workflowReport, (input, context) =>
 		Effect.gen(function*() {
-			yield* bound(context, input.executionId);
+			yield* boundExecution(context, input.executionId);
 			const reported = input.publications ?? [];
 			if (reported.some(entry => entry.channel !== undefined)) {
 				yield* deprecatedField(routes.workflowReport, 'publications[].channel', 'publications[].distTag');
@@ -450,37 +448,4 @@ export const workflowEndpoints = {
 		(input, { identity, service }) =>
 			service.coordinators.publishReport(identity.repositoryId, input.executionId, identity, input),
 	),
-	workflowCredentials: workflow(routes.workflowCredentials, (input, context) =>
-		Effect.gen(function*() {
-			const execution = yield* bound(context, input.executionId);
-			if (input.purl !== undefined) {
-				if (input.aliases.length) return yield* precondition('Request package access separately from aliases');
-				const { service, identity } = context;
-				const pkg = yield* service.coordinators.claimedPackage(
-					identity.repositoryId,
-					input.executionId,
-					identity,
-					input.purl,
-				);
-				const values: Record<string, string> = {};
-				if (pkg.manager === 'npm' || pkg.manager === 'cargo') {
-					const token = yield* service.vault().bootstrap(
-						pkg.manager,
-						pkg.id,
-						execution.stream,
-						execution.operation,
-						identity,
-						unpublishedPackage(pkg.manager, pkg.name, service.dependencies.transport),
-					);
-					if (token) values.bootstrap = token;
-				}
-				return values;
-			}
-			return yield* deliverCredentials(context.service.vault(), {
-				allowed: execution.configuration.streams[execution.stream]?.credentials ?? [],
-				aliases: input.aliases,
-				operation: execution.operation,
-				run: context.identity,
-			});
-		})),
 } as const;

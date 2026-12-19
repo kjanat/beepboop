@@ -2,7 +2,7 @@ import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
-import { begin, configuredOperationNamed, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { begin, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -18,7 +18,6 @@ import {
 	publishWorkflow,
 	widget,
 	widgetConfiguration,
-	workflowJob,
 } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
@@ -31,7 +30,6 @@ import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
-import { defaultStreamName } from '@/domain/stream-name.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -913,123 +911,68 @@ test('push approval cancels a release once its version tag targets another commi
 	expect(world.github.dispatches.map(dispatch => dispatch.file)).not.toContain('publish.yml');
 });
 
-test('a Cargo bootstrap grant sees the proposed workflow only after it reaches the default branch', async () => {
-	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
-	const manifest = '[package]\nname = "widget"\nversion = "0.1.0"\nlicense = "MIT"\n';
-	const repository = world.github.create('octo/widget', {
-		'Cargo.toml': `${manifest}publish = false\n`,
-		'src/lib.rs': '',
-	});
-	const discovered = await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
-	expect(discovered.configuration).toBeUndefined();
-	const workflow = {
-		file: 'release-please.yml',
-		mode: 'observe',
-		ref: 'refs/tags/widget-v*',
-		publications: ['pkg:cargo/widget'],
-	};
-	repository.refs.set('heads/proposed', discovered.sha);
-	const proposed = world.github.push(
-		repository,
-		{
-			'Cargo.toml': manifest,
-			'.github/workflows/release-please.yml': workflowJob(
-				"{ push: { tags: ['widget-v*'] } }",
-				'      - run: cargo publish\n',
-				'    environment: crates-io\n',
-			),
-			'.github/beepboop.json': JSON.stringify({
-				extends: ['beepboop:default'],
-				streams: { main: { versionScope: 'per-package', workflows: { widget: workflow } } },
-			}),
-		},
-		'Enable publishing for widget tags',
-		'proposed',
-	);
-	await world.sealCredential('first-release');
-	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
-	const grant = spyOn(client, 'elevatedCall');
-	const command = [
-		'secrets',
-		'grant',
-		repository.name,
-		'first-release',
-		'--operation',
-		'widget',
-		'--environment',
-		'crates-io',
-		'--bootstrap',
-		'cargo',
-	];
-	for (const flags of [[], ['--stream', 'main']]) {
-		const refused = await run([...command, ...flags]);
-		expect(refused.exitCode).not.toBe(0);
-		expect(refused.stderr.join('')).toContain('No release streams found for octo/widget on master');
-		expect(refused.stderr.join('')).toContain('widget (Cargo.toml, publishing disabled)');
-		expect(refused.stdout).toEqual([]);
-		expect(refused.activity.map(event => event.type)).toEqual(['spinner:start', 'spinner:fail']);
-	}
-	expect(grant).not.toHaveBeenCalled();
-	expect(elevated).not.toHaveBeenCalled();
-
-	repository.refs.set('heads/master', proposed.sha);
+test('secrets list preserves expiry and permissions for each version after rotation', async () => {
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const set = ['secrets', 'set', 'publisher'];
 	await world.elevate();
-	const granted = await run([...command, '--stream', 'main']);
-	expect([granted.exitCode, granted.stderr.join('')]).toEqual([0, '']);
-	expect(elevated).toHaveBeenCalledTimes(1);
-	const stored = await Effect.runPromise(client.call(routes.repositoriesResolve, { repository: repository.name }));
-	expect(stored.sha).toBe(discovered.sha);
-	const { grants } = await Effect.runPromise(client.call(routes.credentialsList, {}));
-	expect(grants).toEqual([{
-		id: expect.any(String),
-		alias: 'first-release',
-		repositoryId: repository.id,
-		repository: repository.name,
-		operation: configuredOperationNamed('widget'),
-		workflow: workflow.file,
-		ref: workflow.ref,
-		delivery: 'runtime',
-		environment: 'crates-io',
-		bootstrap: { stream: defaultStreamName, manager: 'cargo', packages: workflow.publications },
-	}]);
+	const saved = await run(
+		[
+			...set,
+			'--ecosystem=npm',
+			'--expires-at=2030-07-26T14:00:00+02:00',
+			'--description=Publish docs',
+			'--allowed-ip-ranges=192.0.2.0/24',
+			'--package-access=write',
+			'--packages=docs, @octo/site',
+			'--scopes=@tools',
+			'--organization-access=read',
+			'--organizations=octo',
+			'--organizations=tools',
+		],
+		['first-value'],
+	);
+	expect(saved.stderr).toEqual([]);
+	await world.elevate();
+	const rotated = await run(
+		[...set, '--ecosystem=crates.io', '--package-access=read', '--packages=docs'],
+		[true, 'next-value'],
+	);
+	expect(rotated.stderr).toEqual([]);
+	const listed = (await run(['secrets', 'list'])).stdout.join('');
+	expect(listed).toContain('2030-07-26T12:00:00.000Z');
+	expect(listed).toContain('packages write docs, @octo/site, @tools');
+	expect(listed).toContain('organizations read octo, tools');
+	const json = (await run(['secrets', 'list', '--json'])).stdout.join('');
+	expect(JSON.parse(json)).toMatchObject({
+		credentials: [
+			{ version: 2, policy: { ecosystem: 'cargo', packageAccess: 'read', packages: ['docs'] } },
+			{ version: 1, policy: { ecosystem: 'npm', description: 'Publish docs', allowedIpRanges: ['192.0.2.0/24'] } },
+		],
+	});
+	expect(listed + json).not.toMatch(/first-value|next-value/);
 });
 
-test('a grant reports the current stream choices and any blocking release diagnostic before approval', async () => {
-	const repository = await seed();
-	const command = ['secrets', 'grant', repository.name, 'npm-token'];
+test('secrets set refuses invalid expiry and registry scope before asking for a security key', async () => {
 	const elevated = spyOn(client, 'elevated');
-	const unknown = await run([...command, '--stream', 'other']);
-	expect(unknown.stderr.join('')).toContain('Unknown stream other for octo/widget. Use --stream main.');
-	const missing = await run([...command, '--operation', 'other']);
-	expect(missing.stderr.join('')).toContain('main/other has no workflow on master. Try --operation release.');
-	world.github.push(repository, { '.github/workflows/publish.yml': null }, 'Delete the release workflow');
-	const blocked = await run(command);
-	expect(blocked.stderr.join('')).toContain('.github/workflows/publish.yml, which does not exist');
+	const set = ['secrets', 'set', 'publisher'];
+	const invalidTime = await run([...set, '--expires-at=2030-02-31T12:00:00Z']);
+	expect(invalidTime.stderr.join('')).toContain('--expires-at');
+	const invalidScope = await run([...set, '--ecosystem=crates.io', '--scopes=@octo']);
+	expect(invalidScope.stderr.join('')).toContain('Package scopes require npm');
 	expect(elevated).not.toHaveBeenCalled();
 });
 
-for (const change of ['default branch', 'external preset']) {
-	test(`a grant stops if the ${change} changes during security-key approval`, async () => {
-		const repository = widget(world.github);
-		const presets = world.github.create('octo/presets', { 'release.json': widgetConfiguration() });
-		if (change === 'external preset') {
-			world.github.push(repository, {
-				'.github/beepboop.json': JSON.stringify({ extends: ['github>octo/presets:release'] }),
-			}, 'Inherit release settings');
-		}
-		await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
-		await world.sealCredential('npm-token');
-		await world.elevate();
-		spyOn(client, 'elevated').mockImplementation(() => Effect.sync(() => {
-			if (change === 'external preset') world.github.push(presets, { 'release.json': '{}' }, 'Remove preset streams');
-			else world.github.push(repository, { '.github/beepboop.json': null }, 'Remove the release configuration');
-			return 'proof';
-		}));
-		const refused = await run(['secrets', 'grant', repository.name, 'npm-token']);
-		expect(refused.stderr.join('')).toContain('The default branch or release presets for octo/widget changed');
-		expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).grants).toEqual([]);
-	});
-}
+test('release and bootstrap grants stop at an unconfigured repository before asking for a security key', async () => {
+	const repository = widget(world.github, { configured: false });
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const elevated = spyOn(client, 'elevated');
+	for (const flags of [['--stream', 'main'], ['--bootstrap', 'npm']]) {
+		const refused = await run(['secrets', 'grant', repository.name, 'npm-token', ...flags]);
+		expect(refused.stderr.join('')).toContain('Repository not configured');
+		expect(refused.stdout.join('')).not.toContain('Granting');
+	}
+	expect(elevated).not.toHaveBeenCalled();
+});
 
 test('a bootstrap grant names its stream and registry without requiring a permanent credential mapping', async () => {
 	const repository = await seed();
@@ -1050,19 +993,149 @@ test('a bootstrap grant names its stream and registry without requiring a perman
 	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
 });
 
-test('an acceptable grant asks for the security key once and stores the grant', async () => {
+test('an explicit bootstrap stream grants only the requested publication operation without release configuration', async () => {
+	const repository = world.github.create('octo/widget', { 'README.md': '# Widget' });
+	await world.sealCredential('crates-io');
+	await world.elevate();
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const granted = await run([
+		'secrets',
+		'grant',
+		repository.name,
+		'crates-io',
+		'--stream',
+		'main',
+		'--operation',
+		'wit-syntax',
+		'--environment',
+		'crates-io',
+		'--bootstrap',
+		'cargo',
+	]);
+	expect(granted.stderr).toEqual([]);
+	const use = 'main/wit-syntax cargo bootstrap only, environment crates-io';
+	expect(granted.stdout.join('')).toContain(use);
+	expect((await run(['secrets', 'list'])).stdout.join('')).toContain(use);
+});
+
+test('bootstrap defaults to release and preserves workflow and ref restrictions', async () => {
+	const repository = widget(world.github, { configured: false });
+	await world.sealCredential('npm-token');
+	await world.elevate();
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const granted = await run([
+		'secrets',
+		'grant',
+		repository.name,
+		'npm-token',
+		'--stream=main',
+		'--bootstrap=npm',
+		'--workflow=publish.yml',
+		'--ref=refs/heads/main',
+	]);
+	expect(granted.stderr).toEqual([]);
+	const listed = await run(['secrets', 'list', '--json']);
+	expect(JSON.parse(listed.stdout.join(''))).toMatchObject({
+		grants: [{
+			bootstrapOnly: { manager: 'npm', stream: 'main', operation: 'release' },
+			workflow: 'publish.yml',
+			ref: 'refs/heads/main',
+		}],
+	});
+});
+
+test('a workflow grant lists its owner, workflow, ref and environment and can be revoked without release discovery', async () => {
+	const scope = `${ownerLogin}/*`;
+	await world.sealCredential('docs:deploy');
+	await world.elevate();
+	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const granted = await run([
+		'secrets',
+		'grant',
+		scope,
+		'docs:deploy',
+		'--workflow',
+		'docs.yml',
+		'--ref',
+		'refs/tags/docs-*',
+		'--environment',
+		'production',
+	]);
+	expect(granted.stderr).toEqual([]);
+	expect(elevated).toHaveBeenCalledTimes(1);
+	const listed = await run(['secrets', 'list']);
+	const text = listed.stdout.join('');
+	expect(text.split(/\s+/).join(' ')).toContain(`${scope} docs.yml, refs/tags/docs-*, environment production`);
+	const id = /([0-9a-f-]{36})\s+docs:deploy/.exec(text)?.[1] ?? '';
+	await world.elevate();
+	const revoked = await run(['secrets', 'revoke', id, '--json']);
+	expect(JSON.parse(revoked.stdout.join(''))).toEqual({ revoked: true });
+	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).grants).toEqual([]);
+});
+
+test('an unenrolled repository accepts runtime and GitHub secret grants', async () => {
+	const repository = widget(world.github, { configured: false });
+	await world.sealCredential('deploy');
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	for (
+		const [delivery, flags] of [
+			['runtime', []],
+			['repository', ['--delivery', 'repository', '--secret-name', 'DEPLOY_TOKEN']],
+			['environment', ['--delivery', 'environment', '--environment', 'docs', '--secret-name', 'DOCS_TOKEN']],
+		] as const
+	) {
+		await world.elevate();
+		const result = await run(['secrets', 'grant', repository.name, 'deploy', ...flags, '--json']);
+		expect(JSON.parse(result.stdout.join('')), delivery).toMatchObject({
+			repository: repository.name,
+			alias: 'deploy',
+			delivery,
+		});
+	}
+	const listed = (await run(['secrets', 'list'])).stdout.join('');
+	expect(listed).toContain('all workflows');
+	expect(listed).toContain('GitHub secret DEPLOY_TOKEN');
+	expect(listed).toContain('GitHub secret DOCS_TOKEN, environment docs');
+});
+
+test('grant options that would drop a restriction fail before the security key prompt', async () => {
+	const elevated = spyOn(client, 'elevated');
+	for (
+		const [repository, ...flags] of [
+			['octo/*', '--stream=main'],
+			['octo/*', '--operation=release'],
+			['octo/*', '--bootstrap=npm'],
+			['octo/*', '--stream=main', '--bootstrap=npm'],
+			['octo/*', '--delivery=repository', '--secret-name=TOKEN'],
+			['octo/widget', '--operation=release', '--ref=refs/heads/main'],
+			['octo/widget', '--stream=main', '--workflow=publish.yml'],
+			['octo/widget', '--stream=main', '--bootstrap=cargo', '--operation=prepare'],
+			['octo/widget', '--bootstrap=npm', '--delivery=repository', '--secret-name=TOKEN'],
+			['octo/widget', '--delivery=repository', '--secret-name=TOKEN', '--environment=production'],
+			['octo/widget', '--delivery=environment', '--secret-name=TOKEN', '--environment=docs', '--workflow=docs.yml'],
+			['octo/widget', '--secret-name=TOKEN'],
+			['octo/widget', '--ref=main'],
+		] as const
+	) {
+		const result = await run(['secrets', 'grant', repository, 'deploy', ...flags, '--json']);
+		expect(result.stdout.join(''), flags.join(' ')).toContain('INVALID_GRANT');
+	}
+	expect(elevated).not.toHaveBeenCalled();
+});
+
+test('an explicit release grant asks for the security key once and stores the grant', async () => {
 	const repository = await seed();
 	await world.sealCredential('npm-token');
 	await world.elevate();
 	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
-	const granted = await run(['secrets', 'grant', repository.name, 'npm-token']);
+	const granted = await run(['secrets', 'grant', repository.name, 'npm-token', '--operation', 'release']);
 	expect(granted.exitCode).toBe(0);
 	expect(elevated).toHaveBeenCalledTimes(1);
 	const rows = await world.db.prepare('SELECT alias FROM grants WHERE repository_id=?').bind(repository.id).all();
 	expect(rows.results).toEqual([{ alias: 'npm-token' }]);
 	expect(granted.stdout.join('')).toBe(
 		`\
-Checking octo/widget main/release access to npm-token.
+Granting octo/widget main/release access to npm-token.
 ✔ octo/widget main/release can use npm-token.
 `,
 	);

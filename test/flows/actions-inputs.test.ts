@@ -46,6 +46,31 @@ test('credential aliases and the version tag receipt are parsed before the reque
 		.toBe(true);
 });
 
+test('registry requests select one package or npm organization without a release or aliases', () => {
+	const registry = { ecosystem: 'npm', access: 'read', organization: 'octo' };
+	const REGISTRY = JSON.stringify(registry);
+	expect(Result.getOrThrow(requestBody('credentials', { REGISTRY }, 0))).toEqual({ aliases: [], registry });
+	expect(Result.getOrThrow(requestBody('credentials', { REGISTRY, BEEPBOOP_EXECUTION_ID: 'e1' }, 0)))
+		.toEqual({ aliases: [], registry });
+	for (const conflict of [
+		{ ALIASES: '["npm-token"]' },
+		{ EXECUTION_ID: 'e1' },
+		{ PURL: 'pkg:npm/widget' },
+	]) {
+		const result = requestBody('credentials', { REGISTRY, ...conflict }, 0);
+		expect(Result.isFailure(result) && result.failure.message).toContain('Use registry without');
+	}
+	for (const invalid of [
+		{ ...registry, package: 'widget' },
+		{ ...registry, ecosystem: 'cargo' },
+		{ ...registry, access: 'stage' },
+		{ ecosystem: 'cargo', access: 'stage', package: 'widget' },
+		{ ecosystem: 'npm', access: 'write' },
+	]) {
+		expect(Result.isFailure(requestBody('credentials', { REGISTRY: JSON.stringify(invalid) }, 0))).toBe(true);
+	}
+});
+
 test('a failure body that is no error envelope reports only the HTTP status', async () => {
 	const failure = await Effect.runPromise(failureOf(Response.json(['unexpected'], { status: 500 })));
 	expect(failure).toEqual({ message: 'Beepboop request failed: HTTP 500', retryable: false });

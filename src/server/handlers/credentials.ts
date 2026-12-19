@@ -1,51 +1,42 @@
-import { Effect, Equal } from 'effect';
+import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { grantRepository } from '@/credentials/access.ts';
 import { githubSecretWriter } from '@/credentials/adapters/github/secret-writer.ts';
 import type { CredentialEndpoints } from '@/credentials/http/credentials.ts';
 import {
 	deliverCredentialSecrets,
+	deliverCredentials,
 	grantCredential,
+	grantWorkflow,
 	listCredentials,
 	replaceCredential,
 	revealCredential,
 	revokeGrant,
 } from '@/credentials/http/credentials.ts';
-import { triageCredentialAlias, triageOperation, triageRefusal } from '@/credentials/triage.ts';
-import type { RepositoryRecord } from '@/domain/inventory.ts';
-import { presetRevisionTexts } from '@/domain/preset-revision.ts';
-import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
+import { triageCredentialAlias, triageEvents, triageOperation, triageRefusal } from '@/credentials/triage.ts';
+import { forbidden, invalid, precondition } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
-import { streamEntries } from '@/domain/stream-name.ts';
-import { checkUnpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
-import { admin, elevated, storedRepository, workflow } from '@/server/handlers/kit.ts';
-
-const currentRepository = Effect.fnUntraced(function*(service: AutomationService, stored: RepositoryRecord) {
-	if (stored.access.kind === 'suspended') return stored;
-	const { name, id } = stored;
-	// A referenced GitHub preset can change independently of the repository's HEAD.
-	const external = Object.values(stored.presetShas).some(revision => revision.kind === 'commit');
-	if (stored.configuration && !external) {
-		const head = yield* service.gateway.defaultRevision(name, id);
-		if (head.sha === stored.sha && head.ref === `refs/heads/${stored.defaultBranch}`) return stored;
-	}
-	const { discovered } = yield* service.catalog.inspect(name, id);
-	return { ...discovered, access: stored.access };
-});
-
-function grantSource({ defaultBranch, sha, presetShas }: RepositoryRecord) {
-	return { defaultBranch, sha, presets: presetRevisionTexts(presetShas) };
-}
+import { checkUnpublishedPackage, unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
+import {
+	admin,
+	checkSuspension,
+	elevated,
+	enrolledWorkflow,
+	readyRepository,
+	verifiedWorkflow,
+} from '@/server/handlers/kit.ts';
+import { boundExecution } from '@/server/handlers/release/workflow.ts';
 
 function endpoints(service: AutomationService): CredentialEndpoints {
 	return {
+		gateway: service.gateway,
 		credentials: service.credentials,
 		checkUnpublished: (manager, name) => checkUnpublishedPackage(manager, name, service.dependencies.transport),
 		grants: service.grants,
 		deliveries: service.secretDeliveries,
 		vault: service.vault(),
 		writer: githubSecretWriter(service.gateway),
+		readyRepository: id => readyRepository(service, id, 'Repository is not enrolled'),
 		wake: repositoryId => service.coordinators.wake(repositoryId),
 	};
 }
@@ -64,40 +55,77 @@ export const credentialEndpoints = {
 		routes.credentialsDeliverSecrets,
 		(input, { service, adminActor }) => deliverCredentialSecrets(endpoints(service), input.alias, adminActor),
 	),
-	credentialsGrantTarget: admin(routes.credentialsGrantTarget, (input, { service }) =>
-		Effect.gen(function*() {
-			const stored = yield* service.catalog.resolve(input.repository);
-			const ready = yield* grantRepository(yield* currentRepository(service, stored), input.bootstrap);
-			const streams = streamEntries(ready.configuration.streams).map(([name]) => name);
-			const stream = input.stream ?? (streams.length === 1 ? streams[0] : undefined);
-			if (!stream || !streams.includes(stream)) {
-				const message = stream ? `Unknown stream ${stream}` : 'Choose a stream';
-				const choices = streams.map(name => `--stream ${name}`);
-				return yield* precondition(`${message} for ${ready.name}. Use ${choices.join(' or ')}.`);
-			}
-			return { id: ready.id, name: ready.name, stream, source: grantSource(ready) };
-		})),
+	credentialsGrantWorkflow: elevated(
+		routes.credentialsGrantWorkflow,
+		(input, { service, adminActor }) => grantWorkflow(endpoints(service), input.target, adminActor),
+	),
 	credentialsGrant: elevated(
 		routes.credentialsGrant,
-		(input, { service, adminActor }) => Effect.gen(function*() {
-			const stored = yield* storedRepository(service, input.selection.repositoryId, 'Repository is not enrolled');
-			const current = yield* currentRepository(service, stored);
-			if (input.expectedSource && !Equal.equals(input.expectedSource, grantSource(current))) {
-				return yield* conflict(
-					'stale-revision',
-					`The default branch or release presets for ${stored.name} changed. Review the grant again.`,
-				);
-			}
-			const ready = yield* grantRepository(current, input.selection.bootstrap);
-			return yield* grantCredential(endpoints(service), ready, input.selection, adminActor);
-		}),
+		(input, { service, adminActor }) => grantCredential(endpoints(service), input.selection, adminActor),
 	),
 	grantsRevoke: elevated(
 		routes.grantsRevoke,
 		(input, { service, adminActor }) => revokeGrant(endpoints(service), input.grantId, adminActor),
 	),
-	workflowTriage: workflow(routes.workflowTriage, (_, { service, enrollment, identity }) =>
+	workflowCredentials: verifiedWorkflow(routes.workflowCredentials, (input, context) =>
 		Effect.gen(function*() {
+			const { service, identity } = context;
+			if (input.registry && (input.executionId !== undefined || input.aliases.length || input.purl !== undefined)) {
+				return yield* invalid('Request registry access separately from aliases and release credentials');
+			}
+			if (input.executionId === undefined) {
+				if (input.purl !== undefined) return yield* invalid('Package bootstrap requires an execution');
+				yield* checkSuspension(context);
+				const vault = service.vault();
+				if (input.registry) {
+					const token = yield* vault.registry(input.registry, identity);
+					return { token };
+				}
+				if (!input.aliases.length) return yield* invalid('Request at least one credential');
+				const values = yield* vault.workflow(input.aliases, identity);
+				if (!values) return yield* forbidden('Credential grant denied');
+				return values;
+			}
+			const execution = yield* boundExecution(yield* enrolledWorkflow(context), input.executionId);
+			if (input.purl !== undefined) {
+				if (input.aliases.length) return yield* precondition('Request package access separately from aliases');
+				const pkg = yield* service.coordinators.claimedPackage(
+					identity.repositoryId,
+					input.executionId,
+					identity,
+					input.purl,
+				);
+				const values: Record<string, string> = {};
+				if (pkg.manager === 'npm' || pkg.manager === 'cargo') {
+					const token = yield* service.vault().bootstrap(
+						pkg.manager,
+						pkg.id,
+						execution.stream,
+						execution.operation,
+						identity,
+						unpublishedPackage(pkg.manager, pkg.name, service.dependencies.transport),
+					);
+					if (token) values.bootstrap = token;
+				}
+				return values;
+			}
+			return yield* deliverCredentials(context.service.vault(), {
+				allowed: execution.configuration.streams[execution.stream]?.credentials ?? [],
+				aliases: input.aliases,
+				operation: execution.operation,
+				run: context.identity,
+			});
+		})),
+	workflowTriage: verifiedWorkflow(routes.workflowTriage, (_, context) =>
+		Effect.gen(function*() {
+			const { service, identity } = context;
+			yield* checkSuspension(context);
+			const vault = service.vault();
+			if (triageEvents.has(identity.event)) {
+				const values = yield* vault.workflow([triageCredentialAlias], identity);
+				if (values?.[triageCredentialAlias]) return { key: values[triageCredentialAlias] };
+			}
+			const { enrollment } = yield* enrolledWorkflow(context);
 			const repository = yield* requireReady(enrollment);
 			const refusal = triageRefusal(repository, identity);
 			if (refusal === 'ineligible-run') {
@@ -106,7 +134,7 @@ export const credentialEndpoints = {
 			if (refusal === 'unconfigured-workflow') {
 				return yield* forbidden('Workflow is not configured for triage credentials');
 			}
-			const key = yield* service.vault().runtime(triageCredentialAlias, triageOperation, identity);
+			const key = yield* vault.runtime(triageCredentialAlias, triageOperation, identity);
 			return { key };
 		}), { allowPullRequestTarget: true }),
 } as const;

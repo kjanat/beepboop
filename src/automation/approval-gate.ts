@@ -5,11 +5,12 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
-import { coversBinding } from '@/credentials/grant.ts';
+import { coversBinding, coversWorkflow } from '@/credentials/grant.ts';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { credentialExpired } from '@/domain/credential-policy.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import {
 	settledStates,
@@ -293,9 +294,27 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					return [{ operation, file: binding.file, ref: ref.startsWith('refs/') ? ref : `refs/heads/${ref}` }];
 				});
 				const missing: string[] = [];
+				const { repositoryId, repository } = execution;
+				const workflows = yield* automation.grants.listWorkflow({ ownerId: gateway.ownerId, repositoryId });
+				const grants = yield* automation.grants.list({ repositoryId });
+				const now = yield* Clock.currentTimeMillis;
+				const active = new Set(
+					(yield* automation.credentials.active(stream.credentials)).filter(row =>
+						!row.policy?.ecosystem && !credentialExpired(row.policy, now)
+					).map(row => row.alias),
+				);
 				for (const alias of stream.credentials) {
-					const grants = yield* automation.grants.list({ alias, repositoryId: execution.repositoryId });
-					if (!coversBinding(grants, bindings, execution.repository)) missing.push(alias);
+					const direct = workflows.some(grant =>
+						grant.alias === alias && grant.delivery === 'runtime'
+						&& !grant.ecosystem
+						&& bindings.some(binding => coversWorkflow(grant, repository, binding.file, binding.ref))
+					);
+					if (
+						!active.has(alias)
+						|| (!direct && !coversBinding(grants.filter(grant => grant.alias === alias), bindings, repository))
+					) {
+						missing.push(alias);
+					}
 				}
 				const workflow = stream.release.workflow?.file ?? execution.workflow?.file;
 				return missing.length

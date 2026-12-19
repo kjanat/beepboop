@@ -65,16 +65,19 @@ function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, e
 	});
 }
 
-function writeCredentials(values: ResponseOf<Routes['workflowCredentials']>, environment: Environment) {
+const writeCredentials = Effect.fnUntraced(function*(
+	values: ResponseOf<Routes['workflowCredentials']>,
+	environment: Environment,
+) {
 	const writeOutput = outputWriter(environment);
-	return Effect.gen(function*() {
-		for (const [alias, value] of Object.entries(values)) {
-			yield* mask(value);
-			yield* writeOutput(alias, value);
-		}
-		yield* writeOutput('values', JSON.stringify(values));
-	});
-}
+	if (environment.REGISTRY) {
+		if (!values.token) return yield* fail('Beepboop returned no registry token');
+		yield* mask(values.token);
+		return yield* writeOutput('token', values.token);
+	}
+	for (const value of Object.values(values)) yield* mask(value);
+	yield* writeOutput('values', JSON.stringify(values));
+});
 
 function writeTriage(triage: ResponseOf<Routes['workflowTriage']>, environment: Environment) {
 	return mask(triage.key).pipe(Effect.andThen(outputWriter(environment)('typesafe-api-key', triage.key)));
@@ -106,10 +109,10 @@ function action(input: string | undefined, environment: Environment): Effect.Eff
 	return Effect.gen(function*() {
 		const mode = yield* Effect.fromResult(parseMode(input));
 		const origin = yield* readServiceOrigin(environment);
-		const token = yield* identityToken(origin, environment);
 		const body = JSON.stringify(
 			yield* Effect.fromResult(requestBody(mode, environment, yield* Clock.currentTimeMillis)),
 		);
+		const token = yield* identityToken(origin, environment);
 		const send = Effect.suspend(() => postJson(origin, modeRoutes[mode].path, token, body));
 		switch (mode) {
 			case 'begin': {
