@@ -89,16 +89,17 @@ test('a retryable outcome retries until the queue budget ends, then fails', () =
 	expect(deliveryDecision({ state: 'delivered' }, 5)).toEqual({ kind: 'settle', record: { state: 'delivered' } });
 });
 
-test('the notification poster delivers the event to a moved webhook', async () => {
+test.each([301, 302, 303, 307, 308])('a %i webhook redirect delivers the POST with its event ID', async status => {
 	let received: unknown;
 	using server = Bun.serve({
 		hostname: '127.0.0.1',
 		port: 0,
 		routes: {
-			'/hook': request => Response.redirect(new URL('/events', request.url), 307),
+			'/hook': () => new Response(null, { status, headers: { Location: '/events' } }),
 			'/events': {
+				GET: () => new Response('OK'),
 				POST: async request => {
-					received = await request.json();
+					received = { key: request.headers.get('Idempotency-Key'), body: await request.json() };
 					return new Response(null, { status: 204 });
 				},
 			},
@@ -109,7 +110,21 @@ test('the notification poster delivers the event to a moved webhook', async () =
 		kind: 'responded',
 		status: 204,
 	});
-	expect(received).toEqual(payload);
+	expect(received).toEqual({ key: payload.id, body: payload });
+});
+
+test('a late redirect cannot start another POST after the delivery lease expires', async () => {
+	const requests: string[] = [];
+	const poster = fetchNotificationPoster(async (input, init) => {
+		requests.push(String(input));
+		const signal = init?.signal;
+		if (!signal || requests.length > 1) return new Response(null, { status: 204 });
+		await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+		return Response.redirect('https://example.test/events', 302);
+	});
+	const url = new URL('https://example.test/hook');
+	expect(await Effect.runPromise(poster.post('http', url, payload, 5))).toEqual({ kind: 'unreachable' });
+	expect(requests).toEqual([url.href]);
 });
 
 test('the HTTP poster renders Slack messages and reports an unreachable endpoint', async () => {

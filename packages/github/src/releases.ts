@@ -6,11 +6,11 @@ import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { makeGitHubClient, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
-export function assetError(error: GitHubError, operation: string): DomainError {
-	const message = error.status === undefined
+export function assetError(status: number | undefined, operation: string): DomainError {
+	const message = status === undefined
 		? `GitHub unreachable ${operation}`
-		: `GitHub HTTP ${error.status} ${operation}`;
-	return error.status === undefined || error.status >= 500 ? upstream('github', message) : precondition(message);
+		: `GitHub HTTP ${status} ${operation}`;
+	return status === undefined || status >= 500 ? upstream('github', message) : precondition(message);
 }
 
 export function copyReleaseAsset(
@@ -29,7 +29,7 @@ export function copyReleaseAsset(
 			headers: { accept: 'application/octet-stream' },
 		}).pipe(
 			Stream.mkUint8Array,
-			Effect.mapError(error => assetError(error, `downloading release asset ${asset.name}`)),
+			Effect.mapError(error => assetError(error.status, `downloading release asset ${asset.name}`)),
 		);
 		yield* uploadReleaseAsset(transport, repository, asset, content, releaseId, token);
 	}).pipe(Effect.scoped);
@@ -59,7 +59,9 @@ export function uploadReleaseAsset(
 		}).pipe(
 			Effect.asVoid,
 			Effect.catch(error =>
-				error === received ? Effect.void : Effect.fail(assetError(error, `uploading release asset ${asset.name}`))
+				error === received
+					? Effect.void
+					: Effect.fail(assetError(error.status, `uploading release asset ${asset.name}`))
 			),
 		);
 	}).pipe(Effect.scoped);

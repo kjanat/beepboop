@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { Effect } from 'effect';
+import { Cause, Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { distributionArtifactMaximumBytes, readDistributionArtifact } from '@/release/distribution/artifact.ts';
@@ -346,6 +346,48 @@ test('distribution downloads read the archive after GitHub redirects to storage'
 
 test('distribution downloads report the HTTP status when the archive is unavailable', async () => {
 	await expect(fixture({ downloadStatus: 404 }).run()).rejects.toThrow('GitHub HTTP 404 downloading workflow artifact');
+});
+
+test('distribution downloads retain fetch and response read failures as retryable GitHub errors', async () => {
+	const reset = new TypeError('fetch failed', {
+		cause: Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
+	});
+	const timeout = new DOMException('storage read timed out', 'TimeoutError');
+	for (const cause of [reset, timeout]) {
+		const gateway = new TokenGateway({ GITHUB_APP_ID: 'synthetic', GITHUB_APP_PRIVATE_KEY: '' }, 1, async () => {
+			if (cause === reset) throw cause;
+			return new Response(new ReadableStream<Uint8Array>({ start: controller => controller.error(cause) }));
+		});
+		const failure = await Effect.runPromise(
+			Effect.flip(gateway.downloadWorkflowArtifact(repository, 456, 'synthetic', 100)),
+		);
+		expect(failure.problem).toEqual({ code: 'upstream', service: 'github', retryable: true });
+		expect(failure.message).toBe('GitHub unreachable downloading workflow artifact');
+		expect(failure.cause).toBe(cause);
+		expect(failure.detail).toContain(cause === reset ? 'ECONNRESET' : 'storage read timed out');
+	}
+});
+
+test('distribution download diagnostics omit signed URLs and credentials from logs and API errors', async () => {
+	const url = 'https://storage.test/archive?sig=private-signature&expires=123';
+	for (const cause of [
+		new TypeError(`connection reset ${url}`, {
+			cause: new Error('Authorization: Bearer private-credential\nrequest token private-token'),
+		}),
+		Object.assign(new TypeError('connection reset'), { url, headers: { authorization: 'Bearer private-token' } }),
+	]) {
+		const gateway = fixture({
+			download: new ReadableStream<Uint8Array>({ start: controller => controller.error(cause) }),
+		}).gateway;
+		const failure = await Effect.runPromise(
+			Effect.flip(gateway.downloadWorkflowArtifact(repository, 456, 'private-token', 100)),
+		);
+		const logs = Cause.pretty(Cause.fail(failure));
+		expect(failure.detail).toContain('connection reset');
+		expect(logs).toContain('connection reset');
+		expect(failure.message).toBe('GitHub unreachable downloading workflow artifact');
+		expect(logs + JSON.stringify(failure)).not.toMatch(/private-|[?]sig=|expires=/);
+	}
 });
 
 test('distribution downloads stop and cancel the response stream at the size limit', async () => {
