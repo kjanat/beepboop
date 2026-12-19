@@ -1,9 +1,10 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { resolve } from 'node:path';
+import { join } from 'node:path';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
+import { latestActionRef } from '@/github/repository-gateway.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { githubOutage } from '@/server/github-status.ts';
@@ -55,36 +56,26 @@ test('the global fetch stored on an object fails when called as a method', () =>
 	expect(() => holder.transport('https://www.githubstatus.com/api/v2/summary.json')).toThrow('Illegal invocation');
 });
 
-test('the deployed Worker accepts the redirect mode used by GitHub Git requests', async () => {
-	const child = Bun.spawn([
-		'node',
-		'--experimental-strip-types',
-		'--input-type=module',
-		'--eval',
-		`import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
-import cloudflare from './cloudflare.config.ts';
-const runtime = new Miniflare(convertV4MiniflareOptions({
-	cf: false,
-	compatibilityDate: cloudflare.worker.compatibilityDate,
-	compatibilityFlags: cloudflare.worker.compatibilityFlags,
-	modules: true,
-	script: "export default { fetch: () => fetch('data:text/plain,ok', { redirect: 'error' }) };",
-}));
-try {
-	const response = await runtime.dispatchFetch('https://probe.test/');
-	if (!response.ok) throw new Error(await response.text());
-	process.stdout.write(await response.text());
-} finally {
-	await runtime.dispose();
-}`,
-	], { cwd: resolve(import.meta.dir, '../..'), stdout: 'pipe', stderr: 'pipe' });
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	expect(code, stderr).toBe(0);
-	expect(stdout).toBe('ok');
+test('the deployed Worker follows redirects for public Git requests', async () => {
+	const transport: Fetcher = async (input, init) => {
+		const request = new Request(input, init);
+		if (request.method === 'GET') {
+			const child = Bun.spawn([
+				'node',
+				'--experimental-strip-types',
+				join(import.meta.dir, '../fixtures/public-git-redirect.ts'),
+				request.redirect,
+			], { stdout: 'pipe', stderr: 'pipe' });
+			const [stdout, stderr, code] = await Promise.all([
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+				child.exited,
+			]);
+			if (code !== 0 || stdout !== 'ok') throw new Error(stderr || stdout);
+		}
+		return world.github.lsRefs(request);
+	};
+	expect(await Effect.runPromise(latestActionRef(transport, 'actions/checkout'))).toBe('actions/checkout@v7');
 }, 15_000);
 
 test('a World reads GitHub status as operational through its own network', async () => {
