@@ -294,8 +294,14 @@ export class ExecutionStore {
 				FROM executions WHERE id IN (SELECT value FROM json_each(?))
 			), workflows AS (
 				SELECT DISTINCT target FROM visible WHERE workflow
-			), releases AS (
-				SELECT target, min(coalesce(started, -1)) AS earliest FROM visible WHERE NOT workflow GROUP BY target
+			), releases AS MATERIALIZED (
+				-- Any untimed observation may need an earlier GitHub run to establish
+				-- its place relative to managed attempts. Only trim fully dated targets.
+				SELECT target, CASE WHEN NOT EXISTS (
+					SELECT 1 FROM executions WHERE json_extract(attempt,'$.target')=visible.target
+						AND json_extract(attempt,'$.at') IS NULL
+				) THEN min(started) END AS earliest
+				FROM visible WHERE NOT workflow GROUP BY target
 			), scopes AS MATERIALIZED (
 				SELECT scope, (SELECT json_extract(attempt,'$.wholeScope') FROM executions
 					WHERE json_extract(attempt,'$.scope')=visible.scope
@@ -315,7 +321,7 @@ export class ExecutionStore {
 				WHERE json_extract(attempt,'$.target')=releases.target AND json_extract(attempt,'$.at')>=releases.earliest
 				UNION ALL
 				SELECT id FROM releases CROSS JOIN executions
-				WHERE json_extract(attempt,'$.target')=releases.target AND json_extract(attempt,'$.at') IS NULL
+				WHERE releases.earliest IS NULL AND json_extract(attempt,'$.target')=releases.target
 				UNION ALL
 				SELECT id FROM scopes CROSS JOIN executions WHERE json_extract(attempt,'$.scope')=scopes.scope
 					AND (scopes.whole OR json_extract(attempt,'$.receipt'))

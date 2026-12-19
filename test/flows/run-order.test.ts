@@ -292,6 +292,40 @@ test('a later GitHub run dates a legacy observation even when a managed run star
 	]);
 });
 
+test('a late legacy publication cannot approve newer work when both GitHub runs are off-page', async () => {
+	const base = await template();
+	const release = { operation: 'release', version: '1.0.0', preparation: undefined };
+	await insert(base, [
+		['approval', 'awaiting-approval', 5, 5, { ...release, trigger: { kind: 'schedule', tick: 5 } }],
+		['anchor', 'failed', 3, 3, { ...release, trigger: { kind: 'observed', runId: 10 }, runCreatedAt: 3 }],
+		['late', 'succeeded', 100, 100, {
+			...release,
+			trigger: { kind: 'observed', runId: 9 },
+			publications: [{
+				id: 'pkg:npm/widget',
+				manager: 'npm',
+				name: 'widget',
+				version: '1.0.0',
+				required: true,
+				outcome: 'succeeded',
+			}],
+		}],
+	]);
+	const approvals = async () => {
+		const data = await world.run(loaders.executions({ env: world.env, actor: 'admin', query: {} }));
+		return runsPage(data).releases.flatMap(({ release }) =>
+			release.executions.filter(run => run.state === 'awaiting-approval').map(run => run.id)
+		);
+	};
+	expect(await approvals()).toEqual([executionIdOf('approval')]);
+	await insert(
+		base,
+		Array.from({ length: 199 }, (_, i): Row => [`queued-${i}`, 'pending', 1, 1, { version: '2.0.0' }]),
+	);
+	expect(await approvals(), 'GitHub run 9 already existed when run 10 started before approval')
+		.toEqual([executionIdOf('approval')]);
+});
+
 test('the releases page still receives a fresh succeeded execution when 200 unfinished executions exist', async () => {
 	const base = await template();
 	await insert(base, [
