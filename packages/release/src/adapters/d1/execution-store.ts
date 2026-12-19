@@ -29,6 +29,8 @@ export interface UnreadableExecution {
 	error: string;
 }
 
+export type ExecutionPage = (Readable<Execution> | UnreadableExecution)[];
+
 export interface ExecutionQueryFilter {
 	readonly publication?: {
 		readonly runId?: number;
@@ -70,6 +72,12 @@ const maintenancePending =
 const storedDocument = Schema.fromJsonString(Schema.Unknown);
 function storedExecution(document: string): Execution {
 	return decodeExecutionV1(decodeSync(storedDocument, document));
+}
+
+function readableExecutions(rows: ExecutionRow[]) {
+	return readableValues(readEach(rows, row => storedExecution(row.document), (): { kind: 'unreadable' } => ({
+		kind: 'unreadable',
+	})));
 }
 
 export class ExecutionStore {
@@ -257,22 +265,42 @@ export class ExecutionStore {
 			executionPage,
 		).pipe(
 			Effect.flatMap(rows => parse(mutableArray(executionRow), rows)),
-			Effect.map(rows =>
-				readableValues(
-					readEach(
-						rows,
-						row => storedExecution(row.document),
-						(): { kind: 'unreadable' } => ({ kind: 'unreadable' }),
-					),
-				)
-					.sort(newestActiveFirst)
-			),
+			Effect.map(rows => readableExecutions(rows).sort(newestActiveFirst)),
 		);
 	}
-	readExecutions(
-		repositoryId?: number,
-		linkedId?: string,
-	): Effect.Effect<(Readable<Execution> | UnreadableExecution)[], DomainError> {
+	// Approvals sort ahead of finished runs. Look up their receipts even when
+	// the successful attempts have fallen off the page, without adding UI rows.
+	approvalReplacements(page: ExecutionPage) {
+		if (page.length < executionPage) return Effect.succeed([]);
+		const visible = readableValues(page);
+		const targets = visible.filter(run => run.state === 'awaiting-approval' && !run.stopProgress)
+			.map(({ repositoryId, stream, operation, version, createdAt, trigger }) => ({
+				repositoryId,
+				stream,
+				operation,
+				version,
+				after: trigger.kind === 'observed' ? Number.MIN_SAFE_INTEGER : createdAt,
+			}));
+		if (!targets.length) return Effect.succeed([]);
+		return this.sql.all(
+			`WITH targets AS (
+				SELECT json_extract(value,'$.repositoryId') AS repo, json_extract(value,'$.stream') AS stream,
+					json_extract(value,'$.operation') AS operation, json_extract(value,'$.version') AS version,
+					min(json_extract(value,'$.after')) AS earliest FROM json_each(?) GROUP BY repo,stream,operation,version
+			)
+			SELECT ${executionColumns} FROM targets CROSS JOIN executions
+			WHERE state='succeeded' AND repository_id=targets.repo AND ${validJson('$.stream')}=targets.stream
+				AND ${validJson('$.operation')}=targets.operation AND ${validJson('$.version')} IS targets.version
+				AND ${validJson('$.createdAt')}>=targets.earliest
+				AND id NOT IN (SELECT value FROM json_each(?))`,
+			JSON.stringify(targets),
+			JSON.stringify(visible.map(run => run.id)),
+		).pipe(
+			Effect.flatMap(rows => parse(mutableArray(executionRow), rows)),
+			Effect.map(rows => readableExecutions(rows).filter(run => run.state === 'succeeded')),
+		);
+	}
+	readExecutions(repositoryId?: number, linkedId?: string): Effect.Effect<ExecutionPage, DomainError> {
 		return this.executionRows(repositoryId).pipe(
 			Effect.filterOrElse(
 				rows => !linkedId || rows.some(row => row.id === linkedId),

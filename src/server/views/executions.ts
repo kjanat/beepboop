@@ -18,13 +18,13 @@ import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { CompletedRelease, ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
-	byAge,
 	checksPolicy,
 	executionStateLabel,
 	isReleaseExecution,
@@ -48,7 +48,10 @@ export function dashboard(
 	executions: readonly Execution[],
 	repositories: readonly RepositoryRecord[],
 	completions: readonly CompletedRelease[],
-	failureCutoff = -Infinity,
+	{ failureCutoff = -Infinity, replacements = [] }: {
+		failureCutoff?: number;
+		replacements?: readonly Execution[];
+	} = {},
 ) {
 	const archived = new Set<Execution>();
 	const published = new Set<Execution>();
@@ -56,7 +59,8 @@ export function dashboard(
 	const workflow = (run: Execution) =>
 		JSON.stringify([run.repositoryId, run.stream, run.operation, run.workflow?.file]);
 	for (const runs of Object.values(Arr.groupBy(workflows, workflow))) {
-		const latest = Arr.lastNonEmpty(runs.sort(byWorkflowRun));
+		orderAttempts(runs);
+		const latest = Arr.lastNonEmpty(runs);
 		for (const run of runs) {
 			if (run.stopProgress || !settledStates.includes(run.state)) continue;
 			if (run.state === 'succeeded' || (run.workflow?.mode === 'observe' && run !== latest)) archived.add(run);
@@ -67,9 +71,10 @@ export function dashboard(
 	);
 	for (const group of Object.values(Arr.groupBy(versioned, releaseScope))) {
 		if (!group.some(run => run.state === 'cancelled') || group.some(run => run.stopProgress)) continue;
+		orderAttempts(group);
 		const retries = group.filter(run => run.state !== 'succeeded');
 		const successes = group.filter(run => run.state === 'succeeded');
-		const original = successes.sort(byAge).reverse().find(run => run.operation === releaseOperation);
+		const original = successes.reverse().find(run => run.operation === releaseOperation);
 		const required = original?.configuration.streams[original.stream]?.mustPublish;
 		if (!original || !required?.length || !retries.some(run => run.operation === releaseOperation)) continue;
 		const receipts = successes.filter(run => run.sourceSha === original.sourceSha).flatMap(run => run.publications);
@@ -80,7 +85,7 @@ export function dashboard(
 		) continue;
 		if (
 			!retries.every(run =>
-				run.createdAt > original.createdAt && !successes.some(other => other.sourceSha === run.sourceSha)
+				group.indexOf(run) > group.indexOf(original) && !successes.some(other => other.sourceSha === run.sourceSha)
 				&& run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
 				&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped')
 			)
@@ -93,7 +98,7 @@ export function dashboard(
 	const current = executions.filter(run => !archived.has(run)).map(run =>
 		published.has(run) && run.releaseCancelledBy ? { ...run, releaseCancelledBy: undefined } : run
 	);
-	const attention = releaseAttention(current, completions, repositories);
+	const attention = releaseAttention(current, completions, repositories, replacements);
 	for (const run of current) {
 		if (
 			run.updatedAt <= failureCutoff && !run.cancelledBy && !run.releaseCancelledBy && !run.stopProgress
@@ -115,9 +120,10 @@ export function dashboard(
 
 /** All interactive controls refer to the current attempt, never a folded replacement. */
 export function runsPage(
-	{ executions: { readable }, now, inventory = [], completed = [], platformParents, tagDispatch }: ViewOf<'executions'>,
+	{ executions, now, inventory = [], completed = [], platformParents, tagDispatch }: ViewOf<'executions'>,
 ) {
-	const board = dashboard(readable, inventory, completed);
+	const { readable, replacements } = executions;
+	const board = dashboard(readable, inventory, completed, { replacements });
 	const card = (execution: Execution, grouped = false) => ({
 		execution,
 		now,
@@ -177,15 +183,6 @@ export function runsPage(
 		updated: Math.max(0, ...readable.map(run => run.updatedAt)),
 		history: board.history.map(run => ({ ...card(run), historical: true })),
 	};
-}
-
-function byWorkflowRun(left: Execution, right: Execution) {
-	const number = (run: Execution) => run.trigger.kind === 'observed' ? run.trigger.runId : run.runId;
-	const a = number(left), b = number(right);
-	const chronology = left.runCreatedAt !== undefined && right.runCreatedAt !== undefined
-		? left.runCreatedAt - right.runCreatedAt
-		: 0;
-	return chronology || (a !== undefined && b !== undefined && a - b) || byAge(left, right);
 }
 
 function scheduled(run: Execution, now: number) {

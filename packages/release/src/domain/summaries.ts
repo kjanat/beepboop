@@ -20,7 +20,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
 import { requiredExecutionPublicationIds } from '@/release/domain/execution/execution.ts';
-import { listOrder } from '@/release/domain/execution/order.ts';
+import { listOrder, orderAttempts } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { requiredPublications } from '@/release/domain/execution-facts.ts';
@@ -60,6 +60,16 @@ function releaseKey(run: Execution) {
 	return JSON.stringify([repositoryId, stream, version ?? id, releaseSet?.preparationId, releaseSet?.group]);
 }
 
+function observedTargets(run: Execution) {
+	if (run.trigger.kind !== 'observed' || run.refNamespace === 'tags') return;
+	const targets = new Set(
+		[...run.manifestTargets ?? [], ...run.publications].map(({ id, version }) =>
+			JSON.stringify([selectorKey(id), version])
+		),
+	);
+	if (targets.size) return [...targets].sort();
+}
+
 function target(run: Execution) {
 	const plan = run.preparation?.plan;
 	const groups = plan?._tag === 'ReleaseSet' && !run.releaseCancelledBy
@@ -67,7 +77,7 @@ function target(run: Execution) {
 		: undefined;
 	const scope = run.version || run.releaseSet
 		? releaseKey(run)
-		: [run.repositoryId, run.stream, groups ?? run.package ?? run.id];
+		: [run.repositoryId, run.stream, groups ?? run.package ?? observedTargets(run) ?? run.id];
 	return JSON.stringify([scope, run.operation, run.package?.id, run.releaseStopScope]);
 }
 
@@ -90,12 +100,6 @@ export type CompletedRelease = Pick<Execution, 'repositoryId' | 'stream'> & {
 	completedAt: number;
 	group?: string;
 };
-
-export function byAge(left: Execution, right: Execution) {
-	const created = left.createdAt - right.createdAt;
-	if (created || left.id === right.id) return created;
-	return left.id < right.id ? -1 : 1;
-}
 
 // A tag or GitHub release alone is not a registry publication.
 function published(run: Execution, inventory?: Inventory) {
@@ -138,7 +142,8 @@ export function isReleaseExecution(run: Execution): boolean {
 	const { operation, trigger, workflow } = run;
 	return operation === prepareOperation || operation === releaseOperation || trigger.kind === 'release'
 		|| Boolean(
-			run.releaseSet || run.release || run.package || run.publications.length || workflow?.refs
+			run.releaseSet || run.release || run.package || run.publications.length || run.manifestTargets?.length
+				|| workflow?.refs
 				|| workflow?.publications?.length,
 		)
 		|| (run.refNamespace === 'tags' && run.version !== undefined && workflow?.publications === undefined);
@@ -146,6 +151,7 @@ export function isReleaseExecution(run: Execution): boolean {
 
 function completedLater(run: Execution, completed: readonly CompletedRelease[]) {
 	if (!completed.length || releaseSetPreparationId(run) || run.releaseStopScope) return false;
+	if (!run.version && run.trigger.kind === 'observed') return false;
 	const previous = safeDecode(semVer, run.version);
 	return completed.some(({ repositoryId, stream, group, completedAt, version }) => {
 		if (
@@ -165,6 +171,13 @@ function resolvedBy(run: Execution, verified: readonly Publication[]): boolean {
 	const covers = (id: string, version: string | undefined) =>
 		verified.some(entry => matchesPublication(id, entry) && (version === undefined || entry.version === version));
 	if (run.workflow?.refs && !covers(`refs:${run.operation}`, run.version)) return false;
+	if (!run.version && run.trigger.kind === 'observed') {
+		for (const { id, version } of run.manifestTargets ?? []) {
+			if (!run.publications.some(p => matchesPublication(id, p) && p.version === version) && !covers(id, version)) {
+				return false;
+			}
+		}
+	}
 	const required = requiredExecutionPublicationIds(run);
 	for (const entry of run.publications) {
 		if (entry.outcome === 'succeeded') continue;
@@ -195,17 +208,20 @@ export function releaseAttention(
 	executions: readonly Execution[],
 	completed: readonly CompletedRelease[] = [],
 	repositories: readonly RepositoryRecord[] = [],
+	replacements: readonly Execution[] = [],
 ) {
 	const current = new Set(executions);
 	// A retry replaces a failed attempt immediately. An unresolved outcome
 	// needs evidence from a successful replacement for that target.
-	for (const attempts of Object.values(Arr.groupBy(executions.filter(isReleaseExecution), target))) {
-		const latest = Arr.lastNonEmpty(attempts.sort(byAge));
+	const releases = [...executions, ...replacements].filter(isReleaseExecution);
+	for (const attempts of Object.values(Arr.groupBy(releases, target))) {
+		orderAttempts(attempts);
+		const latest = Arr.lastNonEmpty(attempts);
 		let verified: Publication[] | undefined;
 		for (const run of attempts.reverse()) {
 			if (run.stopProgress || inFlightStates.includes(run.state)) continue;
 			if (retiredStates.includes(run.state)) {
-				if (byAge(run, latest) < 0 || completedLater(run, completed)) current.delete(run);
+				if (run !== latest || completedLater(run, completed)) current.delete(run);
 				continue;
 			}
 			if (verified && resolvedBy(run, verified)) current.delete(run);
@@ -242,7 +258,7 @@ export function releaseSummaries(
 	{ needing, current, warningScopes } = releaseAttention(runs, [], repositories),
 ) {
 	return Object.values(Arr.groupBy(runs, releaseKey)).map(attempts => {
-		attempts.sort(byAge);
+		orderAttempts(attempts);
 		const executions = attempts.filter(run => current.has(run));
 		const latest = executions.at(-1) ?? Arr.lastNonEmpty(attempts);
 		const { repository, repositoryId, stream, version, sourceSha: commit } = latest;

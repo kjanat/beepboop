@@ -1120,6 +1120,48 @@ describe('Stored runs and history', () => {
 		}
 	});
 
+	test('paging out a successful retry does not reopen approval for the operation it replaced', async () => {
+		const { repository, releaseExecution, finished } = await finishedRelease('pending', true);
+		const approval = runFrom(releaseExecution, finished.createdAt);
+		const helper = { ...npmWidget, name: 'helper', id: 'pkg:npm/helper', required: true };
+		const previous = runFrom(finished, finished.createdAt)('previous-helper', -4, {
+			publications: [{ ...helper, outcome: 'succeeded' }],
+		});
+		const missing = approval('publish-helper', -3, {
+			workflow: { ...defined(releaseExecution.workflow), publications: [helper.id] },
+		});
+		const replaced = approval('old-release', -2, {});
+		const independent = approval('publish-docs', -1, { operation: operationOf('docs') });
+		const outstanding = [independent.id, missing.id];
+		const persist = (run: Execution) => appendRun(run.id, run.repositoryId, run.state, run, run.updatedAt);
+		const waiting = async () => {
+			const data = await world.run(loaders.overview({ env: world.env, actor: 'admin', query: {} }));
+			return overview(data).waiting.map(run => run.id);
+		};
+		await world.db.batch([previous, missing, replaced, independent].map(persist));
+		expect(await waiting(), 'The helper receipt predates its approval request').toEqual(outstanding);
+
+		const later = runFrom(finished, finished.updatedAt);
+		await world.db.batch(
+			Array.from(
+				{ length: 197 },
+				(_, i) => persist(later(`unrelated-${i}`, i + 1, { version: '1.2.0', publications: [] })),
+			),
+		);
+		await Effect.runPromise(new ProjectionBackfill(world.db).drain());
+		const data = await load(repository.name);
+		const visible = data.executions.readable.map(run => run.id);
+		expect(visible).toHaveLength(200);
+		expect(visible).toEqual(expect.arrayContaining([replaced.id, ...outstanding]));
+		expect(visible, 'The earlier receipt must also be outside the first page').not.toContain(previous.id);
+		expect(visible, 'The replacement must be outside the first page').not.toContain(finished.id);
+		expect(await waiting(), 'Only approvals covered by a later receipt can be retired').toEqual(outstanding);
+		await using page = await renderPage('Executions', { data });
+		expect(page.all('form[data-action="publish"]').map(form => form.closest('article')?.id).sort()).toEqual(
+			outstanding,
+		);
+	});
+
 	test('an execution link can open a run outside the first page without escaping its repository filter', async () => {
 		const { finished, repository } = await finishedRelease('pending');
 		const store = new Store(world.db);

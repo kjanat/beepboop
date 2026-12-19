@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
-import type { Repository } from '@root/test/support/github.ts';
+import type { Repository, Run } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { editableConfiguration, runWorkflow } from '@root/test/support/repositories.ts';
 import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
@@ -43,6 +43,7 @@ import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { registerWhileParentRuns } from '@/server/handlers/release/workflow.ts';
+import { dashboard } from '@/server/views/executions.ts';
 
 let world: World;
 eachWorld(created => {
@@ -366,7 +367,7 @@ test('a placeholder manifest version is verified at the release version', async 
 
 async function complete(
 	repository: Repository,
-	run: { id: number; event: string; branch: string; conclusion: string; attempt: number; path?: string },
+	run: Pick<Run, 'id' | 'event' | 'attempt' | 'createdAt'> & { branch: string; conclusion: string; path?: string },
 ): Promise<Execution[]> {
 	const path = run.path ?? '.github/workflows/release.yml';
 	const existing = repository.runs.find(entry => entry.id === run.id);
@@ -377,6 +378,7 @@ async function complete(
 	} else {
 		repository.runs.push({
 			id: run.id,
+			createdAt: run.createdAt,
 			path,
 			event: run.event,
 			headSha: world.github.head(repository),
@@ -535,6 +537,49 @@ test('a run that fails after publishing every required package counts as succeed
 	});
 	expect([published?.state, published?.reason]).toEqual(['succeeded', runFailedNote]);
 	expect(published?.publications.map(publication => publication.outcome)).toEqual(['succeeded']);
+});
+
+test('a late success for an older tag run leaves the newer failure actionable until its retry succeeds', async () => {
+	const repository = world.github.create('octo/widget', {
+		'.github/workflows/release.yml': workflow(
+			"{ push: { tags: ['v*'] } }",
+			'gh release create "$GITHUB_REF_NAME" widget.zip',
+		),
+	});
+	await adopt(repository, true);
+	const tag = { event: 'push', branch: 'v1.2.0', attempt: 1 };
+	const target = world.github.head(repository);
+	repository.refs.set(`tags/${tag.branch}`, target);
+	const newer = { ...tag, id: 9002, createdAt: '2026-01-02T00:00:00Z' };
+	const older = { ...tag, id: 9001, createdAt: '2026-01-01T00:00:00Z' };
+	await complete(repository, { ...newer, conclusion: 'failure' });
+	repository.releases.push({
+		id: 42,
+		tag: tag.branch,
+		target,
+		draft: false,
+		prerelease: false,
+		authorId: 1,
+		body: '',
+		assets: ['widget.zip'],
+	});
+	const runs = await complete(repository, { ...older, conclusion: 'success' });
+	expect(runs.map(run => [run.runId, run.state, run.runCreatedAt]).sort()).toEqual([
+		[older.id, 'succeeded', Date.parse(older.createdAt)],
+		[newer.id, 'failed', Date.parse(newer.createdAt)],
+	]);
+	const board = dashboard(runs, [], []);
+	expect(board.waiting).toMatchObject([{ runId: newer.id, state: 'failed' }]);
+	expect(board.releases[0]?.latest.runId).toBe(newer.id);
+	const legacy = runs.map(run => ({ ...run, runCreatedAt: undefined })).reverse();
+	expect(dashboard(legacy, [], []).waiting.map(run => run.runId)).toEqual([newer.id]);
+
+	const api = bearer(world, await world.cliSession());
+	const retry = await api('/api/executions/recover', { id: defined(board.waiting[0]).id, recovery: 'retry' });
+	expect(retry.status).toBe(200);
+	const retried = await complete(repository, { ...newer, conclusion: 'success', attempt: 2 });
+	expect(retried.find(run => run.runId === newer.id)).toMatchObject({ state: 'succeeded', runAttempt: 2 });
+	expect(dashboard(retried, [], []).waiting).toEqual([]);
 });
 
 test('retrying a failed observed tag release by its short ID re-runs the failed jobs', async () => {
@@ -1440,7 +1485,7 @@ publish = false
 	expect(reopened.choices.streams).toEqual(plan.choices.streams);
 });
 
-test('an observed run records only the publications its binding lists', async () => {
+async function observedPair(publications: string[]) {
 	const repository = world.github.create('octo/pair', {
 		'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 		'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
@@ -1454,17 +1499,67 @@ test('an observed run records only the publications its binding lists', async ()
 			packages: ['pkg:npm/a', 'pkg:npm/b'],
 			mustPublish: ['pkg:npm/a', 'pkg:npm/b'],
 			versionScope: 'per-package',
-			observe: [{ name: 'observe-release', file: 'release.yml', publications: ['pkg:npm/a'] }],
+			observe: [{ name: 'observe-release', file: 'release.yml', publications }],
 		}],
 	};
 	await applyChoices(api, repository.name, choices);
 	world.github.merge(repository, 1);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	return repository;
+}
+
+test('an observed run records only the publications its binding lists', async () => {
+	const repository = await observedPair(['pkg:npm/a']);
 	world.npm.publish('a', '1.0.0');
 	const [execution] = await observe(repository, 'workflow_dispatch', 'master');
 	expect(execution?.publications.map(publication => [publication.id, publication.required, publication.outcome]))
 		.toEqual([['pkg:npm/a', true, 'succeeded']]);
 	expect(execution?.state).toBe('succeeded');
+});
+
+test('a branch retry clears an unknown outcome only after verifying every manifest version', async () => {
+	const repository = await observedPair(['pkg:npm/a', 'pkg:npm/b']);
+	const dispatch = { event: 'workflow_dispatch', branch: 'master', attempt: 1 };
+	const [first] = await complete(repository, { ...dispatch, id: 9101, conclusion: 'future_conclusion' });
+	const original = defined(first);
+	expect(original.state).toBe('uncertain');
+	expect(original.version).toBeUndefined();
+	expect(original.manifestTargets).toEqual([
+		{ id: 'pkg:npm/a', version: '1.0.0' },
+		{ id: 'pkg:npm/b', version: '1.0.0' },
+	]);
+	const retry = async (id: number) => {
+		const runs = await complete(repository, { ...dispatch, id, conclusion: 'success' });
+		const run = defined(runs.find(entry => entry.runId === id));
+		expect(run.state).toBe('succeeded');
+		return run;
+	};
+	world.npm.publish('a', '1.0.0');
+	world.npm.publish('b', '1.0.0');
+	const matching = await retry(9102);
+	world.github.push(
+		repository,
+		{ 'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.1.0' }) },
+		'Bump b',
+	);
+	world.npm.publish('b', '1.1.0');
+	const changed = await retry(9103);
+	const waiting = (run: Execution) => dashboard([original, run], [], []).waiting.map(entry => entry.id);
+	expect(waiting(changed)).toEqual([original.id]);
+	expect(waiting({ ...matching, operation: operationOf('observe-other') })).toEqual([original.id]);
+	const partial = { ...matching, publications: matching.publications.slice(0, 1) };
+	expect(waiting(partial)).toEqual([original.id]);
+	const implicit = {
+		...original,
+		workflow: { ...defined(original.workflow), publications: undefined },
+		manifestTargets: [...defined(original.manifestTargets)].reverse(),
+		publications: [],
+	};
+	expect(dashboard([implicit, partial], [], []).waiting.map(run => run.id)).toEqual([original.id]);
+	expect(dashboard([matching, implicit], [], []).waiting).toEqual([]);
+	const settled = dashboard([original, matching], [], []);
+	expect(settled.waiting.map(run => run.id)).toEqual([]);
+	expect(settled.history.map(run => run.id)).toEqual([original.id]);
 });
 
 for (const [name, queue] of [['observation', 'observe'], ['tracking', 'track']] as const) {
