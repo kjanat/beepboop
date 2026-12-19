@@ -1266,6 +1266,13 @@ unless you answer yes. A piped value overwrites without asking. The command
 prints the saved version. `beepboop secrets list` shows aliases, versions and
 grants.
 
+`beepboop secrets grant` reads the release streams on the current default
+branch, even when Beepboop is still waiting for the push webhook. It checks
+the repository without starting a release or opening a setup PR. A workflow
+that exists only in an open PR cannot receive a grant. If the branch or its
+release presets change during security-key approval, review the new revision
+and run the command again.
+
 Choose a delivery method:
 
 | Delivery      | How the workflow receives it                                                   |
@@ -1333,9 +1340,11 @@ the affected grant for review.
    `crates-io` or `npm-token` using `beepboop secrets set`.
 2. Select bootstrap access during adoption. Review the requested grants and
    merge the unchanged setup PR as the repository owner. For an existing
-   workflow using `actions/publish`, grant access directly instead. Choose the
-   command for your registry and pass `--environment NAME` if the job uses a
-   GitHub environment.
+   workflow using `actions/publish`, grant access directly. The package must
+   allow publication to the chosen registry. For example, Cargo excludes
+   crates with `publish = false`. Use `--operation NAME` for a publishing
+   operation other than `release` and `--environment NAME` if the job uses
+   a GitHub environment.
 
    ```sh
    beepboop secrets grant owner/repo crates-io --stream main --bootstrap cargo

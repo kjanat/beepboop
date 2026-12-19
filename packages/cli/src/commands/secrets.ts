@@ -1,7 +1,7 @@
 import type { CLIError } from '@kjanat/dreamcli';
 import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
-import { base, connected, enrolled, repository } from '@/cli/command.ts';
+import { base, connected, repository } from '@/cli/command.ts';
 import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
 import { operationFlag } from '@/cli/operation-flag.ts';
 import { line, lookOf, step } from '@/cli/render/look.ts';
@@ -15,7 +15,6 @@ import {
 	githubSecretNamePattern,
 } from '@/domain/credential-names.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
-import { streamEntries } from '@/domain/stream-name.ts';
 
 function securityKey(
 	ask: (prompt: { kind: 'password'; message: string }) => Promise<unknown>,
@@ -134,35 +133,34 @@ export const secrets = group('secrets').description('Store secret values and lis
 				flag.enum(['npm', 'cargo']).describe('Allow actions/publish to use this runtime grant only for new packages'),
 			)
 			.flag('secret-name', secretNameFlag.describe('GitHub secret name'))
-			.flag('environment', flag.string().describe('GitHub environment for environment delivery'))
+			.flag(
+				'environment',
+				flag.string().describe('GitHub job environment for runtime access or environment secret delivery'),
+			)
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);
 					const target = yield* step(
 						out,
 						`Reading ${look.pkg(args.repository)}`,
-						enrolled(client, args.repository),
-						found => `${look.pkg(found.name)} has ${Object.keys(found.configuration?.streams ?? {}).length} streams`,
+						client.call(routes.credentialsGrantTarget, {
+							repository: args.repository,
+							stream: flags.stream,
+							bootstrap: flags.bootstrap,
+						}),
+						({ name, stream, source }) => `Found stream ${stream} on ${look.pkg(name)} at ${source.defaultBranch}`,
 					);
-					const streams = streamEntries(target.configuration?.streams ?? {}).map(([name]) => name);
-					const [only, ...more] = streams;
-					const stream = flags.stream ?? (only && !more.length ? only : undefined);
-					if (!stream) {
-						return yield* Effect.fail(failure(
-							`${target.name} has streams ${streams.join(', ') || 'none'}`,
-							'STREAM_REQUIRED',
-							'Pass --stream',
-						));
-					}
+					const { stream } = target;
 					const secretName = flags['secret-name'];
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
 					line(
 						out,
-						`Granting ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}${scope}.`,
+						`Checking ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}${scope}.`,
 					);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
 						proof,
+						expectedSource: target.source,
 						selection: {
 							alias: args.alias,
 							repositoryId: target.id,

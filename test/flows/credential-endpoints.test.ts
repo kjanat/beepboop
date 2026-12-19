@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { runAction } from '@root/test/support/actions.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
+import { dispatchedPublishWorkflow, editableConfiguration, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Cause, Effect, Exit, Schema } from 'effect';
@@ -92,6 +92,43 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		grants: [{ alias: 'github:user:beepboop-by-kjanat', repositoryId: repository.id, delivery: 'runtime' }],
 		deliveries: [],
 	});
+});
+
+test('a manual Cargo bootstrap grant names the selected crate with publishing disabled', async () => {
+	const workflow = { file: 'publish.yml', publications: ['pkg:cargo/private-tool'] };
+	const repository = world.github.create('octo/tools', {
+		'Cargo.toml': '[package]\nname = "private-tool"\nversion = "1.0.0"\npublish = false\n',
+		'.github/workflows/publish.yml': dispatchedPublishWorkflow(
+			'Publish',
+			'main',
+			'begin',
+			'      - run: cargo publish\n',
+		),
+		'.github/beepboop.json': JSON.stringify({
+			managers: ['cargo', 'workflow'],
+			streams: { main: { release: { workflow } } },
+		}),
+	});
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	await world.sealCredential('crates-io');
+	await world.elevate();
+	const [status, message] = refusal(
+		await api('/api/credentials/grant', {
+			proof: 'proof',
+			selection: {
+				repositoryId: repository.id,
+				stream: 'main',
+				operation: releaseOperation,
+				alias: 'crates-io',
+				delivery: 'runtime',
+				bootstrap: 'cargo',
+			},
+		}),
+	);
+	expect(status).toBe(422);
+	expect(message).toContain('private-tool');
+	expect(message).toContain('publishing disabled');
 });
 
 test('workflow credential delivery refuses an alias the stream does not request before it reads the vault', async () => {

@@ -83,6 +83,7 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );
 const proof = Schema.optional(text);
+const grantSource = mutableStruct({ defaultBranch: text, sha, presets: mutableRecord(text, sha) });
 const gateChange = {
 	repositoryId: id,
 	stream: streamNameSchema,
@@ -554,12 +555,28 @@ export const routes = {
 		request: mutableStruct({ alias: text, proof }),
 		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
 	}),
+	credentialsGrantTarget: route({
+		method: 'POST',
+		path: '/api/credentials/grant/target',
+		auth: 'admin',
+		idempotent: true,
+		request: mutableStruct({
+			repository: text,
+			stream: Schema.optional(streamNameSchema),
+			bootstrap: GrantSelection.fields.bootstrap,
+		}),
+		response: mutableStruct({ id, name: text, stream: streamNameSchema, source: grantSource }),
+	}),
 	credentialsGrant: route({
 		method: 'POST',
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
+		request: mutableStruct({
+			selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }),
+			expectedSource: Schema.optional(grantSource),
+			proof,
+		}),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	grantsRevoke: route({

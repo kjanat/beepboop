@@ -117,6 +117,7 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/watched-packages/remove',
 		'POST /api/notifications/subscription',
 		'POST /api/credentials/deliver-secrets',
+		'POST /api/credentials/grant/target',
 		'POST /api/grants/revoke',
 		'GET /api/v1/changes',
 		'POST /api/v1/admin/reindex',

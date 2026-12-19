@@ -22,7 +22,6 @@ export interface CredentialEndpoints {
 	readonly deliveries: SecretDeliveryStore;
 	readonly vault: Vault;
 	readonly writer: SecretWriter;
-	readonly readyRepository: (id: number) => Effect.Effect<ReadyRepository, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
 }
 
@@ -73,10 +72,10 @@ export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: 
 
 export const grantCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	selection: GrantSelection & { readonly repositoryId: number },
+	ready: ReadyRepository,
+	selection: GrantSelection,
 	actor: Actor,
 ) {
-	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	let grant = yield* configuredGrant(ready, selection);
 	if ((yield* endpoints.credentials.activeVersion(grant.alias)) === undefined) {
 		return yield* precondition('Store a value under this credential alias before granting access');
