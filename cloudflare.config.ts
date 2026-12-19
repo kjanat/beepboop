@@ -8,7 +8,7 @@ export default defineConfig({
 	worker: {
 		name: workerName,
 		compatibilityDate: '2026-10-20',
-		compatibilityFlags: ['nodejs_compat', 'enable_abortsignal_rpc', 'enable_request_signal', 'fetch_redirect_error'],
+		compatibilityFlags: ['nodejs_compat', 'enable_abortsignal_rpc', 'enable_request_signal'],
 		entrypoint: 'src/index.ts',
 		workersDev: false,
 		previewUrls: false,
