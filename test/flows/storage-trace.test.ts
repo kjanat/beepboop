@@ -7,6 +7,7 @@ import { withEnvironment } from '@root/test/support/process.ts';
 import { startTrace, testFile } from '@root/test/support/storage-trace.ts';
 import { epoch, World } from '@root/test/support/world.ts';
 import { cliToken } from '@/auth/session-secrets.ts';
+import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
 const traceFile = 'test-flows-storage-trace.test.ts.trace';
@@ -73,6 +74,42 @@ test('a world cleans up when trace publication fails', () =>
 			expect(globalThis.fetch).toBe(originalFetch);
 			expect(Date.now()).not.toBe(epoch);
 			await expect(coordinator.exportJournal()).rejects.toThrow('ManagedRuntime disposed');
+		});
+	}));
+
+test('a world waits for all coordinators and reports both trace and disposal failures', () =>
+	inTemp(async temp => {
+		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: temp }, async () => {
+			const world = await World.create('test/flows/example:case.test.ts');
+			const { object: failing } = world.coordinators.instance('1');
+			const { object: waiting } = world.coordinators.instance('2');
+			const coordinatorError = new Error('Coordinator runtime disposal failed');
+			const release = Promise.withResolvers<void>();
+			const dispose = AutomationCoordinator.dispose;
+			// World.dispose restores Bun mocks before disposing coordinators.
+			AutomationCoordinator.dispose = coordinator => {
+				if (coordinator === failing) throw coordinatorError;
+				return release.promise;
+			};
+
+			const disposal = world.dispose();
+			const settled = disposal.then(() => true, () => true);
+			try {
+				expect(await Promise.race([settled, Bun.sleep(0).then(() => false)])).toBe(false);
+				release.resolve();
+				await expect(disposal).rejects.toMatchObject({
+					name: 'AggregateError',
+					errors: [
+						expect.objectContaining({ message: expect.stringContaining('Invalid storage trace filename') }),
+						expect.objectContaining({ message: 'Failed to dispose AutomationCoordinator:1', cause: coordinatorError }),
+					],
+				});
+			} finally {
+				release.resolve();
+				await settled;
+				AutomationCoordinator.dispose = dispose;
+				await Promise.all([dispose(failing), dispose(waiting)]);
+			}
 		});
 	}));
 
