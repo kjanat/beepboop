@@ -101,6 +101,10 @@ the granted value, even through another action. Restrict the grant with
 `--workflow`, `--ref` or `--environment` as needed. Pull request head runs
 are ineligible.
 
+A workflow grant has its own scope, including during a release execution.
+Removing an alias from a release stream leaves the workflow grant in effect.
+Revoke or narrow the workflow grant to change which jobs can read the alias.
+
 ## Inputs
 
 All inputs are optional. Omit them to request automatic registry authentication.

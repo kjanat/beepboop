@@ -14,6 +14,8 @@ beepboop secrets grant octo/cli TYPESAFE_API_KEY --workflow triage.yml
 To cover every current and future repository under `octo`, use `'octo/*'`
 in place of `octo/cli`. Only grant the key to workflows you trust. Any
 matching job with `id-token: write` can request it.
+Use `--ref refs/heads/main` on the grant to restrict it to `main`.
+Changing release configuration leaves this workflow grant in effect.
 
 ```yaml
 name: Triage

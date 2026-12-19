@@ -163,8 +163,16 @@ Worker deployment and Actions publication run independently. To use regular
 write grants for claimed npm packages and crates, deploy the Worker and wait
 for **Verify and publish Actions** to finish. Update pinned `actions/publish`
 references to a revision that sends `registryToken: true` alongside the
-package URL (`purl`). The runner sets this flag automatically. Verify the
-upgrade on a representative publication.
+package URL (`purl`). The runner sets this flag automatically. Remove the
+npm or Cargo alias mapping from `credential-env` or its deprecated
+`credentials` input when switching that registry to write grants. Explicit
+registry mappings take precedence. Keep mappings for credentials the job
+still uses.
+
+Verify the selected token with a representative publication. The runner
+prefers an eligible write token, then first-publication authentication if
+the package is unpublished. If the registry rejects a selected token,
+replace the token or revoke the grant before retrying the publication.
 
 Older runners omit the flag and read only `bootstrap`. Keep their bootstrap
 grants in place for first publications. Even when a regular write grant also
