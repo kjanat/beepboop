@@ -1,0 +1,234 @@
+---
+import Arrow from '@/components/Arrow.astro';
+import Badge from '@/components/Badge.astro';
+import CancelRelease from '@/components/CancelRelease.astro';
+import Commit from '@/components/Commit.astro';
+import ExecutionCard from '@/components/ExecutionCard.astro';
+import Field from '@/components/Field.astro';
+import Publications from '@/components/Publications.astro';
+import RecoverForm from '@/components/RecoverForm.astro';
+import RepositoryPicker from '@/components/RepositoryPicker.astro';
+import { routes } from '@/contract/routes.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
+import { stopNotice } from '@/domain/release-stop.ts';
+import type { ViewOf } from '@/server/loaders.ts';
+import { sectionPages } from '@/server/sections.ts';
+import { runsPage } from '@/server/views/executions.ts';
+import { cancelledPublicationNotice } from '@/server/views/tone.ts';
+
+type Props = { data: ViewOf<'executions'> };
+
+const { data } = Astro.props;
+const page = runsPage(data);
+const { selected, executions } = data;
+const choices = data.repositories.map(name => ({ name, value: name }));
+const columns = ['Package group', 'Version', 'Task', 'Progress'];
+const sync = recoveryActionLabels.reconcile;
+---
+<section
+	aria-label="Workflow runs"
+	data-executions-repository={selected}
+	data-executions-latest={page.updated}
+>
+	{choices.length > 1 && (
+		<form
+			action={sectionPages.executions.path}
+			method="get"
+			class="repository-filter"
+		>
+			<RepositoryPicker
+				name="repository"
+				id="executions-repository"
+				empty="All repositories"
+				repositories={choices}
+				{selected}
+			/>
+			<button type="submit">Filter runs</button>
+		</form>
+	)}
+
+	{!executions.readable.length && !executions.unreadable.length && (
+		<article class="empty">
+			<h2>No runs yet</h2>
+			<p>
+				Prepare a release or connect an existing release workflow to start
+				tracking its results.
+			</p>
+			<a href={sectionPages.releases.path}>Prepare a release →</a>
+		</article>
+	)}
+
+	{executions.unreadable.map(({ id, repositoryId, error }) => (
+		<article {id} class="execution-card">
+			<header class="section-heading">
+				<hgroup>
+					<p class="eyebrow">Repository {repositoryId}</p>
+					<h2>Run <code>{id.slice(0, 12)}</code></h2>
+				</hgroup>
+				<Badge label="record unreadable" tone="error" />
+			</header>
+			<pre>{error}</pre>
+		</article>
+	))}
+
+	{page.stops.map(({ run, progress }) => (
+		<article class="execution-card">
+			<header class="section-heading">
+				<h2>
+					{run.repository} / {run.stream} ·
+					{run.version ?? run.sourceSha.slice(0, 12)}
+				</h2>
+				<Badge label="Needs attention" tone="warn" />
+			</header>
+			<p class="notice">{stopNotice(progress)}</p>
+			{progress.phase === 'unconfirmed' && (
+				<form
+					action={routes.executionsCancel.path}
+					method="post"
+					data-action="cancel"
+				>
+					<input name="scope" type="hidden" value="finish">
+					<input name="id" type="hidden" value={run.id}>
+					<button type="submit">Finish cancellation</button>
+				</form>
+			)}
+		</article>
+	))}
+
+	{page.sets.map(set => (
+		<article class="execution-card">
+			<header class="section-heading">
+				<hgroup>
+					<p class="eyebrow">{set.repository}</p>
+					<h2>Monorepo release</h2>
+				</hgroup>
+				<Badge {...set.badge} />
+			</header>
+			<p>{set.complete} of {set.total} runs complete.</p>
+			<dl class="fields metadata">
+				<Field label="Source">
+					<Commit
+						label="Open source commit on GitHub"
+						sha={set.sourceSha}
+						repository={set.repository}
+					/>
+				</Field>
+			</dl>
+			<div class="table-scroll">
+				<table aria-label={`Release tasks for ${set.repository}`}>
+					<thead>
+						<tr>{columns.map(column => <th scope="col">{column}</th>)}</tr>
+					</thead>
+					<tbody>
+						{set.rows.map(({ id, group, version, task, pkg, progress }) => (
+							<tr>
+								<td>{group}</td>
+								<td>{version}</td>
+								<td>
+									{task} <Arrow label={`Show the ${task}`} href={`#${id}`} />
+									{pkg && <small><code>{pkg}</code></small>}
+								</td>
+								<td>{progress}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			{set.cancelledAfterPublication && (
+				<p class="notice">{cancelledPublicationNotice}</p>
+			)}
+			{set.error && <p class="notice">{set.error}</p>}
+			{set.cancellable && (
+				<div class="actions">
+					<RecoverForm
+						recovery="reconcile"
+						label={`${sync} for the ${set.repository} release set`}
+						id={set.recoveryId}
+					>
+						{sync}
+					</RecoverForm>
+					<CancelRelease target={set.target} id={set.recoveryId} />
+				</div>
+			)}
+			<details>
+				<summary>Release set details</summary>
+				<dl class="fields">
+					<Field label="Release set ID"><code>{set.id}</code></Field>
+				</dl>
+			</details>
+		</article>
+	))}
+
+	{page.releases.map(({ release, view, fold, attempts, cancellable, target }) =>
+		view ? (
+		 <article class="execution-card release-pipeline">
+			 <header class="section-heading">
+				 <hgroup>
+					 <p class="eyebrow">{release.repository} / {release.stream}</p>
+					 <h2>Version {release.version}</h2>
+				 </hgroup>
+				 <Badge {...view.status} />
+			 </header>
+			 {release.cancelledAfterPublication && (
+				 <p class="notice">{cancelledPublicationNotice}</p>
+			 )}
+			 <ol aria-label="Release stages" class="pipeline">
+				 {view.stages.map(({ tone, execution, operation, note, runHref }) => (
+					 <li data-tone={tone}>
+						 <span aria-hidden="true" class="stage-dot" data-tone={tone}></span>
+						 <span class="stage-text">
+							 {execution ? <a href={`#${execution.id}`}>{operation}</a> : (
+									<span>{operation}</span>
+								)}
+							 <small>
+								 {note}
+								 {runHref && (
+									 <Arrow
+										 label={`Open the ${operation} workflow run on GitHub`}
+										 href={runHref}
+									 />
+								 )}
+							 </small>
+						 </span>
+					 </li>
+				 ))}
+			 </ol>
+			 {cancellable && <CancelRelease {target} id={release.latest.id} />}
+			 <details data-fold={fold} open={view.open} class="release-detail">
+				 <summary class="release-summary">Publications and runs</summary>
+				 <Publications
+					 parents={data.platformParents?.get(release.latest.repositoryId)}
+					 version={release.version}
+					 rows={view.publications}
+				 />
+				 {attempts.map(({ card, open, task, tone, label }) => (
+					 <details
+						 data-fold={`execution:${card.execution.id}`}
+						 {open}
+						 class="stage-detail"
+					 >
+						 <summary class="stage-summary">
+							 {task} <Badge {tone} {label} />
+						 </summary>
+						 <ExecutionCard {...card} />
+					 </details>
+				 ))}
+			 </details>
+		 </article>
+	 ) : release.executions.map(run => (
+		 <ExecutionCard {...page.card(run)}>
+			 {cancellable && <CancelRelease {target} id={run.id} />}
+		 </ExecutionCard>
+	 ))
+	)}
+
+	{page.history.length > 0 && (
+		<details
+			data-fold={`workflow-history:${selected ?? ''}`}
+			class="execution-history"
+		>
+			<summary>Workflow history</summary>
+			{page.history.map(props => <ExecutionCard {...props} />)}
+		</details>
+	)}
+</section>

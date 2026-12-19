@@ -1,0 +1,271 @@
+---
+import Arrow from '@/components/Arrow.astro';
+import Badge from '@/components/Badge.astro';
+import Commit from '@/components/Commit.astro';
+import Field from '@/components/Field.astro';
+import Icon from '@/components/Icon.astro';
+import Publications from '@/components/Publications.astro';
+import RecoverForm from '@/components/RecoverForm.astro';
+import RecoverySetup from '@/components/RecoverySetup.astro';
+import Time from '@/components/Time.astro';
+import { routes } from '@/contract/routes.ts';
+import { recoveryActionLabels } from '@/contract/views.ts';
+import { packageLabel } from '@/domain/package-label.ts';
+import { checkChoices } from '@/domain/release-gates.ts';
+import { githubHref } from '@/publication/domain/links.ts';
+import { observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
+import { executionStateLabel } from '@/release/domain/summaries.ts';
+import { executionCard } from '@/server/views/executions.ts';
+import { executionLabel, runTone } from '@/server/views/tone.ts';
+
+interface Props {
+	execution: Execution;
+	now: number;
+	grouped?: boolean;
+	historical?: boolean;
+	parents?: ReadonlyMap<string, string | undefined> | undefined;
+	tagDispatch?: ReadonlySet<string> | undefined;
+}
+
+const { execution: run, now, grouped, historical = false } = Astro.props;
+const { id, repository, stream, version, runId } = run;
+const { sourceSha, workflowSha } = run;
+const view = executionCard(run, now, historical);
+const status = executionStateLabel(run, historical);
+const notices = [
+	view.autoMerge,
+	view.until
+	&& `Publishes after ${view.until} to stay within the registry's publish rate limit.`,
+];
+const publications = { rows: view.publications, parents: Astro.props.parents };
+const commits = [
+	['Configuration commit', run.configurationSha],
+	['Workflow commit', workflowSha],
+] as const;
+const githubRun = (number: number) =>
+	githubHref(repository, 'actions', 'runs', String(number));
+const file = run.workflow?.file;
+const latest = file && githubHref(repository, 'actions', 'workflows', file);
+const pinned = file && workflowSha
+	&& githubHref(repository, 'blob', workflowSha, '.github/workflows', file);
+const external = { target: '_blank', rel: 'noopener noreferrer' };
+const commit = (sha: string, subject: string) => ({
+	repository,
+	sha,
+	label: `Open ${subject.toLowerCase()} on GitHub`,
+});
+const post = (name: string, action: string) => ({
+	'data-action': name,
+	method: 'post',
+	action,
+} as const);
+const scope = { 'data-repository-id': run.repositoryId, 'data-stream': stream };
+const publish = { id, sourceSha, force: 'false', queue: 'false' };
+const checks = view.approving ? [] : (run.waitedChecks ?? []).map(check => ({
+	'data-release-check': check.checkName,
+	'data-check-source': check.checkSource,
+	text: check.message.replace(/^(?:Waiting for check |Check failed: )/, ''),
+	href: check.runId && githubRun(check.runId),
+}));
+const choices = {
+	rerun: ['Rerun jobs and publish if they pass', 'Only failed jobs rerun'],
+	skip: ['Skip checks once', 'Ignore blocking checks for this release'],
+	always: [
+		`Always skip these checks on ${stream}`,
+		'Applies to future releases',
+	],
+};
+const available = checkChoices.filter(c => c !== 'rerun' || view.rerunnable);
+const setup = file && observedReleaseRecovery(run)
+	&& !Astro.props.tagDispatch?.has(file);
+const recoveries = [
+	view.retryable && 'retry',
+	view.redispatchable && (setup ? 'setup' : 'redispatch'),
+	view.reconcilable && 'reconcile',
+] as const;
+---
+<article {id} class="execution-card">
+	{!grouped && (
+		<header class="section-heading">
+			<div>
+				<p class="eyebrow">{repository} / {stream}</p>
+				<h2>{version ? `Version ${version}` : 'Workflow run'}</h2>
+			</div>
+			<Badge label={status} tone={runTone(run)} />
+		</header>
+	)}
+	{view.note && !(grouped && view.note === status)
+		&& <p title={view.wait?.detail} class="execution-note">{view.note}</p>}
+	{notices.map(text => text && <p class="notice">{text}</p>)}
+	<dl class="fields metadata">
+		{!grouped && <Field label="Task">{executionLabel(run.operation)}</Field>}
+		{run.package && (
+			<Field label="Package">{packageLabel(run.package.id)}</Field>
+		)}
+		<Field label={view.approving ? 'Publish from' : 'Commit'}>
+			<Commit {...commit(sourceSha, 'commit')} />
+		</Field>
+		<Field label="Updated"><Time value={run.updatedAt} /></Field>
+		{view.release && (
+			<Field label="Release">
+				<code>{view.release.tag}</code>
+				<Arrow href={view.release.href} label="Open release on GitHub" />
+			</Field>
+		)}
+		{runId && (
+			<Field label="GitHub workflow run">
+				<code>{runId}</code>
+				<Arrow href={githubRun(runId)} label="Open the GitHub workflow run" />
+			</Field>
+		)}
+		{view.approving && !runId && file && (
+			<Field label="Release workflow">
+				<a href={latest}>{file}</a> · Not dispatched yet
+			</Field>
+		)}
+	</dl>
+	{view.preparationUrl && (
+		<a href={view.preparationUrl} class="button">
+			{historical ? 'View' : 'Review'} version PR <Icon name="external" />
+		</a>
+	)}
+	{!grouped && <Publications {...publications} {version} />}
+	{!grouped && view.missing.length > 0 && (
+		<div class="notice">
+			<p>Still to publish</p>
+			<ul class="inline-list">
+				{view.missing.map(id => <li>{packageLabel(id)}</li>)}
+			</ul>
+		</div>
+	)}
+
+	{checks.length > 0 && (
+		<details data-release-check-history={!historical || undefined}>
+			<summary>Checks this release waited for</summary>
+			<form {...scope}>
+				<ul class="approval-status">
+					{checks.map(({ text, href, ...attributes }) => (
+						<li {...attributes}>
+							{href ? <a {href}>{text}</a> : text}
+						</li>
+					))}
+				</ul>
+			</form>
+		</details>
+	)}
+	{view.approving && (
+		<form
+			{...post('publish', routes.executionsPublish.path)}
+			{...scope}
+			data-repository={repository}
+			data-automatic={view.automatic ? 'true' : undefined}
+		>
+			{Object.entries(publish).map(([name, value]) => (
+				<input type="hidden" {name} {value} disabled={name === 'queue'}>
+			))}
+			<ul class="approval-status" aria-live="polite">
+				<li>Checking the commit signature and checks…</li>
+			</ul>
+			<button class="primary" hidden={view.automatic} disabled>
+				Publish {version ?? 'this commit'}
+			</button>
+		</form>
+	)}
+	{view.checksStop && (
+		<form class="actions" {...post('checks', routes.executionsChecks.path)}>
+			<input type="hidden" name="id" value={id}>
+			{available.map(value => {
+				const [text, title] = choices[value];
+				const primary = value === 'rerun';
+				return (
+				 <button name="choice" {value} {title} class:list={{ primary }}>
+					 {text}
+				 </button>
+			 );
+			})}
+		</form>
+	)}
+
+	<div class="recovery-actions">
+		{recoveries.map(recovery => {
+			if (!recovery) return null;
+			if (recovery === 'setup') return <RecoverySetup {id} />;
+			const action = recoveryActionLabels[recovery];
+			const retry = recovery === 'retry';
+			const detail = retry && view.redispatchable && file;
+			const source = commit(sourceSha, 'source commit');
+			return (
+			 <RecoverForm {id} {recovery} label={`${action} for ${view.name}`}>
+				 <Fragment slot="detail">
+					 {retry && run.releaseCancelledBy && (
+						 <p>
+							 Retry allows new runs for this release. Retry other cancelled
+							 runs separately.
+						 </p>
+					 )}
+					 {detail && (
+						 <p>
+							 {runId ? (
+								 <a {...external} href={githubRun(runId)}>Retry failed jobs from
+									 run #{runId}</a>
+							 ) : 'Start a new run.'}
+							 <br>
+							 {pinned ? <a {...external} href={pinned}>{file}</a> : (
+									<code>{file}</code>
+								)}
+							 {workflowSha && (
+								 <> at <Commit {...commit(workflowSha, 'workflow commit')} /></>
+							 )}
+						 </p>
+					 )}
+					 {recovery === 'redispatch' && (
+						 <p>
+							 Start a new run for <Commit {...source} />.
+							 {file && (
+								 <><br>Latest <a {...external} href={latest}>{file}</a></>
+							 )}
+						 </p>
+					 )}
+					 {recovery === 'reconcile' && (
+						 <p>Check whether GitHub started the run.</p>
+					 )}
+				 </Fragment>
+				 {action}
+			 </RecoverForm>
+		 );
+		})}
+	</div>
+	{!historical && <slot />}
+	{view.cancellable && (
+		<form {...post('cancel', routes.executionsCancel.path)}>
+			<input type="hidden" name="id" value={id}>
+			<button aria-label={`Cancel run for ${view.name}`}>Cancel run</button>
+		</form>
+	)}
+	<details data-fold={`execution-details:${id}`}>
+		<summary aria-label={`Run details for ${view.name}`}>Run details</summary>
+		{grouped && <Publications {...publications} />}
+		<dl>
+			{commits.map(([label, sha]) => (
+				<>
+					<dt>{label}</dt>
+					<dd>
+						{sha ? (
+							<Commit full {...commit(sha, label)} />
+						) : view.workflowCommit}
+					</dd>
+				</>
+			))}
+			<dt>Run attempt</dt>
+			<dd>{run.runAttempt ?? 'Not started'}</dd>
+		</dl>
+		{run.artifacts.length > 0 && (
+			<ul class="artifact-list">
+				{run.artifacts.map(({ name, digest }) => (
+					<li>{name}<code>{digest}</code></li>
+				))}
+			</ul>
+		)}
+	</details>
+</article>
