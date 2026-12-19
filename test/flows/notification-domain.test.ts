@@ -89,42 +89,44 @@ test('a retryable outcome retries until the queue budget ends, then fails', () =
 	expect(deliveryDecision({ state: 'delivered' }, 5)).toEqual({ kind: 'settle', record: { state: 'delivered' } });
 });
 
-test.each([301, 302, 303, 307, 308])('a %i webhook redirect delivers the POST with its event ID', async status => {
-	let received: unknown;
+test.each([301, 302, 303])('a successful GET after HTTP %i does not confirm webhook delivery', async status => {
+	const requests: unknown[] = [];
 	using server = Bun.serve({
 		hostname: '127.0.0.1',
 		port: 0,
-		routes: {
-			'/hook': () => new Response(null, { status, headers: { Location: '/events' } }),
-			'/events': {
-				GET: () => new Response('OK'),
-				POST: async request => {
-					received = { key: request.headers.get('Idempotency-Key'), body: await request.json() };
-					return new Response(null, { status: 204 });
-				},
-			},
+		async fetch(request) {
+			const path = new URL(request.url).pathname;
+			if (path === '/hook') return Response.redirect(new URL('/events', request.url), 307);
+			if (path === '/events') {
+				requests.push({
+					path,
+					method: request.method,
+					eventId: request.headers.get('Idempotency-Key'),
+					body: await request.json(),
+				});
+				return Response.redirect(new URL('/receipt', request.url), status);
+			}
+			requests.push({ path, method: request.method, body: await request.text() });
+			return new Response('OK');
 		},
 	});
-	const poster = fetchNotificationPoster(fetch);
-	expect(await Effect.runPromise(poster.post('http', new URL('/hook', server.url), payload))).toEqual({
-		kind: 'responded',
-		status: 204,
-	});
-	expect(received).toEqual({ key: payload.id, body: payload });
-});
-
-test('a late redirect cannot start another POST after the delivery lease expires', async () => {
-	const requests: string[] = [];
-	const poster = fetchNotificationPoster(async (input, init) => {
-		requests.push(String(input));
-		const signal = init?.signal;
-		if (!signal || requests.length > 1) return new Response(null, { status: 204 });
-		await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-		return Response.redirect('https://example.test/events', 302);
-	});
-	const url = new URL('https://example.test/hook');
-	expect(await Effect.runPromise(poster.post('http', url, payload, 5))).toEqual({ kind: 'unreachable' });
-	expect(requests).toEqual([url.href]);
+	const hook = 'https://example.test/hook';
+	const result = await Effect.runPromise(send(
+		{
+			credentials: { reveal: () => Effect.succeed(hook) },
+			poster: fetchNotificationPoster((input, init) =>
+				fetch(String(input) === hook ? new URL('/hook', server.url) : input, init)
+			),
+			remainingLease: () => Effect.succeed(60_000),
+		},
+		delivery,
+		destination,
+	));
+	expect(requests).toEqual([
+		{ path: '/events', method: 'POST', eventId: payload.id, body: payload },
+		{ path: '/receipt', method: 'GET', body: '' },
+	]);
+	expect(result).toEqual({ state: 'failed', problem: { kind: 'http-status', status } });
 });
 
 test('the HTTP poster renders Slack messages and reports an unreachable endpoint', async () => {
