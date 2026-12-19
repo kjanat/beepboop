@@ -1,17 +1,13 @@
 import { Array as Arr } from 'effect';
-import type { Status, Tone } from '@/contract/views.ts';
+import type { Tone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
-import {
-	activeStates,
-	inFlightStates,
-	settledStates,
-	statesWaitingForDispatch,
-} from '@/domain/execution-state-groups.ts';
+import { inFlightStates, settledStates, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
+import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { waitingCheckNames } from '@/domain/release-gates.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
@@ -26,184 +22,250 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
-import type { ReleaseSummary } from '@/release/domain/summaries.ts';
-import { byAge, checksPolicy, executionStateLabel, publishesAutomatically } from '@/release/domain/summaries.ts';
+import type { CompletedRelease, ReleaseSummary } from '@/release/domain/summaries.ts';
+import {
+	byAge,
+	checksPolicy,
+	executionStateLabel,
+	isReleaseExecution,
+	publishesAutomatically,
+	releaseAttention,
+	releaseSetSummaries,
+	releaseSummaries,
+} from '@/release/domain/summaries.ts';
+import type { ViewOf } from '@/server/loaders.ts';
 import { packageDisplayName } from '@/server/package-name.ts';
-import { releaseStatus, runTone, shownReason } from '@/server/views/tone.ts';
+import {
+	executionLabel,
+	releaseSetLabels,
+	releaseSetTone,
+	releaseStatus,
+	runTone,
+	shownReason,
+} from '@/server/views/tone.ts';
 
-export function isReleaseExecution(execution: Execution): boolean {
-	return execution.operation === prepareOperation || execution.operation === releaseOperation
-		|| Boolean(
-			execution.releaseSet || execution.release || execution.publications.length || execution.workflow?.refs
-				|| execution.workflow?.publications?.length,
-		)
-		|| (execution.refNamespace === 'tags' && execution.version !== undefined
-			&& execution.workflow?.publications === undefined);
-}
-
-export function dashboardRuns(executions: readonly Execution[]) {
-	const history = new Set<Execution>();
-	const completed = new Set<Execution>();
-	const versioned = executions.filter(run => run.version && !run.releaseSet && !run.releaseStopScope);
-	for (const runs of Object.values(Arr.groupBy(versioned, releaseScope))) {
-		if (runs.some(run => run.stopProgress)) continue;
-		const original = runs.sort((a, b) => byAge(b, a)).find(run =>
-			run.operation === releaseOperation && run.state === 'succeeded'
-		);
+export function dashboard(
+	executions: readonly Execution[],
+	repositories: readonly RepositoryRecord[],
+	completions: readonly CompletedRelease[],
+	failureCutoff = -Infinity,
+) {
+	const archived = new Set<Execution>();
+	const published = new Set<Execution>();
+	const workflows = executions.filter(run => !isReleaseExecution(run));
+	const workflow = (run: Execution) =>
+		JSON.stringify([run.repositoryId, run.stream, run.operation, run.workflow?.file]);
+	for (const runs of Object.values(Arr.groupBy(workflows, workflow))) {
+		const latest = Arr.lastNonEmpty(runs.sort(byWorkflowRun));
+		for (const run of runs) {
+			if (run.stopProgress || !settledStates.includes(run.state)) continue;
+			if (run.state === 'succeeded' || (run.workflow?.mode === 'observe' && run !== latest)) archived.add(run);
+		}
+	}
+	const versioned = executions.filter(run =>
+		run.version && !run.releaseSet && !run.releaseStopScope && !archived.has(run)
+	);
+	for (const group of Object.values(Arr.groupBy(versioned, releaseScope))) {
+		if (!group.some(run => run.state === 'cancelled') || group.some(run => run.stopProgress)) continue;
+		const retries = group.filter(run => run.state !== 'succeeded');
+		const successes = group.filter(run => run.state === 'succeeded');
+		const original = successes.sort(byAge).reverse().find(run => run.operation === releaseOperation);
 		const required = original?.configuration.streams[original.stream]?.mustPublish;
-		if (!original || !required?.length) continue;
-		const successful = runs.filter(run => run.state === 'succeeded');
-		const published = successful.filter(run => run.sourceSha === original.sourceSha)
-			.flatMap(run => run.publications.filter(entry => entry.outcome === 'succeeded'));
+		if (!original || !required?.length || !retries.some(run => run.operation === releaseOperation)) continue;
+		const receipts = successes.filter(run => run.sourceSha === original.sourceSha).flatMap(run => run.publications);
 		if (
 			!required.every(id =>
-				published.some(entry => entry.version === original.version && matchesPublication(id, entry))
+				receipts.some(p => p.outcome === 'succeeded' && p.version === original.version && matchesPublication(id, p))
 			)
 		) continue;
-		const retries = runs.filter(run => run.state !== 'succeeded');
-		if (!retries.some(run => run.operation === releaseOperation)) continue;
-		const commits = new Set(successful.map(run => run.sourceSha));
 		if (
 			!retries.every(run =>
-				run.createdAt > original.createdAt && !commits.has(run.sourceSha)
+				run.createdAt > original.createdAt && !successes.some(other => other.sourceSha === run.sourceSha)
 				&& run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
-				&& run.publications.every(entry => entry.outcome === 'cancelled' || entry.outcome === 'skipped')
+				&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped')
 			)
 		) continue;
-		for (const retry of retries) history.add(retry);
-		for (const run of successful) completed.add(run);
+		for (const run of retries) archived.add(run);
+		for (const run of successes) published.add(run);
 	}
-	// A release-wide stop also marks already successful runs and rewrites their update times.
-	const current = executions.filter(run => !history.has(run)).map(run =>
-		completed.has(run) && run.releaseCancelledBy ? { ...run, releaseCancelledBy: undefined } : run
+	// A release-wide stop also marks successful runs. Ignore that marker only
+	// when the cancelled retry left the already published release untouched.
+	const current = executions.filter(run => !archived.has(run)).map(run =>
+		published.has(run) && run.releaseCancelledBy ? { ...run, releaseCancelledBy: undefined } : run
 	);
-	return { current, history };
-}
-
-function byWorkflowRun(a: Execution, b: Execution): number {
-	if (a.runCreatedAt !== undefined && b.runCreatedAt !== undefined && a.runCreatedAt !== b.runCreatedAt) {
-		return a.runCreatedAt - b.runCreatedAt;
+	const attention = releaseAttention(current, completions, repositories);
+	for (const run of current) {
+		if (
+			run.updatedAt <= failureCutoff && !run.cancelledBy && !run.releaseCancelledBy && !run.stopProgress
+			&& (run.state === 'failed' || run.state === 'cancelled')
+		) attention.needing.delete(run.id);
 	}
-	const aId = a.trigger.kind === 'observed' ? a.trigger.runId : a.runId;
-	const bId = b.trigger.kind === 'observed' ? b.trigger.runId : b.runId;
-	return aId !== undefined && bId !== undefined && aId !== bId ? aId - bId : byAge(a, b);
-}
-
-export function workflowHistory(executions: readonly Execution[], needing: ReadonlySet<string>) {
-	const latest = new Map<string, Execution>();
-	const observed = new Map<Execution, string>();
-	for (const execution of executions) {
-		if (execution.workflow?.mode !== 'observe' || isReleaseExecution(execution)) continue;
-		const key = JSON.stringify([
-			execution.repositoryId,
-			execution.stream,
-			execution.operation,
-			execution.workflow.file,
-		]);
-		observed.set(execution, key);
-		const current = latest.get(key);
-		if (!current || byWorkflowRun(current, execution) < 0) latest.set(key, execution);
+	const releases: ReleaseSummary[] = [];
+	for (const release of releaseSummaries(current, repositories, attention)) {
+		if (release.executions.length) releases.push(release);
+		else for (const run of release.attempts) archived.add(run);
 	}
-	return new Set(executions.filter(execution => {
-		if (!settledStates.includes(execution.state) || isReleaseExecution(execution)) return false;
-		const key = observed.get(execution);
-		if (key === undefined) return !needing.has(execution.id);
-		return execution.state === 'succeeded' || latest.get(key) !== execution;
-	}));
-}
-
-export function waitingUntil(execution: Execution, now: number): string | undefined {
-	return execution.notBefore !== undefined && execution.notBefore > now
-			&& statesWaitingForDispatch.includes(execution.state)
-		? formatTime(execution.notBefore)
-		: undefined;
-}
-
-export function progress(execution: Execution, now: number): string {
-	const until = waitingUntil(execution, now);
-	return until ? `waiting until ${until}` : executionStateLabel(execution);
-}
-
-function publicationName(execution: Execution, publication: Execution['publications'][number]): string {
-	if (!publication.id.startsWith('refs:')) return packageDisplayName(publication);
-	const parsed = safeDecode(semVer, publication.version);
-	return `tag ${
-		parsed.success ? tagFor(execution.workflow?.refs ?? defaultTagPolicy, parsed.data) : publication.version
-	}`;
-}
-
-function publicationHref(
-	execution: Execution,
-	publication: Pick<Publication, 'manager' | 'name' | 'version'>,
-	published: boolean,
-): string | undefined {
-	const destination = managerSpec(publication.manager).destinations?.primary;
-	if (!destination) return undefined;
-	const version = published ? publishedVersion(publication.manager, publication.version) : undefined;
-	return registryHref(destination, publication.name, version, execution.repository);
-}
-
-function releaseLink(execution: Execution): { tag: string; href: string } | undefined {
-	const tag = execution.state === 'succeeded' ? releaseTag(execution) : undefined;
-	return tag ? { tag, href: githubHref(execution.repository, 'releases', 'tag', tag) } : undefined;
-}
-
-function stateNote(execution: Execution): string | undefined {
-	switch (execution.state) {
-		case 'verifying':
-			return 'The workflow finished. Beepboop is waiting for the registries to show every publication.';
-		case 'succeeded':
-			return 'Run complete.';
-		default:
-			return undefined;
-	}
-}
-
-export function executionCard(execution: Execution, now: number) {
-	const approving = execution.state === 'awaiting-approval';
-	const automatic = publishesAutomatically(execution);
-	const preparation = execution.preparation?.result;
-	const reason = approving && waitingCheckNames(execution).length ? undefined : shownReason(execution.reason);
-	const origin = execution.started
-		? [`Started from ${startOriginLabels[execution.started.via]}.`]
-		: execution.approvedBy === mergeApprover
-		? ['You merged the version PR.']
-		: [];
-	const wait = automatic
-		? {
-			fact: reason ?? 'The release workflow will start automatically once checks pass.',
-			detail: [...origin, `${checksPolicy}.`].join(' '),
-		}
-		: undefined;
-	const shownFailure = execution.state !== 'succeeded' || execution.reason === runFailedNote ? reason : undefined;
 	return {
-		name: [execution.repository, execution.stream, execution.operation, execution.version].filter(Boolean).join(' '),
-		until: waitingUntil(execution, now),
-		approving,
-		automatic,
-		missing: missingPublications(execution),
+		releases,
+		history: executions.filter(run => archived.has(run)),
+		waiting: current.filter(run => attention.needing.has(run.id)),
+		sets: releaseSetSummaries(current, repositories, attention),
+	};
+}
+
+/** All interactive controls refer to the current attempt, never a folded replacement. */
+export function runsPage(
+	{ executions: { readable }, now, inventory = [], completed = [], platformParents, tagDispatch }: ViewOf<'executions'>,
+) {
+	const board = dashboard(readable, inventory, completed);
+	const card = (execution: Execution, grouped = false) => ({
+		execution,
+		now,
+		grouped,
+		parents: grouped ? undefined : platformParents?.get(execution.repositoryId),
+		tagDispatch: tagDispatch?.get(execution.repositoryId),
+	});
+	const stops = new Map(
+		readable.flatMap(run =>
+			run.stopProgress ? [[releaseScope(run), { run, progress: run.stopProgress }] as const] : []
+		),
+	);
+	const sets = board.sets.map(set => ({
+		...set,
+		badge: { tone: releaseSetTone[set.state], label: releaseSetLabels[set.state] },
+		target: `all package groups in ${set.repository} at ${set.sourceSha.slice(0, 12)}`,
+		rows: set.executions.map(run => ({
+			id: run.id,
+			group: run.releaseSet?.group,
+			version: run.version,
+			task: executionLabel(run.operation),
+			pkg: run.package?.id,
+			progress: progress(run, now),
+		})),
+	}));
+	const started = new Set(sets.map(set => set.executions[0]?.releaseSet?.preparationId));
+	const releases = board.releases.map(release => {
+		const { latest, repository, stream, version, commit } = release;
+		const view = pipeline(release, now);
+		const attempts = view?.stages.flatMap(stage => stage.executions.map(entry => {
+			const { execution, earlier, historical } = entry;
+			return {
+				...entry,
+				tone: runTone(execution),
+				card: { ...card(execution, true), historical },
+				task: [
+					executionLabel(execution.operation),
+					execution.package && packageLabel(execution.package.id),
+					earlier && '(earlier run)',
+				].filter(Boolean).join(' '),
+			};
+		})) ?? [];
+		return {
+			release,
+			view,
+			attempts,
+			cancellable: release.cancellable && !latest.releaseSet?.workflowId && !started.has(latest.id),
+			target: `${repository} / ${stream} ${version ? `version ${version}` : `at ${commit.slice(0, 12)}`}`,
+			fold: `release:${latest.repositoryId}:${stream}:${version}:${latest.releaseSet?.group ?? ''}`,
+		};
+	});
+	return {
+		card,
+		sets,
+		releases,
+		stops: [...stops.values()],
+		updated: Math.max(0, ...readable.map(run => run.updatedAt)),
+		history: board.history.map(run => ({ ...card(run), historical: true })),
+	};
+}
+
+function byWorkflowRun(left: Execution, right: Execution) {
+	const number = (run: Execution) => run.trigger.kind === 'observed' ? run.trigger.runId : run.runId;
+	const a = number(left), b = number(right);
+	const chronology = left.runCreatedAt !== undefined && right.runCreatedAt !== undefined
+		? left.runCreatedAt - right.runCreatedAt
+		: 0;
+	return chronology || (a !== undefined && b !== undefined && a - b) || byAge(left, right);
+}
+
+function scheduled(run: Execution, now: number) {
+	if (statesWaitingForDispatch.includes(run.state) && run.notBefore && run.notBefore > now) {
+		return formatTime(run.notBefore);
+	}
+}
+
+function progress(run: Execution, now: number) {
+	const when = scheduled(run, now);
+	return when ? `waiting until ${when}` : executionStateLabel(run);
+}
+
+function publicationView(run: Execution, p: Publication, outcome: Publication['outcome'] | 'waiting' = p.outcome) {
+	const destination = managerSpec(p.manager).destinations?.primary;
+	const version = outcome === 'succeeded' ? publishedVersion(p.manager, p.version) : undefined;
+	const parsed = p.id.startsWith('refs:') && safeDecode(semVer, p.version);
+	const label = parsed
+		? `tag ${parsed.success ? tagFor(run.workflow?.refs ?? defaultTagPolicy, parsed.data) : p.version}`
+		: packageDisplayName(p);
+	return {
+		...p,
+		label,
+		outcome,
+		npmName: p.manager === 'npm' ? p.name : undefined,
+		href: destination ? registryHref(destination, p.name, version, run.repository) : undefined,
+	};
+}
+
+const stateNotes: Partial<Record<Execution['state'], string>> = {
+	verifying: 'The workflow finished. Beepboop is waiting for the registries to show every publication.',
+	succeeded: 'Run complete.',
+};
+
+function approvalNote(run: Execution, reason?: string) {
+	const from = run.started
+		? `Started from ${startOriginLabels[run.started.via]}.`
+		: run.approvedBy === mergeApprover
+		? 'You merged the version PR.'
+		: undefined;
+	return {
+		fact: reason ?? 'The release workflow will start automatically once checks pass.',
+		detail: [from, `${checksPolicy}.`].filter(Boolean).join(' '),
+	};
+}
+
+export function executionCard(run: Execution, now: number, historical = false) {
+	const { state, repository, stream, operation, version } = run;
+	const approving = !historical && state === 'awaiting-approval';
+	const reason = approving && waitingCheckNames(run).length ? undefined : shownReason(run.reason);
+	const wait = !historical && publishesAutomatically(run) ? approvalNote(run, reason) : undefined;
+	const note = state === 'succeeded' && run.reason !== runFailedNote
+		? stateNotes.succeeded
+		: reason ?? stateNotes[state];
+	const result = run.preparation?.result;
+	const merge = !historical && result?.kind === 'pull-request' ? result.autoMerge : undefined;
+	const tag = state === 'succeeded' && releaseTag(run);
+	return {
+		name: [repository, stream, operation, version].filter(Boolean).join(' '),
 		reason,
 		wait,
-		note: wait?.fact ?? (shownFailure || stateNote(execution)),
-		workflowCommit: execution.workflowSha
+		approving,
+		automatic: !!wait,
+		note: wait?.fact ?? note,
+		publications: run.publications.map(p => publicationView(run, p)),
+		release: tag ? { tag, href: githubHref(repository, 'releases', 'tag', tag) } : undefined,
+		preparationUrl: result && githubWebUrl(result.url) ? result.url : undefined,
+		autoMerge: !merge
 			? undefined
-			: execution.trigger.kind === 'observed'
+			: merge.state === 'refused'
+			? merge.note
+			: versionPrMergeSentences[merge.method].replaceAll('`', ''),
+		workflowCommit: run.workflowSha
+			? undefined
+			: run.trigger.kind === 'observed'
 			? 'Started on GitHub'
 			: 'Not dispatched yet',
-		preparationUrl: preparation && githubWebUrl(preparation.url) ? preparation.url : undefined,
-		autoMerge: preparation?.kind !== 'pull-request' || !preparation.autoMerge
-			? undefined
-			: preparation.autoMerge.state === 'refused'
-			? preparation.autoMerge.note
-			: versionPrMergeSentences[preparation.autoMerge.method].replaceAll('`', ''),
-		publications: execution.publications.map(publication => ({
-			...publication,
-			npmName: publication.manager === 'npm' ? publication.name : undefined,
-			label: publicationName(execution, publication),
-			href: publicationHref(execution, publication, publication.outcome === 'succeeded'),
-		})),
-		release: releaseLink(execution),
-		...executionActions(execution),
+		until: historical ? undefined : scheduled(run, now),
+		missing: historical ? [] : missingPublications(run),
+		...(!historical && executionActions(run)),
 	};
 }
 
@@ -212,106 +274,69 @@ const urgency: readonly Tone[] = ['error', 'warn', 'active', 'waiting', 'ok', 'n
 /** One release as a row of stages, like a workflow run and its jobs. */
 export function pipeline(release: ReleaseSummary, now: number) {
 	if (release.version === undefined) return undefined;
-	const operations = pipelineStages(release.latest, release.executions);
-	const newest: Execution[] = [];
+	const operations = pipelineStages(release.latest, release.attempts);
+	const current = new Set(release.executions);
+	const open = (run: Execution) => release.needing.includes(run.id) || inFlightStates.includes(run.state);
 	const stages = operations.map(operation => {
-		const targets = new Map<string, Execution[]>();
-		for (const execution of release.executions.filter(entry => entry.operation === operation).sort(byAge)) {
-			const target = execution.package?.id ?? '';
-			targets.set(target, [...targets.get(target) ?? [], execution]);
-		}
-		const current = [...targets.values()].flatMap(executions =>
-			executions.filter((entry, index) =>
-				index === executions.length - 1 || release.needing.includes(entry.id) || inFlightStates.includes(entry.state)
-			)
-		);
-		newest.push(...current);
-		const execution = [...current].sort((x, y) => urgency.indexOf(runTone(x)) - urgency.indexOf(runTone(y)))[0];
-		const tone: Tone = execution ? runTone(execution) : 'neutral';
+		const runs = release.attempts.filter(run => run.operation === operation);
+		const targets = Object.values(Arr.groupBy(runs, run => run.package?.id ?? ''));
+		const live = targets.map(group => group.filter(run => current.has(run)));
+		const visible = live.flatMap(group => group.filter((run, i) => i === group.length - 1 || open(run)));
+		const [execution] = visible.sort((a, b) => urgency.indexOf(runTone(a)) - urgency.indexOf(runTone(b)));
 		const attempts = Math.max(
 			0,
-			...[...targets.values()].map(executions =>
-				executions.reduce((count, entry) => count + (entry.runId === undefined ? 0 : entry.runAttempt ?? 1), 0)
+			...targets.map(group =>
+				group.reduce((count, run) => count + (run.runId === undefined ? 0 : run.runAttempt ?? 1), 0)
 			),
 		);
-		const done = [...targets.values()].filter(executions => executions.at(-1)?.state === 'succeeded').length;
+		const done = live.filter(group => group.at(-1)?.state === 'succeeded').length;
+		const note = [execution ? progress(execution, now) : 'not run'];
+		if (execution?.state === 'succeeded' && execution.reason === runFailedNote) note.push('workflow run failed');
+		if (targets.length > 1) note.push(`${done} of ${targets.length} packages succeeded`);
+		if (attempts > 1) note.push(`attempt ${attempts}`);
 		return {
 			operation,
 			execution,
-			tone,
-			note: [
-				execution ? progress(execution, now) : 'not run',
-				...(execution?.state === 'succeeded' && execution.reason === runFailedNote ? ['workflow run failed'] : []),
-				...(targets.size > 1 ? [`${done} of ${targets.size} packages succeeded`] : []),
-				...(attempts > 1 ? [`attempt ${attempts}`] : []),
-			].join(', '),
+			tone: execution ? runTone(execution) : 'neutral' as const,
+			note: note.join(', '),
 			runHref: execution?.runId
 				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))
 				: undefined,
-			executions: [...targets.values()].flatMap(executions =>
-				[...executions].reverse().map((entry, index) => ({
-					execution: entry,
-					earlier: index > 0,
-					open: release.needing.includes(entry.id) || inFlightStates.includes(entry.state),
-				}))
-			),
+			executions: targets.flatMap(group => group.reverse().map((execution, index) => ({
+				execution,
+				earlier: index > 0,
+				historical: !current.has(execution),
+				label: executionStateLabel(execution, !current.has(execution)),
+				open: open(execution),
+			}))),
 		};
 	});
-	const reported = release.executions.flatMap(execution =>
-		execution.publications.map(publication => ({ execution, publication }))
-	);
-	const shown = (execution: Execution, publication: Publication, outcome: Publication['outcome'] | 'waiting') => ({
-		npmName: publication.manager === 'npm' ? publication.name : undefined,
-		label: publicationName(execution, publication),
-		href: publicationHref(execution, publication, outcome === 'succeeded'),
-		version: publication.version,
-		outcome,
-	});
+	const { reported } = release;
+	const preferred = (rows: typeof reported) => rows.find(row => row.publication.outcome === 'succeeded') ?? rows.at(-1);
 	const required = release.publications.map(({ id, outcome }) => {
+		const report = preferred(reported.filter(row => matchesPublication(id, row.publication)));
+		if (report) return { ...publicationView(report.execution, report.publication, outcome), required: true };
 		const probe = referenceProbe(id, release.version);
-		const reports = reported.filter(entry => matchesPublication(id, entry.publication));
-		const report = reports.find(entry => entry.publication.outcome === 'succeeded') ?? reports.at(-1);
 		return {
 			required: true,
-			...(report
-				? shown(report.execution, report.publication, outcome)
-				: {
-					npmName: probe?.manager === 'npm' ? probe.name : undefined,
-					label: packageLabel(id),
-					href: undefined,
-					version: release.version,
-					outcome,
-				}),
+			label: packageLabel(id),
+			version: release.version,
+			outcome,
+			href: undefined,
+			npmName: probe?.manager === 'npm' ? probe.name : undefined,
 		};
 	});
-	const requiredIds = release.publications.map(publication => publication.id);
-	const extra = new Map<string, Map<string, (typeof reported)[number]>>();
-	for (const entry of reported) {
-		if (requiredIds.some(id => matchesPublication(id, entry.publication))) continue;
-		const versions = extra.get(entry.publication.id) ?? new Map<string, (typeof reported)[number]>();
-		if (versions.get(entry.publication.version)?.publication.outcome !== 'succeeded') {
-			versions.set(entry.publication.version, entry);
-		}
-		extra.set(entry.publication.id, versions);
-	}
-	const overall = releaseStatus(release);
-	const status: Status = overall.tone === 'warn'
-		? overall
-		: newest.some(execution => activeStates.includes(execution.state))
-		? { tone: 'active', label: 'In progress' }
-		: newest.some(execution => execution.state === 'pending')
-		? { tone: 'waiting', label: 'Waiting to start' }
-		: overall;
+	const extra = reported.filter(row => !release.publications.some(p => matchesPublication(p.id, row.publication)));
+	const groups = Arr.groupBy(extra, ({ publication: p }) => JSON.stringify([p.id, p.version]));
+	const additional = Object.values(groups).map(rows => {
+		const { execution, publication } = preferred(rows) ?? rows[0];
+		return publicationView(execution, publication);
+	});
+	const status = releaseStatus(release);
 	return {
 		status,
 		open: status.tone === 'warn' || status.tone === 'active' || status.tone === 'waiting',
 		stages,
-		publications: [
-			...required,
-			...[...extra.values()].flatMap(versions => [...versions.values()]).map(entry => ({
-				required: entry.publication.required,
-				...shown(entry.execution, entry.publication, entry.publication.outcome),
-			})),
-		],
+		publications: [...required, ...additional],
 	};
 }
