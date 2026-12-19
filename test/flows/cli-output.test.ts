@@ -28,14 +28,17 @@ test('wide tables switch to labelled rows when the terminal cannot fit all colum
 	expect(Bun.stripANSI(wide.read())).toContain('package  manifest');
 });
 
-test('piped previews keep paths intact and only show file contents on request', () => {
+test('piped previews keep paths intact and show unified diffs on request', () => {
 	const { out, read } = terminal(12, false);
 	const edits = [
 		{ path: 'package.json', before: 'old', after: 'updated' },
 		{ path: 'new.yml', before: '', after: 'added' },
 	];
-	changes(out, edits, false);
+	changes(out, edits, 'summary');
 	expect(read()).toBe('\nChanges\n~ package.json\n+ new.yml\n');
-	changes(out, edits, true);
-	expect(read()).toContain('Current:\nold\nProposed:\nupdated');
+	changes(out, edits, 'diff');
+	expect(read()).toContain('--- a/package.json\n+++ b/package.json');
+	expect(read()).toContain('--- /dev/null\n+++ b/new.yml');
+	expect(read()).toContain('-old\n');
+	expect(read()).toContain('+updated\n');
 });

@@ -745,12 +745,12 @@ const lintSummary = [
 
 function expectProposal(output: string, sha: string) {
 	expect(output).toContain(`octo/lint  ${sha.slice(0, 12)}`);
-	expect(output).toContain('Version PR (default)  ·  Publish manually in Beepboop (default)');
+	expect(output).toContain('Version PR (default)\nPublish manually in Beepboop (default)');
 	expect(output).toContain('bindings/js/package.json');
 	expect(output).toContain('crates/core/Cargo.toml');
 	expect(output).toContain('Release  release-lint.yml  →  lint-v<version>');
-	expect(output).toContain('Observe  release.yml  ·  lint-v*');
-	expect(output).toContain('Publish  publish-crates.yml  ·  after release.yml');
+	expect(output).toContain('Observe  release.yml  →  lint-v*');
+	expect(output).toContain('Publish  publish-crates.yml  after release.yml');
 	expect(output).toContain('+ .github/beepboop.json');
 	expect(output).toContain('lint-core (crates/core/Cargo.toml) lacks README');
 	expect(output).toContain('moving refs');
@@ -764,7 +764,7 @@ test('reviewing the complete setup and cancelling leaves the repository untouche
 	const result = await run(['adopt', repository.name], ['details', 'cancel']);
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.join('')).toContain('cargo test --workspace --locked');
-	expect(result.stdout.join('')).toContain('Proposed:');
+	expect(result.stdout.join('')).toContain('+++ b/.github/beepboop.json');
 	expect(repository.pulls).toHaveLength(0);
 });
 
@@ -1303,7 +1303,7 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 	);
 	expect(session.prompts.some(prompt => prompt.message.includes('publish packages'))).toBe(false);
 	expect(result.stdout.join('')).toContain('Release  release-main.yml  →  v<version>');
-	expect(result.stdout.join('')).toContain('Observe  release.yml  ·  v*');
+	expect(result.stdout.join('')).toContain('Observe  release.yml  →  v*');
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.body).toContain('## Release plan');
 	const config = decodeSync(

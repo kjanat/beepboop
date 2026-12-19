@@ -79,7 +79,7 @@ test('tags backfill previews the missing tags, asks, creates them and then has n
 				+ '-------------  -------  ------------  ---------------\n'
 				+ `widget-v0.9.0  0.9.0    ${commit}  ○ not published\n`
 				+ `widget-v1.0.0  1.0.0    ${commit}  ◷ to create    \n`
-				+ '1 not published  ·  1 to create\n'
+				+ '1 not published, 1 to create\n'
 				+ 'Dry run: Beepboop created no tags.\n',
 		);
 		const declined = await runCli(args, [false]);

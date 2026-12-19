@@ -38,9 +38,7 @@ must pass every required input. `auth login --server URL --browser=false` prints
 the login link and leaves the browser closed.
 
 Flags use kebab-case, such as `--release-version`, `--source-sha` and
-`--plan-id`. The camelCase spellings `--releaseVersion`, `--sourceSha`,
-`--planId` and `--secretName` are deprecated. They still work and warn with the
-new name.
+`--plan-id`. DreamCLI also accepts camelCase, such as `--sourceSha`.
 The root `--version` flag prints the CLI version.
 
 The package is `@kjanat/beepboop` on npm and JSR. Install it with
@@ -69,9 +67,10 @@ the CLI picks it. With several streams the CLI shows which packages each one
 ships. Pass `--stream NAME` to choose. Without a version argument the CLI asks
 for a patch, minor or major bump or an explicit version.
 
-The preview shows package versions, the source commit on the default branch
-and the files Beepboop will add (`+`) or update (`~`). Use `--verbose` to see
-the current and proposed contents. `release --dry-run` also shows both versions.
+The release preview shows package versions, the source commit on the default
+branch and a unified diff with one line of context. Use `--verbose` or
+`--dry-run` for three lines of context. Setup and lower-level plan previews
+list changed paths by default. Use `--verbose` to see their diffs.
 Local commits and uncommitted files stay out. After you confirm, the CLI
 passes the plan ID and source SHA to preparation. The server refuses a plan that
 changed since the preview.
@@ -308,7 +307,7 @@ body explains each stream, its publication order and anything setup left out.
 A closed setup PR does not block a new one.
 
 Choose **Open setup PR** or **Refresh setup PR** to apply the proposal.
-**Review full changes** shows the file contents before you decide.
+**Review full changes** shows a unified diff before you decide.
 **Customize setup** opens the guided flow. **Cancel** exits without opening a PR.
 A proposal with unresolved requirements starts the guided flow directly.
 

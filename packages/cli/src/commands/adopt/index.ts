@@ -1,5 +1,5 @@
 import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
-import { flag } from '@kjanat/dreamcli';
+import { flag, wasExplicit } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { repositoryArg } from '@/cli/command.ts';
@@ -256,10 +256,13 @@ export const adoptCommand = (
 		.helpTopic('config', 'Configuration')
 		.example('beepboop adopt octo/widget --output plan.json')
 		.example('beepboop adopt octo/widget --plan plan.json --apply')
-		.action(connected((client, { flags, args, ask, out }) =>
+		.action(connected((client, { flags, args, ask, out, sources }) =>
 			Effect.gen(function*() {
 				const name = args.repository ?? (yield* checkoutRepository(process.cwd()));
-				yield* setupRepository(client, name, flags, ask, out);
+				const given = wasExplicit(sources.flags['actions-revision'])
+					? flags
+					: { ...flags, 'actions-revision': undefined };
+				yield* setupRepository(client, name, given, ask, out);
 			})
 		));
 export const adopt = adoptCommand(

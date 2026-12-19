@@ -27,8 +27,8 @@ interface ReviewFlags {
 	verbose: boolean;
 	server: string;
 	stream: StreamName;
-	sourceSha?: string | undefined;
-	planId?: string | undefined;
+	'source-sha'?: string | undefined;
+	'plan-id'?: string | undefined;
 }
 type ReleaseRequest<I> = I & { repositoryId: number; stream: StreamName };
 interface ReleaseReview<I> {
@@ -60,21 +60,10 @@ const reviewedSourceSha = flag.string({ pattern: shaPattern });
 const reviewedPlanId = flag.string();
 const reviewFlags = (review: Review) => ({
 	'source-sha': reviewedSourceSha.describe(`Commit SHA from ${review.plan}, required for ${review.prepare}`),
-	sourceSha: reviewedSourceSha.deprecated('Use --source-sha').group('Legacy').advanced(),
 	'plan-id': reviewedPlanId.describe(`Plan ID from ${review.plan}, required for ${review.prepare}`),
-	planId: reviewedPlanId.deprecated('Use --plan-id').group('Legacy').advanced(),
 });
-interface ReviewedFlags {
-	readonly 'source-sha'?: string | undefined;
-	readonly sourceSha?: string | undefined;
-	readonly 'plan-id'?: string | undefined;
-	readonly planId?: string | undefined;
-}
-function reviewed(flags: ReviewedFlags) {
-	return { sourceSha: flags['source-sha'] ?? flags.sourceSha, planId: flags['plan-id'] ?? flags.planId };
-}
-function reviewPrompts(review: Review, operation: ReviewOperation, flags: ReviewedFlags): InteractiveResult {
-	const { sourceSha, planId } = reviewed(flags);
+function reviewPrompts(review: Review, operation: ReviewOperation, flags: Partial<ReviewFlags>): InteractiveResult {
+	const { 'source-sha': sourceSha, 'plan-id': planId } = flags;
 	return operation === review.prepare
 		? {
 			'source-sha': sourceSha === undefined && { kind: 'input', message: 'Reviewed source SHA from plan' },
@@ -87,7 +76,8 @@ function reviewRelease<I extends object>(
 	out: Out,
 ): Promise<void> {
 	return runCommand(out)(Effect.gen(function*() {
-		if (operation === review.prepare && (!flags.sourceSha || !flags.planId)) {
+		const { 'source-sha': sourceSha, 'plan-id': planId } = flags;
+		if (operation === review.prepare && (!sourceSha || !planId)) {
 			return yield* Effect.fail(failure(
 				`${review.subject} needs --source-sha and --plan-id`,
 				'PLAN_REQUIRED',
@@ -118,11 +108,11 @@ function reviewRelease<I extends object>(
 				flags.verbose,
 			);
 		}
-		if (flags.sourceSha && flags.planId) {
+		if (sourceSha && planId) {
 			const prepared = yield* step(
 				out,
 				`Preparing ${target.name} / ${flags.stream}`,
-				prepare(client, { ...request, sourceSha: flags.sourceSha, planId: flags.planId }),
+				prepare(client, { ...request, sourceSha, planId }),
 				() => 'Preparation is queued',
 			);
 			yield* executionView(out, prepared);
@@ -141,24 +131,21 @@ for (const operation of ['plan', prepareOperation] as const) {
 		)
 			.flag('stream', releaseStream)
 			.flag('release-version', releaseVersionFlag.describe('Version or bump (major, minor, patch)'))
-			.flag('releaseVersion', releaseVersionFlag.deprecated('Use --release-version').group('Legacy').advanced())
 			.flag('source-sha', review['source-sha'])
-			.flag('sourceSha', review.sourceSha)
 			.flag('plan-id', review['plan-id'])
-			.flag('planId', review.planId)
 			.interactive(({ flags }) => ({
 				...reviewPrompts(singleReview, operation, flags),
-				'release-version': flags['release-version'] === undefined && flags.releaseVersion === undefined && {
+				'release-version': flags['release-version'] === undefined && {
 					kind: 'input',
 					message: 'Version or bump (major, minor, patch)',
 				},
 			}))
 			.action(({ flags, args, out }) => {
-				const version = flags['release-version'] ?? flags.releaseVersion;
+				const version = flags['release-version'];
 				return reviewRelease({
 					review: singleReview,
 					operation,
-					flags: { ...flags, ...reviewed(flags) },
+					flags,
 					repository: args.repository,
 					input: version === undefined
 						? Effect.fail(failure('Pass --release-version', 'VERSION_REQUIRED'))
@@ -187,15 +174,13 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 				),
 			)
 			.flag('source-sha', review['source-sha'])
-			.flag('sourceSha', review.sourceSha)
 			.flag('plan-id', review['plan-id'])
-			.flag('planId', review.planId)
 			.interactive(({ flags }) => reviewPrompts(setReview, operation, flags))
 			.action(({ flags, args, out }) =>
 				reviewRelease({
 					review: setReview,
 					operation,
-					flags: { ...flags, ...reviewed(flags) },
+					flags,
 					repository: args.repository,
 					input: readJson(flags.plan).pipe(Effect.flatMap(raw => releaseSetPlanFile(flags.plan, raw))),
 					selection: `--plan ${flags.plan}`,
@@ -219,16 +204,15 @@ function startSetCommand(name: string) {
 			),
 		)
 		.flag('source-sha', reviewedSourceSha.describe('Reviewed source commit SHA'))
-		.flag('sourceSha', reviewedSourceSha.deprecated('Use --source-sha').group('Legacy').advanced())
 		.interactive(({ flags }) => ({
-			'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
+			'source-sha': flags['source-sha'] === undefined && {
 				kind: 'input',
 				message: 'Reviewed source commit SHA',
 			},
 		}))
 		.action(connected((client, { flags, args, out }) =>
 			Effect.gen(function*() {
-				const sourceSha = flags['source-sha'] ?? flags.sourceSha;
+				const sourceSha = flags['source-sha'];
 				if (sourceSha === undefined) {
 					return yield* Effect.fail(failure('Pass --source-sha with the reviewed commit SHA', 'SOURCE_SHA_REQUIRED'));
 				}

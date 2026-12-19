@@ -511,7 +511,7 @@ test.each([
 	await using terminal = new Bun.Terminal({
 		data(tty, bytes) {
 			output += decoder.decode(bytes, { stream: true });
-			if (!inputSent && output.includes('q detach · Ctrl+C cancel release · f force publish')) {
+			if (!inputSent && output.includes('q detach    Ctrl+C cancel release    f force publish')) {
 				inputSent = true;
 				tty.write(key);
 			}
@@ -1279,9 +1279,9 @@ test('--dry-run plans and previews without a prompt or a release', async () => {
 	expect([previewed.exitCode, previewed.stderr.join('')]).toEqual([0, '']);
 	const output = previewed.stdout.join('');
 	expect(output).toContain('Release octo/widget / main → 1.0.1');
-	expect(output).toContain(`\
-package.json
-Current:`);
+	expect(output).toContain('--- a/package.json\n+++ b/package.json');
+	expect(output).toContain('-  "version": "1.0.0"');
+	expect(output).toContain('+  "version": "1.0.1"');
 	expect(output).toContain('Dry run: Beepboop started nothing.');
 	const json = await run(['release', 'patch', '--repository', repository.name, '--dry-run', '--yes', '--json']);
 	expect(json.exitCode).toBe(0);

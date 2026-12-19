@@ -232,7 +232,7 @@ export function planView(
 				})),
 			);
 		}
-		changes(out, reviewed.edits, verbose);
+		changes(out, reviewed.edits, verbose ? 'diff' : 'summary');
 		if (reviewed.requiresPreparation) line(out, look.note('The preparation workflow writes the version changes.'));
 		for (const note of reviewed.diagnostics ?? []) notice(out, 'attention', note);
 		section(out, 'Prepare with');

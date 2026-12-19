@@ -93,14 +93,28 @@ export function notice(out: Out, state: 'attention' | 'failed', text: string): v
 export function changes(
 	out: Out,
 	edits: readonly { path: string; before: string; after: string }[],
-	verbose: boolean,
+	mode: 'summary' | 'compact' | 'diff',
 ): void {
 	if (!edits.length) return;
 	section(out, 'Changes');
 	for (const { path, before, after } of edits) {
-		const mark = before ? out.color.yellow('~') : out.color.green('+');
-		line(out, `${mark} ${path}`);
-		if (verbose) out.log(`Current:\n${before}\nProposed:\n${after}`);
+		if (mode === 'summary') {
+			const mark = before ? out.color.yellow('~') : out.color.green('+');
+			line(out, `${mark} ${path}`);
+			continue;
+		}
+		const patch = Bun.diff.createPatch(before, after, {
+			oldFileName: before ? `a/${path}` : '/dev/null',
+			newFileName: `b/${path}`,
+			context: mode === 'compact' ? 1 : 3,
+		});
+		if (!patch) continue;
+		for (const row of patch.slice(0, -1).split('\n')) {
+			if (row.startsWith('+')) out.log(out.color.green(row));
+			else if (row.startsWith('-')) out.log(out.color.red(row));
+			else if (row.startsWith('@@')) out.log(out.color.cyan(row));
+			else out.log(row);
+		}
 	}
 }
 

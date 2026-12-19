@@ -101,9 +101,8 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 	return subcommand(group, name, 'publish', 'Publish a release waiting for you, from the exact reviewed source commit')
 		.arg('id', executionId)
 		.flag('source-sha', publishedSha.describe('Reviewed commit SHA, full or at least 7 characters'))
-		.flag('sourceSha', publishedSha.deprecated('Use --source-sha').group('Legacy').advanced())
 		.interactive(({ flags }) => ({
-			'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
+			'source-sha': flags['source-sha'] === undefined && {
 				kind: 'input',
 				message: 'Reviewed source commit SHA (7+ characters)',
 			},
@@ -116,7 +115,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 		.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
 		.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
 			const look = lookOf(out);
-			const reviewedSha = flags['source-sha'] ?? flags.sourceSha;
+			const reviewedSha = flags['source-sha'];
 			if (reviewedSha === undefined) {
 				return yield* Effect.fail(failure('Pass --source-sha with the reviewed commit SHA', 'SOURCE_SHA_REQUIRED'));
 			}
@@ -162,7 +161,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 				}),
 			);
 			if (execution.reason) out.status(execution.reason);
-			out.status('q detach · Ctrl+C cancel release · f force publish');
+			out.status('q detach    Ctrl+C cancel release    f force publish');
 			const poll = Effect.gen(function*() {
 				while (execution.approvalRequest) {
 					yield* client.pause(followInterval);
@@ -234,7 +233,6 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 				.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 				.flag('release-version', flag.string().describe('Only this version'))
-				.flag('releaseVersion', flag.string().deprecated('Use --release-version').group('Legacy').advanced())
 				.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
 				.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 				.action(connected((client, { flags, out }) =>
@@ -245,7 +243,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 							stream: flags.stream,
 							operation: flags.operation,
 							state: flags.state ?? [],
-							version: flags['release-version'] ?? flags.releaseVersion,
+							version: flags['release-version'],
 							limit: flags.limit,
 						};
 						const repository = yield* listedRepository(client, filters);

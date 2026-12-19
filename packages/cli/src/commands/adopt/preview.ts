@@ -34,7 +34,7 @@ export function describeStream(out: Out, plan: SetupPlan, stream: Stream, verbos
 		...(choosesVersionLanding(stream) ? [label(version, !!stream.versionLands)] : []),
 		...(stream.release ? [label(publication[publishWhen], !!stream.publishWhen)] : []),
 	];
-	if (modes.length) line(out, modes.join('  ·  '));
+	for (const mode of modes) line(out, mode);
 	table(out, packageRows(plan, stream.packages, stream.mustPublish, look));
 	table(out, targetRows(plan, stream, look));
 	if (verbose) {
@@ -48,7 +48,7 @@ export function describeStream(out: Out, plan: SetupPlan, stream: Stream, verbos
 	for (const file of new Set(stream.observe?.map(entry => entry.file))) {
 		const workflow = plan.workflows.find(entry => entry.file === file);
 		const tags = workflow?.events.includes('push') ? workflow.tagPatterns : undefined;
-		line(out, `Observe  ${file}  ·  ${tags?.length ? tags.join(', ') : 'existing triggers'}`);
+		line(out, `Observe  ${file}  →  ${tags?.length ? tags.join(', ') : 'existing triggers'}`);
 		for (const check of plan.publishingChecks ?? []) {
 			if (check.file === file && check.status === 'passed') line(out, look.note(`${check.subject}  ${check.message}`));
 		}
@@ -58,7 +58,7 @@ export function describeStream(out: Out, plan: SetupPlan, stream: Stream, verbos
 		line(
 			out,
 			`${operation.backfill ? 'Backfill' : 'Publish'}  ${operation.file}${
-				after.length ? `  ·  after ${after.join(', ')}` : ''
+				after.length ? `  after ${after.join(', ')}` : ''
 			}`,
 		);
 	}
@@ -69,7 +69,7 @@ export function describeSetup(out: Out, plan: SetupPlan, verbose: boolean) {
 	const look = lookOf(out);
 	line(out, `${look.pkg(plan.repository)}  ${look.sha(plan.sourceSha)}`);
 	const defaults = new Set(plan.choices.streams.flatMap(stream => describeStream(out, plan, stream, verbose)));
-	changes(out, plan.edits, verbose);
+	changes(out, plan.edits, verbose ? 'diff' : 'summary');
 	if (plan.blockers.length) {
 		section(out, 'Blocked');
 		for (const message of plan.blockers) notice(out, 'failed', message);

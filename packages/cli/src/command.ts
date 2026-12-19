@@ -9,7 +9,7 @@ import { routes } from '@/contract/routes.ts';
 
 export const base = (name: string, description: string, promptServer = false) =>
 	command(name).description(description)
-		.flag('verbose', flag.boolean().default(false).describe('Show preview file contents and detailed API errors'))
+		.flag('verbose', flag.boolean().default(false).describe('Show detailed diffs and API errors'))
 		.middleware(diagnostics)
 		.flag(
 			'server',

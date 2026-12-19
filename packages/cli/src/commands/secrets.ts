@@ -134,7 +134,6 @@ export const secrets = group('secrets').description('Store secret values and lis
 				flag.enum(['npm', 'cargo']).describe('Allow actions/publish to use this runtime grant only for new packages'),
 			)
 			.flag('secret-name', secretNameFlag.describe('GitHub secret name'))
-			.flag('secretName', secretNameFlag.deprecated('Use --secret-name').group('Legacy').advanced())
 			.flag('environment', flag.string().describe('GitHub environment for environment delivery'))
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
@@ -155,7 +154,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 							'Pass --stream',
 						));
 					}
-					const secretName = flags['secret-name'] ?? flags.secretName;
+					const secretName = flags['secret-name'];
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
 					line(

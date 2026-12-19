@@ -113,7 +113,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	line(out, look.note('Local branch commits and uncommitted files are not included.'));
 	if (!started && pending && stream.versionSource?.kind !== 'tags') {
 		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
-		line(out, `${version}  ·  ${publication[publishWhen]}`);
+		line(out, `${version}  →  ${publication[publishWhen]}`);
 	}
 	if (summary.packages?.length || stream.packages?.length) section(out, 'Packages');
 	if (summary.packages?.length) {
@@ -136,7 +136,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 			})),
 		);
 	} else if (!direct) line(out, 'The configured preparation workflow determines the package versions.');
-	changes(out, plan.edits, preview.verbose);
+	changes(out, plan.edits, preview.verbose ? 'diff' : 'compact');
 	for (const note of plan.diagnostics ?? []) notice(out, 'attention', note);
 	if (merging) line(out, `Version PR: ${versionPrMergeSentences[merging].replaceAll('`', '')}`);
 	if (direct) line(out, release.summary);

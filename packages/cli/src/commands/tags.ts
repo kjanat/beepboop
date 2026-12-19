@@ -113,7 +113,7 @@ function backfillPackageTags(
 			const counts = new Map<PackageTagView['outcome'], number>();
 			for (const { outcome } of preview) counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
 			const summary = Array.from(counts, ([outcome, count]) => `${count} ${labels[outcome]}`);
-			if (summary.length) line(out, summary.join('  ·  '));
+			if (summary.length) line(out, summary.join(', '));
 		}
 		if (!missing.length) {
 			if (broken) out.setExitCode(1);
