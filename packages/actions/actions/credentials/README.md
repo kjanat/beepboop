@@ -5,9 +5,10 @@ Use `actions/credentials` in a trusted GitHub Actions job with
 A workflow grant works without repository enrollment, a configuration
 file or a release execution.
 
-If you use `actions/publish`, skip this step. It selects a token for each
-claimed npm package or crate, including later releases. Use `actions/credentials`
-when you run a command such as `npm ci` or `cargo publish` yourself.
+If you use [publish](../publish/README.md), skip this step. It selects a
+token for each claimed npm package or crate, including later releases.
+Use `actions/credentials` when you run a command such as `npm ci` or
+`cargo publish` yourself.
 
 ## Authenticate a registry step
 
@@ -99,3 +100,24 @@ such as `'octo/*'` for general credentials. Every matching job can request
 the granted value, even through another action. Restrict the grant with
 `--workflow`, `--ref` or `--environment` as needed. Pull request head runs
 are ineligible.
+
+## Inputs
+
+All inputs are optional. Omit them to request automatic registry authentication.
+
+| Input          | Purpose                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `execution-id` | Select the execution bound to this run. Defaults to the ID set by [begin](../begin/README.md) in this job. |
+| `publisher`    | Limit registry authentication to `npm`, `cargo` or `bun`.                                                  |
+| `registry`     | Request one package or npm organization as a JSON object. Use without `execution-id` or `aliases`.         |
+| `aliases`      | Request general secrets by name as a JSON array. Use without `registry` or `publisher`.                    |
+| `service`      | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.                                        |
+
+## Outputs
+
+| Output   | Value                                                             |
+| -------- | ----------------------------------------------------------------- |
+| `auth`   | JSON object of environment variables for registry authentication. |
+| `values` | JSON object of secrets keyed by alias when you request `aliases`. |
+
+Both outputs can contain secrets. Pass them only to the steps that need them.

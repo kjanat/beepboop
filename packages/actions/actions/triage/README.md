@@ -39,3 +39,14 @@ pass a JSON array of existing labels in `labels`. For manual runs, set
 
 Keep `pull_request_target` jobs on trusted workflow code. Never check out or
 execute code from the pull request in a job that can read the key.
+
+## Inputs
+
+| Input     | Purpose                                                                                                               |
+| --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `target`  | Issue or pull request URL or `owner/repo#number`. Defaults to the triggering item. Supply it for `workflow_dispatch`. |
+| `labels`  | JSON array of labels to consider. Defaults to all existing labels.                                                    |
+| `apply`   | Defaults to `true`. Set to `false` for a preview.                                                                     |
+| `service` | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.                                                   |
+
+The action declares no step outputs.

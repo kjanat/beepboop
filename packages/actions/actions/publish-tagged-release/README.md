@@ -36,7 +36,7 @@ steps:
 When you set `changelog`, the action uses the exact `## [<tag>]` section
 and fails if it is absent or empty. Alternatively, set `notes-file` to a file
 your job generates or omit both inputs to use GitHub's generated notes.
-The title defaults to the tag; set `title` to override it.
+The title defaults to the tag. Set `title` to override it.
 GitHub decides which stable release to mark Latest unless you set `latest`.
 Prereleases are never marked Latest.
 
@@ -53,5 +53,23 @@ no assets.
 
 Each run attempts a single create. If it fails, the action exits without
 trying to modify an existing release.
-Use [publish-release](../publish-release/action.yml) to publish a
+Use [publish-release](../publish-release/README.md) to publish a
 release that belongs to a tracked Beepboop execution.
+
+## Inputs
+
+All inputs are optional. With no inputs, the action publishes the tag with
+GitHub-generated release notes and no uploaded assets.
+
+| Input             | Purpose                                                                  |
+| ----------------- | ------------------------------------------------------------------------ |
+| `changelog`       | Path to a Keep a Changelog file with an entry for the exact tag.         |
+| `notes-file`      | Path to a release notes file. Use without `changelog`.                   |
+| `asset-directory` | Directory of files to attach. Asset paths cannot contain `#`.            |
+| `title`           | Release title. Defaults to the tag name.                                 |
+| `draft`           | Set to `true` to leave the release unpublished. Defaults to `false`.     |
+| `prerelease`      | Mark a prerelease. Defaults to `false`.                                  |
+| `latest`          | Use `auto` (default), `true` or `false`. A prerelease cannot use `true`. |
+| `service`         | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.      |
+
+The action declares no step outputs.

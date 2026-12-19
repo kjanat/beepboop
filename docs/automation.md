@@ -2047,7 +2047,7 @@ ID to attach files from the build:
     execution-id: ${{ inputs.beepboop_execution_id }}
     release-id: ${{ steps.draft.outputs.release-id }}
     assets: |
-      asset,sha256,displayname
+      asset,sha256,label
       dist/tool-linux-amd64.tar.gz,,Linux x86-64
       dist/tool-darwin-arm64.tar.gz,,macOS Apple Silicon
 ```

@@ -36,6 +36,8 @@ workflows run the builds and package generation.
 
 - [User guide](docs/automation.md) covers setup, release streams, Actions,
   credentials and subscriptions.
+- [GitHub Actions](packages/actions/actions/README.md) lists the available
+  actions with workflow examples, inputs and outputs.
 - [Release planning](docs/release-planning.md) covers independent versions,
   platform outputs, managed and workflow preparation, and version files.
 - [Ecosystem managers](docs/managers.md) describes the discovery, editing and
