@@ -1,8 +1,10 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { join } from 'node:path';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
+import { latestActionRef } from '@/github/repository-gateway.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { githubOutage } from '@/server/github-status.ts';
@@ -48,11 +50,27 @@ test('a stored platform fetch forwards its input and options when called as a me
 	expect(calls[0]?.init).toBe(init);
 });
 
-test('the global fetch stored on an object fails when called as a method', () => {
-	workerdFetch();
-	const holder: { transport: Fetcher } = { transport: globalThis.fetch };
-	expect(() => holder.transport('https://www.githubstatus.com/api/v2/summary.json')).toThrow('Illegal invocation');
-});
+test('Beepboop resolves an action ref through a redirect in Workerd', async () => {
+	const transport: Fetcher = async (input, init) => {
+		const request = new Request(input, init);
+		if (request.method === 'GET') {
+			const child = Bun.spawn([
+				'node',
+				'--experimental-strip-types',
+				join(import.meta.dir, '../fixtures/public-git-redirect.ts'),
+				request.redirect,
+			], { stdout: 'pipe', stderr: 'pipe' });
+			const [stdout, stderr, code] = await Promise.all([
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+				child.exited,
+			]);
+			if (code !== 0 || stdout !== 'ok') throw new Error(stderr || stdout);
+		}
+		return world.github.lsRefs(request);
+	};
+	expect(await Effect.runPromise(latestActionRef(transport, 'actions/checkout'))).toBe('actions/checkout@v7');
+}, 15_000);
 
 test('a World reads GitHub status as operational through its own network', async () => {
 	expect(await world.run(githubOutage)).toBeUndefined();

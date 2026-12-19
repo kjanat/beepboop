@@ -198,7 +198,7 @@ export function readPublicJsonFile(
 		if (!validRepository(name)) return yield* precondition('Invalid repository');
 		const published = yield* rawJsonFile(transport, name, path, ref);
 		if (Option.isSome(published)) return published.value;
-		// Public presets need no installation grant; repository configuration cannot redirect credential-bearing requests.
+		// Read public presets without installation credentials.
 		const metadata = yield* readEndpoint(
 			github,
 			repositorySchema,

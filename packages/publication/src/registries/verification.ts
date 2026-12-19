@@ -28,7 +28,6 @@ export function registryRequest(
 ): Effect.Effect<Response, DomainError, Scope.Scope> {
 	return scopedResponse(fromPromise(signal =>
 		request(url, {
-			redirect: 'manual',
 			signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
 			...(init.method ? { method: init.method } : {}),
 			...(init.body === undefined ? {} : { body: init.body }),

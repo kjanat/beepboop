@@ -181,25 +181,3 @@ test('Cargo archive verification uses the registry checksum and the same GitHub 
 	expect(asset.digest).toBe('sha256:' + checksum);
 	await expect(download('0'.repeat(64))).rejects.toThrow();
 });
-
-test('registry transfers use Worker-compatible manual redirects and reject the redirect body', async () => {
-	const bytes = 'archive';
-	const digest = 'sha512-' + new Bun.CryptoHasher('sha512').update(bytes).digest('base64');
-	const transfer = registryReleaseAsset(
-		{
-			id: 'pkg:npm/%40octo/widget',
-			manager: 'npm',
-			name: '@octo/widget',
-			version: '1.0.0',
-			required: true,
-			outcome: 'succeeded',
-			digest,
-		},
-		async (url, init) => {
-			expect(init?.redirect).toBe('manual');
-			expect(String(url)).toBe('https://registry.npmjs.org/@octo/widget/-/widget-1.0.0.tgz');
-			return new Response(bytes, { status: 302, headers: { location: 'https://other.example/file' } });
-		},
-	);
-	await expect(Effect.runPromise(transfer)).rejects.toThrow('HTTP 302');
-});

@@ -63,7 +63,6 @@ function zip(files: Record<string, Uint8Array>, directories: string[] = []): Buf
 
 const archive = zip(entries);
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const signedUrl = 'https://artifact-storage.example/distribution.zip?signature=synthetic';
 
 function fixture(options: {
 	paths?: string[];
@@ -79,13 +78,12 @@ function fixture(options: {
 	}>;
 	startedAt?: string;
 	currentAttempt?: number;
-	location?: string;
-	redirectStatus?: number;
+	downloadStatus?: number;
 	sourceBytes?: Uint8Array;
 } = {}) {
 	const bytes = options.archive ?? archive;
 	const hash = digest(bytes);
-	const calls: { url: string; authorization: string | null; redirect: RequestRedirect | undefined }[] = [];
+	const calls: { url: string; authorization: string | null }[] = [];
 	const gateway = new TokenGateway(
 		{ GITHUB_APP_ID: 'synthetic', GITHUB_APP_PRIVATE_KEY: '' },
 		1,
@@ -94,16 +92,11 @@ function fixture(options: {
 			calls.push({
 				url: url.href,
 				authorization: new Headers(init?.headers).get('authorization'),
-				redirect: init?.redirect,
 			});
-			if (url.href === signedUrl) {
-				const body = options.download ?? bytes;
-				return new Response(body instanceof ReadableStream ? body : new Uint8Array(body));
-			}
 			if (url.pathname === `/repos/${repository}/actions/artifacts/456/zip`) {
-				return new Response(null, {
-					status: options.redirectStatus ?? 302,
-					headers: { location: options.location ?? signedUrl },
+				const body = options.download ?? bytes;
+				return new Response(body instanceof ReadableStream ? body : new Uint8Array(body), {
+					status: options.downloadStatus ?? 200,
 				});
 			}
 			if (url.pathname === `/repos/${repository}/actions/artifacts/456`) {
@@ -171,12 +164,6 @@ test('distribution artifacts preserve uploaded bytes and read the authorized sou
 	expect(scenario.calls.find(call => call.url.endsWith('/456/zip'))).toEqual({
 		url: `https://api.github.com/repos/${repository}/actions/artifacts/456/zip`,
 		authorization: 'Bearer synthetic',
-		redirect: 'manual',
-	});
-	expect(scenario.calls.find(call => call.url === signedUrl)).toEqual({
-		url: signedUrl,
-		authorization: null,
-		redirect: 'error',
 	});
 });
 
@@ -215,7 +202,7 @@ test('distribution artifacts reject another repository, run, commit, or digest b
 test('distribution artifacts reject uploads from an earlier workflow attempt', async () => {
 	const scenario = fixture({ startedAt: '2026-11-17T12:02:00Z' });
 	await expect(scenario.run()).rejects.toThrow('predates this workflow attempt');
-	expect(scenario.calls.some(call => call.url === signedUrl)).toBe(false);
+	expect(scenario.calls.some(call => call.url.endsWith('/456/zip'))).toBe(false);
 });
 
 test('distribution artifacts reject a superseded attempt before downloading newer bytes', async () => {
@@ -224,7 +211,7 @@ test('distribution artifacts reject a superseded attempt before downloading newe
 		metadata: { created_at: '2026-11-17T12:03:00Z' },
 	});
 	await expect(scenario.run()).rejects.toThrow('belongs to a different workflow attempt');
-	expect(scenario.calls.some(call => call.url.endsWith('/456/zip') || call.url === signedUrl)).toBe(false);
+	expect(scenario.calls.some(call => call.url.endsWith('/456/zip'))).toBe(false);
 });
 
 test('distribution artifacts verify downloaded bytes independently of GitHub metadata', async () => {
@@ -337,17 +324,28 @@ test('distribution artifacts accept a valid manifest at the 64 KiB boundary', as
 	expect(result.map(file => file.path)).toEqual(paths);
 });
 
-test('distribution downloads reject insecure redirect destinations without sending the token', async () => {
-	for (
-		const location of ['http://artifact-storage.example/file', 'https://user:password@artifact-storage.example/file']
-	) {
-		const scenario = fixture({ location });
-		await expect(scenario.run()).rejects.toThrow('Invalid workflow artifact download URL');
-		expect(scenario.calls.some(call => call.url === signedUrl)).toBe(false);
-	}
-	await expect(fixture({ redirectStatus: 200 }).run()).rejects.toThrow(
-		'did not provide a workflow artifact download URL',
+test('distribution downloads read the archive after GitHub redirects to storage', async () => {
+	using storage = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		fetch: () => new Response(new Uint8Array(archive)),
+	});
+	using api = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		fetch: () => Response.redirect(storage.url.href, 307),
+	});
+	const gateway = new TokenGateway(
+		{ GITHUB_APP_ID: 'synthetic', GITHUB_APP_PRIVATE_KEY: '' },
+		1,
+		(_input, init) => fetch(api.url, init),
 	);
+	const bytes = await Effect.runPromise(gateway.downloadWorkflowArtifact(repository, 456, 'synthetic', archive.length));
+	expect(digest(bytes)).toBe(digest(archive));
+});
+
+test('distribution downloads report the HTTP status when the archive is unavailable', async () => {
+	await expect(fixture({ downloadStatus: 404 }).run()).rejects.toThrow('GitHub HTTP 404 downloading workflow artifact');
 });
 
 test('distribution downloads stop and cancel the response stream at the size limit', async () => {

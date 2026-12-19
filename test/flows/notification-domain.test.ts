@@ -89,6 +89,29 @@ test('a retryable outcome retries until the queue budget ends, then fails', () =
 	expect(deliveryDecision({ state: 'delivered' }, 5)).toEqual({ kind: 'settle', record: { state: 'delivered' } });
 });
 
+test('the notification poster delivers the event to a moved webhook', async () => {
+	let received: unknown;
+	using server = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		routes: {
+			'/hook': request => Response.redirect(new URL('/events', request.url), 307),
+			'/events': {
+				POST: async request => {
+					received = await request.json();
+					return new Response(null, { status: 204 });
+				},
+			},
+		},
+	});
+	const poster = fetchNotificationPoster(fetch);
+	expect(await Effect.runPromise(poster.post('http', new URL('/hook', server.url), payload))).toEqual({
+		kind: 'responded',
+		status: 204,
+	});
+	expect(received).toEqual(payload);
+});
+
 test('the HTTP poster renders Slack messages and reports an unreachable endpoint', async () => {
 	const bodies: unknown[] = [];
 	const poster = fetchNotificationPoster(async (_input, init) => {

@@ -27,7 +27,12 @@ export function restRepository(name: string): { owner: string; repo: string } {
 }
 
 export function gitRepository(fetch: Fetcher, repository: string, auth?: string): GitRepository {
-	return { ...restRepository(repository), fetch, auth, userAgent: githubUserAgent };
+	return {
+		...restRepository(repository),
+		fetch: (input, init) => fetch(input, { ...init, redirect: 'follow' }),
+		auth,
+		userAgent: githubUserAgent,
+	};
 }
 
 export interface GitHubRequests {

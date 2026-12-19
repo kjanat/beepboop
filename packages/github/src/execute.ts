@@ -51,10 +51,9 @@ export const makeGitHubClient = Effect.fnUntraced(
 			apiVersion: githubApiVersion,
 			userAgent: githubUserAgent,
 			headers: { 'content-type': 'application/json' },
-			followRedirects: false,
 			decodeErrorBody: boundedErrorBody({ maxBytes: 8192, timeout: '2 seconds' }),
 			...options,
-			fetch: yield* scopedFetch(transport, timeoutMs),
+			fetch: yield* scopedFetch((input, init) => transport(input, { ...init, redirect: 'follow' }), timeoutMs),
 		};
 		if (typeof auth === 'object') return (yield* makeApp({ ...auth, clientOptions })).client;
 		return yield* makeGitHub({ ...clientOptions, auth: auth || options.auth });

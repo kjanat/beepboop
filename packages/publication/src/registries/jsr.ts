@@ -48,7 +48,6 @@ export const jsrManager: Adapter<'jsr'> = {
 		}
 		const url = `https://jsr.io/${publication.name}/${publication.version}_meta.json`;
 		const options = {
-			redirect: 'manual' as const,
 			signal: AbortSignal.timeout(15_000),
 			headers: { Accept: 'application/json' },
 		};

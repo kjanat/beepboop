@@ -3,7 +3,7 @@ import { attemptPromise, refuse, ToolFailure } from '@/tooling/runtime.ts';
 
 export function registry(url: string): Effect.Effect<Response, ToolFailure> {
 	return attemptPromise(signal =>
-		fetch(url, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
+		fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
 	).pipe(
 		Effect.filterOrElse(
 			response => response.ok || response.status === 404,

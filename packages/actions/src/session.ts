@@ -9,8 +9,7 @@ import { bearerHeaders } from '@/kernel/http/json-requests.ts';
 
 export function post(url: URL | string, init: RequestInit): Effect.Effect<Response, ActionFailure> {
 	return Effect.tryPromise({
-		try: signal =>
-			fetch(url, { ...init, redirect: 'error', signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal }),
+		try: signal => fetch(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal }),
 		catch: error => new ActionFailure({ message: errorMessage(error), retryable: true }),
 	});
 }
