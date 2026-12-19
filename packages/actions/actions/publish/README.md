@@ -50,17 +50,20 @@ after each npm or Cargo claim. Only that package's publish command receives
 the selected token. Two packages in one release can use different tokens
 on the same registry.
 
-If no write token matches, a bootstrap grant can supply a token only after
-Beepboop confirms the package name is unpublished.
+An explicit `credential-env` mapping for a registry takes precedence.
+Otherwise, the runner requests an eligible write token, including for a
+first publication. If no write token matches, a bootstrap grant can supply
+a token after Beepboop confirms the package name is unpublished. With no
+token from Beepboop, the publish command uses the job's existing
+authentication, such as trusted publishing.
 
 If you use crates.io trusted publishing without a stored token, run
 `rust-lang/crates-io-auth-action@v1` first and pass its output as
 `CARGO_REGISTRY_TOKEN` to this step. With a matching Beepboop write grant
 and token, `actions/publish` handles authentication itself.
 
-An explicit `credential-env` mapping for a registry overrides automatic
-selection. Map variable names to granted aliases, for example
-`{"UV_PUBLISH_TOKEN":"pypi-token"}`.
+To set an explicit mapping, map variable names to granted aliases, for
+example `{"UV_PUBLISH_TOKEN":"pypi-token"}`.
 
 ## Inputs
 

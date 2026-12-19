@@ -228,16 +228,20 @@ secret that the PR's workflows request, for runtime delivery to that operation's
 workflow. It grants nothing when someone else merges the PR, when a generated
 file changed before the merge, or when no value is stored under the name.
 
-`secrets grant --bootstrap npm` and `--bootstrap cargo` limit runtime access
-to first publications through `actions/publish`. The alias can have any name.
-`secrets list` shows the stream, operation and registry for these grants.
-Beepboop retires them after verifying trusted publishing for all covered
-packages. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
+`--bootstrap npm` or `--bootstrap cargo` limits access to first publications
+through `actions/publish`. Beepboop retires fixed bootstrap alias grants
+after verifying trusted publishing for all covered packages. To grant one
+package access before configuring a repository, supply `--stream`,
+`--bootstrap` and `--package` and omit the alias. That registry grant stays
+in place until revoked. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
 for how the publish action selects a token.
 
-Without `--bootstrap`, grants stay in place until revoked. Ordinary runtime
-grants require the alias in the stream's `credentials` list in `.github/beepboop.json`.
-`--stream` defaults to the only stream, and `--operation` defaults to `release`.
+An operation grant requires the alias in the stream's `credentials` list in
+`.github/beepboop.json`. `--stream` defaults to the only stream, and
+`--operation` defaults to `release`. For a standalone workflow grant, omit
+those flags. Use `--workflow`, `--ref` or `--environment` to limit which
+jobs can read the alias. These filters also apply when the job participates
+in a release.
 `--delivery runtime`, the default, makes the credentials action fetch the value
 during the run, for the granted workflow file, ref and environment. With
 `--delivery repository` or `--delivery environment`, Beepboop copies the value
