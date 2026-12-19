@@ -22,9 +22,9 @@ jobs:
           GITHUB_WEBHOOK_SECRET: "ci-build-placeholder"
           VAULT_KEYS: "{}"
   test:
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
     with:
-      source: ${{ github.sha }}
+      sourceSha: ${{ github.sha }}
   verify:
     needs: [build, test]
     if: always()

@@ -21,7 +21,7 @@ jobs:
     outputs:
       patch: prepare-${{ github.run_attempt }}
       force: ${{ fromJSON(steps.release.outputs.context).force }}
-      source: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
+      sourceSha: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
     steps:
       - &begin
         uses: kjanat/beepboop/actions/begin@v1
@@ -39,7 +39,7 @@ jobs:
         with: { mode: apply, context: &ctx "${{ steps.release.outputs.context }}" }
 
       - if: &verify ${{ !fromJSON(steps.release.outputs.context).force }}
-        run: git diff --binary HEAD > "$RUNNER_TEMP/prepare.patch"
+        run: git diff --binary HEAD >"${RUNNER_TEMP}/prepare.patch"
       - uses: actions/upload-artifact@v7
         if: *verify
         with:
@@ -50,9 +50,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.force != 'true'
     permissions: { contents: read }
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
     with:
-      source: ${{ needs.plan.outputs.source }}
+      sourceSha: ${{ needs.plan.outputs.sourceSha }}
       patch: ${{ needs.plan.outputs.patch }}
   prepare:
     needs: [plan, test]
@@ -64,7 +64,7 @@ jobs:
     steps:
       - *begin
       - *source
-      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+      - uses: kjanat/mise-action@v6
       - *apply
       - run: bun install
       - if: *verify

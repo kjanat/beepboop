@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       force: ${{ fromJSON(steps.release.outputs.context).force }}
-      source: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
+      sourceSha: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
     steps:
       - &begin
         uses: kjanat/beepboop/actions/begin@v1
@@ -33,9 +33,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.force != 'true'
     permissions: { contents: read }
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
     with:
-      source: ${{ needs.plan.outputs.source }}
+      sourceSha: ${{ needs.plan.outputs.sourceSha }}
   publish:
     needs: [plan, test]
     if: >-
@@ -49,17 +49,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
-          fetch-depth: 0
           persist-credentials: false
-      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
-      - name: Load release tooling from the workflow commit
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/tooling" "$GITHUB_SHA"
-          cd "$RUNNER_TEMP/tooling"
-          bun install --frozen-lockfile --ignore-scripts
+      - uses: kjanat/mise-action@v6
       - run: bun install --frozen-lockfile
       - name: Validate release version
-        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" metadata
+        run: bun src/tooling/cli/release.ts metadata
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
       - if: ${{ !fromJSON(steps.release.outputs.context).force }}
         run: run -pk check lint purl:check schema:check actions:check boundaries
@@ -70,19 +64,19 @@ jobs:
         with: { aliases: '["npm-token"]' }
       - name: Publish npm
         id: npm
-        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" npm
+        run: bun src/tooling/cli/release.ts npm
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           NPM_TOKEN: ${{ fromJSON(steps.credentials.outputs.values || '{}')['npm-token'] }}
       - name: Publish JSR
         id: jsr
         if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
-        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" jsr
+        run: bun src/tooling/cli/release.ts jsr
         env: { EXECUTION_CONTEXT: "${{ steps.release.outputs.context }}" }
       - name: Publication report
         id: report
         if: ${{ always() && steps.gate.outcome == 'success' }}
-        run: bun "$RUNNER_TEMP/tooling/src/tooling/cli/release.ts" report
+        run: bun src/tooling/cli/release.ts report
         env:
           EXECUTION_CONTEXT: ${{ steps.release.outputs.context }}
           JOB_STATUS: ${{ job.status }}
