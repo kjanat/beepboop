@@ -151,12 +151,15 @@ export class World {
 	}
 	async dispose(): Promise<void> {
 		this.releaseWorkflow.dispose();
-		this.trace?.finish();
-		mock.restore();
-		setSystemTime();
-		await Promise.all(
-			[...this.coordinators.instances.values()].map(({ object }) => AutomationCoordinator.dispose(object)),
-		);
+		try {
+			this.trace?.finish();
+		} finally {
+			mock.restore();
+			setSystemTime();
+			await Promise.all(
+				[...this.coordinators.instances.values()].map(({ object }) => AutomationCoordinator.dispose(object)),
+			);
+		}
 	}
 
 	run<A, E>(work: Effect.Effect<A, E, Automation>): Promise<A> {

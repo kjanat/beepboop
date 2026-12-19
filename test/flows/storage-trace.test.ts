@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { withEnvironment } from '@root/test/support/process.ts';
 import { startTrace, testFile } from '@root/test/support/storage-trace.ts';
+import { epoch, World } from '@root/test/support/world.ts';
 import { cliToken } from '@/auth/session-secrets.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -60,6 +61,19 @@ test('storage tracing rejects nonportable filenames before creating its output d
 			}
 		});
 		expect(existsSync(directory)).toBe(false);
+	}));
+
+test('a world cleans up when trace publication fails', () =>
+	inTemp(async temp => {
+		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: temp }, async () => {
+			const originalFetch = globalThis.fetch;
+			const world = await World.create('test/flows/example:case.test.ts');
+			const { object: coordinator } = world.coordinators.instance('1');
+			await expect(world.dispose()).rejects.toThrow('Invalid storage trace filename');
+			expect(globalThis.fetch).toBe(originalFetch);
+			expect(Date.now()).not.toBe(epoch);
+			await expect(coordinator.exportJournal()).rejects.toThrow('ManagedRuntime disposed');
+		});
 	}));
 
 test('storage traces match across random tokens and report changed documents and write order', () =>
