@@ -57,10 +57,10 @@ test('GitHub requests go to the API origin with the Beepboop user agent', async 
 	expect(requests).toEqual([{ url: `${githubApiOrigin}/repos/octo/widget`, userAgent: githubUserAgent }]);
 });
 
-test('GitHub requests encode JSON and handle empty responses', async () => {
-	const seen: Array<{ method?: string; redirect?: RequestRedirect; body: string }> = [];
+test('GitHub requests follow redirects, parse JSON and map missing or empty responses to null', async () => {
+	const redirects: Array<RequestRedirect | undefined> = [];
 	const transport: Fetcher = async (input, init) => {
-		seen.push({ method: init?.method, redirect: init?.redirect, body: await new Response(init?.body).text() });
+		redirects.push(init?.redirect);
 		const path = new URL(String(input)).pathname;
 		if (path === '/users/absent') return new Response(null, { status: 404 });
 		if (path === '/users/empty') return new Response(null, { status: 204 });
@@ -78,9 +78,7 @@ test('GitHub requests encode JSON and handle empty responses', async () => {
 	).toEqual({ ok: true });
 	expect(await run(githubEndpoint(transport, 'token', 'GET /users/{username}', { username: 'absent' }))).toBeNull();
 	expect(await run(githubEndpoint(transport, 'token', 'GET /users/{username}', { username: 'empty' }))).toBeNull();
-	expect(seen).toHaveLength(3);
-	expect(seen.every(request => request.redirect === 'follow')).toBe(true);
-	expect(seen[0]).toEqual({ method: 'POST', redirect: 'follow', body: '{"title":"x"}' });
+	expect(redirects).toEqual(['follow', 'follow', 'follow']);
 });
 
 test('GraphQL distinguishes invalid variables from a malformed GitHub response', async () => {

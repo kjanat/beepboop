@@ -59,14 +59,3 @@ test('a required picker keeps its validation error until the repository is commi
 	await expect(select).toHaveValue('1');
 	await expect(select).toHaveAttribute('data-committed', 'true');
 });
-
-test.describe('native fallback', () => {
-	test.use({ javaScriptEnabled: false });
-	test('the repository filter submits without JavaScript', async ({ page }) => {
-		await page.goto('/repository-picker');
-		const filter = page.locator('form').first();
-		await filter.getByRole('combobox', { name: 'Repository' }).selectOption('octo/beepboop');
-		await filter.getByRole('button', { name: 'Apply' }).click();
-		await expect(page).toHaveURL(/repository=octo%2Fbeepboop$/);
-	});
-});

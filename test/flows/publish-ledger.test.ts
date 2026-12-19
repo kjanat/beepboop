@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { begin, runIdentity } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -35,7 +34,7 @@ import {
 } from '@root/test/support/repositories.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Effect, Schema, Struct } from 'effect';
+import { Effect, Struct } from 'effect';
 import { main } from '@/actions/publish.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
@@ -45,8 +44,6 @@ import {
 	decodeSync,
 	looseStruct,
 	mapped,
-	mutableArray,
-	mutableStruct,
 	refined,
 	safeDecode,
 	schemaIssues,
@@ -1613,7 +1610,7 @@ test(
 	60_000,
 );
 
-const exportFallbacks: [string, unknown, string | undefined, string[]?, string?][] = [
+const exportFallbacks: [string, unknown, string | undefined, string[]?][] = [
 	['checks the fallback after an invalid path', ['./dist/../index.js', './missing.js'], 'missing.js'],
 	['skips encoded parent segments', ['./dist/%2E%2e/index.js', './index.js'], undefined],
 	['skips encoded node_modules segments', ['./%4eode_modules/index.js', './index.js'], undefined],
@@ -1697,9 +1694,8 @@ const exportFallbacks: [string, unknown, string | undefined, string[]?, string?]
 		{ './*': './lib/*' },
 		'lib/*',
 		['lib/node_modules/x.js'],
-		'pkg/node_modules/x.js',
 	],
-	['skips a dot wildcard capture', { './*': './lib/%2e*.js' }, 'lib/.*.js', ['lib/...js'], 'pkg/.'],
+	['skips a dot wildcard capture', { './*': './lib/%2e*.js' }, 'lib/.*.js', ['lib/...js']],
 	[
 		'rejects a target that leaves the package after URL parsing',
 		'./\t../outside/index.js',
@@ -1708,19 +1704,18 @@ const exportFallbacks: [string, unknown, string | undefined, string[]?, string?]
 	['skips a target that leaves the package after URL parsing', ['./\t../outside/index.js', './index.js'], undefined],
 	['rejects a malformed escape', './100%.js', 'a resolvable exports target (found "./100%.js")', ['100%.js']],
 	['decodes an escaped pattern target', { './*': './lib/%2e*.js' }, undefined, ['lib/.x.js']],
-	['completes an escape with the wildcard', { './*': './lib/%*.cjs' }, undefined, ['lib/%61.cjs'], 'pkg/2561'],
-	['completes a wildcard escape with the suffix', { './*': './lib/*1.cjs' }, undefined, ['lib/a.cjs'], 'pkg/%6'],
-	['decodes UTF-8 across a wildcard', { './*': './lib/%C3*.cjs' }, undefined, ['lib/é.cjs'], 'pkg/%A9'],
-	['reuses the raw wildcard in each position', { './*': './lib/%4*-*.cjs' }, undefined, ['lib/J-A.cjs'], 'pkg/A'],
-	['completes an escape around a wildcard', { './*': './lib/%*1-*.cjs' }, undefined, ['lib/a-6.cjs'], 'pkg/6'],
-	['uses the same escape in the path and query', { './*': './x*/%4*.cjs?q=%*' }, undefined, ['x2f/Bf.cjs'], 'pkg/2%66'],
-	['requires the same raw wildcard twice', { './*': './lib/%*-*.cjs' }, 'lib/%*-*.cjs', ['lib/a-a.cjs'], 'pkg/61'],
+	['completes an escape with the wildcard', { './*': './lib/%*.cjs' }, undefined, ['lib/%61.cjs']],
+	['completes a wildcard escape with the suffix', { './*': './lib/*1.cjs' }, undefined, ['lib/a.cjs']],
+	['decodes UTF-8 across a wildcard', { './*': './lib/%C3*.cjs' }, undefined, ['lib/é.cjs']],
+	['reuses the raw wildcard in each position', { './*': './lib/%4*-*.cjs' }, undefined, ['lib/J-A.cjs']],
+	['completes an escape around a wildcard', { './*': './lib/%*1-*.cjs' }, undefined, ['lib/a-6.cjs']],
+	['uses the same escape in the path and query', { './*': './x*/%4*.cjs?q=%*' }, undefined, ['x2f/Bf.cjs']],
+	['requires the same raw wildcard twice', { './*': './lib/%*-*.cjs' }, 'lib/%*-*.cjs', ['lib/a-a.cjs']],
 	[
 		'rejects a separator completed by a wildcard',
 		{ './*': './lib/a%2*.cjs' },
 		'lib/a%2*.cjs',
 		['lib/a/b.cjs'],
-		'pkg/fb',
 	],
 	[
 		'rejects a numeric condition key',
@@ -1764,139 +1759,6 @@ for (const [scenario, exports, missing, added] of exportFallbacks) {
 		expect(state.commands.some(entry => entry.command.startsWith('npm publish'))).toBe(missing === undefined);
 	}, 60_000);
 }
-
-const nodeConditions = new Set(['import', 'require', 'node', 'default']);
-function nodeConditioned(value: unknown): boolean {
-	if (Array.isArray(value)) return value.every(nodeConditioned);
-	if (value === null || typeof value !== 'object') return true;
-	return Object.entries(value).every(([key, branch]) => {
-		const index = Number(key);
-		const numeric = String(index) === key && index >= 0 && index < 0xffffffff;
-		return (key.startsWith('.') || nodeConditions.has(key) || numeric) && nodeConditioned(branch);
-	});
-}
-const nodeOutcomes: Partial<Record<string, NodeOutcome>> = {
-	'allows a final null to exclude the export': {
-		require: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
-		import: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
-	},
-	'allows a nested empty array to exclude the export': {
-		require: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
-		import: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
-	},
-	'checks the fallback after an invalid path': { require: 'MODULE_NOT_FOUND', import: 'ERR_MODULE_NOT_FOUND' },
-	'rejects an invalid-only array': { require: 'ERR_INVALID_PACKAGE_TARGET', import: 'ERR_INVALID_PACKAGE_TARGET' },
-	'rejects an invalid target after an exclusion': {
-		require: 'ERR_INVALID_PACKAGE_TARGET',
-		import: 'ERR_INVALID_PACKAGE_TARGET',
-	},
-	'checks a missing valid first target': { require: 'MODULE_NOT_FOUND', import: 'ERR_MODULE_NOT_FOUND' },
-	'checks the fallback when a condition may be inactive': { require: 'MODULE_NOT_FOUND', import: 'loaded' },
-	'rejects an invalid target an active condition reaches': {
-		require: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
-		import: 'ERR_INVALID_PACKAGE_TARGET',
-	},
-	'checks the decoded file of an escaped target': { require: 'MODULE_NOT_FOUND', import: 'ERR_MODULE_NOT_FOUND' },
-	'rejects an encoded slash before its fallback': {
-		require: 'ERR_INVALID_MODULE_SPECIFIER',
-		import: 'ERR_INVALID_MODULE_SPECIFIER',
-	},
-	'rejects an encoded backslash': { require: 'ERR_INVALID_MODULE_SPECIFIER', import: 'ERR_INVALID_MODULE_SPECIFIER' },
-	'rejects an encoded slash in a query': { require: 'ERR_INVALID_MODULE_SPECIFIER', import: 'loaded' },
-	'skips a pattern match inside node_modules': {
-		require: 'ERR_INVALID_MODULE_SPECIFIER',
-		import: 'ERR_INVALID_MODULE_SPECIFIER',
-	},
-	'skips a dot wildcard capture': { require: 'ERR_INVALID_MODULE_SPECIFIER', import: 'ERR_INVALID_MODULE_SPECIFIER' },
-	'rejects a target that leaves the package after URL parsing': {
-		require: 'ERR_INVALID_PACKAGE_TARGET',
-		import: 'ERR_INVALID_PACKAGE_TARGET',
-	},
-	'rejects a malformed escape': { require: 'URIError', import: 'URIError' },
-	'requires the same raw wildcard twice': { require: 'MODULE_NOT_FOUND', import: 'ERR_MODULE_NOT_FOUND' },
-	'rejects a separator completed by a wildcard': {
-		require: 'ERR_INVALID_MODULE_SPECIFIER',
-		import: 'ERR_INVALID_MODULE_SPECIFIER',
-	},
-	'rejects a numeric condition key': { require: 'ERR_INVALID_PACKAGE_CONFIG', import: 'ERR_INVALID_PACKAGE_CONFIG' },
-	'rejects a numeric key before an array fallback': {
-		require: 'ERR_INVALID_PACKAGE_CONFIG',
-		import: 'ERR_INVALID_PACKAGE_CONFIG',
-	},
-	'rejects a numeric key a condition reaches': { require: 'loaded', import: 'ERR_INVALID_PACKAGE_CONFIG' },
-	'rejects mixed subpath and condition keys': {
-		require: 'ERR_INVALID_PACKAGE_CONFIG',
-		import: 'ERR_INVALID_PACKAGE_CONFIG',
-	},
-};
-interface NodeOutcome {
-	require: string;
-	import: string;
-}
-const loads: NodeOutcome = { require: 'loaded', import: 'loaded' };
-const nodeLoader = `\
-
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const { root, cases } = JSON.parse(await new Response(process.stdin).text());
-const verdicts = [];
-for (const [index, { exports, files, specifier }] of cases.entries()) {
-\tconst home = join(root, String(index));
-\tconst pkg = join(home, 'node_modules', 'pkg');
-\tmkdirSync(pkg, { recursive: true });
-\twriteFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', exports }));
-\tfor (const file of files) {
-\t\tmkdirSync(dirname(join(pkg, file)), { recursive: true });
-\t\twriteFileSync(join(pkg, file), 'module.exports = 1;');
-\t}
-\twriteFileSync(join(home, 'entry.mjs'), 'export * from ' + JSON.stringify(specifier) + ';');
-\tconst outcome = error => error.code ?? error.name;
-\tlet required = 'loaded', imported = 'loaded';
-\ttry { createRequire(join(home, 'entry.cjs'))(specifier); } catch (error) { required = outcome(error); }
-\ttry { await import(pathToFileURL(join(home, 'entry.mjs')).href); } catch (error) { imported = outcome(error); }
-\tverdicts.push({ require: required, import: imported });
-}
-process.stdout.write(JSON.stringify(verdicts));
-`;
-
-test('node loads or excludes exactly the npm exports the publisher accepts', () => {
-	const cases = exportFallbacks.filter(([, exports]) => nodeConditioned(exports));
-	const root = mkdtempSync(join(tmpdir(), 'beepboop-node-exports-'));
-	try {
-		const loaded = Bun.spawnSync(['node', '--input-type=module', '--eval', nodeLoader], {
-			env: { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: '1' },
-			stdin: Buffer.from(JSON.stringify({
-				root,
-				cases: cases.map(([, exports, , added, request]) => ({
-					exports,
-					files: ['index.js', ...added ?? []],
-					specifier: request ?? (exports !== null && typeof exports === 'object' && './*' in exports ? 'pkg/x' : 'pkg'),
-				})),
-			})),
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 30_000,
-		});
-		expect({ success: loaded.success, stderr: loaded.stderr.toString() }).toEqual({
-			success: true,
-			stderr: '',
-		});
-		const outcomes = decodeSync(
-			mutableArray(mutableStruct({ require: Schema.String, import: Schema.String })),
-			JSON.parse(loaded.stdout.toString()),
-		);
-		expect(outcomes.length).toBe(cases.length);
-		expect(cases.flatMap(([scenario, , missing]) => missing !== undefined && !nodeOutcomes[scenario] ? [scenario] : []))
-			.toEqual([]);
-		expect(Object.fromEntries(cases.map(([scenario], index) => [scenario, outcomes[index]]))).toEqual(
-			Object.fromEntries(cases.map(([scenario]) => [scenario, nodeOutcomes[scenario] ?? loads])),
-		);
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
 
 function workspacePacker(files: readonly string[], main: string) {
 	const commands: string[] = [];

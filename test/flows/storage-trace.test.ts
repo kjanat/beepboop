@@ -51,26 +51,15 @@ function summary(randomized: number, differ: number, writes = 4): string {
 	return differ ? `${report}${differ} worlds wrote different storage\n` : report;
 }
 
-test('storage tracing rejects nonportable filenames before creating its output directory', () =>
+test('a coordinator shuts down even when the trace filename is invalid', () =>
 	inTemp(async temp => {
 		const directory = join(temp, 'traces');
 		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: directory }, async () => {
-			for (const file of ['test/flows/example:case.test.ts', 'test/flows/example\\case.test.ts']) {
-				const trace = startTrace(file);
-				expect(trace).toBeDefined();
-				expect(() => trace?.finish()).toThrow('Invalid storage trace filename');
-			}
-		});
-		expect(existsSync(directory)).toBe(false);
-	}));
-
-test('a world cleans up when trace publication fails', () =>
-	inTemp(async temp => {
-		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: temp }, async () => {
 			const originalFetch = globalThis.fetch;
 			const world = await World.create('test/flows/example:case.test.ts');
 			const { object: coordinator } = world.coordinators.instance('1');
 			await expect(world.dispose()).rejects.toThrow('Invalid storage trace filename');
+			expect(existsSync(directory)).toBe(false);
 			expect(globalThis.fetch).toBe(originalFetch);
 			expect(Date.now()).not.toBe(epoch);
 			await expect(coordinator.exportJournal()).rejects.toThrow('ManagedRuntime disposed');
@@ -80,7 +69,7 @@ test('a world cleans up when trace publication fails', () =>
 test('a world waits for all coordinators and reports both trace and disposal failures', () =>
 	inTemp(async temp => {
 		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: temp }, async () => {
-			const world = await World.create('test/flows/example:case.test.ts');
+			const world = await World.create('test/flows/example\\case.test.ts');
 			const { object: failing } = world.coordinators.instance('1');
 			const { object: waiting } = world.coordinators.instance('2');
 			const coordinatorError = new Error('Coordinator runtime disposal failed');
@@ -89,7 +78,7 @@ test('a world waits for all coordinators and reports both trace and disposal fai
 			// World.dispose restores Bun mocks before disposing coordinators.
 			AutomationCoordinator.dispose = coordinator => {
 				if (coordinator === failing) throw coordinatorError;
-				return release.promise;
+				return release.promise.then(() => dispose(coordinator));
 			};
 
 			const disposal = world.dispose();
@@ -104,6 +93,7 @@ test('a world waits for all coordinators and reports both trace and disposal fai
 						expect.objectContaining({ message: 'Failed to dispose AutomationCoordinator:1', cause: coordinatorError }),
 					],
 				});
+				await expect(waiting.exportJournal()).rejects.toThrow('ManagedRuntime disposed');
 			} finally {
 				release.resolve();
 				await settled;

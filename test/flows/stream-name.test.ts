@@ -6,10 +6,10 @@ import { decodeSync, encodeSync } from '@/kernel/schema/structs.ts';
 
 test('a stream name is a branded identifier that encodes as plain text', () => {
 	expectTypeOf<string>().not.toExtend<StreamName>();
-	expectTypeOf(decodeSync(streamNameSchema, 'docs')).toEqualTypeOf<StreamName>();
-	expect(decodeSync(streamNameSchema, 'docs-site')).toBe(streamName('docs-site'));
-	expect(encodeSync(streamNameSchema, streamName('docs'))).toBe('docs');
-	expect(defaultStreamName).toBe(streamName('main'));
+	const name = decodeSync(streamNameSchema, 'docs-site');
+	expectTypeOf(name).toEqualTypeOf<StreamName>();
+	expect(encodeSync(streamNameSchema, name)).toBe('docs-site');
+	expect<string>(defaultStreamName).toBe('main');
 	for (const invalid of ['', 'Main', '1st', 'two words', 'under_score', `a${'b'.repeat(64)}`]) {
 		expect(() => decodeSync(streamNameSchema, invalid)).toThrow();
 		expect(parseStreamName(invalid)).toBeUndefined();
