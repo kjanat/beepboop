@@ -21,18 +21,10 @@ jobs:
           GITHUB_APP_PRIVATE_KEY: "ci-build-placeholder"
           GITHUB_WEBHOOK_SECRET: "ci-build-placeholder"
           VAULT_KEYS: "{}"
-  plan:
-    runs-on: ubuntu-slim
-    outputs:
-      ${{ insert }}: ${{ fromJSON(steps.release.outputs.context) }}
-    steps:
-      - id: release
-        run: printf 'context={"sourceSha":"%s","force":false}\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   test:
-    needs: plan
     uses: $/.github/workflows/test.yml
     with:
-      ${{ insert }}: ${{ needs.plan.outputs }}
+      sourceSha: ${{ github.sha }}
   verify:
     needs: [build, test]
     if: always()
