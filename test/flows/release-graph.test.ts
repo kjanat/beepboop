@@ -96,6 +96,10 @@ function snapshotFrom(files: Record<string, string>, id: number, name: string): 
 function selection(files: Record<string, string>, id: number, destination: ObservedDestination) {
 	return target(stream(plan(inMemory(files, id, 'octo/mono')).graph, 'main'), destination).packages;
 }
+function publishers(snapshot: Snapshot) {
+	return workflowModels(snapshot).flatMap(workflow => workflow.jobs)
+		.flatMap(job => job.effects).filter(effect => effect.kind === 'publish');
+}
 function releaseManifest(name: string): string {
 	return JSON.stringify({ name, version: '1.0.0', scripts: { release: 'npm publish' } });
 }
@@ -1850,8 +1854,7 @@ if sys.argv[1] == "publish":
 			1,
 			'octo/widget',
 		);
-		const effects = workflowModels(snapshot).flatMap(workflow => workflow.jobs.flatMap(job => job.effects));
-		expect(effects.flatMap(effect => effect.kind === 'publish' ? [[effect.destination, effect.source]] : [])).toEqual([
+		expect(publishers(snapshot).map(effect => [effect.destination, effect.source])).toEqual([
 			['npm', 'ship.py'],
 			['docs', 'docs.py'],
 		]);
@@ -1928,7 +1931,7 @@ jobs:
 	});
 
 	test('job defaults, parent paths, cargo commands, tag refs and npm workspaces select their own packages', async () => {
-		const planned = (files: Record<string, string>, id: number) => plan(inMemory(files, id, 'octo/mono'));
+		const planned = (files: Record<string, string>, id = 1) => plan(inMemory(files, id, 'octo/mono'));
 		const selected = (files: Record<string, string>, id: number, destination: ObservedDestination) =>
 			[...selection(files, id, destination)].sort();
 		const workspace = {
@@ -2501,12 +2504,8 @@ version = "1.0.0"
 			'packages/b/package.json': releaseManifest('b'),
 			'.github/workflows/release.yml': release('      - run: npm run release -w a -w b\n'),
 		};
-		const modeled = workflowModels(inMemory(repeated, 52, 'octo/mono'));
-		expect(
-			modeled.flatMap(model => model.jobs.flatMap(job => job.effects)).flatMap(effect =>
-				effect.kind === 'publish' ? effect.directory ?? [] : []
-			).sort(),
-		).toEqual(['packages/a', 'packages/b']);
+		const repeatedPublishers = publishers(inMemory(repeated, 52, 'octo/mono'));
+		expect(repeatedPublishers.map(effect => effect.directory).sort()).toEqual(['packages/a', 'packages/b']);
 		const matrixFiles: Record<string, string> = {
 			...workspace,
 			'packages/a/scripts/publish.sh': 'npm publish\n',
@@ -3125,11 +3124,8 @@ jobs:
       - uses: ./actions/publish
 `,
 		};
-		const helperJob = workflowModels(inMemory(helperFiles, 86, 'octo/widget')).flatMap(model => model.jobs).flatMap(
-			job => job.effects,
-		).flatMap(effect => effect.kind === 'publish' ? effect.condition ?? [] : []);
-		expect(helperJob.some(condition => condition.includes('a-v'))).toBe(true);
-		expect(helperJob.some(condition => condition.includes('b-v'))).toBe(true);
+		const conditions = publishers(inMemory(helperFiles, 86, 'octo/widget')).map(effect => effect.condition);
+		for (const tag of ['a-v', 'b-v']) expect(conditions).toContainEqual(expect.stringContaining(tag));
 		expect(selected(
 			{
 				'package.json': JSON.stringify({ name: 'root-tool', version: '1.0.0' }),
@@ -3260,10 +3256,9 @@ jobs:
       - uses: ./actions/publish
 `,
 		};
-		const expressionEffects = workflowModels(inMemory(expressionFiles, 93, 'octo/widget')).flatMap(model => model.jobs)
-			.flatMap(job => job.effects).flatMap(effect => effect.kind === 'publish' ? [effect] : []);
+		const expressionEffects = publishers(inMemory(expressionFiles, 93, 'octo/widget'));
 		expect(expressionEffects.length).toBeGreaterThan(0);
-		expect(expressionEffects.every(effect => effect.condition?.includes('a-v'))).toBe(true);
+		for (const effect of expressionEffects) expect(effect.condition).toContain('a-v');
 		const wide = Array.from({ length: 65 }, (_, index) => `packages/p${index}`);
 		expect(
 			selected(
@@ -3452,34 +3447,67 @@ packages:
 				),
 			}, 104).graph.streams.length,
 		).toBe(1);
-		const gated = (value: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/publish.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - if: \${{ inputs.publish }}
-        run: npm publish
-`,
-				'.github/workflows/release.yml':
-					`\
+		const callWorkflow = (file: string, inputs?: string) => `\
 on: { push: { tags: ['v*'] } }
 jobs:
   call:
-    uses: ./.github/workflows/publish.yml
-    with: { publish: ${value} }
-`,
-			}, id).graph.streams.length;
-		expect(gated('false', 105)).toBe(0);
-		expect(gated('true', 106)).toBe(1);
+    uses: ./.github/workflows/${file}.yml
+${inputs ? `    with: { ${inputs} }\n` : ''}`;
+		const publishInput = '{ workflow_call: { inputs: { publish: { type: boolean } } } }';
+		const gatedStep = (condition: string) =>
+			workflowJob(
+				publishInput,
+				`      - if: ${condition}\n        run: npm publish\n`,
+			);
+		const gatedJob = (condition: string) =>
+			workflowJob(
+				publishInput,
+				'      - run: npm publish\n',
+				`    if: ${condition}\n`,
+			);
+		const leaf = runWorkflow('{ workflow_call: {} }', 'npm publish');
+		const nested = `\
+on: ${publishInput}
+jobs:
+  forward:
+    if: inputs.publish
+    uses: ./.github/workflows/leaf.yml
+`;
+		const forwarded = `\
+on: ${publishInput}
+jobs:
+  forward:
+    uses: ./.github/workflows/leaf.yml
+    with:
+      publish: \${{ inputs.publish }}
+`;
+		for (
+			const [name, workflow, child] of [
+				['step', gatedStep('${{ inputs.publish }}')],
+				['job', gatedJob('${{ inputs.publish }}')],
+				['bare job', gatedJob('inputs.publish')],
+				['nested job', nested, leaf],
+				['forwarded input', forwarded, gatedStep('inputs.publish')],
+			] as const
+		) {
+			for (const [publish, count] of [[false, 0], [true, 1]] as const) {
+				const files: Record<string, string> = {
+					...widget,
+					'.github/workflows/publish.yml': workflow,
+					'.github/workflows/release.yml': callWorkflow('publish', `publish: ${publish}`),
+				};
+				if (child) files['.github/workflows/leaf.yml'] = child;
+				expect(planned(files).graph.streams, `${name}, publish: ${publish}`).toHaveLength(count);
+			}
+		}
+		for (const [inputs, count] of [[undefined, 0], ['publish: true', 1]] as const) {
+			const { graph } = planned({
+				...widget,
+				'.github/workflows/leaf.yml': gatedStep('inputs.publish'),
+				'.github/workflows/release.yml': callWorkflow('leaf', inputs),
+			});
+			expect(graph.streams, inputs ?? 'omitted publish input').toHaveLength(count);
+		}
 		const broad = planned({
 			'go.mod': `\
 module github.com/octo/mono
@@ -3500,34 +3528,6 @@ jobs:
 			broad.choices.flatMap(choice => choice.observe ?? []).find(binding => binding.ref === 'refs/tags/*')
 				?.publications,
 		).toContain('pkg:golang/github.com/octo/mono');
-		const jobGated = (value: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/publish.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  publish:
-    if: \${{ inputs.publish }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/publish.yml
-    with: { publish: ${value} }
-`,
-			}, id).graph.streams.length;
-		expect(jobGated('false', 108)).toBe(0);
-		expect(jobGated('true', 109)).toBe(1);
 		expect(selected(
 			{
 				'package.json': JSON.stringify({ name: 'root-tool', version: '1.0.0' }),
@@ -3565,34 +3565,6 @@ packages:
 			111,
 			'npm',
 		)).toEqual(['pkg:npm/a']);
-		const bareGated = (value: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/publish.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  publish:
-    if: inputs.publish
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/publish.yml
-    with: { publish: ${value} }
-`,
-			}, id).graph.streams.length;
-		expect(bareGated('false', 112)).toBe(0);
-		expect(bareGated('true', 113)).toBe(1);
 		const python = planned({
 			'packages/a/pyproject.toml': `\
 [project]
@@ -3654,41 +3626,6 @@ version = "1.0.0"
 			115,
 			'crates-io',
 		)).toEqual(['pkg:cargo/root-crate']);
-		const nestedGate = (value: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/leaf.yml':
-					`\
-on: { workflow_call: {} }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-				'.github/workflows/mid.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  forward:
-    if: inputs.publish
-    uses: ./.github/workflows/leaf.yml
-`,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/mid.yml
-    with: { publish: ${value} }
-`,
-			}, id).graph.streams.length;
-		expect(nestedGate('false', 116)).toBe(0);
-		expect(nestedGate('true', 117)).toBe(1);
 		const sameJob = planned({
 			'packages/a/pyproject.toml': `\
 [project]
@@ -3835,140 +3772,53 @@ ${step}`,
 			}, id).graph.streams.length;
 		expect(rehearsal('', 166)).toBe(0);
 		expect(rehearsal("        env: { NPM_CONFIG_DRY_RUN: 'false' }\n", 167)).toBe(1);
-		const helper = (source: string, id: number) =>
-			planned({
+		for (const [command, count] of [['echo build complete', 0], ['publish', 1]] as const) {
+			const script = ['publish() {', '  npm publish', '}', command];
+			const helper = planned({
 				...widget,
-				'scripts/build.sh': source,
+				'scripts/build.sh': script.join('\n') + '\n',
 				'.github/workflows/release.yml': release('      - run: bash scripts/build.sh\n'),
-			}, id).graph.streams.length;
-		expect(helper(`\
-publish() {
-  npm publish
-}
-echo build complete
-`, 121)).toBe(0);
-		expect(helper(`\
-publish() {
-  npm publish
-}
-publish
-`, 122)).toBe(1);
-		const gatedAction = (value: string, id: number) =>
-			planned({
+			});
+			const inline = planned({
 				...widget,
-				'actions/publish/action.yml':
-					`\
+				'.github/workflows/release.yml': release(
+					`      - run: |\n          ${script.join('\n          ')}\n`,
+				),
+			});
+			expect(helper.graph.streams, `shell script ending with ${command}`).toHaveLength(count);
+			expect(inline.graph.streams, `workflow step ending with ${command}`).toHaveLength(count);
+		}
+		for (
+			const [condition, inputs, count] of [
+				["inputs.publish == 'true'", "publish: 'false'", 0],
+				["inputs.publish == 'true'", "publish: 'true'", 1],
+				['${{ !inputs.publish }}', "publish: 'false'", 0],
+				['${{ !inputs.publish }}', "publish: ''", 1],
+				['${{ !(inputs.publish && inputs.extra) }}', 'publish: true, extra: false', 1],
+				['${{ !(inputs.publish && inputs.extra) }}', 'publish: true, extra: true', 0],
+			] as const
+		) {
+			const { graph } = planned({
+				...widget,
+				'actions/publish/action.yml': `\
 runs:
   using: composite
   steps:
-    - if: inputs.publish == 'true'
+    - if: ${condition}
       shell: bash
       run: npm publish
 `,
-				'.github/workflows/release.yml': release(
-					`\
+				'.github/workflows/release.yml': release(`\
       - uses: ./actions/publish
-        with: { publish: '${value}' }
-`,
-				),
-			}, id).graph.streams.length;
-		expect(gatedAction('false', 123)).toBe(0);
-		expect(gatedAction('true', 124)).toBe(1);
-		const negatedAction = (value: string, id: number) =>
-			planned({
-				...widget,
-				'actions/publish/action.yml':
-					`\
-runs:
-  using: composite
-  steps:
-    - if: \${{ !inputs.publish }}
-      shell: bash
-      run: npm publish
-`,
-				'.github/workflows/release.yml': release(
-					`\
-      - uses: ./actions/publish
-        with: { publish: '${value}' }
-`,
-				),
-			}, id).graph.streams.length;
-		expect(negatedAction('false', 134)).toBe(0);
-		expect(negatedAction('', 135)).toBe(1);
-		const groupedAction = (condition: string, extra: string, id: number) =>
-			planned({
-				...widget,
-				'actions/publish/action.yml':
-					`\
-runs:
-  using: composite
-  steps:
-    - if: \${{ ${condition} }}
-      shell: bash
-      run: npm publish
-`,
-				'.github/workflows/release.yml': release(
-					`\
-      - uses: ./actions/publish
-        with: { publish: true${extra} }
-`,
-				),
-			}, id).graph.streams.length;
-		expect(groupedAction('!(inputs.publish && inputs.extra)', ', extra: false', 136)).toBe(1);
-		expect(groupedAction('!(inputs.publish && inputs.extra)', ', extra: true', 137)).toBe(0);
-		const forwarded = (value: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/leaf.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - if: inputs.publish
-        run: npm publish
-`,
-				'.github/workflows/mid.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  forward:
-    uses: ./.github/workflows/leaf.yml
-    with:
-      publish: \${{ inputs.publish }}
-`,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/mid.yml
-    with: { publish: ${value} }
-`,
-			}, id).graph.streams.length;
-		expect(forwarded('false', 138)).toBe(0);
-		expect(forwarded('true', 139)).toBe(1);
+        with: { ${inputs} }
+`),
+			});
+			expect(graph.streams, `${condition} with ${inputs}`).toHaveLength(count);
+		}
 		const fanOut = (levels: number, id: number) => {
 			const files: Record<string, string> = {
 				...widget,
-				'.github/workflows/leaf.yml':
-					`\
-on: { workflow_call: {} }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
+				'.github/workflows/leaf.yml': leaf,
 			};
 			for (let level = 1; level < levels; level++) {
 				files[`.github/workflows/level${level}.yml`] =
@@ -3999,15 +3849,7 @@ jobs:
 			const sweep = 'n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]';
 			const files: Record<string, string> = {
 				...widget,
-				'.github/workflows/leaf.yml':
-					`\
-on: { workflow_call: {} }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
+				'.github/workflows/leaf.yml': leaf,
 			};
 			for (let level = 1; level <= levels; level++) {
 				const earlier = Array.from({ length: level - 1 }, (_, index) => `n${index + 1}`);
@@ -4045,45 +3887,13 @@ ${body}`;
 		expect(accumulating(5, 142).map(omission => omission.reason)).toEqual([
 			'reaches more reusable workflow calls than inference follows, so some publications may be missing',
 		]);
-		const omitted = (supplied: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/leaf.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - if: inputs.publish
-        run: npm publish
-`,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/leaf.yml
-${supplied}`,
-			}, id).graph.streams.length;
-		expect(omitted('', 143)).toBe(0);
-		expect(omitted('    with: { publish: true }\n', 144)).toBe(1);
 		const mixed = (value: string, id: number) =>
 			selected(
 				{
 					'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 					'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-					'.github/workflows/leaf.yml':
-						`\
-on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
+					'.github/workflows/leaf.yml': `\
+on: ${publishInput}
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -4094,42 +3904,31 @@ jobs:
       - if: matrix.pkg == 'a' || inputs.publish
         run: npm --prefix packages/\${{ matrix.pkg }} publish
 `,
-					'.github/workflows/release.yml':
-						`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/leaf.yml
-    with: { publish: ${value} }
-`,
+					'.github/workflows/release.yml': callWorkflow('leaf', `publish: ${value}`),
 				},
 				id,
 				'npm',
 			);
 		expect(mixed('false', 145)).toEqual(['pkg:npm/a']);
 		expect(mixed('true', 146)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
-		const building = (run: string, id: number) =>
-			selected(
-				{
-					'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
-					'packages/b/package.json': JSON.stringify({
-						name: 'b',
-						version: '1.0.0',
-						scripts: { build: 'echo build' },
-					}),
-					'.github/workflows/release.yml': release(`\
+		for (
+			const [command, manifest] of [
+				['npm --prefix packages/b run build', { scripts: { build: 'echo build' } }],
+				['npm pack ./packages/b', { scripts: { build: 'echo build' } }],
+				['npm ci --ignore-scripts --prefix packages/b', {}],
+			] as const
+		) {
+			const files = {
+				'packages/a/package.json': workspace['packages/a/package.json'],
+				'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0', ...manifest }),
+				'.github/workflows/release.yml': release(`\
       - run: |
-          ${run}
+          ${command}
+          npm --prefix packages/a publish
 `),
-				},
-				id,
-				'npm',
-			);
-		expect(building(`\
-npm --prefix packages/b run build
-          npm --prefix packages/a publish`, 147)).toEqual([
-			'pkg:npm/a',
-		]);
+			};
+			expect(selection(files, 1, 'npm'), command).toEqual(['pkg:npm/a']);
+		}
 		const typed = (type: string, condition: string, value: string, id: number) =>
 			planned({
 				...widget,
@@ -4147,14 +3946,7 @@ jobs:
       - if: ${condition}
         run: npm publish
 `,
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  call:
-    uses: ./.github/workflows/leaf.yml
-    with: { flag: ${value} }
-`,
+				'.github/workflows/release.yml': callWorkflow('leaf', `flag: ${value}`),
 			}, id).graph.streams.length;
 		expect(typed('boolean', "inputs.flag == 'false'", 'false', 148)).toBe(0);
 		expect(typed('boolean', "inputs.flag == 'true'", 'true', 149)).toBe(0);
@@ -4177,31 +3969,6 @@ ${extra}run = "npm publish"
 			);
 		expect(miseDir('dir = "packages/a"\n', 153)).toEqual(['pkg:npm/a']);
 		expect(miseDir('', 154)).toEqual(['pkg:npm/root']);
-		expect(building(`\
-npm pack ./packages/b
-          npm --prefix packages/a publish`, 155)).toEqual([
-			'pkg:npm/a',
-		]);
-		const inline = (script: string, id: number) =>
-			planned({
-				...widget,
-				'.github/workflows/release.yml': release(
-					`\
-      - run: |
-${script.split('\n').map(line => `          ${line}`).join('\n')}
-`,
-				),
-			}, id).graph.streams.length;
-		expect(inline(`\
-publish() {
-  npm publish
-}
-echo build complete`, 156)).toBe(0);
-		expect(inline(`\
-publish() {
-  npm publish
-}
-publish`, 157)).toBe(1);
 		const tarball = (command: string, id: number) =>
 			selected(
 				{
@@ -4218,79 +3985,24 @@ publish`, 157)).toBe(1);
 			);
 		expect(tarball('npm publish ./dist/root-1.0.0.tgz', 125)).toEqual(['pkg:npm/root-tool']);
 		expect(tarball('npm publish', 126)).toEqual(['pkg:npm/b', 'pkg:npm/root-tool']);
-		const installed = (run: string, id: number) =>
-			selected(
-				{
-					'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
-					'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-					'.github/workflows/release.yml': release(`\
-      - run: |
-          ${run}
-`),
-				},
-				id,
-				'npm',
-			);
-		expect(installed(`\
-npm ci --ignore-scripts --prefix packages/b
-          npm --prefix packages/a publish`, 127))
-			.toEqual(['pkg:npm/a']);
-		const negated = planned({
-			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
-			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-			'.github/workflows/release.yml':
-				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  a:
-    if: \${{ !startsWith(github.ref, 'refs/tags/b-v') }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm --prefix packages/a publish
-  b:
-    if: startsWith(github.ref, 'refs/tags/b-v')
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm --prefix packages/b publish
-`,
-		}, 102);
-		const negatedBindings = negated.choices.flatMap(choice => choice.observe ?? []);
-		expect(negatedBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
-		expect(negatedBindings.find(binding => binding.ref === 'refs/tags/b-v*')?.publications).toEqual(['pkg:npm/b']);
-		const comparedBindings = (comparison: string, id: number) =>
-			planned({
-				'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
-				'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-				'.github/workflows/release.yml':
-					`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  a:
-    if: \${{ startsWith(github.ref, 'refs/tags/b-v') ${comparison} }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm --prefix packages/a publish
-  b:
-    if: startsWith(github.ref, 'refs/tags/b-v')
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm --prefix packages/b publish
-`,
-			}, id).choices.flatMap(choice => choice.observe ?? []);
-		const downstreamBindings = planned({
-			...widget,
-			'.github/workflows/release.yml':
-				`\
+		for (
+			const [trigger, ref] of [
+				["{ push: { tags: ['v*'] } }", 'refs/tags/v*'],
+				['workflow_dispatch', undefined],
+			] as const
+		) {
+			const downstream = planned({
+				...widget,
+				'.github/workflows/release.yml': `\
 name: Release
-on: { push: { tags: ['v*'] } }
+on: ${trigger}
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - run: echo build
 `,
-			'.github/workflows/publish.yml':
-				`\
+				'.github/workflows/publish.yml': `\
 name: Publish
 on:
   workflow_run:
@@ -4302,11 +4014,12 @@ jobs:
     steps:
       - run: npm publish
 `,
-		}, 170).choices.flatMap(choice => choice.observe ?? []);
-		expect(downstreamBindings.map(binding => [binding.file, binding.ref, binding.publications])).toEqual([
-			['release.yml', 'refs/tags/v*', []],
-			['publish.yml', 'refs/tags/v*', ['pkg:npm/widget']],
-		]);
+			}).choices.flatMap(choice => choice.observe ?? []);
+			expect(downstream.map(binding => [binding.file, binding.ref, binding.publications]), trigger).toEqual([
+				['release.yml', ref, []],
+				['publish.yml', ref, ['pkg:npm/widget']],
+			]);
+		}
 		const grouping = (expression: string, id: number) =>
 			planned({
 				'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
@@ -4327,51 +4040,30 @@ jobs:
       - run: npm --prefix packages/b publish
 `,
 			}, id).choices.flatMap(choice => choice.observe ?? []).map(binding => [binding.ref, binding.publications]);
-		expect(grouping("(startsWith(github.ref, 'refs/tags/b-v')) == false", 171)).toEqual([
-			['refs/tags/a-v*', ['pkg:npm/a']],
-			['refs/tags/b-v*', ['pkg:npm/b']],
-		]);
+		for (
+			const [expression, id] of [
+				["!startsWith(github.ref, 'refs/tags/b-v')", 102],
+				["startsWith(github.ref, 'refs/tags/b-v') == false", 168],
+				["startsWith(github.ref, 'refs/tags/b-v') != true", 169],
+				["(startsWith(github.ref, 'refs/tags/b-v')) == false", 171],
+			] as const
+		) {
+			expect(grouping(expression, id), expression).toEqual([
+				['refs/tags/a-v*', ['pkg:npm/a']],
+				['refs/tags/b-v*', ['pkg:npm/b']],
+			]);
+		}
 		for (
 			const [expression, id] of [
 				["!(startsWith(github.ref, 'refs/tags/b-v')) == false", 172],
 				["!(startsWith(github.ref, 'refs/tags/b-v') == false)", 173],
 			] as const
 		) {
-			expect(grouping(expression, id)).toEqual([
+			expect(grouping(expression, id), expression).toEqual([
 				['refs/tags/a-v*', []],
 				['refs/tags/b-v*', ['pkg:npm/a', 'pkg:npm/b']],
 			]);
 		}
-		const dispatchChain = planned({
-			...widget,
-			'.github/workflows/release.yml':
-				`\
-name: Release
-on: workflow_dispatch
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo build
-`,
-			'.github/workflows/publish.yml':
-				`\
-name: Publish
-on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-		}, 174).choices.flatMap(choice => choice.observe ?? []);
-		expect(dispatchChain.map(binding => [binding.file, binding.ref, binding.publications])).toEqual([
-			['release.yml', undefined, []],
-			['publish.yml', undefined, ['pkg:npm/widget']],
-		]);
 		const reusable = planned({
 			...widget,
 			'.github/workflows/release.yml':
@@ -4453,11 +4145,6 @@ jobs:
 			'refs/heads/master',
 			'refs/tags/v*',
 		]);
-		for (const [comparison, id] of [['== false', 168], ['!= true', 169]] as const) {
-			const bindings = comparedBindings(comparison, id);
-			expect(bindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
-			expect(bindings.find(binding => binding.ref === 'refs/tags/b-v*')?.publications).toEqual(['pkg:npm/b']);
-		}
 		expect(
 			planned({
 				'package.json': JSON.stringify({ name: '@octo/tool', version: '1.0.0' }),

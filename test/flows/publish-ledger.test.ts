@@ -1262,8 +1262,7 @@ package/bin/tool
 				const packaged = JSON.stringify({ ...manifest, ...npmMetadata });
 				return { code: 0, stdout: packaged, output: packaged };
 			}
-			const digest = `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
-			world.npm.publish(manifest.name, manifest.version, argv[argv.indexOf('--tag') + 1], digest);
+			world.npm.publish(manifest.name, manifest.version, argv[argv.indexOf('--tag') + 1], fileDigest(file));
 			return { code: 0, stdout: `+ ${manifest.name}@${manifest.version}`, output: '' };
 		});
 }
@@ -1280,6 +1279,9 @@ function packTarballs(names: string[], version: string): Tarballs {
 }
 function tarballDigest(name: string, version: string) {
 	const file = join(target, 'tarballs', `${name.replace('@', '').replace('/', '-')}-${version}.tgz`);
+	return fileDigest(file);
+}
+function fileDigest(file: string) {
 	return `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
 }
 
@@ -1744,18 +1746,23 @@ const exportFallbacks: [string, unknown, string | undefined, string[]?][] = [
 	],
 ];
 
+async function publishNpm(options: Omit<Publishing, 'scratch'>) {
+	world.npm.publish(npm, '1.0.0');
+	const { begun } = await released({ main: [npmId] }, bindingsLayout);
+	const { execution, identity } = started(begun, 'main');
+	const { result } = await publishing(identity, execution.id, options);
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	return result.success;
+}
+
 for (const [scenario, exports, missing, added] of exportFallbacks) {
 	test(`npm exports ${scenario}`, async () => {
-		world.npm.publish(npm, '1.0.0');
-		const { begun } = await released({ main: [npmId] }, bindingsLayout);
-		const { execution, identity } = started(begun, 'main');
 		const state: Bindings = { commands: [], entries: { exports }, added };
-		const { result } = await publishing(identity, execution.id, {
+		const entries = await publishNpm({
 			run: bindings(state, '1.1.0'),
 			credentials: bindingCredentials,
 		});
-		if (result._tag === 'Failure') throw new Error(result.failure.message);
-		expect(states(result.success)).toEqual(
+		expect(states(entries)).toEqual(
 			missing
 				? [['pkg:npm/%40octo/lint@1.1.0', 'failed-retryable', `The @octo/lint 1.1.0 package lacks ${missing}`]]
 				: [['pkg:npm/%40octo/lint@1.1.0', 'published']],
@@ -1781,11 +1788,10 @@ function workspacePacker(files: readonly string[], main: string) {
 				return { code: 0, stdout: listing, output: listing };
 			}
 			if (argv[0] === 'tar') {
-				const manifest = JSON.stringify({ name: npm, version: '1.1.0', ...npmMetadata, main });
+				const manifest = npmManifest(npm, '1.1.0', { main });
 				return { code: 0, stdout: manifest, output: manifest };
 			}
-			const digest = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
-			world.npm.publish(npm, '1.1.0', undefined, digest);
+			world.npm.publish(npm, '1.1.0', undefined, fileDigest(tarball));
 			return { code: 0, stdout: `+ ${npm}@1.1.0`, output: '' };
 		});
 	return { run, commands, tarball: () => tarball };
@@ -1795,17 +1801,13 @@ test.each([
 	['bun.lock', 'bun pm pack --destination'],
 	['pnpm-lock.yaml', 'pnpm pack --pack-destination'],
 ])('a repository with %s packs its npm package with %s and publishes that tarball', async (lockfile, packer) => {
-	world.npm.publish(npm, '1.0.0');
-	const { begun } = await released({ main: [npmId] }, bindingsLayout);
-	const { execution, identity } = started(begun, 'main');
 	const packing = workspacePacker(['package.json', 'README.md', 'LICENSE', 'index.js'], 'index.js');
-	const { result } = await publishing(identity, execution.id, {
+	const entries = await publishNpm({
 		run: packing.run,
 		credentials: bindingCredentials,
 		exists: path => path === lockfile,
 	});
-	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([['pkg:npm/%40octo/lint@1.1.0', 'published']]);
+	expect(states(entries)).toEqual([['pkg:npm/%40octo/lint@1.1.0', 'published']]);
 	const tarball = packing.tarball();
 	expect(packing.commands).toEqual([
 		`${packer} in bindings/js`,
@@ -1816,9 +1818,6 @@ test.each([
 }, 60_000);
 
 test('the published Bun tarball resolves workspace dependencies and conditional exports', async () => {
-	world.npm.publish(npm, '1.0.0');
-	const { begun } = await released({ main: [npmId] }, bindingsLayout);
-	const { execution, identity } = started(begun, 'main');
 	const workspace = join(target, 'workspace');
 	const files: Record<string, string> = {
 		'package.json': JSON.stringify({
@@ -1827,10 +1826,7 @@ test('the published Bun tarball resolves workspace dependencies and conditional 
 			workspaces: { packages: ['bindings/*'], catalog: { 'left-pad': '1.3.0' } },
 		}),
 		'bindings/core/package.json': JSON.stringify({ name: '@octo/core', version: '2.3.4' }),
-		'bindings/js/package.json': JSON.stringify({
-			name: npm,
-			version: '1.1.0',
-			...npmMetadata,
+		'bindings/js/package.json': npmManifest(npm, '1.1.0', {
 			exports: {
 				'.': conditionalEntry,
 				'./rules/*': './rules/*.cjs',
@@ -1851,25 +1847,19 @@ test('the published Bun tarball resolves workspace dependencies and conditional 
 		writeFileSync(join(workspace, path), text);
 	}
 	const installed = join(target, 'node_modules', npm);
-	const { result } = await publishing(identity, execution.id, {
+	const entries = await publishNpm({
 		run: (argv, options) => {
 			if (argv[0] !== 'npm') return command(argv, { ...options, cwd: join(workspace, options.cwd) });
 			expect(argv[1]).toBe('publish');
 			const published = argv[2] ?? '';
 			mkdirSync(installed, { recursive: true });
 			execFileSync('tar', ['-xzf', published, '--strip-components=1', '-C', installed]);
-			world.npm.publish(
-				npm,
-				'1.1.0',
-				undefined,
-				`sha512-${createHash('sha512').update(readFileSync(published)).digest('base64')}`,
-			);
+			world.npm.publish(npm, '1.1.0', undefined, fileDigest(published));
 			return Effect.succeed({ code: 0, stdout: `+ ${npm}@1.1.0`, output: '' });
 		},
 		exists: path => existsSync(join(workspace, path)),
 	});
-	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([['pkg:npm/%40octo/lint@1.1.0', 'published']]);
+	expect(states(entries)).toEqual([['pkg:npm/%40octo/lint@1.1.0', 'published']]);
 	const packed = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
 	expect(packed.dependencies).toEqual({ 'left-pad': '1.3.0', '@octo/core': '2.3.4' });
 	expect(existsSync(join(installed, 'rules/internal.cjs'))).toBe(true);
@@ -1891,28 +1881,21 @@ assert.throws(() => require('@octo/lint/rules/internal'), excluded);
 }, 60_000);
 
 test('a directory entry or an extension file inside the directory never stands in for its index file', async () => {
-	world.npm.publish(npm, '1.0.0');
-	const { begun } = await released({ main: [npmId] }, bindingsLayout);
-	const { execution, identity } = started(begun, 'main');
 	const packing = workspacePacker(
 		['package.json', 'README.md', 'LICENSE', 'lib/', 'lib/.js', 'lib/helper.js'],
 		'./lib/',
 	);
-	const { result } = await publishing(identity, execution.id, {
+	const entries = await publishNpm({
 		run: packing.run,
 		exists: path => path === 'bun.lock',
 	});
-	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
+	expect(states(entries)).toEqual([
 		['pkg:npm/%40octo/lint@1.1.0', 'failed-retryable', 'The @octo/lint 1.1.0 package lacks lib/'],
 	]);
 }, 60_000);
 
 test.each([0, 2])('a workspace packer that writes %d tarballs fails the package before its claim', async count => {
-	world.npm.publish(npm, '1.0.0');
-	const { begun } = await released({ main: [npmId] }, bindingsLayout);
-	const { execution, identity } = started(begun, 'main');
-	const { result } = await publishing(identity, execution.id, {
+	const entries = await publishNpm({
 		run: argv =>
 			Effect.sync((): Command => {
 				for (let index = 0; index < count; index++) {
@@ -1922,8 +1905,7 @@ test.each([0, 2])('a workspace packer that writes %d tarballs fails the package 
 			}),
 		exists: path => path === 'bun.lock',
 	});
-	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([[
+	expect(states(entries)).toEqual([[
 		'pkg:npm/%40octo/lint@1.1.0',
 		'failed-retryable',
 		`bun pm pack --destination wrote ${count} tarballs for @octo/lint`,

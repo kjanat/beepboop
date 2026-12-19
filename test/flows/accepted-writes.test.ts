@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdtempDisposableSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { actionOutputs, materialize, runAction, runRuntime, tokenRequest } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { withIdentity } from '@root/test/support/ledger.ts';
 import { one } from '@root/test/support/lists.ts';
@@ -11,7 +12,7 @@ import { only } from '@root/test/support/releases.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
-import { Clock, Effect, Fiber, Result, Schema, Struct } from 'effect';
+import { Clock, Effect, Fiber, Result } from 'effect';
 import { TestClock } from 'effect/testing';
 import { run } from '@/actions/client.ts';
 import { exchange, modeRoutes } from '@/actions/protocol.ts';
@@ -20,19 +21,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { pullSchema } from '@/github/resources.ts';
-import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
-import {
-	decodeSync,
-	looseStruct,
-	mapped,
-	mutableArray,
-	mutableStruct,
-	refined,
-	safeDecode,
-	schemaIssues,
-	strictStruct,
-	withValidation,
-} from '@/kernel/schema/structs.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 
 let world: World;
 eachWorld(created => {
@@ -77,8 +66,9 @@ test('PR creation succeeds with a stale response head while all later GitHub rea
 	expect(after).toEqual([`GET /repos/${repository.name}/labels`]);
 });
 
-function begunExecution(repository: { id: number; name: string }, fields: Record<string, unknown>) {
+function begunExecution(repository: { id: number; name: string }) {
 	return {
+		id: 'release',
 		repositoryId: repository.id,
 		repository: repository.name,
 		stream: 'main',
@@ -91,50 +81,40 @@ function begunExecution(repository: { id: number; name: string }, fields: Record
 		configurationWarnings: [],
 		publicationUrls: {},
 		force: false,
-		...fields,
 	};
 }
 
 test('begin waits for the parent release to finish and stops on failure or timeout', async () => {
-	const repository = widget(world.github);
-	const begun = begunExecution(repository, { id: 'release' });
-	const waiting = () =>
-		Response.json(
-			{ problem: { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' } },
-			{ status: 502 },
-		);
-	const registration = (reply: (attempt: number) => Response) =>
-		Effect.runPromise(
-			Effect.gen(function*() {
-				const times: number[] = [];
-				const send = Effect.gen(function*() {
-					times.push(yield* Clock.currentTimeMillis);
-					return reply(times.length);
-				});
-				const fiber = yield* Effect.forkChild(Effect.result(exchange(modeRoutes.begin, send)));
-				yield* TestClock.adjust('3 minutes');
-				return { result: yield* Fiber.join(fiber), times };
-			}).pipe(Effect.provide(TestClock.layer())),
-		);
+	const begun = begunExecution(widget(world.github));
+	const pending = { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' };
+	const waiting = () => Response.json({ problem: pending }, { status: 502 });
+	const registration = (reply: (attempt: number) => Response) => {
+		const times: number[] = [];
+		const send = Effect.gen(function*() {
+			times.push(yield* Clock.currentTimeMillis);
+			return reply(times.length);
+		});
+		const poll = Effect.gen(function*() {
+			const fiber = yield* Effect.forkChild(Effect.result(exchange(modeRoutes.begin, send)));
+			yield* TestClock.adjust('3 minutes');
+			return { result: yield* Fiber.join(fiber), times };
+		});
+		return Effect.runPromise(Effect.provide(poll, TestClock.layer()));
+	};
 
 	const success = await registration(attempt => attempt <= 4 ? waiting() : Response.json(begun));
 	expect(success.times).toEqual([0, 5000, 10000, 15000, 20000]);
 	expect(success.result).toMatchObject({ _tag: 'Success', success: { response: { id: 'release' } } });
-	const failed = await registration(attempt =>
-		attempt === 1
-			? waiting()
-			: Response.json(
-				{ error: 'Execution dependencies have not succeeded', problem: { code: 'precondition' } },
-				{ status: 422 },
-			)
-	);
+	const rejected = { error: 'Execution dependencies have not succeeded', problem: { code: 'precondition' } };
+	const failed = await registration(attempt => attempt === 1 ? waiting() : Response.json(rejected, { status: 422 }));
 	expect(failed.times).toEqual([0, 5000]);
 	expect(Result.isFailure(failed.result) && failed.result.failure.message).toContain('dependencies have not succeeded');
 	const timeout = await registration(waiting);
-	expect(timeout.times.at(-1)).toBe(120_000);
+	expect(timeout.times).toEqual(Array.from({ length: 25 }, (_, i) => i * 5_000));
 	expect(Result.isFailure(timeout.result) && timeout.result.failure.message).toContain('Re-run this job');
 	const outage = await registration(() => Response.json({ problem: { code: 'upstream' } }, { status: 502 }));
 	expect(outage.times).toEqual([0, 1000, 3000]);
+	expect(Result.isFailure(outage.result) && outage.result.failure.message).toContain('HTTP 502 upstream');
 });
 
 test('begin uses the supplied workflow for registration, outputs and execution context', async () => {
@@ -151,10 +131,11 @@ test('begin uses the supplied workflow for registration, outputs and execution c
 	writeFileSync(ambient.GITHUB_ENV, 'prior environment\n');
 	const repository = widget(world.github);
 	const identity = { repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' };
-	let registration: unknown;
+	const begun = begunExecution(repository);
+	const registrations: unknown[] = [];
 	world.network.serve(new URL(origin).host, async request => {
-		registration = await request.json();
-		return Response.json(begunExecution(repository, { id: 'release' }));
+		registrations.push([request.method, new URL(request.url).pathname, await request.json()]);
+		return Response.json(begun);
 	});
 	await withIdentity(
 		world,
@@ -162,93 +143,75 @@ test('begin uses the supplied workflow for registration, outputs and execution c
 		() => run('begin', { ...tokenRequest, ...supplied, SERVICE_ORIGIN: origin, STREAM: 'main' }),
 		{ ...ambient, BEEPBOOP_EXECUTION_ID: 'outer', VERSION: '9.9.9' },
 	);
-	expect(registration).toEqual({ stream: 'main' });
+	expect(registrations).toEqual([['POST', modeRoutes.begin.path, { stream: 'main' }]]);
 	const outputs = actionOutputs(supplied.GITHUB_OUTPUT);
 	expect(outputs['execution-id']).toBe('release');
 	expect(await Bun.file(supplied.GITHUB_ENV).text()).toBe('BEEPBOOP_EXECUTION_ID=release\n');
-	const { contextFile } = JSON.parse(outputs.context ?? '{}');
+	const { contextFile } = JSON.parse(defined(outputs.context));
 	expect(dirname(contextFile)).toBe(supplied.RUNNER_TEMP);
-	expect(await Bun.file(contextFile).json()).toMatchObject({ id: 'release' });
+	expect(await Bun.file(contextFile).json()).toEqual(begun);
 	expect(readdirSync(outer.path).sort()).toEqual(['env', 'output']);
 	expect(await Bun.file(ambient.GITHUB_OUTPUT).text()).toBe('prior output\n');
 	expect(await Bun.file(ambient.GITHUB_ENV).text()).toBe('prior environment\n');
 });
 
-test('the packed begin action exposes publication URLs by ID and the optional single destination', async () => {
+function packedBegin(fields: Record<string, unknown>, prepareSha?: string) {
 	const repository = widget(world.github);
+	const sha = prepareSha ?? world.github.head(repository);
+	const file = prepareSha ? 'prepare.yml' : 'publish.yml';
+	const id = prepareSha ? 'large' : 'publish';
+	const response = { ...begunExecution(repository), id, sourceSha: sha, ...fields };
+	world.network.serve(new URL(origin).host, () => Response.json(response));
+	return runAction(world, 'begin', { repository, runId: 1, sha, file }, { EXECUTION_ID: id });
+}
+
+const releaseUrl = 'https://github.com/octo/widget/releases/tag/v1.1.0';
+
+test('the packed begin action exposes publication URLs by ID and the optional single destination', async () => {
 	const npm = 'https://www.npmjs.com/package/widget/v/1.1.0';
-	const release = 'https://github.com/octo/widget/releases/tag/v1.1.0';
-	for (const publications of [
+	for (const destinations of [
 		{ publicationUrl: npm, publicationUrls: { 'pkg:npm/widget': npm } },
-		{ publicationUrls: { 'pkg:npm/widget': npm, 'github-release:octo/widget': release } },
+		{ publicationUrls: { 'pkg:npm/widget': npm, 'github-release:octo/widget': releaseUrl } },
 	]) {
-		world.network.serve(
-			new URL(origin).host,
-			() => Response.json(begunExecution(repository, { id: 'publish', ...publications })),
-		);
-		const begun = await runAction(
-			world,
-			'begin',
-			{ repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' },
-			{ EXECUTION_ID: 'publish' },
-		);
-		expect(begun.outputs['publication-url']).toBe(publications.publicationUrl ?? '');
-		expect(JSON.parse(begun.outputs['publication-urls'] ?? 'null')).toEqual(publications.publicationUrls);
+		const { outputs } = await packedBegin(destinations);
+		expect(outputs['publication-url']).toBe(destinations.publicationUrl ?? '');
+		expect(JSON.parse(defined(outputs['publication-urls']))).toEqual(destinations.publicationUrls);
 	}
 });
 
-const deprecatedKeyWarning = '.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.';
-const deprecatedBeginOperationWarning =
-	'.github/workflows/mirror.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.';
-async function beginWarnings(fields: Record<string, unknown>): Promise<string[]> {
-	const repository = widget(world.github);
-	world.network.serve(
-		new URL(origin).host,
-		() => Response.json(begunExecution(repository, { id: 'publish', publicationUrls: {}, ...fields })),
-	);
-	const begun = await runAction(
-		world,
-		'begin',
-		{ repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' },
-		{ EXECUTION_ID: 'publish' },
-	);
-	return begun.logs.filter(line => line.startsWith('::warning'));
-}
+const config = '.github/beepboop.json';
+const workflow = '.github/workflows/mirror.yml';
+const keyWarning = `${config}: streams.main.promote is deprecated. Use streams.main.release.`;
+const operationWarning =
+	`${workflow}: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.`;
 
-test('the begin action annotates each configuration warning with the file that the server names', async () => {
-	expect(
-		await beginWarnings({
-			configurationWarnings: [deprecatedKeyWarning, deprecatedBeginOperationWarning],
-			configurationWarningAnnotations: [
-				{ file: '.github/beepboop.json', message: deprecatedKeyWarning },
-				{ file: '.github/workflows/mirror.yml', message: deprecatedBeginOperationWarning },
-			],
-		}),
-	).toEqual([
-		`::warning file=.github/beepboop.json::${deprecatedKeyWarning}`,
-		`::warning file=.github/workflows/mirror.yml::${deprecatedBeginOperationWarning}`,
-	]);
-});
-
-test('the begin action annotates configuration warnings without file names on the configuration file', async () => {
-	expect(await beginWarnings({ configurationWarnings: [deprecatedKeyWarning, deprecatedBeginOperationWarning] }))
-		.toEqual([
-			`::warning file=.github/beepboop.json::${deprecatedKeyWarning}`,
-			`::warning file=.github/beepboop.json::${deprecatedBeginOperationWarning}`,
+for (const annotated of [true, false]) {
+	const target = annotated ? 'each file named by the server' : 'the config file when filenames are missing';
+	test(`the packed begin action annotates ${target}`, async () => {
+		const { logs } = await packedBegin({
+			configurationWarnings: [keyWarning, operationWarning],
+			configurationWarningAnnotations: annotated
+				? [
+					{ file: config, message: keyWarning },
+					{ file: workflow, message: operationWarning },
+				]
+				: undefined,
+		});
+		expect(logs.filter(line => line.startsWith('::warning'))).toEqual([
+			`::warning file=${config}::${keyWarning}`,
+			`::warning file=${annotated ? workflow : config}::${operationWarning}`,
 		]);
-});
+	});
+}
 
 test('large begin contexts travel through a file and the packed prepare process can start', async () => {
 	const before = `${JSON.stringify({ name: 'widget', version: '1.0.0', description: 'x'.repeat(300_000) })}\n`;
 	const after = before.replace('1.0.0', '1.1.0');
+	using scratch = mkdtempDisposableSync(join(tmpdir(), 'beepboop-large-context-'));
 	const checkout = materialize({ 'package.json': before });
-	const scratch = mkdtempSync(join(tmpdir(), 'beepboop-large-context-'));
 	try {
-		const repository = widget(world.github);
-		world.network.serve(new URL(origin).host, () => Response.json(begunExecution(repository, {
-			id: 'large',
+		const begun = await packedBegin({
 			operation: 'prepare',
-			sourceSha: checkout.sha,
 			version: '1.1.0',
 			plan: {
 				_tag: 'Release',
@@ -264,22 +227,16 @@ test('large begin contexts travel through a file and the packed prepare process 
 				_tag: 'Delegated',
 				edits: [{ path: 'Cargo.lock', before: 'x'.repeat(300_000), after: 'y'.repeat(300_000) }],
 			},
-		})));
-		const begun = await runAction(
-			world,
-			'begin',
-			{ repository, runId: 1, sha: checkout.sha, file: 'prepare.yml' },
-			{ EXECUTION_ID: 'large' },
-		);
+		}, checkout.sha);
 		expect(begun.outputs['publication-url']).toBe('');
 		expect(begun.outputs['publication-urls']).toBe('{}');
-		const context = JSON.parse(begun.outputs.context ?? '{}');
+		const context = JSON.parse(defined(begun.outputs.context));
 		expect(begun.outputs.context?.length).toBeLessThan(2_000);
 		expect(context.plan).toBeUndefined();
 		expect(context.preparation).toBeUndefined();
 		expect(begun.context?.length).toBeGreaterThan(1_000_000);
-		const contextFile = join(scratch, 'context.json');
-		writeFileSync(contextFile, begun.context ?? '{}');
+		const contextFile = join(scratch.path, 'context.json');
+		writeFileSync(contextFile, defined(begun.context));
 		await runRuntime('prepare', {
 			EXECUTION_CONTEXT: JSON.stringify({ ...context, contextFile }),
 			PREPARATION_MODE: 'apply',
@@ -288,7 +245,6 @@ test('large begin contexts travel through a file and the packed prepare process 
 		expect(await Bun.file(join(checkout.dir, 'package.json')).text()).toBe(after);
 	} finally {
 		rmSync(checkout.dir, { recursive: true, force: true });
-		rmSync(scratch, { recursive: true, force: true });
 	}
 });
 
