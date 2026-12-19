@@ -192,8 +192,8 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 	);
 	expect(planned.tty).toBe(
 		`Version 1.0.1 from ${head.slice(0, 12)}\n`
-			+ 'edit package.json\n'
-			+ `Prepare it with: beepboop releases prepare octo/widget --stream main --release-version patch --source-sha ${head} --plan-id ${planId}\n`,
+			+ '\nChanges\n~ package.json\n'
+			+ `\nPrepare with\nbeepboop releases prepare octo/widget --stream main --release-version patch --source-sha ${head} --plan-id ${planId}\n`,
 	);
 	expect(planned.parsed).toHaveProperty('planId', planId);
 	expect(planned.parsed).toHaveProperty('starts', true);
@@ -509,7 +509,7 @@ widget  1.1.0    pkg:npm/widget
 	);
 	const reviewed = decodeSync(mutableStruct({ sourceSha: Schema.String, planId: Schema.String }), planned.parsed);
 	expect(planned.tty).toContain(
-		`Prepare it with: beepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
+		`\nPrepare with\nbeepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
 	);
 	const prepared = await runCli([
 		'releases',

@@ -45,8 +45,7 @@ beforeEach(async () => {
 
 function tool() {
 	return world.github.create('octo/tool', {
-		'Cargo.toml':
-			`\
+		'Cargo.toml': `\
 [package]
 name = "tool"
 version = "1.0.0"
@@ -554,9 +553,7 @@ test('fields given by no flag stay unanswered in the setup PR', async () => {
 		env: {},
 	});
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
-	expect(result.stdout.join('')).toContain(
-		'main: tick `publishWhen`. Until you do, it is `approved-in-beepboop`: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish.',
-	);
+	expect(result.stdout.join('')).toContain('Publish manually in Beepboop');
 	const configuration = JSON.parse(
 		world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}',
 	);
@@ -637,10 +634,29 @@ test('a setup field without a described flag gets a flag of its kind', () => {
 		'array',
 		'string',
 	]);
-	expect(record.hooks?.schema.description).toBe('Advanced: hooks as JSON');
+	expect(record.hooks?.schema.description).toBe('hooks as JSON');
 	expect(Object.keys(setupFlagRecord()).sort()).toEqual(
 		[...new Set([...setupFlagPaths.flatMap(entry => entry.names), ...Object.keys(setupFlagsWithoutEffect)])].sort(),
 	);
+});
+
+test('adopt help groups setup options and offers focused workflow help', async () => {
+	const help = async (option: string) => {
+		const result = await app.execute(['adopt', option], { isTTY: false, env: {} });
+		expect(result.exitCode).toBe(0);
+		return result.stdout.join('');
+	};
+	const brief = await help('--help');
+	expect(brief).toContain('--output');
+	expect(brief).toContain('--help=all');
+	expect(brief).not.toContain('--prepare-publication-steps');
+	expect(brief).not.toContain('--promote-job');
+	const prepare = await help('--help=prepare');
+	expect(prepare).toContain('--prepare-publication-steps');
+	expect(prepare).not.toContain('--release-job');
+	const all = await help('--help=all');
+	expect(all).toContain('--promote-job');
+	expect(all).toContain('--release-job');
 });
 
 async function refused(args: string[], message: string) {
@@ -725,8 +741,7 @@ version = "1.0.0"
 	});
 	world.github.create('octo/packages', {
 		'packages/a/package.json': '{"name":"package-a","version":"1.0.0"}',
-		'.github/workflows/ship.yml':
-			`\
+		'.github/workflows/ship.yml': `\
 name: Ship
 on: workflow_dispatch
 jobs:

@@ -31,6 +31,8 @@ function subcommand(group: ExecutionsGroupName, name: string, current: string, d
 	));
 }
 
+const executionId = arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()
+	.describe('Execution ID from beepboop executions list');
 const publishedSha = flag.string({ pattern: approvalShaPattern });
 const recoveryVerb = {
 	reconcile: 'Reconciling',
@@ -97,9 +99,9 @@ function serverFilter(repository: string | undefined, filters: ExecutionListFilt
 
 function publishCommand(group: ExecutionsGroupName, name: string) {
 	return subcommand(group, name, 'publish', 'Publish a release waiting for you, from the exact reviewed source commit')
-		.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+		.arg('id', executionId)
 		.flag('source-sha', publishedSha.describe('Reviewed commit SHA, full or at least 7 characters'))
-		.flag('sourceSha', publishedSha.deprecated('Use --source-sha'))
+		.flag('sourceSha', publishedSha.deprecated('Use --source-sha').group('Legacy').advanced())
 		.interactive(({ flags }) => ({
 			'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
 				kind: 'input',
@@ -232,7 +234,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 				.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 				.flag('release-version', flag.string().describe('Only this version'))
-				.flag('releaseVersion', flag.string().deprecated('Use --release-version'))
+				.flag('releaseVersion', flag.string().deprecated('Use --release-version').group('Legacy').advanced())
 				.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
 				.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 				.action(connected((client, { flags, out }) =>
@@ -264,7 +266,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					'`rerun` reruns the failed jobs of each failing check and waits for them. `skip` releases this release without the checks that stop it. `always` switches those checks off for every later release of the stream.',
 				)
 				.example('beepboop executions checks EXECUTION_ID --choice rerun', 'Rerun the failed checks and wait')
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+				.arg('id', executionId)
 				.flag(
 					'choice',
 					flag.enum(checkChoices).prompt({ kind: 'select', message: 'What next?' }).required().describe(
@@ -288,7 +290,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 		)
 		.command(
 			subcommand(group, 'cancel', 'cancel', 'Cancel an execution and its running workflow run')
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+				.arg('id', executionId)
 				.action(connected((client, { args, out }) =>
 					Effect.gen(function*() {
 						const look = lookOf(out);
@@ -306,8 +308,8 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 		)
 		.command(
 			subcommand(group, 'backfill', 'backfill', 'Run a configured operation for a published release')
-				.arg('id', arg.string().required())
-				.arg('operation', operationArg)
+				.arg('id', arg.string().required().describe('Execution ID from beepboop executions list'))
+				.arg('operation', operationArg.describe('Configured operation to run'))
 				.action(
 					connected((client, { args, out }) =>
 						client.call(routes.executionsBackfill, { id: args.id, operation: args.operation }).pipe(
@@ -337,10 +339,10 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					'Release the original commit with the current workflow',
 				)
 				.flag('tag-snapshot', flag.string().describe('Reviewed tag snapshot from the redispatch conflict'))
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
+				.arg('id', executionId).flag(
 					'action',
 					flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
-						.default('reconcile'),
+						.default('reconcile').describe('How to recover the execution'),
 				)
 				.action(connected((client, { flags, args, out }) =>
 					Effect.gen(function*() {

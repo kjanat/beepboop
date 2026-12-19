@@ -31,6 +31,7 @@ export const diagnostics = middleware(async ({ flags, out, next }) => {
 		await next({});
 	} catch (error) {
 		if (flags.verbose === true && !out.jsonMode && isCLIError(error) && error.details) {
+			if (out.isTTY) out.error(out.color.bold('API details'));
 			out.error(JSON.stringify(error.details, null, 2));
 		}
 		throw error;

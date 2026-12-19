@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { base, connected, enrolled, repository } from '@/cli/command.ts';
 import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
 import { operationFlag } from '@/cli/operation-flag.ts';
-import { lookOf, step } from '@/cli/render/look.ts';
+import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { credentialTables } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
@@ -108,7 +108,8 @@ export const secrets = group('secrets').description('Store secret values and lis
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, { alias: args.alias, version });
-					out.log(
+					line(
+						out,
 						`${look.mark('published')} Saved ${look.pkg(args.alias)} as version ${look.version(String(version))}.`,
 					);
 				})
@@ -133,7 +134,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 				flag.enum(['npm', 'cargo']).describe('Allow actions/publish to use this runtime grant only for new packages'),
 			)
 			.flag('secret-name', secretNameFlag.describe('GitHub secret name'))
-			.flag('secretName', secretNameFlag.deprecated('Use --secret-name'))
+			.flag('secretName', secretNameFlag.deprecated('Use --secret-name').group('Legacy').advanced())
 			.flag('environment', flag.string().describe('GitHub environment for environment delivery'))
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
@@ -157,7 +158,8 @@ export const secrets = group('secrets').description('Store secret values and lis
 					const secretName = flags['secret-name'] ?? flags.secretName;
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
-					out.log(
+					line(
+						out,
 						`Granting ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}${scope}.`,
 					);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
@@ -182,7 +184,8 @@ export const secrets = group('secrets').description('Store secret values and lis
 							...bootstrap,
 						});
 					}
-					out.log(
+					line(
+						out,
 						`${look.mark('published')} ${look.pkg(target.name)} ${stream}/${flags.operation} can use ${
 							look.pkg(args.alias)
 						}${scope}.`,
@@ -202,7 +205,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, result);
-					out.log(`${look.mark('published')} Revoked grant ${look.id(args.grantId)}.`);
+					line(out, `${look.mark('published')} Revoked grant ${look.id(args.grantId)}.`);
 				})
 			)),
 	);

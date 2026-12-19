@@ -2,7 +2,7 @@ import type { Ask, CLIError, Out, ProgressHandle } from '@kjanat/dreamcli';
 import { Clock, Duration, Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { Look, State } from '@/cli/render/look.ts';
-import { lookOf, registryOf, table } from '@/cli/render/look.ts';
+import { line, lookOf, registryOf, section, table } from '@/cli/render/look.ts';
 import { prompted, unprompted } from '@/cli/render/output.ts';
 import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
@@ -29,8 +29,8 @@ export interface Followed {
 }
 
 function links(out: Out, look: Look, execution: ExecutionView): void {
-	if (execution.runUrl) out.log(`GitHub workflow run: ${look.link(execution.runUrl)}`);
-	if (execution.releaseUrl) out.log(`GitHub release: ${look.link(execution.releaseUrl)}`);
+	if (execution.runUrl) line(out, `GitHub workflow run: ${look.link(execution.runUrl)}`);
+	if (execution.releaseUrl) line(out, `GitHub release: ${look.link(execution.releaseUrl)}`);
 }
 
 function publicationRows(look: Look, execution: ExecutionView) {
@@ -221,7 +221,7 @@ export function followRelease(
 					announced = true;
 					if (prepared.kind === 'via-version-pr') {
 						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
-						out.log('Merging the version PR publishes the release, and nothing asks again.');
+						line(out, 'Merging the version PR publishes the release, and nothing asks again.');
 						return;
 					}
 					spinner.update(
@@ -253,8 +253,14 @@ export function followRelease(
 			});
 			const finished = releaseExecution.state === 'succeeded';
 			const report = () => {
-				if (releaseExecution.publications.length) table(out, publicationRows(look, releaseExecution));
-				if (binaries.legs.length) table(out, binaryRows(look, binaries));
+				if (releaseExecution.publications.length) {
+					section(out, 'Publications');
+					table(out, publicationRows(look, releaseExecution));
+				}
+				if (binaries.legs.length) {
+					section(out, 'Binaries');
+					table(out, binaryRows(look, binaries));
+				}
 				links(out, look, releaseExecution);
 			};
 			if (retiredStates.includes(releaseExecution.state)) {
@@ -286,7 +292,7 @@ export function followRelease(
 							out.setExitCode(1);
 							return;
 						}
-						out.log(chosenNote[choice]);
+						line(out, chosenNote[choice]);
 						reran ||= choice === 'rerun';
 						releaseExecutionId = releaseExecution.id;
 						bars.clear();
@@ -308,7 +314,8 @@ export function followRelease(
 			}
 			advance(phases(releaseExecution, binaries, finished));
 			if (finished) {
-				out.log(
+				line(
+					out,
 					`${look.mark('published')} Released ${look.version(followed.version)} of ${look.pkg(followed.repository)}`,
 				);
 				report();

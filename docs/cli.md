@@ -69,14 +69,12 @@ the CLI picks it. With several streams the CLI shows which packages each one
 ships. Pass `--stream NAME` to choose. Without a version argument the CLI asks
 for a patch, minor or major bump or an explicit version.
 
-The preview shows the package versions, the file changes and the exact source
-commit on the server. Beepboop releases the default branch as the server sees
-it. Local commits and uncommitted files stay out. After you confirm, the CLI
+The preview shows package versions, the source commit on the default branch
+and the files Beepboop will add (`+`) or update (`~`). Use `--verbose` to see
+the current and proposed contents. `release --dry-run` also shows both versions.
+Local commits and uncommitted files stay out. After you confirm, the CLI
 passes the plan ID and source SHA to preparation. The server refuses a plan that
-changed since the preview. Before it starts, the preview says how the prepared
-version publishes: for example, "This prepares 0.2.0. After the version PR
-merges, `publishWhen: approved-in-beepboop`: You publish it". The output then
-names the preparation and lists the steps that follow.
+changed since the preview.
 
 The confirmation starts the release, and starting it also publishes it. Beepboop then bumps the version,
 publishes and tags, and nothing asks again. The command follows the release: a spinner
@@ -309,8 +307,14 @@ tag and each Go module tag. That tag starts the existing workflow. The setup PR
 body explains each stream, its publication order and anything setup left out.
 A closed setup PR does not block a new one.
 
-Answer no to choose the setup yourself in the guided flow below. A proposal
-with unresolved requirements starts the guided flow directly.
+Choose **Open setup PR** or **Refresh setup PR** to apply the proposal.
+**Review full changes** shows the file contents before you decide.
+**Customize setup** opens the guided flow. **Cancel** exits without opening a PR.
+A proposal with unresolved requirements starts the guided flow directly.
+
+Use `beepboop adopt --help` for common options and `--help=all` for the
+complete list. For a single topic, use `--help=policy`, `--help=prepare`,
+`--help=release`, `--help=binaries` or `--help=config`.
 
 The guided flow asks for packages and release workflows. Beepboop names new
 workflows after the selected package or the repository and writes their jobs

@@ -24,6 +24,7 @@ interface Review {
 	subject: string;
 }
 interface ReviewFlags {
+	verbose: boolean;
 	server: string;
 	stream: StreamName;
 	sourceSha?: string | undefined;
@@ -51,15 +52,17 @@ function releaseSetPlanFile(path: string, raw: unknown) {
 }
 const singleReview: Review = { plan: 'plan', prepare: prepareOperation, subject: 'Prepare' };
 const setReview: Review = { plan: 'plan-set', prepare: 'prepare-set', subject: 'prepare-set' };
-const releaseStream = streamNameFlag.prompt({ kind: 'input', message: 'Release stream' }).required();
+const releaseStream = streamNameFlag.prompt({ kind: 'input', message: 'Release stream' }).required().describe(
+	'Release stream name',
+);
 const releaseVersionFlag = flag.string();
 const reviewedSourceSha = flag.string({ pattern: shaPattern });
 const reviewedPlanId = flag.string();
 const reviewFlags = (review: Review) => ({
-	'source-sha': reviewedSourceSha.describe(`Required for ${review.prepare}: source SHA from ${review.plan}`),
-	sourceSha: reviewedSourceSha.deprecated('Use --source-sha'),
-	'plan-id': reviewedPlanId.describe(`Required for ${review.prepare}: plan identity from ${review.plan}`),
-	planId: reviewedPlanId.deprecated('Use --plan-id'),
+	'source-sha': reviewedSourceSha.describe(`Commit SHA from ${review.plan}, required for ${review.prepare}`),
+	sourceSha: reviewedSourceSha.deprecated('Use --source-sha').group('Legacy').advanced(),
+	'plan-id': reviewedPlanId.describe(`Plan ID from ${review.plan}, required for ${review.prepare}`),
+	planId: reviewedPlanId.deprecated('Use --plan-id').group('Legacy').advanced(),
 });
 interface ReviewedFlags {
 	readonly 'source-sha'?: string | undefined;
@@ -112,6 +115,7 @@ function reviewRelease<I extends object>(
 				planned,
 				(sourceSha, planId) =>
 					`beepboop releases ${review.prepare} ${target.name} --stream ${flags.stream} ${selection} --source-sha ${sourceSha} --plan-id ${planId}`,
+				flags.verbose,
 			);
 		}
 		if (flags.sourceSha && flags.planId) {
@@ -137,7 +141,7 @@ for (const operation of ['plan', prepareOperation] as const) {
 		)
 			.flag('stream', releaseStream)
 			.flag('release-version', releaseVersionFlag.describe('Version or bump (major, minor, patch)'))
-			.flag('releaseVersion', releaseVersionFlag.deprecated('Use --release-version'))
+			.flag('releaseVersion', releaseVersionFlag.deprecated('Use --release-version').group('Legacy').advanced())
 			.flag('source-sha', review['source-sha'])
 			.flag('sourceSha', review.sourceSha)
 			.flag('plan-id', review['plan-id'])
@@ -208,9 +212,14 @@ function startSetCommand(name: string) {
 			name === startSetCommandName ? undefined : `releases ${name}`,
 			`releases ${startSetCommandName}`,
 		))
-		.arg('preparationId', arg.string().prompt({ kind: 'input', message: 'Preparation ID' }).required())
+		.arg(
+			'preparationId',
+			arg.string().prompt({ kind: 'input', message: 'Preparation ID' }).required().describe(
+				'ID from beepboop releases prepare-set',
+			),
+		)
 		.flag('source-sha', reviewedSourceSha.describe('Reviewed source commit SHA'))
-		.flag('sourceSha', reviewedSourceSha.deprecated('Use --source-sha'))
+		.flag('sourceSha', reviewedSourceSha.deprecated('Use --source-sha').group('Legacy').advanced())
 		.interactive(({ flags }) => ({
 			'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
 				kind: 'input',

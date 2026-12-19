@@ -13,7 +13,7 @@ import {
 } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { followRelease } from '@/cli/render/follow.ts';
-import { lookOf, step } from '@/cli/render/look.ts';
+import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import type { InputOf } from '@/contract/routes.ts';
@@ -22,7 +22,7 @@ import { packageLabel } from '@/domain/package-label.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startsReleases } from '@/domain/repository-release-view.ts';
 import { semverPattern } from '@/domain/semver.ts';
-import { autoMergeMethods, startFromEffect } from '@/domain/setup-terms.ts';
+import { autoMergeMethods } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
@@ -198,6 +198,7 @@ function releaseRepository(
 		const { publishWhen } = stream.release;
 		if (!out.jsonMode) {
 			printPreview(out, look, {
+				verbose: options.dryRun || !!options.verbose,
 				repository,
 				stream: selected,
 				config: stream,
@@ -219,7 +220,7 @@ function releaseRepository(
 					ask({
 						kind: 'confirm',
 						message: started
-							? `Start this release? ${startFromEffect}`
+							? 'Start and publish this release without further confirmation?'
 							: publishes
 							? stream.release.publishWhen === 'version-commit-pushed'
 								? `Publish ${summary.version} once its commit is verified and its checks pass?`
@@ -251,14 +252,14 @@ function releaseRepository(
 		if (out.jsonMode) return yield* emit(out, { ...preview, preparation: execution });
 		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(execution.id)}: ${execution.state}`);
 		if (publishes && !started) {
-			return out.log(
-				publishWhen === 'version-commit-pushed'
-					? 'Beepboop publishes once the commit is verified and its checks pass.'
-					: `Publish it with beepboop executions publish ${execution.id} --sourceSha ${summary.sourceSha}.`,
-			);
+			if (publishWhen === 'version-commit-pushed') {
+				return line(out, 'Beepboop publishes once the commit is verified and its checks pass.');
+			}
+			return out.log(`beepboop executions publish ${execution.id} --source-sha ${summary.sourceSha}`);
 		}
 		if (started) {
-			out.log(
+			line(
+				out,
 				options.force
 					? 'Beepboop publishes without waiting on checks, the commit signature or package metadata.'
 					: !pending
@@ -282,76 +283,52 @@ function releaseRepository(
 				{ ask, yes: options.yes },
 			);
 		}
-		out.log(
-			stream.prepare.workflow
-				? `Preparation runs in ${stream.prepare.workflow.file}. Follow it with beepboop executions list.`
-				: 'Beepboop will open the version PR. Follow it with beepboop executions list.',
-		);
-		out.log(
+		if (stream.prepare.workflow) line(out, `Preparation runs in ${stream.prepare.workflow.file}.`);
+		out.log('Follow it with beepboop executions list.');
+		line(
+			out,
 			committing
 				? `Beepboop commits the version bump to ${repository.defaultBranch}.`
 				: 'Review and merge the version PR.',
 		);
 		if (stream.versionSource?.kind === 'tags') {
-			out.log(
+			line(
+				out,
 				'Preparation only: tag-based streams do not start publication after merge. Starting publication from this preparation is not supported yet.',
 			);
 			return;
 		}
-		out.log(
-			'After merge, Beepboop creates a release execution when package manifests and configured version files match an unreleased version. Follow it with beepboop executions list.',
+		line(
+			out,
+			'After merge, Beepboop creates a release execution when package manifests and configured version files match an unreleased version.',
 		);
 		if (stream.versionFiles?.length) out.log('Version files alone do not start publication.');
 		if (publishWhen === 'approved-in-beepboop') {
-			out.log(
-				'Publish the release execution with beepboop executions publish EXECUTION_ID --source-sha MERGED_COMMIT_SHA.',
-			);
+			out.log('beepboop executions publish EXECUTION_ID --source-sha MERGED_COMMIT_SHA');
 		}
 	});
 }
 
-export const releaseCommand = base(
-	'release',
-	'Release this Git checkout: preview a version on the server, confirm, then act',
-)
+export const releaseCommand = base('release', 'Preview and start a release from the default branch')
 	.details(
-		[
-			'The server plans the version from the repository default branch and prints a preview with the packages, their registries and the version file diffs. You confirm, and the stream setup decides what follows.',
-			'The release bumps the version and publishes it, and nothing asks again. A version that is already on the default branch publishes as it is.',
-			'Managed version files can start a release when the release workflow publishes the version tag. Independent versions and tag-based streams without a matching tag publisher support preparation only. A new version also stops after preparation when `prepare.strategy: workflow` delegates the bump. If no publishable package manifest carries the version, starting publication requires a workflow that publishes the version tag.',
-			'`versionLands: via-direct-commit` commits the bump to the default branch. `versionLands: via-version-pr` opens the version PR. `publishWhen` decides when a prepared release publishes.',
-		].join('\n\n'),
+		'Review packages and version changes before confirming. The stream can open a version PR, commit directly or publish an existing version. Some streams only prepare the version. Use --dry-run to preview without making changes.',
 	)
-	.example('beepboop release', 'Ask for the stream (when several) and version, preview, confirm (default no)')
-	.example('beepboop release patch', 'Raise the patch version')
-	.example('beepboop release 1.2.0', 'Release an explicit version')
-	.example('beepboop release patch --yes', 'Skip only the confirmation')
-	.example('beepboop release patch --dry-run', 'Print the preview (packages, version file diffs), start nothing')
-	.example('beepboop release 1.2.0 --force', 'Publish without waiting on checks, the signature or package metadata')
-	.example('beepboop release minor --auto', 'GitHub auto-merges this version PR with the stream method, else squash')
-	.example('beepboop release minor --merge rebase', 'GitHub auto-merges this version PR with a rebase')
-	.example('beepboop release minor --no-auto', 'You merge this version PR yourself')
+	.example('beepboop release patch --dry-run')
+	.example('beepboop release minor --merge squash')
+	.example('beepboop release 1.2.0')
 	.arg('version', arg.string().optional().describe('patch, minor, major or an explicit semantic version'))
-	.flag('repository', flag.string().describe('Repository override; otherwise resolve the current Git remote'))
-	.flag('stream', streamNameFlag.describe('Release stream; inferred when only one is configured'))
-	.flag('yes', flag.boolean().default(false).describe('Skip the confirmation; the preview still prints'))
-	.flag(
-		'dry-run',
-		flag.boolean().default(false).describe('Plan on the server, print the preview and start nothing'),
-	)
+	.flag('repository', flag.string().describe('Repository (defaults to the current Git remote)').group('Release'))
+	.flag('stream', streamNameFlag.describe('Select a stream if several exist').group('Release'))
+	.flag('dry-run', flag.boolean().default(false).describe('Preview without publishing or preparing').group('Release'))
+	.flag('yes', flag.boolean().default(false).describe('Skip confirmation after the preview').group('Release'))
 	.flag(
 		'force',
 		flag.boolean().default(false).describe(
-			'Publish without waiting on commit checks, the commit signature or package metadata, and skip the confirmation. Restarts a release of this version that stopped',
-		),
+			'Skip confirmation and publish without waiting for commit checks, signature or package metadata. Restarts a stopped release.',
+		).group('Release'),
 	)
-	.flag(
-		'auto',
-		flag.boolean().negatable().describe(
-			'Turn GitHub auto-merge of this version PR on or off; otherwise the stream versionPrMerge decides',
-		),
-	)
-	.flag('merge', flag.enum(autoMergeMethods).describe('Auto-merge this version PR with squash, merge or rebase'))
+	.flag('auto', flag.boolean().negatable().describe('Enable or disable GitHub auto-merge').group('Version PR'))
+	.flag('merge', flag.enum(autoMergeMethods).describe('Auto-merge with this method').group('Version PR'))
 	.action(connected((client, { flags, args, ask, out, sources }) =>
 		releaseRepository(
 			client,

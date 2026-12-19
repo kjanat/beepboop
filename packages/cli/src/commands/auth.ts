@@ -3,7 +3,7 @@ import { flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { openBrowser } from '@/cli/browser-launch.ts';
 import { base, connected } from '@/cli/command.ts';
-import { lookOf, step } from '@/cli/render/look.ts';
+import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
 
 const authStatus = base('status', 'Verify your saved session with the server').action(
@@ -17,7 +17,7 @@ const authStatus = base('status', 'Verify your saved session with the server').a
 				() => 'Session is valid',
 			);
 			if (out.jsonMode) return yield* emit(out, status);
-			out.log(`${look.mark('published')} Signed in to ${look.link(client.origin)} as ${look.pkg(status.subject)}`);
+			line(out, `${look.mark('published')} Signed in to ${look.link(client.origin)} as ${look.pkg(status.subject)}`);
 		})
 	),
 );
@@ -27,7 +27,7 @@ export const auth = group('auth').description('Sign in, inspect your session, or
 			.flag(
 				'browser',
 				flag.boolean().prompt({ kind: 'confirm', message: 'Open the login page in your browser?', default: true })
-					.default(true),
+					.default(true).describe('Open the login page automatically'),
 			)
 			.action(connected((client, { flags, out }) =>
 				Effect.gen(function*() {
@@ -45,7 +45,7 @@ export const auth = group('auth').description('Sign in, inspect your session, or
 						);
 					waiting?.succeed('Approved in the browser');
 					if (out.jsonMode) return yield* emit(out, { server: client.origin, signedIn: true });
-					out.log(`${look.mark('published')} Signed in to ${look.link(client.origin)}.`);
+					line(out, `${look.mark('published')} Signed in to ${look.link(client.origin)}.`);
 				})
 			)),
 	)
@@ -55,7 +55,7 @@ export const auth = group('auth').description('Sign in, inspect your session, or
 			connected((client, { out }) =>
 				Effect.gen(function*() {
 					yield* step(out, 'Revoking this terminal session', client.logout(), () => 'Session revoked');
-					out.log(`${lookOf(out).mark('published')} Signed out.`);
+					line(out, `${lookOf(out).mark('published')} Signed out.`);
 				})
 			),
 		),

@@ -83,7 +83,7 @@
         "beepboop": "cli.js",
       },
       "dependencies": {
-        "@kjanat/dreamcli": "^5.1.0",
+        "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/re2-wasm": "1.7.1",
       },
       "devDependencies": {

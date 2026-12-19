@@ -1,7 +1,7 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import type { Look } from '@/cli/render/look.ts';
-import { registryOf, table } from '@/cli/render/look.ts';
+import { changes, line, notice, publication, registryOf, section, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
 import { packageLabel } from '@/domain/package-label.ts';
@@ -10,7 +10,6 @@ import { storedReleaseStarts } from '@/domain/release-start.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
 	publishWhenSchema,
-	publishWhenSentences,
 	versionLandingSchema,
 	versionPrMergeSchema,
 	versionPrMergeSentences,
@@ -65,6 +64,7 @@ export interface ReleaseOptions {
 	version?: string;
 	yes: boolean;
 	dryRun: boolean;
+	verbose?: boolean;
 	force: boolean;
 	auto?: boolean | undefined;
 	merge?: AutoMergeMethod | undefined;
@@ -91,6 +91,7 @@ interface ReleasePreview {
 	summary: Decoded<typeof summarySchema>;
 	plan: ResponseOf<typeof routes.releasesPlan>;
 	release: { summary: string };
+	verbose: boolean;
 	started: boolean;
 	pending: boolean;
 	direct: boolean;
@@ -102,24 +103,19 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	const { repository, stream: selected, config: stream, summary, plan, release } = preview;
 	const { started, pending, direct, committing, merging } = preview;
 	const { publishWhen } = stream.release;
-	const after = committing
-		? `After Beepboop commits it to ${repository.defaultBranch}`
-		: 'After the version PR merges';
-	const publishing = `\`publishWhen: ${publishWhen}\`: ${publishWhenSentences[publishWhen]}`;
-	out.log(
+	line(
+		out,
 		look.heading(
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,
 		),
 	);
+	line(out, `Source: ${repository.defaultBranch} at ${look.sha(summary.sourceSha)}`);
+	line(out, look.note('Local branch commits and uncommitted files are not included.'));
 	if (!started && pending && stream.versionSource?.kind !== 'tags') {
-		out.log(`This prepares ${look.version(summary.version)}. ${after}, ${publishing}`);
+		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
+		line(out, `${version}  ·  ${publication[publishWhen]}`);
 	}
-	out.log(`Source: ${repository.defaultBranch} at ${look.sha(summary.sourceSha)}`);
-	out.log(
-		look.note(
-			'The server plans from the repository default branch. Local branch commits and uncommitted files are not included.',
-		),
-	);
+	if (summary.packages?.length || stream.packages?.length) section(out, 'Packages');
 	if (summary.packages?.length) {
 		table(
 			out,
@@ -139,13 +135,14 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 				release: look.version(summary.version),
 			})),
 		);
-	} else if (!direct) out.log('The configured preparation workflow determines the package versions.');
-	for (const note of plan.diagnostics ?? []) out.log(look.note(note));
-	for (const edit of plan.edits) out.log(`\n${edit.path}\nCurrent:\n${edit.before}\nProposed:\n${edit.after}`);
-	if (merging) out.log(`Version PR: ${versionPrMergeSentences[merging].replaceAll('`', '')}`);
-	if (direct) out.log(release.summary);
+	} else if (!direct) line(out, 'The configured preparation workflow determines the package versions.');
+	changes(out, plan.edits, preview.verbose);
+	for (const note of plan.diagnostics ?? []) notice(out, 'attention', note);
+	if (merging) line(out, `Version PR: ${versionPrMergeSentences[merging].replaceAll('`', '')}`);
+	if (direct) line(out, release.summary);
 	else if (!pending) {
-		out.log(
+		line(
+			out,
 			`${repository.defaultBranch} already carries ${look.version(summary.version)}. ${
 				started ? 'Starting publishes it.' : 'This creates its release execution.'
 			}`,

@@ -87,11 +87,11 @@ afterEach(async () => {
 });
 
 const declined = new Set([
-	'Open or refresh the setup PR with this proposal? Answer no to choose the setup yourself.',
 	'Open or refresh the setup PR with these exact changes?',
 ]);
 const accepting: PromptEngine = {
 	async promptOne(config) {
+		if (config.message === 'Setup proposal') return { answered: true, value: 'customize' };
 		if (config.kind === 'select') return { answered: true, value: config.choices[0].value };
 		if (config.kind === 'confirm') {
 			return { answered: true, value: declined.has(config.message) ? false : config.default ?? true };
@@ -154,8 +154,7 @@ nix = "0.30"
 	['one package with a single publishing step', github =>
 		github.create('octo/single', {
 			'package.json': '{"name":"single","version":"1.0.0"}',
-			'.github/workflows/publish.yml':
-				`\
+			'.github/workflows/publish.yml': `\
 name: Publish
 on: workflow_dispatch
 jobs:
@@ -170,8 +169,7 @@ jobs:
 	['a workflow with automatic triggers and two jobs', github =>
 		github.create('octo/pushed', {
 			'package.json': '{"name":"pushed","version":"1.0.0"}',
-			'.github/workflows/release.yml':
-				`\
+			'.github/workflows/release.yml': `\
 name: Release
 on: push
 jobs:
@@ -272,8 +270,7 @@ version = "1.0.0"
 test('the CLI and the dashboard keep the saved existingTriggers of an automatic workflow', async () => {
 	const repository = world.github.create('octo/shipped', {
 		'package.json': '{"name":"shipped","version":"1.0.0"}',
-		'.github/workflows/ship.yml':
-			`\
+		'.github/workflows/ship.yml': `\
 on: push
 jobs:
   ship:
@@ -314,8 +311,7 @@ test('the setup editors declare an editor for every setup choice field', () => {
 test('the CLI suggests the one publishing step of a chosen workflow for one package, as the dashboard does', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
-		'.github/workflows/other.yml':
-			`\
+		'.github/workflows/other.yml': `\
 name: Other
 on: workflow_dispatch
 jobs:
@@ -330,7 +326,7 @@ jobs:
 	const asked: { message: string; first: string }[] = [];
 	const prompter: PromptEngine = {
 		async promptOne(config) {
-			if (config.kind !== 'select') return accepting.promptOne(config);
+			if (config.kind !== 'select' || config.message === 'Setup proposal') return accepting.promptOne(config);
 			asked.push({ message: config.message, first: config.choices[0].value });
 			const chosen = config.message.endsWith(': publish packages') ? 'other.yml' : config.choices[0].value;
 			return { answered: true, value: chosen };

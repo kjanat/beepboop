@@ -24,7 +24,7 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 	const tint: Record<State, (text: string) => string> = {
 		published: colors.green,
 		waiting: colors.yellow,
-		attention: colors.magenta,
+		attention: colors.yellow,
 		failed: colors.red,
 		skipped: colors.gray,
 	};
@@ -72,6 +72,61 @@ export function registryOf(manager: string): string {
 	return primary ? destinationLabels[primary] : manager;
 }
 
-export function table(out: Out, rows: readonly Record<string, string>[]): void {
-	if (rows.length) out.table(rows);
+function columns(out: Out) {
+	return out.isTTY && out.terminalSize?.columns ? out.terminalSize.columns : undefined;
 }
+
+export function line(out: Out, text: string): void {
+	const width = columns(out);
+	out.log(width ? Bun.wrapAnsi(text, width, { hard: true }) : text);
+}
+
+export function section(out: Out, title: string): void {
+	line(out, `\n${out.color.bold(title)}`);
+}
+
+export function notice(out: Out, state: 'attention' | 'failed', text: string): void {
+	const look = lookOf(out);
+	line(out, `${look.mark(state)} ${text}`);
+}
+
+export function changes(
+	out: Out,
+	edits: readonly { path: string; before: string; after: string }[],
+	verbose: boolean,
+): void {
+	if (!edits.length) return;
+	section(out, 'Changes');
+	for (const { path, before, after } of edits) {
+		const mark = before ? out.color.yellow('~') : out.color.green('+');
+		line(out, `${mark} ${path}`);
+		if (verbose) out.log(`Current:\n${before}\nProposed:\n${after}`);
+	}
+}
+
+export function table(out: Out, rows: readonly Record<string, string>[]) {
+	const [first] = rows;
+	if (!first) return;
+	const width = columns(out);
+	if (!width || out.jsonMode) return out.table(rows);
+	const keys = Object.keys(first);
+	const required = keys.reduce(
+		(total, key) =>
+			total + rows.reduce((max, row) => Math.max(max, Bun.stringWidth(row[key] ?? '')), Bun.stringWidth(key)),
+		2 * (keys.length - 1),
+	);
+	if (required <= width) return out.table(rows, keys.map(key => ({ key, header: out.color.dim(key) })));
+
+	for (const [index, row] of rows.entries()) {
+		if (index) out.log('');
+		for (const [key, value] of Object.entries(row)) {
+			if (value) line(out, `${out.color.dim(key)}  ${value}`);
+		}
+	}
+}
+
+export const publication = {
+	'approved-in-beepboop': 'Publish manually in Beepboop',
+	'version-pr-merged': 'Publish after merge and passing checks',
+	'version-commit-pushed': 'Publish after a signed version push and passing checks',
+};

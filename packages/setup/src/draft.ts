@@ -75,7 +75,7 @@ import type {
 import { readRepositoryConfigurationDocumentAsWritten } from '@/setup/repository-configuration-document.ts';
 import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts';
 import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
-import { streamSummary } from '@/setup/summary.ts';
+import { defaultPolicyNotes, movingRefRisk, streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 import type { ResolveAction } from '@/setup/workflows/actions.ts';
@@ -273,22 +273,7 @@ function draftSetup(
 					...(stream.release ? [`${stream.name}: ${publicationOutsideReleaseStart(landing, publishWhen)}`] : []),
 				];
 			}
-			return [
-				...(stream.release && !stream.publishWhen
-					? [
-						`${stream.name}: tick \`publishWhen\`. Until you do, it is \`${publishWhen}\`: ${
-							publishWhenSentences[publishWhen]
-						}`,
-					]
-					: []),
-				...(choosesVersionLanding(stream) && !stream.versionLands
-					? [
-						`${stream.name}: tick \`versionLands\`. Until you do, it is \`${landing}\`: ${
-							versionLandsSentences[landing]
-						}`,
-					]
-					: []),
-			];
+			return defaultPolicyNotes(stream, publishWhen, landing);
 		});
 		const ineligible = choices.streams.flatMap(stream =>
 			!startable(stream) && stream.startFrom?.length
@@ -990,9 +975,7 @@ function drafted(
 		const moving = [...actionRefs].filter(ref => usedRefs.has(ref)).sort();
 		if (moving.length) {
 			notes.push(
-				`Setup uses moving refs for ${
-					moving.join(', ')
-				}. These refs do not pin a commit. Maintainers can change the code future runs execute without a workflow edit.`,
+				`Setup uses moving refs for ${moving.join(', ')}. ${movingRefRisk}`,
 			);
 		}
 		const access = baseline.workflowAccess;
