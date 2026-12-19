@@ -18,7 +18,7 @@ import {
 } from '@/contract/views.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
 import {
-	GrantSelection,
+	GrantApproval,
 	RegistryGrantTarget,
 	secretDeliveryStates,
 	WorkflowGrantTarget,
@@ -543,6 +543,7 @@ export const routes = {
 			policy: Schema.optional(CredentialPolicy),
 			proof,
 			expectedVersion: Schema.optional(Schema.NullOr(Schema.Finite.check(Schema.isInt()))),
+			expectedGeneration: Schema.optional(text),
 		}),
 		response: looseStruct({ version: Schema.Finite }),
 	}),
@@ -551,7 +552,13 @@ export const routes = {
 		path: '/api/credentials/rename',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ alias: credentialAlias, newAlias: credentialAlias, expectedVersion: id, proof }),
+		request: mutableStruct({
+			alias: credentialAlias,
+			newAlias: credentialAlias,
+			expectedVersion: id,
+			expectedGeneration: Schema.optional(text),
+			proof,
+		}),
 		response: looseStruct({ renamed: Schema.Boolean }),
 	}),
 	credentialsReveal: route({
@@ -591,7 +598,7 @@ export const routes = {
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
+		request: mutableStruct({ selection: mutableStruct({ ...GrantApproval.fields, repositoryId: id }), proof }),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	grantsRevoke: route({
@@ -700,6 +707,7 @@ export const routes = {
 			ecosystem: Schema.optional(Schema.Literals(['npm', 'cargo'])),
 			registry: Schema.optional(CredentialRequest),
 			purl: Schema.optional(text),
+			registryToken: Schema.optional(Schema.Literal(true)),
 		}),
 		response: mutableRecord(Schema.String, Schema.String),
 	}),

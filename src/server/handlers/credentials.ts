@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Equal } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { githubSecretWriter } from '@/credentials/adapters/github/secret-writer.ts';
@@ -74,9 +74,11 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 		const { configuration, stream, workflow, operation } = execution;
 		const selected = execution.package ? [execution.package.id] : workflow?.publications;
 		if (!selected && operation !== releaseOperation && !isLegacyReleaseWorkflow(operation)) return;
-		const inventory = enrolled.enrollment.sha === execution.sourceSha
-			? enrolled.enrollment.inventory
-			: yield* service.inventoryAt(execution);
+		const { enrollment } = enrolled;
+		// Presets can change the enabled managers without changing the repository commit.
+		const canReuseInventory = enrollment.sha === execution.sourceSha
+			&& Equal.equals(enrollment.configuration?.managers, configuration.managers);
+		const inventory = canReuseInventory ? enrollment.inventory : yield* service.inventoryAt(execution);
 		return publishingAccess(
 			inventory,
 			selected ?? configuration.streams[stream]?.packages ?? execution.discoveredPublicationIds,
@@ -152,6 +154,9 @@ export const credentialEndpoints = {
 	workflowCredentials: verifiedWorkflow(routes.workflowCredentials, (input, context) =>
 		Effect.gen(function*() {
 			const { service, identity } = context;
+			if (input.registryToken && input.purl === undefined) {
+				return yield* invalid('Request a registry token only for a claimed package');
+			}
 			if (input.auth) {
 				if (input.aliases.length || input.registry || input.purl !== undefined) {
 					return yield* invalid('Request automatic authentication separately from specific credentials');
@@ -191,6 +196,7 @@ export const credentialEndpoints = {
 						{ manager: pkg.manager, id: pkg.id, name: pkg.name },
 						{ stream: execution.stream, operation: execution.operation },
 						identity,
+						input.registryToken === true,
 						unpublishedPackage(pkg.manager, pkg.name, service.dependencies.transport),
 					);
 					if (token) values[token.kind] = token.value;

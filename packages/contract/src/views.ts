@@ -183,6 +183,7 @@ export type PlanReview = Decoded<typeof planReview>;
 
 export const credentialVersionView = looseStruct({
 	alias: Schema.String,
+	generation: Schema.optional(Schema.String),
 	policy: Schema.optional(CredentialPolicy),
 	version: Schema.Finite,
 	keyId: Schema.String,

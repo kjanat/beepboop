@@ -45,6 +45,8 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		repositoryId: repository.id,
 		stream: 'main',
 		operation: releaseOperation,
+		workflow: 'publish.yml',
+		ref: 'refs/heads/master',
 		delivery: 'runtime',
 	};
 	const missing: [number, string] = [404, 'No stored value under this credential alias'];
@@ -83,6 +85,9 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		value: 'secret',
 		version: 1,
 	});
+	for (const missing of [{ workflow: undefined }, { ref: undefined }]) {
+		expect((await elevated('/api/credentials/grant', { selection: { ...selection, ...missing } })).status).toBe(400);
+	}
 	expect((await elevated('/api/credentials/grant', { selection })).body).toEqual({ granted: true });
 	expect((await elevated('/api/credentials/deliver-secrets', { alias: 'github:user:beepboop-by-kjanat' })).body)
 		.toEqual([]);
@@ -92,6 +97,24 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		grants: [{ alias: 'github:user:beepboop-by-kjanat', repositoryId: repository.id, delivery: 'runtime' }],
 		deliveries: [],
 	});
+});
+
+test('reserved registry names cannot replace a granted workflow alias', async () => {
+	const api = bearer(world, await world.cliSession());
+	const alias = 'BUILD_TOKEN';
+	await world.sealCredential(alias);
+	await world.elevate();
+	const granted = await api('/api/credentials/grant/workflow', {
+		target: { repository: 'octo/*', alias },
+		proof: 'proof',
+	});
+	expect(granted.status).toBe(200);
+	await world.elevate();
+	for (const newAlias of ['npm-token', 'crates-io']) {
+		const renamed = await api('/api/credentials/rename', { alias, newAlias, expectedVersion: 1, proof: 'proof' });
+		expect(refusal(renamed)).toEqual([400, 'Choose a name that is not a registry alias']);
+	}
+	expect((await api('/api/credentials')).body).toMatchObject({ credentials: [{ alias }], grants: [{ alias }] });
 });
 
 test('a stream cannot request additional aliases without an independent workflow grant', async () => {
@@ -191,6 +214,8 @@ jobs:
 						operation: triageOperation,
 						delivery: 'runtime',
 					}),
+					workflow: 'triage.yml',
+					ref: 'refs/heads/master',
 					repositoryId: repository.id,
 				},
 			})).body,

@@ -157,6 +157,47 @@ rebuilt archive against the pinned digest before replacing the local copy.
 Review changes to the commit list, archived code and digest together when
 adding a snapshot.
 
+### Upgrade registry authentication
+
+Worker deployment and Actions publication run independently. To use regular
+write grants for claimed npm packages and crates, deploy the Worker and wait
+for **Verify and publish Actions** to finish. Update pinned `actions/publish`
+references to a revision that sends `registryToken: true` alongside the
+package URL (`purl`). The runner sets this flag automatically. Verify the
+upgrade on a representative publication.
+
+Older runners omit the flag and read only `bootstrap`. Keep their bootstrap
+grants in place for first publications. Even when a regular write grant also
+matches, the Worker returns only `bootstrap` after confirming the package
+name is unpublished, or an empty object if no bootstrap credential qualifies.
+For later releases, those runners still need another authentication method
+such as trusted publishing.
+
+The bundled fixture check exercises archived `begin` clients. Check both
+publish request formats with `bun run test test/flows/publish-ledger.test.ts -t 'pinned publishers'`.
+
+### Roll back the Worker after credential changes
+
+A Worker rollback reuses the live D1 database. Migrations `0041` and `0042`
+add columns for credential policies and the alias used to seal a value.
+Migration `0043` records a generation for each name a rename frees up.
+It lets the Worker distinguish two credentials with the same name and version.
+Applying these migrations is compatible with the previous Worker. Once the
+new Worker writes a policy or renames a credential, keep a Worker that knows
+how to read and enforce that state. An earlier Worker can fail to open a
+renamed value or honor a legacy grant without checking the value's expiry
+and registry policy.
+
+Roll forward with a fix after credential changes have been written. When a
+rollback is necessary, backport credential policy enforcement, the saved
+alias binding and generation checks. Keep the keys for all existing values.
+Before restoring traffic, test the candidate against an isolated database
+with a renamed credential, an expired credential, and a registry credential
+with a legacy grant. Verify that the renamed credential still works for its
+authorized consumers and that the expired and registry credentials are
+refused by the legacy runtime route. If a policy was bypassed, rotate the
+affected credentials at their issuers.
+
 ### Rolling back release cancellation
 
 On startup the coordinator indexes active notification holds by event ID

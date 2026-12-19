@@ -39,7 +39,9 @@ export function secretsPage(data: ViewOf<'secrets'>, now = Date.now()) {
 			].filter(Boolean).join(' · ');
 			return { ...grant, permission, restrictions };
 		}),
-		versions: JSON.stringify(Object.fromEntries(data.secrets.map(secret => [secret.alias, secret.version]))),
+		revisions: JSON.stringify(
+			Object.fromEntries(data.secrets.map(({ alias, version, generation }) => [alias, { version, generation }])),
+		),
 		secrets: data.secrets.map(secret => {
 			const grants = (grantsByAlias.get(secret.alias) ?? []).map(grant => {
 				const release = !('ownerId' in grant);

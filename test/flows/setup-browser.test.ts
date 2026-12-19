@@ -197,7 +197,15 @@ test('the dashboard asks for the security key only for a grant the server accept
 	const delivery: GrantDelivery = 'runtime';
 	const grant = (repositoryId: number) => (proof: string | undefined) => ({
 		proof,
-		selection: { alias: 'npm-token', repositoryId, stream: 'main', operation: releaseOperation, delivery },
+		selection: {
+			alias: 'npm-token',
+			repositoryId,
+			stream: 'main',
+			operation: releaseOperation,
+			workflow: 'publish.yml',
+			ref: 'refs/heads/master',
+			delivery,
+		},
 	});
 	const unconfigured = widget(world.github, { configured: false });
 	const session = bearer(world, await world.cliSession());
@@ -287,6 +295,14 @@ test('credential rows are reviewed, reopened and removed from the release workfl
 	expect(proposedFile(form, path)).toContain('{"NODE_AUTH_TOKEN":"registry-token"}');
 	await act(form, 'apply');
 	world.github.merge(repository, 1);
+	const workflow = world.github.file(repository, path);
+	if (!workflow) throw new Error('Missing publishing workflow');
+	world.github.push(repository, {
+		[path]: workflow.replace(
+			/^( +)credential-env:/m,
+			`$1credentials: '{"NODE_AUTH_TOKEN":"old-token"}'\n$1credential-env:`,
+		),
+	}, 'Keep a deprecated input alongside the current mapping');
 
 	const reopened = await open(repository.name);
 	const configured = role(reopened, 'release');
@@ -299,7 +315,7 @@ test('credential rows are reviewed, reopened and removed from the release workfl
 	await act(reopened, 'preview');
 	const updated = proposedFile(reopened, path);
 	expect(updated).toBeDefined();
-	expect(updated).not.toContain('registry-token');
+	expect(updated).not.toMatch(/registry-token|old-token/);
 });
 
 test('stored credential changes reach preparation and publishing shell commands in their shared workflow', async () => {

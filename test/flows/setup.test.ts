@@ -1171,6 +1171,11 @@ test('generated npm setup explains the grant and publication trigger without add
 	stream.publishWhen = 'approved-in-beepboop';
 	const mapped = await previewSetup(api, repository.name, choices);
 	expect(mapped.blockers).toEqual([]);
+	const after = mapped.edits.find(edit => edit.path === '.github/workflows/release-widget.yml')?.after ?? '';
+	const publish = decodeSync(binaryWorkflowSchema, parse(after)).jobs.publish?.steps.find(step =>
+		step.id === 'beepboop_publish'
+	);
+	expect(publish?.with?.['credential-env']).toBe(JSON.stringify(release.credentials));
 	const updated = setupBody(mapped, context);
 	expect(updated).toContain(`\
 ${grant} widget-publisher
@@ -1619,7 +1624,8 @@ test('adopting a custom publish action checks its credential mappings against th
       - uses: kjanat/beepboop/actions/publish@v1
         with:
           execution-id: \${{ steps.begin.outputs.execution-id }}
-          credentials: '${JSON.stringify(credentials)}'`,
+          credential-env: '${JSON.stringify(credentials)}'
+          credentials: '{"NODE_AUTH_TOKEN":"new-alias"}'`,
 		),
 	}, 'Use a custom publish step');
 	const choices = credentialChoices('publish.yml', '');
@@ -2604,7 +2610,7 @@ test('an integrated operation workflow with plain crate lines is rewritten to th
 	expect(rewritten).not.toContain('actions/report@');
 	expect(publishStep(rewritten)).toMatchObject({
 		uses: 'kjanat/beepboop/actions/publish@v1',
-		with: { credentials: JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
+		with: { 'credential-env': JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
 	});
 	expect(publishStep(rewritten)).not.toHaveProperty('env');
 });
@@ -2739,7 +2745,7 @@ test('the credential step stays while another step still reads its outputs', asy
 	expect(rewritten).toContain('id: beepboop_credentials');
 	expect(publishStep(rewritten)).toMatchObject({
 		uses: 'kjanat/beepboop/actions/publish@v1',
-		with: { credentials: JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
+		with: { 'credential-env': JSON.stringify({ CARGO_REGISTRY_TOKEN: 'crates-io' }) },
 	});
 });
 

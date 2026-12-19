@@ -12,6 +12,7 @@ import { credentialTables, workflowGrantUse } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
+import { operations, streamValueFields } from '@/domain/configuration/schema.ts';
 import {
 	grantDeliveries,
 	RegistryGrantTarget,
@@ -24,12 +25,14 @@ import {
 	githubSecretNamePattern,
 } from '@/domain/credential-names.ts';
 import { CredentialPolicy } from '@/domain/credential-policy.ts';
+import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
-import { safeDecode } from '@/kernel/schema/structs.ts';
+import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 function securityKey(
 	ask: (prompt: { kind: 'password'; message: string }) => Promise<unknown>,
+	review?: string,
 ): SecurityKeyPrompts<CLIError> {
 	return {
 		pin: prompted(() => ask({ kind: 'password', message: 'Security key PIN' })).pipe(
@@ -39,6 +42,7 @@ function securityKey(
 			),
 		),
 		touch() {
+			if (review) process.stderr.write(`${review}\n`);
 			process.stderr.write('Touch your security key.\n');
 		},
 	};
@@ -51,14 +55,14 @@ function policyList(values: readonly string[]) {
 	return values.length ? values.flatMap(value => value.split(',').map(part => part.trim())) : undefined;
 }
 
-function storedVersion(client: Client, out: Out, alias: string) {
+function storedCredential(client: Client, out: Out, alias: string) {
 	const name = lookOf(out).pkg(alias);
 	return step(
 		out,
 		`Reading the stored versions of ${name}`,
 		client.call(routes.credentialsList, {}),
 		() => `Read ${name}`,
-	).pipe(Effect.map(view => view.credentials.find(row => row.alias === alias && row.active)?.version));
+	).pipe(Effect.map(view => view.credentials.find(row => row.alias === alias && row.active)));
 }
 
 const grantFlags = {
@@ -196,7 +200,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 					);
 					if (!policy.success) return yield* Effect.fail(failure(policy.error.message, 'INVALID_POLICY'));
 					const look = lookOf(out);
-					const stored = yield* storedVersion(client, out, args.alias);
+					const stored = yield* storedCredential(client, out, args.alias);
 					const value = flags.value === undefined
 						? yield* unprompted(
 							Effect.gen(function*() {
@@ -205,7 +209,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 									&& !(yield* prompted(() =>
 										ask({
 											kind: 'confirm',
-											message: `Overwrite secret ${args.alias} (version ${stored})?`,
+											message: `Overwrite secret ${args.alias} (version ${stored.version})?`,
 											default: false,
 										})
 									))
@@ -224,7 +228,14 @@ export const secrets = group('secrets').description('Store secret values and lis
 					}
 					const { version } = yield* client.elevatedCall(
 						routes.credentialsReplace,
-						proof => ({ alias: args.alias, value, proof, expectedVersion: stored ?? null, policy: policy.data }),
+						proof => ({
+							alias: args.alias,
+							value,
+							proof,
+							expectedVersion: stored?.version ?? null,
+							expectedGeneration: stored?.generation,
+							policy: policy.data,
+						}),
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, { alias: args.alias, version });
@@ -241,13 +252,19 @@ export const secrets = group('secrets').description('Store secret values and lis
 			.arg('new', arg.string({ pattern: credentialAliasPattern }).describe('New secret name'))
 			.action(connected((client, { args, ask, out }) =>
 				Effect.gen(function*() {
-					const expectedVersion = yield* storedVersion(client, out, args.old);
-					if (expectedVersion === undefined) {
+					const stored = yield* storedCredential(client, out, args.old);
+					if (!stored) {
 						return yield* Effect.fail(failure(`No active secret named ${args.old}`, 'NOT_FOUND'));
 					}
 					const result = yield* client.elevatedCall(
 						routes.credentialsRename,
-						proof => ({ alias: args.old, newAlias: args.new, expectedVersion, proof }),
+						proof => ({
+							alias: args.old,
+							newAlias: args.new,
+							expectedVersion: stored.version,
+							expectedGeneration: stored.generation,
+							proof,
+						}),
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, result);
@@ -344,12 +361,16 @@ export const secrets = group('secrets').description('Store secret values and lis
 							'Pass --stream',
 						));
 					}
+					const configuredStream = safeDecode(mutableStruct(streamValueFields), target.configuration.streams[stream]);
+					if (!configuredStream.success) return yield* invalidGrant(configuredStream.error.message);
+					const binding = operations(configuredStream.data).get(operation);
+					if (!binding) return yield* invalidGrant(`No workflow configured for ${stream}/${operation}`);
+					const source = { workflow: binding.file, ref: qualifiedRefName(binding.ref ?? target.defaultBranch) };
+					const who = `${look.pkg(target.name)} ${stream}/${operation} (${source.workflow}@${source.ref})`;
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
-					line(
-						out,
-						`Granting ${look.pkg(target.name)} ${stream}/${operation} access to ${look.pkg(alias)}${scope}.`,
-					);
+					const review = `Granting ${who} access to ${look.pkg(alias)}${scope}.`;
+					if (!out.jsonMode) line(out, review);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
 						proof,
 						selection: {
@@ -357,27 +378,24 @@ export const secrets = group('secrets').description('Store secret values and lis
 							repositoryId: target.id,
 							stream,
 							operation,
+							...source,
 							delivery,
 							...bootstrap,
 							...(environment === undefined ? {} : { environment }),
 							...(secretName ? { secretName } : {}),
 						},
-					}), securityKey(ask));
+					}), securityKey(ask, out.jsonMode ? review : undefined));
 					if (out.jsonMode) {
 						return yield* emit(out, {
 							alias,
 							repository: target.name,
 							stream,
 							operation,
+							...source,
 							...bootstrap,
 						});
 					}
-					line(
-						out,
-						`${look.mark('published')} ${look.pkg(target.name)} ${stream}/${operation} can use ${
-							look.pkg(alias)
-						}${scope}.`,
-					);
+					line(out, `${look.mark('published')} ${who} can use ${look.pkg(alias)}${scope}.`);
 				})
 			)),
 	)

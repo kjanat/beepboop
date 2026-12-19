@@ -509,7 +509,10 @@ every other condition, such as `if: always()`. A distribution release
 passes its files to each `publish-refs` step.
 
 Setup collects credential aliases from the prepare, release and operation
-workflows and adds them to the stream's `credentials`. Grant registry
+workflows and adds them to the stream's `credentials`. It reads `aliases`
+on `actions/credentials` and `credential-env` on `actions/publish`. When the
+latter is empty or `{}`, setup also recognizes the deprecated `credentials`
+input. Grant registry
 permissions [separately](#select-a-registry-token) for `actions/credentials`
 steps that request registry authentication. Merging the setup PR grants each
 requested alias to the operation and environment of its job. The `begin`
@@ -637,6 +640,11 @@ If no eligible write token is available, a bootstrap grant can supply one
 only after Beepboop verifies that the package name is unpublished. Otherwise
 the action leaves trusted publishing available. npm and uv can use OIDC
 directly. Generated Cargo workflows also try the crates.io authentication action.
+
+Older pinned `actions/publish` runners still receive only bootstrap credentials
+for package claims, even if a regular write grant also matches. Update the
+pin to use regular registry tokens for first and later publications.
+See [Upgrade registry authentication](deployment.md#upgrade-registry-authentication).
 
 Claims for crates draw from the crates.io budget in
 [Paced publishing](#paced-publishing). The action waits for its crates.io slot.
@@ -1279,10 +1287,13 @@ prints the saved version. `beepboop secrets list` shows aliases, versions,
 expiry, permissions and grants. Use `beepboop secrets list --json` for the
 full policy on each version.
 
-Run `beepboop secrets rename OLD_ALIAS NEW_ALIAS` to move the stored versions
-and existing alias grants to an unused alias. Update any workflow inputs and
-repository configuration that refer to the old alias. Registry grants keep
-working under the new alias because they authorize registry permissions.
+Run `beepboop secrets rename OLD_ALIAS NEW_ALIAS` to move the stored versions,
+alias grants and notification destinations to an unused name. The names
+`npm-token` and `crates-io` are reserved and cannot be rename targets.
+Update workflow inputs and repository configuration that refer to the old
+name. Reusing the old name creates a separate credential with no inherited
+grants. Registry grants keep working because they authorize permissions
+independently of the token name.
 
 ### Read a credential in a workflow
 
@@ -1435,7 +1446,10 @@ GitHub secrets separately and rotate any credential a workflow already received.
 
 For a general credential, use `--stream` or `--operation` to grant a configured
 operation in one repository. Beepboop reads the workflow and ref from the
-configuration, so omit `--workflow` and `--ref`. The following grant lets the
+configuration, so omit `--workflow` and `--ref`. Check the workflow file and
+ref shown before you authorize the grant. If either has changed when the
+server checks the request, review the new selection and try again.
+The following grant lets the
 `release` operation of the `main` stream read `SIGNING_KEY` when the stream lists
 it in `credentials`.
 
@@ -1444,12 +1458,11 @@ beepboop secrets grant octo/cli SIGNING_KEY --stream main --operation release
 ```
 
 A workflow setup choice can map environment variables to aliases, for example
-`"credentials": { "RELEASE_SIGNING_KEY": "SIGNING_KEY" }`. Setup then makes
-three changes:
-
-- It adds the aliases to the stream's `credentials`.
-- It adds a `beepboop_credentials` step that runs `actions/credentials`.
-- It sets the variables on the step that runs the setup commands.
+`"credentials": { "RELEASE_SIGNING_KEY": "SIGNING_KEY" }`. Setup adds the
+aliases to the stream's `credentials`. For `actions/publish`, setup passes the
+mapping in `credential-env`. For custom commands, setup adds a
+`beepboop_credentials` step that runs `actions/credentials` and sets the
+variables on the command step.
 
 The setup preview names the `beepboop secrets grant` command for each alias.
 [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time)
@@ -1471,7 +1484,7 @@ permissions, substituting your package names in the command for your registry.
 The token retains its full native permissions, so restrict them at the registry.
 
 ```sh
-beepboop secrets set crates-io --ecosystem cargo --package-access write --packages widget
+beepboop secrets set crates-io --ecosystem cargo --package-access write --packages wit-syntax
 beepboop secrets set npm-token --ecosystem npm --package-access write --packages @octo/widget
 ```
 

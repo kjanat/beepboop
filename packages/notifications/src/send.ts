@@ -49,6 +49,11 @@ export const send = Effect.fnUntraced(function*(
 		destination.credential,
 		{ kind: 'notification', destination: destination.id },
 	).pipe(Effect.catch(() => Effect.undefined));
+	// A rename can move the webhook and free its old alias for an unrelated credential during lookup.
+	const remainingLease = yield* sender.remainingLease(destination.revision);
+	if (remainingLease <= 0) {
+		return { state: 'retryable', problem: { kind: 'destination-changed' } };
+	}
 	if (credential === undefined) return { state: 'retryable', problem: { kind: 'credential-unavailable' } };
 	const url = target(destination.kind, credential);
 	if (!url) {
@@ -56,10 +61,6 @@ export const send = Effect.fnUntraced(function*(
 			state: 'failed',
 			problem: { kind: destination.kind === 'slack' ? 'credential-not-slack-webhook' : 'credential-not-https-url' },
 		};
-	}
-	const remainingLease = yield* sender.remainingLease(destination.revision);
-	if (remainingLease <= 0) {
-		return { state: 'retryable', problem: { kind: 'destination-changed' } };
 	}
 	const result = yield* sender.poster.post(destination.kind, url, payload, remainingLease);
 	if (result.kind === 'unreachable') return { state: 'retryable', problem: { kind: 'request-failed' } };

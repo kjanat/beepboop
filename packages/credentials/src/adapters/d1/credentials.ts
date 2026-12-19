@@ -12,9 +12,16 @@ import { encodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs
 import type { Sql, SqlDatabase } from '@/persistence/d1/database.ts';
 import { optionalColumn, parse, sql } from '@/persistence/d1/database.ts';
 
-const versionRow = mutableStruct({ version: Schema.NullOr(Schema.Finite) });
 const writeResult = mutableStruct({ meta: mutableStruct({ changes: Schema.Int }) });
 const storedPolicy = Schema.NullOr(Schema.fromJsonString(CredentialPolicy));
+const currentRow = mutableStruct({
+	version: Schema.NullOr(Schema.Finite),
+	generation: Schema.NullOr(Schema.String),
+	policy: storedPolicy,
+});
+export type CredentialHead = Decoded<typeof currentRow>;
+const generation = '(SELECT generation FROM credential_alias_generations WHERE alias=credentials.alias)';
+const expectedGeneration = '(SELECT generation FROM credential_alias_generations WHERE alias=?) IS ?';
 const sealedRow = mutableStruct({
 	binding_alias: Schema.String,
 	version: Schema.Finite,
@@ -25,12 +32,14 @@ const sealedRow = mutableStruct({
 });
 const activeFields = {
 	alias: Schema.String,
+	generation: Schema.NullOr(Schema.String),
 	version: Schema.Finite,
 	created_at: Schema.Finite,
 	policy: storedPolicy,
 };
 const activeRow = mutableStruct({ ...activeFields, was_registry_alias: Schema.optional(Schema.Finite) });
-const activeQuery = 'SELECT alias,version,created_at,policy FROM credentials WHERE active=1';
+const activeColumns = `alias,version,created_at,policy,${generation} AS generation`;
+const activeQuery = `SELECT ${activeColumns} FROM credentials WHERE active=1`;
 const listedRow = mutableStruct({
 	...activeFields,
 	key_id: Schema.String,
@@ -51,6 +60,7 @@ export interface CredentialVersion extends ActiveCredential {
 }
 export interface ActiveCredential {
 	readonly wasRegistryAlias?: boolean;
+	readonly generation?: string;
 	readonly alias: string;
 	readonly version: number;
 	readonly createdAt: number;
@@ -60,6 +70,7 @@ export interface ActiveCredential {
 function activeCredential(row: Decoded<typeof activeRow>): ActiveCredential {
 	return {
 		...(row.was_registry_alias ? { wasRegistryAlias: true } : {}),
+		...(row.generation === null ? {} : { generation: row.generation }),
 		alias: row.alias,
 		version: row.version,
 		createdAt: row.created_at,
@@ -78,7 +89,7 @@ export class CredentialStore {
 	}
 	list(): Effect.Effect<CredentialVersion[], DomainError> {
 		return this.sql.all(
-			'SELECT alias,version,key_id,active,created_at,policy FROM credentials ORDER BY alias,version DESC',
+			`SELECT ${activeColumns},key_id,active FROM credentials ORDER BY alias,version DESC`,
 		).pipe(
 			Effect.flatMap(rows => parse(mutableArray(listedRow), rows)),
 			Effect.map(rows => rows.map(row => ({ ...activeCredential(row), keyId: row.key_id, active: row.active === 1 }))),
@@ -87,7 +98,7 @@ export class CredentialStore {
 	active(aliases?: readonly string[]): Effect.Effect<ActiveCredential[], DomainError> {
 		const rows = aliases === undefined
 			? this.sql.all(
-				`SELECT alias,version,created_at,policy,EXISTS(
+				`SELECT ${activeColumns},EXISTS(
 					SELECT 1 FROM credentials AS prior WHERE prior.alias=credentials.alias AND prior.binding_alias IN (?,?)
 				) AS was_registry_alias FROM credentials WHERE active=1 ORDER BY alias`,
 				registryAliases.npm,
@@ -118,16 +129,29 @@ export class CredentialStore {
 			Effect.flatMap(optionalColumn(mutableStruct({ version: Schema.Finite }), row => row.version)),
 		);
 	}
-	policy(alias: string): Effect.Effect<CredentialPolicy | undefined, DomainError> {
-		return this.sql.first('SELECT policy FROM credentials WHERE alias=? AND active=1', alias).pipe(
-			Effect.flatMap(optionalColumn(mutableStruct({ policy: storedPolicy }), row => row.policy ?? undefined)),
-		);
+	head(alias: string): Effect.Effect<CredentialHead, DomainError> {
+		// An unused name may already have a generation, even before its next first version.
+		return this.sql.first(
+			`SELECT c.version,c.policy,g.generation FROM (SELECT ? AS alias) AS name
+			 LEFT JOIN credentials c ON c.alias=name.alias AND c.active=1
+			 LEFT JOIN credential_alias_generations g ON g.alias=name.alias`,
+			alias,
+		).pipe(Effect.flatMap(row => parse(currentRow, row)));
 	}
-	sealed(alias: string): Effect.Effect<SealedCredential | undefined, DomainError> {
+	sealed(alias: string, grantIds?: readonly string[]): Effect.Effect<SealedCredential | undefined, DomainError> {
+		// Check every destination's grant in the same snapshot as the ciphertext.
+		const granted = grantIds
+			? ` AND NOT EXISTS (
+			SELECT 1 FROM json_each(?) AS requested
+			WHERE NOT EXISTS (SELECT 1 FROM grants WHERE id=requested.value AND alias=credentials.alias)
+			AND NOT EXISTS (SELECT 1 FROM workflow_grants WHERE id=requested.value AND alias=credentials.alias)
+		)`
+			: '';
 		return this.sql.first(
 			`SELECT version,key_id,iv,ciphertext,policy,COALESCE(binding_alias,alias) AS binding_alias
-			 FROM credentials WHERE alias=? AND active=1`,
+			 FROM credentials WHERE alias=? AND active=1${granted}`,
 			alias,
+			...(grantIds ? [JSON.stringify(grantIds)] : []),
 		).pipe(
 			Effect.flatMap(optionalColumn(sealedRow, row => ({
 				bindingAlias: row.binding_alias,
@@ -139,26 +163,27 @@ export class CredentialStore {
 			}))),
 		);
 	}
-	nextVersion(alias: string): Effect.Effect<number, DomainError> {
-		return this.sql.first('SELECT MAX(version) AS version FROM credentials WHERE alias=?', alias).pipe(
-			Effect.flatMap(row => parse(versionRow, row)),
-			Effect.map(row => (row.version ?? 0) + 1),
-		);
-	}
-	store(alias: string, sealed: Omit<SealedCredential, 'bindingAlias'>): Effect.Effect<void, DomainError> {
+	store(
+		alias: string,
+		sealed: Omit<SealedCredential, 'bindingAlias'>,
+		expected: string | null = null,
+	): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const policy = yield* fromSync(() => encodeSync(storedPolicy, sealed.policy ?? null));
 			const now = yield* Clock.currentTimeMillis;
 			// A racing rename must not let an in-flight rotation recreate the old alias.
 			const [, inserted] = yield* this.sql.batch([
 				this.sql.statement(
-					'UPDATE credentials SET active=0 WHERE alias=? AND active=1 AND version=?',
+					`UPDATE credentials SET active=0 WHERE alias=? AND active=1 AND version=? AND ${expectedGeneration}`,
 					alias,
 					sealed.version - 1,
+					alias,
+					expected,
 				),
 				this.sql.statement(
 					`INSERT INTO credentials(alias,version,key_id,ciphertext,iv,active,created_at,policy)
-					 SELECT ?,?,?,?,?,1,?,? WHERE ?=(SELECT COALESCE(MAX(version),0)+1 FROM credentials WHERE alias=?)`,
+					 SELECT ?,?,?,?,?,1,?,? WHERE ?=(SELECT COALESCE(MAX(version),0)+1 FROM credentials WHERE alias=?)
+					 AND ${expectedGeneration}`,
 					alias,
 					sealed.version,
 					sealed.keyId,
@@ -168,6 +193,8 @@ export class CredentialStore {
 					policy,
 					sealed.version,
 					alias,
+					alias,
+					expected,
 				),
 			]);
 			if (!(yield* parse(writeResult, inserted)).meta.changes) {
@@ -175,7 +202,13 @@ export class CredentialStore {
 			}
 		});
 	}
-	rename(alias: string, newAlias: string, expectedVersion: number, actor: Actor): Effect.Effect<void, DomainError> {
+	rename(
+		alias: string,
+		newAlias: string,
+		expectedVersion: number,
+		actor: Actor,
+		expected: string | null = null,
+	): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			// Gate every write in the D1 transaction on this rename's unique audit record.
 			const id = crypto.randomUUID();
@@ -184,6 +217,7 @@ export class CredentialStore {
 				this.sql.statement(
 					`INSERT INTO audit(id,actor,actor_json,action,target,created_at)
 					 SELECT ?,?,?,'credential.rename',?,? FROM credentials WHERE alias=? AND active=1 AND version=?
+					 AND ${generation} IS ?
 					 AND NOT EXISTS (SELECT 1 FROM credentials WHERE alias=?)
 					 AND NOT EXISTS (SELECT 1 FROM grants WHERE alias=?)
 					 AND NOT EXISTS (SELECT 1 FROM workflow_grants WHERE alias=?)
@@ -195,10 +229,18 @@ export class CredentialStore {
 					yield* Clock.currentTimeMillis,
 					alias,
 					expectedVersion,
+					expected,
 					newAlias,
 					newAlias,
 					newAlias,
 					newAlias,
+				),
+				this.sql.statement(
+					`INSERT INTO credential_alias_generations(alias,generation) SELECT ?,? WHERE ${approved}
+					 ON CONFLICT(alias) DO UPDATE SET generation=excluded.generation`,
+					alias,
+					id,
+					id,
 				),
 				this.sql.statement(
 					`UPDATE credentials SET binding_alias=COALESCE(binding_alias,alias),alias=? WHERE alias=? AND ${approved}`,

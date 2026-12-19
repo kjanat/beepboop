@@ -338,6 +338,8 @@ test('a configured release grant does not authorize direct registry requests', a
 			repositoryId: repo.id,
 			stream: 'main',
 			operation: 'release',
+			workflow: 'publish.yml',
+			ref: `refs/heads/${repo.defaultBranch}`,
 			delivery: 'runtime',
 			bootstrap: 'npm',
 			alias: 'npm-token',

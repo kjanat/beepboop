@@ -1,7 +1,13 @@
 import type { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
-import type { RegistryGrant, RuntimeGrant, WorkflowGrant, WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
+import type {
+	RegistryGrant,
+	RuntimeGrant,
+	SecretGrant,
+	WorkflowGrant,
+	WorkflowRuntimeGrant,
+} from '@/domain/credential-grants.ts';
 import { Grant, registryAliases, unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -100,8 +106,12 @@ export function coversBinding(
 		)
 	);
 }
-export function secretAliases(grants: readonly Grant[], workflow: string, secretNames: readonly string[]): string[] {
-	return grants.filter(grant =>
+export function secretGrants(
+	grants: readonly Grant[],
+	workflow: string,
+	secretNames: readonly string[],
+): SecretGrant[] {
+	return grants.filter((grant): grant is SecretGrant =>
 		!isRuntimeGrant(grant) && grant.workflow === workflow && secretNames.includes(grant.secretName)
-	).map(grant => grant.alias);
+	);
 }

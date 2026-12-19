@@ -189,5 +189,12 @@ export const GrantSelection = mutableStruct({
 });
 export type GrantSelection = typeof GrantSelection.Type;
 
+export const GrantApproval = mutableStruct({
+	...GrantSelection.fields,
+	workflow: grantFields.workflow,
+	ref: grantFields.ref,
+});
+export type GrantApproval = typeof GrantApproval.Type;
+
 export const secretDeliveryStates = ['succeeded', 'failed'] as const;
 export type SecretDeliveryState = (typeof secretDeliveryStates)[number];

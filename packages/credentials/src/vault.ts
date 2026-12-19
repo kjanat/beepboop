@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
+import type { CredentialHead, CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import type { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import type { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import type { Cipher } from '@/credentials/cipher.ts';
@@ -9,6 +9,7 @@ import {
 	isRuntimeGrant,
 	legacyRegistryAlias,
 	matchesRun,
+	secretGrants,
 	workflowGrantAllows,
 } from '@/credentials/grant.ts';
 import type { Actor } from '@/domain/audit.ts';
@@ -32,7 +33,7 @@ import {
 } from '@/domain/credential-policy.ts';
 import { identityPackageName, releaseIdentity } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { conflict, forbidden, invalid, notFound } from '@/domain/problems/domain-error.ts';
+import { forbidden, invalid, notFound } from '@/domain/problems/domain-error.ts';
 import type { AuditStore } from '@/persistence/d1/audit.ts';
 
 export interface CredentialStores {
@@ -81,20 +82,18 @@ export class Vault {
 		value: string,
 		actor: Actor,
 		policy?: CredentialPolicy,
-		expectedVersion?: number | null,
+		checked?: CredentialHead,
 	): Effect.Effect<number, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			yield* validCredential(alias, value);
-			const version = yield* this.stores.credentials.nextVersion(alias);
-			if (expectedVersion !== undefined && (expectedVersion ?? 0) + 1 !== version) {
-				return yield* conflict('stale-version', `${alias} changed since you checked it; review it again`);
-			}
-			if (policy && !policy.ecosystem && (yield* this.stores.credentials.policy(alias))?.ecosystem) {
+			const current = checked ?? (yield* this.stores.credentials.head(alias));
+			const version = (current.version ?? 0) + 1;
+			if (policy && !policy.ecosystem && current.policy?.ecosystem) {
 				return yield* invalid('Keep the ecosystem when replacing a registry token or use a new alias');
 			}
 			const keyId = this.cipher.activeKeyId;
 			const sealed = yield* this.cipher.seal(`${alias}:${version}:${keyId}`, value);
-			yield* this.stores.credentials.store(alias, { version, keyId, ...sealed, policy });
+			yield* this.stores.credentials.store(alias, { version, keyId, ...sealed, policy }, current.generation);
 			yield* this.audit.record(actor, 'credential.replace', alias);
 			return version;
 		});
@@ -102,9 +101,10 @@ export class Vault {
 	reveal(alias: string, actor: Actor): Effect.Effect<{ value: string; version: number }, DomainError> {
 		return this.open(alias, actor, actor.kind === 'admin' ? 'admin' : 'general');
 	}
-	private open(alias: string, actor: Actor, use: 'admin' | 'general' | RegistryUse) {
+	private open(alias: string, actor: Actor, use: 'admin' | 'general' | RegistryUse, grants?: readonly string[]) {
 		return Effect.gen({ self: this }, function*() {
-			const sealed = yield* this.stores.credentials.sealed(alias);
+			const sealed = yield* this.stores.credentials.sealed(alias, grants);
+			if (!sealed && grants) return yield* forbidden('Credential grant changed before delivery');
 			if (!sealed) return yield* notFound('credential', 'No stored value under this credential alias', alias);
 			// Check the policy on the same version we decrypt, even if a rotation raced selection.
 			const now = yield* Clock.currentTimeMillis;
@@ -125,8 +125,23 @@ export class Vault {
 			return { value, version: sealed.version };
 		});
 	}
-	grant(grant: Grant, actor: Actor): Effect.Effect<void, DomainError> {
-		return this.stores.grants.put(grant, actor);
+	grant(grant: Grant, actor: Actor, checked?: CredentialHead): Effect.Effect<void, DomainError> {
+		return this.stores.grants.put(grant, actor, checked);
+	}
+	setupCargoToken(
+		repositoryId: number,
+		file: string,
+		secrets: string[],
+	): Effect.Effect<string | undefined, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			const grants = yield* this.stores.grants.list({ repositoryId });
+			for (const { id, alias } of secretGrants(grants, file, secrets)) {
+				if (yield* this.stores.credentials.activeVersion(alias)) {
+					return (yield* this.open(alias, { kind: 'setup-publishing' }, 'general', [id])).value;
+				}
+			}
+			return undefined;
+		});
 	}
 	revoke(id: string, actor: Actor): Effect.Effect<void, DomainError> {
 		return this.stores.grants.revoke(id, actor);
@@ -145,12 +160,17 @@ export class Vault {
 	): Effect.Effect<Record<string, string> | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const grants = yield* this.workflowGrants(identity);
-			const allowed = new Set(grants.map(grant => grant.alias));
-			if (aliases.some(alias => !allowed.has(alias) || legacyRegistryAlias(alias))) return undefined;
+			const allowed = new Map(grants.map(grant => [grant.alias, grant.id]));
+			const requested = new Map<string, string>();
+			for (const alias of aliases) {
+				const id = allowed.get(alias);
+				if (!id || legacyRegistryAlias(alias)) return undefined;
+				requested.set(alias, id);
+			}
 			const entries = yield* Effect.forEach(
-				new Set(aliases),
-				alias =>
-					this.open(alias, runAttemptActor(identity), 'general').pipe(
+				requested,
+				([alias, id]) =>
+					this.open(alias, runAttemptActor(identity), 'general', [id]).pipe(
 						Effect.map(({ value }) => [alias, value] as const),
 					),
 			);
@@ -235,10 +255,10 @@ export class Vault {
 	}
 	runtime(alias: string, operation: string, identity: RunIdentity): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const allowed = (yield* this.stores.grants.list({ alias, repositoryId: identity.repositoryId })).some(grant =>
+			const allowed = (yield* this.stores.grants.list({ alias, repositoryId: identity.repositoryId })).find(grant =>
 				allowsRun(grant, operation, identity)
 			);
-			if (allowed) return (yield* this.open(alias, runAttemptActor(identity), 'general')).value;
+			if (allowed) return (yield* this.open(alias, runAttemptActor(identity), 'general', [allowed.id])).value;
 			const values = yield* this.workflow([alias], identity);
 			const value = values?.[alias];
 			if (!value) return yield* forbidden('Credential grant denied');
@@ -249,6 +269,7 @@ export class Vault {
 		pkg: { manager: RegistryManager; id: string; name: string },
 		context: BootstrapContext,
 		identity: RunIdentity,
+		acceptsRegistryToken: boolean,
 		verify: Effect.Effect<boolean>,
 	): Effect.Effect<{ kind: 'token' | 'bootstrap'; value: string } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
@@ -257,7 +278,7 @@ export class Vault {
 			const request: CredentialRequest = { ecosystem: manager, access: 'write', package: name };
 			const matches = (permission: RegistryPermission) => permits(permission, request);
 			const { regular, bootstrap } = yield* this.permissions(identity, context);
-			if (regular.some(matches)) {
+			if (acceptsRegistryToken && regular.some(matches)) {
 				const value = yield* this.selectRegistry([request], regular, identity);
 				if (value) return { kind: 'token' as const, value };
 			}
@@ -302,7 +323,9 @@ export class Vault {
 			if (!selected && legacy.length > 1) return yield* forbidden('Multiple bootstrap aliases match this package');
 			const grant = selected?.grant ?? applicable.find(grant => grant.alias === legacy[0]?.alias);
 			if (!grant || !(yield* this.stores.grants.has(grant.id))) return undefined;
-			const { value } = yield* this.open(grant.alias, runAttemptActor(identity), selected?.use ?? 'general');
+			const { value } = yield* this.open(grant.alias, runAttemptActor(identity), selected?.use ?? 'general', [
+				grant.id,
+			]);
 			return { kind: 'bootstrap' as const, value };
 		});
 	}
@@ -313,10 +336,11 @@ export class Vault {
 	): Effect.Effect<SecretDeliveryOutcome[], DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const grants = yield* this.stores.grants.all(alias);
-			const credential = yield* this.open(alias, actor, 'general');
 			const secretGrants = grants.filter((grant): grant is SecretGrant | WorkflowSecretGrant =>
 				grant.delivery !== 'runtime'
 			);
+			if (!secretGrants.length) return [];
+			const credential = yield* this.open(alias, actor, 'general', secretGrants.map(grant => grant.id));
 			return yield* Effect.forEach(secretGrants, grant =>
 				writer.write(grant, credential.value).pipe(
 					Effect.as<SecretDeliveryState>('succeeded'),

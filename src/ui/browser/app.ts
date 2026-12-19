@@ -5,6 +5,7 @@ import type { Tone } from '@/contract/views.ts';
 import { releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
+import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { validRepository } from '@/domain/repository-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
@@ -84,9 +85,10 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 	timeout: Schema.optional(Schema.Finite),
 	user: looseStruct({ displayName: Schema.String, id: Schema.String, name: Schema.String }),
 });
-function storedVersions(form: HTMLFormElement): Effect.Effect<Record<string, number>, Refused> {
-	return dataset(mutableRecord(Schema.String, Schema.Finite), form.dataset.versions, '{}');
-}
+const credentialRevisions = mutableRecord(
+	Schema.String,
+	mutableStruct({ version: Schema.Finite, generation: Schema.optional(Schema.String) }),
+);
 function chooseReleaseCommit(targets: Decoded<typeof routes.releasesSetTargets.response>) {
 	return Effect.callback<string | undefined>(resume => {
 		const dialog = node('dialog');
@@ -209,8 +211,7 @@ function chooseReleaseTags(
 	});
 }
 
-function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Record<string, number>): boolean {
-	const version = versions[alias];
+function overwriteConfirmed(form: HTMLFormElement, alias: string, version: number | undefined): boolean {
 	if (version === undefined || form.dataset.confirmed === 'true') {
 		delete form.dataset.confirmed;
 		form.querySelector('[data-overwrite]')?.remove();
@@ -432,7 +433,7 @@ each('form[data-action="grant-save"]', form =>
 						['Stream', selected.stream],
 						['Operation', selected.operation],
 						['Workflow', selected.file],
-						['Allowed ref', selected.ref],
+						['Allowed ref', qualifiedRefName(selected.ref)],
 					];
 					for (const [label, value] of rows) {
 						const entry = node('div', '');
@@ -909,21 +910,23 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const [first] = yield* api(routes.releasesStartSet, { ...request, sourceSha });
 			yield* navigate(first ? executionHref(first.id) : sectionPages.executions.path);
 		} else if (action === 'secret-save') {
-			const versions = yield* storedVersions(form);
+			const revisions = yield* dataset(credentialRevisions, form.dataset.revisions, '{}');
 			const policy = yield* credentialPolicy(data);
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsReplace,
 				{ alias: data.alias, value: data.value },
 				'Enter a credential name and a value.',
 			);
-			if (!overwriteConfirmed(form, request.alias, versions)) return;
+			const revision = Object.hasOwn(revisions, request.alias) ? revisions[request.alias] : undefined;
+			if (!overwriteConfirmed(form, request.alias, revision?.version)) return;
 			const valueField = yield* field(form, 'value');
 			yield* elevatedApi(routes.credentialsReplace, proof => ({
 				alias: request.alias,
 				value: request.value,
 				policy,
 				proof,
-				expectedVersion: versions[request.alias] ?? null,
+				expectedVersion: revision?.version ?? null,
+				expectedGeneration: revision?.generation,
 			}), elevated(form));
 			valueField.value = '';
 			yield* reload;
@@ -1017,6 +1020,8 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					repositoryId: data.repositoryId,
 					stream: selected.stream,
 					operation: selected.operation,
+					workflow: selected.file,
+					ref: qualifiedRefName(selected.ref),
 					delivery: data.delivery,
 					environment: data.environment,
 					secretName: data.secretName,

@@ -28,6 +28,7 @@ test('bootstrap credentials apply to the requested package only, including mixed
 		executionId: 'run',
 		aliases: [],
 		purl,
+		registryToken: true,
 	})));
 });
 
@@ -60,7 +61,7 @@ test('failed bootstrap checks abort publication without requesting an alias', as
 		)),
 	);
 	expect(result._tag === 'Failure' && result.failure).toBe('registry unavailable');
-	expect(requests).toEqual([{ executionId: 'run', aliases: [], purl: 'pkg:npm/new@1' }]);
+	expect(requests).toEqual([{ executionId: 'run', aliases: [], purl: 'pkg:npm/new@1', registryToken: true }]);
 });
 
 test('Cargo trusted publisher credentials are confined to cargo publish and bootstrap takes precedence', () => {

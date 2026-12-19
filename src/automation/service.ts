@@ -25,7 +25,7 @@ import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
-import { sameRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
+import { sameRuntimeGrant } from '@/credentials/grant.ts';
 import { credentialReader, credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
@@ -289,16 +289,7 @@ export class AutomationService {
 			credentialStored: alias =>
 				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
-			cargoToken: (file, secrets) => Effect.gen({ self: this }, function*() {
-				const grants = yield* this.grants.list({ repositoryId: repository.id });
-				const aliases = secretAliases(grants, file, secrets);
-				for (const alias of aliases) {
-					if (yield* this.credentials.activeVersion(alias)) {
-						return (yield* this.vault().reveal(alias, { kind: 'setup-publishing' })).value;
-					}
-				}
-				return undefined;
-			}),
+			cargoToken: (file, secrets) => this.vault().setupCargoToken(repository.id, file, secrets),
 		};
 	}
 
@@ -642,6 +633,7 @@ export class AutomationService {
 				) {
 					return 'wait-for-publish-action' as const;
 				}
+				const checked = yield* this.credentials.head(scope.alias);
 				const offers = yield* bootstrapOffers(
 					{
 						releasePublications: Object.fromEntries(
@@ -654,7 +646,10 @@ export class AutomationService {
 						inventory: current.inventory,
 						packageIds: current.inventory.packages.map(packageId),
 					},
-					this.publishingAccess(repository),
+					{
+						...this.publishingAccess(repository),
+						credentialStored: alias => Effect.succeed(alias === scope.alias && checked.version !== null),
+					},
 					[scope],
 				);
 				for (const { stream, operation, alias, manager, stored, file, packageIds } of offers) {
@@ -675,7 +670,7 @@ export class AutomationService {
 					if (grant.workflow !== file || [...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) {
 						continue;
 					}
-					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login }, checked);
 					granted.push(grant);
 				}
 				yield* this.coordinators.wake(repository.id);
@@ -698,7 +693,8 @@ export class AutomationService {
 							);
 							continue;
 						}
-						if ((yield* this.credentials.activeVersion(alias)) === undefined) continue;
+						const checked = yield* this.credentials.head(alias);
+						if (checked.version === null) continue;
 						const selection = yield* decodeRequest(GrantSelection, {
 							stream: stream.name,
 							operation,
@@ -708,7 +704,7 @@ export class AutomationService {
 						});
 						const grant = yield* configuredGrant(ready, selection);
 						if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
-						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login }, checked);
 						granted.push(grant);
 					}
 				}

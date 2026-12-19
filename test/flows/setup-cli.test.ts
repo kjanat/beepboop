@@ -376,7 +376,7 @@ edition = "2024"
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).toContain('uses: rust-lang/crates-io-auth-action@v1');
 	expect(source).toContain('${{ steps.beepboop_crates_auth.outputs.token }}');
-	expect(source).not.toContain('credentials: \'{"CARGO_REGISTRY_TOKEN"');
+	expect(source).not.toContain('{"CARGO_REGISTRY_TOKEN"');
 	expect(source).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(source).toContain("inputs.beepboop_operation == 'release'");
 	expect(world.github.file(repository, '.github/workflows/release-my-crate.yml', initialSetupBranch))

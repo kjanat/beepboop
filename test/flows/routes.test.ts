@@ -295,6 +295,8 @@ test('elevated routes check the request before they spend the security-key proof
 			repositoryId: repository.id,
 			stream: 'main',
 			operation: 'release',
+			workflow: 'publish.yml',
+			ref: 'refs/heads/master',
 			delivery: 'runtime',
 		},
 	}, send));
@@ -313,6 +315,8 @@ test('elevated routes check the request before they spend the security-key proof
 			repositoryId: repository.id,
 			stream: 'main',
 			operation: 'release',
+			workflow: 'publish.yml',
+			ref: 'refs/heads/master',
 			delivery: 'repository',
 		},
 	}, send));

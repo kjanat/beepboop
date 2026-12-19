@@ -9,7 +9,7 @@ import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type {
-	GrantSelection,
+	GrantApproval,
 	RegistryGrantTarget,
 	RegistryManager,
 	WorkflowGrantTarget,
@@ -61,19 +61,21 @@ export const replaceCredential = Effect.fnUntraced(function*(
 		readonly alias: string;
 		readonly value: string;
 		readonly expectedVersion?: number | null | undefined;
+		readonly expectedGeneration?: string | undefined;
 		readonly policy?: CredentialPolicy;
 	},
 	actor: Actor,
 ) {
 	yield* validCredential(input.alias, input.value);
-	if (input.expectedVersion !== undefined) {
-		const current = (yield* endpoints.credentials.activeVersion(input.alias)) ?? null;
-		if (current !== input.expectedVersion) {
-			return yield* conflict('stale-version', `${input.alias} changed since you checked it; review it again`);
-		}
+	const current = yield* endpoints.credentials.head(input.alias);
+	if (
+		(input.expectedVersion !== undefined && current.version !== input.expectedVersion)
+		|| (current.version !== null && current.generation !== (input.expectedGeneration ?? null))
+	) {
+		return yield* conflict('stale-version', `${input.alias} changed since you checked it; review it again`);
 	}
 	return {
-		commit: endpoints.vault.replace(input.alias, input.value, actor, input.policy, input.expectedVersion).pipe(
+		commit: endpoints.vault.replace(input.alias, input.value, actor, input.policy, current).pipe(
 			Effect.map(version => ({ version })),
 		),
 	};
@@ -81,21 +83,24 @@ export const replaceCredential = Effect.fnUntraced(function*(
 
 export const renameCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	input: { alias: string; newAlias: string; expectedVersion: number },
+	input: { alias: string; newAlias: string; expectedVersion: number; expectedGeneration?: string | undefined },
 	actor: Actor,
 ) {
 	const { alias, newAlias, expectedVersion } = input;
 	if (alias === newAlias) return yield* invalid('Choose a different credential name');
-	const version = yield* endpoints.credentials.activeVersion(alias);
-	if (!version) return yield* notFound('credential', 'No stored value under this credential alias', alias);
-	if (version !== expectedVersion) {
+	if (legacyRegistryAlias(newAlias)) return yield* invalid('Choose a name that is not a registry alias');
+	const current = yield* endpoints.credentials.head(alias);
+	if (!current.version) return yield* notFound('credential', 'No stored value under this credential alias', alias);
+	if (current.version !== expectedVersion || current.generation !== (input.expectedGeneration ?? null)) {
 		return yield* conflict('stale-version', `${alias} changed since you checked it; review it again`);
 	}
 	if (yield* endpoints.credentials.activeVersion(newAlias)) {
 		return yield* conflict('stale-version', `${newAlias} is already in use`);
 	}
 	return {
-		commit: endpoints.credentials.rename(alias, newAlias, expectedVersion, actor).pipe(Effect.as({ renamed: true })),
+		commit: endpoints.credentials.rename(alias, newAlias, expectedVersion, actor, current.generation).pipe(
+			Effect.as({ renamed: true }),
+		),
 	};
 });
 
@@ -109,15 +114,15 @@ export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: 
 	);
 }
 
-const grantPolicy = Effect.fnUntraced(function*(credentials: CredentialStore, alias: string) {
-	if ((yield* credentials.activeVersion(alias)) === undefined) {
+const checkedCredential = Effect.fnUntraced(function*(credentials: CredentialStore, alias: string) {
+	const current = yield* credentials.head(alias);
+	if (current.version === null) {
 		return yield* precondition('Store a value under this credential alias before granting access');
 	}
-	const policy = yield* credentials.policy(alias);
-	if (credentialExpired(policy, yield* Clock.currentTimeMillis)) {
+	if (credentialExpired(current.policy ?? undefined, yield* Clock.currentTimeMillis)) {
 		return yield* forbidden('Replace the expired credential before granting access');
 	}
-	return policy;
+	return current;
 });
 
 const grantRepository = Effect.fnUntraced(function*(gateway: CredentialEndpoints['gateway'], name: string) {
@@ -149,9 +154,9 @@ export const grantWorkflow = Effect.fnUntraced(function*(
 	target: WorkflowGrantTarget,
 	actor: Actor,
 ) {
-	const policy = yield* grantPolicy(endpoints.credentials, target.alias);
+	const checked = yield* checkedCredential(endpoints.credentials, target.alias);
 	if (
-		policy?.ecosystem || legacyRegistryAlias(target.alias)
+		checked.policy?.ecosystem || legacyRegistryAlias(target.alias)
 		|| (yield* endpoints.credentials.wasRegistryAlias(target.alias))
 		|| (yield* endpoints.grants.list({ alias: target.alias })).some(grant =>
 			grant.delivery === 'runtime' && grant.bootstrap
@@ -165,18 +170,24 @@ export const grantWorkflow = Effect.fnUntraced(function*(
 		...repository,
 		delivery: target.delivery ?? 'runtime',
 	});
-	return { commit: endpoints.grants.putWorkflow(grant, actor).pipe(Effect.as({ granted: true })) };
+	return { commit: endpoints.grants.putWorkflow(grant, actor, checked).pipe(Effect.as({ granted: true })) };
 });
 
 export const grantCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	selection: GrantSelection & { readonly repositoryId: number },
+	selection: GrantApproval & { readonly repositoryId: number },
 	actor: Actor,
 ) {
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	let grant = yield* configuredGrant(ready, selection);
-	const policy = yield* grantPolicy(endpoints.credentials, grant.alias);
-	if (policy?.ecosystem) {
+	if (grant.workflow !== selection.workflow || grant.ref !== selection.ref) {
+		return yield* conflict(
+			'stale-revision',
+			'Workflow changed. Review the workflow file and ref before granting access.',
+		);
+	}
+	const checked = yield* checkedCredential(endpoints.credentials, grant.alias);
+	if (checked.policy?.ecosystem) {
 		return yield* forbidden('Grant registry access by ecosystem, package and permission instead of naming a token');
 	}
 	if (grant.delivery === 'runtime' && grant.bootstrap) {
@@ -192,7 +203,7 @@ export const grantCredential = Effect.fnUntraced(function*(
 		grant = { ...grant, bootstrap: { ...scope, packages } };
 	}
 	return {
-		commit: endpoints.vault.grant(grant, actor).pipe(
+		commit: endpoints.vault.grant(grant, actor, checked).pipe(
 			Effect.andThen(endpoints.wake(grant.repositoryId)),
 			Effect.as({ granted: true }),
 		),

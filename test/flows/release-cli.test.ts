@@ -993,6 +993,48 @@ test('a bootstrap grant names its stream and registry without requiring a perman
 	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
 });
 
+test('secrets set and rename send the reviewed generation of a reused alias', async () => {
+	const alias = 'build-token';
+	const updates: { path: string; body: unknown }[] = [];
+	world.network.serve(new URL(origin).host, async request => {
+		const path = new URL(request.url).pathname;
+		if (path === '/api/credentials/replace' || path === '/api/credentials/rename') {
+			const body: unknown = await request.clone().json();
+			if (body && typeof body === 'object' && 'proof' in body) updates.push({ path, body });
+		}
+		return world.handle(request);
+	});
+	await world.sealCredential(alias);
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	await world.elevate();
+	const moved = await run(['secrets', 'rename', alias, 'old-build-token']);
+	expect(moved.stderr).toEqual([]);
+	await world.elevate();
+	const created = await run(['secrets', 'set', alias], ['replacement']);
+	expect(created.stderr).toEqual([]);
+	const { credentials } = await Effect.runPromise(client.call(routes.credentialsList, {}));
+	const active = credentials.find(row => row.alias === alias && row.active);
+	expect(active).toMatchObject({ version: 1, generation: expect.any(String) });
+	const generation = active?.generation;
+	updates.length = 0;
+	await world.elevate();
+	const rotated = await run(['secrets', 'set', alias], [true, 'rotated']);
+	expect(rotated.stderr).toEqual([]);
+	await world.elevate();
+	const renamed = await run(['secrets', 'rename', alias, 'new-build-token']);
+	expect(renamed.stderr).toEqual([]);
+	expect(updates).toEqual([
+		{
+			path: '/api/credentials/replace',
+			body: { alias, value: 'rotated', expectedVersion: 1, expectedGeneration: generation, proof: 'proof' },
+		},
+		{
+			path: '/api/credentials/rename',
+			body: { alias, newAlias: 'new-build-token', expectedVersion: 2, expectedGeneration: generation, proof: 'proof' },
+		},
+	]);
+});
+
 test('registry access stays with the repository when a token is renamed and can be revoked independently', async () => {
 	const repository = widget(world.github, { configured: false });
 	await world.sealCredential('sdk-reader');
@@ -1211,6 +1253,38 @@ test('grant options that would drop a restriction fail before the security key p
 	expect(elevated).not.toHaveBeenCalled();
 });
 
+test.each([{ file: 'next.yml' }, { ref: 'stable' }])(
+	'a release grant refuses a workflow change during approval: %j',
+	async change => {
+		const repository = await seed();
+		await world.sealCredential('npm-token');
+		await world.elevate();
+		const configuration = editableConfiguration();
+		Object.assign(configuration.streams.main.release.workflow, change);
+		const elevated = spyOn(client, 'elevated').mockImplementation(() =>
+			Effect.gen(function*() {
+				world.github.push(repository, {
+					'.github/beepboop.json': JSON.stringify(configuration),
+					'.github/workflows/next.yml': publishWorkflow,
+				}, 'Update the release workflow');
+				yield* client.call(routes.repositoriesDiscover, { repository: repository.name });
+				return 'proof';
+			})
+		);
+		const args = ['secrets', 'grant', repository.name, 'npm-token', '--stream', 'main'];
+		const grant = await run(args);
+		expect(grant.stderr.join('')).toContain('Workflow changed');
+		expect(grant.stdout.join('')).toContain('publish.yml@refs/heads/master');
+		expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).grants).toEqual([]);
+		elevated.mockReturnValue(Effect.succeed('proof'));
+		const retry = await run([...args, '--json']);
+		expect(JSON.parse(retry.stdout.join(''))).toMatchObject({
+			workflow: change.file ?? 'publish.yml',
+			ref: change.ref ? 'refs/heads/stable' : 'refs/heads/master',
+		});
+	},
+);
+
 test('an explicit release grant asks for the security key once and stores the grant', async () => {
 	const repository = await seed();
 	await world.sealCredential('npm-token');
@@ -1223,8 +1297,8 @@ test('an explicit release grant asks for the security key once and stores the gr
 	expect(rows.results).toEqual([{ alias: 'npm-token' }]);
 	expect(granted.stdout.join('')).toBe(
 		`\
-Granting octo/widget main/release access to npm-token.
-✔ octo/widget main/release can use npm-token.
+Granting octo/widget main/release (publish.yml@refs/heads/master) access to npm-token.
+✔ octo/widget main/release (publish.yml@refs/heads/master) can use npm-token.
 `,
 	);
 	expect(granted.activity).toContainEqual({ type: 'spinner:start', text: 'Reading octo/widget' });

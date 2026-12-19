@@ -47,6 +47,23 @@ describe('Workflow grants without release setup', () => {
 		expect((await page()).secrets).toEqual([expect.objectContaining({ alias: newAlias, needsRegistry: true })]);
 	});
 
+	test('stale edits from a credential card cannot change a different credential at the same alias and version', async () => {
+		const alias = 'signing-key';
+		await save('/api/credentials/replace', { alias, value: 'first' });
+		const stale = (await page()).secrets.find(secret => secret.alias === alias);
+		expect(stale?.version).toBe(1);
+		await save('/api/credentials/rename', { alias, newAlias: 'previous-key', expectedVersion: stale?.version });
+		await save('/api/credentials/replace', { alias, value: 'new', expectedVersion: null });
+		const current = (await page()).secrets.find(secret => secret.alias === alias);
+		expect(current).toMatchObject({ version: stale?.version, generation: expect.any(String) });
+		const edit = { alias, expectedVersion: stale?.version, expectedGeneration: stale?.generation, proof: 'proof' };
+		await world.elevate();
+		expect((await api('/api/credentials/replace', { ...edit, value: 'stale' })).status).toBe(409);
+		expect((await api('/api/credentials/rename', { ...edit, newAlias: 'other' })).status).toBe(409);
+		expect((await api('/api/credentials/reveal', { alias, proof: 'proof' })).body)
+			.toEqual({ version: current?.version, value: 'new' });
+	});
+
 	test('Credentials lists runtime scopes and GitHub destinations and removes revoked grants', async () => {
 		const alias = 'team:ci_key';
 		const { name: repository } = world.github.create('octo/tools', {});
@@ -101,7 +118,7 @@ test('the secrets view shows the first copy state of each grant for the active s
 		['grant-1', 'succeeded'],
 		['grant-2', undefined],
 	]]);
-	expect(page.versions).toBe('{"npm-token":2}');
+	expect(JSON.parse(page.revisions)).toEqual({ 'npm-token': { version: 2 } });
 	expect(page.secrets[0]?.needsRegistry).toBe(true);
 });
 

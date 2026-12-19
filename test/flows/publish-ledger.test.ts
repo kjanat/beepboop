@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
@@ -319,7 +320,15 @@ async function grant(
 			expect(
 				(await api('/api/credentials/grant', {
 					proof: 'proof',
-					selection: { alias, repositoryId: repository.id, stream: name, operation: 'release', delivery: 'runtime' },
+					selection: {
+						alias,
+						repositoryId: repository.id,
+						stream: name,
+						operation: 'release',
+						workflow: `publish-${name}.yml`,
+						ref: `refs/heads/${repository.defaultBranch}`,
+						delivery: 'runtime',
+					},
 				})).status,
 			).toBe(200);
 		}
@@ -2551,6 +2560,8 @@ async function bootstrapCrates(packages: string[]) {
 				repositoryId: repository.id,
 				stream: 'main',
 				operation: 'release',
+				workflow: 'publish-main.yml',
+				ref: `refs/heads/${repository.defaultBranch}`,
 				delivery: 'runtime',
 				bootstrap: 'cargo',
 			},
@@ -2650,9 +2661,34 @@ async function claimNewCrate({ execution, identity }: ReturnType<typeof started>
 	return {
 		credentials,
 		auth: () => credentials({ auth: true, executionId: execution.id, aliases: [] }),
-		forPackage: async () => (await credentials({ ...pkg, aliases: [] })).body,
+		forPackage: async () => (await credentials({ ...pkg, aliases: [], registryToken: true })).body,
+		forPinnedRunner: async () => (await credentials({ ...pkg, aliases: [] })).body,
 	};
 }
+
+test('release auth keeps the execution’s package managers when a preset changes at the same commit', async () => {
+	const layout = { ...cargoLayout, secrets: {} };
+	const streams = { main: [core] };
+	const files = releaseFiles(layout, streams, false);
+	const preset = world.github.create('octo/presets', { 'release.json': defined(files['.github/beepboop.json']) });
+	files['.github/beepboop.json'] = JSON.stringify({ extends: ['github>octo/presets:release'] });
+	const repository = world.github.create('octo/lint', files);
+	const { api, begun } = await releaseIn(repository, streams, layout);
+	const { execution, identity } = started(begun, 'main');
+	await grantWrite(api, repository, 'cargo', 'lint-core');
+	await storeWriteToken(api, 'cargo', 'publisher', ['lint-core']);
+
+	world.github.push(preset, { 'release.json': JSON.stringify({ managers: ['npm', 'workflow'] }) }, 'Switch to npm');
+	const refreshed = await api('/api/repositories/discover', { repository: repository.name });
+	expect(refreshed.body).toMatchObject({
+		sha: execution.sourceSha,
+		configuration: { managers: ['npm', 'workflow'] },
+		inventory: { packages: [] },
+	});
+	const run = bearer(world, await world.runToken(identity));
+	const response = await run('/api/workflow/credentials', { auth: true, aliases: [], executionId: execution.id });
+	expect(response.body).toEqual({ cargo: 'fixture-publisher' });
+}, 60_000);
 
 test('release auth uses only granted publication targets and keeps first publication access separate', async () => {
 	const { repository, api, begun } = await released({ main: [core] }, { ...cargoLayout, secrets: {} });
@@ -2661,10 +2697,12 @@ test('release auth uses only granted publication targets and keeps first publica
 	await storeWriteToken(api, 'cargo', 'cli-only', ['lint']);
 	await storeWriteToken(api, 'cargo', 'core-only', ['lint-core'], Date.now() + 1000);
 	const release = started(begun, 'main');
-	const { auth, forPackage } = await claimNewCrate(release);
+	const { credentials, auth, forPackage, forPinnedRunner } = await claimNewCrate(release);
 	expect((await auth()).status).toBe(403);
 	await grantWrite(api, repository, 'cargo', 'lint-core');
 	expect((await auth()).body).toEqual({ cargo: 'fixture-core-only' });
+	expect((await credentials({ auth: true, aliases: [], registryToken: true })).status).toBe(400);
+	expect(await forPinnedRunner()).toEqual({});
 	const action = await runAction(world, 'credentials', release.identity, {
 		BEEPBOOP_EXECUTION_ID: release.execution.id,
 	});
@@ -2679,6 +2717,20 @@ test('release auth uses only granted publication targets and keeps first publica
 	serveCrates();
 	expect(await forPackage()).toEqual({});
 });
+
+test('pinned publishers keep first publication access when a regular write grant also matches', async () => {
+	const release = await bootstrapCrates([core]);
+	const api = bearer(world, await world.cliSession());
+	await grantWrite(api, release.identity.repository, 'cargo', 'lint-core');
+	await storeWriteToken(api, 'cargo', 'publisher', ['lint-core']);
+	const { forPackage, forPinnedRunner } = await claimNewCrate(release);
+
+	expect(await forPackage()).toEqual({ token: 'fixture-publisher' });
+	expect(await forPinnedRunner()).toEqual({ bootstrap: 'test-value' });
+	serveCrates();
+	expect(await forPinnedRunner()).toEqual({});
+	expect(await forPackage()).toEqual({ token: 'fixture-publisher' });
+}, 60_000);
 
 test('bootstrap grants made before configuration require the claimed stream and operation', async () => {
 	const repository = world.github.create('octo/lint', {});

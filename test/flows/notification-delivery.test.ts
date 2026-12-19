@@ -10,6 +10,7 @@ import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Layer, Schema } from 'effect';
+import { Automation } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -326,6 +327,54 @@ test('the dead-letter consumer fails a pending row and leaves a delivered one al
 	await consume(notificationDeadLetterQueue, new FakeQueueMessage(second));
 	expect(await latest(notifications, second?.deliveryId ?? '')).toMatchObject({ state: 'delivered' });
 });
+
+test.each([undefined, 'unrelated secret', 'https://example.test/unrelated'])(
+	'a credential rename during lookup retries against the moved webhook when the old alias contains %s',
+	async replacement => {
+		const { id, body } = await staged(delivered);
+		const service = await world.run(Automation);
+		const vault = service.vault();
+		const admin = { kind: 'admin', subject: adminSubject } as const;
+		const webhook = 'https://example.test/releases';
+		const version = await world.run(vault.replace('notification-url', webhook, admin));
+		const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+		const posts: string[] = [];
+		const notifications = testNotifications(world, {
+			request: async input => {
+				posts.push(String(input));
+				return delivered();
+			},
+			reveal: (alias, actor) => Effect.gen(function*() {
+				entered.resolve();
+				yield* Effect.promise(() => resume.promise);
+				return (yield* vault.reveal(alias, actor)).value;
+			}),
+		});
+
+		const stale = new FakeQueueMessage(body);
+		const pending = world.run(notifications.deliver(stale));
+		await entered.promise;
+		try {
+			await world.run(service.credentials.rename('notification-url', 'moved-url', version, admin));
+			if (replacement) await world.run(vault.replace('notification-url', replacement, admin));
+		} finally {
+			resume.resolve();
+			await pending;
+		}
+		expect(posts).toEqual([]);
+		expect(stale.decision).toEqual({ kind: 'retried', delaySeconds: 30 });
+		expect(await latest(notifications, id)).toMatchObject({
+			state: 'pending',
+			problem: { kind: 'destination-changed' },
+		});
+
+		const retry = new FakeQueueMessage(body, 2);
+		await world.run(notifications.deliver(retry));
+		expect(posts).toEqual([webhook]);
+		expect(retry.decision).toEqual({ kind: 'acked' });
+		expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 2 });
+	},
+);
 
 for (const change of ['disable', 'retarget'] as const) {
 	test(`destination ${change} during credential retrieval sends nothing and retries`, async () => {

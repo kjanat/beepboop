@@ -334,6 +334,7 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 			executionId: runner.executionId,
 			aliases: [],
 			purl: pkg.purl,
+			registryToken: true,
 		});
 		const { token, bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
 		const value = token ?? bootstrap;

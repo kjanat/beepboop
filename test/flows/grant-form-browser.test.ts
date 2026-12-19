@@ -12,6 +12,7 @@ const component = mutableStruct({
 	default: Schema.declare<Component>((value): value is Component => typeof value === 'function'),
 });
 const alias = 'team:ci_key';
+const generation = 'c0a55c07-3843-43ed-90d9-09cb9878f853';
 const scope = { alias, ownerId: 7, repository: 'owner/*', repositoryId: null, delivery: 'runtime' };
 const policy = {
 	description: 'Publish widgets',
@@ -29,7 +30,10 @@ const html = await (await experimental_AstroContainer.create()).renderToString(d
 		data: {
 			keys: [{}],
 			repositories: [],
-			secrets: [{ alias, version: 1, createdAt: 1 }, { alias: 'registry', version: 3, createdAt: 1, policy }],
+			secrets: [
+				{ alias, version: 1, createdAt: 1 },
+				{ alias: 'registry', version: 3, generation, createdAt: 1, policy },
+			],
 			grants: [{ ...scope, id: 'owner-grant' }, { ...scope, alias: 'registry', id: 'prior-owner-grant' }],
 			registryGrants: [{
 				id: 'registry-grant',
@@ -167,6 +171,8 @@ test('the grant form sends the decoded selection of the chosen workflow', async 
 			selection: {
 				stream: 'main',
 				operation: 'release',
+				workflow: 'release.yml',
+				ref: 'refs/tags/v*',
 				alias: 'npm-token',
 				delivery: 'repository',
 				secretName: 'NPM_TOKEN',
@@ -282,13 +288,13 @@ test('registry credentials show their policy and direct users to permission gran
 	expect(card?.querySelector('.grant-row')?.textContent).toContain('does not match the current registry policy');
 });
 
-test('renaming a credential submits the version shown on its card', async () => {
+test('renaming a reused credential submits its reviewed version and generation', async () => {
 	const form = actionForm('secret-rename', registryCard);
 	input('newAlias', form).value = 'publishing';
 	await submitted(() => reloads.length > 0, form);
 	expect(requests).toEqual([{
 		path: '/api/credentials/rename',
-		body: { alias: 'registry', newAlias: 'publishing', expectedVersion: 3 },
+		body: { alias: 'registry', newAlias: 'publishing', expectedVersion: 3, expectedGeneration: generation },
 	}]);
 	expect(reloads).toEqual(['reload']);
 });
@@ -381,7 +387,16 @@ test('rotation keeps the policy by default and replaces it only when requested',
 		packages: ['*'],
 	};
 	expect(requests).toEqual([
-		{ path, body: { alias: 'registry', value: 'replacement', expectedVersion: 3 } },
-		{ path, body: { alias: 'registry', value: 'new-policy', expectedVersion: 3, policy: updated } },
+		{ path, body: { alias: 'registry', value: 'replacement', expectedVersion: 3, expectedGeneration: generation } },
+		{
+			path,
+			body: {
+				alias: 'registry',
+				value: 'new-policy',
+				expectedVersion: 3,
+				expectedGeneration: generation,
+				policy: updated,
+			},
+		},
 	]);
 });

@@ -181,23 +181,34 @@ function runsOperation(job: unknown, operation: Operation): boolean {
 	const begin = stepsOf(job).find(step => actionRole(step.uses) === 'begin');
 	return begin ? object(begin.with).operation === operation : guards(job, operation);
 }
+function publishCredentialInput(inputs: Record<string, unknown>): string {
+	// actions/publish falls back to the deprecated input for its literal default or an empty value.
+	const current = String(inputs['credential-env'] ?? '');
+	return current && current !== '{}' ? current : String(inputs.credentials ?? '') || '{}';
+}
+/** Pass undefined to inspect all runnable jobs in a single-operation workflow. */
 export function workflowCredentials(
 	source: string | undefined,
-	operation: Operation,
+	operation: Operation | undefined,
 	selected?: string,
 ): WorkflowCredentials {
 	const found = new Map<string, WorkflowCredential>(), unresolved = new Set<string>();
-	const jobs = Object.entries(jobsOf(source));
+	const definitions = jobsOf(source);
+	const skipped = operation === undefined ? skippedJobs(definitions) : undefined;
+	const jobs = Object.entries(definitions);
 	const integrated = selected || (jobs.length === 1 ? jobs[0]?.[0] : undefined);
-	for (const [name, job] of jobs.filter(([name, job]) => name === integrated || runsOperation(job, operation))) {
+	for (const [name, job] of jobs) {
+		if (skipped?.has(name)) continue;
+		if (operation !== undefined && name !== integrated && !runsOperation(job, operation)) continue;
 		const declared = object(job).environment;
 		const environment = typeof declared === 'string' ? declared : object(declared).name;
 		for (const step of stepsOf(job)) {
+			if (operation === undefined && disabled(step)) continue;
 			const action = beepboopAction(step.uses);
 			const input = action === 'credentials'
 				? object(step.with).aliases
 				: action === 'publish'
-				? object(step.with).credentials
+				? publishCredentialInput(object(step.with))
 				: undefined;
 			if (input === undefined) continue;
 			const parsed = safeDecode(credentialAliasesInput, String(input));
@@ -615,7 +626,7 @@ function receivesCredentialMapping(steps: Record<string, unknown>[], credentials
 	return steps.some((step, index) => {
 		const action = beepboopAction(step.uses), inputs = object(step.with);
 		if (action === 'publish') {
-			return isDeepStrictEqual(safeDecode(credentialAliasesInput, String(inputs.credentials)).data, credentials);
+			return isDeepStrictEqual(safeDecode(credentialAliasesInput, publishCredentialInput(inputs)).data, credentials);
 		}
 		if (action !== 'credentials' || typeof step.id !== 'string') return false;
 		const aliases = safeDecode(credentialAliasesInput, String(inputs.aliases)).data;
@@ -659,12 +670,11 @@ function updateCredentialDelivery(
 	const publishStep = result[publish];
 	if (publishStep) {
 		const inputs = { ...object(publishStep.with) };
-		const stored = inputs.credentials === undefined
-			? {}
-			: safeDecode(credentialAliasesInput, String(inputs.credentials)).data;
+		const stored = safeDecode(credentialAliasesInput, publishCredentialInput(inputs)).data;
 		if (!isDeepStrictEqual(before, stored)) return conflict();
-		if (aliases.length) inputs.credentials = JSON.stringify(next);
-		else delete inputs.credentials;
+		delete inputs.credentials;
+		if (aliases.length) inputs['credential-env'] = JSON.stringify(next);
+		else delete inputs['credential-env'];
 		result[publish] = { ...publishStep, with: inputs };
 		updated = true;
 	}
@@ -1118,7 +1128,7 @@ function integrate(
 			uses: action('publish'),
 			with: {
 				'execution-id': expression(`steps.${id}.outputs.execution-id`),
-				...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+				...(aliases.length ? { 'credential-env': JSON.stringify(credentials) } : {}),
 			},
 		});
 		return result;
