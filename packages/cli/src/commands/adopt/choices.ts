@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Ask, CLIError, Out, SelectChoice } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
+import { describeStream } from '@/cli/commands/adopt/preview.ts';
 import { lookOf } from '@/cli/render/look.ts';
 import { failure, prompted } from '@/cli/render/output.ts';
 import type { WorkflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
@@ -77,7 +78,6 @@ import {
 	workflowSourceChoiceValue,
 	workflowSourceOfChoiceValue,
 } from '@/setup/editing/workflow-source.ts';
-import { streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 
 function validJson(value: string): boolean {
@@ -651,7 +651,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 					}
 				}
 				if (stream.observe?.length) {
-					out.log(`Release stream ${stream.name}:\n${streamSummary(stream, plan).map(line => `- ${line}`).join('\n')}`);
+					describeStream(out, plan, stream);
 					const observe = yield* prompted(() =>
 						ask({
 							kind: 'confirm',

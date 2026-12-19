@@ -10,13 +10,34 @@ import { repositories } from '@/cli/commands/repositories.ts';
 import { secrets } from '@/cli/commands/secrets.ts';
 import { tags } from '@/cli/commands/tags.ts';
 
+const commonFlags = new Set(['verbose', 'server']);
+
 export const app = cli('beepboop')
 	.manifest({ from: import.meta.url })
 	.links()
-	.command(auth).command(adopt).command(repositories).command(releaseCommand).command(releases).command(executions)
+	.help({
+		sortFlags: (a, b) => Number(commonFlags.has(a)) - Number(commonFlags.has(b)),
+		groupOrder: [
+			'Plan',
+			'Package',
+			'Release policy',
+			'Preparation',
+			'Publication',
+			'Binary',
+			'Configuration',
+			'Legacy',
+		],
+	})
+	.command(auth)
+	.command(adopt)
+	.command(repositories)
+	.command(releaseCommand)
+	.command(releases)
+	.command(executions)
 	.command(runs)
-	.command(
-		tags,
-	)
-	.command(secrets).command(notifications).completions();
+	.command(tags)
+	.command(secrets)
+	.command(notifications)
+	.completions();
+
 if (import.meta.main) await app.run();

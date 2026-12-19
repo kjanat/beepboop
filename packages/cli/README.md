@@ -3,7 +3,7 @@
 Authenticated CLI for [Beepboop](https://beepboop.kjanat.dev): inspect repositories,
 prepare releases, publish them and follow publication results.
 
-Requires **Bun 1.4.4 or later**.
+Requires **Bun 1.5.0 or later**.
 
 ```sh
 bun add --global @kjanat/beepboop
@@ -43,7 +43,7 @@ beepboop repositories adopt owner/repository --plan plan.json --apply
 ```sh
 beepboop --version
 beepboop completions bash
-beepboop releases plan kjanat/beepboop --stream cli --releaseVersion 0.1.0
+beepboop releases plan kjanat/beepboop --stream cli --release-version 0.1.0
 ```
 
 The same package is published on JSR. To call it from a Bun application:

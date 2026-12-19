@@ -58,8 +58,8 @@ await main(Effect.scoped(Effect.gen(function*() {
 		);
 	}
 	yield* expect(
-		re2(/releaseVersion/).test(yield* capture([binary, 'releases', 'plan', '--help'], { cwd: temporary })),
-		'releases plan help omits releaseVersion',
+		(yield* capture([binary, 'releases', 'plan', '--help'], { cwd: temporary })).includes('--release-version'),
+		'releases plan help omits --release-version',
 	);
 	yield* expect(
 		re2(/^\s+release\)$/m).test(yield* capture([binary, 'completions', 'bash'], { cwd: temporary })),

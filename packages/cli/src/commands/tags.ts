@@ -6,7 +6,7 @@ import { base, connected } from '@/cli/command.ts';
 import { streamSchema } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import type { Look } from '@/cli/render/look.ts';
-import { lookOf, step, table } from '@/cli/render/look.ts';
+import { line, lookOf, step, table } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { packageTagState } from '@/cli/render/states.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
@@ -110,22 +110,19 @@ function backfillPackageTags(
 		}
 		if (!out.jsonMode) {
 			table(out, rows(look, preview.filter(result => result.outcome !== 'exists')));
-			out.log(
-				`${preview.filter(result => result.outcome === 'exists').length} exist, ${missing.length} to create, ${
-					preview.filter(result => result.outcome === 'unpublished').length
-				} not published, ${preview.filter(result => result.outcome === 'conflict').length} on another commit, ${
-					preview.filter(result => result.outcome === 'failed').length
-				} unchecked.`,
-			);
+			const counts = new Map<PackageTagView['outcome'], number>();
+			for (const { outcome } of preview) counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+			const summary = Array.from(counts, ([outcome, count]) => `${count} ${labels[outcome]}`);
+			if (summary.length) line(out, summary.join(', '));
 		}
 		if (!missing.length) {
 			if (broken) out.setExitCode(1);
-			else out.log('Every published package has its tag.');
+			else line(out, 'Every published package has its tag.');
 			return;
 		}
 		if (options.dryRun) {
 			if (broken) out.setExitCode(1);
-			return out.log(look.note('Dry run: Beepboop created no tags.'));
+			return line(out, look.note('Dry run: Beepboop created no tags.'));
 		}
 		if (
 			!options.yes
@@ -141,7 +138,7 @@ function backfillPackageTags(
 			))
 		) {
 			if (broken) out.setExitCode(1);
-			return out.log('Package tags unchanged.');
+			return line(out, 'Package tags unchanged.');
 		}
 		const results = yield* step(
 			out,

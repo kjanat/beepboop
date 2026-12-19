@@ -1,5 +1,5 @@
 import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
-import { flag } from '@kjanat/dreamcli';
+import { flag, wasExplicit } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { repositoryArg } from '@/cli/command.ts';
@@ -8,13 +8,12 @@ import { chooseSetup } from '@/cli/commands/adopt/choices.ts';
 import { setupFlagRecord } from '@/cli/commands/adopt/flag-builders.ts';
 import type { SetupFlagValues } from '@/cli/commands/adopt/flags.ts';
 import { applySetupFlags, readSetupFlags } from '@/cli/commands/adopt/flags.ts';
+import { describeSetup } from '@/cli/commands/adopt/preview.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { readJson } from '@/cli/json-file.ts';
-import type { Look } from '@/cli/render/look.ts';
-import { lookOf, registryOf, step, table } from '@/cli/render/look.ts';
+import { lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { routes } from '@/contract/routes.ts';
-import { failsOn } from '@/domain/binary-platforms.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
 	deprecatedSetupChoiceWarnings,
@@ -27,7 +26,6 @@ import { repositoryReference } from '@/github/repository-reference.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { encodeSync, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
-import { registryPublishingSteps, streamSummary } from '@/setup/summary.ts';
 
 function readableChoices(choices: SetupChoices) {
 	return encodeSync(setupChoicesReadableCodec, choices);
@@ -86,7 +84,7 @@ function setupRepository(
 		if (flags.apply) {
 			return yield* Effect.fail(failure('--apply needs --plan pointing to a reviewed preview', 'PLAN_REQUIRED'));
 		}
-		yield* step(
+		const initial = yield* step(
 			out,
 			`Inspecting ${look.pkg(repository)}`,
 			client.call(routes.repositoriesResolve, { repository }).pipe(
@@ -94,29 +92,12 @@ function setupRepository(
 					error => error.code === 'NOT_FOUND',
 					() => client.call(routes.repositoriesDiscover, { repository }),
 				),
+				Effect.flatMap(() => client.call(routes.setupPreview, { repository })),
 			),
-			found => `Inspected ${look.pkg(found.name)} at ${look.sha(found.sha)}`,
-		);
-		const initial = yield* step(
-			out,
-			'Building the setup plan',
-			client.call(routes.setupPreview, { repository }),
-			plan => `Setup plan for ${look.sha(plan.sourceSha)} is ready`,
+			() => 'Setup plan ready',
 		);
 		const reviewing = !!flags.choices || !!flags.output || out.jsonMode;
-		const describe = (plan: SetupPlan) => {
-			out.log(look.heading(`Proposed setup for ${look.pkg(plan.repository)} at ${look.sha(plan.sourceSha)}:`));
-			for (const stream of plan.choices.streams) {
-				out.log(`Release stream ${stream.name}:\n${streamSummary(stream, plan).map(line => `- ${line}`).join('\n')}`);
-				const rows = packageRows(plan, stream.packages, stream.mustPublish, look);
-				if (rows.length) table(out, rows);
-				const targets = targetRows(plan, stream, look);
-				if (targets.length) table(out, targets);
-			}
-			if (plan.edits.length) out.log(`The setup PR writes ${listed(plan.edits.map(edit => edit.path))}.`);
-			for (const message of plan.blockers) out.log(look.state('failed', message));
-			for (const message of [...plan.notes, ...registryPublishingSteps(plan)]) out.log(message);
-		};
+		const describe = (plan: SetupPlan) => describeSetup(out, plan, flags.verbose === true);
 		const opened = (plan: SetupPlan) =>
 			step(
 				out,
@@ -128,7 +109,7 @@ function setupRepository(
 					sourceSha: plan.sourceSha,
 					setupHead: plan.setupHead,
 				}),
-				result => `Setup PR ${look.link(result.url)}`,
+				() => 'Setup PR ready',
 			);
 		const open = Effect.fnUntraced(function*(plan: SetupPlan) {
 			const choices = structuredClone(plan.choices);
@@ -191,17 +172,27 @@ function setupRepository(
 			describe(initial);
 			if (!initial.blockers.length && !initial.edits.length) return out.log('Release setup already matches.');
 			if (!initial.blockers.length) {
-				const accepted = yield* unprompted(
-					prompted(() =>
-						ask({
-							kind: 'confirm',
-							message: 'Open or refresh the setup PR with this proposal? Answer no to choose the setup yourself.',
-							default: true,
-						})
-					),
-					() => Effect.succeed(true),
-				);
-				if (accepted) return yield* open(initial);
+				const decide = (details: boolean) =>
+					unprompted(
+						prompted(() => ask({
+							kind: 'select',
+							message: 'Setup proposal',
+							choices: [
+								{ value: 'open', label: initial.setupHead ? 'Refresh setup PR' : 'Open setup PR' },
+								{ value: 'customize', label: 'Customize setup' },
+								...(details ? [{ value: 'details', label: 'Review full changes' }] : []),
+								{ value: 'cancel', label: 'Cancel' },
+							],
+						})),
+						() => Effect.succeed('open'),
+					);
+				let decision = yield* decide(flags.verbose !== true);
+				if (decision === 'details') {
+					describeSetup(out, initial, true);
+					decision = yield* decide(false);
+				}
+				if (decision === 'open') return yield* open(initial);
+				if (decision !== 'customize') return;
 			}
 		}
 		const choices: SetupChoices | undefined = flags.choices
@@ -229,12 +220,7 @@ function setupRepository(
 			if (plan.blockers.length) return out.setExitCode(1);
 			return out.log(`Open the setup PR with: beepboop adopt ${repository} --plan ${output} --apply`);
 		}
-		out.log(`Inspected commit: ${look.sha(plan.sourceSha)}`);
-		for (const edit of plan.edits) {
-			out.log(`\n${look.heading(edit.path)}\nCurrent:\n${edit.before}\nProposed:\n${edit.after}`);
-		}
-		for (const message of plan.blockers) out.log(look.state('failed', message));
-		for (const message of [...plan.notes, ...registryPublishingSteps(plan)]) out.log(message);
+		describeSetup(out, plan, true);
 		if (plan.blockers.length) return out.setExitCode(1);
 		if (!plan.edits.length) return out.log('Release setup already matches.');
 		if (
@@ -253,24 +239,35 @@ export const adoptCommand = (
 	description: string,
 	target: typeof repositoryArg | typeof checkoutArg,
 ) =>
-	base(name, description).arg('repository', target)
-		.flag(
-			'choices',
-			flag.path({ mustExist: true }).describe('Advanced: JSON setup choices to preview instead of the proposal'),
+	base(name, description)
+		.details(
+			'See --help=all or choose --help=policy, --help=prepare, --help=release, --help=binaries or --help=config.',
 		)
-		.flag('output', flag.path().describe('Advanced: save the preview as JSON instead of opening the PR'))
-		.flag('plan', flag.path({ mustExist: true }).describe('Advanced: saved preview to apply with --apply'))
-		.flag('apply', flag.boolean().default(false).describe('Advanced: apply the exact saved --plan'))
+		.arg('repository', target)
+		.flag('choices', flag.path({ mustExist: true }).describe('Preview setup choices from JSON').group('Plan'))
+		.flag('output', flag.path().describe('Save a JSON plan without opening a PR').group('Plan'))
+		.flag('plan', flag.path({ mustExist: true }).describe('Read a saved plan for --apply').group('Plan'))
+		.flag('apply', flag.boolean().default(false).describe('Apply the saved plan exactly').group('Plan'))
 		.flags(setupFlagRecord())
-		.action(connected((client, { flags, args, ask, out }) =>
+		.helpTopic('policy', 'Release policy')
+		.helpTopic('prepare', 'Preparation')
+		.helpTopic('release', 'Publication')
+		.helpTopic('binaries', 'Binary')
+		.helpTopic('config', 'Configuration')
+		.example('beepboop adopt octo/widget --output plan.json')
+		.example('beepboop adopt octo/widget --plan plan.json --apply')
+		.action(connected((client, { flags, args, ask, out, sources }) =>
 			Effect.gen(function*() {
 				const name = args.repository ?? (yield* checkoutRepository(process.cwd()));
-				yield* setupRepository(client, name, flags, ask, out);
+				const given = wasExplicit(sources.flags['actions-revision'])
+					? flags
+					: { ...flags, 'actions-revision': undefined };
+				yield* setupRepository(client, name, given, ask, out);
 			})
 		));
 export const adopt = adoptCommand(
 	'adopt',
-	'Propose release setup for this checkout and open the setup PR',
+	'Preview release setup and open a pull request',
 	checkoutArg,
 );
 
@@ -295,30 +292,4 @@ function readChoices(file: string, out: Out): Effect.Effect<SetupChoices, CLIErr
 
 function chosenWithFlags(file: string, given: SetupFlagValues, plan: SetupPlan, out: Out) {
 	return readChoices(file, out).pipe(Effect.flatMap(choices => applySetupFlags(choices, given, plan)));
-}
-
-function packageRows(plan: SetupPlan, ids: readonly string[], required: readonly string[], look: Look) {
-	return ids.flatMap(id => {
-		const pkg = plan.inventory.packages[plan.packageIds.indexOf(id)];
-		return pkg
-			? [{
-				package: look.pkg(pkg.name),
-				registry: pkg.manager ? registryOf(pkg.manager) : 'unknown',
-				manifest: pkg.manifest,
-				release: required.includes(id) ? look.state('published', 'required') : look.state('skipped', 'optional'),
-			}]
-			: [];
-	});
-}
-function targetRows(plan: SetupPlan, stream: SetupPlan['choices']['streams'][number], look: Look) {
-	const release = stream.release?.binaries;
-	return (release?.builds ?? []).flatMap(build =>
-		release?.targets.map(target => ({
-			binary: look.pkg(build.name),
-			target,
-			build: failsOn(plan.binaryCandidates, build, target)
-				? look.state('failed', 'expected to fail')
-				: look.state('published', 'builds'),
-		})) ?? []
-	);
 }

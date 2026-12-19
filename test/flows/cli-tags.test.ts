@@ -79,7 +79,7 @@ test('tags backfill previews the missing tags, asks, creates them and then has n
 				+ '-------------  -------  ------------  ---------------\n'
 				+ `widget-v0.9.0  0.9.0    ${commit}  ○ not published\n`
 				+ `widget-v1.0.0  1.0.0    ${commit}  ◷ to create    \n`
-				+ '0 exist, 1 to create, 1 not published, 0 on another commit, 0 unchecked.\n'
+				+ '1 not published, 1 to create\n'
 				+ 'Dry run: Beepboop created no tags.\n',
 		);
 		const declined = await runCli(args, [false]);
@@ -118,11 +118,13 @@ test('tags backfill explains a repository without packageTags', async () => {
 test('tags backfill exits 1 when a tag name targets another commit, also when declined, or a tag fails', async () => {
 	try {
 		const { created } = await repository();
-		const moved = world.github.push(created, { 'README.md': `\
+		const moved = world.github.push(created, {
+			'README.md': `\
 # widget
 
 Moved.
-` }, 'Move on');
+`,
+		}, 'Move on');
 		world.github.recordTag(created, 'widget-v0.9.0', '3'.repeat(40), moved.sha, true);
 		world.npm.publish('widget', '0.9.0');
 		const args = ['tags', 'backfill', '--repository', 'octo/widget'];

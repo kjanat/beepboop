@@ -2,7 +2,7 @@ import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { Client } from '@/cli/client/api.ts';
 import { base, connected, runCommand } from '@/cli/command.ts';
-import { lookOf, step } from '@/cli/render/look.ts';
+import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure } from '@/cli/render/output.ts';
 import { notificationTable } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
@@ -30,15 +30,25 @@ export const notifications = group('notifications').description('Send package re
 	)
 	.command(
 		base('add', 'Add a destination that posts to the URL stored in a secret')
-			.flag('name', flag.string().prompt({ kind: 'input', message: 'Destination name' }).required())
-			.flag('kind', flag.enum(notificationKinds).prompt({ kind: 'select', message: 'Destination type' }).required())
+			.flag(
+				'name',
+				flag.string().prompt({ kind: 'input', message: 'Destination name' }).required().describe(
+					'Name to show in the destination list',
+				),
+			)
+			.flag(
+				'kind',
+				flag.enum(notificationKinds).prompt({ kind: 'select', message: 'Destination type' }).required().describe(
+					'How to send notifications',
+				),
+			)
 			.flag(
 				'secret',
 				flag.string({ pattern: credentialAliasPattern }).prompt({
 					kind: 'input',
 					message: 'Secret holding the webhook URL',
 				})
-					.required(),
+					.required().describe('Alias of the stored webhook URL'),
 			)
 			.flag(
 				'subscribe-new',
@@ -62,7 +72,7 @@ export const notifications = group('notifications').description('Send package re
 						saved => `Added ${look.id(saved.id)}`,
 					);
 					if (out.jsonMode) return yield* emit(out, { id });
-					out.log(`${look.mark('published')} Added destination ${look.id(id)}.`);
+					line(out, `${look.mark('published')} Added destination ${look.id(id)}.`);
 				})
 			)),
 	)
@@ -94,7 +104,8 @@ export const notifications = group('notifications').description('Send package re
 						() => `Subscribed to ${look.pkg(args.package)}`,
 					);
 					if (out.jsonMode) return yield* emit(out, { destination: args.destination, registry, name });
-					out.log(
+					line(
+						out,
 						`${look.mark('published')} Subscribed ${look.id(args.destination)} to ${look.pkg(`${registry}:${name}`)}.`,
 					);
 				}))

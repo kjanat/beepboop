@@ -9,7 +9,7 @@ import { routes } from '@/contract/routes.ts';
 
 export const base = (name: string, description: string, promptServer = false) =>
 	command(name).description(description)
-		.flag('verbose', flag.boolean().default(false).describe('Show structured API error details on stderr'))
+		.flag('verbose', flag.boolean().default(false).describe('Show detailed diffs and API errors'))
 		.middleware(diagnostics)
 		.flag(
 			'server',
@@ -34,7 +34,9 @@ export const repositoryArg = arg.string().prompt({
 	message: 'Repository (name, owner/name or GitHub URL)',
 })
 	.required().describe('Repository: name, owner/name or GitHub URL');
-export const checkoutArg = arg.string().optional().describe('Repository override; otherwise the current Git remote');
+export const checkoutArg = arg.string().optional().describe(
+	'Repository name or URL (defaults to the current Git remote)',
+);
 export const repository = (name: string, description: string) =>
 	base(name, description).arg('repository', repositoryArg);
 export function enrolled(client: Client, repository: string) {

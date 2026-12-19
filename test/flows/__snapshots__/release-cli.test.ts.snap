@@ -3,33 +3,26 @@
 exports[`release output carries color and links in a terminal and the same text without them: colored 1`] = `
 "\x1B[1mRelease \x1B[1m\x1B[36mocto/widget\x1B[39m\x1B[22m\x1B[1m / main → \x1B[35m1.0.1\x1B[39m\x1B[22m
 Source: master at \x1B[34m<id>\x1B[39m
-\x1B[2mThe server plans from the repository default branch. Local branch commits and uncommitted files are not included.\x1B[22m
+\x1B[2mLocal branch commits and uncommitted files are not included.\x1B[22m
+
+\x1B[1mPackages\x1B[22m
 package  registry  current  release
 -------  --------  -------  -------
 \x1B[1m\x1B[36mwidget\x1B[39m\x1B[22m   npm       1.0.0    \x1B[35m1.0.1\x1B[39m  
 
-package.json
-Current:
-{
-  "name": "widget",
-  "version": "1.0.0",
-  "description": "A test package",
-  "license": "MIT",
-  "repository": "https://github.com/octo/example"
-}
-
-Proposed:
-{
-  "name": "widget",
-  "version": "1.0.1",
-  "description": "A test package",
-  "license": "MIT",
-  "repository": "https://github.com/octo/example"
-}
-
+\x1B[1mChanges\x1B[22m
+\x1B[31m--- a/package.json\x1B[39m
+\x1B[32m+++ b/package.json\x1B[39m
+\x1B[36m@@ -2,3 +2,3 @@\x1B[39m
+   "name": "widget",
+\x1B[31m-  "version": "1.0.0",\x1B[39m
+\x1B[32m+  "version": "1.0.1",\x1B[39m
+   "description": "A test package",
 Release \x1B[34m<id>\x1B[39m: ready
 Beepboop commits the version bump to master, then publishes once that commit is verified and its checks pass.
 \x1B[32m✔\x1B[39m Released \x1B[35m1.0.1\x1B[39m of \x1B[1m\x1B[36mocto/widget\x1B[39m\x1B[22m
+
+\x1B[1mPublications\x1B[22m
 package  registry  version  state      
 -------  --------  -------  -----------
 \x1B[1m\x1B[36mwidget\x1B[39m\x1B[22m   npm       \x1B[35m1.0.1\x1B[39m    \x1B[32m✔\x1B[39m \x1B[32msucceeded\x1B[39m
@@ -40,33 +33,26 @@ GitHub workflow run: \x1B[4m\x1B[34m\x1B]8;;https://github.com/octo/widget/actio
 exports[`release output carries color and links in a terminal and the same text without them: plain 1`] = `
 "Release octo/widget / main → 1.0.1
 Source: master at <id>
-The server plans from the repository default branch. Local branch commits and uncommitted files are not included.
+Local branch commits and uncommitted files are not included.
+
+Packages
 package  registry  current  release
 -------  --------  -------  -------
 widget   npm       1.0.0    1.0.1  
 
-package.json
-Current:
-{
-  "name": "widget",
-  "version": "1.0.0",
-  "description": "A test package",
-  "license": "MIT",
-  "repository": "https://github.com/octo/example"
-}
-
-Proposed:
-{
-  "name": "widget",
-  "version": "1.0.1",
-  "description": "A test package",
-  "license": "MIT",
-  "repository": "https://github.com/octo/example"
-}
-
+Changes
+--- a/package.json
++++ b/package.json
+@@ -2,3 +2,3 @@
+   "name": "widget",
+-  "version": "1.0.0",
++  "version": "1.0.1",
+   "description": "A test package",
 Release <id>: ready
 Beepboop commits the version bump to master, then publishes once that commit is verified and its checks pass.
 ✔ Released 1.0.1 of octo/widget
+
+Publications
 package  registry  version  state      
 -------  --------  -------  -----------
 widget   npm       1.0.1    ✔ succeeded

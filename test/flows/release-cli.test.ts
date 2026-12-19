@@ -30,7 +30,6 @@ import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
-import { startFromEffect } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -512,7 +511,7 @@ test.each([
 	await using terminal = new Bun.Terminal({
 		data(tty, bytes) {
 			output += decoder.decode(bytes, { stream: true });
-			if (!inputSent && output.includes('q detach · Ctrl+C cancel release · f force publish')) {
+			if (!inputSent && output.includes('q detach    Ctrl+C cancel release    f force publish')) {
 				inputSent = true;
 				tty.write(key);
 			}
@@ -1261,13 +1260,11 @@ test('activity output stays out of JSON output', async () => {
 test('release help explains the flow, and the command list keeps the one-line description', async () => {
 	const help = await app.execute(['release', '--help'], { isTTY: false, env: {} });
 	const text = help.stdout.join('').replace(/\s+/g, ' ');
-	expect(text).toContain('The release bumps the version and publishes it, and nothing asks again.');
-	expect(text).toContain(
-		'Managed version files can start a release when the release workflow publishes the version tag.',
-	);
-	expect(text).toContain('`versionLands: via-version-pr` opens the version PR');
+	expect(text).toContain('Review packages and version changes before confirming.');
+	expect(text).toContain('beepboop release patch --dry-run');
+	expect(text).toContain('Skip confirmation and publish without waiting for commit checks');
 	const root = (await app.execute(['--help'], { isTTY: false, env: {} })).stdout.join('').replace(/\s+/g, ' ');
-	expect(root).toContain('release Release this Git checkout: preview a version on the server, confirm, then act');
+	expect(root).toContain('release Preview and start a release from the default branch');
 	expect(root).not.toContain('startFrom');
 });
 
@@ -1282,9 +1279,9 @@ test('--dry-run plans and previews without a prompt or a release', async () => {
 	expect([previewed.exitCode, previewed.stderr.join('')]).toEqual([0, '']);
 	const output = previewed.stdout.join('');
 	expect(output).toContain('Release octo/widget / main → 1.0.1');
-	expect(output).toContain(`\
-package.json
-Current:`);
+	expect(output).toContain('--- a/package.json\n+++ b/package.json');
+	expect(output).toContain('-  "version": "1.0.0"');
+	expect(output).toContain('+  "version": "1.0.1"');
 	expect(output).toContain('Dry run: Beepboop started nothing.');
 	const json = await run(['release', 'patch', '--repository', repository.name, '--dry-run', '--yes', '--json']);
 	expect(json.exitCode).toBe(0);
@@ -1341,7 +1338,7 @@ test('an already raised version with the cli start publishes once after one conf
 		},
 	});
 	expect([started.exitCode, started.stderr.join('')]).toEqual([0, '']);
-	expect(prompts).toEqual([`Start this release? ${startFromEffect}`]);
+	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 	const output = started.stdout.join('');
 	expect(output).toContain('master already carries 1.0.1. Starting publishes it.');
 	expect(output).toContain('Beepboop publishes once the commit is verified and its checks pass.');
@@ -1463,7 +1460,7 @@ test('terminal input with piped output still asks before the release starts', as
 		env: {},
 	});
 	expect([piped.exitCode, piped.stderr.join('')]).toEqual([0, '']);
-	expect(prompts).toEqual([`Start this release? ${startFromEffect}`]);
+	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 	expect(piped.stdout.join('')).toContain('Release start cancelled.');
 	expect(prepareCalls()).toHaveLength(0);
 });
@@ -1502,7 +1499,7 @@ test('a release of a stream that publishes on merge starts anyway and asks to st
 	});
 	expect([declined.exitCode, declined.stderr.join('')]).toEqual([0, '']);
 	expect(plans.at(-1)?.starts).toBe(true);
-	expect(prompts).toEqual([`Start this release? ${startFromEffect}`]);
+	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 	expect(declined.stdout.join('')).not.toContain('This prepares 1.0.1');
 	expect(declined.stdout.join('')).toContain('Release start cancelled.');
 	expect(prepareCalls()).toHaveLength(0);

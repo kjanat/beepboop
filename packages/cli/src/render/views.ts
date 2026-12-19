@@ -2,7 +2,7 @@ import type { Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import { streamSchema } from '@/cli/commands/release/review.ts';
 import type { Look } from '@/cli/render/look.ts';
-import { lookOf, registryOf, table } from '@/cli/render/look.ts';
+import { changes, line, lookOf, notice, registryOf, section, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
@@ -27,7 +27,7 @@ function rows<T>(out: Out, value: T, render: (look: Look) => Record<string, stri
 	return Effect.sync(() => {
 		const rendered = render(lookOf(out));
 		if (rendered.length) table(out, rendered);
-		else out.log(lookOf(out).note(empty));
+		else line(out, lookOf(out).note(empty));
 	});
 }
 
@@ -73,9 +73,13 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 	return Effect.sync(() => {
 		const look = lookOf(out);
 		const detail = safeDecode(shownRepository, repository);
-		out.log(look.heading(`${look.pkg(repository.name)} on ${repository.defaultBranch} at ${look.sha(repository.sha)}`));
+		line(
+			out,
+			look.heading(`${look.pkg(repository.name)} on ${repository.defaultBranch} at ${look.sha(repository.sha)}`),
+		);
 		const streams = streamEntries(detail.success ? detail.data.configuration?.streams ?? {} : {});
 		if (streams.length) {
+			section(out, 'Release streams');
 			table(
 				out,
 				streams.map(([name, stream]) => ({
@@ -87,11 +91,12 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 			);
 			for (const [name] of streams) {
 				const summary = repository.releases[name]?.summary;
-				if (summary) out.log(summary);
+				if (summary) line(out, summary);
 			}
-		} else out.log(look.note('No release streams are configured.'));
+		} else line(out, look.note('No release streams are configured.'));
 		const packages = detail.success ? detail.data.inventory?.packages ?? [] : [];
 		if (packages.length) {
+			section(out, 'Packages');
 			table(
 				out,
 				packages.map(pkg => {
@@ -106,8 +111,8 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 				}),
 			);
 		}
-		for (const problem of repository.diagnostics) out.log(look.state('failed', problem));
-		for (const warning of repositoryWarnings(repository)) out.log(look.state('attention', warning));
+		for (const problem of repository.diagnostics) notice(out, 'failed', problem);
+		for (const warning of repositoryWarnings(repository)) notice(out, 'attention', warning);
 	});
 }
 
@@ -130,16 +135,19 @@ export function executionView(out: Out, execution: ExecutionView) {
 	if (out.jsonMode) return emit(out, execution);
 	return Effect.sync(() => {
 		const look = lookOf(out);
-		out.log(
+		line(
+			out,
 			`${executionState(look, execution.state)} ${look.id(execution.id)} ${
 				look.pkg(execution.repository)
 			} / ${execution.stream} ${execution.operation}${
 				execution.version ? ` ${look.version(execution.version)}` : ''
 			} at ${look.sha(execution.sourceSha)}`,
 		);
-		if (execution.stopProgress) out.log(look.note(stopNotice(execution.stopProgress)));
+		if (execution.stopProgress) line(out, look.note(stopNotice(execution.stopProgress)));
 		const reason = safeDecode(reasoned, execution);
-		if (reason.success && reason.data.reason) out.log(look.note(reason.data.reason));
+		if (reason.success && reason.data.reason) {
+			line(out, look.state(executionLookState(execution.state), reason.data.reason));
+		}
 	});
 }
 
@@ -147,7 +155,7 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 	if (out.jsonMode) return emit(out, view);
 	return Effect.sync(() => {
 		const look = lookOf(out);
-		if (!view.credentials.length) out.log(look.note('No secrets are stored.'));
+		if (!view.credentials.length) line(out, look.note('No secrets are stored.'));
 		else {
 			table(
 				out,
@@ -162,6 +170,7 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 			);
 		}
 		if (view.grants.length) {
+			section(out, 'Grants');
 			table(
 				out,
 				view.grants.map(row => {
@@ -195,11 +204,17 @@ export function notificationTable(out: Out, view: NotificationsView) {
 		})), 'No notification destinations yet.');
 }
 
-export function planView(out: Out, reviewed: PlanReview, prepare: (sourceSha: string, planId: string) => string) {
+export function planView(
+	out: Out,
+	reviewed: PlanReview,
+	prepare: (sourceSha: string, planId: string) => string,
+	verbose: boolean,
+) {
 	if (out.jsonMode) return emit(out, reviewed);
 	return Effect.sync(() => {
 		const look = lookOf(out);
-		out.log(
+		line(
+			out,
 			look.heading(
 				`${reviewed.version ? `Version ${look.version(reviewed.version)}` : 'Release set'} from ${
 					look.sha(reviewed.sourceSha)
@@ -207,6 +222,7 @@ export function planView(out: Out, reviewed: PlanReview, prepare: (sourceSha: st
 			),
 		);
 		if (reviewed.groups?.length) {
+			section(out, 'Release groups');
 			table(
 				out,
 				reviewed.groups.map(group => ({
@@ -216,9 +232,10 @@ export function planView(out: Out, reviewed: PlanReview, prepare: (sourceSha: st
 				})),
 			);
 		}
-		for (const edit of reviewed.edits) out.log(`${look.state('waiting', 'edit')} ${edit.path}`);
-		if (reviewed.requiresPreparation) out.log(look.note('The preparation workflow writes the version changes.'));
-		for (const note of reviewed.diagnostics ?? []) out.log(look.note(note));
-		out.log(`Prepare it with: ${prepare(reviewed.sourceSha, reviewed.planId)}`);
+		changes(out, reviewed.edits, verbose ? 'diff' : 'summary');
+		if (reviewed.requiresPreparation) line(out, look.note('The preparation workflow writes the version changes.'));
+		for (const note of reviewed.diagnostics ?? []) notice(out, 'attention', note);
+		section(out, 'Prepare with');
+		out.log(prepare(reviewed.sourceSha, reviewed.planId));
 	});
 }

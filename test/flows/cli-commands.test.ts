@@ -192,8 +192,8 @@ test('releases plan prints the plan and the exact prepare command, and keeps JSO
 	);
 	expect(planned.tty).toBe(
 		`Version 1.0.1 from ${head.slice(0, 12)}\n`
-			+ 'edit package.json\n'
-			+ `Prepare it with: beepboop releases prepare octo/widget --stream main --release-version patch --source-sha ${head} --plan-id ${planId}\n`,
+			+ '\nChanges\n~ package.json\n'
+			+ `\nPrepare with\nbeepboop releases prepare octo/widget --stream main --release-version patch --source-sha ${head} --plan-id ${planId}\n`,
 	);
 	expect(planned.parsed).toHaveProperty('planId', planId);
 	expect(planned.parsed).toHaveProperty('starts', true);
@@ -256,11 +256,11 @@ test('each beepboop runs command forwards to its executions command and warns wi
 	expect(help.stdout.join('')).not.toMatch(/^\s+runs\b/m);
 });
 
-test('the camelCase flag spellings still work and warn with their kebab-case names', async () => {
+test('camelCase and kebab-case flags share the same command inputs', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
 	const planned = await runCli(['releases', 'plan', repository.name, '--stream', 'main', '--releaseVersion', 'patch']);
-	expect([planned.exitCode, planned.stderr.join('')]).toEqual([0, expect.stringContaining('Use --release-version')]);
+	expect([planned.exitCode, planned.stderr.join('')]).toEqual([0, '']);
 	const { planId } = await Effect.runPromise(
 		client.call(routes.releasesPlan, { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } }),
 	);
@@ -278,24 +278,17 @@ test('the camelCase flag spellings still work and warn with their kebab-case nam
 		planId,
 	]);
 	expect(prepared.exitCode).toBe(0);
-	for (const replacement of ['--release-version', '--source-sha', '--plan-id']) {
-		expect(prepared.stderr.join('')).toContain(`Use ${replacement}`);
-	}
+	expect(prepared.stderr.join('')).toBe('');
 	const listed = await runCli(['executions', 'list', '--all', '--releaseVersion', '1.0.1', '--json']);
-	expect([listed.exitCode, listed.stderr.join('')]).toEqual([0, expect.stringContaining('Use --release-version')]);
+	expect([listed.exitCode, listed.stderr.join('')]).toEqual([0, '']);
 	const offline = ['--server', 'http://127.0.0.1:1'];
-	for (
-		const [args, replacement] of [
-			[['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'], '--source-sha'],
-			[['releases', 'start-set', '3ff28b790954', '--sourceSha', head], '--source-sha'],
-			[
-				['secrets', 'grant', repository.name, 'npm-token', '--secretName', 'NPM_TOKEN'],
-				'--secret-name',
-			],
-		] as const
-	) {
-		const warned = await app.execute([...args, ...offline], { isTTY: false, env: {} });
-		expect([args, warned.stderr.join('')]).toEqual([args, expect.stringContaining(`Use ${replacement}`)]);
+	for (const args of [
+		['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'],
+		['releases', 'start-set', '3ff28b790954', '--sourceSha', head],
+		['secrets', 'grant', repository.name, 'npm-token', '--secretName', 'NPM_TOKEN'],
+	]) {
+		const result = await app.execute([...args, ...offline], { isTTY: false, env: {} });
+		expect(result.stderr.join('')).not.toMatch(/deprecated|unknown flag/i);
 	}
 	for (
 		const [args, code] of [
@@ -509,7 +502,7 @@ widget  1.1.0    pkg:npm/widget
 	);
 	const reviewed = decodeSync(mutableStruct({ sourceSha: Schema.String, planId: Schema.String }), planned.parsed);
 	expect(planned.tty).toContain(
-		`Prepare it with: beepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
+		`\nPrepare with\nbeepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
 	);
 	const prepared = await runCli([
 		'releases',

@@ -31,6 +31,8 @@ function subcommand(group: ExecutionsGroupName, name: string, current: string, d
 	));
 }
 
+const executionId = arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()
+	.describe('Execution ID from beepboop executions list');
 const publishedSha = flag.string({ pattern: approvalShaPattern });
 const recoveryVerb = {
 	reconcile: 'Reconciling',
@@ -97,11 +99,10 @@ function serverFilter(repository: string | undefined, filters: ExecutionListFilt
 
 function publishCommand(group: ExecutionsGroupName, name: string) {
 	return subcommand(group, name, 'publish', 'Publish a release waiting for you, from the exact reviewed source commit')
-		.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+		.arg('id', executionId)
 		.flag('source-sha', publishedSha.describe('Reviewed commit SHA, full or at least 7 characters'))
-		.flag('sourceSha', publishedSha.deprecated('Use --source-sha'))
 		.interactive(({ flags }) => ({
-			'source-sha': flags['source-sha'] === undefined && flags.sourceSha === undefined && {
+			'source-sha': flags['source-sha'] === undefined && {
 				kind: 'input',
 				message: 'Reviewed source commit SHA (7+ characters)',
 			},
@@ -114,7 +115,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 		.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
 		.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
 			const look = lookOf(out);
-			const reviewedSha = flags['source-sha'] ?? flags.sourceSha;
+			const reviewedSha = flags['source-sha'];
 			if (reviewedSha === undefined) {
 				return yield* Effect.fail(failure('Pass --source-sha with the reviewed commit SHA', 'SOURCE_SHA_REQUIRED'));
 			}
@@ -160,7 +161,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 				}),
 			);
 			if (execution.reason) out.status(execution.reason);
-			out.status('q detach · Ctrl+C cancel release · f force publish');
+			out.status('q detach    Ctrl+C cancel release    f force publish');
 			const poll = Effect.gen(function*() {
 				while (execution.approvalRequest) {
 					yield* client.pause(followInterval);
@@ -232,7 +233,6 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 				.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
 				.flag('release-version', flag.string().describe('Only this version'))
-				.flag('releaseVersion', flag.string().deprecated('Use --release-version'))
 				.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
 				.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 				.action(connected((client, { flags, out }) =>
@@ -243,7 +243,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 							stream: flags.stream,
 							operation: flags.operation,
 							state: flags.state ?? [],
-							version: flags['release-version'] ?? flags.releaseVersion,
+							version: flags['release-version'],
 							limit: flags.limit,
 						};
 						const repository = yield* listedRepository(client, filters);
@@ -264,7 +264,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					'`rerun` reruns the failed jobs of each failing check and waits for them. `skip` releases this release without the checks that stop it. `always` switches those checks off for every later release of the stream.',
 				)
 				.example('beepboop executions checks EXECUTION_ID --choice rerun', 'Rerun the failed checks and wait')
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+				.arg('id', executionId)
 				.flag(
 					'choice',
 					flag.enum(checkChoices).prompt({ kind: 'select', message: 'What next?' }).required().describe(
@@ -288,7 +288,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 		)
 		.command(
 			subcommand(group, 'cancel', 'cancel', 'Cancel an execution and its running workflow run')
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required())
+				.arg('id', executionId)
 				.action(connected((client, { args, out }) =>
 					Effect.gen(function*() {
 						const look = lookOf(out);
@@ -306,8 +306,8 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 		)
 		.command(
 			subcommand(group, 'backfill', 'backfill', 'Run a configured operation for a published release')
-				.arg('id', arg.string().required())
-				.arg('operation', operationArg)
+				.arg('id', arg.string().required().describe('Execution ID from beepboop executions list'))
+				.arg('operation', operationArg.describe('Configured operation to run'))
 				.action(
 					connected((client, { args, out }) =>
 						client.call(routes.executionsBackfill, { id: args.id, operation: args.operation }).pipe(
@@ -337,10 +337,10 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					'Release the original commit with the current workflow',
 				)
 				.flag('tag-snapshot', flag.string().describe('Reviewed tag snapshot from the redispatch conflict'))
-				.arg('id', arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()).flag(
+				.arg('id', executionId).flag(
 					'action',
 					flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
-						.default('reconcile'),
+						.default('reconcile').describe('How to recover the execution'),
 				)
 				.action(connected((client, { flags, args, out }) =>
 					Effect.gen(function*() {
