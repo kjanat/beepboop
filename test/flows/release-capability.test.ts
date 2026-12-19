@@ -23,7 +23,6 @@ import { Window } from 'happy-dom';
 import { app } from '@/cli/main.ts';
 import { errorEnvelope } from '@/domain/problems/domain-error.ts';
 import { streamRelease } from '@/domain/repository-release-view.ts';
-import { startFromEffect } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -605,5 +604,5 @@ test('a direct release under version-commit-pushed says that it publishes withou
 	const output = cli.stdout.join('');
 	expect(output).toContain(summary);
 	expect(output).not.toContain('runs publish');
-	expect(prompts).toEqual([`Start this release? ${startFromEffect}`]);
+	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 });
