@@ -2,10 +2,18 @@ import { call, cliTransport, discoveredWidget } from '@root/test/support/client.
 import { filesAt } from '@root/test/support/github.ts';
 import { adminSubject, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
+import { Effect, Semaphore } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import Section from '@/pages/[section].astro';
 
-export async function renderReleases(request: Request): Promise<Response> {
+// A World owns the server's global fetch and Worker bindings until disposal.
+const renderLock = Semaphore.makeUnsafe(1);
+
+export function renderReleases(request: Request): Promise<Response> {
+	return Effect.runPromise(Semaphore.withPermit(renderLock, Effect.promise(() => preview(request))));
+}
+
+async function preview(request: Request) {
 	const world = await World.create();
 	try {
 		const token = await world.cliSession();
