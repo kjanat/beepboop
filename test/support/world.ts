@@ -151,15 +151,27 @@ export class World {
 	}
 	async dispose(): Promise<void> {
 		this.releaseWorkflow.dispose();
+		const errors: unknown[] = [];
 		try {
 			this.trace?.finish();
-		} finally {
-			mock.restore();
-			setSystemTime();
-			await Promise.all(
-				[...this.coordinators.instances.values()].map(({ object }) => AutomationCoordinator.dispose(object)),
-			);
+		} catch (error) {
+			errors.push(error);
 		}
+		mock.restore();
+		setSystemTime();
+		const coordinators = [...this.coordinators.instances.values()];
+		const results = await Promise.allSettled(coordinators.map(async ({ name, object }) => {
+			try {
+				await AutomationCoordinator.dispose(object);
+			} catch (cause) {
+				throw new Error(`Failed to dispose AutomationCoordinator:${name}`, { cause });
+			}
+		}));
+		for (const result of results) {
+			if (result.status === 'rejected') errors.push(result.reason);
+		}
+		if (errors.length === 1) throw errors[0];
+		if (errors.length > 1) throw new AggregateError(errors, 'World disposal failed');
 	}
 
 	run<A, E>(work: Effect.Effect<A, E, Automation>): Promise<A> {
