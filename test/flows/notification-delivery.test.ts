@@ -161,6 +161,23 @@ test('a delivery reads its destination credential as that notification destinati
 	expect(readers).toEqual([{ kind: 'notification', destination }]);
 });
 
+test('a webhook redirect loop leaves the delivery pending for a retry', async () => {
+	let requests = 0;
+	const { notifications, id, body } = await staged(async () => {
+		requests++;
+		return requests > 21 ? delivered() : Response.redirect('https://example.test/hook', 302);
+	});
+	const message = new FakeQueueMessage(body);
+	await world.run(notifications.deliver(message));
+	expect(requests).toBe(21);
+	expect(message.decision).toEqual({ kind: 'retried', delaySeconds: 30 });
+	expect(await latest(notifications, id)).toMatchObject({
+		state: 'pending',
+		attempts: 1,
+		problem: { kind: 'request-failed' },
+	});
+});
+
 test('a retryable response keeps the row pending and shares the retry budget across queued copies', async () => {
 	const { notifications, id, body } = await staged(async () => new Response(null, { status: 503 }));
 	const first = new FakeQueueMessage(body, 1);
