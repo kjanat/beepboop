@@ -1099,6 +1099,45 @@ edition = "2024"
 	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
 	expect(plan.releasePublications?.main).toEqual([...mustPublish, 'github-release:octo/widget']);
 	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
+	expect(setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch })).toContain(
+		'--bootstrap cargo --package widget --workflow release.yml -- octo/widget',
+	);
+});
+
+test('setup suggests one grant per missing npm package and offers fixed approval for a shared token', async () => {
+	const repository = world.github.create('octo/widget', {
+		'package.json': npmManifest('widget', '1.0.0'),
+		'packages/core/package.json': npmManifest('@octo/core', '1.0.0'),
+		'packages/other/package.json': npmManifest('other', '1.0.0'),
+	});
+	world.network.serve(
+		'registry.npmjs.org',
+		request => new Response(null, { status: new URL(request.url).pathname === '/other' ? 200 : 404 }),
+	);
+	const api = bearer(world, await world.cliSession());
+	await world.elevate();
+	expect(
+		(await api('/api/credentials/replace', {
+			alias: 'npm-token',
+			value: 'fixture',
+			policy: { ecosystem: 'npm', packageAccess: 'write', packages: ['widget', '@octo/core'] },
+			proof: 'proof',
+		})).status,
+	).toBe(200);
+	const choices = credentialChoices('release.yml', 'beepboop publish');
+	const stream = defined(choices.streams[0]);
+	delete defined(stream.release).credentials;
+	stream.packages.push('pkg:npm/%40octo/core', 'pkg:npm/other');
+	stream.mustPublish = [...stream.packages];
+	const plan = await previewSetup(api, repository.name, choices);
+	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch });
+	expect(body).toContain('select first publication with `npm-token` in setup');
+	expect(body).toContain('separate write token for each package');
+	expect(body.split('\n').filter(line => line.startsWith('beepboop secrets grant')).sort()).toEqual(
+		['@octo/core', 'widget'].map(name =>
+			`beepboop secrets grant --stream main --operation release --bootstrap npm --package ${name} --workflow release.yml -- octo/widget`
+		),
+	);
 });
 
 test('activation reports a moving publish tag that lost first-publish support', async () => {
@@ -1162,7 +1201,7 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(body).toContain('npm has no publication for `widget`');
 	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
 	expect(body).toContain(
-		'beepboop secrets grant --stream main --operation release --bootstrap npm -- octo/widget npm-token',
+		'beepboop secrets grant --stream main --operation release --bootstrap npm --package widget --workflow release-widget.yml -- octo/widget',
 	);
 	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
 	expect(body).toContain('publishes after checks pass');
@@ -1609,6 +1648,35 @@ node = "24"
 		]);
 	});
 }
+
+test.each(
+	[
+		['v1.15.2', 'credentials'],
+		['a'.repeat(40), 'credentials'],
+		['v1.16.0', 'credential-env'],
+	] as const,
+)('setup keeps the publish mapping compatible with the action pinned at %s', async (revision, input) => {
+	const repository = world.github.create('octo/widget', { 'package.json': npmManifest('widget', '1.0.0') });
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release.yml', ledgerCommand);
+	const release = defined(choices.streams[0]?.release);
+	const publish = (plan: SetupPlan) => {
+		expect(plan.blockers).toEqual([]);
+		const source = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
+		const steps = decodeSync(binaryWorkflowSchema, parse(source)).jobs.publish?.steps;
+		return defined(steps?.find(step => step.id === 'beepboop_publish'));
+	};
+	const generated = await previewSetup(api, repository.name, { ...choices, actionsRevision: revision });
+	const uses = `kjanat/beepboop/actions/publish@${revision}`;
+	expect(publish(generated)).toMatchObject({ uses, with: { [input]: JSON.stringify(release.credentials) } });
+
+	const files = Object.fromEntries(generated.edits.map(edit => [edit.path, edit.after]));
+	world.github.push(repository, files, 'Merge setup');
+	release.credentials = { NODE_AUTH_TOKEN: 'new-token' };
+	const edited = publish(await previewSetup(api, repository.name, choices));
+	expect(edited).toMatchObject({ uses, with: { [input]: JSON.stringify(release.credentials) } });
+	expect(edited.with).not.toHaveProperty(input === 'credentials' ? 'credential-env' : 'credentials');
+});
 
 test('adopting a custom publish action checks its credential mappings against the proposed job setup', async () => {
 	const repository = widget(world.github, { configured: false });

@@ -16,7 +16,7 @@ import {
 	revokeGrant,
 } from '@/credentials/http/credentials.ts';
 import { triageCredentialAlias, triageEvents, triageOperation, triageRefusal } from '@/credentials/triage.ts';
-import { operations } from '@/domain/configuration/schema.ts';
+import { observeMode, operations } from '@/domain/configuration/schema.ts';
 import type { CredentialRequest } from '@/domain/credential-policy.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { qualifiedRefName } from '@/domain/git-ref-names.ts';
@@ -51,6 +51,10 @@ function endpoints(service: AutomationService): CredentialEndpoints {
 		writer: githubSecretWriter(service.gateway),
 		readyRepository: id => readyRepository(service, id, 'Repository is not enrolled'),
 		wake: repositoryId => service.coordinators.wake(repositoryId),
+		wakeIfReady: Effect.fnUntraced(function*(repositoryId: number) {
+			const repository = yield* service.store.repositories.get(repositoryId);
+			if (repository && readiness(repository).kind === 'ready') yield* service.coordinators.wake(repositoryId);
+		}),
 	};
 }
 
@@ -93,9 +97,10 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 	const matches = [];
 	for (const [, stream] of streamEntries(configuration.streams)) {
 		for (const [operation, binding] of operations(stream)) {
+			const ref = binding.ref ?? defaultBranch;
 			if (
 				identity.workflowRef !== workflowRef(identity.repository, binding.file, identity.ref)
-				|| !matchesRef(qualifiedRefName(binding.ref ?? defaultBranch), identity.ref)
+				|| !matchesRef(binding.mode === observeMode ? ref : qualifiedRefName(ref), identity.ref)
 			) continue;
 			if (binding.publications || operation === releaseOperation || isLegacyReleaseWorkflow(operation)) {
 				matches.push(binding.publications ?? stream.packages);

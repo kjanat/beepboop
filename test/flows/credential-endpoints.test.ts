@@ -99,6 +99,30 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	});
 });
 
+test('standalone grants, owner-wide grants and GitHub copies leave release coordinators asleep', async () => {
+	const api = bearer(world, await world.cliSession());
+	const configured = widget(world.github);
+	const unconfigured = world.github.create('octo/docs', { 'README.md': '# docs' });
+	const standalone = world.github.create('octo/tools', {});
+	world.npm.publish('widget', '1.0.0');
+	for (const { name } of [configured, unconfigured]) {
+		expect((await api('/api/repositories/discover', { repository: name })).status).toBe(200);
+	}
+	const alias = 'BUILD_TOKEN';
+	await world.sealCredential(alias);
+	const start = world.coordinators.calls.length;
+	for (const target of [
+		{ alias, repository: standalone.name },
+		{ alias, repository: unconfigured.name },
+		{ alias, repository: 'octo/*' },
+		{ alias, repository: configured.name, delivery: 'repository', secretName: alias },
+	]) {
+		await world.elevate();
+		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).body).toEqual({ granted: true });
+	}
+	expect(world.coordinators.calls.slice(start)).toEqual([]);
+});
+
 test('reserved registry names cannot replace a granted workflow alias', async () => {
 	const api = bearer(world, await world.cliSession());
 	const alias = 'BUILD_TOKEN';

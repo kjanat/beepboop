@@ -34,7 +34,8 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { deprecatedBeginOperationRenameBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { BootstrapOffer, SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -160,9 +161,37 @@ export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupCho
 	return saved?.choices === undefined ? {} : { saved: saved.choices };
 }
 const observationsKept = { observationsKept: true } as const;
+function reviewedGeneration(previous: SetupDocument, offer: BootstrapOffer): string | null | undefined {
+	const { stream, operation, manager, alias } = offer;
+	const prior = previous.approvedBootstrap?.find(scope =>
+		scope.stream === stream && scope.operation === operation && scope.manager === manager && scope.alias === alias
+	);
+	const kept = previous.choices?.streams.find(entry => entry.name === stream)?.bootstrap?.some(entry =>
+		entry.manager === manager && entry.operation === operation && entry.alias === alias
+	);
+	return prior || kept ? (prior?.credentialGeneration ?? null) : undefined;
+}
+function reviewBootstrapChanges(plan: SetupPlan, previous: SetupDocument): void {
+	for (const offer of plan.bootstrapOffers ?? []) {
+		const previousGeneration = reviewedGeneration(previous, offer);
+		if (previousGeneration === undefined) continue;
+		if (offer.stored && previousGeneration !== offer.credentialGeneration) {
+			// Automatic maintenance may refresh the package plan without approving a different credential.
+			offer.stored = false;
+			offer.credentialProblem = 'changed';
+			delete offer.credentialGeneration;
+			delete offer.legacy;
+		}
+		if (offer.stored) continue;
+		const reason = bootstrapCredentialProblem(offer);
+		const blocker = plan.blockers.indexOf(`${offer.stream}: ${reason}`);
+		// Publish the review notice without discarding independent bootstrap approvals.
+		if (blocker !== -1) plan.blockers.splice(blocker, 1);
+	}
+}
 function approvedBootstrap(plan: SetupPlan): SetupDocument['approvedBootstrap'] {
 	return (plan.bootstrapOffers ?? []).flatMap(
-		({ stream, operation, file, manager, alias, packages, packageIds, stored }) => {
+		({ stream, operation, file, manager, alias, packages, packageIds, stored, credentialGeneration }) => {
 			const selected = plan.choices.streams.find(entry => entry.name === stream);
 			if (
 				!stored
@@ -174,11 +203,23 @@ function approvedBootstrap(plan: SetupPlan): SetupDocument['approvedBootstrap'] 
 				const name = packages[index];
 				return name ? [{ id, name }] : [];
 			});
-			return [{ stream, operation, file, manager, alias, packages: ids }];
+			return [{
+				stream,
+				operation,
+				file,
+				manager,
+				alias,
+				packages: ids,
+				credentialGeneration: credentialGeneration ?? null,
+			}];
 		},
 	);
 }
-export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot, previousEdits: readonly Edit[]) {
+export function proposedSetupDocumentFields(
+	plan: SetupPlan,
+	snapshot: Snapshot,
+	previousEdits: readonly Edit[],
+) {
 	const generated = new Map(
 		previousEdits.flatMap(edit => {
 			const after = snapshot.files[edit.path];
@@ -307,6 +348,7 @@ export function reconcileSetupProposalAfterDiscovery(
 				resolved,
 				access,
 			);
+			reviewBootstrapChanges(plan, saved);
 			const approvals = approvedBootstrap(plan);
 			// A failed availability check for one registry must not erase the other approvals.
 			if (
@@ -498,6 +540,7 @@ function migrateSetup(
 			resolved,
 			access,
 		);
+		reviewBootstrapChanges(plan, saved);
 		if (plan.blockers.length || !plan.edits.length) return;
 		const result = yield* setupProposalPullRequest(gateway, {
 			snapshot,

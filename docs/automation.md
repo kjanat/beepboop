@@ -1459,10 +1459,10 @@ beepboop secrets grant octo/cli SIGNING_KEY --stream main --operation release
 
 A workflow setup choice can map environment variables to aliases, for example
 `"credentials": { "RELEASE_SIGNING_KEY": "SIGNING_KEY" }`. Setup adds the
-aliases to the stream's `credentials`. For `actions/publish`, setup passes the
-mapping in `credential-env`. For custom commands, setup adds a
-`beepboop_credentials` step that runs `actions/credentials` and sets the
-variables on the command step.
+aliases to the stream's `credentials`. For `actions/publish`, setup uses an
+input supported by the selected Actions revision. For custom commands, setup
+adds a `beepboop_credentials` step that runs `actions/credentials` and sets
+the variables on the command step.
 
 The setup preview names the `beepboop secrets grant` command for each alias.
 [Publish a new crate for the first time](#publish-a-new-crate-for-the-first-time)
@@ -1528,6 +1528,10 @@ does not change that approval.
 
 Each workflow and registry retries independently using the original approval,
 even if you open another setup PR. Ordinary grants activate separately.
+Setup records which credential the proposal authorizes. If its alias has
+since been reused, review the replacement in a new proposal. Beepboop also
+checks the credential's expiry and permissions against the packages that
+still need a first publication.
 If Beepboop cannot verify first-publish support, Activity shows the pending
 grant. Beepboop retries after one minute, doubling the interval up to an
 hour. When support returns, it checks the workflow and package bindings

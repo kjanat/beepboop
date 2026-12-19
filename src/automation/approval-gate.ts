@@ -327,14 +327,13 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 						!row.policy?.ecosystem && !credentialExpired(row.policy, now)
 					).map(row => row.alias),
 				);
-				// Only environment-restricted workflow grants require reading the jobs at dispatch refs.
-				const scoped = new Set(
-					workflows.filter(grant =>
-						grant.environment && active.has(grant.alias)
+				// A grant on one binding need not cover the job that requests the alias.
+				const scoped =
+					workflows.some(grant =>
+						active.has(grant.alias) && (grant.workflow || grant.ref || grant.environment)
 						&& bindings.some(binding => coversWorkflow(grant, repository, binding.file, binding.ref))
-					).map(grant => grant.alias),
-				);
-				const jobs = scoped.size ? yield* credentialJobs(execution, bindings) : [];
+					) || grants.some(grant => grant.delivery === 'runtime' && !grant.bootstrap && active.has(grant.alias));
+				const jobs = scoped ? yield* credentialJobs(execution, bindings) : [];
 				for (const alias of stream.credentials) {
 					const release = grants.filter(grant => grant.alias === alias);
 					const direct = (binding: OperationBinding, environment?: string) =>
@@ -342,7 +341,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 							grant.alias === alias && coversWorkflow(grant, repository, binding.file, binding.ref)
 							&& (!grant.environment || grant.environment === environment)
 						);
-					const consumers = scoped.has(alias) ? jobs.filter(request => request.alias === alias) : [];
+					const consumers = jobs.filter(request => request.alias === alias);
 					const covered = consumers.length
 						? consumers.every(({ binding, environment }) =>
 							direct(binding, environment)

@@ -328,6 +328,43 @@ test('the dead-letter consumer fails a pending row and leaves a delivered one al
 	expect(await latest(notifications, second?.deliveryId ?? '')).toMatchObject({ state: 'delivered' });
 });
 
+test.each(['create', 'retarget'])(
+	'cannot %s a destination if its credential alias is reused during save',
+	async change => {
+		const service = await world.run(Automation);
+		const notifications = service.notifications();
+		const admin = { kind: 'admin', subject: adminSubject } as const;
+		const input = {
+			id: 'releases',
+			name: 'Releases',
+			kind: 'http',
+			credential: 'hook',
+			enabled: true,
+			subscribeNew: false,
+		} as const;
+		const vault = service.vault();
+		if (change === 'retarget') {
+			await world.sealCredential('other');
+			await world.run(notifications.saveDestination({ ...input, credential: 'other' }, admin));
+		}
+		const before = await world.run(notifications.destinations());
+		const version = await world.run(vault.replace('hook', 'https://example.test/releases', admin));
+		const checked = service.credentials.head('hook').pipe(Effect.tap(() => Effect.gen(function*() {
+			yield* service.credentials.rename('hook', 'moved', version, admin);
+			yield* vault.replace('hook', 'https://example.test/other', admin);
+		})));
+		const read = spyOn(service.credentials, 'head').mockReturnValueOnce(checked);
+		try {
+			const failure = await world.run(Effect.flip(notifications.saveDestination(input, admin)));
+			expect(failure.problem).toMatchObject({ code: 'conflict', kind: 'stale-revision' });
+			expect(await world.run(notifications.destinations())).toEqual(before);
+		} finally {
+			read.mockRestore();
+		}
+		expect(await world.run(notifications.saveDestination(input, admin))).toBe(input.id);
+	},
+);
+
 test.each([undefined, 'unrelated secret', 'https://example.test/unrelated'])(
 	'a credential rename during lookup retries against the moved webhook when the old alias contains %s',
 	async replacement => {

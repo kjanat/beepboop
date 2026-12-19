@@ -8,6 +8,7 @@ import { installationId, ownerId } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
+import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld, epoch } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -193,23 +194,55 @@ test('credentials infers standalone grants across registries and follows token r
 	expect(JSON.stringify(incompatible.body)).toContain('No single unexpired npm token');
 });
 
-test('credentials uses the configured publisher and ignores unrelated grants without an execution ID', async () => {
-	const repo = await discoveredWidget(world, await world.cliSession());
-	const job = run(repo, 'publish.yml');
-	const workflow = bearer(world, await world.runToken(job));
-	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'other', '--access', 'write');
-	await store('sibling', 'fixture-other', { ecosystem: 'npm', packageAccess: 'write', packages: ['other'] });
-	const denied = await workflow('/api/workflow/credentials', { auth: true, aliases: [] });
-	expect(denied.status).toBe(403);
-	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
-	await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
-	const credentials = await runAction(world, 'credentials', job, {});
-	expect(JSON.parse(credentials.outputs.auth ?? '{}')).toEqual({
-		NODE_AUTH_TOKEN: 'fixture-publish',
-		NPM_TOKEN: 'fixture-publish',
-	});
-	expect(credentials.logs.join('')).not.toContain('fixture-other');
-});
+test.each(['dispatch', 'observe'] as const)(
+	'credentials uses the configured %s publisher without an execution ID',
+	async mode => {
+		const repo = mode === 'dispatch'
+			? await discoveredWidget(world, await world.cliSession())
+			: widget(world.github, { configured: false });
+		let job: FakeWorkflowRunIdentity = run(repo, 'publish.yml');
+		if (mode === 'observe') {
+			const configuration = editableConfiguration();
+			world.github.push(repo, {
+				'.github/beepboop.json': JSON.stringify({
+					...configuration,
+					streams: {
+						main: {
+							...configuration.streams.main,
+							workflows: {
+								'release-on-tag': {
+									file: 'tag.yml',
+									mode: 'observe',
+									ref: 'v*',
+									publications: ['pkg:npm/widget'],
+								},
+							},
+						},
+					},
+				}),
+				'.github/workflows/tag.yml':
+					"on: { push: { tags: ['v*'] } }\njobs: { tag: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] } }\n",
+			}, 'Observe tagged publications');
+			world.npm.publish('widget', '1.0.0');
+			const discovered = await admin('/api/repositories/discover', { repository: repo.name });
+			expect(discovered.status).toBe(200);
+			job = { ...run(repo, 'tag.yml', 'push'), ref: 'refs/tags/v1.0.0' };
+		}
+		const workflow = bearer(world, await world.runToken(job));
+		await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'other', '--access', 'write');
+		await store('sibling', 'fixture-other', { ecosystem: 'npm', packageAccess: 'write', packages: ['other'] });
+		const denied = await workflow('/api/workflow/credentials', { auth: true, aliases: [] });
+		expect(denied.status).toBe(403);
+		await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
+		await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
+		const credentials = await runAction(world, 'credentials', job, {});
+		expect(JSON.parse(credentials.outputs.auth ?? '{}')).toEqual({
+			NODE_AUTH_TOKEN: 'fixture-publish',
+			NPM_TOKEN: 'fixture-publish',
+		});
+		expect(credentials.logs.join('')).not.toContain('fixture-other');
+	},
+);
 
 test('a package grant withholds tokens with broader native permissions', async () => {
 	const repo = world.github.create('octo/packages', {});

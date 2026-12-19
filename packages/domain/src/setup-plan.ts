@@ -51,6 +51,9 @@ export const setupPlan = mutableStruct({
 		packages: strings,
 		packageIds: strings,
 		stored: Schema.Boolean,
+		credentialGeneration: Schema.optional(Schema.NullOr(Schema.String)),
+		credentialProblem: Schema.optional(Schema.Literals(['missing', 'expired', 'policy', 'changed'])),
+		legacy: Schema.optional(Schema.Boolean),
 	}))),
 	publishingChecks: Schema.optional(mutableArray(mutableStruct({
 		file: Schema.String,
@@ -106,6 +109,22 @@ export const setupPlan = mutableStruct({
 	prior: Schema.optional(mutableStruct({ url: Schema.String, superseded: Schema.Boolean })),
 });
 export type SetupPlan = Decoded<typeof setupPlan>;
+export type BootstrapOffer = NonNullable<SetupPlan['bootstrapOffers']>[number];
+
+export function bootstrapCredentialProblem(
+	offer: Pick<BootstrapOffer, 'alias' | 'credentialProblem' | 'manager'>,
+): string {
+	if (offer.credentialProblem === 'changed') {
+		return `Credential ${offer.alias} changed after approval. Run setup again to review first-publication access.`;
+	}
+	if (offer.credentialProblem === 'expired') {
+		return `Replace expired credential ${offer.alias} before requesting first-publication access.`;
+	}
+	if (offer.credentialProblem === 'policy') {
+		return `Set the policy for ${offer.alias} to allow ${offer.manager} write access to exactly the unpublished packages in this request.`;
+	}
+	return `Store ${offer.alias} in Beepboop before requesting first-publication access.`;
+}
 export type PublishingCheck = NonNullable<SetupPlan['publishingChecks']>[number];
 
 const setupPlanInput = mutableStruct({

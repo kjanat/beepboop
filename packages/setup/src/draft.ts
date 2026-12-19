@@ -38,6 +38,7 @@ import {
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { PublishWhen, VersionLanding } from '@/domain/setup-terms.ts';
 import {
 	defaultExistingTriggers,
@@ -307,7 +308,7 @@ function draftSetup(
 			}
 			return matching.stored
 				? []
-				: [`${stream.name}: store ${request.alias} in Beepboop before requesting first-publication access.`];
+				: [`${stream.name}: ${bootstrapCredentialProblem(matching)}`];
 		}));
 		const plan = {
 			...drafts,

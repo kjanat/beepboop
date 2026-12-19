@@ -1295,11 +1295,11 @@ test('a retried release deletes a stale bot draft for another commit and keeps o
 	expect(drafts().map(entry => [entry.id, entry.target])).toEqual([[kept, merged.sha]]);
 }, 60_000);
 
-async function grantNpmToken(api: Api, repository: Repository) {
+async function grantReleaseCredential(api: Api, repository: Repository, alias: string) {
 	await world.elevate();
 	expect(
 		(await api('/api/credentials/replace', {
-			alias: 'npm-token',
+			alias,
 			value: 'secret',
 			proof: 'proof',
 			expectedVersion: null,
@@ -1310,7 +1310,7 @@ async function grantNpmToken(api: Api, repository: Repository) {
 	const granted = await api('/api/credentials/grant', {
 		proof: 'proof',
 		selection: {
-			alias: 'npm-token',
+			alias,
 			repositoryId: repository.id,
 			stream: 'main',
 			operation: 'release',
@@ -1322,21 +1322,29 @@ async function grantNpmToken(api: Api, repository: Repository) {
 	expect(granted.status).toBe(200);
 }
 
-test('a workflow grant satisfies a release gate and stays usable after actions/begin', async () => {
+test('an exact workflow grant wakes a waiting release and stays usable after actions/begin', async () => {
 	const api = bearer(world, await world.cliSession());
-	for (const alias of ['SIGNING_KEY', 'BUILD_TOKEN']) {
+	const aliases = ['SIGNING_KEY', 'SIGNING_CERT', 'BUILD_TOKEN'];
+	for (const alias of aliases) {
 		await world.elevate();
 		expect((await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, proof: 'proof' })).status).toBe(
 			200,
 		);
-		await world.elevate();
-		const target = { alias, repository: 'octo/*', workflow: 'publish.yml', ref: 'refs/heads/master' };
-		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
 	}
+	const grant = async (alias: string, repository: string) => {
+		await world.elevate();
+		const target = { alias, repository, workflow: 'publish.yml', ref: 'refs/heads/master' };
+		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
+	};
+	await grant('SIGNING_KEY', 'octo/*');
+	await grant('BUILD_TOKEN', 'octo/*');
 	const repository = widget(world.github);
 	world.github.push(repository, {
-		'.github/beepboop.json': widgetConfiguration('version-commit-pushed').replace('npm-token', 'SIGNING_KEY'),
-	}, 'Declare only the release signing key');
+		'.github/beepboop.json': widgetConfiguration('version-commit-pushed').replace(
+			'"npm-token"',
+			'"SIGNING_KEY", "SIGNING_CERT"',
+		),
+	}, 'Declare the signing credentials');
 	world.npm.publish('widget', '1.0.0');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	const merged = world.github.push(repository, { 'package.json': manifest('widget', '1.1.0') }, 'Release 1.1.0');
@@ -1344,34 +1352,48 @@ test('a workflow grant satisfies a release gate and stays usable after actions/b
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(60_000);
 	const [execution] = await releaseExecutions(api);
+	expect(execution).toMatchObject({
+		state: 'awaiting-approval',
+		reason: 'no runtime grant for publish.yml: SIGNING_CERT',
+	});
+	await grant('SIGNING_CERT', repository.name);
+	await world.wait(2_000);
 	const run = repository.runs.find(entry => entry.inputs.beepboop_execution_id === execution?.id);
-	if (!execution || !run) throw new Error(execution?.reason ?? 'Expected the release to dispatch');
+	if (!execution || !run) throw new Error('Expected granting SIGNING_CERT to dispatch the waiting release');
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
 	await begin(world, identity, execution.id, execution.stream, 'release');
 	const request = bearer(world, await world.runToken(identity));
-	const response = await request('/api/workflow/credentials', {
-		executionId: execution.id,
-		aliases: ['SIGNING_KEY', 'BUILD_TOKEN'],
+	const response = await request('/api/workflow/credentials', { executionId: execution.id, aliases });
+	expect(response.body).toEqual({
+		SIGNING_KEY: 'fixture-SIGNING_KEY',
+		SIGNING_CERT: 'fixture-SIGNING_CERT',
+		BUILD_TOKEN: 'fixture-BUILD_TOKEN',
 	});
-	expect(response.body).toEqual({ SIGNING_KEY: 'fixture-SIGNING_KEY', BUILD_TOKEN: 'fixture-BUILD_TOKEN' });
 }, 60_000);
 
-test.each(['production', 'staging', undefined])(
-	'a production grant checks the signing job’s environment (%s) before dispatch',
-	async environment => {
+test.each(
+	[
+		['matching environment', { workflow: 'publish.yml', environment: 'production' }, 'production', true],
+		['wrong environment', { environment: 'production' }, 'staging', false],
+		['missing environment', { environment: 'production' }, undefined, false],
+		['another workflow', { workflow: 'check.yml' }, 'production', false],
+		['another branch', { ref: 'refs/heads/maintenance' }, 'production', false],
+		['configured grant without an environment', undefined, 'production', false],
+	] as const,
+)(
+	'a release checks the signing job’s grant before dispatch (%s)',
+	async (_, filter, environment, dispatch) => {
 		const api = bearer(world, await world.cliSession());
 		const repository = widget(world.github);
 		const alias = 'SIGNING_KEY';
-		const target = { repository: repository.name, workflow: 'publish.yml', alias, environment: 'production' };
-		await world.sealCredential(alias);
-		await world.elevate();
-		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
-
-		// Only the live signing job requests the key. Its environment controls approval.
+		// Two operations share publish.yml. Only the live signing job requests the key.
 		const request = `- uses: kjanat/beepboop/actions/credentials@v1
         with: { aliases: '["SIGNING_KEY"]' }`;
-		const workflow = publishWorkflow.replace('  publish:', '  publish:\n    environment: production') + `  sign:
+		const workflow = publishWorkflow
+			.replace('    inputs:', '    inputs:\n      beepboop_operation: { type: string, default: release }')
+			.replace('  publish:', '  publish:\n    environment: production') + `  sign:
+    if: inputs.beepboop_operation == 'release'
     runs-on: ubuntu-latest
     ${environment ? `environment: { name: ${environment} }` : ''}
     steps:
@@ -1380,25 +1402,42 @@ test.each(['production', 'staging', undefined])(
     if: false
     runs-on: ubuntu-latest
     steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+        with: { operation: verify }
       ${request}
   verify:
+    if: inputs.beepboop_operation == 'verify'
     runs-on: ubuntu-latest
     steps:
       ${request}
         if: false
 `;
+		const config = JSON.parse(widgetConfiguration('version-commit-pushed'));
+		config.streams.main.credentials = [alias];
+		config.streams.main.workflows = {
+			verify: { file: 'publish.yml', mode: 'dispatch', inputs: { beepboop_operation: 'verify' } },
+			check: { file: 'check.yml', mode: 'dispatch', ref: 'maintenance' },
+		};
 		world.github.push(repository, {
-			'.github/beepboop.json': widgetConfiguration('version-commit-pushed').replace('npm-token', alias),
+			'.github/beepboop.json': JSON.stringify(config),
 			'.github/workflows/publish.yml': workflow,
+			'.github/workflows/check.yml': publishWorkflow.replace('operation: release', 'operation: check'),
 		}, 'Sign release artifacts');
+		repository.refs.set('heads/maintenance', world.github.head(repository));
 		world.npm.publish('widget', '1.0.0');
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+		if (filter) {
+			const target = { repository: repository.name, alias, ...filter };
+			await world.sealCredential(alias);
+			await world.elevate();
+			expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
+		} else await grantReleaseCredential(api, repository, alias);
 		const merged = world.github.push(repository, { 'package.json': manifest('widget', '1.1.0') }, 'Release 1.1.0');
 		passChecks(repository, merged.sha);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(60_000);
 		const [execution] = await releaseExecutions(api);
-		if (environment === 'production') {
+		if (dispatch) {
 			expect(world.github.dispatches.map(run => run.inputs.beepboop_execution_id)).toEqual([execution?.id]);
 		} else {
 			expect(execution).toMatchObject({
@@ -1428,7 +1467,7 @@ test('a push release waits for its credential grant and dispatches once the gran
 	]);
 	expect(world.github.dispatches).toEqual([]);
 
-	await grantNpmToken(api, repository);
+	await grantReleaseCredential(api, repository, 'npm-token');
 	await world.wait(16_000);
 	const [approved] = await releaseExecutions(api);
 	expect(approved?.reason).toBeUndefined();
@@ -1443,7 +1482,7 @@ test(
 		world.npm.publish('widget', '1.0.0');
 		const api = bearer(world, await world.cliSession());
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-		await grantNpmToken(api, repository);
+		await grantReleaseCredential(api, repository, 'npm-token');
 		const unlicensed = world.github.push(
 			repository,
 			{ 'package.json': npmManifest('widget', '1.1.0', { license: undefined }) },

@@ -26,6 +26,7 @@ export const setupDocumentSchema = looseStruct({
 		...setupBootstrap.fields,
 		stream: Schema.String,
 		file: Schema.String,
+		credentialGeneration: Schema.optional(Schema.NullOr(Schema.String)),
 		packages: mutableArray(mutableStruct({ id: Schema.String, name: Schema.String })),
 	}))),
 	edits: Schema.optional(previouslyGeneratedSetupEditsSchema),

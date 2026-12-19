@@ -178,13 +178,26 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 	return skipped;
 }
 function runsOperation(job: unknown, operation: Operation): boolean {
-	const begin = stepsOf(job).find(step => actionRole(step.uses) === 'begin');
+	const begin = stepsOf(job).find(step => !disabled(step) && actionRole(step.uses) === 'begin');
 	return begin ? object(begin.with).operation === operation : guards(job, operation);
 }
-function publishCredentialInput(inputs: Record<string, unknown>): string {
-	// actions/publish falls back to the deprecated input for its literal default or an empty value.
+function publishCredentialKey(uses: unknown, inputs: Record<string, unknown> = {}) {
+	// Published actions before v1.16 read only credentials. Use it for unrecognized pins too.
+	const tag = re2(/@v(\d+)(?:\.(\d+)(?:\.\d+)?)?$/).exec(String(uses));
+	if (tag) {
+		const [, major, minor] = tag;
+		if (major === '0' || (major === '1' && minor !== undefined && Number(minor) < 16)) return 'credentials';
+	}
+	// Keep the input the step already uses, including the fallback for an empty or default credential-env.
 	const current = String(inputs['credential-env'] ?? '');
-	return current && current !== '{}' ? current : String(inputs.credentials ?? '') || '{}';
+	if (current && current !== '{}') return 'credential-env';
+	if (inputs.credentials !== undefined) return 'credentials';
+	return tag ? 'credential-env' : 'credentials';
+}
+function publishCredentialInput(step: Record<string, unknown>) {
+	const inputs = object(step.with);
+	const key = publishCredentialKey(step.uses, inputs);
+	return { key, value: String(inputs[key] ?? '') || '{}' };
 }
 /** Pass undefined to inspect all runnable jobs in a single-operation workflow. */
 export function workflowCredentials(
@@ -194,21 +207,21 @@ export function workflowCredentials(
 ): WorkflowCredentials {
 	const found = new Map<string, WorkflowCredential>(), unresolved = new Set<string>();
 	const definitions = jobsOf(source);
-	const skipped = operation === undefined ? skippedJobs(definitions) : undefined;
+	const skipped = skippedJobs(definitions);
 	const jobs = Object.entries(definitions);
 	const integrated = selected || (jobs.length === 1 ? jobs[0]?.[0] : undefined);
 	for (const [name, job] of jobs) {
-		if (skipped?.has(name)) continue;
+		if (skipped.has(name)) continue;
 		if (operation !== undefined && name !== integrated && !runsOperation(job, operation)) continue;
 		const declared = object(job).environment;
 		const environment = typeof declared === 'string' ? declared : object(declared).name;
 		for (const step of stepsOf(job)) {
-			if (operation === undefined && disabled(step)) continue;
+			if (disabled(step)) continue;
 			const action = beepboopAction(step.uses);
 			const input = action === 'credentials'
 				? object(step.with).aliases
 				: action === 'publish'
-				? publishCredentialInput(object(step.with))
+				? publishCredentialInput(step).value
 				: undefined;
 			if (input === undefined) continue;
 			const parsed = safeDecode(credentialAliasesInput, String(input));
@@ -626,7 +639,8 @@ function receivesCredentialMapping(steps: Record<string, unknown>[], credentials
 	return steps.some((step, index) => {
 		const action = beepboopAction(step.uses), inputs = object(step.with);
 		if (action === 'publish') {
-			return isDeepStrictEqual(safeDecode(credentialAliasesInput, publishCredentialInput(inputs)).data, credentials);
+			const { value } = publishCredentialInput(step);
+			return isDeepStrictEqual(safeDecode(credentialAliasesInput, value).data, credentials);
 		}
 		if (action !== 'credentials' || typeof step.id !== 'string') return false;
 		const aliases = safeDecode(credentialAliasesInput, String(inputs.aliases)).data;
@@ -670,11 +684,12 @@ function updateCredentialDelivery(
 	const publishStep = result[publish];
 	if (publishStep) {
 		const inputs = { ...object(publishStep.with) };
-		const stored = safeDecode(credentialAliasesInput, publishCredentialInput(inputs)).data;
+		const { key, value } = publishCredentialInput(publishStep);
+		const stored = safeDecode(credentialAliasesInput, value).data;
 		if (!isDeepStrictEqual(before, stored)) return conflict();
 		delete inputs.credentials;
-		if (aliases.length) inputs['credential-env'] = JSON.stringify(next);
-		else delete inputs['credential-env'];
+		delete inputs['credential-env'];
+		if (aliases.length) inputs[key] = JSON.stringify(next);
 		result[publish] = { ...publishStep, with: inputs };
 		updated = true;
 	}
@@ -1118,6 +1133,7 @@ function integrate(
 				'continue-on-error': true,
 			});
 		}
+		const uses = action('publish');
 		result.push({
 			id: 'beepboop_publish',
 			...settings,
@@ -1125,10 +1141,10 @@ function integrate(
 				? { env: { ...env, [cargoToken]: expression('steps.beepboop_crates_auth.outputs.token') } }
 				: {}),
 			name: 'Publish selected packages',
-			uses: action('publish'),
+			uses,
 			with: {
 				'execution-id': expression(`steps.${id}.outputs.execution-id`),
-				...(aliases.length ? { 'credential-env': JSON.stringify(credentials) } : {}),
+				...(aliases.length ? { [publishCredentialKey(uses)]: JSON.stringify(credentials) } : {}),
 			},
 		});
 		return result;

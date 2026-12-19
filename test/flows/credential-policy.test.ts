@@ -4,6 +4,7 @@ import {
 	CredentialRequest,
 	eligible,
 	permits,
+	permitsBootstrapCredential,
 	RegistryPermission,
 	selectCredential,
 	withinPermissions,
@@ -13,6 +14,21 @@ import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 const now = 1_767_225_600_000;
 const npmRead = { ecosystem: 'npm', package: '@example/tool', access: 'read' } as const;
 const npmWrite = { ...npmRead, access: 'write' } as const;
+
+test('a fixed bootstrap offer requires a usable token for the exact remaining scope', () => {
+	const policy = { ecosystem: 'cargo', packageAccess: 'write', packages: ['widget', 'widget-cli'] } as const;
+	const token = { ...policy, packages: [...policy.packages] };
+	expect(permitsBootstrapCredential(token, 'cargo', ['widget', 'widget-cli'], now)).toBe(true);
+	expect(permitsBootstrapCredential(token, 'cargo', ['widget'], now)).toBe(false);
+	expect(permitsBootstrapCredential(token, 'cargo', ['widget', 'other'], now)).toBe(false);
+	expect(permitsBootstrapCredential({ ...token, packageAccess: 'read' }, 'cargo', token.packages, now)).toBe(false);
+	expect(permitsBootstrapCredential({ ...token, expiresAt: now }, 'cargo', token.packages, now)).toBe(false);
+	expect(permitsBootstrapCredential({ ...token, packages: ['*'] }, 'cargo', ['widget'], now)).toBe(false);
+	expect(permitsBootstrapCredential(token, 'npm', token.packages, now)).toBe(false);
+	expect(permitsBootstrapCredential({ expiresAt: now }, 'cargo', ['widget'], now)).toBe(false);
+	expect(permitsBootstrapCredential(undefined, 'cargo', ['widget'], now)).toBe(true);
+	expect(permitsBootstrapCredential(undefined, 'cargo', [], now)).toBe(false);
+});
 
 test('policy metadata accepts IPv4 and IPv6 networks and rejects invalid values without stripping fields', () => {
 	const policy = {

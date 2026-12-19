@@ -1,5 +1,6 @@
-import { Effect } from 'effect';
+import { Clock, Effect } from 'effect';
 import { registryAliases } from '@/domain/credential-grants.ts';
+import { credentialExpired, permitsBootstrapCredential } from '@/domain/credential-policy.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { checkUnpublishedPackage, unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
@@ -35,16 +36,27 @@ export const bootstrapOffers = Effect.fnUntraced(function*(
 				});
 				if (!missing.length) continue;
 				const alias = selection?.alias ?? registryAliases[manager];
-				const stored = access.credentialStored ? yield* access.credentialStored(alias) : false;
+				const missingNames = missing.map(pkg => pkg.name);
+				const now = yield* Clock.currentTimeMillis;
+				const credential = access.bootstrapCredential ? yield* access.bootstrapCredential(alias) : undefined;
+				const policy = credential?.policy ?? undefined;
+				const problem = !credential ? 'missing' : credentialExpired(policy, now)
+					? 'expired'
+					: permitsBootstrapCredential(policy, manager, missingNames, now)
+					? undefined
+					: 'policy';
 				offers.push({
 					stream: stream.name,
 					operation: workflow.name,
 					file: workflow.file,
 					manager,
 					alias,
-					packages: missing.map(pkg => pkg.name),
+					packages: missingNames,
 					packageIds: missing.map(pkg => pkg.id),
-					stored,
+					stored: problem === undefined,
+					...(credential && problem === undefined
+						? { credentialGeneration: credential.generation, legacy: !policy?.ecosystem }
+						: { credentialProblem: problem }),
 				});
 			}
 		}

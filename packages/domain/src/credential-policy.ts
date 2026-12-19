@@ -161,6 +161,19 @@ export function eligible(policy: CredentialPolicy, request: RegistryPermission, 
 	return request.ecosystem === 'npm' && scope !== undefined && (policy.scopes?.includes(scope) ?? false);
 }
 
+export function permitsBootstrapCredential(
+	policy: CredentialPolicy | undefined,
+	ecosystem: RegistryPermission['ecosystem'],
+	packages: readonly string[],
+	now: number,
+): boolean {
+	if (!packages.length || credentialExpired(policy, now)) return false;
+	// Legacy setup grants freeze the package scope even when the alias has no registry policy.
+	if (!policy?.ecosystem) return true;
+	const permissions = packages.map(name => ({ ecosystem, access: 'write' as const, package: name }));
+	return permissions.every(permission => eligible(policy, permission, now)) && withinPermissions(policy, permissions);
+}
+
 function rank(policy: CredentialPolicy, request: RegistryPermission): readonly number[] {
 	const packages = new Set(policy.packages);
 	const scopes = new Set(policy.scopes);

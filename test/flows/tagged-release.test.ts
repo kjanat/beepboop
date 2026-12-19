@@ -655,6 +655,10 @@ async function mergedSetup(
 		| 'legacy-conflict'
 		| 'action-returns'
 		| 'action-changed'
+		| 'credential-generation-changed'
+		| 'bootstrap-policy-expired'
+		| 'ordinary-credentials-ineligible'
+		| 'refreshed-credential-generation'
 		| 'legacy-refresh'
 		| 'merge-mismatch'
 		| 'refresh-gap',
@@ -684,6 +688,19 @@ async function mergedSetup(
 		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
 		crates.credentials = { OTHER_TOKEN: 'other-token' };
 	}
+	if (scenario === 'ordinary-credentials-ineligible') {
+		const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
+		crates.credentials = { CHECK_TOKEN: 'expired-check', BUILD_TOKEN: 'registry-build' };
+		for (
+			const [alias, policy] of [
+				['expired-check', { expiresAt: 1 }],
+				['registry-build', { ecosystem: 'cargo', packageAccess: 'write', packages: ['lint'] }],
+			] as const
+		) {
+			await world.sealCredential(alias);
+			world.db.sqlite.run('UPDATE credentials SET policy=? WHERE alias=?', [JSON.stringify(policy), alias]);
+		}
+	}
 	const plan = await previewSetup(api, repository.name, initial.choices);
 	expect(plan.blockers).toEqual([]);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
@@ -706,6 +723,23 @@ async function mergedSetup(
 	}
 	const tick = () => world.run(withAutomation(service => service.scheduled));
 	const pull = one(repository.pulls, 'setup PR');
+	if (scenario === 'refreshed-credential-generation') {
+		world.db.sqlite.run('INSERT INTO credential_alias_generations(alias,generation) VALUES(?,?)', [
+			'crates-io',
+			'new-generation',
+		]);
+		await world.run(withAutomation(service => Effect.gen(function*() {
+			const snapshot = yield* repositorySnapshot(service.gateway, repository.name, repository.id);
+			yield* reconcileSetupProposalAfterDiscovery(
+				service.store,
+				service.gateway,
+				snapshot,
+				service.publishingAccess(repository),
+			);
+		})));
+		expect(pull.body).toContain('Credential crates-io changed after approval');
+		expect(pull.body).not.toContain('Beepboop grants `crates-io`');
+	}
 	if (scenario === 'scheduled-upgrade' || scenario === 'legacy-merge' || scenario === 'legacy-conflict') {
 		if (scenario === 'scheduled-upgrade') await tick();
 		const head = pull.head.sha;
@@ -723,6 +757,7 @@ async function mergedSetup(
 		}
 	}
 	const actions = scenario === 'action-returns' || scenario === 'action-changed'
+			|| scenario === 'credential-generation-changed' || scenario === 'bootstrap-policy-expired'
 		? world.github.create('kjanat/beepboop', {})
 		: undefined;
 	if (actions) {
@@ -874,6 +909,18 @@ jobs: {}
 		if (scenario === 'action-changed') {
 			world.github.push(repository, { '.github/workflows/publish-crates.yml': 'changed' }, 'Edit pending workflow');
 		}
+		if (scenario === 'credential-generation-changed') {
+			world.db.sqlite.run('INSERT INTO credential_alias_generations(alias,generation) VALUES(?,?)', [
+				'crates-io',
+				'new-generation',
+			]);
+		}
+		if (scenario === 'bootstrap-policy-expired') {
+			world.db.sqlite.run('UPDATE credentials SET policy=? WHERE alias=? AND active=1', [
+				JSON.stringify({ ecosystem: 'cargo', packageAccess: 'write', packages: ['lint'], expiresAt: 1 }),
+				'crates-io',
+			]);
+		}
 		actions.refs.set('tags/v1', 'a'.repeat(40));
 		await world.wait(130_000);
 		expect(repository.pulls).toHaveLength(1);
@@ -998,6 +1045,57 @@ test('merging the setup PR as the owner grants the credentials it requests', asy
 	}]);
 });
 
+test('setup merge records why expired and registry credentials cannot get general alias grants', async () => {
+	const grants = await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'ordinary-credentials-ineligible');
+	expect(grants.map(grant => grant.alias)).toEqual(['crates-io']);
+	const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all()
+		.map(row => text(row, 'target'));
+	expect(notices).toEqual(expect.arrayContaining([
+		expect.stringContaining('Replace expired credential expired-check'),
+		expect.stringContaining('(registry-build). Grant registry access by ecosystem'),
+	]));
+});
+
+test('setup preview requires a token scoped to the packages still awaiting first publication', async () => {
+	const repository = lintRepository();
+	const api = bearer(world, await world.cliSession());
+	await world.sealCredential('crates-io');
+	world.network.serve(
+		'crates.io',
+		request => new Response(null, { status: request.url.endsWith('/lint-core') ? 200 : 404 }),
+	);
+	const initial = await discoverSetup(api, repository.name);
+	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
+	stream.bootstrap = [{ operation: configuredOperationNamed('crates'), alias: 'crates-io', manager: 'cargo' }];
+	const policy = { ecosystem: 'cargo', packageAccess: 'write' };
+	world.db.sqlite.run('UPDATE credentials SET policy=? WHERE alias=?', [
+		JSON.stringify({ ...policy, packages: ['lint', 'lint-core'] }),
+		'crates-io',
+	]);
+	const blocked = await previewSetup(api, repository.name, initial.choices);
+	expect(blocked.bootstrapOffers).toContainEqual(expect.objectContaining({
+		alias: 'crates-io',
+		packages: ['lint'],
+		stored: false,
+		credentialProblem: 'policy',
+	}));
+	expect(blocked.blockers).toEqual(
+		expect.arrayContaining([expect.stringContaining('exactly the unpublished packages')]),
+	);
+	world.db.sqlite.run('UPDATE credentials SET policy=? WHERE alias=?', [
+		JSON.stringify({ ...policy, packages: ['lint'] }),
+		'crates-io',
+	]);
+	const eligible = await previewSetup(api, repository.name, initial.choices);
+	expect(eligible.blockers).toEqual([]);
+	expect(eligible.bootstrapOffers).toContainEqual(expect.objectContaining({
+		alias: 'crates-io',
+		packages: ['lint'],
+		stored: true,
+		credentialGeneration: null,
+	}));
+});
+
 test('scheduled refresh upgrades an unchanged proposal even when its fingerprint is cached', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'scheduled-upgrade')).toHaveLength(1);
 });
@@ -1016,6 +1114,21 @@ test('temporary access activates once when action support returns without anothe
 });
 test('a workflow changed while action support is unavailable cannot inherit the old grant', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'action-changed')).toEqual([]);
+});
+test('automatic setup refresh marks a changed credential as needing review', async () => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'refreshed-credential-generation')).toEqual(
+		[],
+	);
+});
+test.each(
+	[
+		['credential-generation-changed', 'Credential name was reused after approval'],
+		['bootstrap-policy-expired', 'Replace expired credential crates-io'],
+	] as const,
+)('deferred setup bootstrap requires current credential eligibility (%s)', async (scenario, reason) => {
+	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, scenario)).toEqual([]);
+	const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all();
+	expect(notices.some(notice => text(notice, 'target').includes(reason))).toBe(true);
 });
 test('a legacy setup refresh retains the verified files for activation', async () => {
 	expect(await mergedSetup(false, 'octo', initialSetupBranch, undefined, 'legacy-refresh')).toMatchObject([{

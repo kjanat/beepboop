@@ -1,9 +1,12 @@
+import { Schema } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { registryLabel } from '@/domain/catalog.ts';
+import { CredentialRequest } from '@/domain/credential-policy.ts';
 import { registryVariables } from '@/domain/publisher-auth.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { choosesVersionLanding } from '@/domain/setup-choices-and-requests.ts';
-import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { BootstrapOffer, SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { PublishWhen, VersionLanding } from '@/domain/setup-terms.ts';
 import { publishWhenSentences, versionLandsSentences } from '@/domain/setup-terms.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
@@ -70,6 +73,37 @@ export function registryTokens(credentials: Record<string, string> | undefined, 
 	return registryVariables[manager].map(name => credentials?.[name]).filter(alias => alias !== undefined);
 }
 
+const validRequest = Schema.is(CredentialRequest);
+
+function firstPublication(
+	offer: BootstrapOffer,
+	requests: Stream['bootstrap'],
+): { instruction: string; targets?: string[] } {
+	const { alias, stream, operation, manager, packages } = offer;
+	if (requests?.some(entry => entry.operation === operation && entry.manager === manager && entry.alias === alias)) {
+		const instruction = offer.stored
+			? `When the owner merges the generated files unchanged, Beepboop grants \`${alias}\` to \`${stream}/${operation}\` for first publication only.`
+			: bootstrapCredentialProblem(offer);
+		return { instruction };
+	}
+	const approval =
+		`Before merging, select first publication with \`${alias}\` in setup for \`${stream}/${operation}\`.`;
+	if (offer.legacy) return { instruction: approval };
+	// A grant without a package covers future names too. Only suggest concrete registry targets.
+	if (!packages.every(name => validRequest({ ecosystem: manager, access: 'write', package: name }))) {
+		return { instruction: `Check the package names before granting ${registryLabel(manager)} access.` };
+	}
+	const steps: string[] = [];
+	if (!offer.stored || packages.length > 1) {
+		const store = offer.stored ? `${approval} Alternatively, store` : 'Store';
+		steps.push(
+			`${store} a separate write token for each package with \`beepboop secrets set ALIAS --ecosystem ${manager} --package-access write --packages NAME\`.`,
+		);
+	}
+	steps.push('Run the grant commands below before publishing and revoke those grants afterwards.');
+	return { instruction: steps.join(' '), targets: packages };
+}
+
 export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
 	const steps: string[] = [];
 	for (const stream of plan.choices.streams) {
@@ -90,16 +124,13 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 				);
 				if (offer) {
 					const names = listed(offer.packages.map(name => `\`${name}\``));
-					const requested = stream.bootstrap?.some(entry =>
-						entry.operation === workflow.name && entry.manager === manager && entry.alias === offer.alias
-					);
-					const instruction = requested
-						? `When the owner merges the generated files unchanged, Beepboop grants \`${offer.alias}\` to \`${stream.name}/${workflow.name}\` for first publication only.`
-						: `For first publication, ${
-							offer.stored ? '' : `store \`${offer.alias}\` in Beepboop and `
-						}grant temporary access after merging.`;
+					const { instruction, targets } = firstPublication(offer, stream.bootstrap);
 					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
-					if (!requested) grants.add(`${grant} --bootstrap ${manager} -- ${plan.repository} ${offer.alias}`);
+					for (const name of targets ?? []) {
+						grants.add(
+							`${grant} --bootstrap ${manager} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
+						);
+					}
 				}
 				const configure =
 					`Configure ${registry} trusted publishing for \`${plan.repository}\` and \`${workflow.file}\``;

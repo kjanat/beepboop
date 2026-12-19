@@ -11,6 +11,7 @@ import type {
 	NotificationSubscription,
 	RevisedDestination,
 } from '@/notifications/notification.ts';
+import type { DestinationRevision } from '@/notifications/notifications.ts';
 import type { Sql } from '@/persistence/d1/database.ts';
 import { optionalColumn, parse } from '@/persistence/d1/database.ts';
 
@@ -71,18 +72,25 @@ export class NotificationDestinationStore {
 		id: string,
 		input: DestinationInput,
 		createdAt: number,
-		revision: { readonly expected: number | null; readonly next: number },
+		revision: DestinationRevision,
 	): Effect.Effect<boolean, DomainError> {
 		return this.sql.run(
-			'INSERT INTO notification_destinations (id, name, kind, credential, subscribe_new, enabled, created_at, revision) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, credential=excluded.credential, subscribe_new=excluded.subscribe_new, enabled=excluded.enabled, revision=excluded.revision WHERE notification_destinations.revision IS ?',
+			`INSERT INTO notification_destinations (id, name, kind, credential, subscribe_new, enabled, created_at, revision)
+			 SELECT ?,?,?,c.alias,?,?,?,? FROM credentials c
+			 LEFT JOIN credential_alias_generations g ON g.alias=c.alias
+			 WHERE c.alias=? AND c.active=1 AND g.generation IS ?
+			 ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, credential=excluded.credential,
+			 subscribe_new=excluded.subscribe_new, enabled=excluded.enabled, revision=excluded.revision
+			 WHERE notification_destinations.revision IS ?`,
 			id,
 			input.name,
 			input.kind,
-			input.credential,
 			Number(input.subscribeNew),
 			Number(input.enabled),
 			createdAt,
 			revision.next,
+			input.credential,
+			revision.credentialGeneration,
 			revision.expected,
 		).pipe(Effect.map(result => result.meta.changes === 1));
 	}

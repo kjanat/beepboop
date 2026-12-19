@@ -36,6 +36,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
+import { credentialExpired } from '@/domain/credential-policy.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
@@ -49,6 +50,7 @@ import { requireReady } from '@/domain/repository.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubAppKey } from '@/github/app.ts';
@@ -269,8 +271,7 @@ export class AutomationService {
 		return new Notifications({
 			...d1NotificationStores(this.store.db),
 			credentials: credentialReader(this.vault()),
-			credentialStored: alias =>
-				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+			credentialHead: alias => this.credentials.head(alias),
 			poster: fetchNotificationPoster(this.dependencies.transport),
 			queue: this.env.NOTIFICATION_QUEUE,
 		});
@@ -286,8 +287,10 @@ export class AutomationService {
 		return {
 			request: this.dependencies.transport,
 			supportsBootstrap: this.gateway.supportsBootstrap,
-			credentialStored: alias =>
-				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+			bootstrapCredential: alias =>
+				this.credentials.head(alias).pipe(
+					Effect.map(credential => credential.version === null ? undefined : credential),
+				),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
 			cargoToken: (file, secrets) => this.vault().setupCargoToken(repository.id, file, secrets),
 		};
@@ -618,9 +621,25 @@ export class AutomationService {
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
+			const reviewGrant = (stream: string, operation: string, alias: string, reason: string) =>
+				this.store.audit(
+					beepboopActor,
+					'grant.review',
+					`${repository.name}#${pull.number} — Setup grant skipped for ${stream}/${operation} (${alias}). ${reason}`,
+				);
 			if (phase === 'activate-bootstrap' && scopeIndex !== undefined) {
 				const scope = saved.approvedBootstrap?.[scopeIndex];
 				if (!scope) return;
+				const checked = yield* this.credentials.head(scope.alias);
+				if (checked.generation !== (scope.credentialGeneration ?? null)) {
+					yield* reviewGrant(
+						scope.stream,
+						scope.operation,
+						scope.alias,
+						'Credential name was reused after approval. Run setup again and review first-publication access.',
+					);
+					return;
+				}
 				if (
 					!(yield* bootstrapRevisionSupported(
 						this,
@@ -633,7 +652,6 @@ export class AutomationService {
 				) {
 					return 'wait-for-publish-action' as const;
 				}
-				const checked = yield* this.credentials.head(scope.alias);
 				const offers = yield* bootstrapOffers(
 					{
 						releasePublications: Object.fromEntries(
@@ -648,15 +666,20 @@ export class AutomationService {
 					},
 					{
 						...this.publishingAccess(repository),
-						credentialStored: alias => Effect.succeed(alias === scope.alias && checked.version !== null),
+						bootstrapCredential: alias =>
+							Effect.succeed(alias === scope.alias && checked.version !== null ? checked : undefined),
 					},
 					[scope],
 				);
-				for (const { stream, operation, alias, manager, stored, file, packageIds } of offers) {
+				for (const offer of offers) {
+					const { stream, operation, alias, manager, stored, file, packageIds } = offer;
+					if (!stored) {
+						yield* reviewGrant(stream, operation, alias, bootstrapCredentialProblem(offer));
+						continue;
+					}
 					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
 					if (
-						!stored
-						|| !requests?.some(entry =>
+						!requests?.some(entry =>
 							entry.manager === manager && entry.operation === operation && entry.alias === alias
 						)
 					) continue;
@@ -695,6 +718,24 @@ export class AutomationService {
 						}
 						const checked = yield* this.credentials.head(alias);
 						if (checked.version === null) continue;
+						if (credentialExpired(checked.policy ?? undefined, yield* Clock.currentTimeMillis)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								`Replace expired credential ${alias} and grant access again.`,
+							);
+							continue;
+						}
+						if (checked.policy?.ecosystem) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'Grant registry access by ecosystem, package and permission and remove the alias from the workflow inputs.',
+							);
+							continue;
+						}
 						const selection = yield* decodeRequest(GrantSelection, {
 							stream: stream.name,
 							operation,

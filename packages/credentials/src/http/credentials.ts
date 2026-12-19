@@ -34,6 +34,7 @@ export interface CredentialEndpoints {
 	readonly writer: SecretWriter;
 	readonly readyRepository: (id: number) => Effect.Effect<ReadyRepository, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
+	readonly wakeIfReady: (repositoryId: number) => Effect.Effect<void, DomainError>;
 }
 
 function stored(credentials: CredentialStore, alias: string): Effect.Effect<void, DomainError> {
@@ -170,7 +171,15 @@ export const grantWorkflow = Effect.fnUntraced(function*(
 		...repository,
 		delivery: target.delivery ?? 'runtime',
 	});
-	return { commit: endpoints.grants.putWorkflow(grant, actor, checked).pipe(Effect.as({ granted: true })) };
+	const wake = grant.delivery === 'runtime' && grant.repositoryId !== null
+		? endpoints.wakeIfReady(grant.repositoryId)
+		: Effect.void;
+	return {
+		commit: endpoints.grants.putWorkflow(grant, actor, checked).pipe(
+			Effect.andThen(wake),
+			Effect.as({ granted: true }),
+		),
+	};
 });
 
 export const grantCredential = Effect.fnUntraced(function*(

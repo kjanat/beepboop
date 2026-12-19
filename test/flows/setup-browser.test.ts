@@ -1144,6 +1144,22 @@ test('the dashboard requests temporary access only after opt-in and previews the
 	);
 });
 
+test('setup explains why an expired token cannot be selected for first publication', async () => {
+	const api = bearer(world, await world.cliSession());
+	await world.elevate();
+	expect((await api('/api/credentials/replace', {
+		alias: 'crates-io',
+		value: 'test-value',
+		proof: 'proof',
+		policy: { ecosystem: 'cargo', packageAccess: 'write', packages: ['tool'], expiresAt: 1 },
+	})).status).toBe(200);
+	const form = await open(toolRepository().name);
+	await act(form, 'preview');
+	const input = dom.find(form, '[data-field="bootstrap"] input', window.HTMLInputElement);
+	expect(input?.disabled).toBe(true);
+	expect(form.querySelector('[data-field="bootstrap"]')?.textContent).toContain('Replace expired credential crates-io');
+});
+
 test('the dashboard renders a control for every stream and publication workflow field', async () => {
 	const form = await open(toolRepository().name);
 	for (const field of [
