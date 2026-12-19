@@ -49,6 +49,7 @@ import {
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
 import { createExecution, inState, runFailedNote } from '@/release/domain/execution/execution.ts';
+import { cancelledBy } from '@/release/domain/execution/transitions.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
@@ -1008,6 +1009,53 @@ test('the executions loader reads one repository when the page names it', async 
 	const store = new Store(world.db);
 	const other = await Effect.runPromise(store.readExecutions(repository.id + 1));
 	expect(other).toEqual([]);
+});
+
+test('a replaced cancelled preparation stays in history without flagging the completed release', async () => {
+	const { finished } = await finishedRelease('pending');
+	const npm = { ...defined(finished.publications[0]), outcome: 'succeeded' as const };
+	const cargo = {
+		id: 'pkg:cargo/widget',
+		manager: 'cargo' as const,
+		name: 'widget',
+		version: npm.version,
+		outcome: 'succeeded' as const,
+		required: true,
+	};
+	const configuration = structuredClone(finished.configuration);
+	defined(configuration.streams[finished.stream]).mustPublish = [npm.id, cargo.id];
+	const prepare: Execution = {
+		...finished,
+		configuration,
+		operation: prepareOperation,
+		publications: [],
+	};
+	const cancelled = cancelledBy(
+		{ ...prepare, id: executionIdOf('cancelled-prepare'), createdAt: 1, runId: 1001 },
+		{ kind: 'admin', subject: String(ownerId) },
+	);
+	const prepared = inState(
+		{ ...prepare, id: executionIdOf('successful-prepare'), createdAt: 2, runId: 1002 },
+		'succeeded',
+	);
+	const released = inState({ ...finished, configuration, publications: [cargo], createdAt: 3 }, 'succeeded');
+	const published = {
+		...released,
+		id: executionIdOf('successful-npm'),
+		operation: operationOf('npm'),
+		publications: [npm],
+		createdAt: 4,
+		runId: 1006,
+	};
+	const release = defined(releaseSummaries([released, cancelled, prepared, published])[0]);
+	expect([release.verified, release.attention, release.cancellable, release.cancelledAfterPublication, release.needing])
+		.toEqual([2, false, false, false, []]);
+	const view = pipeline(release, Date.now());
+	expect(view?.status).toMatchObject({ tone: 'ok', label: `✓ ${finished.version}` });
+	expect(view?.stages.find(stage => stage.operation === prepareOperation)?.executions).toMatchObject([
+		{ execution: { id: prepared.id, state: 'succeeded' }, earlier: false },
+		{ execution: { id: cancelled.id, state: 'cancelled' }, earlier: true, open: false },
+	]);
 });
 
 test('an earlier execution that still needs the user decides its stage and stays unfolded', async () => {

@@ -127,9 +127,17 @@ function publishedInInventory(inventory: Inventory, version: string, ids: readon
 
 // A package can be published by another job in this release, or reach its
 // registry before that job reports. A tag or GitHub release alone is not proof.
-function registryPublications(executions: readonly Execution[], repositories: readonly RepositoryRecord[]) {
+function registryPublications(
+	executions: readonly Execution[],
+	repositories: readonly RepositoryRecord[],
+	needing?: ReadonlySet<string>,
+) {
 	const scopes = new Set<string>();
-	const stopped = new Set(executions.filter(run => run.releaseCancelledBy || run.cancelledBy).map(releaseScope));
+	const stopped = new Set(
+		executions.filter(run => (run.releaseCancelledBy || run.cancelledBy) && (!needing || needing.has(run.id))).map(
+			releaseScope,
+		),
+	);
 	if (!stopped.size) return scopes;
 	for (const execution of executions) {
 		const scope = releaseScope(execution);
@@ -236,7 +244,7 @@ export function releaseSummaries(
 ) {
 	const groups = new Map<string, [Execution, ...Execution[]]>();
 	// The selected retry may be a versionless observation in a different display group.
-	const warningScopes = registryPublications(executions, repositories);
+	const warningScopes = registryPublications(executions, repositories, needing);
 	for (const execution of executions) {
 		const identity = JSON.stringify([
 			execution.repositoryId,
