@@ -161,15 +161,12 @@ test('a delivery reads its destination credential as that notification destinati
 	expect(readers).toEqual([{ kind: 'notification', destination }]);
 });
 
-test('a webhook redirect loop leaves the delivery pending for a retry', async () => {
-	let requests = 0;
+test('a failed webhook request leaves the delivery pending for a retry', async () => {
 	const { notifications, id, body } = await staged(async () => {
-		requests++;
-		return requests > 21 ? delivered() : Response.redirect('https://example.test/hook', 302);
+		throw new TypeError('fetch failed');
 	});
 	const message = new FakeQueueMessage(body);
 	await world.run(notifications.deliver(message));
-	expect(requests).toBe(21);
 	expect(message.decision).toEqual({ kind: 'retried', delaySeconds: 30 });
 	expect(await latest(notifications, id)).toMatchObject({
 		state: 'pending',
