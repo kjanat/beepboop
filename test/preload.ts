@@ -1,8 +1,6 @@
-import { mock, setDefaultTimeout } from 'bun:test';
-import { astroPlugin } from '@root/test/support/astro.ts';
-import * as workers from '@root/test/support/cloudflare-workers.ts';
+import { setDefaultTimeout } from 'bun:test';
+import { installAstroRuntime } from '@root/test/support/astro.ts';
 import { repositoryVariablesIn } from '@root/test/support/git-environment.ts';
-import { plugin } from 'bun';
 
 const inherited = repositoryVariablesIn(process.env);
 if (inherited.length) {
@@ -13,7 +11,5 @@ if (inherited.length) {
 	);
 }
 
-mock.module('cloudflare:workers', () => workers);
-mock.module('astro:middleware', () => ({ defineMiddleware: <T>(handler: T) => handler }));
-plugin(astroPlugin);
+installAstroRuntime();
 setDefaultTimeout(50_000);

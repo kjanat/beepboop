@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commitAll, gitOutput, materialize } from '@root/test/support/actions.ts';
 import { Effect, Exit } from 'effect';
+import { git } from '@/host/git.ts';
 import { publishDistribution } from '@/tooling/actions/distribute.ts';
 import { releaseLevel } from '@/tooling/actions/release.ts';
 
@@ -145,7 +146,11 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		'package.json': await Bun.file(join(import.meta.dir, '../../package.json')).text(),
 	});
 	const output = join(reports, 'output'), summary = join(reports, 'summary');
+	const scratch = join(reports, 'scratch');
+	const index = join(reports, 'caller-index');
 	const environment = {
+		TMPDIR: scratch,
+		GIT_INDEX_FILE: index,
 		GITHUB_SHA: sha,
 		GITHUB_OUTPUT: output,
 		GITHUB_STEP_SUMMARY: summary,
@@ -171,6 +176,10 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		gitOutput(remote, ['init', '--bare', '-q']);
 		gitOutput(dir, ['remote', 'add', 'origin', remote]);
 		for (const file of [output, summary]) writeFileSync(file, '');
+		copyFileSync(join(dir, '.git/index'), index);
+		const liveBundle = join(scratch, 'beepboop-actions-runtime-other');
+		mkdirSync(liveBundle, { recursive: true });
+		writeFileSync(join(liveBundle, 'client.ts'), 'other release');
 
 		const invalid = await distribute({ ...environment, GITHUB_SHA: 'main' });
 		expect(invalid.code).toBe(1);
@@ -182,6 +191,10 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 
 		const published = await distribute(environment);
 		expect(published.code, published.output).toBe(0);
+		expect(readdirSync(scratch)).toEqual(['beepboop-actions-runtime-other']);
+		expect(await Bun.file(join(liveBundle, 'client.ts')).text()).toBe('other release');
+		expect(git(['diff', '--cached', '--quiet', sha], { cwd: dir, env: { ...process.env, GIT_INDEX_FILE: index } }))
+			.toMatchObject({ ok: true });
 		const commit = gitOutput(dir, ['ls-remote', 'origin', 'refs/heads/actions']).split('\t')[0] ?? '';
 		expect(gitOutput(dir, ['rev-list', '--parents', '-n', '1', commit])).toBe(`${commit} ${sha}`);
 		expect(publishedTree(dir, `${commit}:actions`).split('\n')).toEqual(expect.arrayContaining([

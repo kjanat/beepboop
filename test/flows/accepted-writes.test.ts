@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempDisposableSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { materialize, runAction, runRuntime } from '@root/test/support/actions.ts';
+import { dirname, join } from 'node:path';
+import { actionOutputs, materialize, runAction, runRuntime, tokenRequest } from '@root/test/support/actions.ts';
 import { bearer } from '@root/test/support/http.ts';
+import { withIdentity } from '@root/test/support/ledger.ts';
 import { one } from '@root/test/support/lists.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
 import { only } from '@root/test/support/releases.ts';
@@ -12,6 +13,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Clock, Effect, Fiber, Result, Schema, Struct } from 'effect';
 import { TestClock } from 'effect/testing';
+import { run } from '@/actions/client.ts';
 import { exchange, modeRoutes } from '@/actions/protocol.ts';
 import { pullRequest, refreshPullRequest } from '@/automation/preparation-pull-requests.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -133,6 +135,43 @@ test('begin waits for the parent release to finish and stops on failure or timeo
 	expect(Result.isFailure(timeout.result) && timeout.result.failure.message).toContain('Re-run this job');
 	const outage = await registration(() => Response.json({ problem: { code: 'upstream' } }, { status: 502 }));
 	expect(outage.times).toEqual([0, 1000, 3000]);
+});
+
+test('begin uses the supplied workflow for registration, outputs and execution context', async () => {
+	using outer = mkdtempDisposableSync(join(tmpdir(), 'beepboop-outer-'));
+	using step = mkdtempDisposableSync(join(tmpdir(), 'beepboop-step-'));
+	const files = (directory: string) => ({
+		RUNNER_TEMP: directory,
+		GITHUB_OUTPUT: join(directory, 'output'),
+		GITHUB_ENV: join(directory, 'env'),
+	});
+	const ambient = files(outer.path);
+	const supplied = files(step.path);
+	writeFileSync(ambient.GITHUB_OUTPUT, 'prior output\n');
+	writeFileSync(ambient.GITHUB_ENV, 'prior environment\n');
+	const repository = widget(world.github);
+	const identity = { repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' };
+	let registration: unknown;
+	world.network.serve(new URL(origin).host, async request => {
+		registration = await request.json();
+		return Response.json(begunExecution(repository, { id: 'release' }));
+	});
+	await withIdentity(
+		world,
+		identity,
+		() => run('begin', { ...tokenRequest, ...supplied, SERVICE_ORIGIN: origin, STREAM: 'main' }),
+		{ ...ambient, BEEPBOOP_EXECUTION_ID: 'outer', VERSION: '9.9.9' },
+	);
+	expect(registration).toEqual({ stream: 'main' });
+	const outputs = actionOutputs(supplied.GITHUB_OUTPUT);
+	expect(outputs['execution-id']).toBe('release');
+	expect(await Bun.file(supplied.GITHUB_ENV).text()).toBe('BEEPBOOP_EXECUTION_ID=release\n');
+	const { contextFile } = JSON.parse(outputs.context ?? '{}');
+	expect(dirname(contextFile)).toBe(supplied.RUNNER_TEMP);
+	expect(await Bun.file(contextFile).json()).toMatchObject({ id: 'release' });
+	expect(readdirSync(outer.path).sort()).toEqual(['env', 'output']);
+	expect(await Bun.file(ambient.GITHUB_OUTPUT).text()).toBe('prior output\n');
+	expect(await Bun.file(ambient.GITHUB_ENV).text()).toBe('prior environment\n');
 });
 
 test('the packed begin action exposes publication URLs by ID and the optional single destination', async () => {

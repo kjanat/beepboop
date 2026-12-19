@@ -1,31 +1,23 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
+import { Effect } from 'effect';
+import { capture } from '@/tooling/runtime.ts';
 
-test('Beepboop resolves redirected action refs and translates Durable Object failures in Workerd', async () => {
+test('Beepboop resolves action refs, translates RPC errors and cancels registration in Workerd', async () => {
 	const built = await Bun.build({
 		entrypoints: [join(import.meta.dir, '../fixtures/workerd/worker.ts')],
 		target: 'browser',
 		conditions: ['workerd'],
-		external: ['cloudflare:workers', '*.wasm'],
+		external: ['cloudflare:workers', 'node:*', '*.wasm'],
 	});
 	expect(built.success).toBe(true);
 	const output = built.outputs[0];
 	if (!output) throw new Error('Worker fixture bundle was not emitted');
-	const child = Bun.spawn([
-		'node',
-		'--experimental-strip-types',
-		join(import.meta.dir, '../fixtures/workerd/runtime.ts'),
-	], {
-		stdin: output,
-		stdout: 'pipe',
-		stderr: 'pipe',
-	});
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	expect(code, stderr).toBe(0);
+	const stdout = await Effect.runPromise(
+		capture(['node', '--experimental-strip-types', join(import.meta.dir, '../fixtures/workerd/runtime.ts')], {
+			stdin: await output.text(),
+		}).pipe(Effect.timeout('30 seconds')),
+	);
 	const responses: unknown = JSON.parse(stdout);
 	expect(responses).toEqual([
 		{ kind: 'action-ref', status: 200, body: 'actions/checkout@v7' },
@@ -63,6 +55,11 @@ test('Beepboop resolves redirected action refs and translates Durable Object fai
 				problem: { code: 'internal', incident: expect.any(String) },
 			},
 		},
+		{
+			kind: 'registration',
+			status: 200,
+			body: { interrupted: true, state: 'pending', runId: null, unchanged: true },
+		},
 	]);
 	expect(stdout).not.toContain('server-only');
-}, 15_000);
+});

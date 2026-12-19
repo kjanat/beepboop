@@ -1,3 +1,5 @@
+import { installAstroRuntime } from '@root/test/support/astro.ts';
+
 const root = new URL('../../', import.meta.url);
 const built = await Bun.build({
 	entrypoints: ['folds', 'app'].map(name => new URL(`src/ui/browser/${name}.ts`, root).pathname),
@@ -16,10 +18,11 @@ const scripts = new Map(
 );
 const polling = await Bun.file(new URL('browser/fixtures/polling.html', root)).text();
 const html = await Bun.file(new URL('browser/fixtures/folds.html', root)).text();
+installAstroRuntime();
 Bun.serve({
 	hostname: '127.0.0.1',
 	port: 4179,
-	fetch(request) {
+	async fetch(request) {
 		switch (new URL(request.url).pathname) {
 			case '/empty':
 				return new Response('<!doctype html><title>Fixture origin</title>', {
@@ -31,6 +34,8 @@ Bun.serve({
 				return new Response(polling, { headers: { 'content-type': 'text/html' } });
 			case '/repository-picker':
 				return new Response(Bun.file(new URL('browser/fixtures/repository-picker.html', root)));
+			case '/releases':
+				return (await import('./browser-releases.ts')).renderReleases(request);
 			case '/re2.wasm':
 				return new Response(Bun.file(new URL(import.meta.resolve('@kjanat/re2-wasm/re2.wasm'))));
 			case '/app.js':

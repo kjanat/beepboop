@@ -1833,6 +1833,30 @@ jobs:
 		}, 7)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
 	});
 
+	test('a nested Python publisher and the next module in the same shell command are both discovered', () => {
+		const snapshot = inMemory(
+			{
+				'.github/workflows/release.yml': runWorkflow('push', "sh -c 'python -m release publish && python -m docs'"),
+				'release.py': `\
+import os, sys
+def publish():
+    os.system("python -m ship")
+if sys.argv[1] == "publish":
+    publish()
+`,
+				'ship.py': 'import os\nos.system("npm publish")',
+				'docs.py': 'import os\nos.system("mkdocs gh-deploy")',
+			},
+			1,
+			'octo/widget',
+		);
+		const effects = workflowModels(snapshot).flatMap(workflow => workflow.jobs.flatMap(job => job.effects));
+		expect(effects.flatMap(effect => effect.kind === 'publish' ? [[effect.destination, effect.source]] : [])).toEqual([
+			['npm', 'ship.py'],
+			['docs', 'docs.py'],
+		]);
+	});
+
 	test('python modules publish from the invoking directory and root package entry points', async () => {
 		const modulePlan = async (files: Record<string, string>, id: number) => {
 			const snapshot = await snapshotFrom(files, id, 'octo/mono');

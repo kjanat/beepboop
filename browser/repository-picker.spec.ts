@@ -59,3 +59,16 @@ test('a required picker keeps its validation error until the repository is commi
 	await expect(select).toHaveValue('1');
 	await expect(select).toHaveAttribute('data-committed', 'true');
 });
+
+test.describe('native release form', () => {
+	test.use({ javaScriptEnabled: false });
+	test('applying a repository without JavaScript loads its release preview', async ({ page }) => {
+		await page.goto('/releases');
+		await expect(page.getByRole('heading', { name: 'Next version for octo/gadget / main' })).toBeVisible();
+		const picker = page.getByRole('combobox', { name: 'Repository' });
+		const [id] = await picker.selectOption({ label: 'octo/widget' });
+		await page.getByRole('button', { name: 'Apply stream' }).click();
+		await expect(page).toHaveURL(`/releases?repository=${id}&stream=main`);
+		await expect(page.getByRole('heading', { name: 'Next version for octo/widget / main' })).toBeVisible();
+	});
+});

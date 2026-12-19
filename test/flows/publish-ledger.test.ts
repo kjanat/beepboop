@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -1610,7 +1611,10 @@ test(
 	60_000,
 );
 
+// Import always matches the first branch, so only the require target in the fallback needs to ship.
+const conditionalEntry = [{ import: './index.mjs' }, { import: './unreachable.mjs', require: './index.cjs' }];
 const exportFallbacks: [string, unknown, string | undefined, string[]?][] = [
+	['refuses a missing require target even when import works', conditionalEntry, 'index.cjs', ['index.mjs']],
 	['checks the fallback after an invalid path', ['./dist/../index.js', './missing.js'], 'missing.js'],
 	['skips encoded parent segments', ['./dist/%2E%2e/index.js', './index.js'], undefined],
 	['skips encoded node_modules segments', ['./%4eode_modules/index.js', './index.js'], undefined],
@@ -1811,7 +1815,7 @@ test.each([
 	]);
 }, 60_000);
 
-test('bun pm pack in a real workspace publishes concrete catalog and workspace versions', async () => {
+test('the published Bun tarball resolves workspace dependencies and conditional exports', async () => {
 	world.npm.publish(npm, '1.0.0');
 	const { begun } = await released({ main: [npmId] }, bindingsLayout);
 	const { execution, identity } = started(begun, 'main');
@@ -1827,10 +1831,17 @@ test('bun pm pack in a real workspace publishes concrete catalog and workspace v
 			name: npm,
 			version: '1.1.0',
 			...npmMetadata,
-			main: 'index.js',
+			exports: {
+				'.': conditionalEntry,
+				'./rules/*': './rules/*.cjs',
+				'./rules/internal': null,
+			},
 			dependencies: { 'left-pad': 'catalog:', '@octo/core': 'workspace:*' },
 		}),
-		'bindings/js/index.js': 'module.exports = 1;\n',
+		'bindings/js/index.mjs': 'export default "esm";\n',
+		'bindings/js/index.cjs': 'module.exports = "cjs";\n',
+		'bindings/js/rules/public.cjs': 'module.exports = "public";\n',
+		'bindings/js/rules/internal.cjs': 'module.exports = "internal";\n',
 		'bindings/js/README.md': '# lint\n',
 		'bindings/js/LICENSE': licenseText,
 		'bun.lock': '{}\n',
@@ -1839,12 +1850,14 @@ test('bun pm pack in a real workspace publishes concrete catalog and workspace v
 		mkdirSync(join(workspace, path, '..'), { recursive: true });
 		writeFileSync(join(workspace, path), text);
 	}
-	let packed = '';
+	const installed = join(target, 'node_modules', npm);
 	const { result } = await publishing(identity, execution.id, {
 		run: (argv, options) => {
 			if (argv[0] !== 'npm') return command(argv, { ...options, cwd: join(workspace, options.cwd) });
+			expect(argv[1]).toBe('publish');
 			const published = argv[2] ?? '';
-			packed = Bun.spawnSync(['tar', '-xzOf', published, 'package/package.json']).stdout.toString();
+			mkdirSync(installed, { recursive: true });
+			execFileSync('tar', ['-xzf', published, '--strip-components=1', '-C', installed]);
 			world.npm.publish(
 				npm,
 				'1.1.0',
@@ -1857,7 +1870,24 @@ test('bun pm pack in a real workspace publishes concrete catalog and workspace v
 	});
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
 	expect(states(result.success)).toEqual([['pkg:npm/%40octo/lint@1.1.0', 'published']]);
-	expect(JSON.parse(packed).dependencies).toEqual({ 'left-pad': '1.3.0', '@octo/core': '2.3.4' });
+	const packed = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+	expect(packed.dependencies).toEqual({ 'left-pad': '1.3.0', '@octo/core': '2.3.4' });
+	expect(existsSync(join(installed, 'rules/internal.cjs'))).toBe(true);
+	const consumer = `\
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import lint from '@octo/lint';
+import rule from '@octo/lint/rules/public';
+const require = createRequire(import.meta.url);
+assert.equal(lint, 'esm');
+assert.equal(require('@octo/lint'), 'cjs');
+assert.equal(rule, 'public');
+assert.equal(require('@octo/lint/rules/public'), 'public');
+const excluded = { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' };
+await assert.rejects(import('@octo/lint/rules/internal'), excluded);
+assert.throws(() => require('@octo/lint/rules/internal'), excluded);
+`;
+	execFileSync('node', ['--input-type=module', '--eval', consumer], { cwd: target, timeout: 10_000 });
 }, 60_000);
 
 test('a directory entry or an extension file inside the directory never stands in for its index file', async () => {
