@@ -89,7 +89,7 @@ test('a retryable outcome retries until the queue budget ends, then fails', () =
 	expect(deliveryDecision({ state: 'delivered' }, 5)).toEqual({ kind: 'settle', record: { state: 'delivered' } });
 });
 
-test('a moved webhook receives the event once and Beepboop reads the 303 receipt with GET', async () => {
+test.each([301, 302, 303])('a successful GET after HTTP %i does not confirm webhook delivery', async status => {
 	const requests: unknown[] = [];
 	using server = Bun.serve({
 		hostname: '127.0.0.1',
@@ -104,21 +104,29 @@ test('a moved webhook receives the event once and Beepboop reads the 303 receipt
 					eventId: request.headers.get('Idempotency-Key'),
 					body: await request.json(),
 				});
-				return Response.redirect(new URL('/receipt', request.url), 303);
+				return Response.redirect(new URL('/receipt', request.url), status);
 			}
 			requests.push({ path, method: request.method, body: await request.text() });
-			return new Response(null, { status: 204 });
+			return new Response('OK');
 		},
 	});
-	const poster = fetchNotificationPoster(fetch);
-	expect(await Effect.runPromise(poster.post('http', new URL('/hook', server.url), payload))).toEqual({
-		kind: 'responded',
-		status: 204,
-	});
+	const hook = 'https://example.test/hook';
+	const result = await Effect.runPromise(send(
+		{
+			credentials: { reveal: () => Effect.succeed(hook) },
+			poster: fetchNotificationPoster((input, init) =>
+				fetch(String(input) === hook ? new URL('/hook', server.url) : input, init)
+			),
+			remainingLease: () => Effect.succeed(60_000),
+		},
+		delivery,
+		destination,
+	));
 	expect(requests).toEqual([
 		{ path: '/events', method: 'POST', eventId: payload.id, body: payload },
 		{ path: '/receipt', method: 'GET', body: '' },
 	]);
+	expect(result).toEqual({ state: 'failed', problem: { kind: 'http-status', status } });
 });
 
 test('the HTTP poster renders Slack messages and reports an unreachable endpoint', async () => {

@@ -5,6 +5,7 @@ import type { NotificationKind } from '@/domain/notification-kinds.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { DeliveryOutcome, NotificationDelivery, RevisedDestination } from '@/notifications/notification.ts';
 
+/** The status of the last POST carrying the event, even when a GET follows it. */
 export type PostResult = { readonly kind: 'responded'; readonly status: number } | { readonly kind: 'unreachable' };
 
 export interface NotificationPoster {

@@ -161,6 +161,49 @@ test('a delivery reads its destination credential as that notification destinati
 	expect(readers).toEqual([{ kind: 'notification', destination }]);
 });
 
+test.each([307, 308])('a redirected POST can confirm delivery after HTTP %i', async status => {
+	const requests: Request[] = [];
+	const { notifications, id, body } = await staged(async (input, init) => {
+		const request = new Request(input, init);
+		requests.push(request);
+		return requests.length === 1
+			? new Response(null, { status, headers: { Location: '/events' } })
+			: delivered();
+	});
+	await world.run(notifications.deliver(new FakeQueueMessage(body)));
+	expect(requests.map(request => [request.method, request.url, request.headers.get('Idempotency-Key')])).toEqual([
+		['POST', 'https://example.test/hook', 'event'],
+		['POST', 'https://example.test/events', 'event'],
+	]);
+	expect(await requests[1]?.json()).toEqual(
+		versionChanged('event', { registry: 'npm', name: 'widget' }, '1.0.0', '1.1.0'),
+	);
+	expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 1 });
+});
+
+test.each(['successful', 'unreachable'])(
+	'a %s receipt GET leaves the POST unconfirmed without retry',
+	async receipt => {
+		const methods: string[] = [];
+		const { notifications, id, body } = await staged(async (input, init) => {
+			const request = new Request(input, init);
+			methods.push(request.method);
+			if (methods.length === 1) return Response.redirect('https://example.test/receipt', 303);
+			if (receipt === 'successful') return new Response('OK');
+			throw new TypeError('receipt unavailable');
+		});
+		const message = new FakeQueueMessage(body);
+		await world.run(notifications.deliver(message));
+		expect(methods).toEqual(['POST', 'GET']);
+		expect(message.decision).toEqual({ kind: 'acked' });
+		expect(await latest(notifications, id)).toMatchObject({
+			state: 'failed',
+			attempts: 1,
+			problem: { kind: 'http-status', status: 303 },
+		});
+	},
+);
+
 test('a failed webhook request leaves the delivery pending for a retry', async () => {
 	const { notifications, id, body } = await staged(async () => {
 		throw new TypeError('fetch failed');
