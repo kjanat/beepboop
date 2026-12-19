@@ -36,7 +36,6 @@ jobs:
     uses: $/.github/workflows/test.yml
     with:
       ${{ insert }}: ${{ needs.plan.outputs }}
-      sourceSha: ${{ needs.plan.outputs.sourceSha }}
   publish:
     needs: [plan, test]
     if: >-
