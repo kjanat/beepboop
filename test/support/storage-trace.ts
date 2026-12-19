@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 
 const root = join(import.meta.dir, '../..');
 const worlds = new Map<string, number>();
@@ -71,10 +71,20 @@ export class StorageTrace {
 
 	finish(): void {
 		if (this.finished) return;
+		const filename = `${this.file.replaceAll('/', '-')}.trace`;
+		if (!/^test-flows-[\w.-]+\.test\.ts\.trace$/.test(filename)) {
+			throw new Error(`Invalid storage trace filename: ${JSON.stringify(filename)}`);
+		}
+		const directory = resolve(this.directory);
+		const directoryPrefix = directory.endsWith(sep) ? directory : directory + sep;
+		const tracePath = resolve(directory, filename);
+		if (!tracePath.startsWith(directoryPrefix)) {
+			throw new Error(`Storage trace path is outside ${directory}: ${tracePath}`);
+		}
 		this.finished = true;
-		mkdirSync(this.directory, { recursive: true });
+		mkdirSync(directory, { recursive: true });
 		appendFileSync(
-			join(this.directory, `${this.file.replaceAll('/', '-')}.trace`),
+			tracePath,
 			`\
 ## world ${this.world}
 ${this.lines.map(line => `${line}\n`).join('')}`,

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
@@ -48,6 +48,19 @@ function summary(randomized: number, differ: number, writes = 4): string {
 		`1 worlds, ${writes} writes compared, ${randomized} equal after renaming random tokens or equal to the second baseline run, ${differ} differ\n`;
 	return differ ? `${report}${differ} worlds wrote different storage\n` : report;
 }
+
+test('storage tracing rejects nonportable filenames before creating its output directory', () =>
+	inTemp(async temp => {
+		const directory = join(temp, 'traces');
+		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: directory }, async () => {
+			for (const file of ['test/flows/example:case.test.ts', 'test/flows/example\\case.test.ts']) {
+				const trace = startTrace(file);
+				expect(trace).toBeDefined();
+				expect(() => trace?.finish()).toThrow('Invalid storage trace filename');
+			}
+		});
+		expect(existsSync(directory)).toBe(false);
+	}));
 
 test('storage traces match across random tokens and report changed documents and write order', () =>
 	inTemp(async temp => {
