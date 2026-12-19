@@ -539,14 +539,16 @@ command again for the same configuration returns the existing backfill. Use
 ## Publish through Beepboop
 
 `actions/publish` publishes an execution's Cargo, PyPI and npm packages and
-tracks each one in Beepboop's publication ledger. Call it after `begin` and the
-checkout of `context.sourceSha`:
+tracks each one in Beepboop's publication ledger. In the same job as
+`actions/begin`, check out `context.sourceSha` and run the action without inputs.
 
 ```yaml
 - uses: kjanat/beepboop/actions/publish@v1
-  with:
-    execution-id: ${{ steps.beepboop.outputs.execution-id }}
 ```
+
+The action reads the execution ID set by `actions/begin`. You can also pass
+`execution-id` explicitly. You do not need a separate `actions/credentials`
+step to publish with a registry grant.
 
 Beepboop plans the binding's `publications`, or the stream's `packages` when
 the binding lists none. It hands out each package after the packages it depends
@@ -625,10 +627,16 @@ versions are also treated as accepted publications and migrated to `published`.
 | `failed-retryable` | The build, the publish or a dependency failed. The next run attempt retries it. |
 | `failed-permanent` | The registry lists a different digest.                                          |
 
-`credential-env` maps environment variables to granted aliases. The action fetches
-the values through the grant check and passes them to the publish command only.
-`NODE_AUTH_TOKEN` or `NPM_TOKEN` also authenticates npm to registry.npmjs.org.
-Without a credential, uv and npm use trusted publishing.
+After each npm or Cargo claim, Beepboop looks for a matching registry
+grant with write access to that package. It selects an unexpired token for
+the publish command only. Two packages in the same release can use different
+tokens, even on the same registry. This works for new and existing packages.
+
+An explicit `credential-env` mapping for the registry takes precedence.
+If no eligible write token is available, a bootstrap grant can supply one
+only after Beepboop verifies that the package name is unpublished. Otherwise
+the action leaves trusted publishing available. npm and uv can use OIDC
+directly. Generated Cargo workflows also try the crates.io authentication action.
 
 Claims for crates draw from the crates.io budget in
 [Paced publishing](#paced-publishing). The action waits for its crates.io slot.
@@ -1400,9 +1408,9 @@ with commas.
 | `--organizations`       | Exact npm organization names, such as `octo`.                                           |
 
 Package and organization permissions are independent. If two packages need
-different tokens for the same environment variable, use separate publishing
-operations or [select one target](../packages/actions/actions/credentials/README.md#select-one-target)
-in each step.
+different tokens for the same environment variable, [publish through Beepboop](#publish-through-beepboop)
+or [select one target](../packages/actions/actions/credentials/README.md#select-one-target)
+per command.
 
 When rotating a value, omit all policy flags to retain the previous policy.
 Supplying any policy flag replaces the full policy, so include every field
@@ -1452,11 +1460,11 @@ enrollment.
 
 ### Publish a new crate for the first time
 
-If npm or crates.io requires a token for the first publication, use a
-bootstrap grant. For each package, `actions/publish` requests a token by
-package URL. Beepboop checks that the current run holds an active claim for
-that package and verifies that the **package name** is absent from the
-registry. A new version of an existing package does not qualify.
+A registry write grant covers first and later publications. To allow only a
+first publication on npm or crates.io, use a bootstrap grant. Beepboop checks
+that the current run holds an active claim for that package and verifies that
+the **package name** is absent from the registry. A new version of an existing
+package does not qualify for bootstrap access.
 
 Store a token with permission to publish new packages. Record its actual
 permissions, substituting your package names in the command for your registry.

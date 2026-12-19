@@ -157,15 +157,20 @@ export class Vault {
 			return Object.fromEntries(entries);
 		});
 	}
-	private permissions(identity: RunIdentity, bootstrap?: BootstrapContext) {
+	private permissions(identity: RunIdentity, context?: BootstrapContext) {
 		return this.stores.grants.listRegistry(identity).pipe(
-			Effect.map(grants =>
-				grants.filter(grant =>
-					workflowGrantAllows(grant, identity)
-					&& (!grant.bootstrapOnly || (grant.bootstrapOnly.stream === bootstrap?.stream
-						&& grant.bootstrapOnly.operation === bootstrap.operation))
-				).map(grant => grant.registry)
-			),
+			Effect.map(grants => {
+				const regular: RegistryPermission[] = [], bootstrap: RegistryPermission[] = [];
+				for (const grant of grants) {
+					if (!workflowGrantAllows(grant, identity)) continue;
+					const scope = grant.bootstrapOnly;
+					if (!scope) regular.push(grant.registry);
+					else if (scope.stream === context?.stream && scope.operation === context.operation) {
+						bootstrap.push(grant.registry);
+					}
+				}
+				return { regular, bootstrap };
+			}),
 		);
 	}
 	private selectRegistry(
@@ -187,7 +192,7 @@ export class Vault {
 	}
 	registry(request: CredentialRequest, identity: RunIdentity): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const permissions = yield* this.permissions(identity);
+			const { regular: permissions } = yield* this.permissions(identity);
 			if (!permissions.some(permission => permits(permission, request))) {
 				return yield* forbidden('Registry access is not granted for this target and permission');
 			}
@@ -203,7 +208,7 @@ export class Vault {
 	): Effect.Effect<Record<string, string>, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const selected = (request: RegistryPermission) => !ecosystem || request.ecosystem === ecosystem;
-			const permissions = (yield* this.permissions(identity)).filter(selected);
+			const permissions = (yield* this.permissions(identity)).regular.filter(selected);
 			const plan = publications?.filter(selected);
 			for (const request of plan ?? []) {
 				if (!permissions.some(permission => permits(permission, request))) {
@@ -240,36 +245,38 @@ export class Vault {
 			return value;
 		});
 	}
-	bootstrap(
-		manager: RegistryManager,
-		id: string,
-		stream: string,
-		operation: string,
+	publication(
+		pkg: { manager: RegistryManager; id: string; name: string },
+		context: BootstrapContext,
 		identity: RunIdentity,
 		verify: Effect.Effect<boolean>,
-	): Effect.Effect<string | undefined, DomainError> {
+	): Effect.Effect<{ kind: 'token' | 'bootstrap'; value: string } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const request: CredentialRequest = {
-				ecosystem: manager,
-				access: 'write',
-				package: identityPackageName(releaseIdentity(id)),
-			};
+			const { manager, id, name } = pkg;
+			const { stream, operation } = context;
+			const request: CredentialRequest = { ecosystem: manager, access: 'write', package: name };
+			const matches = (permission: RegistryPermission) => permits(permission, request);
+			const { regular, bootstrap } = yield* this.permissions(identity, context);
+			if (regular.some(matches)) {
+				const value = yield* this.selectRegistry([request], regular, identity);
+				if (value) return { kind: 'token' as const, value };
+			}
 			const grants = yield* this.stores.grants.list({ repositoryId: identity.repositoryId });
 			const applicable = grants.filter(grant =>
 				isRuntimeGrant(grant) && grant.bootstrap?.manager === manager && grant.bootstrap.stream === stream
 				&& grant.bootstrap.packages.includes(id)
 				&& matchesRun(grant, operation, identity)
 			);
-			const context = { stream, operation };
-			const authorized = (permissions: readonly RegistryPermission[]) =>
-				permissions.some(permission => permits(permission, request));
-			if (!applicable.length && !authorized(yield* this.permissions(identity, context))) return undefined;
+			if (!applicable.length && !bootstrap.some(matches)) return undefined;
 			if (!(yield* verify)) return undefined;
 			// The registry lookup can take time. Resolve the grants again before selecting a value.
-			const permissions = yield* this.permissions(identity, context);
-			if (authorized(permissions)) {
-				const token = yield* this.selectRegistry([request], permissions, identity);
-				if (token) return token;
+			if (bootstrap.some(matches)) {
+				const current = yield* this.permissions(identity, context);
+				const approved = current.bootstrap.filter(matches);
+				if (approved.length) {
+					const value = yield* this.selectRegistry([request], [...current.regular, ...approved], identity);
+					if (value) return { kind: 'bootstrap' as const, value };
+				}
 			}
 			// Existing setup approvals name specific aliases and freeze the package IDs at approval time.
 			if (!applicable.length) return undefined;
@@ -295,7 +302,8 @@ export class Vault {
 			if (!selected && legacy.length > 1) return yield* forbidden('Multiple bootstrap aliases match this package');
 			const grant = selected?.grant ?? applicable.find(grant => grant.alias === legacy[0]?.alias);
 			if (!grant || !(yield* this.stores.grants.has(grant.id))) return undefined;
-			return (yield* this.open(grant.alias, runAttemptActor(identity), selected?.use ?? 'general')).value;
+			const { value } = yield* this.open(grant.alias, runAttemptActor(identity), selected?.use ?? 'general');
+			return { kind: 'bootstrap' as const, value };
 		});
 	}
 	deliverSecrets(

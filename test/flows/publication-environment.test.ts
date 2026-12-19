@@ -18,6 +18,7 @@ test('bootstrap credentials apply to the requested package only, including mixed
 		Effect.runPromise(publicationEnvironment(runner, { manager, purl }));
 	expect(await env('npm', 'pkg:npm/new@1')).toEqual({
 		NODE_AUTH_TOKEN: 'first-release',
+		NPM_TOKEN: 'first-release',
 		'npm_config_//registry.npmjs.org/:_authToken': 'first-release',
 	});
 	expect(await env('npm', 'pkg:npm/existing@2')).toEqual({});

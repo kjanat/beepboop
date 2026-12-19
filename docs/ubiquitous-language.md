@@ -778,11 +778,12 @@ raw file reads.
   - *Do not use* `/api/workflow/release` (deprecated alias)
 - **publish refs** The steps that plan, push and complete the version and alias tags.
   - *Code* `publishRefs` (`refs.ts`), modes `refs-plan`, `refs-complete`
-- **registry authentication** The environment variables returned by `actions/credentials` in its
-  `auth` output. Automatic requests use the bound execution's publication targets, a uniquely
+- **registry authentication** The credentials supplied to a registry command. `actions/publish`
+  resolves a write token separately for each claimed npm package or crate. `actions/credentials`
+  returns an `auth` environment for other commands using the bound execution's targets, a uniquely
   matched publishing workflow, or matching standalone registry grants. The `publisher` input
   chooses the variables for a specific tool.
-  - *Code* `credentialInputs` (`protocol.ts`), `publisherVariables` (`publisher-auth.ts`)
+  - *Code* `publicationEnvironment` (`publish.ts`), `credentialInputs` (`protocol.ts`), `registryVariables` (`publisher-auth.ts`)
 - **credential env** The map from environment variables to credential aliases for `actions/publish`.
   - *Code* `credentialEnvironmentInput` (`publish.ts`)
   - *Do not use* `credentials` input (deprecated alias)

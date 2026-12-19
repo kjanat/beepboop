@@ -164,7 +164,7 @@ export const credentialEndpoints = {
 				return yield* invalid('Request registry access separately from aliases and release credentials');
 			}
 			if (input.executionId === undefined) {
-				if (input.purl !== undefined) return yield* invalid('Package bootstrap requires an execution');
+				if (input.purl !== undefined) return yield* invalid('Package credentials require an execution');
 				yield* checkSuspension(context);
 				const vault = service.vault();
 				if (input.registry) {
@@ -187,15 +187,13 @@ export const credentialEndpoints = {
 				);
 				const values: Record<string, string> = {};
 				if (pkg.manager === 'npm' || pkg.manager === 'cargo') {
-					const token = yield* service.vault().bootstrap(
-						pkg.manager,
-						pkg.id,
-						execution.stream,
-						execution.operation,
+					const token = yield* service.vault().publication(
+						{ manager: pkg.manager, id: pkg.id, name: pkg.name },
+						{ stream: execution.stream, operation: execution.operation },
 						identity,
 						unpublishedPackage(pkg.manager, pkg.name, service.dependencies.transport),
 					);
-					if (token) values.bootstrap = token;
+					if (token) values[token.kind] = token.value;
 				}
 				return values;
 			}

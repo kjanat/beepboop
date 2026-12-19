@@ -328,17 +328,18 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 			env[name] = value;
 		}
 	}
-	// A bootstrap grant applies to one claimed package. Never reuse its value for the next package.
+	// Each claim can have a different token, even within the same registry.
 	if (pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, {
 			executionId: runner.executionId,
 			aliases: [],
 			purl: pkg.purl,
 		});
-		const { bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
-		if (bootstrap) {
-			yield* mask(bootstrap);
-			env[variables[0]] = bootstrap;
+		const { token, bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const value = token ?? bootstrap;
+		if (value) {
+			yield* mask(value);
+			for (const name of variables) env[name] = value;
 		}
 	}
 	const npm = env.NODE_AUTH_TOKEN ?? env.NPM_TOKEN;

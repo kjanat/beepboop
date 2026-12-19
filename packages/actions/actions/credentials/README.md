@@ -5,6 +5,10 @@ Use `actions/credentials` in a trusted GitHub Actions job with
 A workflow grant works without repository enrollment, a configuration
 file or a release execution.
 
+If you use `actions/publish`, skip this step. It selects a token for each
+claimed npm package or crate, including later releases. Use `actions/credentials`
+when you run a command such as `npm ci` or `cargo publish` yourself.
+
 ## Authenticate a registry step
 
 Store an existing registry token with its actual permissions. Grant the
@@ -58,7 +62,8 @@ They cannot narrow the permissions of an issued token.
 ### Select one target
 
 If two packages need different tokens for the same environment variable,
-run separate steps. You can override automatic selection for one step with
+`actions/publish` handles them in a single step. For separate commands,
+you can override automatic selection for one step with
 the optional `registry` input. Pass a JSON object with `ecosystem`, `access`
 and one `package` or `organization`. Omit `aliases` and `execution-id`.
 

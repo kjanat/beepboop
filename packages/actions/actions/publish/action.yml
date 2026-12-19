@@ -4,12 +4,12 @@ inputs:
   service:
     description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
   execution-id:
-    description: Execution ID from dispatch or the begin action
+    description: Execution ID from dispatch. Defaults to the execution set by actions/begin
     required: false
   credential-env:
     description: >-
       JSON object mapping environment variable names to granted credential aliases.
-      Explicit registry token mappings override automatic first-publish grants for npm and crates.io.
+      Explicit registry token mappings override automatic per-package authentication for npm and crates.io.
     default: "{}"
   credentials:
     description: Deprecated, use credential-env
