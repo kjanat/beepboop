@@ -58,7 +58,7 @@ jobs:
     needs: [plan, test]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
-      (needs.test.result == 'success' || (needs.plan.outputs.force == 'true' && needs.test.result == 'skipped'))
+      needs.test.result == case(needs.plan.outputs.force == 'true', 'skipped', 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
