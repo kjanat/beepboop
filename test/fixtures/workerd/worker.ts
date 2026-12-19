@@ -5,6 +5,8 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import { latestActionRef } from '@/github/repository-gateway.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { failure } from '@/server/failure.ts';
+import { interruptedRegistration, RegistrationCoordinator } from './registration.ts';
+export { RegistrationCoordinator };
 
 export class Probe extends DurableObject {
 	async check(kind: string): Promise<void> {
@@ -33,8 +35,12 @@ export class Probe extends DurableObject {
 }
 
 export default {
-	async fetch(request: Request, env: { PROBE: DurableObjectNamespace<Probe> }): Promise<Response> {
+	async fetch(
+		request: Request,
+		env: { PROBE: DurableObjectNamespace<Probe>; AUTOMATION: DurableObjectNamespace<RegistrationCoordinator> },
+	): Promise<Response> {
 		const kind = new URL(request.url).pathname.slice(1);
+		if (kind === 'registration') return interruptedRegistration(env.AUTOMATION.getByName('1'));
 		if (kind === 'action-ref') {
 			return Response.json(await Effect.runPromise(latestActionRef(platformFetch, 'actions/checkout')));
 		}

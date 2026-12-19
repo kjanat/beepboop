@@ -1,10 +1,13 @@
+import { mock } from 'bun:test';
 import { join } from 'node:path';
 import { transform } from '@astrojs/compiler-rs';
+import * as workers from '@root/test/support/cloudflare-workers.ts';
 import type { BunPlugin } from 'bun';
+import { plugin } from 'bun';
 
 const runtime = join(import.meta.dir, 'astro-runtime.ts');
 
-export const astroPlugin: BunPlugin = {
+const astroPlugin: BunPlugin = {
 	name: 'astro components',
 	setup(build) {
 		build.onLoad({ filter: /\.astro$/ }, async args => {
@@ -26,3 +29,9 @@ export const astroPlugin: BunPlugin = {
 		build.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
 	},
 };
+
+export function installAstroRuntime(): void {
+	mock.module('cloudflare:workers', () => workers);
+	mock.module('astro:middleware', () => ({ defineMiddleware: <T>(handler: T) => handler }));
+	plugin(astroPlugin);
+}

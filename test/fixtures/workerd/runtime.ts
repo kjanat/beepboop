@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { generateKeyPair } from 'micro509/keys';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response } from 'miniflare';
 import cloudflare from '../../../cloudflare.config.ts';
 
 const repository = 'https://github.com/actions/checkout.git';
 const advertisement = 'https://redirect-target.test/info/refs?service=git-upload-pack';
+const appKey = await generateKeyPair({ kind: 'rsa' });
 
 const runtime = new Miniflare(convertV4MiniflareOptions({
 	cf: false,
@@ -23,7 +25,16 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 	],
 	compatibilityDate: cloudflare.worker.compatibilityDate,
 	compatibilityFlags: cloudflare.worker.compatibilityFlags,
-	durableObjects: { PROBE: 'Probe' },
+	durableObjects: { PROBE: 'Probe', AUTOMATION: { className: 'RegistrationCoordinator', useSQLite: true } },
+	d1Databases: ['DB'],
+	bindings: {
+		OWNER_ID: '2',
+		GITHUB_APP_ID: '1',
+		GITHUB_APP_PRIVATE_KEY: await appKey.exportPkcs8Pem(),
+		VAULT_KEYS: JSON.stringify({ v1: Buffer.alloc(32, 7).toString('base64') }),
+		VAULT_ACTIVE_KEY: 'v1',
+		OPENAUTH_ISSUER: 'https://issuer.test',
+	},
 	outboundService: async request => {
 		if (request.url === `${repository}/info/refs?service=git-upload-pack`) {
 			return Response.redirect(advertisement, 302);
@@ -42,10 +53,15 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 	},
 }));
 try {
-	const responses = await Promise.all(['action-ref', 'precondition', 'upstream', 'defect', 'malformed'].map(async kind => {
-		const response = await runtime.dispatchFetch(`https://probe.test/${kind}`);
-		return { kind, status: response.status, body: await response.json() };
-	}));
+	await runtime.ready;
+	// Leave time for Miniflare to reap Workerd before the parent terminates Node.
+	const signal = AbortSignal.timeout(12_000);
+	const responses = await Promise.all(
+		['action-ref', 'precondition', 'upstream', 'defect', 'malformed', 'registration'].map(async kind => {
+			const response = await runtime.dispatchFetch(`https://probe.test/${kind}`, { signal });
+			return { kind, status: response.status, body: await response.json() };
+		}),
+	);
 	process.stdout.write(JSON.stringify(responses));
 } finally {
 	await runtime.dispose();
