@@ -16,8 +16,7 @@ These files in this repository define the behaviour:
   `schemas/v1.json` is generated from it and is served at
   `https://beepboop.kjanat.dev/schema/v1.json`.
 - `packages/domain/src/setup-choices-and-requests.ts` holds `setupChoicesSchema` for the choices file.
-- `docs/automation.md`, `docs/cli.md` and `docs/release-planning.md` explain
-  the behaviour.
+- `docs/cli.md` and `docs/release-planning.md` explain release setup and preparation.
 
 Read the schema file when a field here looks stale. The code wins over this
 skill. Read config files through `envctl redact`.

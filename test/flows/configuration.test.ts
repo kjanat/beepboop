@@ -134,13 +134,6 @@ test('rows written before typed diagnostics still read as blocking', async () =>
 	expect(plan.status).toBe(422);
 });
 
-function jsonBlocks(markdown: string): unknown[] {
-	return [...markdown.matchAll(/```json\n([\s\S]*?)```/g)].flatMap(([, body]) => {
-		const value: unknown = JSON.parse(body ?? 'null');
-		return typeof value === 'object' && value !== null && !Array.isArray(value) ? [value] : [];
-	});
-}
-
 const widgetSchema = looseStruct({
 	streams: looseStruct({
 		main: looseStruct({
@@ -160,9 +153,6 @@ async function shippedConfigurations(): Promise<unknown[]> {
 		['default', 'github-action', 'maintenance', 'npm', 'rust-workspace'].map(name => read(`presets/${name}.json`)),
 	);
 	return [await read('.github/beepboop.json'), ...presets, JSON.parse(widgetConfiguration('version-pr-merged')), {}];
-}
-async function documentedFragments(): Promise<unknown[]> {
-	return jsonBlocks(await Bun.file(new URL('docs/automation.md', root)).text());
 }
 
 test('parsing a parsed configuration returns it unchanged, and stored copies decode to the same value', async () => {
@@ -526,9 +516,6 @@ test('refresh blocks a prepare operation configured under workflows', async () =
 test('editors validate with the published schema and refuse what refresh refuses', async () => {
 	const published = new Validator(Result.getOrThrow(record(await Bun.file(schemaPath).json())), '2020-12', false);
 	for (const value of await shippedConfigurations()) expect(published.validate(value).errors).toEqual([]);
-	for (const value of await documentedFragments()) {
-		if (safeDecode(configurationSchema, value).success) expect(published.validate(value).errors).toEqual([]);
-	}
 	for (
 		const value of [
 			{ streams: { main: { workflows: { publish: { file: 'nested/publish.yml' } } } } },

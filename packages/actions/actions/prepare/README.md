@@ -75,6 +75,6 @@ version pull request or a direct commit according to the stream setting.
 | -------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `result` | JSON from `submit` or `combined`, with `kind`, `url`, and `head` for a commit or pull request, or `{"unchanged":true}`. |
 
-See [begin](../begin/README.md) for execution context and
-[Release automation](https://github.com/kjanat/beepboop/blob/master/docs/automation.md) for preparation and
-version landing.
+See [begin](../begin/README.md) for the execution context and
+[release planning](https://github.com/kjanat/beepboop/blob/master/docs/release-planning.md)
+for how Beepboop prepares a pull request or direct commit.

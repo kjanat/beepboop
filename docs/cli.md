@@ -86,7 +86,7 @@ stops, and merging it publishes the release. A failing check or a refused bump
 ends the command with exit code 1 and the reason. The command polls every 5 seconds for at most 60 minutes. After that it stops
 following with exit code 1, and the release goes on in Beepboop. `--json` prints the started
 release and returns at once. Spinners and progress bars stay off when the
-output is not a terminal, and `NO_COLOR` turns off the colors and links. See [Start a release](automation.md#start-a-release).
+output is not a terminal, and `NO_COLOR` turns off the colors and links.
 
 For a managed stream that stores its version only in `versionFiles`, the CLI
 can start publication when the release workflow publishes a matching version
@@ -168,7 +168,7 @@ preparation whose plan changed. `executions publish` names one reviewed commit. 
 checks fail, and the audit log records each failure it overrode. `--force`
 cannot publish a version whose tag already targets another commit, unless the
 release takes over the tag of an earlier release of that version that published
-nothing. See [Version selection and release refs](automation.md#version-selection-and-release-refs). `executions cancel` cancels the operation and its running
+nothing. `executions cancel` cancels the operation and its running
 workflow. `executions recover` reconciles by default. Pass
 `--action retry` to retry. The server applies its usual publishing and
 dispatch rules. `--action redispatch` runs the current workflow of the default
@@ -178,8 +178,7 @@ Other operations print their current state and return immediately.
 For unpublished releases with conflicting tags, use `--action redispatch-anyway` to leave tags unchanged or
 `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve moving the
 listed tags at publication. Review the targets and use the conflict response's
-`problem.actual` value from `--json` as the snapshot. See
-[Publish through Beepboop](automation.md#publish-through-beepboop).
+`problem.actual` value from `--json` as the snapshot.
 `executions checks` resolves a release that its checks stop: `--choice rerun` reruns
 the failed checks and waits, `skip` releases it without them, and `always`
 switches them off for the stream.
@@ -189,8 +188,7 @@ with `packageTags`, such as `svg-data-v1.2.3` beside `v1.2.3`. It reads the
 current checkout's repository like `release`, prints the missing tags and asks
 before it creates them. `--dry-run` only prints, `--yes` skips the question, and
 `--json` prints the rows. Only packages the registry lists at that version get
-a tag, and existing tags never move. See
-[Package tags](automation.md#package-tags).
+a tag, and existing tags never move.
 
 Independent monorepo releases take a JSON plan, described in
 [release planning](release-planning.md):
@@ -234,7 +232,8 @@ file changed before the merge, or when no value is stored under the name.
 to first publications through `actions/publish`. The alias can have any name.
 `secrets list` shows the stream, operation and registry for these grants.
 Beepboop retires them after verifying trusted publishing for all covered
-packages. See [first publication](automation.md#publish-a-new-crate-for-the-first-time).
+packages. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
+for how the publish action selects a token.
 
 Without `--bootstrap`, grants stay in place until revoked. Ordinary runtime
 grants require the alias in the stream's `credentials` list in `.github/beepboop.json`.

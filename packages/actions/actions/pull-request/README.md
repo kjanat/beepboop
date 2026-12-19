@@ -81,6 +81,3 @@ ownership of the branch. On an eligible `pull_request` run, check out the
 head branch with `ref: ${{ github.head_ref }}`. The default pull request merge
 checkout is refused. Use at most 500 changed paths, 10 MiB per blob and
 50 MiB of blob contents in total.
-
-See [Pull request from a workflow](https://github.com/kjanat/beepboop/blob/master/docs/automation.md#pull-request-from-a-workflow)
-for the branch reconciliation details.
