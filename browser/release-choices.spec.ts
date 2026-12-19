@@ -88,6 +88,16 @@ async function publish(page: Page, name: string | RegExp) {
 	return request.postDataJSON();
 }
 
+test('a dispatch during page load removes obsolete approval controls', async ({ page }) => {
+	await approval(page, 'automatic', {
+		stale: true,
+		pending: [],
+		failed: [],
+		blocked: ['This release is not waiting for you to publish it'],
+	});
+	await expect(page.locator('form[data-action="publish"]')).toHaveCount(0);
+});
+
 test('an automatic release links to a running check without offering to force publication', async ({ page }) => {
 	await approval(page, 'automatic', { pending: [running], failed: [], blocked: [] });
 	const status = page.locator('.approval-status');

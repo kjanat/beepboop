@@ -1,3 +1,4 @@
+import { Array as Arr } from 'effect';
 import type { Status, Tone } from '@/contract/views.ts';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
@@ -19,6 +20,7 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
+import { releaseScope } from '@/release/domain/cancellation.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
@@ -37,6 +39,45 @@ export function isReleaseExecution(execution: Execution): boolean {
 		)
 		|| (execution.refNamespace === 'tags' && execution.version !== undefined
 			&& execution.workflow?.publications === undefined);
+}
+
+export function dashboardRuns(executions: readonly Execution[]) {
+	const history = new Set<Execution>();
+	const completed = new Set<Execution>();
+	const versioned = executions.filter(run => run.version && !run.releaseSet && !run.releaseStopScope);
+	for (const runs of Object.values(Arr.groupBy(versioned, releaseScope))) {
+		if (runs.some(run => run.stopProgress)) continue;
+		const original = runs.sort((a, b) => byAge(b, a)).find(run =>
+			run.operation === releaseOperation && run.state === 'succeeded'
+		);
+		const required = original?.configuration.streams[original.stream]?.mustPublish;
+		if (!original || !required?.length) continue;
+		const successful = runs.filter(run => run.state === 'succeeded');
+		const published = successful.filter(run => run.sourceSha === original.sourceSha)
+			.flatMap(run => run.publications.filter(entry => entry.outcome === 'succeeded'));
+		if (
+			!required.every(id =>
+				published.some(entry => entry.version === original.version && matchesPublication(id, entry))
+			)
+		) continue;
+		const retries = runs.filter(run => run.state !== 'succeeded');
+		if (!retries.some(run => run.operation === releaseOperation)) continue;
+		const commits = new Set(successful.map(run => run.sourceSha));
+		if (
+			!retries.every(run =>
+				run.createdAt > original.createdAt && !commits.has(run.sourceSha)
+				&& run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
+				&& run.publications.every(entry => entry.outcome === 'cancelled' || entry.outcome === 'skipped')
+			)
+		) continue;
+		for (const retry of retries) history.add(retry);
+		for (const run of successful) completed.add(run);
+	}
+	// A release-wide stop also marks already successful runs and rewrites their update times.
+	const current = executions.filter(run => !history.has(run)).map(run =>
+		completed.has(run) && run.releaseCancelledBy ? { ...run, releaseCancelledBy: undefined } : run
+	);
+	return { current, history };
 }
 
 function byWorkflowRun(a: Execution, b: Execution): number {

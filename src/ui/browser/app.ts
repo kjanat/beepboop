@@ -488,7 +488,8 @@ each('form[data-action="publish"]', form =>
 		yield* Effect.forkDetach(
 			api(routes.executionsApprovalReadiness, { id }).pipe(
 				Effect.matchCause({
-					onSuccess: ({ pending, failed, blocked }) => {
+					onSuccess: ({ pending, failed, blocked, stale }) => {
+						if (stale) return form.remove();
 						if (blocked.length) {
 							status?.replaceChildren(...blocked.map(text => node('li', text)));
 							if (approve) approve.hidden = true;
@@ -533,7 +534,7 @@ each('form[data-action="publish"]', form =>
 				Effect.ensuring(Effect.sync(() => {
 					if (approve) approve.disabled = Boolean(approve.hidden);
 				})),
-				Effect.andThen(report(releaseCheckControls(form), form)),
+				Effect.andThen(() => form.isConnected ? report(releaseCheckControls(form), form) : Effect.void),
 			),
 		);
 	}));
