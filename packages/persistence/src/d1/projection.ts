@@ -25,7 +25,10 @@ export interface CompletionMetadata {
 	readonly at: number | null;
 }
 export interface ProjectionRules {
-	readonly executionState: (document: string) => ExecutionState | undefined;
+	readonly execution: (
+		document: string,
+		revision: number | null,
+	) => { state: ExecutionState; attempt: string } | undefined;
 	readonly completion: (document: string, repositoryId: number) => CompletionMetadata | undefined;
 }
 
@@ -42,17 +45,22 @@ export class ProjectionStore {
 	}
 	private upsert(row: Projection): SqlStatement {
 		if (row.entity === 'execution') {
-			const state = this.rules.executionState(row.document) ?? row.state;
+			const metadata = this.rules.execution(row.document, row.revision);
 			return this.db.statement(
-				'INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision) VALUES(?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET repository_id=excluded.repository_id,state=excluded.state,state_version=1,state_revision=excluded.state_revision,document=excluded.document,updated_at=excluded.updated_at,revision=excluded.revision WHERE executions.revision IS NULL OR excluded.revision>executions.revision',
+				`INSERT INTO executions(id,repository_id,state,document,updated_at,revision,state_version,state_revision,attempt)
+				 VALUES(?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO UPDATE SET
+				 repository_id=excluded.repository_id,state=excluded.state,state_version=1,state_revision=excluded.state_revision,
+				 document=excluded.document,updated_at=excluded.updated_at,revision=excluded.revision,attempt=excluded.attempt
+				 WHERE executions.revision IS NULL OR excluded.revision>executions.revision`,
 			).bind(
 				row.id,
 				row.repositoryId,
-				state,
+				metadata?.state ?? row.state,
 				row.document,
 				row.updatedAt,
 				row.revision,
 				row.revision,
+				metadata?.attempt ?? '{}',
 			);
 		}
 		if (row.entity === 'release') {

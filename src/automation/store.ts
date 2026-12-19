@@ -11,7 +11,7 @@ import { GateSkipStore } from '@/persistence/d1/gate-skips.ts';
 import { SetupDocumentStore } from '@/persistence/d1/setup-documents.ts';
 import type { CompletionCandidate } from '@/release/adapters/d1/completions.ts';
 import { CompletionStore } from '@/release/adapters/d1/completions.ts';
-import type { ExecutionQueryFilter } from '@/release/adapters/d1/execution-store.ts';
+import type { ExecutionPage, ExecutionQueryFilter } from '@/release/adapters/d1/execution-store.ts';
 import { ExecutionStore } from '@/release/adapters/d1/execution-store.ts';
 import type { ActivityEntry } from '@/release/domain/execution/types.ts';
 
@@ -57,6 +57,9 @@ export class Store {
 	}
 	readExecutions(repositoryId?: number, linkedId?: string) {
 		return this.executionStore.readExecutions(repositoryId, linkedId);
+	}
+	attemptEvidence(page: ExecutionPage) {
+		return this.executionStore.attemptEvidence(page);
 	}
 	activity(): Effect.Effect<ActivityEntry[], DomainError> {
 		return this.auditLog.recent();

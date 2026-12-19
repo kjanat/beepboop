@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter } from 'effect';
+import { Result, Schema, SchemaGetter } from 'effect';
 import { approvalCheck } from '@/domain/approval-readiness.ts';
 import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
@@ -10,7 +10,7 @@ import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
-import { identityOf, packageId } from '@/domain/package-identity.ts';
+import { identityOf, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { autoMergeSchema, preparationResultSchema } from '@/domain/preparation-result.ts';
@@ -27,7 +27,7 @@ import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
@@ -231,12 +231,17 @@ const storedReleaseSet = mutableStruct({
 	mustPublish: Schema.optional(strings),
 	required: Schema.optional(strings),
 });
+const manifestTargetId = refined(
+	Schema.String,
+	id => Result.isSuccess(Result.try(() => selectorKey(id))),
+	'Invalid manifest package identifier',
+);
 const executionFields = {
 	releaseCancelledBy: Schema.optional(storedActor),
 	stopProgress: Schema.optional(releaseStopProgress),
 	releaseStopScope: Schema.optional(Schema.String),
 	manifestVersions: Schema.optional(strings),
-	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: Schema.String, version: Schema.String }))),
+	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: manifestTargetId, version: Schema.String }))),
 	preparation: Schema.optional(preparationSchema),
 	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),
