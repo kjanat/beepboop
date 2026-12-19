@@ -29,7 +29,7 @@ function processRunning(pid: number): boolean {
 	}
 }
 
-export function removeRuntimeBundlesOfEndedProcesses(directory: string): void {
+function removeRuntimeBundlesOfEndedProcesses(directory: string): void {
 	for (const entry of readdirSync(directory)) {
 		const pid = Number(entry.slice(runtimeBundlePrefix.length));
 		if (!entry.startsWith(runtimeBundlePrefix) || !Number.isSafeInteger(pid) || processRunning(pid)) continue;
