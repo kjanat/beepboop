@@ -13,7 +13,6 @@ export function fetchNotificationPoster(request: Fetcher): NotificationPoster {
 			fromPromise(signal =>
 				request(url, {
 					method: 'POST',
-					redirect: 'manual',
 					signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(notificationTimeout, remainingLease))]),
 					headers: {
 						'Content-Type': 'application/json',

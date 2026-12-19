@@ -55,7 +55,6 @@ function fetchKeys(url: URL, transport: Fetcher) {
 			try: signal =>
 				transport(url, {
 					headers: { accept: 'application/json' },
-					redirect: 'manual',
 					credentials: 'omit',
 					signal,
 				}).then(response => {

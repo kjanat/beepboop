@@ -27,8 +27,8 @@ The CLI keeps one credential per server. It writes the file atomically with mode
 `~/.local/state/beepboop`. The server stores only a hash of the session token.
 
 Every command accepts `--server https://beepboop.kjanat.dev` and reads
-`BEEPBOOP_SERVER`. Plain HTTP works only for localhost. The CLI refuses
-redirects on requests that carry credentials.
+`BEEPBOOP_SERVER`. The server URL must use HTTPS except on localhost.
+The CLI follows HTTP redirects, including during sign-in.
 
 Repository and execution lists print tables. Add `--json` to get the full API records.
 Plans and other structured responses print as JSON. Every command has `--help`.

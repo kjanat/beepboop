@@ -85,7 +85,6 @@ export class Client {
 					method: request.method,
 					headers: bearerHeaders(session.token),
 					...(request.body === undefined ? {} : { body: request.body }),
-					redirect: 'error',
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
 				})
 			).pipe(Effect.tap(warnOutage));

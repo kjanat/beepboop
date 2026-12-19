@@ -25,7 +25,6 @@ export function login(
 					fetch(`${client.origin}/auth/cli/token`, {
 						method: 'POST',
 						body: verifier,
-						redirect: 'error',
 						signal: AbortSignal.any([signal, interruption]),
 					})
 				),

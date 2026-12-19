@@ -23,6 +23,19 @@ const request = (kid = 'current', signal?: AbortSignal): JwsKeyRequest => ({
 	...(signal ? { signal } : {}),
 });
 
+test('the resolver loads signing keys after the issuer moves its key set', async () => {
+	using server = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		routes: {
+			'/.well-known/jwks': request => Response.redirect(new URL('/keys', request.url), 301),
+			'/keys': () => Response.json(document()),
+		},
+	});
+	const resolver = Effect.runSync(remoteKeys(new URL(endpoint.pathname, server.url), fetch));
+	expect((await resolver(request())).ok).toBe(true);
+});
+
 test('unknown signing keys refresh after the successful-fetch cooldown', async () => {
 	const clock = spyOn(Date, 'now').mockReturnValue(1_000_000);
 	try {

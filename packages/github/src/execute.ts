@@ -43,7 +43,7 @@ export class GitHubRejection extends DomainError {
 export const makeGitHubClient = Effect.fnUntraced(
 	function*(
 		transport: Fetcher,
-		{ timeoutMs = 20_000, followRedirects = true, ...options }: GitHubOptions & { timeoutMs?: number } = {},
+		{ timeoutMs = 20_000, ...options }: GitHubOptions & { timeoutMs?: number } = {},
 		auth?: GitHubAuth,
 	) {
 		const clientOptions: GitHubOptions = {
@@ -51,13 +51,9 @@ export const makeGitHubClient = Effect.fnUntraced(
 			apiVersion: githubApiVersion,
 			userAgent: githubUserAgent,
 			headers: { 'content-type': 'application/json' },
-			followRedirects,
 			decodeErrorBody: boundedErrorBody({ maxBytes: 8192, timeout: '2 seconds' }),
 			...options,
-			fetch: yield* scopedFetch(
-				followRedirects ? (input, init) => transport(input, { ...init, redirect: 'follow' }) : transport,
-				timeoutMs,
-			),
+			fetch: yield* scopedFetch((input, init) => transport(input, { ...init, redirect: 'follow' }), timeoutMs),
 		};
 		if (typeof auth === 'object') return (yield* makeApp({ ...auth, clientOptions })).client;
 		return yield* makeGitHub({ ...clientOptions, auth: auth || options.auth });
