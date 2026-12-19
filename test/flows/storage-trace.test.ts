@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryStorage } from '@root/test/support/do-storage.ts';
 import { withEnvironment } from '@root/test/support/process.ts';
 import { startTrace, testFile } from '@root/test/support/storage-trace.ts';
+import { epoch, World } from '@root/test/support/world.ts';
 import { cliToken } from '@/auth/session-secrets.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -48,6 +49,32 @@ function summary(randomized: number, differ: number, writes = 4): string {
 		`1 worlds, ${writes} writes compared, ${randomized} equal after renaming random tokens or equal to the second baseline run, ${differ} differ\n`;
 	return differ ? `${report}${differ} worlds wrote different storage\n` : report;
 }
+
+test('storage tracing rejects nonportable filenames before creating its output directory', () =>
+	inTemp(async temp => {
+		const directory = join(temp, 'traces');
+		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: directory }, async () => {
+			for (const file of ['test/flows/example:case.test.ts', 'test/flows/example\\case.test.ts']) {
+				const trace = startTrace(file);
+				expect(trace).toBeDefined();
+				expect(() => trace?.finish()).toThrow('Invalid storage trace filename');
+			}
+		});
+		expect(existsSync(directory)).toBe(false);
+	}));
+
+test('a world cleans up when trace publication fails', () =>
+	inTemp(async temp => {
+		await withEnvironment({ BEEPBOOP_STORAGE_TRACE: temp }, async () => {
+			const originalFetch = globalThis.fetch;
+			const world = await World.create('test/flows/example:case.test.ts');
+			const { object: coordinator } = world.coordinators.instance('1');
+			await expect(world.dispose()).rejects.toThrow('Invalid storage trace filename');
+			expect(globalThis.fetch).toBe(originalFetch);
+			expect(Date.now()).not.toBe(epoch);
+			await expect(coordinator.exportJournal()).rejects.toThrow('ManagedRuntime disposed');
+		});
+	}));
 
 test('storage traces match across random tokens and report changed documents and write order', () =>
 	inTemp(async temp => {
