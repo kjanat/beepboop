@@ -7,11 +7,12 @@ export const registryVariables = {
 } as const satisfies Record<LedgerManager, readonly string[]>;
 
 /** A workflow chooses a tool, never the environment variable that receives the token. */
-export function publisherAuth(tool: string) {
+export function publisherAuth(tool: string | undefined) {
 	switch (tool) {
 		case 'cargo':
+			return { ecosystem: 'cargo', variables: registryVariables.cargo } as const;
 		case 'npm':
-			return { ecosystem: tool, variables: registryVariables[tool] } as const;
+			return { ecosystem: 'npm', variables: registryVariables.npm } as const;
 		case 'bun':
 			return { ecosystem: 'npm', variables: ['NPM_CONFIG_TOKEN'] } as const;
 	}

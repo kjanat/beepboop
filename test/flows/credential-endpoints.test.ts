@@ -246,6 +246,8 @@ test('the credentials action masks registry tokens and returns step-scoped publi
 		[identity, npm, cargo, JSON.stringify(cargo).slice(1, -1)].map(value => `::add-mask::${value}`),
 	);
 	expect(automatic.environment).toBe('');
+	const node = await credentials({ PUBLISHER: 'npm' }, { ...auth, ecosystem: 'npm' }, { npm });
+	expect(node.outputs).toEqual({ auth: JSON.stringify({ NODE_AUTH_TOKEN: npm, NPM_TOKEN: npm }) });
 	const bun = await credentials({ PUBLISHER: 'bun' }, { ...auth, ecosystem: 'npm' }, { npm });
 	expect(bun.outputs).toEqual({ auth: JSON.stringify({ NPM_CONFIG_TOKEN: npm }) });
 	const begun = await credentials(

@@ -128,7 +128,7 @@ function publication(value: unknown, now: number): Result.Result<unknown, Invali
 
 export function credentialInputs(environment: Environment) {
 	return Result.gen(function*() {
-		const publisher = environment.PUBLISHER ? publisherAuth(environment.PUBLISHER) : undefined;
+		const publisher = publisherAuth(environment.PUBLISHER);
 		if (environment.PUBLISHER && !publisher) return yield* refuse('Unsupported publisher');
 		const variables: Record<string, readonly string[]> = {};
 		if (environment.REGISTRY) {
@@ -153,11 +153,8 @@ export function credentialInputs(environment: Environment) {
 				...(executionId ? { executionId } : {}),
 				...(publisher ? { ecosystem: publisher.ecosystem } : {}),
 			};
-			if (publisher) variables[publisher.ecosystem] = publisher.variables;
-			else {
-				variables.npm = registryVariables.npm;
-				variables.cargo = registryVariables.cargo;
-			}
+			if (publisher?.ecosystem !== 'cargo') variables.npm = publisher?.variables ?? registryVariables.npm;
+			if (publisher?.ecosystem !== 'npm') variables.cargo = registryVariables.cargo;
 			return { body, variables };
 		}
 		if (publisher) return yield* refuse('Use aliases without a publisher');
