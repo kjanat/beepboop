@@ -161,7 +161,7 @@ test('a push waits for Deploy Site / publish and dispatches the release once tha
 		stale: true,
 		pending: [],
 		failed: [],
-		blocked: [],
+		blocked: ['This release is not waiting for you to publish it'],
 	});
 	const history = (await releaseExecutions(api)).find(execution => execution.id === id)?.waitedChecks;
 	expect(history).toEqual([{
