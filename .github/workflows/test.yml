@@ -27,6 +27,4 @@ jobs:
         run: git apply --allow-empty "${RUNNER_TEMP}/prepare.patch"
       - uses: kjanat/mise-action@v6
       - run: bun install ${{ case(inputs.patch == '', '--frozen-lockfile', '') }}
-      - run: bun run test --shard="${SHARD}"
-        env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

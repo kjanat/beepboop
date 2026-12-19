@@ -20,8 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       patch: prepare-${{ github.run_attempt }}
-      force: ${{ fromJSON(steps.release.outputs.context).force }}
-      sourceSha: ${{ fromJSON(steps.release.outputs.context).sourceSha }}
+      ${{ insert }}: ${{ fromJSON(steps.release.outputs.context) }}
     steps:
       - &begin
         uses: kjanat/beepboop/actions/begin@v1
@@ -52,8 +51,7 @@ jobs:
     permissions: { contents: read }
     uses: $/.github/workflows/test.yml
     with:
-      sourceSha: ${{ needs.plan.outputs.sourceSha }}
-      patch: ${{ needs.plan.outputs.patch }}
+      ${{ insert }}: ${{ needs.plan.outputs }}
   prepare:
     needs: [plan, test]
     if: >-
