@@ -1,10 +1,11 @@
-import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { generateKeyPair } from 'micro509/keys';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response } from 'miniflare';
 import cloudflare from '../../../cloudflare.config.ts';
 
 const repository = 'https://github.com/actions/checkout.git';
 const advertisement = 'https://redirect-target.test/info/refs?service=git-upload-pack';
+const appKey = await generateKeyPair({ kind: 'rsa' });
 
 const runtime = new Miniflare(convertV4MiniflareOptions({
 	cf: false,
@@ -29,10 +30,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 	bindings: {
 		OWNER_ID: '2',
 		GITHUB_APP_ID: '1',
-		GITHUB_APP_PRIVATE_KEY: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
-			type: 'pkcs8',
-			format: 'pem',
-		}),
+		GITHUB_APP_PRIVATE_KEY: await appKey.exportPkcs8Pem(),
 		VAULT_KEYS: JSON.stringify({ v1: Buffer.alloc(32, 7).toString('base64') }),
 		VAULT_ACTIVE_KEY: 'v1',
 		OPENAUTH_ISSUER: 'https://issuer.test',

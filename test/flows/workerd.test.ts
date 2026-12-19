@@ -10,7 +10,7 @@ test('Beepboop resolves action refs, translates RPC errors and cancels registrat
 		conditions: ['workerd'],
 		external: ['cloudflare:workers', 'node:*', '*.wasm'],
 	});
-	expect(built.success).toBe(true);
+	if (!built.success) throw new AggregateError(built.logs, 'Workerd bundle failed');
 	const output = built.outputs[0];
 	if (!output) throw new Error('Worker fixture bundle was not emitted');
 	const stdout = await Effect.runPromise(
@@ -19,6 +19,10 @@ test('Beepboop resolves action refs, translates RPC errors and cancels registrat
 		}).pipe(Effect.timeout('30 seconds')),
 	);
 	const responses: unknown = JSON.parse(stdout);
+	const internalError = {
+		error: expect.stringMatching(/^Internal error /),
+		problem: { code: 'internal', incident: expect.any(String) },
+	};
 	expect(responses).toEqual([
 		{ kind: 'action-ref', status: 200, body: 'actions/checkout@v7' },
 		{
@@ -39,22 +43,8 @@ test('Beepboop resolves action refs, translates RPC errors and cancels registrat
 			status: 502,
 			body: { error: 'Registry lookup failed', problem: { code: 'upstream', service: 'registry', retryable: true } },
 		},
-		{
-			kind: 'defect',
-			status: 500,
-			body: {
-				error: expect.stringMatching(/^Internal error /),
-				problem: { code: 'internal', incident: expect.any(String) },
-			},
-		},
-		{
-			kind: 'malformed',
-			status: 500,
-			body: {
-				error: expect.stringMatching(/^Internal error /),
-				problem: { code: 'internal', incident: expect.any(String) },
-			},
-		},
+		{ kind: 'defect', status: 500, body: internalError },
+		{ kind: 'malformed', status: 500, body: internalError },
 		{
 			kind: 'registration',
 			status: 200,

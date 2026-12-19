@@ -52,8 +52,11 @@ export class RegistrationCoordinator extends AutomationCoordinator {
 					});
 				case '/repos/octo/widget/actions/runs/42': {
 					// A late successful GitHub response must not bind an interrupted registration.
+					const signal = init?.signal;
+					if (!signal) throw new Error('GitHub run lookup received no cancellation signal');
+					signal.throwIfAborted();
 					this.#reading.resolve();
-					await new Promise<void>(resolve => init?.signal?.addEventListener('abort', () => resolve(), { once: true }));
+					await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
 					this.#interrupted = true;
 					return Response.json({
 						id: 42,
