@@ -52,7 +52,8 @@ jobs:
     permissions: { contents: read }
     uses: $/.github/workflows/test.yml
     with:
-      ${{ insert }}: ${{ needs.plan.outputs }}
+      sourceSha: ${{ needs.plan.outputs.sourceSha }}
+      patch: ${{ needs.plan.outputs.patch }}
   prepare:
     needs: [plan, test]
     if: >-
