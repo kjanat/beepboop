@@ -7,7 +7,7 @@ import { emit } from '@/cli/render/output.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
 import { managerNames } from '@/domain/catalog.ts';
-import type { WorkflowGrantTarget } from '@/domain/credential-grants.ts';
+import type { RegistryGrantTarget, WorkflowGrantTarget } from '@/domain/credential-grants.ts';
 import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import { credentialExpired } from '@/domain/credential-policy.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
@@ -154,12 +154,19 @@ export function executionView(out: Out, execution: ExecutionView) {
 	});
 }
 
-export function workflowGrantUse({ workflow, ref, environment, secretName, bootstrapOnly }: WorkflowGrantTarget) {
+export function workflowGrantUse(target: WorkflowGrantTarget | RegistryGrantTarget) {
+	const { workflow, ref, environment } = target;
 	const use: string[] = [];
-	if (bootstrapOnly) {
-		use.push(`${bootstrapOnly.stream}/${bootstrapOnly.operation} ${bootstrapOnly.manager} bootstrap only`);
-	}
-	if (secretName) use.push(`GitHub secret ${secretName}`);
+	if ('registry' in target) {
+		const { registry, bootstrapOnly } = target;
+		const resource = registry.scope
+			? `scope ${registry.scope}`
+			: registry.organization
+			? `organization ${registry.organization}`
+			: `package ${registry.package}`;
+		use.push(`${registry.ecosystem} ${registry.access} ${resource}`);
+		if (bootstrapOnly) use.push(`${bootstrapOnly.stream}/${bootstrapOnly.operation} bootstrap only`);
+	} else if (target.secretName) use.push(`GitHub secret ${target.secretName}`);
 	if (workflow) use.push(workflow);
 	if (!use.length) use.push('all workflows');
 	if (ref) use.push(ref);
@@ -225,6 +232,17 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 						delivery: bootstrap ? `runtime (${bootstrap.manager} bootstrap)` : row.delivery,
 					};
 				}),
+			);
+		}
+		if (view.registryGrants.length) {
+			section(out, 'Registry grants');
+			table(
+				out,
+				view.registryGrants.map(row => ({
+					grant: look.id(row.id),
+					repository: row.repository,
+					permission: workflowGrantUse(row),
+				})),
 			);
 		}
 	});

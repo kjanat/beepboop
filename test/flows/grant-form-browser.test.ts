@@ -31,6 +31,18 @@ const html = await (await experimental_AstroContainer.create()).renderToString(d
 			repositories: [],
 			secrets: [{ alias, version: 1, createdAt: 1 }, { alias: 'registry', version: 3, createdAt: 1, policy }],
 			grants: [{ ...scope, id: 'owner-grant' }, { ...scope, alias: 'registry', id: 'prior-owner-grant' }],
+			registryGrants: [{
+				id: 'registry-grant',
+				ownerId: 7,
+				repositoryId: 42,
+				repository: 'owner/tools',
+				registry: { ecosystem: 'npm', access: 'write', scope: '@team' },
+				workflow: 'publish.yml',
+				ref: 'refs/heads/main',
+				environment: 'production',
+				bootstrapOnly: { stream: 'stable', operation: 'publish' },
+				delivery: 'runtime',
+			}],
 			deliveries: [],
 		},
 	},
@@ -94,6 +106,7 @@ spyOn(globalThis, 'fetch').mockImplementation(
 	Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
 		requests.push({ path: String(input), body: JSON.parse(String(init?.body)) });
 		if (input === '/api/credentials/replace') return Response.json({ version: 4 });
+		if (input === '/api/credentials/rename') return Response.json({ renamed: true });
 		const result = input === '/api/grants/revoke' ? { revoked: true } : { granted: true };
 		return Response.json(result);
 	}, { preconnect: fetch.preconnect }),
@@ -250,9 +263,8 @@ test('adding a registry credential records a UTC expiration, package and indepen
 });
 
 const registryCard = '.secret-card:last-of-type';
-test('an npm policy is visible and the grant form requires a single repository at runtime', async () => {
-	const form = actionForm('grant-workflow', registryCard);
-	const card = form.closest('.secret-card');
+test('registry credentials show their policy and direct users to permission grants', () => {
+	const card = window.document.querySelector(registryCard);
 	const metadata = card?.querySelector('.metadata-grid')?.textContent;
 	for (const entry of [
 		'Publish widgets',
@@ -265,11 +277,78 @@ test('an npm policy is visible and the grant form requires a single repository a
 		expect(metadata).toContain(entry);
 	}
 	expect(card?.querySelector('form[data-action="grant-copy"]')).toBeNull();
+	expect(card?.querySelector('form[data-action="grant-workflow"]')).toBeNull();
+	expect(card?.querySelector('a[href="#registry-grants"]')).toBeTruthy();
 	expect(card?.querySelector('.grant-row')?.textContent).toContain('does not match the current registry policy');
+});
+
+test('renaming a credential submits the version shown on its card', async () => {
+	const form = actionForm('secret-rename', registryCard);
+	input('newAlias', form).value = 'publishing';
+	await submitted(() => reloads.length > 0, form);
+	expect(requests).toEqual([{
+		path: '/api/credentials/rename',
+		body: { alias: 'registry', newAlias: 'publishing', expectedVersion: 3 },
+	}]);
+	expect(reloads).toEqual(['reload']);
+});
+
+test('a registry grant lists the exact bootstrap scope and revokes separately from alias grants', async () => {
+	const revoke = actionForm('grant-revoke', '#registry-grants');
+	const row = revoke.closest('.grant-row');
+	for (const text of [
+		'owner/tools',
+		'npm write',
+		'@team',
+		'publish.yml',
+		'refs/heads/main',
+		'production',
+		'Bootstrap only on stable / publish',
+	]) {
+		expect(row?.textContent).toContain(text);
+	}
+	await submitted(() => reloads.length > 0, revoke);
+	expect(requests).toEqual([{ path: '/api/grants/revoke', body: { grantId: 'registry-grant' } }]);
+});
+
+test('npm scope grants require an exact repository and carry optional workflow filters without an alias', async () => {
+	const form = actionForm('grant-registry', '#registry-grants');
+	select(form, 'resource', 'scope');
+	select(form, 'access', 'stage');
+	input('resourceName', form).value = '@team';
 	input('repository', form).value = 'owner/*';
 	await submitted(() => !!form.querySelector('.form-feedback')?.textContent, form);
 	expect(form.querySelector('.form-feedback')?.textContent).toContain('one repository');
 	expect(requests).toEqual([]);
+	const target = { repository: 'owner/tools', workflow: 'ci.yml', ref: 'refs/tags/v*', environment: 'production' };
+	for (const [name, value] of Object.entries(target)) input(name, form).value = value;
+	await submitted(() => reloads.length > 0, form);
+	expect(requests).toEqual([{
+		path: '/api/credentials/grant/registry',
+		body: { target: { ...target, registry: { ecosystem: 'npm', access: 'stage', scope: '@team' } } },
+	}]);
+});
+
+test('all-package registry access requires bootstrap write permission for a stream and operation', async () => {
+	const form = actionForm('grant-registry', '#registry-grants');
+	const repository = 'owner/tools';
+	input('repository', form).value = repository;
+	select(form, 'ecosystem', 'cargo');
+	input('resourceName', form).value = '*';
+	select(form, 'access', 'write');
+	await submitted(() => !!form.querySelector('.form-feedback')?.textContent?.includes('bootstrap'), form);
+	expect(form.querySelector('.form-feedback')?.textContent).toContain('bootstrap');
+	expect(requests).toEqual([]);
+	input('bootstrapOnly', form).click();
+	input('stream', form).value = 'main';
+	input('operation', form).value = 'release';
+	await submitted(() => reloads.length > 0, form);
+	const registry = { ecosystem: 'cargo', access: 'write', package: '*' };
+	const bootstrapOnly = { stream: 'main', operation: 'release' };
+	expect(requests).toEqual([{
+		path: '/api/credentials/grant/registry',
+		body: { target: { repository, registry, bootstrapOnly } },
+	}]);
 });
 
 test('rotation keeps the policy by default and replaces it only when requested', async () => {

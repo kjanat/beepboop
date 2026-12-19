@@ -66,31 +66,82 @@ export function credentialExpired(policy: CredentialPolicy | undefined, now: num
 	return policy?.expiresAt !== undefined && policy.expiresAt <= now;
 }
 
+const npmPackageFields = {
+	ecosystem: Schema.Literal('npm'),
+	access,
+	organization: Schema.optional(Schema.Never),
+	scope: Schema.optional(Schema.Never),
+};
+const cargoPackageFields = {
+	...npmPackageFields,
+	ecosystem: Schema.Literal('cargo'),
+	access: Schema.Literals(['read', 'write']),
+};
+const npmOrganization = strictStruct({
+	ecosystem: Schema.Literal('npm'),
+	access: Schema.Literals(['read', 'write']),
+	organization: organizationName,
+	package: Schema.optional(Schema.Never),
+	scope: Schema.optional(Schema.Never),
+});
+
 export const CredentialRequest = Schema.Union([
-	strictStruct({
-		ecosystem: Schema.Literal('npm'),
-		access,
-		package: packageName,
-		organization: Schema.optional(Schema.Never),
-	}),
-	strictStruct({
-		ecosystem: Schema.Literal('cargo'),
-		access: Schema.Literals(['read', 'write']),
-		package: cargoName,
-		organization: Schema.optional(Schema.Never),
-	}),
-	strictStruct({
-		ecosystem: Schema.Literal('npm'),
-		access: Schema.Literals(['read', 'write']),
-		organization: organizationName,
-		package: Schema.optional(Schema.Never),
-	}),
+	strictStruct({ ...npmPackageFields, package: packageName }),
+	strictStruct({ ...cargoPackageFields, package: cargoName }),
+	npmOrganization,
 ]);
 export type CredentialRequest = typeof CredentialRequest.Type;
 
+export const RegistryPermission = Schema.Union([
+	strictStruct({ ...npmPackageFields, package: Schema.Union([Schema.Literal('*'), packageName]) }),
+	strictStruct({ ...cargoPackageFields, package: Schema.Union([Schema.Literal('*'), cargoName]) }),
+	strictStruct({ ...npmPackageFields, package: Schema.optional(Schema.Never), scope: scopeName }),
+	npmOrganization,
+]);
+export type RegistryPermission = typeof RegistryPermission.Type;
+
 const accessPower = { none: 0, read: 1, stage: 2, write: 3 } as const;
 
-export function eligible(policy: CredentialPolicy, request: CredentialRequest, now: number): boolean {
+function packageScope(name: string): string | undefined {
+	return name.startsWith('@') ? name.split('/')[0] : undefined;
+}
+
+type RegistryTarget = Pick<RegistryPermission, 'package' | 'scope' | 'organization'>;
+
+function coversTarget(
+	permission: RegistryPermission,
+	ecosystem: RegistryPermission['ecosystem'],
+	access: RegistryPermission['access'],
+	target: RegistryTarget,
+): boolean {
+	if (permission.ecosystem !== ecosystem || !(accessPower[permission.access] >= accessPower[access])) return false;
+	if (target.organization !== undefined) return permission.organization === target.organization;
+	if (target.scope !== undefined) return permission.package === '*' || permission.scope === target.scope;
+	const name = target.package;
+	return name !== undefined && (permission.package === '*' || permission.package === name
+		|| (permission.scope !== undefined && permission.scope === packageScope(name)));
+}
+
+export function permits(permission: RegistryPermission, request: CredentialRequest): boolean {
+	return coversTarget(permission, request.ecosystem, request.access, request);
+}
+
+export function withinPermissions(policy: CredentialPolicy, permissions: readonly RegistryPermission[]): boolean {
+	const { ecosystem } = policy;
+	if (ecosystem === undefined) return false;
+	const covers = (access: RegistryPermission['access'], target: RegistryTarget) =>
+		permissions.some(permission => coversTarget(permission, ecosystem, access, target));
+	const packageLevel = policy.packageAccess ?? 'none';
+	const organizationLevel = policy.organizationAccess ?? 'none';
+	return (packageLevel === 'none' || (
+		(policy.packages ?? []).every(name => covers(packageLevel, { package: name }))
+		&& (policy.scopes ?? []).every(scope => covers(packageLevel, { scope }))
+	)) && (organizationLevel === 'none' || (
+		(policy.organizations ?? []).every(organization => covers(organizationLevel, { organization }))
+	));
+}
+
+export function eligible(policy: CredentialPolicy, request: RegistryPermission, now: number): boolean {
 	if (policy.ecosystem !== request.ecosystem || credentialExpired(policy, now)) {
 		return false;
 	}
@@ -99,14 +150,18 @@ export function eligible(policy: CredentialPolicy, request: CredentialRequest, n
 			&& accessPower[policy.organizationAccess ?? 'none'] >= accessPower[request.access]
 			&& (policy.organizations?.includes(request.organization) ?? false);
 	}
+	if (!(accessPower[policy.packageAccess ?? 'none'] >= accessPower[request.access])) return false;
+	if (request.scope !== undefined) {
+		return (policy.packages?.includes('*') ?? false) || (policy.scopes?.includes(request.scope) ?? false);
+	}
 	const name = request.package;
-	if (name === undefined || !(accessPower[policy.packageAccess ?? 'none'] >= accessPower[request.access])) return false;
+	if (name === undefined) return false;
 	if (policy.packages?.includes(name) || policy.packages?.includes('*')) return true;
-	const scope = name.startsWith('@') ? name.split('/')[0] : undefined;
+	const scope = packageScope(name);
 	return request.ecosystem === 'npm' && scope !== undefined && (policy.scopes?.includes(scope) ?? false);
 }
 
-function rank(policy: CredentialPolicy, request: CredentialRequest): readonly number[] {
+function rank(policy: CredentialPolicy, request: RegistryPermission): readonly number[] {
 	const packages = new Set(policy.packages);
 	const scopes = new Set(policy.scopes);
 	const organizations = new Set(policy.organizations);
@@ -122,7 +177,7 @@ function rank(policy: CredentialPolicy, request: CredentialRequest): readonly nu
 
 export function selectCredential(
 	candidates: readonly { alias: string; policy?: CredentialPolicy }[],
-	request: CredentialRequest,
+	request: RegistryPermission,
 	now: number,
 ): string | undefined {
 	const eligibleCandidates = candidates.flatMap(({ alias, policy }) =>

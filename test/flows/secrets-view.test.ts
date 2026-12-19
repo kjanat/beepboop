@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld } from '@root/test/support/world.ts';
@@ -9,28 +10,53 @@ import { secretsPage } from '@/server/views/secrets.ts';
 
 describe('Workflow grants without release setup', () => {
 	let world: World;
+	let api: Api;
 	eachWorld(created => {
 		world = created;
 	});
+	beforeEach(async () => {
+		api = bearer(world, await world.cliSession());
+	});
+
+	async function save(path: string, body: Record<string, unknown>) {
+		await world.elevate();
+		const response = await api(path, { ...body, proof: 'proof' });
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+	}
+
+	async function page() {
+		return secretsPage(await world.run(loaders.secrets({ env: world.env, actor: adminSubject, query: {} })));
+	}
+
+	test('registry grants can be listed and revoked before the first credential is stored', async () => {
+		const { name: repository } = world.github.create('octo/tools', {});
+		const registry = { ecosystem: 'npm', organization: 'octo', access: 'read' };
+		await save('/api/credentials/grant/registry', { target: { repository, registry } });
+		const before = await page();
+		expect(before.secrets).toEqual([]);
+		expect(before.registryGrants).toEqual([expect.objectContaining({ repository, registry })]);
+		await save('/api/grants/revoke', { grantId: before.registryGrants[0]?.id });
+		expect((await page()).registryGrants).toEqual([]);
+	});
+
+	test('a renamed legacy registry credential still needs a policy before workflow access', async () => {
+		const alias = 'npm-token';
+		const newAlias = 'publishing';
+		await save('/api/credentials/replace', { alias, value: 'sample' });
+		await save('/api/credentials/rename', { alias, newAlias, expectedVersion: 1 });
+		expect((await page()).secrets).toEqual([expect.objectContaining({ alias: newAlias, needsRegistry: true })]);
+	});
 
 	test('Credentials lists runtime scopes and GitHub destinations and removes revoked grants', async () => {
-		const api = bearer(world, await world.cliSession());
 		const alias = 'team:ci_key';
 		const { name: repository } = world.github.create('octo/tools', {});
 		const policy = { description: 'CI key', allowedIpRanges: ['192.0.2.0/24'] };
-		const save = async (path: string, body: Record<string, unknown>) => {
-			await world.elevate();
-			const response = await api(path, { ...body, proof: 'proof' });
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-		};
 		await save('/api/credentials/replace', { alias, value: 'sample', policy });
 		const scope = { workflow: 'ci.yml', ref: 'refs/heads/main', environment: 'production' };
 		await save('/api/credentials/grant/workflow', { target: { alias, repository, ...scope } });
 		await save('/api/credentials/grant/workflow', {
 			target: { alias, repository, delivery: 'repository', secretName: 'CI_TOKEN' },
 		});
-		const page = async () =>
-			secretsPage(await world.run(loaders.secrets({ env: world.env, actor: adminSubject, query: {} })));
 		const before = await page();
 		expect(before.configured).toEqual([]);
 		const copy = before.secrets[0]?.grants.find(grant => grant.delivery === 'repository');
@@ -61,6 +87,7 @@ test('the secrets view shows the first copy state of each grant for the active s
 	const page = secretsPage({
 		section: 'secrets',
 		keys: [],
+		registryGrants: [],
 		secrets: [{ alias: 'npm-token', version: 2, createdAt: 1 }],
 		grants: [grant, { ...grant, id: 'grant-2' }],
 		deliveries: [
@@ -82,6 +109,7 @@ test('the secrets view identifies the packages covered by temporary publishing a
 	const page = secretsPage({
 		section: 'secrets',
 		keys: [],
+		registryGrants: [],
 		secrets: [{ alias: 'starter', version: 1, createdAt: 1 }],
 		grants: [{
 			id: 'grant-1',

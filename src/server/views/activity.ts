@@ -7,6 +7,7 @@ const auditActionLabels = {
 	'cli.revoke': 'CLI session revoked',
 	'cli.revoke-all': 'All CLI sessions revoked',
 	'credential.grant': 'Credential granted',
+	'credential.rename': 'Credential renamed',
 	'credential.replace': 'Credential replaced',
 	'credential.reveal': 'Credential revealed',
 	'execution.backfill': 'Backfill run observed',

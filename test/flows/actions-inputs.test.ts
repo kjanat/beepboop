@@ -46,12 +46,23 @@ test('credential aliases and the version tag receipt are parsed before the reque
 		.toBe(true);
 });
 
+test('registry authentication defaults to the current job and accepts an explicit execution ID', () => {
+	const request = { aliases: [], auth: true };
+	expect(Result.getOrThrow(requestBody('credentials', {}, 0))).toEqual(request);
+	expect(Result.isFailure(requestBody('credentials', { PUBLISHER: 'GITHUB_TOKEN' }, 0))).toBe(true);
+	const env = { BEEPBOOP_EXECUTION_ID: 'e1', EXECUTION_ID: 'e2' };
+	expect(Result.getOrThrow(requestBody('credentials', env, 0))).toEqual({ ...request, executionId: 'e2' });
+});
+
 test('registry requests select one package or npm organization without a release or aliases', () => {
 	const registry = { ecosystem: 'npm', access: 'read', organization: 'octo' };
 	const REGISTRY = JSON.stringify(registry);
 	expect(Result.getOrThrow(requestBody('credentials', { REGISTRY }, 0))).toEqual({ aliases: [], registry });
 	expect(Result.getOrThrow(requestBody('credentials', { REGISTRY, BEEPBOOP_EXECUTION_ID: 'e1' }, 0)))
 		.toEqual({ aliases: [], registry });
+	for (const PUBLISHER of ['cargo', 'GITHUB_TOKEN']) {
+		expect(Result.isFailure(requestBody('credentials', { REGISTRY, PUBLISHER }, 0))).toBe(true);
+	}
 	for (const conflict of [
 		{ ALIASES: '["npm-token"]' },
 		{ EXECUTION_ID: 'e1' },

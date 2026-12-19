@@ -3,7 +3,7 @@ import { encodeGrant, parseGrant } from '@/credentials/grant.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { formatActor } from '@/domain/audit.ts';
 import type { CredentialGrant, Grant } from '@/domain/credential-grants.ts';
-import { WorkflowGrant } from '@/domain/credential-grants.ts';
+import { RegistryGrant, WorkflowGrant } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { encodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -12,6 +12,7 @@ import { parse, sql } from '@/persistence/d1/database.ts';
 import { documentRow } from '@/persistence/d1/document-row.ts';
 
 const workflowRows = mutableArray(mutableStruct({ document: Schema.fromJsonString(WorkflowGrant) }));
+const registryRows = mutableArray(mutableStruct({ document: Schema.fromJsonString(RegistryGrant) }));
 const grantById = 'SELECT id FROM grants WHERE id=? UNION ALL SELECT id FROM workflow_grants WHERE id=?';
 
 export class GrantStore {
@@ -45,7 +46,7 @@ export class GrantStore {
 	listWorkflow(
 		{ ownerId, repositoryId, alias }: { ownerId?: number; repositoryId?: number; alias?: string } = {},
 	): Effect.Effect<WorkflowGrant[], DomainError> {
-		const conditions: string[] = [];
+		const conditions = ['alias IS NOT NULL'];
 		const values: (number | string)[] = [];
 		if (ownerId !== undefined) {
 			conditions.push('owner_id=?');
@@ -60,9 +61,18 @@ export class GrantStore {
 			conditions.push('alias=?');
 			values.push(alias);
 		}
-		const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
-		return this.sql.all(`SELECT document FROM workflow_grants${where}`, ...values).pipe(
+		return this.sql.all(`SELECT document FROM workflow_grants WHERE ${conditions.join(' AND ')}`, ...values).pipe(
 			Effect.flatMap(rows => parse(workflowRows, rows)),
+			Effect.map(rows => rows.map(row => row.document)),
+		);
+	}
+	listRegistry(run?: { ownerId: number; repositoryId: number }): Effect.Effect<RegistryGrant[], DomainError> {
+		const query = 'SELECT document FROM workflow_grants WHERE alias IS NULL';
+		const rows = run
+			? this.sql.all(`${query} AND owner_id=? AND repository_id=?`, run.ownerId, run.repositoryId)
+			: this.sql.all(query);
+		return rows.pipe(
+			Effect.flatMap(rows => parse(registryRows, rows)),
 			Effect.map(rows => rows.map(row => row.document)),
 		);
 	}
@@ -86,18 +96,18 @@ export class GrantStore {
 			);
 		});
 	}
-	putWorkflow(grant: WorkflowGrant, actor: Actor): Effect.Effect<void, DomainError> {
+	putWorkflow(grant: WorkflowGrant | RegistryGrant, actor: Actor): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const row = yield* fromSync(() => encodeSync(WorkflowGrant, grant));
+			const row = yield* fromSync(() =>
+				'registry' in grant ? encodeSync(RegistryGrant, grant) : encodeSync(WorkflowGrant, grant)
+			);
 			yield* this.save(
 				row.id,
 				actor,
 				this.sql.statement(
-					`INSERT INTO workflow_grants(id,alias,owner_id,repository_id,document) VALUES(?,?,?,?,?)
-					 ON CONFLICT(id) DO UPDATE SET alias=excluded.alias,owner_id=excluded.owner_id,
-					 repository_id=excluded.repository_id,document=excluded.document`,
+					'INSERT INTO workflow_grants(id,alias,owner_id,repository_id,document) VALUES(?,?,?,?,?)',
 					row.id,
-					row.alias,
+					'alias' in row ? row.alias : null,
 					row.ownerId,
 					row.repositoryId,
 					JSON.stringify(row),

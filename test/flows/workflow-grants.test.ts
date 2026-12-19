@@ -155,75 +155,166 @@ async function registryRequest(repository: Repository, event?: string, file = 'p
 	return (registry: Record<string, string>) => workflow('/api/workflow/credentials', { aliases: [], registry });
 }
 
-test('registry requests select the granted alias by ecosystem, package, scope, organization and access', async () => {
+test('credentials infers standalone grants across registries and follows token rename and rotation', async () => {
 	const repo = world.github.create('octo/packages', {});
-	await store('docs-reader', 'fixture-download', {
-		ecosystem: 'npm',
-		packageAccess: 'read',
-		packages: ['widget'],
-		scopes: ['@docs'],
+	const job = run(repo, 'ci.yml');
+	for (
+		const [ecosystem, name, token] of [
+			['npm', '@octo/sdk', 'reader'],
+			['cargo', 'octo-cli', 'rust'],
+		] as const
+	) {
+		await secrets('grant', repo.name, '--ecosystem', ecosystem, '--package', name, '--access', 'read');
+		await store(token, `fixture-${token}`, { ecosystem, packageAccess: 'read', packages: [name] });
+	}
+	await secrets('rename', 'reader', 'npm-reader');
+	const credentials = await runAction(world, 'credentials', job, {});
+	expect(JSON.parse(credentials.outputs.auth ?? '{}')).toEqual({
+		NODE_AUTH_TOKEN: 'fixture-reader',
+		NPM_TOKEN: 'fixture-reader',
+		CARGO_REGISTRY_TOKEN: 'fixture-rust',
 	});
-	await store('team-reader', 'fixture-team', {
-		ecosystem: 'npm',
-		organizationAccess: 'read',
-		organizations: ['octo'],
+	expect(credentials.environment).toBe('');
+	expect(credentials.logs).toContain('::add-mask::fixture-reader');
+	expect(credentials.logs).toContain('::add-mask::fixture-rust');
+	const bun = await runAction(world, 'credentials', job, { PUBLISHER: 'bun' });
+	expect(JSON.parse(bun.outputs.auth ?? '{}')).toEqual({ NPM_CONFIG_TOKEN: 'fixture-reader' });
+	expect(bun.logs.join('')).not.toContain('fixture-rust');
+	await store('npm-reader', 'fixture-rotated');
+	const workflow = bearer(world, await world.runToken(job));
+	const automatic = () => workflow('/api/workflow/credentials', { auth: true, aliases: [] });
+	expect((await automatic()).body).toEqual({ npm: 'fixture-rotated', cargo: 'fixture-rust' });
+	expect((await workflow('/api/workflow/credentials', { auth: true, aliases: ['npm-reader'] })).status).toBe(400);
+	expect((await admin('/api/repositories')).body).toEqual([]);
+	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'extra', '--access', 'read');
+	await store('unrelated', 'fixture-extra', { ecosystem: 'npm', packageAccess: 'read', packages: ['extra'] });
+	const incompatible = await automatic();
+	expect(incompatible.status).toBe(403);
+	expect(JSON.stringify(incompatible.body)).toContain('No single unexpired npm token');
+});
+
+test('credentials uses the configured publisher and ignores unrelated grants without an execution ID', async () => {
+	const repo = await discoveredWidget(world, await world.cliSession());
+	const job = run(repo, 'publish.yml');
+	const workflow = bearer(world, await world.runToken(job));
+	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'other', '--access', 'write');
+	await store('sibling', 'fixture-other', { ecosystem: 'npm', packageAccess: 'write', packages: ['other'] });
+	const denied = await workflow('/api/workflow/credentials', { auth: true, aliases: [] });
+	expect(denied.status).toBe(403);
+	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
+	await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
+	const credentials = await runAction(world, 'credentials', job, {});
+	expect(JSON.parse(credentials.outputs.auth ?? '{}')).toEqual({
+		NODE_AUTH_TOKEN: 'fixture-publish',
+		NPM_TOKEN: 'fixture-publish',
 	});
-	await secrets('grant', repo.name, 'docs-reader');
-	await secrets('grant', repo.name, 'team-reader');
+	expect(credentials.logs.join('')).not.toContain('fixture-other');
+});
+
+test('a package grant withholds tokens with broader native permissions', async () => {
+	const repo = world.github.create('octo/packages', {});
+	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', '@octo/sdk', '--access', 'read');
 	const request = await registryRequest(repo);
-	const read = { ecosystem: 'npm', access: 'read' };
-	const pkg = { ...read, package: 'widget' };
-	const org = { ...read, organization: 'octo' };
+	const pkg = { ecosystem: 'npm', package: '@octo/sdk', access: 'read' };
+	const policy: CredentialPolicy = { ecosystem: 'npm', packageAccess: 'read', packages: [pkg.package] };
+	await store('writer', 'fixture-write', { ...policy, packageAccess: 'write' });
+	await store('stager', 'fixture-stage', { ...policy, packageAccess: 'stage' });
+	await store('sibling', 'fixture-extra', { ...policy, packages: [pkg.package, 'extra'] });
+	await store('scope', 'fixture-scope', { ...policy, scopes: ['@octo'] });
+	await store('all', 'fixture-all', { ...policy, packages: ['*'] });
+	await store('team', 'fixture-team', { ...policy, organizationAccess: 'read', organizations: ['octo'] });
+	expect((await request(pkg)).status).toBe(403);
+	await store('reader', 'fixture-download', policy);
 	expect((await request(pkg)).body).toEqual({ token: 'fixture-download' });
-	expect((await request({ ...read, package: '@docs/api' })).body).toEqual({ token: 'fixture-download' });
-	expect((await request(org)).body).toEqual({ token: 'fixture-team' });
-	for (const denied of [
-		{ ...read, package: 'unrelated' },
-		{ ...read, package: '@docs-extra/api' },
-		{ ...read, organization: 'other' },
-		{ ...pkg, ecosystem: 'cargo' },
-		{ ...pkg, access: 'stage' },
-		{ ...pkg, access: 'write' },
-		{ ...org, access: 'write' },
-	]) expect((await request(denied)).status, JSON.stringify(denied)).toBe(403);
-	expect((await request(read)).status).toBe(400);
-	expect((await request({ ...pkg, ...org })).status).toBe(400);
 	const sibling = await registryRequest(world.github.create('octo/another', {}));
 	expect((await sibling(pkg)).status).toBe(403);
 	const pullRequest = await registryRequest(repo, 'pull_request_target');
 	expect((await pullRequest(pkg)).status).toBe(403);
 	const workflow = bearer(world, await world.runToken(run(repo, 'packages.yml')));
-	expect((await workflow('/api/workflow/credentials', { aliases: ['docs-reader'] })).status).toBe(403);
-	expect((await workflow('/api/workflow/credentials', { registry: pkg, aliases: ['docs-reader'] })).status).toBe(400);
-
-	await store('archive-writer', 'fixture-upload', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
-	await secrets('grant', repo.name, 'archive-writer');
-	expect((await request(pkg)).body).toEqual({ token: 'fixture-download' });
-	expect((await request({ ...pkg, access: 'write' })).body).toEqual({ token: 'fixture-upload' });
+	expect((await workflow('/api/workflow/credentials', { aliases: ['reader'] })).status).toBe(403);
+	expect((await workflow('/api/workflow/credentials', { registry: pkg, aliases: ['reader'] })).status).toBe(400);
 });
 
-test('an exact Cargo grant follows the active credential through expiry, rotation and revocation', async () => {
+test('only grants matching the same workflow combine to cover an npm token', async () => {
+	const repo = world.github.create('octo/packages', {});
+	await store('docs-publisher', 'fixture-combined', {
+		ecosystem: 'npm',
+		packageAccess: 'stage',
+		packages: ['widget'],
+		scopes: ['@docs'],
+		organizationAccess: 'read',
+		organizations: ['octo'],
+	});
+	const grantNpm = (...flags: string[]) => secrets('grant', repo.name, '--ecosystem', 'npm', ...flags);
+	await grantNpm('--package', 'widget', '--access', 'stage');
+	await grantNpm('--scope', '@docs', '--access', 'stage');
+	await grantNpm('--organization', 'octo', '--access', 'read', '--workflow', 'other.yml');
+	const request = await registryRequest(repo);
+	const read = { ecosystem: 'npm', access: 'read' };
+	const pkg = { ...read, package: 'widget', access: 'stage' };
+	const org = { ...read, organization: 'octo' };
+	expect((await request(pkg)).status).toBe(403);
+	await grantNpm('--organization', 'octo', '--access', 'read', '--workflow', 'packages.yml');
+	expect((await request(pkg)).body).toEqual({ token: 'fixture-combined' });
+	expect((await request({ ...read, package: '@docs/api' })).body).toEqual({ token: 'fixture-combined' });
+	expect((await request(org)).body).toEqual({ token: 'fixture-combined' });
+	for (const denied of [
+		{ ...read, package: 'unrelated' },
+		{ ...read, package: '@docs-extra/api' },
+		{ ...read, organization: 'other' },
+		{ ...read, ecosystem: 'cargo', package: 'widget' },
+		{ ...pkg, access: 'write' },
+		{ ...org, access: 'write' },
+	]) expect((await request(denied)).status, JSON.stringify(denied)).toBe(403);
+	expect((await request(read)).status).toBe(400);
+	expect((await request({ ...pkg, ...org })).status).toBe(400);
+});
+
+test('one Cargo grant covers future credentials until the grant is revoked', async () => {
 	const repo = world.github.create('octo/crates', {});
-	const policy: CredentialPolicy = { ecosystem: 'cargo', packageAccess: 'write', packages: ['widget'] };
-	await store('publisher', 'fixture-original', { ...policy, expiresAt: epoch + 60_000 });
-	const id = await grant(repo.name, 'publisher', repo.id);
+	await secrets('grant', repo.name, '--ecosystem', 'cargo', '--package', 'widget', '--access', 'write');
+	expect(client.elevated).toHaveBeenCalledTimes(1);
 	const request = await registryRequest(repo);
 	const publish = { ecosystem: 'cargo', access: 'write', package: 'widget' };
+	const listed = await list();
+	expect(listed.credentials).toEqual([]);
+	expect(listed.grants).toEqual([]);
+	const entry = one(listed.registryGrants, 'registry grant');
+	expect(entry).toMatchObject({ repository: repo.name, repositoryId: repo.id, registry: publish });
+	expect(entry).not.toHaveProperty('alias');
+	expect((await request(publish)).status).toBe(403);
+	const policy: CredentialPolicy = { ecosystem: 'cargo', packageAccess: 'write', packages: ['widget'] };
+	await store('publisher', 'fixture-original', { ...policy, expiresAt: epoch + 60_000 });
 	expect((await request(publish)).body).toEqual({ token: 'fixture-original' });
 	await store('publisher', 'fixture-rotated');
 	expect((await request(publish)).body).toEqual({ token: 'fixture-rotated' });
 	world.advance(60_001);
-	expect((await request(publish)).status).toBe(403);
 	expect(await secrets('list')).toContain('expired');
-	await store('publisher', 'fixture-new', { ...policy, packages: ['helper'] });
 	expect((await request(publish)).status).toBe(403);
-	const helper = { ...publish, package: 'helper' };
-	expect((await request(helper)).body).toEqual({ token: 'fixture-new' });
-	await secrets('revoke', id);
-	expect((await request(helper)).status).toBe(403);
+	await store('replacement', 'fixture-new', policy);
+	expect((await request(publish)).body).toEqual({ token: 'fixture-new' });
+	await secrets('revoke', entry.id);
+	expect((await request(publish)).status).toBe(403);
+	expect((await list()).registryGrants).toEqual([]);
 });
 
-test('registry credentials reject new owner grants and cannot inherit an existing owner grant', async () => {
+test('registry grants require one repository and reserve all packages for first publication', async () => {
+	const repository = world.github.create('octo/widget', {}).name;
+	const bootstrapOnly = { stream: 'main', operation: 'release' };
+	const write = { ecosystem: 'npm', access: 'write' };
+	for (const target of [
+		{ repository: 'octo/*', registry: { ...write, package: 'widget' } },
+		{ repository, registry: { ...write, package: '*' } },
+		{ repository, registry: { ...write, package: '*', access: 'read' }, bootstrapOnly },
+		{ repository, registry: { ...write, organization: 'octo' }, bootstrapOnly },
+		{ repository, registry: { ...write, package: 'widget', scope: '@octo' } },
+	]) {
+		const denied = await admin('/api/credentials/grant/registry', { target });
+		expect(denied.status, JSON.stringify(target)).toBe(400);
+	}
+});
+
+test('registry credentials cannot inherit an existing owner grant', async () => {
 	const repo = world.github.create('octo/widget', {});
 	const policy: CredentialPolicy = { ecosystem: 'npm', packageAccess: 'read', packages: ['widget'] };
 	await store('shared', 'fixture-general');
@@ -235,14 +326,6 @@ test('registry credentials reject new owner grants and cannot inherit an existin
 	expect((await byAlias()).status).toBe(403);
 	const request = await registryRequest(repo);
 	expect((await request({ ecosystem: 'npm', package: 'widget', access: 'read' })).status).toBe(403);
-	await store('private', 'fixture-private', policy);
-	await world.elevate();
-	const denied = await admin('/api/credentials/grant/workflow', {
-		target: { repository: 'octo/*', alias: 'private' },
-		proof: 'proof',
-	});
-	expect(denied.status).toBe(403);
-	expect((await list()).grants.map(grant => grant.alias)).not.toContain('private');
 });
 
 test('a configured release grant does not authorize direct registry requests', async () => {
@@ -250,6 +333,18 @@ test('a configured release grant does not authorize direct registry requests', a
 	await store('npm-token', 'fixture-release');
 	await secrets('grant', repo.name, 'npm-token', '--stream', 'main');
 	await store('npm-token', 'fixture-registry', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
+	const named = await admin('/api/credentials/grant', {
+		selection: {
+			repositoryId: repo.id,
+			stream: 'main',
+			operation: 'release',
+			delivery: 'runtime',
+			bootstrap: 'npm',
+			alias: 'npm-token',
+		},
+	});
+	expect(named.status).toBe(403);
+	expect(JSON.stringify(named.body)).toContain('Grant registry access by ecosystem');
 	const request = await registryRequest(repo, 'workflow_dispatch', 'publish.yml');
 	expect((await request({ ecosystem: 'npm', package: 'widget', access: 'write' })).status).toBe(403);
 });

@@ -1,21 +1,23 @@
 # Read granted credentials
 
 Use `actions/credentials` in a trusted GitHub Actions job with
-`id-token: write`. A workflow grant works without repository enrollment,
-`.github/beepboop.json`, `actions/begin` or a release execution. Choose one
-input, `aliases` for general credentials or `registry` for a registry token.
+`id-token: write`. Beepboop checks the job's OIDC identity and grants.
+A workflow grant works without repository enrollment, a configuration
+file or a release execution.
 
-## Read by alias
+## Authenticate a registry step
 
-Store a credential and grant it to `.github/workflows/ci.yml` in one repository.
+Store an existing registry token with its actual permissions. Grant the
+repository access to a package. Beepboop selects a matching token at run time.
 
 ```sh
-beepboop secrets set BUILD_TOKEN
-beepboop secrets grant octo/cli BUILD_TOKEN --workflow ci.yml --ref refs/heads/main
+beepboop secrets set sdk-reader --ecosystem npm --package-access read --packages @octo/sdk
+beepboop secrets grant octo/cli --ecosystem npm --package @octo/sdk --access read
 ```
 
-Pass `aliases` as a JSON array. The action masks the values and returns a
-JSON object keyed by alias in the `values` output.
+The action needs no inputs. Insert its `auth` output into the environment of
+the step that needs access. This example assumes the project's `.npmrc`
+uses `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`.
 
 ```yaml
 on:
@@ -30,52 +32,65 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: kjanat/beepboop/actions/credentials@v1
-        id: credentials
-        with:
-          aliases: '["BUILD_TOKEN"]'
-      - run: ./scripts/build
+        id: beepboop
+      - run: npm ci
         env:
-          BUILD_TOKEN: ${{ fromJSON(steps.credentials.outputs.values).BUILD_TOKEN }}
+          ${{ insert }}: ${{ fromJSON(steps.beepboop.outputs.auth) }}
 ```
 
-For all current and future repositories under an owner, use a quoted target
-such as `'octo/*'`. Every matching job can request the granted value, even
-through another action. Restrict the grant with `--workflow`, `--ref` or
-`--environment` as needed. Pull request head runs are ineligible.
+The action masks the tokens and leaves the job environment unchanged.
+`auth` includes `NODE_AUTH_TOKEN` and `NPM_TOKEN` for npm and
+`CARGO_REGISTRY_TOKEN` for crates.io. To request only one tool's registry, set
+`publisher` to `npm`, `cargo` or `bun`. Bun uses `NPM_CONFIG_TOKEN`.
 
-For a grant tied to a release operation, run `actions/begin` first or pass
-the execution ID in `execution-id`.
+After `actions/begin`, the action uses the current execution's publication
+targets. You can also pass `execution-id` explicitly. Without an execution,
+Beepboop checks the matching workflow's publication targets or the standalone
+grants for the job. The action fails when no registry access matches or a
+publication target lacks a grant. For example, `publisher: bun` requests
+only npm access and returns only `NPM_CONFIG_TOKEN`.
 
-## Select a registry token
+Each registry needs a single unexpired token covering the requested targets
+within the job's grants. The registry enforces the token's native permissions
+and IP restrictions. Grants constrain which tokens Beepboop can return.
+They cannot narrow the permissions of an issued token.
 
-Store the permissions of an existing token and grant it to one repository.
-Registry tokens require a runtime grant for that exact repository.
+### Select one target
 
-```sh
-beepboop secrets set widget-reader --ecosystem npm --package-access read --packages @octo/widget
-beepboop secrets grant octo/cli widget-reader --workflow ci.yml --ref refs/heads/main
-```
-
-In a job with `id-token: write`, specify exactly one package or npm
-organization. Omit `aliases` and `execution-id`. This example assumes npm
-is configured to read `NODE_AUTH_TOKEN`.
-
-```yaml
-- uses: kjanat/beepboop/actions/credentials@v1
-  id: registry
-  with:
-    registry: '{"ecosystem":"npm","access":"read","package":"@octo/widget"}'
-- run: npm view @octo/widget version
-  env:
-    NODE_AUTH_TOKEN: ${{ steps.registry.outputs.token }}
-```
+If two packages need different tokens for the same environment variable,
+run separate steps. You can override automatic selection for one step with
+the optional `registry` input. Pass a JSON object with `ecosystem`, `access`
+and one `package` or `organization`. Omit `aliases` and `execution-id`.
 
 Use `npm` or `cargo` for the ecosystem. Both support `read` and `write` for
 packages. npm also supports `stage`. For an npm organization, use
 `organization` in place of `package` and request `read` or `write`.
 Organization and package permissions are independent.
 
-The `token` output contains the least privileged matching unexpired token.
-The registry enforces the token's native permissions and IP restrictions.
-A job that requests read access can still receive a token with write access
-if that is the only matching grant.
+## Read by alias
+
+For a general credential, grant the alias to a workflow.
+
+```sh
+beepboop secrets set BUILD_TOKEN
+beepboop secrets grant octo/cli BUILD_TOKEN --workflow ci.yml --ref refs/heads/main
+```
+
+Pass `aliases` as a JSON array to get masked values keyed by alias in the
+`values` output.
+
+```yaml
+- uses: kjanat/beepboop/actions/credentials@v1
+  id: credentials
+  with:
+    aliases: '["BUILD_TOKEN"]'
+- run: ./scripts/build
+  env:
+    BUILD_TOKEN: ${{ fromJSON(steps.credentials.outputs.values).BUILD_TOKEN }}
+```
+
+For all current and future repositories under an owner, use a quoted target
+such as `'octo/*'` for general credentials. Every matching job can request
+the granted value, even through another action. Restrict the grant with
+`--workflow`, `--ref` or `--environment` as needed. Pull request head runs
+are ineligible.

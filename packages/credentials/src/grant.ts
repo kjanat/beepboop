@@ -1,7 +1,7 @@
 import type { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { workflowFilePattern } from '@/domain/catalog.ts';
-import type { RuntimeGrant, WorkflowGrant, WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
+import type { RegistryGrant, RuntimeGrant, WorkflowGrant, WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
 import { Grant, registryAliases, unresolvedLegacyReleaseGrantOperation } from '@/domain/credential-grants.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -30,11 +30,11 @@ export function legacyRegistryAlias(alias: string): boolean {
 }
 
 export function coversWorkflow(
-	grant: WorkflowGrant,
+	grant: WorkflowGrant | RegistryGrant,
 	repository: string,
 	file: string,
 	ref: string,
-): grant is WorkflowRuntimeGrant {
+): grant is WorkflowRuntimeGrant | RegistryGrant {
 	const parts = repositoryNameParts(repository);
 	if (!parts || grant.delivery !== 'runtime') return false;
 	const target = grant.repositoryId === null ? `${parts.owner}/*` : repository;
@@ -43,7 +43,10 @@ export function coversWorkflow(
 		&& (!grant.ref || matchesRef(grant.ref, ref));
 }
 
-export function workflowGrantAllows(grant: WorkflowGrant, run: RunIdentity): grant is WorkflowRuntimeGrant {
+export function workflowGrantAllows(
+	grant: WorkflowGrant | RegistryGrant,
+	run: RunIdentity,
+): grant is WorkflowRuntimeGrant | RegistryGrant {
 	if (grant.ownerId !== run.ownerId || (grant.repositoryId !== null && grant.repositoryId !== run.repositoryId)) {
 		return false;
 	}

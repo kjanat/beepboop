@@ -3,6 +3,36 @@ import { CredentialPolicy } from '@/domain/credential-policy.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { element, refuse, selectField } from '@/ui/browser/dom.ts';
 
+function toggle(group: HTMLElement, enabled: boolean) {
+	group.hidden = !enabled;
+	group.toggleAttribute('disabled', !enabled);
+}
+
+export const setupRegistryGrant = Effect.fnUntraced(function*(form: HTMLFormElement) {
+	const registry = yield* selectField(form, 'ecosystem');
+	const resource = yield* selectField(form, 'resource');
+	const name = yield* element(form, '[name="resourceName"]', HTMLInputElement);
+	const access = yield* selectField(form, 'access');
+	const stage = yield* element(access, 'option[value="stage"]', HTMLElement);
+	const bootstrap = yield* element(form, '[name="bootstrapOnly"]', HTMLInputElement);
+	const fields = yield* element(form, '[data-bootstrap]', HTMLElement);
+	const update = () => {
+		const npm = registry.value === 'npm';
+		for (const option of resource.options) toggle(option, npm || option.value === 'package');
+		if (!npm) resource.value = 'package';
+		const organization = resource.value === 'organization';
+		name.placeholder = organization ? 'team' : resource.value === 'scope' ? '@team' : 'widget';
+		toggle(stage, npm && !organization);
+		if (stage.hidden && access.value === 'stage') access.value = 'read';
+		bootstrap.disabled = access.value !== 'write' || organization;
+		if (bootstrap.disabled) bootstrap.checked = false;
+		toggle(fields, bootstrap.checked);
+		for (const input of fields.querySelectorAll('input')) input.disabled = !bootstrap.checked;
+	};
+	for (const input of [registry, resource, access, bootstrap]) input.addEventListener('change', update);
+	update();
+});
+
 export const setupCredentialPolicy = Effect.fnUntraced(function*(form: HTMLFormElement) {
 	const edit = yield* element(form, '[name="editPolicy"]', HTMLInputElement);
 	const registry = yield* selectField(form, 'ecosystem');
@@ -11,10 +41,6 @@ export const setupCredentialPolicy = Effect.fnUntraced(function*(form: HTMLFormE
 	const policyFields = yield* element(form, '[data-policy]', HTMLElement);
 	const packageFields = yield* element(form, '[data-registry-policy]', HTMLElement);
 	const npmFields = yield* element(form, '[data-npm-policy]', HTMLElement);
-	function toggle(group: HTMLElement, enabled: boolean) {
-		group.hidden = !enabled;
-		group.toggleAttribute('disabled', !enabled);
-	}
 	const update = () => {
 		const npm = registry.value === 'npm';
 		toggle(policyFields, edit.checked);

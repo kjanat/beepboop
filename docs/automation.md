@@ -509,9 +509,9 @@ every other condition, such as `if: always()`. A distribution release
 passes its files to each `publish-refs` step.
 
 Setup collects credential aliases from the prepare, release and operation
-workflows and adds them to the stream's `credentials`. When an
-`actions/credentials` step uses `registry`, grant the token to the repository
-[separately](#select-a-registry-token). Merging the setup PR grants each
+workflows and adds them to the stream's `credentials`. Grant registry
+permissions [separately](#select-a-registry-token) for `actions/credentials`
+steps that request registry authentication. Merging the setup PR grants each
 requested alias to the operation and environment of its job. The `begin`
 step of a job names its operation. A job without `begin` takes the operation of
 its `beepboop_operation` condition, written with or without `${{ }}`. The job
@@ -1247,11 +1247,13 @@ ISO 8601 timestamps.
 
 Store a value under a credential alias, then grant it to one repository or
 all repositories under an owner. [Registry tokens](#select-a-registry-token)
-require a single repository. A workflow can use a credential without enrolling
-its repository, adding `.github/beepboop.json` or starting a release.
+use alias-free grants for a single repository. A workflow can use a standalone
+grant without enrolling its repository, adding `.github/beepboop.json` or
+starting a release.
 These actions need a fresh touch of an enrolled security key:
 
 - setting a value
+- renaming a credential
 - revealing a value
 - granting and revoking access
 - copying values to GitHub
@@ -1268,6 +1270,11 @@ unless you answer yes. A piped value overwrites without asking. The command
 prints the saved version. `beepboop secrets list` shows aliases, versions,
 expiry, permissions and grants. Use `beepboop secrets list --json` for the
 full policy on each version.
+
+Run `beepboop secrets rename OLD_ALIAS NEW_ALIAS` to move the stored versions
+and existing alias grants to an unused alias. Update any workflow inputs and
+repository configuration that refer to the old alias. Registry grants keep
+working under the new alias because they authorize registry permissions.
 
 ### Read a credential in a workflow
 
@@ -1327,40 +1334,55 @@ jobs:
 
 ### Select a registry token
 
-For npm or crates.io, record the token's permissions when you store it. Give
-the alias a runtime grant for a single repository. This example lets
-`.github/workflows/ci.yml` in `octo/cli` request read access to `@octo/sdk`.
+For npm or crates.io, record the token's actual permissions when you store it.
+Grant the workflow the registry permission it needs in one repository. For
+ordinary runtime access, choose exactly one of `--package`, `--scope` or
+`--organization`. Use `--workflow`, `--ref` and `--environment` to narrow where
+the grant applies. This example lets `.github/workflows/ci.yml` in `octo/cli`
+read `@octo/sdk`.
 
 ```sh
 beepboop secrets set sdk-reader --ecosystem npm --package-access read \
   --packages @octo/sdk --description 'Read the SDK in CI' \
   --expires-at 2027-01-15T12:00:00Z
-beepboop secrets grant octo/cli sdk-reader --workflow ci.yml --ref refs/heads/main
+beepboop secrets grant octo/cli --ecosystem npm --package @octo/sdk --access read \
+  --workflow ci.yml --ref refs/heads/main
 ```
 
-In a job with `id-token: write`, ask for the package and permission using
-`registry`. The action returns the selected token in `token`. Omit `aliases`
-and `execution-id`. The registry request is independent of `actions/begin`.
+In a job with `id-token: write`, run `actions/credentials` with no inputs.
+Pass the `auth` output to the step that needs registry access.
 
 ```yaml
 - uses: kjanat/beepboop/actions/credentials@v1
   id: registry
-  with:
-    registry: '{"ecosystem":"npm","access":"read","package":"@octo/sdk"}'
 - run: npm view @octo/sdk version
   env:
-    NODE_AUTH_TOKEN: ${{ steps.registry.outputs.token }}
+    ${{ insert }}: ${{ fromJSON(steps.registry.outputs.auth) }}
 ```
 
-Configure npm to read `NODE_AUTH_TOKEN` from the environment, for example
-with `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}` in `.npmrc`.
+Beepboop resolves the targets from the bound execution's publication plan
+after `actions/begin`, or from the publishing operation that uniquely matches
+the job's workflow file and ref in an enrolled repository. For other workflows,
+it uses the matching standalone registry grants. An explicit `execution-id`
+selects a bound execution when it is unavailable in the job environment. If
+several publishing operations match, run `actions/begin` to bind the job to
+one execution before requesting authentication. Publication targets require
+`write` access.
 
-Beepboop selects the least privileged unexpired token that matches the
-request and the workflow's grants. **The job receives the original token
-with all permissions the registry gave it.** Create a narrowly scoped token
-at the registry and keep its recorded policy accurate. The registry enforces
-IP restrictions. Owner-wide grants, alias requests and GitHub secret copies
-cannot deliver a credential marked with a registry ecosystem.
+The action masks the tokens and returns `NODE_AUTH_TOKEN` and `NPM_TOKEN` for
+npm and `CARGO_REGISTRY_TOKEN` for crates.io. It leaves the job environment
+unchanged. Configure npm to read `NODE_AUTH_TOKEN`, for example with
+`//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}` in `.npmrc`.
+Set `publisher` to return only the variables for one tool. Use `npm` or
+`cargo` for their usual variables, or `bun` for `NPM_CONFIG_TOKEN`.
+
+Beepboop selects one unexpired token per ecosystem that covers the requested
+targets and fits within the job's matching grants. A workflow granted read
+access to one package receives a read token scoped to that package. **The job
+receives the original token with its native permissions.** Create a
+narrowly scoped token at the registry and keep its recorded policy accurate.
+The registry enforces IP restrictions. Registry tokens use runtime delivery
+through registry grants scoped to a single repository.
 
 Use these policy flags with `beepboop secrets set`. Separate list entries
 with commas.
@@ -1377,10 +1399,10 @@ with commas.
 | `--organization-access` | `none`, `read` or `write` for npm organizations.                                        |
 | `--organizations`       | Exact npm organization names, such as `octo`.                                           |
 
-Package and organization permissions are independent. To request an npm
-organization, use `{"ecosystem":"npm","access":"read","organization":"octo"}`
-as the entire `registry` input. Each request must specify exactly one package
-or organization. Use `cargo` in the action for crates.io.
+Package and organization permissions are independent. If two packages need
+different tokens for the same environment variable, use separate publishing
+operations or [select one target](../packages/actions/actions/credentials/README.md#select-one-target)
+in each step.
 
 When rotating a value, omit all policy flags to retain the previous policy.
 Supplying any policy flag replaces the full policy, so include every field
@@ -1453,32 +1475,27 @@ limits delivery to the `wit-syntax` operation of the `main` stream in the
 `crates-io` GitHub environment.
 
 ```sh
-beepboop secrets grant owner/repo crates-io --stream main --operation wit-syntax --environment crates-io --bootstrap cargo
+beepboop secrets grant owner/repo --stream main --operation wit-syntax \
+  --environment crates-io --bootstrap cargo --package wit-syntax
 ```
 
 The operation defaults to `release`. You can restrict the grant further with
-`--workflow`, `--ref` and `--environment`. The token policy must match the
-registry and allow `write` for the claimed package. For credentials stored
-before policies were available, Beepboop also recognizes `crates-io` for
-Cargo and `npm-token` for npm.
+`--workflow` and `--ref`. Omit both `--package` and `--scope` to grant first
+publication for any matching package in that registry. Use an explicit
+package or npm scope to narrow the grant. The token policy must match the
+registry, allow `write` for the claimed package and fit the workflow's grants.
 
 This grant stays in place until you revoke it with `beepboop secrets revoke ID`.
 It covers future matching packages within the token's policy. Beepboop checks
-registry absence on every claim. The grant never permits retrieval by alias or
-by [registry request](#select-a-registry-token). A separate registry workflow
-grant can serve both requests for first publication and direct registry requests.
+registry absence on every claim. To also request registry authentication in an
+ordinary workflow step, create a [registry grant](#select-a-registry-token)
+without `--bootstrap`.
 
 #### Grant bootstrap access for a fixed set of packages
 
 Select bootstrap access during adoption and merge the reviewed setup PR as
-the repository owner. For an enrolled repository with a single stream, omit
-`--stream` to infer that stream and grant only the currently unpublished
-packages. Choose the command for your registry.
-
-```sh
-beepboop secrets grant owner/repo crates-io --bootstrap cargo
-beepboop secrets grant owner/repo npm-token --bootstrap npm
-```
+the repository owner. The approval is limited to the unpublished packages
+listed in that proposal.
 
 Setup checks the published Actions revision before offering temporary access.
 The first compatible release is `v1.17.8`. A moving tag or commit SHA must

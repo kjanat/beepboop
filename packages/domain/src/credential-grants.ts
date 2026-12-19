@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { validRef, workflowFilePattern } from '@/domain/catalog.ts';
 import { credentialAlias, githubSecretNamePattern } from '@/domain/credential-names.ts';
+import { RegistryPermission } from '@/domain/credential-policy.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { refNamespace } from '@/domain/ref-pattern.ts';
 import { operationName } from '@/domain/release-operation.ts';
@@ -34,7 +35,6 @@ const environment = Schema.String.check(Schema.isMinLength(1, { message: 'Enviro
 
 const registryManager = Schema.Literals(['npm', 'cargo']);
 const bootstrapOnly = strictStruct({
-	manager: registryManager,
 	stream: streamNameSchema,
 	operation: refined(operationName, value => value !== 'prepare', 'Choose a publishing operation'),
 });
@@ -44,7 +44,6 @@ const workflowRepository = refined(
 	'Use OWNER/REPO or OWNER/*',
 );
 const workflowFilters = {
-	bootstrapOnly: Schema.optional(bootstrapOnly),
 	workflow: Schema.optional(grantFields.workflow),
 	ref: Schema.optional(
 		refined(
@@ -56,6 +55,37 @@ const workflowFilters = {
 	environment: Schema.optional(environment),
 };
 
+const registryTarget = {
+	repository: refined(textSchema, validRepository, 'Choose one repository for registry access'),
+	registry: RegistryPermission,
+	bootstrapOnly: Schema.optional(bootstrapOnly),
+	...workflowFilters,
+};
+
+function validRegistryTarget(target: { registry: RegistryPermission; bootstrapOnly?: typeof bootstrapOnly.Type }) {
+	const { registry, bootstrapOnly } = target;
+	return bootstrapOnly
+		? registry.access === 'write' && !registry.organization
+		: registry.package !== '*';
+}
+
+const registryScopeMessage =
+	'Use a package, npm scope or organization. Only first publication grants can cover all packages and they require write access.';
+export const RegistryGrantTarget = refined(strictStruct(registryTarget), validRegistryTarget, registryScopeMessage);
+export type RegistryGrantTarget = typeof RegistryGrantTarget.Type;
+export const RegistryGrant = refined(
+	strictStruct({
+		...registryTarget,
+		id: grantFields.id,
+		ownerId: grantFields.repositoryId,
+		repositoryId: grantFields.repositoryId,
+		delivery: Schema.Literal('runtime'),
+	}),
+	validRegistryTarget,
+	registryScopeMessage,
+);
+export type RegistryGrant = typeof RegistryGrant.Type;
+
 /** The server resolves GitHub IDs. Callers cannot supply an owner or repository ID. */
 export const WorkflowGrantTarget = withValidation(
 	strictStruct({
@@ -66,11 +96,6 @@ export const WorkflowGrantTarget = withValidation(
 		secretName: Schema.optional(secretName),
 	}),
 	(target, ctx) => {
-		if (
-			target.bootstrapOnly && (target.repository.endsWith('/*') || (target.delivery && target.delivery !== 'runtime'))
-		) {
-			ctx.addIssue({ message: 'Bootstrap requires runtime access for one repository' });
-		}
 		if (!target.delivery || target.delivery === 'runtime') {
 			if (target.secretName) ctx.addIssue({ message: 'Runtime grants do not copy GitHub secrets' });
 			return;
@@ -108,13 +133,9 @@ export const WorkflowGrant = Schema.Union([
 			delivery: Schema.Literal('runtime'),
 			repository: workflowRepository,
 			repositoryId: Schema.NullOr(grantFields.repositoryId),
-			ecosystem: Schema.optional(registryManager),
 			...workflowFilters,
 		}),
-		grant =>
-			grant.repository.endsWith('/*') === (grant.repositoryId === null)
-			&& (!grant.ecosystem || grant.repositoryId !== null)
-			&& (!grant.bootstrapOnly || grant.bootstrapOnly.manager === grant.ecosystem),
+		grant => grant.repository.endsWith('/*') === (grant.repositoryId === null),
 		'Invalid grant scope',
 	),
 	strictStruct({ ...copyFields, delivery: Schema.Literal('repository') }),

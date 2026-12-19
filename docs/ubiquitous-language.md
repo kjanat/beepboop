@@ -672,9 +672,20 @@ that the contract and the configuration share.
 - **credential policy** The recorded expiry, description, allowed IP ranges and registry
   permissions of one credential version.
   - *Code* `CredentialPolicy` (`credential-policy.ts`)
+- **credential rename** Moving stored versions and alias grants to an unused alias. Registry
+  grants remain attached to their permissions. References in workflow inputs and repository
+  configuration need to use the new alias.
+  - *Code* `CredentialStore.rename`, `credentialsRename`
 - **registry request** The ecosystem, access level and single package or npm organization a
-  workflow needs. Beepboop selects a granted token whose policy covers the request.
-  - *Code* `CredentialRequest`, `selectCredential` (`credential-policy.ts`)
+  workflow explicitly asks for.
+  - *Code* `CredentialRequest` (`credential-policy.ts`)
+- **registry permission** An access level for a package, npm package scope or npm organization.
+  A first-publication grant can permit every package in the ecosystem.
+  - *Code* `RegistryPermission`, `permits`, `withinPermissions` (`credential-policy.ts`)
+- **registry grant** Permission for a workflow in one repository to receive a token by registry
+  permission. Beepboop chooses an unexpired credential whose whole policy is covered by the
+  applicable registry grants.
+  - *Code* `RegistryGrant`, `RegistryGrantTarget` (`credential-grants.ts`), `selectCredential`
 - **grant** Permission to use a credential in workflows or copy it to a GitHub secret.
   - *Code* `CredentialGrant` (`packages/domain/src/credential-grants.ts`), `GrantStore`
   - *Do not use* access
@@ -767,6 +778,11 @@ raw file reads.
   - *Do not use* `/api/workflow/release` (deprecated alias)
 - **publish refs** The steps that plan, push and complete the version and alias tags.
   - *Code* `publishRefs` (`refs.ts`), modes `refs-plan`, `refs-complete`
+- **registry authentication** The environment variables returned by `actions/credentials` in its
+  `auth` output. Automatic requests use the bound execution's publication targets, a uniquely
+  matched publishing workflow, or matching standalone registry grants. The `publisher` input
+  chooses the variables for a specific tool.
+  - *Code* `credentialInputs` (`protocol.ts`), `publisherVariables` (`publisher-auth.ts`)
 - **credential env** The map from environment variables to credential aliases for `actions/publish`.
   - *Code* `credentialEnvironmentInput` (`publish.ts`)
   - *Do not use* `credentials` input (deprecated alias)
@@ -895,7 +911,7 @@ scheduled sweep.
   - *Do not use* `beepboop runs`, `executions approve`
 - **`beepboop repositories adopt`** Run setup for a repository.
   - *Code* `adopt` (`commands/adopt/index.ts`), alias `setup`
-- **`beepboop secrets`** Store credentials and create, list and revoke grants. Its name is
+- **`beepboop secrets`** Store and rename credentials and create, list and revoke grants. Its name is
   undecided, see [Undecided terms](#undecided-terms).
   - *Code* `secrets` (`commands/secrets.ts`)
 - **`beepboop tags`** Create missing package tags of released versions.

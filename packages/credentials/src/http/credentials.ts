@@ -8,13 +8,18 @@ import { legacyRegistryAlias } from '@/credentials/grant.ts';
 import type { SecretWriter, Vault } from '@/credentials/vault.ts';
 import { validCredential } from '@/credentials/vault.ts';
 import type { Actor } from '@/domain/audit.ts';
-import type { GrantSelection, RegistryManager, WorkflowGrantTarget } from '@/domain/credential-grants.ts';
-import { registryAliases, WorkflowGrant } from '@/domain/credential-grants.ts';
+import type {
+	GrantSelection,
+	RegistryGrantTarget,
+	RegistryManager,
+	WorkflowGrantTarget,
+} from '@/domain/credential-grants.ts';
+import { RegistryGrant, WorkflowGrant } from '@/domain/credential-grants.ts';
 import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import { credentialExpired } from '@/domain/credential-policy.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { conflict, decodeRequest, forbidden, notFound, precondition } from '@/domain/problems/domain-error.ts';
+import { conflict, decodeRequest, forbidden, invalid, notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
@@ -45,6 +50,7 @@ export function listCredentials(endpoints: CredentialEndpoints) {
 	return Effect.all({
 		credentials: endpoints.credentials.list(),
 		grants: endpoints.grants.all(),
+		registryGrants: endpoints.grants.listRegistry(),
 		deliveries: endpoints.deliveries.list(),
 	});
 }
@@ -73,6 +79,26 @@ export const replaceCredential = Effect.fnUntraced(function*(
 	};
 });
 
+export const renameCredential = Effect.fnUntraced(function*(
+	endpoints: CredentialEndpoints,
+	input: { alias: string; newAlias: string; expectedVersion: number },
+	actor: Actor,
+) {
+	const { alias, newAlias, expectedVersion } = input;
+	if (alias === newAlias) return yield* invalid('Choose a different credential name');
+	const version = yield* endpoints.credentials.activeVersion(alias);
+	if (!version) return yield* notFound('credential', 'No stored value under this credential alias', alias);
+	if (version !== expectedVersion) {
+		return yield* conflict('stale-version', `${alias} changed since you checked it; review it again`);
+	}
+	if (yield* endpoints.credentials.activeVersion(newAlias)) {
+		return yield* conflict('stale-version', `${newAlias} is already in use`);
+	}
+	return {
+		commit: endpoints.credentials.rename(alias, newAlias, expectedVersion, actor).pipe(Effect.as({ renamed: true })),
+	};
+});
+
 export function revealCredential(endpoints: CredentialEndpoints, alias: string, actor: Actor) {
 	return stored(endpoints.credentials, alias).pipe(Effect.as({ commit: endpoints.vault.reveal(alias, actor) }));
 }
@@ -94,43 +120,50 @@ const grantPolicy = Effect.fnUntraced(function*(credentials: CredentialStore, al
 	return policy;
 });
 
+const grantRepository = Effect.fnUntraced(function*(gateway: CredentialEndpoints['gateway'], name: string) {
+	const owner = yield* gateway.ownerLogin();
+	if (!name.toLowerCase().startsWith(`${owner.toLowerCase()}/`)) {
+		return yield* forbidden('Choose a repository belonging to this owner');
+	}
+	const repository = owner + name.slice(owner.length);
+	return {
+		id: crypto.randomUUID(),
+		ownerId: gateway.ownerId,
+		repository,
+		repositoryId: repository.endsWith('/*') ? null : yield* gateway.identify(repository),
+	};
+});
+
+export const grantRegistry = Effect.fnUntraced(function*(
+	endpoints: CredentialEndpoints,
+	target: RegistryGrantTarget,
+	actor: Actor,
+) {
+	const repository = yield* grantRepository(endpoints.gateway, target.repository);
+	const grant = yield* decodeRequest(RegistryGrant, { ...target, ...repository, delivery: 'runtime' });
+	return { commit: endpoints.grants.putWorkflow(grant, actor).pipe(Effect.as({ granted: true })) };
+});
+
 export const grantWorkflow = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
 	target: WorkflowGrantTarget,
 	actor: Actor,
 ) {
-	const owner = yield* endpoints.gateway.ownerLogin();
-	if (!target.repository.toLowerCase().startsWith(`${owner.toLowerCase()}/`)) {
-		return yield* forbidden('Choose a repository belonging to this owner');
-	}
 	const policy = yield* grantPolicy(endpoints.credentials, target.alias);
-	const delivery = target.delivery ?? 'runtime';
-	const wildcard = target.repository.endsWith('/*');
-	const manager = target.bootstrapOnly?.manager;
-	const ecosystem = policy?.ecosystem ?? (manager && registryAliases[manager] === target.alias ? manager : undefined);
-	if (manager && ecosystem !== manager) {
-		return yield* forbidden('Use a token for the selected registry');
-	}
-	if (ecosystem && (wildcard || delivery !== 'runtime')) {
-		return yield* forbidden('Registry credentials require a runtime grant for one repository');
-	}
 	if (
-		!ecosystem && (legacyRegistryAlias(target.alias)
-			|| (yield* endpoints.grants.list({ alias: target.alias })).some(grant =>
-				grant.delivery === 'runtime' && grant.bootstrap
-			))
+		policy?.ecosystem || legacyRegistryAlias(target.alias)
+		|| (yield* endpoints.credentials.wasRegistryAlias(target.alias))
+		|| (yield* endpoints.grants.list({ alias: target.alias })).some(grant =>
+			grant.delivery === 'runtime' && grant.bootstrap
+		)
 	) {
-		return yield* forbidden('Set the registry and permissions on this credential before granting workflow access');
+		return yield* forbidden('Grant registry access by ecosystem, package and permission instead of naming a token');
 	}
-	const repository = owner + target.repository.slice(owner.length);
+	const repository = yield* grantRepository(endpoints.gateway, target.repository);
 	const grant = yield* decodeRequest(WorkflowGrant, {
 		...target,
-		id: crypto.randomUUID(),
-		repository,
-		ownerId: endpoints.gateway.ownerId,
-		repositoryId: wildcard ? null : yield* endpoints.gateway.identify(repository),
-		delivery,
-		...(ecosystem ? { ecosystem } : {}),
+		...repository,
+		delivery: target.delivery ?? 'runtime',
 	});
 	return { commit: endpoints.grants.putWorkflow(grant, actor).pipe(Effect.as({ granted: true })) };
 });
@@ -143,8 +176,8 @@ export const grantCredential = Effect.fnUntraced(function*(
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	let grant = yield* configuredGrant(ready, selection);
 	const policy = yield* grantPolicy(endpoints.credentials, grant.alias);
-	if (policy?.ecosystem && (grant.delivery !== 'runtime' || grant.bootstrap?.manager !== policy.ecosystem)) {
-		return yield* forbidden('Use a matching registry bootstrap grant or a repository workflow grant');
+	if (policy?.ecosystem) {
+		return yield* forbidden('Grant registry access by ecosystem, package and permission instead of naming a token');
 	}
 	if (grant.delivery === 'runtime' && grant.bootstrap) {
 		const scope = grant.bootstrap;

@@ -23,7 +23,7 @@ import { githubHref } from '@/publication/domain/links.ts';
 import { executionHref, sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
-import { credentialPolicy, setupCredentialPolicy } from '@/ui/browser/credential-policy.ts';
+import { credentialPolicy, setupCredentialPolicy, setupRegistryGrant } from '@/ui/browser/credential-policy.ts';
 import { ask, githubLink } from '@/ui/browser/dialog.ts';
 import {
 	element,
@@ -396,6 +396,7 @@ each('form[data-action="winget-submit"]', form =>
 			}), form);
 	}));
 each('form[data-action="secret-save"]', setupCredentialPolicy);
+each('form[data-action="grant-registry"]', setupRegistryGrant);
 each('form[data-action="grant-copy"]', form =>
 	Effect.gen(function*() {
 		const delivery = yield* selectField(form, 'delivery');
@@ -926,6 +927,14 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			}), elevated(form));
 			valueField.value = '';
 			yield* reload;
+		} else if (action === 'secret-rename') {
+			const request = yield* routeRequestFromFormOrRefusal(
+				routes.credentialsRename,
+				data,
+				'Enter a valid new credential name.',
+			);
+			yield* elevatedApi(routes.credentialsRename, proof => ({ ...request, proof }), elevated(form));
+			yield* reload;
 		} else if (action === 'secret-reveal') {
 			clearRevealed();
 			const { alias } = yield* routeRequestFromFormOrRefusal(
@@ -968,10 +977,29 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					: `Latest value copied to ${results.length} GitHub destination(s). Refresh to update their status.`,
 				form,
 			);
-		} else if (action === 'grant-workflow' || action === 'grant-copy') {
-			if (form.dataset.registry && !validRepository(data.repository ?? '')) {
-				return yield* refuse('Registry tokens require one repository. Enter owner/repo.');
+		} else if (action === 'grant-registry') {
+			const { repository, ecosystem, access, resource, resourceName, workflow, ref, environment, stream, operation } =
+				data;
+			if (!validRepository(repository ?? '')) {
+				return yield* refuse('Registry grants require one repository. Enter owner/repo.');
 			}
+			if (!resource || !resourceName) return yield* refuse('Choose a resource and enter its name.');
+			if (resourceName === '*' && !(resource === 'package' && data.bootstrapOnly)) {
+				return yield* refuse('Only bootstrap grants accept * for all packages.');
+			}
+			const { target } = yield* routeRequestFromFormOrRefusal(routes.credentialsGrantRegistry, {
+				target: {
+					repository,
+					registry: { ecosystem, access, [resource]: resourceName },
+					workflow,
+					ref,
+					environment,
+					bootstrapOnly: data.bootstrapOnly ? { stream, operation } : undefined,
+				},
+			}, 'Check the registry permission, workflow filename, full branch or tag ref and publishing operation.');
+			yield* elevatedApi(routes.credentialsGrantRegistry, proof => ({ target, proof }), elevated(form));
+			yield* reload;
+		} else if (action === 'grant-workflow' || action === 'grant-copy') {
 			const { target } = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsGrantWorkflow,
 				{ target: data },

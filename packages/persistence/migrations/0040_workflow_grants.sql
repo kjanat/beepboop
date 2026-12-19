@@ -1,9 +1,11 @@
 CREATE TABLE workflow_grants (
  id TEXT PRIMARY KEY NOT NULL,
- alias TEXT NOT NULL,
+ -- Registry permissions have no alias and always belong to one repository.
+ alias TEXT,
  owner_id INTEGER NOT NULL,
  repository_id INTEGER,
- document TEXT NOT NULL
+ document TEXT NOT NULL,
+ CHECK (alias IS NOT NULL OR repository_id IS NOT NULL)
 );
 
 CREATE INDEX workflow_grants_scope ON workflow_grants(owner_id,alias,repository_id);

@@ -60,7 +60,14 @@ test('bulk revocation exposes the number of affected logins for confirmation', a
 });
 
 test('credential storage is unavailable until an authenticator is enrolled', async () => {
-	const secrets = await render('Secrets', { keys: [], secrets: [], grants: [], deliveries: [], repositories: [] });
+	const secrets = await render('Secrets', {
+		keys: [],
+		secrets: [],
+		grants: [],
+		registryGrants: [],
+		deliveries: [],
+		repositories: [],
+	});
 	expect(secrets).toContain('href="/security"');
 	expect(secrets).toMatch(/<button[^>]*disabled[^>]*>\s*Add credential/);
 });

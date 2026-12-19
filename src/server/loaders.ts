@@ -211,14 +211,16 @@ export const loaders = {
 			service.authentication.authenticators.list(actor),
 			service.credentials.active(),
 			service.grants.all(),
+			service.grants.listRegistry(),
 			service.secretDeliveries.list(),
 			repositories(service),
 		], concurrent).pipe(
-			Effect.map(([keys, secretRows, grantRows, deliveryRows, repositoryRows]) => ({
+			Effect.map(([keys, secretRows, grantRows, registryGrants, deliveryRows, repositoryRows]) => ({
 				section: 'secrets' as const,
 				keys,
 				secrets: secretRows,
 				grants: grantRows,
+				registryGrants,
 				deliveries: deliveryRows,
 				repositories: repositoryRows.readable,
 			})),

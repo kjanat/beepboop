@@ -23,26 +23,37 @@ export function secretsPage(data: ViewOf<'secrets'>, now = Date.now()) {
 	}
 	return {
 		configured,
+		registryGrants: data.registryGrants.map(grant => {
+			const { registry, bootstrapOnly } = grant;
+			const resource = registry.organization
+				? `organization ${registry.organization}`
+				: registry.scope
+				? `scope ${registry.scope}`
+				: `package ${registry.package}`;
+			const permission = `${registry.ecosystem} ${registry.access} access to ${resource}`;
+			const restrictions = [
+				grant.workflow ?? 'Any workflow',
+				grant.ref ?? 'Any branch or tag',
+				grant.environment ?? 'Any environment',
+				bootstrapOnly && `Bootstrap only on ${bootstrapOnly.stream} / ${bootstrapOnly.operation}`,
+			].filter(Boolean).join(' · ');
+			return { ...grant, permission, restrictions };
+		}),
 		versions: JSON.stringify(Object.fromEntries(data.secrets.map(secret => [secret.alias, secret.version]))),
 		secrets: data.secrets.map(secret => {
 			const grants = (grantsByAlias.get(secret.alias) ?? []).map(grant => {
 				const release = !('ownerId' in grant);
 				const runtime = grant.delivery === 'runtime';
 				const bootstrap = release && runtime && grant.bootstrap;
-				const scoped = !release && runtime ? grant.bootstrapOnly : undefined;
-				const registry = !release && runtime ? grant.ecosystem : undefined;
-				const incompatible = bootstrap || scoped
-					? !!secret.policy?.ecosystem && (bootstrap || scoped)?.manager !== secret.policy.ecosystem
-					: registry !== secret.policy?.ecosystem;
-				const operation = release ? grant.operation : scoped?.operation;
+				const incompatible = !!secret.policy?.ecosystem
+					&& (!bootstrap || bootstrap.manager !== secret.policy.ecosystem);
+				const operation = release ? grant.operation : undefined;
 				const workflow = release || runtime ? grant.workflow ?? 'Any workflow' : undefined;
 				const ref = release || runtime ? grant.ref ?? 'Any branch or tag' : undefined;
 				const environment = ('environment' in grant ? grant.environment : undefined)
 					?? (!release && runtime ? 'Any environment' : undefined);
 				const target = [
 					grant.repository,
-					registry,
-					scoped?.stream,
 					operation,
 					workflow,
 					ref,
@@ -51,7 +62,6 @@ export function secretsPage(data: ViewOf<'secrets'>, now = Date.now()) {
 				];
 				return {
 					...grant,
-					registry,
 					incompatible,
 					operation,
 					workflow,
@@ -62,14 +72,13 @@ export function secretsPage(data: ViewOf<'secrets'>, now = Date.now()) {
 						? `${bootstrap.manager} bootstrap only on ${bootstrap.stream}. First publication of ${
 							bootstrap.packages.join(', ')
 						}. Beepboop retires this grant after verifying trusted publishing for every listed package.`
-						: scoped
-						? `Bootstrap only on ${scoped.stream}. Only unpublished packages claimed by this operation qualify. Revoke this grant when no longer needed.`
 						: 'Workflow fetches the value during its run',
 					copy: copyStateByGrantIdAndVersion.get(grant.id)?.get(secret.version),
 				};
 			});
 			const needsRegistry = !secret.policy?.ecosystem
-				&& (legacyRegistryAlias(secret.alias) || grants.some(grant => 'bootstrap' in grant && grant.bootstrap));
+				&& (legacyRegistryAlias(secret.alias) || !!secret.wasRegistryAlias
+					|| grants.some(grant => 'bootstrap' in grant && grant.bootstrap));
 			return {
 				...secret,
 				expired: credentialExpired(secret.policy, now),

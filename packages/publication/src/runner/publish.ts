@@ -15,6 +15,7 @@ import {
 	releasedState,
 	settledStep,
 } from '@/domain/publication-ledger-protocol.ts';
+import { registryVariables } from '@/domain/publisher-auth.ts';
 import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -288,12 +289,6 @@ function classify(result: Command): Report {
 	}
 	return { outcome: 'failed', message: diagnostic(result.output) || `exited ${result.code}` };
 }
-
-const registryVariables = {
-	npm: ['NODE_AUTH_TOKEN', 'NPM_TOKEN'],
-	cargo: ['CARGO_REGISTRY_TOKEN'],
-	pypi: ['UV_PUBLISH_TOKEN'],
-} as const;
 
 const registryNames = new Set<string>(Object.values(registryVariables).flat());
 

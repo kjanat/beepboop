@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { CredentialPolicy, CredentialRequest, eligible, selectCredential } from '@/domain/credential-policy.ts';
+import {
+	CredentialPolicy,
+	CredentialRequest,
+	eligible,
+	permits,
+	RegistryPermission,
+	selectCredential,
+	withinPermissions,
+} from '@/domain/credential-policy.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 
 const now = 1_767_225_600_000;
@@ -103,6 +111,88 @@ test('package and npm organization permissions authorize targets independently',
 	expect(eligible(organizationGrant, npmRead, now)).toBe(false);
 	expect(eligible(packageGrant, org, now)).toBe(false);
 	expect(eligible(packageGrant, npmRead, now)).toBe(true);
+});
+
+test('registry permissions accept exactly one package, scope or organization', () => {
+	const scope = { ecosystem: 'npm', scope: '@example', access: 'stage' } as const;
+	const packages = { ecosystem: 'cargo', package: '*', access: 'write' } as const;
+	expect(decodeSync(RegistryPermission, scope)).toEqual(scope);
+	expect(decodeSync(RegistryPermission, packages)).toEqual(packages);
+	expect(safeDecode(CredentialRequest, scope).success).toBe(false);
+	expect(safeDecode(CredentialRequest, packages).success).toBe(false);
+	for (const invalid of [
+		{ ...scope, package: '@example/tool' },
+		{ ...scope, organization: 'example' },
+		{ ...scope, scope: '@example/*' },
+		{ ...scope, scope: '*' },
+		{ ...scope, ecosystem: 'cargo', access: 'write' },
+		{ ...scope, ecosystem: 'npm', scope: undefined, organization: 'example' },
+		{ ...packages, access: 'stage' },
+	]) {
+		expect(safeDecode(RegistryPermission, invalid).success).toBe(false);
+	}
+});
+
+test('a permission covers concrete requests in its ecosystem, target and access', () => {
+	const stagedScope = { ecosystem: 'npm', scope: '@example', access: 'stage' } as const;
+	const stagedPackage = { ...npmRead, access: 'stage' } as const;
+	const organization = { ecosystem: 'npm', organization: 'example', access: 'read' } as const;
+	expect(permits(stagedScope, stagedPackage)).toBe(true);
+	expect(permits(stagedScope, npmRead)).toBe(true);
+	expect(permits(stagedScope, npmWrite)).toBe(false);
+	expect(permits(stagedScope, { ...npmRead, package: '@example2/tool' })).toBe(false);
+	expect(permits(stagedScope, organization)).toBe(false);
+	expect(permits(npmRead, stagedPackage)).toBe(false);
+	expect(permits(npmWrite, stagedPackage)).toBe(true);
+	expect(permits(npmWrite, { ...npmRead, package: '@example/other' })).toBe(false);
+	expect(permits(organization, { ...organization, organization: 'other' })).toBe(false);
+	expect(permits({ ...npmWrite, package: '*' }, npmWrite)).toBe(true);
+	expect(permits({ ...npmWrite, package: '*' }, organization)).toBe(false);
+	expect(permits({ ecosystem: 'cargo', package: '*', access: 'write' }, npmWrite)).toBe(false);
+});
+
+test('every effective authority of a raw token must be covered by the workflow grants', () => {
+	const scoped = { ecosystem: 'npm', scope: '@example', access: 'write' } as const;
+	const exact = { ecosystem: 'npm', package: 'standalone', access: 'write' } as const;
+	const org = { ecosystem: 'npm', organization: 'team', access: 'read' } as const;
+	const wildcard = { ecosystem: 'npm', package: '*', access: 'write' } as const;
+	const policy = {
+		ecosystem: 'npm',
+		packageAccess: 'write',
+		packages: ['@example/tool', exact.package],
+		scopes: [scoped.scope],
+		organizationAccess: 'read',
+		organizations: [org.organization],
+	} satisfies CredentialPolicy;
+
+	expect(withinPermissions(policy, [scoped, exact, org])).toBe(true);
+	expect(withinPermissions(policy, [wildcard, org])).toBe(true);
+	expect(withinPermissions(policy, [scoped, org])).toBe(false);
+	expect(withinPermissions(policy, [scoped, exact])).toBe(false);
+	expect(withinPermissions(policy, [npmWrite, exact, org])).toBe(false);
+	expect(withinPermissions(policy, [scoped, { ...exact, access: 'stage' }, org])).toBe(false);
+	expect(withinPermissions(policy, [scoped, { ...exact, ecosystem: 'cargo' }, org])).toBe(false);
+	expect(withinPermissions({ ...policy, organizations: ['team', 'other'] }, [scoped, exact, org])).toBe(false);
+	expect(withinPermissions({ ...policy, organizationAccess: 'write' }, [scoped, exact, org])).toBe(false);
+	expect(withinPermissions({ ...policy, packages: ['*'] }, [scoped, exact, org])).toBe(false);
+	expect(withinPermissions({ ...policy, packageAccess: 'stage' }, [scoped, exact, org])).toBe(true);
+	expect(withinPermissions({ ...policy, packageAccess: 'none' }, [org])).toBe(true);
+	expect(withinPermissions({}, [scoped, exact, org])).toBe(false);
+});
+
+test('selecting a token for a scope requires coverage of the entire scope', () => {
+	const scope = { ecosystem: 'npm', scope: '@example', access: 'write' } as const;
+	const candidates = [
+		{ alias: 'exact', policy: { ecosystem: 'npm', packageAccess: 'write', packages: ['@example/tool'] } },
+		{ alias: 'read', policy: { ecosystem: 'npm', packageAccess: 'read', scopes: [scope.scope] } },
+		{ alias: 'other', policy: { ecosystem: 'npm', packageAccess: 'write', scopes: ['@other'] } },
+		{ alias: 'scope', policy: { ecosystem: 'npm', packageAccess: 'write', scopes: [scope.scope] } },
+		{ alias: 'all', policy: { ecosystem: 'npm', packageAccess: 'write', packages: ['*'] } },
+	] satisfies { alias: string; policy: CredentialPolicy }[];
+	expect(selectCredential(candidates.slice(0, 3), scope, now)).toBeUndefined();
+	expect(selectCredential(candidates.filter(({ alias }) => alias !== 'scope'), scope, now)).toBe('all');
+	expect(selectCredential(candidates, scope, now)).toBe('scope');
+	expect(selectCredential(candidates, { ecosystem: 'npm', package: '*', access: 'write' }, now)).toBe('all');
 });
 
 test('selection favors lower permissions and narrower coverage in a stable order', () => {

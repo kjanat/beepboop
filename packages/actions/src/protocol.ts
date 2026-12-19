@@ -8,6 +8,7 @@ import { validDistributionArtifact, validDistributionPath } from '@/domain/distr
 import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
 import { refStateSchema } from '@/domain/refs.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
@@ -125,6 +126,49 @@ function publication(value: unknown, now: number): Result.Result<unknown, Invali
 	});
 }
 
+export function credentialInputs(environment: Environment) {
+	return Result.gen(function*() {
+		const publisher = environment.PUBLISHER ? publisherAuth(environment.PUBLISHER) : undefined;
+		if (environment.PUBLISHER && !publisher) return yield* refuse('Unsupported publisher');
+		const variables: Record<string, readonly string[]> = {};
+		if (environment.REGISTRY) {
+			if (environment.ALIASES || environment.EXECUTION_ID || environment.PURL) {
+				return yield* refuse('Use registry without aliases, an execution ID or a purl');
+			}
+			const registry = yield* json(environment.REGISTRY);
+			const body = yield* decode(modeRoutes.credentials.request, { aliases: [], registry });
+			if (!body.registry) return yield* refuse('Missing registry request');
+			const { ecosystem } = body.registry;
+			if (publisher && publisher.ecosystem !== ecosystem) {
+				return yield* refuse(`Unsupported publisher for ${ecosystem}`);
+			}
+			variables.token = publisher?.variables ?? registryVariables[ecosystem];
+			return { body, variables };
+		}
+		const executionId = executionIdFrom(environment);
+		if (!environment.ALIASES) {
+			const body = {
+				aliases: [],
+				auth: true,
+				...(executionId ? { executionId } : {}),
+				...(publisher ? { ecosystem: publisher.ecosystem } : {}),
+			};
+			if (publisher) variables[publisher.ecosystem] = publisher.variables;
+			else {
+				variables.npm = registryVariables.npm;
+				variables.cargo = registryVariables.cargo;
+			}
+			return { body, variables };
+		}
+		if (publisher) return yield* refuse('Use aliases without a publisher');
+		const body = yield* decode(modeRoutes.credentials.request, {
+			executionId,
+			aliases: yield* json(environment.ALIASES),
+		});
+		return { body, variables: undefined };
+	});
+}
+
 export function requestBody(mode: Mode, environment: Environment, now: number): Result.Result<unknown, Invalid> {
 	const executionId = executionIdFrom(environment);
 	return Result.gen(function*() {
@@ -154,20 +198,8 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					artifacts: yield* array(yield* json(environment.ARTIFACTS || '[]')),
 				};
 			}
-			case 'credentials': {
-				if (environment.REGISTRY) {
-					if (environment.ALIASES || environment.EXECUTION_ID || environment.PURL) {
-						return yield* refuse('Use registry without aliases, an execution ID or a purl');
-					}
-					const registry = yield* json(environment.REGISTRY);
-					return yield* decode(modeRoutes.credentials.request, { aliases: [], registry });
-				}
-				if (!environment.ALIASES) return yield* refuse('Set either aliases or registry');
-				return yield* decode(modeRoutes.credentials.request, {
-					executionId,
-					aliases: yield* json(environment.ALIASES),
-				});
-			}
+			case 'credentials':
+				return (yield* credentialInputs(environment)).body;
 			case 'triage':
 				return {};
 			case 'refs-plan': {

@@ -31,6 +31,7 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
+import { registryVariables } from '@/domain/publisher-auth.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
@@ -1093,8 +1094,9 @@ function integrate(
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
 		const env = object(settings.env);
-		const token = { ...object(root.env), ...object(job.env), ...env }.CARGO_REGISTRY_TOKEN;
-		const cargo = !credentials.CARGO_REGISTRY_TOKEN && !token
+		const [cargoToken] = registryVariables.cargo;
+		const token = { ...object(root.env), ...object(job.env), ...env }[cargoToken];
+		const cargo = !credentials[cargoToken] && !token
 			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
 		const result: Record<string, unknown>[] = [];
 		if (cargo) {
@@ -1110,7 +1112,7 @@ function integrate(
 			id: 'beepboop_publish',
 			...settings,
 			...(cargo
-				? { env: { ...env, CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
+				? { env: { ...env, [cargoToken]: expression('steps.beepboop_crates_auth.outputs.token') } }
 				: {}),
 			name: 'Publish selected packages',
 			uses: action('publish'),

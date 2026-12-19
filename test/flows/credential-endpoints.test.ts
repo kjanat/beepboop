@@ -220,28 +220,53 @@ jobs:
 	]);
 });
 
-test('the credentials action masks the selected registry token and keeps aliases in the values output', async () => {
-	const registry = { ecosystem: 'cargo', access: 'write', package: 'widget' };
-	const aliases = { token: 'fixture-generic', 'docs:build': 'fixture-docs' };
-	const identity = 'fixture-identity';
+test('the credentials action masks registry tokens and returns step-scoped publisher variables', async () => {
 	const origin = 'https://credentials.test';
-	const requests: unknown[] = [];
-	world.network.serve('credentials.test', async request => {
-		expect(request.url).toBe(`${origin}/api/workflow/credentials`);
-		expect(request.headers.get('Authorization')).toBe(`Bearer ${identity}`);
-		requests.push(await request.json());
-		return Response.json(requests.length === 1 ? { token: 'fixture-cargo' } : aliases);
+	const identity = 'fixture-identity';
+	const cargo = 'fixture-"cargo';
+	const npm = 'fixture-npm';
+	const registry = { ecosystem: 'npm', access: 'read', package: '@octo/sdk' };
+	const aliases = { token: 'fixture-generic', 'docs:build': 'fixture-docs' };
+	const credentials = (inputs: Record<string, string>, expected: object, values: Record<string, string>) => {
+		world.network.serve('credentials.test', async request => {
+			expect(request.url).toBe(`${origin}/api/workflow/credentials`);
+			expect(request.headers.get('Authorization')).toBe(`Bearer ${identity}`);
+			expect(await request.json()).toEqual(expected);
+			return Response.json(values);
+		});
+		return runAction(world, 'credentials', identity, { SERVICE_ORIGIN: origin, ...inputs });
+	};
+
+	const auth = { aliases: [], auth: true };
+	const automatic = await credentials({}, auth, { npm, cargo });
+	expect(automatic.outputs).toEqual({
+		auth: JSON.stringify({ NODE_AUTH_TOKEN: npm, NPM_TOKEN: npm, CARGO_REGISTRY_TOKEN: cargo }),
 	});
-	const credentials = (inputs: Record<string, string>) =>
-		runAction(world, 'credentials', identity, { SERVICE_ORIGIN: origin, ...inputs });
-	const selected = await credentials({ REGISTRY: JSON.stringify(registry) });
-	expect(selected.outputs).toEqual({ token: 'fixture-cargo' });
-	expect(selected.logs).toEqual([`::add-mask::${identity}`, '::add-mask::fixture-cargo']);
+	expect(automatic.logs).toEqual(
+		[identity, npm, cargo, JSON.stringify(cargo).slice(1, -1)].map(value => `::add-mask::${value}`),
+	);
+	expect(automatic.environment).toBe('');
+	const bun = await credentials({ PUBLISHER: 'bun' }, { ...auth, ecosystem: 'npm' }, { npm });
+	expect(bun.outputs).toEqual({ auth: JSON.stringify({ NPM_CONFIG_TOKEN: npm }) });
+	const begun = await credentials(
+		{ BEEPBOOP_EXECUTION_ID: 'e1', PUBLISHER: 'cargo' },
+		{ ...auth, executionId: 'e1', ecosystem: 'cargo' },
+		{ cargo },
+	);
+	expect(begun.outputs).toEqual({ auth: JSON.stringify({ CARGO_REGISTRY_TOKEN: cargo }) });
+
+	const selected = await credentials(
+		{ REGISTRY: JSON.stringify(registry) },
+		{ aliases: [], registry },
+		{ token: npm },
+	);
+	expect(selected.outputs).toEqual({ auth: JSON.stringify({ NODE_AUTH_TOKEN: npm, NPM_TOKEN: npm }) });
+	expect(selected.logs).toEqual([`::add-mask::${identity}`, `::add-mask::${npm}`]);
 	expect(selected.environment).toBe('');
-	const named = await credentials({ ALIASES: JSON.stringify(Object.keys(aliases)) });
+	const keys = Object.keys(aliases);
+	const named = await credentials({ ALIASES: JSON.stringify(keys) }, { aliases: keys }, aliases);
 	expect(named.outputs).toEqual({ values: JSON.stringify(aliases) });
 	expect(named.logs).toEqual([`::add-mask::${identity}`, '::add-mask::fixture-generic', '::add-mask::fixture-docs']);
-	expect(requests).toEqual([{ aliases: [], registry }, { aliases: Object.keys(aliases) }]);
 });
 
 const deactivatedTypeSafeKeys = [

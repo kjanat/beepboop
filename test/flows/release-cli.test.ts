@@ -993,6 +993,53 @@ test('a bootstrap grant names its stream and registry without requiring a perman
 	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
 });
 
+test('registry access stays with the repository when a token is renamed and can be revoked independently', async () => {
+	const repository = widget(world.github, { configured: false });
+	await world.sealCredential('sdk-reader');
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	await world.elevate();
+	const saved = await run(
+		['secrets', 'set', 'sdk-reader', '--ecosystem=npm', '--package-access=read', '--packages=@octo/sdk'],
+		[true, 'private-token'],
+	);
+	expect(saved.stderr).toEqual([]);
+	await world.elevate();
+	const granted = await run([
+		'secrets',
+		'grant',
+		repository.name,
+		'--ecosystem',
+		'npm',
+		'--package',
+		'@octo/sdk',
+		'--access',
+		'read',
+		'--workflow=ci.yml',
+		'--ref=refs/heads/main',
+		'--environment=test',
+	]);
+	expect(granted.stderr).toEqual([]);
+	await world.elevate();
+	const renamed = await run(['secrets', 'rename', 'sdk-reader', 'renamed-reader', '--json']);
+	expect(JSON.parse(renamed.stdout.join(''))).toEqual({ renamed: true });
+	const listed = (await run(['secrets', 'list'])).stdout.join('');
+	expect(listed).toContain('renamed-reader');
+	expect(listed).not.toMatch(/sdk-reader|private-token/);
+	expect(listed).toContain('npm read package @octo/sdk, ci.yml, refs/heads/main, environment test');
+	const id = /([0-9a-f-]{36})\s+octo\/widget/.exec(listed)?.[1] ?? '';
+	await world.elevate();
+	const revoked = await run(['secrets', 'revoke', id]);
+	expect(revoked.stderr).toEqual([]);
+	expect(JSON.parse((await run(['secrets', 'list', '--json'])).stdout.join(''))).toMatchObject({
+		credentials: [
+			{ alias: 'renamed-reader', version: 2, policy: { ecosystem: 'npm', packages: ['@octo/sdk'] } },
+			{ alias: 'renamed-reader', version: 1 },
+		],
+		grants: [],
+		registryGrants: [],
+	});
+});
+
 test('an explicit bootstrap stream grants only the requested publication operation without release configuration', async () => {
 	const repository = world.github.create('octo/widget', { 'README.md': '# Widget' });
 	await world.sealCredential('crates-io');
@@ -1013,35 +1060,77 @@ test('an explicit bootstrap stream grants only the requested publication operati
 		'cargo',
 	]);
 	expect(granted.stderr).toEqual([]);
-	const use = 'main/wit-syntax cargo bootstrap only, environment crates-io';
+	const use = 'cargo write package *, main/wit-syntax bootstrap only, environment crates-io';
 	expect(granted.stdout.join('')).toContain(use);
 	expect((await run(['secrets', 'list'])).stdout.join('')).toContain(use);
 });
 
 test('bootstrap defaults to release and preserves workflow and ref restrictions', async () => {
 	const repository = widget(world.github, { configured: false });
-	await world.sealCredential('npm-token');
 	await world.elevate();
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
 	const granted = await run([
 		'secrets',
 		'grant',
 		repository.name,
-		'npm-token',
 		'--stream=main',
 		'--bootstrap=npm',
+		'--scope=@octo',
 		'--workflow=publish.yml',
 		'--ref=refs/heads/main',
 	]);
 	expect(granted.stderr).toEqual([]);
 	const listed = await run(['secrets', 'list', '--json']);
 	expect(JSON.parse(listed.stdout.join(''))).toMatchObject({
-		grants: [{
-			bootstrapOnly: { manager: 'npm', stream: 'main', operation: 'release' },
+		grants: [],
+		registryGrants: [{
+			registry: { ecosystem: 'npm', scope: '@octo', access: 'write' },
+			bootstrapOnly: { stream: 'main', operation: 'release' },
 			workflow: 'publish.yml',
 			ref: 'refs/heads/main',
 		}],
 	});
+});
+
+test('registry grants support crates.io packages and npm organizations without a stored alias', async () => {
+	const repository = widget(world.github, { configured: false });
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const grant = ['secrets', 'grant', repository.name, '--access=read'];
+	await world.elevate();
+	const cargo = await run([...grant, '--ecosystem=crates.io', '--package=widget', '--json']);
+	expect(JSON.parse(cargo.stdout.join(''))).toHaveProperty('registry', {
+		ecosystem: 'cargo',
+		access: 'read',
+		package: 'widget',
+	});
+	await world.elevate();
+	const npm = await run([...grant, '--ecosystem=npm', '--organization=octo']);
+	expect(npm.stderr).toEqual([]);
+	const listed = (await run(['secrets', 'list'])).stdout.join('');
+	expect(listed).toContain('cargo read package widget');
+	expect(listed).toContain('npm read organization octo');
+});
+
+test('registry grants reject ambiguous permissions before asking for a security key', async () => {
+	const elevated = spyOn(client, 'elevated');
+	const permission = ['--ecosystem=npm', '--access=read', '--package=@octo/sdk'];
+	for (const flags of [
+		['sdk-reader', ...permission],
+		[...permission, '--scope=@octo'],
+		[...permission, '--stream=main'],
+		[...permission, '--delivery=repository', '--secret-name=TOKEN'],
+		['--ecosystem=npm', '--access=write', '--package=*'],
+		['--ecosystem=npm', '--access=write'],
+		['--ecosystem=npm', '--organization=octo'],
+		['--bootstrap=cargo', '--stream=main', '--ecosystem=npm'],
+		['--bootstrap=cargo', '--stream=main', '--access=read'],
+		['--bootstrap=cargo', '--stream=main', '--operation=prepare'],
+		['other-token', '--bootstrap=cargo', '--stream=main'],
+	]) {
+		const result = await run(['secrets', 'grant', 'octo/widget', ...flags, '--json']);
+		expect(result.stdout.join(''), flags.join(' ')).toContain('INVALID_GRANT');
+	}
+	expect(elevated).not.toHaveBeenCalled();
 });
 
 test('a workflow grant lists its owner, workflow, ref and environment and can be revoked without release discovery', async () => {
@@ -1109,7 +1198,6 @@ test('grant options that would drop a restriction fail before the security key p
 			['octo/*', '--delivery=repository', '--secret-name=TOKEN'],
 			['octo/widget', '--operation=release', '--ref=refs/heads/main'],
 			['octo/widget', '--stream=main', '--workflow=publish.yml'],
-			['octo/widget', '--stream=main', '--bootstrap=cargo', '--operation=prepare'],
 			['octo/widget', '--bootstrap=npm', '--delivery=repository', '--secret-name=TOKEN'],
 			['octo/widget', '--delivery=repository', '--secret-name=TOKEN', '--environment=production'],
 			['octo/widget', '--delivery=environment', '--secret-name=TOKEN', '--environment=docs', '--workflow=docs.yml'],

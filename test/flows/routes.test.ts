@@ -116,7 +116,9 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/watched-packages/add',
 		'POST /api/watched-packages/remove',
 		'POST /api/notifications/subscription',
+		'POST /api/credentials/rename',
 		'POST /api/credentials/deliver-secrets',
+		'POST /api/credentials/grant/registry',
 		'POST /api/credentials/grant/workflow',
 		'POST /api/grants/revoke',
 		'GET /api/v1/changes',
@@ -216,7 +218,12 @@ test('contract calls round-trip through the server for a discovered repository',
 	expect((await call(routes.repositoriesResolve, { repository: 'OCTO/Widget' }, send)).id).toBe(repository.id);
 	expect((await call(routes.repositoriesList, {}, send)).map(entry => entry.name)).toEqual(['octo/widget']);
 	expect(await call(routes.executionsList, {}, send)).toEqual([]);
-	expect(await call(routes.credentialsList, {}, send)).toEqual({ credentials: [], grants: [], deliveries: [] });
+	expect(await call(routes.credentialsList, {}, send)).toEqual({
+		credentials: [],
+		grants: [],
+		registryGrants: [],
+		deliveries: [],
+	});
 	expect(await call(routes.notificationsList, {}, send)).toEqual({
 		destinations: [],
 		subscriptions: [],

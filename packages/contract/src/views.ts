@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 import { approvalReadinessFields } from '@/domain/approval-readiness.ts';
 import { actorSchema } from '@/domain/audit.ts';
 import { managerNames } from '@/domain/catalog.ts';
-import { CredentialGrant, secretDeliveryStates } from '@/domain/credential-grants.ts';
+import { CredentialGrant, RegistryGrant, secretDeliveryStates } from '@/domain/credential-grants.ts';
 import { CredentialPolicy } from '@/domain/credential-policy.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
@@ -198,6 +198,7 @@ export const secretDeliveryView = looseStruct({
 export const credentialsView = looseStruct({
 	credentials: mutableArray(credentialVersionView),
 	grants: mutableArray(CredentialGrant),
+	registryGrants: mutableArray(RegistryGrant),
 	deliveries: mutableArray(secretDeliveryView),
 });
 export type CredentialsView = Decoded<typeof credentialsView>;

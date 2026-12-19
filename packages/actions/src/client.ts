@@ -2,7 +2,16 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Clock, Effect, Option } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
-import { attempt, exchange, fail, modeRoutes, parseMode, requestBody, required } from '@/actions/protocol.ts';
+import {
+	attempt,
+	credentialInputs,
+	exchange,
+	fail,
+	modeRoutes,
+	parseMode,
+	requestBody,
+	required,
+} from '@/actions/protocol.ts';
 import { identityToken, postJson, readServiceOrigin } from '@/actions/session.ts';
 import type { ResponseOf, Routes } from '@/contract/routes.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
@@ -68,15 +77,23 @@ function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, e
 const writeCredentials = Effect.fnUntraced(function*(
 	values: ResponseOf<Routes['workflowCredentials']>,
 	environment: Environment,
+	variables?: Readonly<Record<string, readonly string[]>>,
 ) {
 	const writeOutput = outputWriter(environment);
-	if (environment.REGISTRY) {
-		if (!values.token) return yield* fail('Beepboop returned no registry token');
-		yield* mask(values.token);
-		return yield* writeOutput('token', values.token);
+	for (const value of Object.values(values)) {
+		yield* mask(value);
+		const escaped = JSON.stringify(value).slice(1, -1);
+		if (escaped !== value) yield* mask(escaped);
 	}
-	for (const value of Object.values(values)) yield* mask(value);
-	yield* writeOutput('values', JSON.stringify(values));
+	if (!variables) return yield* writeOutput('values', JSON.stringify(values));
+	const auth: Record<string, string> = {};
+	for (const [key, names] of Object.entries(variables)) {
+		const token = values[key];
+		if (!token) continue;
+		for (const name of names) auth[name] = token;
+	}
+	if (!Object.keys(auth).length) return yield* fail('Beepboop returned no registry token');
+	yield* writeOutput('auth', JSON.stringify(auth));
 });
 
 function writeTriage(triage: ResponseOf<Routes['workflowTriage']>, environment: Environment) {
@@ -109,8 +126,10 @@ function action(input: string | undefined, environment: Environment): Effect.Eff
 	return Effect.gen(function*() {
 		const mode = yield* Effect.fromResult(parseMode(input));
 		const origin = yield* readServiceOrigin(environment);
+		const credentials = mode === 'credentials' ? yield* Effect.fromResult(credentialInputs(environment)) : undefined;
 		const body = JSON.stringify(
-			yield* Effect.fromResult(requestBody(mode, environment, yield* Clock.currentTimeMillis)),
+			credentials?.body
+				?? (yield* Effect.fromResult(requestBody(mode, environment, yield* Clock.currentTimeMillis))),
 		);
 		const token = yield* identityToken(origin, environment);
 		const send = Effect.suspend(() => postJson(origin, modeRoutes[mode].path, token, body));
@@ -120,7 +139,11 @@ function action(input: string | undefined, environment: Environment): Effect.Eff
 				return yield* writeBegin(begun.response, begun.body, environment);
 			}
 			case 'credentials':
-				return yield* writeCredentials((yield* exchange(modeRoutes.credentials, send)).response, environment);
+				return yield* writeCredentials(
+					(yield* exchange(modeRoutes.credentials, send)).response,
+					environment,
+					credentials?.variables,
+				);
 			case 'triage':
 				return yield* writeTriage((yield* exchange(modeRoutes.triage, send)).response, environment);
 			case 'token':

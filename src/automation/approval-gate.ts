@@ -306,7 +306,6 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				for (const alias of stream.credentials) {
 					const direct = workflows.some(grant =>
 						grant.alias === alias && grant.delivery === 'runtime'
-						&& !grant.ecosystem
 						&& bindings.some(binding => coversWorkflow(grant, repository, binding.file, binding.ref))
 					);
 					if (

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { begin, runIdentity } from '@root/test/support/actions.ts';
+import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
@@ -2566,23 +2566,26 @@ async function bootstrapCrates(packages: string[]) {
 	return { ...started(begun, 'main'), alias };
 }
 
-async function grantCargoToken(
+async function grantCargo(
 	api: Api,
 	repository: Repository,
-	alias: string,
-	policy?: CredentialPolicy,
-	binding?: { stream: string; operation: string },
+	name: string,
+	bootstrapOnly?: { stream: string; operation: string },
 ) {
+	await world.elevate();
+	const registry = { ecosystem: 'cargo', access: 'write', package: name };
+	const granted = await api('/api/credentials/grant/registry', {
+		target: { repository: repository.name, workflow: 'publish-main.yml', registry, bootstrapOnly },
+		proof: 'proof',
+	});
+	expect(granted.body).toEqual({ granted: true });
+}
+
+async function storeCargoToken(api: Api, alias: string, packages: string[], expiresAt?: number) {
+	const policy: CredentialPolicy = { ecosystem: 'cargo', packageAccess: 'write', packages, expiresAt };
 	await world.elevate();
 	const saved = await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, policy, proof: 'proof' });
 	expect(saved.status).toBe(200);
-	await world.elevate();
-	const bootstrapOnly = binding && { manager: 'cargo', ...binding };
-	const granted = await api('/api/credentials/grant/workflow', {
-		target: { repository: repository.name, workflow: 'publish-main.yml', alias, bootstrapOnly },
-		proof: 'proof',
-	});
-	expect(granted.status).toBe(200);
 }
 
 async function claimNewCrate({ execution, identity }: ReturnType<typeof started>) {
@@ -2592,21 +2595,34 @@ async function claimNewCrate({ execution, identity }: ReturnType<typeof started>
 	const claim = await run('/api/workflow/publish/claim', { ...pkg, digest: checksum('lint-core', '1.1.0') });
 	expect(claim.body).toMatchObject({ kind: 'publish' });
 	const credentials = (body: unknown) => run('/api/workflow/credentials', body);
-	return { credentials, bootstrap: async () => (await credentials({ ...pkg, aliases: [] })).body };
+	return {
+		credentials,
+		auth: () => credentials({ auth: true, executionId: execution.id, aliases: [] }),
+		bootstrap: async () => (await credentials({ ...pkg, aliases: [] })).body,
+	};
 }
 
-test('a claimed new crate gets the narrowest eligible workflow token without a release grant', async () => {
+test('release auth uses only granted publication targets and keeps first publication access separate', async () => {
 	const { repository, api, begun } = await released({ main: [core] }, { ...cargoLayout, secrets: {} });
-	for (const [alias, scope] of Object.entries({
-		'all-crates': { packages: ['*'] },
-		'cli-only': { packages: ['lint'] },
-		'core-only': { packages: ['lint-core'], expiresAt: Date.now() + 1000 },
-	})) {
-		await grantCargoToken(api, repository, alias, { ecosystem: 'cargo', packageAccess: 'write', ...scope });
-	}
-	const { bootstrap } = await claimNewCrate(started(begun, 'main'));
+	await grantCargo(api, repository, 'lint');
+	await storeCargoToken(api, 'all-crates', ['*']);
+	await storeCargoToken(api, 'cli-only', ['lint']);
+	await storeCargoToken(api, 'core-only', ['lint-core'], Date.now() + 1000);
+	const release = started(begun, 'main');
+	const { auth, bootstrap } = await claimNewCrate(release);
+	expect((await auth()).status).toBe(403);
+	await grantCargo(api, repository, 'lint-core');
+	expect((await auth()).body).toEqual({ cargo: 'fixture-core-only' });
+	const action = await runAction(world, 'credentials', release.identity, {
+		BEEPBOOP_EXECUTION_ID: release.execution.id,
+	});
+	expect(JSON.parse(action.outputs.auth ?? '{}')).toEqual({ CARGO_REGISTRY_TOKEN: 'fixture-core-only' });
 	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-core-only' });
 	world.advance(1000);
+	expect((await auth()).status).toBe(403);
+	expect(await bootstrap()).toEqual({});
+	await grantCargo(api, repository, '*', { stream: 'main', operation: 'release' });
+	expect((await auth()).status).toBe(403);
 	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-all-crates' });
 	serveCrates();
 	expect(await bootstrap()).toEqual({});
@@ -2615,23 +2631,26 @@ test('a claimed new crate gets the narrowest eligible workflow token without a r
 test('bootstrap grants made before configuration require the claimed stream and operation', async () => {
 	const repository = world.github.create('octo/lint', {});
 	const api = bearer(world, await world.cliSession());
-	const policy: CredentialPolicy = { ecosystem: 'cargo', packageAccess: 'write', packages: ['lint-core'] };
-	await grantCargoToken(api, repository, 'other-stream', policy, { stream: 'other', operation: 'release' });
-	await grantCargoToken(api, repository, 'other-operation', policy, { stream: 'main', operation: 'nightly' });
-	await grantCargoToken(api, repository, 'crates-io', undefined, { stream: 'main', operation: 'release' });
+	await grantCargo(api, repository, '*', { stream: 'other', operation: 'release' });
+	await grantCargo(api, repository, '*', { stream: 'main', operation: 'nightly' });
+	await grantCargo(api, repository, '*', { stream: 'main', operation: 'release' });
 
 	const layout = { ...cargoLayout, secrets: {} }, streams = { main: [core] };
 	const configured = world.github.push(repository, releaseFiles(layout, streams, false), 'Configure publishing');
 	passChecks(repository, configured.sha);
 	const { begun } = await releaseIn(repository, streams, layout);
-	const { credentials, bootstrap } = await claimNewCrate(started(begun, 'main'));
+	const { credentials, auth, bootstrap } = await claimNewCrate(started(begun, 'main'));
+	await storeCargoToken(api, 'publisher', ['lint-core']);
 	const registry = { ecosystem: 'cargo', package: 'lint-core', access: 'write' };
-	expect((await credentials({ aliases: ['crates-io'] })).status).toBe(403);
+	expect((await credentials({ aliases: ['publisher'] })).status).toBe(403);
 	expect((await credentials({ aliases: [], registry })).status).toBe(403);
-	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-crates-io' });
+	expect((await auth()).status).toBe(403);
+	expect(await bootstrap()).toEqual({ bootstrap: 'fixture-publisher' });
 
-	const { grants } = decodeSync(credentialsView, (await api('/api/credentials')).body);
-	const grantId = grants.find(grant => grant.alias === 'crates-io')?.id;
+	const { registryGrants } = decodeSync(credentialsView, (await api('/api/credentials')).body);
+	const grantId = registryGrants.find(({ bootstrapOnly }) =>
+		bootstrapOnly?.stream === 'main' && bootstrapOnly.operation === 'release'
+	)?.id;
 	await world.elevate();
 	expect((await api('/api/grants/revoke', { grantId, proof: 'proof' })).status).toBe(200);
 	expect(await bootstrap()).toEqual({});
@@ -2674,6 +2693,11 @@ test('bootstrap delivery requires an active package claim and confirmed registry
 		expect(await Effect.runPromise(request())).toEqual({});
 		world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 		expect(await Effect.runPromise(request())).toEqual({ bootstrap: 'test-value' });
+		const admin = bearer(world, await world.cliSession());
+		await storeCargoToken(admin, alias, ['lint-core', 'lint']);
+		expect(await Effect.runPromise(request())).toEqual({});
+		await storeCargoToken(admin, alias, ['lint-core']);
+		expect(await Effect.runPromise(request())).toEqual({ bootstrap: `fixture-${alias}` });
 		await Effect.runPromise(
 			workflowCall(world, '/api/workflow/publish/report', { executionId, purl, outcome: 'published' }),
 		);

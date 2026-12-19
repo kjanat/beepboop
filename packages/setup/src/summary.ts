@@ -1,5 +1,6 @@
 import type { ManagerName } from '@/domain/catalog.ts';
 import { registryLabel } from '@/domain/catalog.ts';
+import { registryVariables } from '@/domain/publisher-auth.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { choosesVersionLanding } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
@@ -66,10 +67,7 @@ export function generatedPublishers(
 }
 
 export function registryTokens(credentials: Record<string, string> | undefined, manager: 'npm' | 'cargo') {
-	const aliases = manager === 'npm'
-		? [credentials?.NODE_AUTH_TOKEN, credentials?.NPM_TOKEN]
-		: [credentials?.CARGO_REGISTRY_TOKEN];
-	return aliases.filter(alias => alias !== undefined);
+	return registryVariables[manager].map(name => credentials?.[name]).filter(alias => alias !== undefined);
 }
 
 export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
