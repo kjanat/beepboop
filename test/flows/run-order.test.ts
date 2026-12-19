@@ -27,6 +27,8 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { loaders } from '@/server/loaders.ts';
+import { runsPage } from '@/server/views/executions.ts';
+import { overview } from '@/server/views/overview.ts';
 
 let world: World, directory: string, client: Client, token: string;
 eachWorld(created => {
@@ -188,6 +190,23 @@ test('a malformed stored document stays an unreadable row and does not break ord
 	expect(await listed({ stream: 'main' })).toEqual(['new-running', 'old-cancelled']);
 });
 
+test('a malformed branch target stays unreadable without preventing other attempts from loading', async () => {
+	await insert(await template(), [
+		['bad-target', 'failed', 1, 1, {
+			trigger: { kind: 'observed', runId: 1 },
+			version: undefined,
+			manifestTargets: [{ id: 'pkg:bad', version: '1.0.0' }],
+		}],
+		['still-running', 'running', 2, 2],
+	]);
+	const { executions } = await world.run(loaders.executions({ env: world.env, actor: 'admin', query: {} }));
+	expect(executions.readable.map(run => run.id)).toEqual([executionIdOf('still-running')]);
+	expect(executions.unreadable).toMatchObject([{
+		id: 'bad-target',
+		error: expect.stringContaining('manifestTargets'),
+	}]);
+});
+
 test('a corrupt blocked row outside the requested page does not fail a limited list', async () => {
 	const base = await template();
 	await insert(base, [['new-running', 'running', 2_000, 3_000]]);
@@ -219,6 +238,92 @@ test('executions that tie on state and creation time keep the same order inside 
 	expect(everything.at(-1)).toBe('a');
 	expect(everything).not.toContain('z');
 	expect(await listed({ stream: 'main' })).toEqual(everything);
+});
+
+test('a newer failed run outside the page retires only late observations of the same workflow file', async () => {
+	const observed = (runId: number, file: string) => ({
+		operation: 'ci',
+		preparation: undefined,
+		version: undefined,
+		workflow: { mode: 'observe', ref: 'main', file },
+		trigger: { kind: 'observed', runId },
+		runId,
+		runCreatedAt: runId,
+	});
+	await insert(await template(), [
+		...Array.from({ length: 198 }, (_, i): Row => [`running-${i}`, 'running', 1, 1]),
+		['retry', 'failed', 30, 30, observed(13, 'ci.yml')],
+		['late', 'failed', 31, 31, observed(11, 'ci.yml')],
+		['other', 'failed', 32, 32, observed(12, 'docs.yml')],
+	]);
+	const context = { env: world.env, actor: 'admin', query: {} };
+	const runs = await world.run(loaders.executions(context));
+	expect(runs.executions.readable.slice(198).map(run => run.id)).toEqual<string[]>(['other', 'late']);
+	const page = runsPage(runs);
+	const home = overview(await world.run(loaders.overview(context)), 32);
+	const outstanding = [executionIdOf('other')];
+	expect({
+		history: page.history.map(card => card.execution.id),
+		needing: page.releases.flatMap(({ release }) => release.needing),
+		waiting: home.waiting.map(run => run.id),
+	}).toEqual({ history: [executionIdOf('late')], needing: outstanding, waiting: outstanding });
+});
+
+test('a later GitHub run dates a legacy observation even when a managed run started last', async () => {
+	const base = await template();
+	const workflow = { mode: 'observe', ref: 'main', file: 'ci.yml' };
+	const ci = { operation: 'ci', version: '1.0.0', preparation: undefined, workflow };
+	await insert(base, [
+		...Array.from({ length: 199 }, (_, i): Row => [`queued-${i}`, 'pending', 1, 1]),
+		['legacy', 'failed', 100, 100, { ...ci, trigger: undefined, eventId: 'observed:9' }],
+		['observed', 'succeeded', 3, 3, { ...ci, trigger: { kind: 'observed', runId: 10 }, runCreatedAt: 3 }],
+		['managed', 'succeeded', 5, 5, { ...ci, trigger: { kind: 'schedule', tick: 5 } }],
+	]);
+	const waiting = async () => {
+		const data = await world.run(loaders.overview({ env: world.env, actor: 'admin', query: {} }));
+		return overview(data, 100).waiting.map(run => run.id);
+	};
+	expect(await waiting(), 'The older GitHub run cannot be newer than run 10').toEqual([]);
+	// A Worker deployed before the attempt index still writes a valid state projection.
+	await world.db.prepare(`UPDATE executions SET revision=2, state_revision=2, state_version=1,
+		document=json_set(document,'$.workflow.file','docs.yml') WHERE id='observed'`).run();
+	expect(await waiting(), 'Evidence for another workflow must stop affecting ci.yml').toEqual([
+		executionIdOf('legacy'),
+	]);
+});
+
+test('a late legacy publication cannot approve newer work when both GitHub runs are off-page', async () => {
+	const base = await template();
+	const release = { operation: 'release', version: '1.0.0', preparation: undefined };
+	await insert(base, [
+		['approval', 'awaiting-approval', 5, 5, { ...release, trigger: { kind: 'schedule', tick: 5 } }],
+		['anchor', 'failed', 3, 3, { ...release, trigger: { kind: 'observed', runId: 10 }, runCreatedAt: 3 }],
+		['late', 'succeeded', 100, 100, {
+			...release,
+			trigger: { kind: 'observed', runId: 9 },
+			publications: [{
+				id: 'pkg:npm/widget',
+				manager: 'npm',
+				name: 'widget',
+				version: '1.0.0',
+				required: true,
+				outcome: 'succeeded',
+			}],
+		}],
+	]);
+	const approvals = async () => {
+		const data = await world.run(loaders.executions({ env: world.env, actor: 'admin', query: {} }));
+		return runsPage(data).releases.flatMap(({ release }) =>
+			release.executions.filter(run => run.state === 'awaiting-approval').map(run => run.id)
+		);
+	};
+	expect(await approvals()).toEqual([executionIdOf('approval')]);
+	await insert(
+		base,
+		Array.from({ length: 199 }, (_, i): Row => [`queued-${i}`, 'pending', 1, 1, { version: '2.0.0' }]),
+	);
+	expect(await approvals(), 'GitHub run 9 already existed when run 10 started before approval')
+		.toEqual([executionIdOf('approval')]);
 });
 
 test('the releases page still receives a fresh succeeded execution when 200 unfinished executions exist', async () => {

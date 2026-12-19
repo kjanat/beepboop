@@ -999,6 +999,11 @@ describe('Stored runs and history', () => {
 	const appendRun = (id: string, repository: number, state: Execution['state'], document: unknown, at: number) =>
 		world.db.prepare('INSERT OR REPLACE INTO executions(id,repository_id,state,document,updated_at) VALUES(?,?,?,?,?)')
 			.bind(id, repository, state, JSON.stringify(document), at);
+	const persist = (run: Execution) => appendRun(run.id, run.repositoryId, run.state, run, run.updatedAt);
+	const waiting = async () => {
+		const data = await world.run(loaders.overview({ env: world.env, actor: 'admin', query: {} }));
+		return overview(data).waiting.map(run => run.id);
+	};
 
 	test('the state filter finds each legacy run after projection', async () => {
 		const { finished, stored } = await finishedRelease('pending');
@@ -1118,6 +1123,125 @@ describe('Stored runs and history', () => {
 		) {
 			expect(await Effect.runPromise(store.completionEvidence([candidate]))).toEqual([...expected]);
 		}
+	});
+
+	test('paging out a successful retry does not reopen approval for the operation it replaced', async () => {
+		const { repository, releaseExecution, finished } = await finishedRelease('pending', true);
+		const approval = runFrom(releaseExecution, finished.createdAt);
+		const helper = { ...npmWidget, name: 'helper', id: 'pkg:npm/helper', required: true };
+		const previous = runFrom(finished, finished.createdAt)('previous-helper', -4, {
+			publications: [{ ...helper, outcome: 'succeeded' }],
+		});
+		const missing = approval('publish-helper', -3, {
+			workflow: { ...defined(releaseExecution.workflow), publications: [helper.id] },
+		});
+		const replaced = approval('old-release', -2, {});
+		const independent = approval('publish-docs', -1, { operation: operationOf('docs') });
+		const outstanding = [independent.id, missing.id];
+		await world.db.batch([previous, missing, replaced, independent].map(persist));
+		expect(await waiting(), 'The helper receipt predates its approval request').toEqual(outstanding);
+
+		const later = runFrom(finished, finished.updatedAt);
+		await world.db.batch(
+			Array.from(
+				{ length: 197 },
+				(_, i) => persist(later(`unrelated-${i}`, i + 1, { version: '1.2.0', publications: [] })),
+			),
+		);
+		await Effect.runPromise(new ProjectionBackfill(world.db).drain());
+		const data = await load(repository.name);
+		const visible = data.executions.readable.map(run => run.id);
+		expect(visible).toHaveLength(200);
+		expect(visible).toEqual(expect.arrayContaining([replaced.id, ...outstanding]));
+		expect(visible, 'The earlier receipt must also be outside the first page').not.toContain(previous.id);
+		expect(visible, 'The replacement must be outside the first page').not.toContain(finished.id);
+		expect(await waiting(), 'Only approvals covered by a later receipt can be retired').toEqual(outstanding);
+		await using page = await renderPage('Executions', { data });
+		expect(page.all('form[data-action="publish"]').map(form => form.closest('article')?.id).sort()).toEqual(
+			outstanding,
+		);
+	});
+
+	test('late failure and cancellation notifications stay retired when their retries fall off the page', async () => {
+		const { finished, repository } = await finishedRelease('pending');
+		const start = Date.now();
+		const run = runFrom({ ...finished, publications: [] }, start);
+		const observed = (runId: number) => ({
+			trigger: parseExecutionTrigger(`observed:${runId}`),
+			runId,
+			runCreatedAt: start + runId,
+		});
+		const failed = run('old-failure', 30, { ...observed(1), state: 'failed', version: '2.0.0' });
+		const cancelled = run('old-cancellation', 31, { ...observed(2), state: 'cancelled', version: '3.0.0' });
+		const blocked = run('old-blocker', 35, {
+			...observed(6),
+			state: 'blocked',
+			github: { kind: 'action-required', status: 'completed', conclusion: 'action_required', completed: true },
+			version: '3.0.0',
+		});
+		const independent = run('failed-docs', 32, {
+			...observed(3),
+			state: 'failed',
+			version: '2.0.0',
+			operation: operationOf('docs'),
+		});
+		const retry = run('retry-failed', 5, { ...observed(4), state: 'failed', version: '2.0.0' });
+		const verified = run('retry-verified', 9, {
+			...observed(7),
+			state: 'succeeded',
+			version: '3.0.0',
+			publications: [{ ...npmWidget, required: true, version: '3.0.0', outcome: 'succeeded' }],
+		});
+		const sibling = run('npm-published', 7, {
+			state: 'succeeded',
+			operation: operationOf('npm'),
+			publications: [{ ...npmWidget, required: true, outcome: 'succeeded' }],
+		});
+		const stopped = cancelledBy(run('stopped-release', 33, {}), operator);
+		const group = (name: string, version: string, delivered: number) => run(name, delivered, {
+			state: 'succeeded',
+			version,
+			releaseSet: {
+				workflowId: 'tools',
+				preparationId: executionIdOf('tools-plan'),
+				group: name,
+				operationCount: 2,
+				mustPublish: [],
+			},
+		});
+		const visible = [blocked, group('cli', '5.0.0', 34), stopped, independent, cancelled, failed];
+		const hidden = [retry, verified, sibling, group('sdk', '6.0.0', 8)];
+		await world.db.prepare('DELETE FROM executions').run();
+		await world.db.batch([...visible, ...hidden].map(persist));
+		expect(await waiting(), 'Only the latest failed retry needs recovery').toEqual([
+			stopped.id,
+			independent.id,
+			retry.id,
+		]);
+
+		await world.db.batch(
+			Array.from(
+				{ length: 200 - visible.length },
+				(_, i) => persist(run(`filler-${i}`, 20, { state: 'succeeded', version: '4.0.0' })),
+			),
+		);
+		await Effect.runPromise(new ProjectionBackfill(world.db).drain());
+		const data = await load(repository.name);
+		const ids = data.executions.readable.map(run => run.id);
+		expect(ids).toHaveLength(200);
+		expect(ids).toEqual(expect.arrayContaining(visible.map(run => run.id)));
+		for (const run of hidden) expect(ids, `${run.id} must be off-page`).not.toContain(run.id);
+		expect(await waiting(), 'The older attempts must stay retired and the publication warning must remain')
+			.toEqual([stopped.id, independent.id]);
+		await using page = await renderPage('Executions', { data });
+		expect(
+			page.words('#old-failure form[data-action], #old-cancellation form[data-action], #old-blocker form[data-action]'),
+		).toEqual([]);
+		expect(page.words('#failed-docs form[data-action="recover"] button')).toContain(recoveryActionLabels.retry);
+		expect(page.words('.release-pipeline > .notice')).toEqual([expect.stringContaining('already published')]);
+		expect(page.words('.execution-card > p')).toContain('2 of 2 runs complete.');
+		expect(page.all('table tbody a').map(link => link.getAttribute('href'))).toEqual(['#cli']);
+		expect(page.document.getElementById('sdk')).toBeNull();
 	});
 
 	test('an execution link can open a run outside the first page without escaping its repository filter', async () => {

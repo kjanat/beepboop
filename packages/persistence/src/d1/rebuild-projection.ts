@@ -7,9 +7,10 @@ export interface BackfillProgress {
 	changed: number;
 }
 
-export type ProjectionTable = 'executions' | 'releases';
-const unprojectedRows: Readonly<Record<ProjectionTable, string>> = {
+type Projection = 'executions' | 'releases' | 'attempts';
+export const unprojectedRows: Readonly<Record<Projection, string>> = {
 	executions: 'state_version IS NULL',
+	attempts: 'NOT (state_version IS NOT NULL AND attempt IS NOT NULL)',
 	releases: 'completion_format IS NULL',
 };
 export type RebuildScope = 'all' | 'repository-id' | 'repository-name' | 'repository-ids';
@@ -20,11 +21,13 @@ const scopeFilters: Readonly<Record<RebuildScope, string>> = {
 	'repository-ids': 'AND repository_id IN (SELECT value FROM json_each(?))',
 };
 
-export function rebuildProjection(table: ProjectionTable, columns: string, scope: RebuildScope): string {
+export function rebuildProjection(projection: Projection, columns: string, scope: RebuildScope): string {
+	const table = projection === 'attempts' ? 'executions' : projection;
+	const pending = unprojectedRows[projection];
 	return `SELECT ${columns} FROM (
  SELECT ${columns},SUM(length(CAST(document AS BLOB))) OVER (ORDER BY id) AS document_bytes,
   ROW_NUMBER() OVER (ORDER BY id) AS ordinal
- FROM (SELECT ${columns} FROM ${table} WHERE ${unprojectedRows[table]} ${scopeFilters[scope]} LIMIT ?)
+ FROM (SELECT ${columns} FROM ${table} WHERE ${pending} ${scopeFilters[scope]} LIMIT ?)
 ) WHERE document_bytes<=512000 OR ordinal=1`;
 }
 

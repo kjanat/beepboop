@@ -5,7 +5,7 @@ import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { Readable } from '@/domain/problems/decoding.ts';
-import { isDecodingFailure, readableValues, readEach } from '@/domain/problems/decoding.ts';
+import { readableValues, readEach } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Outcome } from '@/domain/publication-outcomes.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -16,8 +16,9 @@ import { rowDocument } from '@/persistence/d1/document-row.ts';
 import { jsonBatches } from '@/persistence/d1/json-batches.ts';
 import { readyRead } from '@/persistence/d1/ready-read.ts';
 import type { RebuildScope } from '@/persistence/d1/rebuild-projection.ts';
-import { drainBackfill, rebuildProjection } from '@/persistence/d1/rebuild-projection.ts';
+import { drainBackfill, rebuildProjection, unprojectedRows } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { executionMetadata } from '@/release/adapters/d1/completions.ts';
 import { executionOrderSql, validJson } from '@/release/adapters/d1/execution-order.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -28,6 +29,8 @@ export interface UnreadableExecution {
 	repositoryId: number;
 	error: string;
 }
+
+export type ExecutionPage = (Readable<Execution> | UnreadableExecution)[];
 
 export interface ExecutionQueryFilter {
 	readonly publication?: {
@@ -72,6 +75,12 @@ function storedExecution(document: string): Execution {
 	return decodeExecutionV1(decodeSync(storedDocument, document));
 }
 
+function readableExecutions(rows: ExecutionRow[]) {
+	return readableValues(readEach(rows, row => storedExecution(row.document), (): { kind: 'unreadable' } => ({
+		kind: 'unreadable',
+	})));
+}
+
 export class ExecutionStore {
 	constructor(private readonly sql: Sql) {}
 
@@ -96,10 +105,16 @@ export class ExecutionStore {
 			Effect.map(rows => rows.map(row => ({ id: row.id, repositoryId: row.repository_id }))),
 		);
 	}
-	private normalizeExecutions(limit = 10, scope: RebuildScope = 'all', values: (string | number)[] = []) {
+	private normalizeExecutions(
+		limit = 10,
+		scope: RebuildScope = 'all',
+		values: (string | number)[] = [],
+		projection: 'executions' | 'attempts' = 'executions',
+	) {
 		return Effect.gen({ self: this }, function*() {
+			const pending = unprojectedRows[projection];
 			const rows = yield* this.sql.all(
-				rebuildProjection('executions', `${executionColumns},revision`, scope),
+				rebuildProjection(projection, `${executionColumns},revision`, scope),
 				...values,
 				limit,
 			).pipe(
@@ -108,20 +123,22 @@ export class ExecutionStore {
 			if (!rows.length) return { selected: 0, changed: 0 };
 			let changed = 0;
 			const normalized = rows.map(row => {
-				let state = knownExecutionState(row.state);
-				try {
-					state = storedExecution(row.document).state;
-				} catch (error) {
-					if (!isDecodingFailure(error)) throw error;
-				}
-				return { id: row.id, state, document: row.document, revision: row.revision };
+				const metadata = executionMetadata(row.document, row.revision);
+				return {
+					id: row.id,
+					state: metadata?.state ?? knownExecutionState(row.state),
+					attempt: metadata?.attempt ?? '{}',
+					document: row.document,
+					revision: row.revision,
+				};
 			});
 			for (const batch of jsonBatches(normalized)) {
 				if ('row' in batch) {
 					const row = batch.row;
 					changed += (yield* this.sql.all(
-						'UPDATE executions SET state=?,state_version=1,state_revision=? WHERE id=? AND document=? AND revision IS ? AND state_version IS NULL RETURNING id',
+						`UPDATE executions SET state=?,attempt=?,state_version=1,state_revision=? WHERE id=? AND document=? AND revision IS ? AND ${pending} RETURNING id`,
 						row.state,
+						row.attempt,
 						row.revision,
 						row.id,
 						row.document,
@@ -129,10 +146,10 @@ export class ExecutionStore {
 					)).length;
 				} else {
 					changed += (yield* this.sql.all(
-						`UPDATE executions SET state=normalized.state,state_version=1,state_revision=normalized.revision
-        FROM (SELECT json_extract(value,'$.id') AS id,
+						`UPDATE executions SET state=normalized.state,attempt=normalized.metadata,state_version=1,state_revision=normalized.revision
+        FROM (SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.attempt') AS metadata,
          json_extract(value,'$.state') AS state,json_extract(value,'$.document') AS document,json_extract(value,'$.revision') AS revision FROM json_each(?)) AS normalized
-        WHERE executions.id=normalized.id AND executions.document=normalized.document AND executions.revision IS normalized.revision AND executions.state_version IS NULL RETURNING id`,
+        WHERE executions.id=normalized.id AND executions.document=normalized.document AND executions.revision IS normalized.revision AND ${pending} RETURNING id`,
 						batch.json,
 					)).length;
 				}
@@ -141,20 +158,24 @@ export class ExecutionStore {
 		});
 	}
 	backfillExecutions(): Effect.Effect<number, DomainError> {
-		return drainBackfill(() => this.normalizeExecutions(100));
+		return drainBackfill(() => this.normalizeExecutions(100, 'all', [], 'attempts'));
 	}
 
-	private executionRows(repositoryId?: number): Effect.Effect<ExecutionRow[], DomainError> {
+	private executionRows(
+		repositoryId?: number,
+		projection: 'executions' | 'attempts' = 'executions',
+	): Effect.Effect<ExecutionRow[], DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			yield* this.normalizeExecutions(
 				10,
 				repositoryId === undefined ? 'all' : 'repository-id',
 				repositoryId === undefined ? [] : [repositoryId],
+				projection,
 			);
 			return yield* readyRead(
 				this.sql,
 				{
-					query: `SELECT id FROM executions WHERE state_version IS NULL ${
+					query: `SELECT id FROM executions WHERE ${unprojectedRows[projection]} ${
 						repositoryId === undefined ? '' : 'AND repository_id=?'
 					} LIMIT 1`,
 					values: repositoryId === undefined ? [] : [repositoryId],
@@ -257,23 +278,75 @@ export class ExecutionStore {
 			executionPage,
 		).pipe(
 			Effect.flatMap(rows => parse(mutableArray(executionRow), rows)),
-			Effect.map(rows =>
-				readableValues(
-					readEach(
-						rows,
-						row => storedExecution(row.document),
-						(): { kind: 'unreadable' } => ({ kind: 'unreadable' }),
-					),
-				)
-					.sort(newestActiveFirst)
-			),
+			Effect.map(rows => readableExecutions(rows).sort(newestActiveFirst)),
 		);
 	}
-	readExecutions(
-		repositoryId?: number,
-		linkedId?: string,
-	): Effect.Effect<(Readable<Execution> | UnreadableExecution)[], DomainError> {
-		return this.executionRows(repositoryId).pipe(
+	// Workflows need the latest start and highest GitHub ID. The latter anchors
+	// legacy observations without a start time even when a managed run started last.
+	// Releases can accumulate receipts across retries and stop several operations.
+	attemptEvidence(page: ExecutionPage) {
+		if (page.length < executionPage) return Effect.succeed([]);
+		const ids = readableValues(page).map(run => run.id);
+		if (!ids.length) return Effect.succeed([]);
+		const query = `WITH visible AS MATERIALIZED (
+				SELECT id, json_extract(attempt,'$.target') AS target, json_extract(attempt,'$.scope') AS scope,
+					json_extract(attempt,'$.workflow') AS workflow, json_extract(attempt,'$.at') AS started
+				FROM executions WHERE id IN (SELECT value FROM json_each(?))
+			), workflows AS (
+				SELECT DISTINCT target FROM visible WHERE workflow
+			), releases AS MATERIALIZED (
+				-- Any untimed observation may need an earlier GitHub run to establish
+				-- its place relative to managed attempts. Only trim fully dated targets.
+				SELECT target, CASE WHEN NOT EXISTS (
+					SELECT 1 FROM executions WHERE json_extract(attempt,'$.target')=visible.target
+						AND json_extract(attempt,'$.at') IS NULL
+				) THEN min(started) END AS earliest
+				FROM visible WHERE NOT workflow GROUP BY target
+			), scopes AS MATERIALIZED (
+				SELECT scope, (SELECT json_extract(attempt,'$.wholeScope') FROM executions
+					WHERE json_extract(attempt,'$.scope')=visible.scope
+					ORDER BY json_extract(attempt,'$.wholeScope') DESC LIMIT 1) AS whole
+				FROM visible WHERE scope IS NOT NULL GROUP BY scope
+			), evidence(id) AS (
+				SELECT (SELECT id FROM executions WHERE json_extract(attempt,'$.target')=workflows.target
+					ORDER BY json_extract(attempt,'$.at') DESC, json_extract(attempt,'$.run') DESC,
+						json_extract(attempt,'$.created') DESC, id DESC LIMIT 1) FROM workflows
+				UNION ALL
+				SELECT (SELECT id FROM executions WHERE json_extract(attempt,'$.target')=workflows.target
+					AND json_extract(attempt,'$.workflow')=1 AND json_extract(attempt,'$.run')>0
+					ORDER BY json_extract(attempt,'$.run') DESC, json_extract(attempt,'$.created') DESC, id DESC LIMIT 1)
+					FROM workflows
+				UNION ALL
+				SELECT id FROM releases CROSS JOIN executions
+				WHERE json_extract(attempt,'$.target')=releases.target AND json_extract(attempt,'$.at')>=releases.earliest
+				UNION ALL
+				SELECT id FROM releases CROSS JOIN executions
+				WHERE releases.earliest IS NULL AND json_extract(attempt,'$.target')=releases.target
+				UNION ALL
+				SELECT id FROM scopes CROSS JOIN executions WHERE json_extract(attempt,'$.scope')=scopes.scope
+					AND (scopes.whole OR json_extract(attempt,'$.receipt'))
+			)
+			SELECT DISTINCT id FROM evidence WHERE id IS NOT NULL AND id NOT IN (SELECT id FROM visible)`;
+		return Effect.gen({ self: this }, function*() {
+			const matches = yield* this.sql.all(query, JSON.stringify(ids)).pipe(
+				Effect.flatMap(rows => parse(mutableArray(mutableStruct({ id: Schema.String })), rows)),
+			);
+			// A release set can exceed one page. Bound each document read without
+			// dropping receipts from the tail of the set.
+			const evidence: Execution[] = [];
+			for (let start = 0; start < matches.length; start += executionPage) {
+				const batch = matches.slice(start, start + executionPage).map(row => row.id);
+				const rows = yield* this.sql.all(
+					`SELECT ${executionColumns} FROM executions WHERE id IN (SELECT value FROM json_each(?))`,
+					JSON.stringify(batch),
+				);
+				evidence.push(...readableExecutions(yield* parse(mutableArray(executionRow), rows)));
+			}
+			return evidence;
+		});
+	}
+	readExecutions(repositoryId?: number, linkedId?: string): Effect.Effect<ExecutionPage, DomainError> {
+		return this.executionRows(repositoryId, 'attempts').pipe(
 			Effect.filterOrElse(
 				rows => !linkedId || rows.some(row => row.id === linkedId),
 				rows =>

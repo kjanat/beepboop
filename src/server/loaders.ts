@@ -17,8 +17,6 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct, numberFromInput, safeDecode } from '@/kernel/schema/structs.ts';
 import { watchedPackages } from '@/notifications/package-watch.ts';
-import type { UnreadableExecution } from '@/release/adapters/d1/execution-store.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
 import type { Section } from '@/server/sections.ts';
 import { platformParents } from '@/server/views/publications.ts';
 
@@ -83,21 +81,16 @@ function repositories(
 ): Effect.Effect<Rows<RepositoryRecord, UnreadableRepository>, DomainError> {
 	return service.store.repositories.read().pipe(Effect.map(split));
 }
-function executions(
-	service: AutomationService,
-	repositoryId?: number,
-	linkedId?: string,
-): Effect.Effect<Rows<Execution, UnreadableExecution>, DomainError> {
-	return service.store.readExecutions(repositoryId, linkedId).pipe(Effect.map(split));
-}
 function runsWithCompletions(service: AutomationService, repositoryId?: number, linkedId?: string) {
-	return executions(service, repositoryId, linkedId).pipe(
-		Effect.flatMap(rows =>
-			service.store.completionEvidence(rows.readable).pipe(
-				Effect.map(completed => [rows, completed] as const),
-			)
-		),
-	);
+	return Effect.gen(function*() {
+		const page = yield* service.store.readExecutions(repositoryId, linkedId);
+		const rows = split(page);
+		const [completed, replacements] = yield* Effect.all([
+			service.store.completionEvidence(rows.readable),
+			service.store.attemptEvidence(page),
+		], concurrent);
+		return [{ ...rows, ...(replacements.length ? { replacements } : {}) }, completed] as const;
+	});
 }
 function grants(service: AutomationService) {
 	return service.grants.list();

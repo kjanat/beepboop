@@ -1,6 +1,5 @@
 import { Effect, Schema } from 'effect';
 import { releaseAutomationEvent } from '@/domain/automation-events.ts';
-import type { ExecutionState } from '@/domain/execution-states.ts';
 import { isDecodingFailure } from '@/domain/problems/decoding.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { precedenceKey } from '@/domain/semver.ts';
@@ -13,7 +12,9 @@ import type { CompletionMetadata, ProjectionRules } from '@/persistence/d1/proje
 import { readyRead } from '@/persistence/d1/ready-read.ts';
 import { drainBackfill, rebuildProjection } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { attemptTarget, isReleaseExecution } from '@/release/domain/summaries.ts';
 
 export function completionMetadata(document: string, repositoryId: number): CompletionMetadata | undefined {
 	try {
@@ -36,16 +37,37 @@ export function completionMetadata(document: string, repositoryId: number): Comp
 	}
 }
 
-function executionState(document: string): ExecutionState | undefined {
+export function executionMetadata(document: string, revision: number | null) {
+	let run: Execution;
 	try {
-		return decodeExecutionV1(JSON.parse(document)).state;
+		run = decodeExecutionV1(JSON.parse(document));
 	} catch (error) {
 		if (!isDecodingFailure(error)) throw error;
 		return undefined;
 	}
+	const observed = run.trigger.kind === 'observed' ? run.trigger : undefined;
+	const workflow = !isReleaseExecution(run);
+	const preparation = releaseSetPreparationId(run);
+	const shared = (!workflow && run.version) || run.releaseStopScope || preparation;
+	const wholeScope = preparation || run.releaseStopScope || run.releaseCancelledBy || run.stopProgress
+		|| run.state === 'cancelled';
+	return {
+		state: run.state,
+		attempt: JSON.stringify({
+			revision,
+			target: attemptTarget(run),
+			scope: shared ? releaseScope(run) : undefined,
+			wholeScope: shared ? Boolean(wholeScope) : undefined,
+			receipt: shared ? run.publications.some(entry => entry.outcome === 'succeeded') : undefined,
+			workflow,
+			at: observed ? run.runCreatedAt : run.createdAt,
+			run: observed?.runId ?? 0,
+			created: run.createdAt,
+		}),
+	};
 }
 
-export const projectionRules: ProjectionRules = { executionState, completion: completionMetadata };
+export const projectionRules: ProjectionRules = { execution: executionMetadata, completion: completionMetadata };
 
 const legacyRow = mutableStruct({
 	id: Schema.String,
