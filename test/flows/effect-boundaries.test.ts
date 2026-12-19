@@ -107,7 +107,7 @@ test('JSR setup reads cancel on both success and error responses', async () => {
 	}
 });
 
-test('OCI authentication, manifest bytes, and GitHub release downloads cancel and unlock', async () => {
+test('OCI authentication, manifest bytes, and GitHub downloads cancel and unlock', async () => {
 	const image = { ...publication('npm', 'ghcr.io/octo/widget'), digest: `sha256:${'a'.repeat(64)}` };
 	await interruptBody(response => ociManager.verifyPublication(image, input =>
 		Promise.resolve(
@@ -121,6 +121,10 @@ test('OCI authentication, manifest bytes, and GitHub release downloads cancel an
 	await interruptBody(response =>
 		new RepositoryGateway(world.env, Number(world.env.OWNER_ID), () => Promise.resolve(response))
 			.copyReleaseAsset('octo/widget', { id: 1, name: 'asset.zip', contentType: 'application/zip' }, 1, 'token')
+	);
+	await interruptBody(response =>
+		new RepositoryGateway(world.env, Number(world.env.OWNER_ID), () => Promise.resolve(response))
+			.downloadWorkflowArtifact('octo/widget', 1, 'token', 1024)
 	);
 });
 
