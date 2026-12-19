@@ -3,9 +3,12 @@
   "streams": {
     "cli": {
       "packages": ["pkg:npm/%40kjanat/beepboop", "pkg:jsr/%40kjanat/beepboop"],
-      "versioning": "workspace",
+      "versionScope": "one-for-stream",
       "credentials": ["npm-token"],
-      "required": ["pkg:npm/%40kjanat/beepboop", "pkg:jsr/%40kjanat/beepboop"],
+      "mustPublish": [
+        "pkg:npm/%40kjanat/beepboop",
+        "pkg:jsr/%40kjanat/beepboop"
+      ],
       "prepare": {
         "strategy": "managed",
         "workflow": {
@@ -17,7 +20,7 @@
         }
       },
       "release": {
-        "approval": "merge",
+        "publishWhen": "version-pr-merged",
         "workflow": {
           "file": "publish-cli.yml",
           "ref": "master",
