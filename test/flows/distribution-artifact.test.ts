@@ -176,7 +176,7 @@ test('distribution artifacts preserve uploaded bytes and read the authorized sou
 	expect(scenario.calls.find(call => call.url === signedUrl)).toEqual({
 		url: signedUrl,
 		authorization: null,
-		redirect: 'error',
+		redirect: 'follow',
 	});
 });
 

@@ -23,7 +23,7 @@ export const registryReleaseAsset = Effect.fn('registryReleaseAsset')(
 		if (!archive) return yield* precondition(`Unsupported release archive for ${publication.id}`);
 		const { filename, url, algorithm } = archive;
 		const response = yield* fromPromise(signal =>
-			request(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) })
+			request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) })
 		);
 		if (!response.ok) {
 			const body = response.body;

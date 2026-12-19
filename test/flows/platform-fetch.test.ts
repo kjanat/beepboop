@@ -50,13 +50,7 @@ test('a stored platform fetch forwards its input and options when called as a me
 	expect(calls[0]?.init).toBe(init);
 });
 
-test('the global fetch stored on an object fails when called as a method', () => {
-	workerdFetch();
-	const holder: { transport: Fetcher } = { transport: globalThis.fetch };
-	expect(() => holder.transport('https://www.githubstatus.com/api/v2/summary.json')).toThrow('Illegal invocation');
-});
-
-test('the deployed Worker follows redirects for public Git requests', async () => {
+test('Beepboop resolves an action ref through a redirect in Workerd', async () => {
 	const transport: Fetcher = async (input, init) => {
 		const request = new Request(input, init);
 		if (request.method === 'GET') {

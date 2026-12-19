@@ -15,7 +15,11 @@ export function downloadWorkflowArtifact(
 	maximumBytes: number,
 ): Effect.Effect<Uint8Array, DomainError> {
 	return Effect.gen(function*() {
-		const client = yield* makeGitHubClient(transport, { auth: token, decodeErrorBody: () => Effect.undefined })
+		const client = yield* makeGitHubClient(transport, {
+			auth: token,
+			followRedirects: false,
+			decodeErrorBody: () => Effect.undefined,
+		})
 			.pipe(Effect.mapError(toDomainError));
 		const result = yield* client.request('GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}', {
 			...restRepository(repository),
@@ -41,7 +45,7 @@ export function downloadWorkflowArtifact(
 }
 
 export function signedDownload(transport: Fetcher, location: string, kind: string) {
-	return download(transport, location).pipe(
+	return download((input, init) => transport(input, { ...init, redirect: 'follow' }), location).pipe(
 		Effect.mapError(error => error.retryable ? toDomainError(error) : precondition(`Invalid ${kind} URL`)),
 	);
 }

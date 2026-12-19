@@ -29,7 +29,7 @@ function verifyImage(publication: Publication, request: Fetcher = platformFetch)
 	const result = checkOutcomes(publication, url);
 	const manifest = () =>
 		fromPromise(signal =>
-			request(url, { headers, redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
+			request(url, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
 		);
 	return Effect.gen(function*() {
 		let response = yield* manifest();
@@ -38,7 +38,7 @@ function verifyImage(publication: Publication, request: Fetcher = platformFetch)
 			tokenUrl.searchParams.set('service', registry === 'ghcr.io' ? 'ghcr.io' : 'registry.docker.io');
 			tokenUrl.searchParams.set('scope', `repository:${image}:pull`);
 			const auth = yield* fromPromise(signal =>
-				request(tokenUrl, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
+				request(tokenUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
 			);
 			if (!auth.ok) return result.failed(`HTTP ${auth.status}`);
 			const data = yield* Effect.fromResult(record(yield* responseJson(auth)));

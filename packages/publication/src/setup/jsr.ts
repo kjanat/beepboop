@@ -29,7 +29,6 @@ export function setUpJsrPackage(
 		const call = (path: string, method = 'GET', body?: unknown) =>
 			scopedResponse(registry.fetch(`https://api.jsr.io${path}`, {
 				method,
-				redirect: 'manual',
 				signal: AbortSignal.timeout(15_000),
 				headers: {
 					'User-Agent': 'beepboop release setup',

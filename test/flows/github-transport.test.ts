@@ -57,14 +57,13 @@ test('GitHub requests go to the API origin with the Beepboop user agent', async 
 	expect(requests).toEqual([{ url: `${githubApiOrigin}/repos/octo/widget`, userAgent: githubUserAgent }]);
 });
 
-test('requests preserve manual redirects, JSON encoding and empty response behavior', async () => {
+test('GitHub requests encode JSON and handle empty responses', async () => {
 	const seen: Array<{ method?: string; redirect?: RequestRedirect; body: string }> = [];
 	const transport: Fetcher = async (input, init) => {
 		seen.push({ method: init?.method, redirect: init?.redirect, body: await new Response(init?.body).text() });
 		const path = new URL(String(input)).pathname;
 		if (path === '/users/absent') return new Response(null, { status: 404 });
 		if (path === '/users/empty') return new Response(null, { status: 204 });
-		if (path === '/users/redirect') return Response.redirect('https://elsewhere.test/secret');
 		return new Response('{"ok":true}');
 	};
 	const run = Effect.runPromise;
@@ -79,13 +78,9 @@ test('requests preserve manual redirects, JSON encoding and empty response behav
 	).toEqual({ ok: true });
 	expect(await run(githubEndpoint(transport, 'token', 'GET /users/{username}', { username: 'absent' }))).toBeNull();
 	expect(await run(githubEndpoint(transport, 'token', 'GET /users/{username}', { username: 'empty' }))).toBeNull();
-	const redirect = await run(
-		Effect.flip(githubEndpoint(transport, 'token', 'GET /users/{username}', { username: 'redirect' })),
-	);
-	expect(redirect.message).toContain('HTTP 302');
-	expect(seen).toHaveLength(4);
-	expect(seen.every(request => request.redirect === 'manual')).toBe(true);
-	expect(seen[0]).toEqual({ method: 'POST', redirect: 'manual', body: '{"title":"x"}' });
+	expect(seen).toHaveLength(3);
+	expect(seen.every(request => request.redirect === 'follow')).toBe(true);
+	expect(seen[0]).toEqual({ method: 'POST', redirect: 'follow', body: '{"title":"x"}' });
 });
 
 test('GraphQL distinguishes invalid variables from a malformed GitHub response', async () => {
