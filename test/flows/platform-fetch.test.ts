@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { resolve } from 'node:path';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -53,6 +54,38 @@ test('the global fetch stored on an object fails when called as a method', () =>
 	const holder: { transport: Fetcher } = { transport: globalThis.fetch };
 	expect(() => holder.transport('https://www.githubstatus.com/api/v2/summary.json')).toThrow('Illegal invocation');
 });
+
+test('the deployed Worker accepts the redirect mode used by GitHub Git requests', async () => {
+	const child = Bun.spawn([
+		'node',
+		'--experimental-strip-types',
+		'--input-type=module',
+		'--eval',
+		`import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import cloudflare from './cloudflare.config.ts';
+const runtime = new Miniflare(convertV4MiniflareOptions({
+	cf: false,
+	compatibilityDate: cloudflare.worker.compatibilityDate,
+	compatibilityFlags: cloudflare.worker.compatibilityFlags,
+	modules: true,
+	script: "export default { fetch: () => fetch('data:text/plain,ok', { redirect: 'error' }) };",
+}));
+try {
+	const response = await runtime.dispatchFetch('https://probe.test/');
+	if (!response.ok) throw new Error(await response.text());
+	process.stdout.write(await response.text());
+} finally {
+	await runtime.dispose();
+}`,
+	], { cwd: resolve(import.meta.dir, '../..'), stdout: 'pipe', stderr: 'pipe' });
+	const [stdout, stderr, code] = await Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+		child.exited,
+	]);
+	expect(code, stderr).toBe(0);
+	expect(stdout).toBe('ok');
+}, 15_000);
 
 test('a World reads GitHub status as operational through its own network', async () => {
 	expect(await world.run(githubOutage)).toBeUndefined();
