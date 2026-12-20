@@ -35,6 +35,7 @@ import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
 import { createDistribution, readDistributionFile, readDistributionMode } from '@/release/distribution/validation.ts';
 import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,
@@ -77,7 +78,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 		plan: RefPlan,
 		refs: RefState[],
 	) => Effect.Effect<string | undefined, DomainError>;
-	readonly releaseCompleted: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	readonly completedRelease: (execution: Execution) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly modulePrefixes: (execution: Execution) => Effect.Effect<string[], DomainError>;
 	readonly redispatchTags: (
 		execution: Execution,
@@ -122,27 +123,25 @@ export class RefPublication extends Context.Service<RefPublication, {
 				);
 			});
 
-			const releaseCompleted = (execution: Execution): Effect.Effect<boolean, DomainError> => {
-				if (execution.operation === releaseOperation) return Effect.succeed(true);
+			const completedDependency = (execution: Execution, dependency: Execution) =>
+				dependency.state === 'succeeded' && dependency.stream === execution.stream
+				&& dependency.version === execution.version
+				&& (sameReleaseEvent(dependency, execution) || managedReleaseForObservedTag(execution, dependency));
+
+			const completedRelease = Effect.fnUntraced(function*(execution: Execution) {
+				if (execution.operation === releaseOperation) return execution;
 				const visited = new Set<string>();
-				const approved = (current: Execution): Effect.Effect<boolean, DomainError> =>
-					Effect.gen(function*() {
-						if (visited.has(current.id)) return false;
-						visited.add(current.id);
-						if (current.state !== 'succeeded' || current.sourceSha !== execution.sourceSha) return false;
-						if (current.operation === releaseOperation) return true;
-						for (const dependency of current.dependencies) {
-							if (yield* approved(yield* executions.get(dependency))) return true;
-						}
-						return false;
-					});
-				return Effect.gen(function*() {
-					for (const dependency of execution.dependencies) {
-						if (yield* approved(yield* executions.get(dependency))) return true;
-					}
-					return false;
-				});
-			};
+				const pending = [...execution.dependencies];
+				while (pending.length) {
+					const id = pending.pop();
+					if (id === undefined || visited.has(id)) continue;
+					visited.add(id);
+					const dependency = yield* executions.get(id);
+					if (!completedDependency(execution, dependency)) continue;
+					if (dependency.operation === releaseOperation) return dependency;
+					pending.push(...dependency.dependencies);
+				}
+			});
 
 			const distributionProblem = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -424,7 +423,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const policy = workflow.refs;
 				const version = execution.version;
 				if (!policy || !version) return yield* precondition('No configured ref operation');
-				if (!(yield* releaseCompleted(execution))) {
+				const release = yield* completedRelease(execution);
+				if (!release) {
 					return yield* precondition('Ref operation requires a completed release');
 				}
 				const gateway = automation.gateway;
@@ -506,7 +506,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 									visited.add(id);
 									const dependency = yield* executions.get(id);
 									if (
-										dependency.state !== 'succeeded' || dependency.sourceSha !== execution.sourceSha
+										!completedDependency(execution, dependency)
 										|| dependency.configurationSha !== execution.configurationSha
 									) return yield* precondition('Alias dependency identity changed');
 									if (dependency.refPlan?.distribution) targets.add(dependency.refPlan.distribution.commit);
@@ -516,7 +516,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 							if (targets.size > 1) {
 								return yield* precondition('Alias dependencies contain different distribution targets');
 							}
-							target = targets.values().next().value ?? target;
+							target = targets.values().next().value ?? release.sourceSha;
 						}
 					}
 					const changes = yield* planRefs(
@@ -640,7 +640,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			return RefPublication.of({
 				refs: publishRefs,
 				distributionProblem,
-				releaseCompleted,
+				completedRelease,
 				modulePrefixes,
 				redispatchTags: Effect.fnUntraced(
 					function*(execution: Execution, action: RecoveryAction, tagSnapshot?: string) {

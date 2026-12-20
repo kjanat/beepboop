@@ -56,7 +56,10 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 			const binder = yield* RunBinder;
 			const refPublication = yield* RefPublication;
 
-			const released = (execution: Execution, release: GitHubRelease, tag: string) =>
+			const publicationCommit = (execution: Execution, release: Execution | undefined) =>
+				releaseCommit(execution, release && release.sourceSha !== execution.sourceSha ? releaseCommit(release) : undefined);
+
+			const released = (execution: Execution, release: GitHubRelease, tag: string, commit: string) =>
 				mergePublications(execution.publications, [{
 					id: `github-release:${execution.repository}`,
 					manager: 'github-release',
@@ -72,7 +75,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						id: `github:${execution.repositoryId}:${release.id}`,
 						repository: { id: execution.repositoryId, name: execution.repository },
 						stream: execution.stream,
-						commit: releaseCommit(execution),
+						commit,
 						version: execution.version ?? tag.replace(re2(/^v/), ''),
 						tag,
 						releaseId: release.id,
@@ -84,12 +87,13 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 			const verifiedReleaseBody = Effect.fnUntraced(function*(
 				execution: Execution,
 				tag: string,
+				commit: string,
 				token: string,
 				tagOid: string,
 			) {
 				const notes = yield* generateReleaseNotes(automation.gateway, execution.repository, token, {
 					tag_name: tag,
-					target_commitish: releaseCommit(execution),
+					target_commitish: commit,
 				});
 				// Asset transfers and note generation can outlive the tag we validated.
 				const current = yield* readGitRef(automation.gateway, execution.repository, 'tags', tag, token);
@@ -140,7 +144,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 			const publishDraft = Effect.fnUntraced(function*(
 				execution: Execution,
 				draft: { id: number; tag: string },
-				target: ReleaseTarget,
+				target: ReleaseTarget & { commit: string },
 				token: string,
 				tagOid: string,
 			) {
@@ -180,7 +184,8 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				yield* ensureAssets(execution, current, token);
 				return yield* updateRelease(gateway, execution.repository, draft.id, token, {
 					draft: false,
-					body: yield* verifiedReleaseBody(execution, target.tag, token, tagOid),
+					body: yield* verifiedReleaseBody(execution, target.tag, target.commit, token, tagOid),
+					...(release.target_commitish === target.commit ? {} : { target_commitish: target.commit }),
 				});
 			});
 
@@ -210,9 +215,10 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				if (execution.refPlan && (yield* refPublication.distributionProblem(execution, execution.refPlan, refs))) {
 					return input;
 				}
+				const commit = publicationCommit(execution, yield* refPublication.completedRelease(execution));
 				if (
 					!refs.some(ref =>
-						ref.name === tag && ref.commit === releaseCommit(execution) && (native || ref.oid !== ref.commit)
+						ref.name === tag && ref.commit === commit && (native || ref.oid !== ref.commit)
 					)
 				) {
 					return input;
@@ -226,30 +232,30 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				const fresh = yield* readGitRef(gateway, execution.repository, 'tags', tag, read);
 				if (!fresh || !refs.some(ref => ref.name === tag && ref.oid === fresh.object.sha)) return input;
 				const pinned = yield* gateway.peelTag(execution.repository, fresh.object, read);
-				if (pinned.type !== 'commit' || pinned.sha !== releaseCommit(execution)) return input;
+				if (pinned.type !== 'commit' || pinned.sha !== commit) return input;
 				if (native) {
 					for (const change of execution.refPlan?.changes ?? []) {
 						if (change.name === tag) continue;
 						const companion = yield* readGitRef(gateway, execution.repository, 'tags', change.name, read);
 						if (!companion || companion.object.sha !== change.expected) return input;
 						const pinnedCompanion = yield* gateway.peelTag(execution.repository, companion.object, read);
-						if (pinnedCompanion.type !== 'commit' || pinnedCompanion.sha !== releaseCommit(execution)) return input;
+						if (pinnedCompanion.type !== 'commit' || pinnedCompanion.sha !== commit) return input;
 					}
 				}
 				yield* ensureAssets(execution, release, read);
-				let next = yield* released(execution, release, tag);
+				let next = yield* released(execution, release, tag, commit);
 				const landed = !policy || (native
 					? versionTagged(
 						policy,
 						yield* fromSync(() => decodeSync(semVer, version)),
-						releaseCommit(execution),
+						commit,
 						refs,
 						modulePrefixes,
 					)
 					: (yield* refsLanded(
 						policy,
 						version,
-						releaseCommit(execution),
+						commit,
 						refs,
 						modulePrefixes,
 					)));
@@ -284,7 +290,8 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					if (!publishesGithubRelease(execution)) {
 						return yield* precondition(`Add github-release:${execution.repository} to this operation's publications`);
 					}
-					if (!(yield* refPublication.releaseCompleted(execution))) {
+					const completed = yield* refPublication.completedRelease(execution);
+					if (!completed) {
 						return yield* precondition('Release operation requires a completed release');
 					}
 					if (
@@ -299,6 +306,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target) return yield* precondition('Release operation has no version');
 					const { tag, prerelease } = target;
+					const commit = publicationCommit(execution, completed);
 					const gateway = automation.gateway;
 					if (execution.refPlan?.distribution) {
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
@@ -317,7 +325,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const object = ref.object;
 					if (object.type !== 'tag') return yield* precondition('Release tag must be annotated');
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);
-					if (pinned.type !== 'commit' || pinned.sha !== releaseCommit(execution)) {
+					if (pinned.type !== 'commit' || pinned.sha !== commit) {
 						return yield* precondition('Release tag points to another commit');
 					}
 					const write = yield* gateway.token(execution.repository, execution.repositoryId, {
@@ -328,20 +336,20 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						return yield* precondition('Release assets require a planned draft');
 					}
 					const release = execution.draftRelease
-						? yield* publishDraft(execution, execution.draftRelease, target, write, object.sha)
+						? yield* publishDraft(execution, execution.draftRelease, { ...target, commit }, write, object.sha)
 						: (yield* readReleaseByTag(gateway, execution.repository, tag, read))
 							?? (yield* createRelease(gateway, execution.repository, write, {
 								tag_name: tag,
-								target_commitish: releaseCommit(execution),
+								target_commitish: commit,
 								name: tag,
-								body: yield* verifiedReleaseBody(execution, tag, write, object.sha),
+								body: yield* verifiedReleaseBody(execution, tag, commit, write, object.sha),
 								prerelease,
 							}));
 					if (release.tag_name !== tag || release.draft !== false || release.prerelease !== prerelease) {
 						return yield* precondition('Existing GitHub release does not match the release operation');
 					}
 					yield* verifyImmutableRelease(release, workflow.refs?.immutable);
-					const next = yield* released(execution, release, tag);
+					const next = yield* released(execution, release, tag, commit);
 					yield* executions.put(next);
 					return next;
 				}),
@@ -358,6 +366,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target || !publishesGithubRelease(execution)) return execution.draftRelease;
 					if (execution.workflow?.refs?.distribution && !execution.refPlan?.distribution) return undefined;
+					const commit = publicationCommit(execution, yield* refPublication.completedRelease(execution));
 					const gateway = automation.gateway;
 					const write = yield* gateway.token(execution.repository, execution.repositoryId, {
 						contents: 'write',
@@ -373,14 +382,14 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 						release.draft === true && release.tag_name === target.tag
 					);
 					const matches = (release: GitHubRelease) =>
-						release.target_commitish === releaseCommit(execution) && release.prerelease === target.prerelease;
+						release.target_commitish === commit && release.prerelease === target.prerelease;
 					for (const stale of drafts.filter(release => !matches(release) && release.author.id === bot.id)) {
 						yield* deleteRelease(gateway, execution.repository, stale.id, write);
 					}
 					const existing = drafts.find(matches);
 					const release = existing ?? (yield* createRelease(gateway, execution.repository, write, {
 						tag_name: target.tag,
-						target_commitish: releaseCommit(execution),
+						target_commitish: commit,
 						name: target.tag,
 						prerelease: target.prerelease,
 						draft: true,
