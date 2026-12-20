@@ -7,14 +7,26 @@ inputs:
     description: Execution ID from dispatch. Defaults to the execution set by actions/begin
     required: false
   registry-auth:
-    description: >-
-      Use auto to request an available stored token for each npm or crates.io package.
-      Use job to skip automatic token selection and use authentication configured in the job,
-      including trusted publishing. Explicit credential-env mappings take precedence in either mode.
+    description: |-
+      String. Choose auto or job.
+      auto (default) lets Beepboop select a token for each npm or crates.io package.
+      Choose job when your workflow already authenticates to the registry,
+      for example through trusted publishing or a token set by an earlier step.
+
+      Example on the publish step:
+        with:
+          registry-auth: job
+
+      Explicit credential-env mappings take precedence in both modes.
     default: auto
   credential-env:
-    description: >-
-      JSON object mapping environment variable names to granted credential aliases.
+    description: |-
+      JSON object encoded as a string. Each key is the publisher's environment
+      variable name and each value is a granted Beepboop credential alias.
+      Example on the publish step:
+        with:
+          credential-env: '{"CARGO_REGISTRY_TOKEN":"crates-token"}'
+
       Explicit registry token mappings override automatic per-package authentication for npm and crates.io.
     default: "{}"
   credentials:
