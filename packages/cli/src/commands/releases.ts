@@ -56,8 +56,8 @@ const releaseStream = streamNameFlag.prompt({ kind: 'input', message: 'Release s
 	'Release stream name',
 );
 const releaseVersionFlag = flag.string();
-const reviewedSourceSha = flag.string({ pattern: shaPattern });
-const reviewedPlanId = flag.string();
+const reviewedSourceSha = flag.string({ pattern: shaPattern }).alias('H');
+const reviewedPlanId = flag.string().alias('I');
 const reviewFlags = (review: Review) => ({
 	'source-sha': reviewedSourceSha.describe(`Commit SHA from ${review.plan}, required for ${review.prepare}`),
 	'plan-id': reviewedPlanId.describe(`Plan ID from ${review.plan}, required for ${review.prepare}`),
@@ -171,7 +171,7 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 			.flag('stream', releaseStream)
 			.flag(
 				'release-set',
-				flag.path({ type: 'file' }).alias('plan', { hidden: true }).prompt({
+				flag.path({ type: 'file' }).alias('p').alias('plan', { hidden: true }).prompt({
 					kind: 'input',
 					message: 'Release set input JSON file',
 				}).required().describe(

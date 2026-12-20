@@ -26,7 +26,11 @@ export const auth = group('auth').description('Sign in, inspect your session, or
 		base('login', 'Approve this terminal in your browser; the session lasts until logout', true)
 			.flag(
 				'browser',
-				flag.boolean().prompt({ kind: 'confirm', message: 'Open the login page in your browser?', default: true })
+				flag.boolean().alias('b').prompt({
+					kind: 'confirm',
+					message: 'Open the login page in your browser?',
+					default: true,
+				})
 					.default(true).describe('Open the login page automatically'),
 			)
 			.action(connected((client, { flags, out }) =>

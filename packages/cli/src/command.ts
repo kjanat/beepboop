@@ -19,7 +19,7 @@ export const base = (name: string, description: string, promptServer = false) =>
 					message: 'Beepboop server URL',
 					default: defaultServer,
 				})
-				: flag.string().env('BEEPBOOP_SERVER')).default(defaultServer).describe(
+				: flag.string().env('BEEPBOOP_SERVER')).alias('S').default(defaultServer).describe(
 					'Beepboop server origin',
 				),
 		);

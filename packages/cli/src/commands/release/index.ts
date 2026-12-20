@@ -337,8 +337,11 @@ export const releaseCommand = base('release', 'Plan a release, then prepare its 
 			'Skip confirmation and publish without waiting for commit checks, signature or package metadata. Restarts a stopped release.',
 		).group('Release'),
 	)
-	.flag('auto', flag.boolean().negatable().describe('Enable or disable GitHub auto-merge').group('Version PR'))
-	.flag('merge', flag.enum(autoMergeMethods).describe('Auto-merge with this method').group('Version PR'))
+	.flag(
+		'auto',
+		flag.boolean().alias('a').negatable().describe('Enable or disable GitHub auto-merge').group('Version PR'),
+	)
+	.flag('merge', flag.enum(autoMergeMethods).alias('m').describe('Auto-merge with this method').group('Version PR'))
 	.action(
 		connected((client, { flags, args, ask, out, sources }) =>
 			args.version && flags['release-version'] && args.version !== flags['release-version']

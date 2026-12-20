@@ -33,7 +33,7 @@ function subcommand(group: ExecutionsGroupName, name: string, current: string, d
 
 const executionId = arg.string().prompt({ kind: 'input', message: 'Execution ID' }).required()
 	.describe('Execution ID from beepboop executions list');
-const publishedSha = flag.string({ pattern: approvalShaPattern });
+const publishedSha = flag.string({ pattern: approvalShaPattern }).alias('H');
 const recoveryVerb = {
 	reconcile: 'Reconciling',
 	retry: 'Retrying',
@@ -112,7 +112,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 			'force',
 			flag.boolean().alias('f').default(false).describe('Bypass signature and commit checks for this execution'),
 		)
-		.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
+		.flag('detach', flag.boolean().alias('d').default(false).describe('Leave approval queued when checks are running'))
 		.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
 			const look = lookOf(out);
 			const reviewedSha = flags['source-sha'];
@@ -227,17 +227,22 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				)
 				.flag(
 					'all',
-					flag.boolean().default(false).describe('List every repository, ignoring the checkout and --repository'),
+					flag.boolean().alias('a').default(false).describe(
+						'List every repository, ignoring the checkout and --repository',
+					),
 				)
 				.flag('stream', streamNameFlag.describe('Only this release stream'))
 				.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
-				.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
+				.flag('state', flag.array(flag.enum(executionStates)).alias('t').describe('Only these states; repeat it'))
 				.flag('release-version', flag.string().alias('r').describe('Filter by release version'))
 				.flag(
 					'limit',
 					flag.number().alias('l').int().min(1).max(200).describe('Show at most this many executions, 1 to 200'),
 				)
-				.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
+				.flag(
+					'full',
+					flag.boolean().alias('F').default(false).describe('With --json, print whole records instead of the summary'),
+				)
 				.action(connected((client, { flags, out }) =>
 					Effect.gen(function*() {
 						const filters = {
@@ -270,7 +275,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.arg('id', executionId)
 				.flag(
 					'choice',
-					flag.enum(checkChoices).prompt({ kind: 'select', message: 'What next?' }).required().describe(
+					flag.enum(checkChoices).alias('c').prompt({ kind: 'select', message: 'What next?' }).required().describe(
 						'rerun, skip or always',
 					),
 				)
@@ -339,10 +344,10 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 					'beepboop executions recover EXECUTION_ID --action redispatch',
 					'Release the original commit with the current workflow',
 				)
-				.flag('tag-snapshot', flag.string().describe('Reviewed tag snapshot from the redispatch conflict'))
+				.flag('tag-snapshot', flag.string().alias('T').describe('Reviewed tag snapshot from the redispatch conflict'))
 				.arg('id', executionId).flag(
 					'action',
-					flag.enum(recoveryActions).prompt({ kind: 'select', message: 'Recovery action' })
+					flag.enum(recoveryActions).alias('a').prompt({ kind: 'select', message: 'Recovery action' })
 						.default('reconcile').describe('How to recover the execution'),
 				)
 				.action(connected((client, { flags, args, out }) =>

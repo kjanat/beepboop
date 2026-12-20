@@ -72,27 +72,33 @@ const reviewedCredential = Effect.fnUntraced(function*(client: Client, out: Out,
 });
 
 const grantFlags = {
-	registry: flag.enum(['npm', 'cargo', 'crates.io']).alias('ecosystem', { hidden: true }).duplicates('error').describe(
-		'Registry for this grant, such as npm or crates.io',
+	registry: flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).duplicates('error')
+		.describe(
+			'Registry for this grant, such as npm or crates.io',
+		),
+	access: flag.enum(['read', 'stage', 'write']).alias('a').duplicates('error').describe('Registry permission'),
+	package: flag.string().alias('p').duplicates('error').describe('Exact package name such as @octo/sdk'),
+	scope: flag.string().alias('c').duplicates('error').describe('npm package scope such as @octo'),
+	organization: flag.string().alias('g').duplicates('error').describe('npm organization such as octo'),
+	workflow: flag.string({ pattern: workflowFilePattern }).alias('w').describe(
+		'Restrict runtime use to this workflow filename',
 	),
-	access: flag.enum(['read', 'stage', 'write']).duplicates('error').describe('Registry permission'),
-	package: flag.string().duplicates('error').describe('Exact package name such as @octo/sdk'),
-	scope: flag.string().duplicates('error').describe('npm package scope such as @octo'),
-	organization: flag.string().duplicates('error').describe('npm organization such as octo'),
-	workflow: flag.string({ pattern: workflowFilePattern }).describe('Restrict runtime use to this workflow filename'),
-	ref: flag.string().describe('Restrict runtime use to refs/heads/... or refs/tags/... (optional trailing *)'),
+	ref: flag.string().alias('f').describe(
+		'Restrict runtime use to refs/heads/... or refs/tags/... (optional trailing *)',
+	),
 	stream: streamNameFlag.describe('Release stream for this grant'),
 	operation: operationFlag.describe(
 		'Release operation for this grant (defaults to release with --stream or --first-publication)',
 	),
-	delivery: flag.enum(grantDeliveries).default('runtime').describe(
+	delivery: flag.enum(grantDeliveries).alias('d').default('runtime').describe(
 		'Fetch at runtime with the credentials action or copy to a GitHub repository or environment secret',
 	),
-	'first-publication': flag.enum(['npm', 'cargo', 'crates.io']).alias('bootstrap', { hidden: true }).describe(
-		'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
-	),
-	'secret-name': flag.string({ pattern: githubSecretNamePattern }).describe('GitHub secret name'),
-	environment: flag.string().describe('Required GitHub environment for runtime use or secret delivery'),
+	'first-publication': flag.enum(['npm', 'cargo', 'crates.io']).alias('b').alias('bootstrap', { hidden: true })
+		.describe(
+			'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
+		),
+	'secret-name': flag.string({ pattern: githubSecretNamePattern }).alias('N').describe('GitHub secret name'),
+	environment: flag.string().alias('e').describe('Required GitHub environment for runtime use or secret delivery'),
 };
 
 const invalidGrant = (message: string) => Effect.fail(failure(message, 'INVALID_GRANT'));
@@ -183,28 +189,28 @@ export const credentials = group('credentials').alias('secrets').description(
 			.example('beepboop credentials set MY_SECRET --yes < secret.txt', 'Replace a stored value from a file')
 			.flag(
 				'registry',
-				flag.enum(['npm', 'cargo', 'crates.io']).alias('ecosystem', { hidden: true }).describe(
+				flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).describe(
 					'Registry that issued this token',
 				).group('Token policy'),
 			)
 			.flag(
 				'expires-at',
-				flag.custom(value => Temporal.Instant.from(String(value)).epochMilliseconds)
+				flag.custom(value => Temporal.Instant.from(String(value)).epochMilliseconds).alias('x')
 					.describe('ISO 8601 expiry with time zone, e.g. 2027-01-15T12:00:00Z').group('Token policy'),
 			)
-			.flag('description', flag.string().describe('Description for this version').group('Token policy'))
-			.flag('allowed-ip-ranges', listFlag('Allowed IPv4 or IPv6 CIDR ranges'))
+			.flag('description', flag.string().alias('d').describe('Description for this version').group('Token policy'))
+			.flag('allowed-ip-ranges', listFlag('Allowed IPv4 or IPv6 CIDR ranges').alias('i'))
 			.flag(
 				'package-access',
-				flag.enum(['none', 'read', 'write', 'stage']).describe('Package permission').group('Token policy'),
+				flag.enum(['none', 'read', 'write', 'stage']).alias('a').describe('Package permission').group('Token policy'),
 			)
-			.flag('packages', listFlag("Package names or '*' for all packages"))
-			.flag('scopes', listFlag('npm scopes such as @octo'))
+			.flag('packages', listFlag("Package names or '*' for all packages").alias('p'))
+			.flag('scopes', listFlag('npm scopes such as @octo').alias('c'))
 			.flag(
 				'organization-access',
-				flag.enum(['none', 'read', 'write']).describe('Organization permission').group('Token policy'),
+				flag.enum(['none', 'read', 'write']).alias('G').describe('Organization permission').group('Token policy'),
 			)
-			.flag('organizations', listFlag('npm organization names'))
+			.flag('organizations', listFlag('npm organization names').alias('g'))
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
 					const metadata = {

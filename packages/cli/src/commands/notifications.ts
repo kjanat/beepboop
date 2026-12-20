@@ -32,13 +32,13 @@ export const notifications = group('notifications').description('Send package re
 		base('add', 'Add a notification destination using a stored webhook credential')
 			.flag(
 				'name',
-				flag.string().prompt({ kind: 'input', message: 'Destination name' }).required().describe(
+				flag.string().alias('n').prompt({ kind: 'input', message: 'Destination name' }).required().describe(
 					'Name to show in the destination list',
 				),
 			)
 			.flag(
 				'type',
-				flag.enum(notificationKinds).alias('kind', { hidden: true }).prompt({
+				flag.enum(notificationKinds).alias('t').alias('kind', { hidden: true }).prompt({
 					kind: 'select',
 					message: 'Destination type',
 				}).required().describe(
@@ -47,7 +47,7 @@ export const notifications = group('notifications').description('Send package re
 			)
 			.flag(
 				'credential',
-				flag.string({ pattern: credentialAliasPattern }).alias('secret', { hidden: true }).prompt({
+				flag.string({ pattern: credentialAliasPattern }).alias('c').alias('secret', { hidden: true }).prompt({
 					kind: 'input',
 					message: 'Credential alias for the webhook URL',
 				})
@@ -55,7 +55,7 @@ export const notifications = group('notifications').description('Send package re
 			)
 			.flag(
 				'subscribe-new',
-				flag.boolean().default(false).describe('Subscribe this destination to every newly watched package'),
+				flag.boolean().alias('s').default(false).describe('Subscribe this destination to every newly watched package'),
 			)
 			.action(connected((client, { flags, out }) =>
 				Effect.gen(function*() {

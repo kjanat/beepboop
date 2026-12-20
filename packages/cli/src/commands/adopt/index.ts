@@ -253,16 +253,23 @@ export const adoptCommand = (
 			'See --help=all or choose --help=policy, --help=prepare, --help=release, --help=binaries or --help=config.',
 		)
 		.arg('repository', target)
-		.flag('choices', flag.path({ mustExist: true }).describe('Read setup choices from JSON').group('Plan'))
-		.flag('output', flag.path().describe('Save the setup plan as JSON without opening a setup PR').group('Plan'))
+		.flag('choices', flag.path({ mustExist: true }).alias('c').describe('Read setup choices from JSON').group('Plan'))
+		.flag(
+			'output',
+			flag.path().alias('o').describe('Save the setup plan as JSON without opening a setup PR').group('Plan'),
+		)
 		.flag(
 			'setup-plan',
-			flag.path({ mustExist: true }).alias('plan', { hidden: true }).describe('Read a saved setup plan for --apply')
+			flag.path({ mustExist: true }).alias('P').alias('plan', { hidden: true }).describe(
+				'Read a saved setup plan for --apply',
+			)
 				.group('Plan'),
 		)
 		.flag(
 			'apply',
-			flag.boolean().default(false).describe('Open or refresh the setup PR from the saved setup plan').group('Plan'),
+			flag.boolean().alias('a').default(false).describe('Open or refresh the setup PR from the saved setup plan').group(
+				'Plan',
+			),
 		)
 		.flags(setupFlagRecord())
 		.helpTopic('policy', 'Release policy')

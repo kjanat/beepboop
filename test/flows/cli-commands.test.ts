@@ -1,5 +1,6 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
+import type { CommandSchema } from '@kjanat/dreamcli';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -176,7 +177,7 @@ test('executions list, cancel and recover show each operation with its state', a
 	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
 	expect(cancelled.stdout.join('')).toContain(`✖ cancelled ${short} octo/widget / main prepare 1.0.1 at `);
-	const recovered = await runCli(['executions', 'recover', prepared.id, '--action', 'reconcile', '--json']);
+	const recovered = await runCli(['executions', 'recover', prepared.id, '-a', 'reconcile', '--json']);
 	expect(JSON.parse(recovered.stdout.join(''))).toHaveProperty('id', prepared.id);
 	expect(recovered.stderr.join('')).not.toContain('Reconciling');
 });
@@ -257,6 +258,23 @@ test('each beepboop runs command forwards to its executions command and warns wi
 	expect(help.stdout.join('')).not.toMatch(/^\s+runs\b/m);
 });
 
+test('every current Beepboop command flag has a visible short spelling', () => {
+	const missing: string[] = [];
+	function inspect(command: CommandSchema, path: string) {
+		for (const [name, flag] of Object.entries(command.flags)) {
+			if (
+				!flag.deprecated && flag.stdin?.argv !== false
+				&& !flag.aliases.some(alias => alias.name.length === 1 && !alias.hidden)
+			) {
+				missing.push(`${path} --${name}`);
+			}
+		}
+		for (const child of command.commands) inspect(child, `${path} ${child.name}`);
+	}
+	for (const command of app.schema.commands) inspect(command, command.name);
+	expect(missing).toEqual([]);
+});
+
 test('camelCase and kebab-case flags share the same command inputs', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
@@ -320,7 +338,7 @@ test('secrets and notifications list as tables, and adding and subscribing repor
 	expect(stored.tty).toMatch(
 		/^credential  version  state     stored\s*\n-+  -+  -+  -+\s*\nhook        1        ✔ active  \S+\n$/,
 	);
-	const added = await runCli(['notifications', 'add', '--name', 'Releases', '--type', 'slack', '--credential', 'hook']);
+	const added = await runCli(['notifications', 'add', '-n', 'Releases', '-t', 'slack', '-c', 'hook']);
 	expect([added.exitCode, added.stderr.join('')]).toEqual([0, '']);
 	expect(added.activity).toContainEqual({ type: 'spinner:start', text: 'Adding the slack destination Releases' });
 	const id = /Added destination (\S+)\./.exec(added.stdout.join(''))?.[1] ?? '';
@@ -548,10 +566,14 @@ widget  1.1.0    pkg:npm/widget
 	const prepared = await runCli([
 		'releases',
 		'prepare-set',
-		...args.slice(2),
-		'--source-sha',
+		repository.name,
+		'-s',
+		'main',
+		'-p',
+		plan,
+		'-H',
 		reviewed.sourceSha,
-		'--plan-id',
+		'-I',
 		reviewed.planId,
 	]);
 	expect([prepared.exitCode, prepared.stderr.join('')]).toEqual([0, '']);

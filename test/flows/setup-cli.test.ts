@@ -782,7 +782,7 @@ test('reviewing the complete setup and cancelling leaves the repository untouche
 test('a saved preview prints the proposal and how to apply it', async () => {
 	const repository = bindingsRepository();
 	const output = join(directory, 'plan.json');
-	const result = await app.execute(['repositories', 'adopt', repository.name, '--output', output], {
+	const result = await app.execute(['repositories', 'adopt', repository.name, '-o', output], {
 		isTTY: false,
 		env: {},
 	});
