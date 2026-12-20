@@ -6,7 +6,6 @@ import { fromPromise } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GitHubStatusPageOutage } from '@/github/status.ts';
-import { GitHubStatusError } from '@/github/status.ts';
 import { responseBytes } from '@/kernel/http/body.ts';
 import { bindings } from '@/server/bindings.ts';
 import { errorPage } from '@/server/failure.ts';
@@ -56,7 +55,7 @@ export const executionsDashboard = Effect.fnUntraced(
 		const started = clock.currentTimeMillisUnsafe();
 		const trace = crypto.randomUUID();
 		let problem: Cause.Cause<unknown> | undefined;
-		const steps: Record<string, { ms: number; outcome: string; error?: string }> = {};
+		const steps: Record<string, { ms: number; outcome: string; error?: string; cause?: string }> = {};
 		const measure: Measure = (step, work) => Effect.suspend(() => {
 			const start = clock.currentTimeMillisUnsafe();
 			return work.pipe(
@@ -71,6 +70,7 @@ export const executionsDashboard = Effect.fnUntraced(
 							ms,
 							outcome: Cause.isTimeoutError(error) ? 'timeout' : 'failed',
 							error: decodeError(error),
+							...(step === 'github-status' ? { cause: Cause.pretty(exit.cause) } : {}),
 						};
 					}
 				})),
@@ -88,10 +88,8 @@ export const executionsDashboard = Effect.fnUntraced(
 					onFailure: error => ({
 						kind: 'failed' as const,
 						message: Cause.isTimeoutError(error)
-							? 'The GitHub status check timed out.'
-							: error instanceof GitHubStatusError
-							? error.message
-							: undefined,
+							? 'GitHub Status did not return its incident summary in time.'
+							: error.message,
 					}),
 				}),
 			);

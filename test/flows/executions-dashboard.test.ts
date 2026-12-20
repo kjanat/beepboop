@@ -36,11 +36,9 @@ test('anonymous requests go to login before loading or rendering any runs', asyn
 	expect(reads).not.toHaveBeenCalled();
 });
 
-test('the signed-in Executions page still renders when GitHub status fails and correlates all reads with the Ray ID', async () => {
-	world.network.serve('www.githubstatus.com', () => Response.json({ error: 'unavailable' }, { status: 503 }));
+async function renderRuns() {
 	const ctx = await context();
 	const container = await experimental_AstroContainer.create();
-	const logs = loggedErrors();
 	const response = await onRequest(
 		ctx,
 		() =>
@@ -52,12 +50,21 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 			}),
 	);
 	if (!response) throw new Error('Expected the Executions page');
+	return response;
+}
+
+test('the signed-in Executions page still renders when GitHub status fails and correlates all reads with the Ray ID', async () => {
+	world.network.serve('www.githubstatus.com', () => Response.json({ error: 'unavailable' }, { status: 503 }));
+	const logs = loggedErrors();
+	const response = await renderRuns();
 	const html = await response.text();
 	expect(response.status).toBe(200);
 	expect(response.headers.get('Cache-Control')).toBe('no-store');
 	expect(html).toMatch(/<!doctype html>/i);
 	expect(html).toContain('No runs yet');
-	expect(html).toContain('GitHub Status returned HTTP 503.');
+	expect(html).toContain('HTTP 503');
+	expect(html).toContain('data-executions-latest');
+	expect(html).toContain('on the next poll');
 	const trace = response.headers.get('X-Beepboop-Request-Id');
 	expect(trace).toBeString();
 	const ok = { ms: expect.any(Number), outcome: 'ok' };
@@ -72,26 +79,40 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 			executions: ok,
 			'completion-evidence': ok,
 			'attempt-evidence': ok,
-			'github-status': expect.objectContaining({ outcome: 'failed', error: 'GitHub Status returned HTTP 503.' }),
+			'github-status': expect.objectContaining({ outcome: 'failed', error: expect.stringContaining('HTTP 503') }),
 			render: ok,
 		},
 	}));
 });
 
-test('network and malformed status responses stay distinguishable and do not cache a healthy check', async () => {
+test('a later status check can show a real outage after connection and schema failures', async () => {
 	let attempts = 0;
 	world.network.serve('www.githubstatus.com', () => {
-		if (++attempts === 1) throw new Error('connection lost');
-		if (attempts === 2) return Response.json({ components: 'malformed' });
-		return Response.json({ components: [], incidents: [] });
+		if (++attempts === 1) throw new Error('test socket closed');
+		if (attempts === 2) return Response.json({ components: 'private upstream detail', incidents: [] });
+		return Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] });
 	});
-	for (const message of ['Beepboop could not reach GitHub Status.', 'GitHub Status returned an invalid summary.']) {
-		expect(await world.run(Effect.flip(githubOutage))).toMatchObject({
-			problem: { code: 'upstream', service: 'github' },
-			message,
-		});
+	const logs = loggedErrors();
+	const disconnected = await renderRuns();
+	const malformed = await renderRuns();
+	const recovered = await renderRuns();
+	const events = logs.events();
+	const html = await disconnected.text();
+	expect(html).toContain('No runs yet');
+	expect(html).not.toContain('test socket closed');
+	const invalid = await malformed.text();
+	expect(invalid).toContain('string for components');
+	expect(invalid).not.toContain('private upstream detail');
+	for (const [response, diagnostic] of [[disconnected, 'test socket closed'], [malformed, 'Expected array']] as const) {
+		expect(events).toContainEqual(expect.objectContaining({
+			trace: response.headers.get('X-Beepboop-Request-Id'),
+			steps: expect.objectContaining({
+				'github-status': expect.objectContaining({ cause: expect.stringContaining(diagnostic) }),
+			}),
+		}));
 	}
-	expect(await world.run(githubOutage)).toBeUndefined();
+	expect(await recovered.text()).toContain('GitHub reports problems with Actions');
+	expect(attempts).toBe(3);
 });
 
 test('one stalled GitHub status request cannot block a second request or overwrite its completed check', async () => {
