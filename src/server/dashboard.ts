@@ -18,13 +18,13 @@ export type ExecutionsPage = readonly [ViewOf<'executions'>, Panel<GitHubStatusP
 
 const pageLimit = '8 seconds';
 const statusLimit = '1 second';
-const failures = new Map([
-	['authentication', 'Beepboop could not read your administrator session.'],
-	['repositories', 'The repository list did not load.'],
-	['executions', 'The database did not return the requested workflow runs.'],
-	['completion-evidence', 'Run results did not load. Beepboop needs them to tell which runs can be retried.'],
-	['attempt-evidence', 'Run history did not load. Beepboop cannot tell which attempts are still active.'],
-	['render', 'Beepboop loaded the runs but could not finish building the page.'],
+const pageSteps = new Map([
+	['authentication', 'loading the administrator session'],
+	['repositories', 'loading repositories'],
+	['executions', 'reading the workflow runs from the database'],
+	['completion-evidence', 'reading completed runs'],
+	['attempt-evidence', 'reading run attempts'],
+	['render', 'rendering the page'],
 ]);
 
 export const dashboardSession = Effect.fnUntraced(function*({ request, locals }: DashboardContext) {
@@ -121,21 +121,20 @@ export const executionsDashboard = Effect.fnUntraced(
 						if (step.outcome === 'interrupted') step.outcome = 'timeout';
 					}
 				}
-				const stage = Object.keys(steps).find(name => steps[name]?.outcome === (timeout ? 'timeout' : 'failed'));
-				const reason = timeout
-					? failures.get(stage ?? '') ?? 'The workflow runs page did not finish loading.'
+				const stage = [...pageSteps].find(([name]) => steps[name]?.outcome === 'timeout')?.[1];
+				const message = timeout
+					? `The request timed out after ${pageLimit} while ${stage ?? 'loading the page'}.`
 					: context.locals.actor
 					? decodeError(error)
 					: error instanceof DomainError && error.problem.code === 'upstream'
 							&& error.problem.service === 'openauth'
 					? 'The sign-in service did not return its session signing keys.'
-					: 'Beepboop could not verify the administrator session.';
-				const message = timeout ? `${reason} The request timed out after ${pageLimit}.` : reason;
+					: 'Could not load the administrator session.';
 				return Effect.succeed(new Response(
 					errorPage({
 						title: 'Workflow runs unavailable',
 						heading: 'Workflow runs unavailable',
-						message: `${message} Try again in a moment. Request ID ${trace}.`,
+						message: `${message} Request ID ${trace}.`,
 						link: { href: context.url.pathname + context.url.search, text: 'Retry' },
 					}),
 					{

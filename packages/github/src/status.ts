@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import { githubUserAgent } from '@/github/origins.ts';
-import { responseJson, scopedResponse } from '@/kernel/http/body.ts';
+import { responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
@@ -30,9 +30,25 @@ const githubStatusPageSummary = looseStruct({
 const SUMMARY_TIMEOUT_SECONDS = 3;
 const summaryUrl = `${githubStatusPageOrigin}/api/v2/summary.json`;
 
-// The message is safe for the dashboard. Diagnostic details stay in the server logs.
 function statusFailure(message: string, cause?: unknown) {
 	return new DomainError({ problem: { code: 'upstream', service: 'github', retryable: true }, message, cause });
+}
+
+function transportFailure(message: string, cause: unknown) {
+	const reasons = [];
+	let current = cause;
+	while (current instanceof Error && reasons.length < 5) {
+		const code = 'code' in current && typeof current.code === 'string' ? current.code : undefined;
+		const reason = current.message || current.name;
+		reasons.push(code && !reason.includes(code) ? `${reason} (${code})` : reason);
+		current = current.cause;
+	}
+	if (typeof current === 'string') reasons.push(current);
+	const detail = [...new Set(reasons)].join(': ')
+		.replace(re2(/(https?:\/\/)(?:[^\s/@]+@)?([^\s?#]+)(?:[?#][^\s]+)?/gi), '$1$2')
+		.replace(re2(/(?:bearer|basic)\s+\S+|(?:authorization|cookie|secret|token|password)\s*[:=]\s*[^\r\n]+/gi), '[REDACTED]');
+	const diagnostic = reasons.join(': ') === detail ? cause : new Error(detail);
+	return statusFailure(detail ? `${message}: ${detail}` : message, diagnostic);
 }
 
 function invalidSummary(summary: unknown, error: Schema.SchemaError) {
@@ -56,27 +72,23 @@ export function fetchGitHubStatusPageOutage(
 	policy: GitHubStatusPagePolicy,
 ): Effect.Effect<GitHubStatusPageOutage | undefined, DomainError> {
 	return Effect.gen(function*() {
-		// Octokit's raw request drops the original connection and response read errors.
 		const response = yield* scopedResponse(Effect.tryPromise({
 			try: signal => transport(summaryUrl, {
 				signal,
 				headers: { accept: 'application/json', 'user-agent': githubUserAgent },
 			}),
-			catch: cause => statusFailure('The connection to www.githubstatus.com failed before a response arrived.', cause),
+			catch: cause => transportFailure('Could not connect to GitHub Status', cause),
 		}));
 		if (!response.ok) {
 			return yield* statusFailure(`GitHub Status returned HTTP ${response.status} for its incident summary.`);
 		}
-		const value = yield* responseJson(response).pipe(
-			Effect.mapError(({ cause }) =>
-				statusFailure(
-					cause instanceof SyntaxError
-						? `GitHub Status returned HTTP ${response.status}, but its summary could not be parsed as JSON.`
-						: `The connection closed while reading the GitHub Status summary (HTTP ${response.status}).`,
-					cause,
-				)
-			),
+		const body = yield* responseText(response).pipe(
+			Effect.mapError(({ cause }) => transportFailure(`Could not read the GitHub Status summary (HTTP ${response.status})`, cause)),
 		);
+		const value = yield* Effect.try({
+			try: (): unknown => JSON.parse(body),
+			catch: cause => statusFailure(`GitHub Status returned malformed JSON (HTTP ${response.status}).`, cause),
+		});
 		const summary = safeDecode(githubStatusPageSummary, value);
 		if (!summary.success) return yield* invalidSummary(value, summary.error);
 		return outageFromGitHubStatusPage(summary.data, policy);

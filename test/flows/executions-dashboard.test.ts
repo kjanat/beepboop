@@ -65,7 +65,7 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 	expect(html).toContain('No runs yet');
 	expect(html).toContain('HTTP 503');
 	expect(html).toContain('data-executions-latest');
-	expect(html).toContain('on the next poll');
+	expect(html).toContain('Open GitHub Status');
 	const trace = response.headers.get('X-Beepboop-Request-Id');
 	expect(trace).toBeString();
 	const ok = { ms: expect.any(Number), outcome: 'ok' };
@@ -89,7 +89,9 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 test('a later status check can show a real outage after connection and schema failures', async () => {
 	let attempts = 0;
 	world.network.serve('www.githubstatus.com', () => {
-		if (++attempts === 1) throw new Error('test socket closed');
+		if (++attempts === 1) {
+			throw new TypeError('fetch failed', { cause: Object.assign(new Error('test socket closed'), { code: 'ECONNRESET' }) });
+		}
 		if (attempts === 2) return Response.json({ components: 'private upstream detail', incidents: [] });
 		return Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] });
 	});
@@ -100,7 +102,7 @@ test('a later status check can show a real outage after connection and schema fa
 	const events = logs.events();
 	const html = await disconnected.text();
 	expect(html).toContain('No runs yet');
-	expect(html).not.toContain('test socket closed');
+	expect(html).toContain('test socket closed (ECONNRESET)');
 	const invalid = await malformed.text();
 	expect(invalid).toContain('string for components');
 	expect(invalid).not.toContain('private upstream detail');
@@ -114,6 +116,29 @@ test('a later status check can show a real outage after connection and schema fa
 	}
 	expect(await recovered.text()).toContain('GitHub reports problems with Actions');
 	expect(attempts).toBe(3);
+});
+
+test('a response read error retains its cause and malformed JSON is identified separately', async () => {
+	let attempts = 0;
+	spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
+		async (input: string | URL | Request, init?: RequestInit) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.hostname !== 'www.githubstatus.com') return world.network.fetch(input, init);
+			if (++attempts === 1) {
+				return new Response(new ReadableStream({
+					start(controller) {
+						controller.error(new Error('connection reset while reading response'));
+					},
+				}));
+			}
+			return new Response('invalid JSON', { headers: { 'content-type': 'application/json' } });
+		},
+		{ preconnect: fetch.preconnect },
+	));
+	const disconnected = await renderRuns();
+	expect(await disconnected.text()).toContain('Could not read the GitHub Status summary (HTTP 200): connection reset');
+	const malformed = await renderRuns();
+	expect(await malformed.text()).toContain('GitHub Status returned malformed JSON (HTTP 200).');
 });
 
 test('one stalled GitHub status request cannot block a second request or overwrite its completed check', async () => {
@@ -217,7 +242,7 @@ test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
 			expect(html).toContain('Retry');
 			if (step === 'authentication') expect(html).toContain('session signing keys');
 			else {
-				expect(html).toContain(step === 'executions' ? 'database' : 'loaded the runs');
+				expect(html).toContain(step === 'executions' ? 'database' : 'rendering the page');
 				expect(html).toContain(`timed out after ${ms / 1000} seconds`);
 			}
 			expect(html).toContain(String(response.headers.get('X-Beepboop-Request-Id')));
