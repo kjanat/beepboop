@@ -121,6 +121,7 @@ export const workflowRunsSchema = mutableStruct({ workflow_runs: mutableArray(wo
 export const workflowJobsSchema = mutableStruct({
 	total_count: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 	jobs: mutableArray(mutableStruct({
+		id: Schema.optional(countSchema),
 		name: Schema.String,
 		status: githubRunStatus,
 		conclusion: Schema.NullOr(githubRunConclusion),

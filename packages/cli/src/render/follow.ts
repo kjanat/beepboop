@@ -1,14 +1,19 @@
-import type { Ask, CLIError, Out, ProgressHandle } from '@kjanat/dreamcli';
-import { Clock, Duration, Effect } from 'effect';
+import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
+import { Clock, Duration, Effect, Result } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { Look, State } from '@/cli/render/look.ts';
-import { line, lookOf, registryOf, section, table } from '@/cli/render/look.ts';
+import { line, lookOf, registryOf, section, short, table } from '@/cli/render/look.ts';
 import { prompted, unprompted } from '@/cli/render/output.ts';
 import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
-import type { BinaryProgress, ExecutionView } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress, ExecutionView } from '@/contract/views.ts';
 import { retiredStates, undispatchedStates } from '@/contract/views.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
+import {
+	identityPackageName,
+	matchesPublication,
+	parseIdentityUpgradingLegacyTypes,
+} from '@/domain/package-identity.ts';
 import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates, waitingCheckNames } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -23,14 +28,45 @@ export interface Followed {
 	defaultBranch?: string;
 	stream: StreamName;
 	version: string;
-	execution: { id: string };
+	execution: Pick<ExecutionView, 'id' | 'sourceSha' | 'workflowFile'>;
 	bumped: boolean;
 	releaseExecution?: string;
 }
 
-function links(out: Out, look: Look, execution: ExecutionView): void {
-	if (execution.runUrl) line(out, `GitHub workflow run: ${look.link(execution.runUrl)}`);
-	if (execution.releaseUrl) line(out, `GitHub release: ${look.link(execution.releaseUrl)}`);
+function githubUrl(repository: string, ...segments: string[]): string {
+	return new URL(
+		segments.flatMap(segment => segment.split('/')).map(encodeURIComponent).join('/'),
+		`https://github.com/${repository}/`,
+	).href;
+}
+
+export function commitLink(look: Look, repository: string, sha: string): string {
+	return look.link(githubUrl(repository, 'commit', sha), short(sha));
+}
+
+export function executionLink(look: Look, origin: string, id: string): string {
+	const url = new URL('/executions', origin);
+	url.searchParams.set('execution', id);
+	url.hash = encodeURIComponent(id);
+	return look.link(url.href, short(id));
+}
+
+function workflowLink(
+	look: Look,
+	execution: Pick<ExecutionView, 'workflowFile' | 'sourceSha'>,
+	repository: string,
+): string {
+	const file = execution.workflowFile;
+	if (!file) return 'the release workflow';
+	return look.link(githubUrl(repository, 'blob', execution.sourceSha, '.github', 'workflows', file), file);
+}
+
+function runLink(look: Look, execution: ExecutionView): string | undefined {
+	if (execution.runId !== undefined) {
+		const url = execution.runUrl ?? githubUrl(execution.repository, 'actions', 'runs', String(execution.runId));
+		return look.link(url, String(execution.runId));
+	}
+	return execution.runUrl && look.link(execution.runUrl);
 }
 
 function publicationRows(look: Look, execution: ExecutionView) {
@@ -39,57 +75,75 @@ function publicationRows(look: Look, execution: ExecutionView) {
 		return {
 			package: look.pkg(publication.name),
 			registry: registryOf(publication.manager),
-			version: look.version(publication.version),
+			version: publication.url ? look.link(publication.url, publication.version) : look.version(publication.version),
 			state: `${look.mark(state)} ${look.state(state, publication.outcome)}`,
 		};
 	});
 }
 
-interface Phase {
-	label: string;
-	total: number;
-	done: number;
-	complete: boolean;
-	failed: boolean;
-	summary: string;
+function jobProgress(
+	look: Look,
+	execution: ExecutionView,
+	progress: ExecutionProgress | undefined,
+): string | undefined {
+	const jobs = progress?.runId === execution.runId ? progress?.jobs ?? [] : [];
+	const active = jobs.filter(job => job.state === 'running');
+	const current = active.length ? active : jobs.filter(job => job.state === 'waiting');
+	if (!current.length) return undefined;
+	const labels = current.map(job => {
+		const url = job.id === undefined || !execution.runUrl ? undefined : `${execution.runUrl}/job/${job.id}`;
+		const name = url ? look.link(url, job.name) : job.name;
+		const step = job.step && (url ? look.link(`${url}#step:${job.step.number}:1`, job.step.name) : job.step.name);
+		return step ? `${name} · ${step}` : name;
+	});
+	return `${active.length ? 'Running' : 'Waiting for'} ${labels.join(', ')}`;
 }
 
-function phases(releaseExecution: ExecutionView, binaries: BinaryProgress, finished: boolean): Phase[] {
-	const legs = binaries.legs;
-	const ended = legs.filter(leg => leg.status === 'completed' || buildState(leg) !== 'waiting').length;
-	const broken = legs.filter(leg => buildState(leg) === 'failed').length;
-	const total = releaseExecution.requiredPublications || releaseExecution.publications.length;
-	const published = releaseExecution.publications.filter(publication => publication.outcome === 'succeeded').length;
-	const uploaded = binaries.assets.filter(asset => asset.uploaded).length;
+function packageProgress(look: Look, execution: ExecutionView, progress: ExecutionProgress | undefined): string[] {
+	const ledger = progress?.packages ?? [];
+	if (ledger.length) {
+		const display = (row: ExecutionProgress['packages'][number]) => {
+			const label = `${row.name} ${row.version} (${registryOf(row.manager)})`;
+			return row.url ? look.link(row.url, label) : label;
+		};
+		const published = ledger.filter(row => row.state === 'published' || row.state === 'reused');
+		return [
+			`Published ${published.length}/${ledger.length}${
+				published.length ? ` · ${published.map(display).join(', ')}` : ''
+			}`,
+			...([
+				['claimed', 'Publishing'],
+				['uploaded', 'Waiting for registry confirmation'],
+				['rate-limited', 'Waiting for registry rate limit'],
+				['planned', 'Queued'],
+				['failed-retryable', 'Needs retry'],
+				['failed-permanent', 'Failed'],
+			] as const).flatMap(([state, label]) => {
+				const rows = ledger.filter(row => row.state === state);
+				return rows.length ? [`${label} ${rows.map(display).join(', ')}`] : [];
+			}),
+		];
+	}
+	const reports = execution.publications.filter(publication =>
+		publication.manager !== 'workflow' && publication.manager !== 'github-release'
+	);
+	const published = reports.filter(row => row.outcome === 'succeeded');
+	const expected = (execution.requiredPackageIds ?? []).flatMap(id => {
+		const parsed = parseIdentityUpgradingLegacyTypes(id);
+		return Result.isSuccess(parsed) ? [{ id, name: identityPackageName(parsed.success) }] : [];
+	});
+	if (!reports.length && !expected.length) return [];
+	const pending = expected.filter(pkg => !published.some(row => matchesPublication(pkg.id, row)));
+	const total = published.length + pending.length;
+	const display = published.map(row => {
+		const label = `${row.name} ${row.version} (${registryOf(row.manager)})`;
+		return row.url ? look.link(row.url, label) : label;
+	});
 	return [
-		...(legs.length
-			? [{
-				label: 'Building binaries',
-				total: legs.length,
-				done: ended,
-				complete: ended === legs.length,
-				failed: broken > 0,
-				summary: broken ? `${broken} of ${legs.length} builds failed` : `Built ${legs.length} binaries`,
-			}]
-			: []),
-		{
-			label: 'Publishing',
-			total,
-			done: published,
-			complete: finished || (total > 0 && published >= total),
-			failed: false,
-			summary: `Published ${published} of ${total}`,
-		},
-		...(binaries.assets.length
-			? [{
-				label: 'Uploading assets',
-				total: binaries.assets.length,
-				done: uploaded,
-				complete: finished || uploaded === binaries.assets.length,
-				failed: false,
-				summary: `Uploaded ${uploaded} of ${binaries.assets.length} assets`,
-			}]
-			: []),
+		`Published ${published.length}${expected.length ? `/${total}` : ''}${
+			display.length ? ` · ${display.join(', ')}` : ''
+		}`,
+		...(pending.length ? [`Awaiting publication reports for ${pending.map(pkg => pkg.name).join(', ')}`] : []),
 	];
 }
 
@@ -107,6 +161,29 @@ function binaryRows(look: Look, binaries: BinaryProgress) {
 			upload: `${look.mark(upload)} ${look.state(upload, asset?.uploaded ? 'uploaded' : 'waiting')}`,
 		};
 	});
+}
+
+function binaryStatus(binaries: BinaryProgress): string[] {
+	const complete = binaries.legs.filter(leg => buildState(leg) !== 'waiting');
+	const failed = binaries.legs.filter(leg => buildState(leg) === 'failed');
+	const running = binaries.legs.filter(leg => leg.state === 'running');
+	const uploaded = binaries.assets.filter(asset => asset.uploaded);
+	return [
+		...(binaries.legs.length
+			? [
+				`Builds ${complete.length}/${binaries.legs.length}${failed.length ? ` · ${failed.length} failed` : ''}${
+					running.length ? ` · ${running.map(leg => leg.job).join(', ')}` : ''
+				}`,
+			]
+			: []),
+		...(binaries.assets.length
+			? [
+				`Assets uploaded ${uploaded.length}/${binaries.assets.length}${
+					uploaded.length ? ` · ${uploaded.map(asset => asset.name).join(', ')}` : ''
+				}`,
+			]
+			: []),
+	];
 }
 
 function snapshot(client: Client, followed: Followed): Effect.Effect<ExecutionView[], CLIError> {
@@ -171,52 +248,61 @@ export function followRelease(
 ): Effect.Effect<void, CLIError> {
 	return Effect.gen(function*() {
 		const look = lookOf(out);
+		const source = commitLink(look, followed.repository, followed.execution.sourceSha);
+		const prepare = followed.execution.workflowFile
+			? `Dispatching ${workflowLink(look, followed.execution, followed.repository)} for ${source}`
+			: `Preparing the version commit from ${source}`;
 		let spinner = out.spinner(
-			followed.bumped
-				? `Preparing version ${look.version(followed.version)}`
-				: `Starting the release of ${look.version(followed.version)}`,
+			followed.bumped ? prepare : `Waiting for publication of ${source}`,
 			{ concurrent: true },
 		);
-		const bars = new Map<string, { handle: ProgressHandle; done: number }>();
-		const open = () => [...bars.values()].filter(bar => bar.done >= 0);
-		const advance = (current: readonly Phase[]) => {
-			for (const phase of current) {
-				const bar = bars.get(phase.label)
-					?? { handle: out.progress({ total: phase.total, label: phase.label, concurrent: true }), done: 0 };
-				if (bar.done < 0) continue;
-				if (!bars.has(phase.label)) {
-					bars.set(phase.label, bar);
-					bar.handle.update(phase.done);
-				} else if (bar.done !== phase.done) bar.handle.update(phase.done);
-				bar.done = phase.done;
-				if (!phase.complete) continue;
-				bar.done = -1;
-				if (phase.failed) bar.handle.fail(phase.summary);
-				else bar.handle.done(phase.summary);
+		let announced = !followed.bumped;
+		let releaseExecutionId = followed.releaseExecution ?? (followed.bumped ? undefined : followed.execution.id);
+		const shownRuns = new Set<number>();
+		let shownRelease: string | undefined;
+		let shownTag: string | undefined;
+		let progressWarning: string | undefined;
+		const progressFor = (execution: ExecutionView) =>
+			client.call(routes.executionsProgress, {
+				id: execution.id,
+				repositoryId: execution.repositoryId,
+			}).pipe(Effect.catch(error => {
+				if (progressWarning !== error.message) out.warn(`Could not read live release progress: ${error.message}`);
+				progressWarning = error.message;
+				return Effect.undefined;
+			}));
+		const announceRun = (execution: ExecutionView, phase: string) => {
+			const link = runLink(look, execution);
+			if (execution.runId !== undefined && link && !shownRuns.has(execution.runId)) {
+				shownRuns.add(execution.runId);
+				line(
+					out,
+					`${phase} execution ${executionLink(look, client.origin, execution.id)} · GitHub workflow run ${link}`,
+				);
 			}
 		};
-		let started = false;
-		let announced = !followed.bumped;
-		let releaseExecutionId = followed.releaseExecution;
 		let reran = false;
 		const start = yield* Clock.monotonicTimeNanos;
 		while (Duration.isLessThan(Duration.nanos((yield* Clock.monotonicTimeNanos) - start), followLimit)) {
 			yield* client.pause(followInterval);
 			const rows = yield* snapshot(client, followed);
 			const execution = rows.find(row => row.id === followed.execution.id);
-			const releaseExecution = rows.find(row =>
-				releaseExecutionId === undefined
-					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === startApprover
-					: row.id === releaseExecutionId
-			);
+			const prepared = execution?.preparationResult;
+			const candidates = prepared?.kind === 'via-direct-commit'
+				? rows.filter(row => row.operation === releaseOperation && row.sourceSha === prepared.head)
+				: [];
+			const releaseExecution = releaseExecutionId === undefined
+				? candidates.find(row => row.approvedBy === startApprover || row.started !== undefined)
+					?? candidates.find(row => row.state !== 'cancelled')
+				: rows.find(row => row.id === releaseExecutionId);
 			if (!announced && execution) {
-				const prepared = execution.preparationResult;
 				if (retiredStates.includes(execution.state)) {
 					spinner.fail();
 					out.error(`Version preparation stopped: ${execution.reason ?? execution.state}`);
 					out.setExitCode(1);
 					return;
 				}
+				announceRun(execution, 'Preparation');
 				if (execution.state === 'succeeded' && prepared) {
 					announced = true;
 					if (prepared.kind === 'via-version-pr') {
@@ -224,34 +310,96 @@ export function followRelease(
 						line(out, 'Merging the version PR publishes the release, and nothing asks again.');
 						return;
 					}
-					spinner.update(
-						`Version commit ${look.sha(prepared.head)} is on ${
+					const commit = commitLink(look, followed.repository, prepared.head);
+					line(
+						out,
+						`${look.mark('published')} Pushed version commit ${commit} to ${
 							followed.defaultBranch ?? 'the default branch'
-						}. Waiting for Beepboop to see it`,
+						}`,
+					);
+					spinner.update(`Waiting for Beepboop to queue publication for ${commit}`);
+				} else if (execution.runId !== undefined) {
+					const progress = yield* progressFor(execution);
+					spinner.update(
+						jobProgress(look, execution, progress) ?? `Waiting for preparation run ${runLink(look, execution)}`,
 					);
 				}
 			}
 			if (releaseExecution?.operation !== releaseOperation) continue;
-			const sha = look.sha(releaseExecution.sourceSha);
+			if (releaseExecutionId === undefined && releaseExecution.runId === undefined) {
+				line(out, `Release execution ${executionLink(look, client.origin, releaseExecution.id)}`);
+			}
+			releaseExecutionId = releaseExecution.id;
+			const sha = commitLink(look, releaseExecution.repository, releaseExecution.sourceSha);
 			if (releaseExecution.state === 'awaiting-approval') {
 				const checks = waitingCheckNames(releaseExecution);
-				if (checks.length) spinner.update(`Waiting for checks on ${sha}: ${checks.join(', ')}`);
-				else {
+				if (checks.length) {
+					const readiness = yield* client.call(routes.executionsApprovalReadiness, {
+						id: releaseExecution.id,
+						repositoryId: releaseExecution.repositoryId,
+					}).pipe(Effect.catch(error => {
+						if (progressWarning !== error.message) out.warn(`Could not read pending check links: ${error.message}`);
+						progressWarning = error.message;
+						return Effect.undefined;
+					}));
+					const labels = readiness?.pending.length
+						? readiness.pending.map(check =>
+							check.runId === undefined
+								? check.message
+								: look.link(
+									githubUrl(releaseExecution.repository, 'actions', 'runs', String(check.runId)),
+									check.checkName ?? check.message,
+								)
+						)
+						: checks;
+					spinner.update(`Waiting for checks on ${sha} · ${labels.join(', ')}`);
+				} else {
 					spinner.update(
-						releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`,
+						releaseExecution.reason ? `${releaseExecution.reason} · ${sha}` : `Waiting for approval of ${sha}`,
 					);
 				}
 				continue;
 			}
-			if (undispatchedStates.includes(releaseExecution.state)) {
-				spinner.update(`Dispatching ${releaseExecution.workflowFile ?? 'the release workflow'} for ${sha}`);
+			if (releaseExecution.runId === undefined && undispatchedStates.includes(releaseExecution.state)) {
+				spinner.update(
+					releaseExecution.reason
+						? `${releaseExecution.reason} · ${
+							workflowLink(look, releaseExecution, releaseExecution.repository)
+						} · ${sha}`
+						: `Dispatching ${workflowLink(look, releaseExecution, releaseExecution.repository)} for ${sha}`,
+				);
 				continue;
 			}
-			const binaries = yield* client.call(routes.executionsBinaries, {
-				id: releaseExecution.id,
-				repositoryId: releaseExecution.repositoryId,
-			});
+			announceRun(releaseExecution, 'Release');
+			if (releaseExecution.confirmedTag && shownTag !== releaseExecution.confirmedTag) {
+				shownTag = releaseExecution.confirmedTag;
+				line(out, `Git tag ${look.link(githubUrl(followed.repository, 'tree', shownTag), shownTag)} · ${sha}`);
+			}
+			if (releaseExecution.releaseUrl && shownRelease !== releaseExecution.releaseUrl) {
+				shownRelease = releaseExecution.releaseUrl;
+				line(
+					out,
+					`GitHub release ${
+						look.link(
+							shownRelease,
+							releaseExecution.publications.find(row => row.manager === 'github-release' && row.outcome === 'succeeded')
+								?.version ?? followed.version,
+						)
+					}`,
+				);
+			}
 			const finished = releaseExecution.state === 'succeeded';
+			const retired = retiredStates.includes(releaseExecution.state);
+			const emptyBinaries: BinaryProgress = { legs: [], assets: [] };
+			const [binaries, progress] = yield* Effect.all([
+				releaseExecution.hasBinaryPlan === false
+					? Effect.succeed(emptyBinaries)
+					: client.call(routes.executionsBinaries, {
+						id: releaseExecution.id,
+						repositoryId: releaseExecution.repositoryId,
+					}),
+				finished || retired ? Effect.undefined : progressFor(releaseExecution),
+			], { concurrency: 2 });
 			const report = () => {
 				if (releaseExecution.publications.length) {
 					section(out, 'Publications');
@@ -261,14 +409,10 @@ export function followRelease(
 					section(out, 'Binaries');
 					table(out, binaryRows(look, binaries));
 				}
-				links(out, look, releaseExecution);
 			};
-			if (retiredStates.includes(releaseExecution.state)) {
+			if (retired) {
 				const reason = releaseExecution.reason ?? `The release stopped: ${releaseExecution.state}`;
-				if (started) {
-					advance(phases(releaseExecution, binaries, false).filter(phase => bars.has(phase.label)));
-					for (const bar of open()) bar.handle.fail();
-				} else spinner.fail();
+				spinner.fail([reason, ...binaryStatus(binaries)].join(' · '));
 				out.error(reason);
 				report();
 				if (releaseExecution.state === 'failed' && stoppedByGates(releaseExecution) && !out.jsonMode) {
@@ -295,8 +439,6 @@ export function followRelease(
 						line(out, chosenNote[choice]);
 						reran ||= choice === 'rerun';
 						releaseExecutionId = releaseExecution.id;
-						bars.clear();
-						started = false;
 						spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });
 						continue;
 					}
@@ -304,27 +446,32 @@ export function followRelease(
 				out.setExitCode(1);
 				return;
 			}
-			if (!started) {
-				started = true;
-				spinner.succeed(
-					releaseExecution.runUrl
-						? `GitHub workflow run ${look.link(releaseExecution.runUrl)}`
-						: `Release of ${sha} started`,
-				);
-			}
-			advance(phases(releaseExecution, binaries, finished));
 			if (finished) {
+				spinner.stop();
 				line(
 					out,
-					`${look.mark('published')} Released ${look.version(followed.version)} of ${look.pkg(followed.repository)}`,
+					`${look.mark('published')} Released ${look.version(followed.version)} of ${
+						look.pkg(followed.repository)
+					} from ${sha} · ${executionLink(look, client.origin, releaseExecution.id)}`,
 				);
 				report();
 				return;
 			}
+			const state = jobProgress(look, releaseExecution, progress)
+				?? (releaseExecution.reason ? `${releaseExecution.reason} · ${sha}` : undefined)
+				?? (releaseExecution.state === 'verifying' ? `Beepboop is verifying publication from ${sha}` : undefined)
+				?? (releaseExecution.runId === undefined
+					? `Waiting for ${workflowLink(look, releaseExecution, releaseExecution.repository)} on ${sha}`
+					: `Waiting for updates from workflow run ${runLink(look, releaseExecution)}`);
+			const run = runLink(look, releaseExecution);
+			spinner.update([
+				...(run && !state.includes(run) ? [`Run ${run}`] : []),
+				state,
+				...packageProgress(look, releaseExecution, progress),
+				...binaryStatus(binaries),
+			].join(' · '));
 		}
-		if (started) {
-			for (const bar of open()) bar.handle.fail();
-		} else spinner.fail();
+		spinner.fail();
 		out.error(
 			`Stopped following ${look.version(followed.version)} after ${
 				Duration.toMinutes(followLimit)

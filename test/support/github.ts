@@ -57,6 +57,7 @@ export interface Run {
 	title: string;
 	inputs: Record<string, string>;
 	jobs?: {
+		id?: number;
 		name: string;
 		status: string;
 		conclusion: string | null;
@@ -885,13 +886,16 @@ ${message}`;
 			) return new Response('Repository not found.', { status: 401 });
 		}
 		if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/info/refs')) {
-			return new Response(`\
+			return new Response(
+				`\
 000eversion 2
 0013ls-refs=unborn
 0017object-format=sha1
-0000`, {
-				headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
-			});
+0000`,
+				{
+					headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+				},
+			);
 		}
 		if (request.method !== 'POST' || request.headers.get('git-protocol') !== 'version=2') {
 			return new Response(null, { status: 400 });

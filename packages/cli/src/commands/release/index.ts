@@ -12,7 +12,7 @@ import {
 	versionPrMergeOf,
 } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
-import { followRelease } from '@/cli/render/follow.ts';
+import { commitLink, executionLink, followRelease } from '@/cli/render/follow.ts';
 import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
@@ -169,7 +169,10 @@ function releaseRepository(
 			out,
 			`Planning ${look.version(version)} of ${look.pkg(repository.name)} / ${selected} on the server`,
 			client.call(routes.releasesPlan, request),
-			planned => `Planned ${look.version(planned.version ?? version)} at ${look.sha(planned.sourceSha)}`,
+			planned =>
+				`Planned ${look.version(planned.version ?? version)} at ${
+					commitLink(look, repository.name, planned.sourceSha)
+				}`,
 		);
 		const summary = yield* decodeRelease(summarySchema, plan);
 		if (summary.blockers?.length) return yield* Effect.fail(failure(summary.blockers.join('\n'), 'BLOCKED_PLAN'));
@@ -198,7 +201,6 @@ function releaseRepository(
 		const { publishWhen } = stream.release;
 		if (!out.jsonMode) {
 			printPreview(out, look, {
-				verbose: options.dryRun || !!options.verbose,
 				repository,
 				stream: selected,
 				config: stream,
@@ -236,7 +238,11 @@ function releaseRepository(
 		) return out.log(started ? 'Release start cancelled.' : 'Release preparation cancelled.');
 		const execution = yield* step(
 			out,
-			started ? 'Starting the release' : publishes ? 'Queuing publication' : 'Queuing version preparation',
+			started
+				? `Submitting the reviewed plan for ${commitLink(look, repository.name, summary.sourceSha)}`
+				: publishes
+				? 'Queuing publication'
+				: 'Queuing version preparation',
 			client.call(routes.releasesPrepare, {
 				...request,
 				sourceSha: summary.sourceSha,
@@ -245,12 +251,20 @@ function releaseRepository(
 				start: started,
 			}),
 			created =>
-				`${created.operation === releaseOperation ? 'Release' : 'Preparation'} ${
-					look.id(created.id)
-				} is ${created.state}`,
+				started
+					? 'Beepboop accepted the release plan'
+					: `${created.operation === releaseOperation ? 'Release' : 'Preparation'} ${
+						executionLink(look, client.origin, created.id)
+					} is ${created.state}`,
 		);
 		if (out.jsonMode) return yield* emit(out, { ...preview, preparation: execution });
-		out.log(`${started || publishes ? 'Release' : 'Preparation'} ${look.id(execution.id)}: ${execution.state}`);
+		if (!started) {
+			out.log(
+				`${publishes ? 'Release' : 'Preparation'} ${
+					executionLink(look, client.origin, execution.id)
+				}: ${execution.state}`,
+			);
+		}
 		if (publishes && !started) {
 			if (publishWhen === 'version-commit-pushed') {
 				return line(out, 'Beepboop publishes once the commit is verified and its checks pass.');
@@ -258,16 +272,10 @@ function releaseRepository(
 			return out.log(`beepboop executions publish ${execution.id} --source-sha ${summary.sourceSha}`);
 		}
 		if (started) {
-			line(
-				out,
-				options.force
-					? 'Beepboop publishes without waiting on checks, the commit signature or package metadata.'
-					: !pending
-					? 'Beepboop publishes once the commit is verified and its checks pass.'
-					: committing
-					? `Beepboop commits the version bump to ${repository.defaultBranch}, then publishes once that commit is verified and its checks pass.`
-					: 'Beepboop opens the version PR. Merging it publishes the release, and nothing asks again.',
-			);
+			line(out, `${pending ? 'Preparation' : 'Release'} execution ${executionLink(look, client.origin, execution.id)}`);
+			if (options.force) {
+				line(out, 'Beepboop publishes without waiting on checks, the commit signature or package metadata.');
+			}
 			return yield* followRelease(
 				client,
 				out,

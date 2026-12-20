@@ -1,12 +1,14 @@
+import { destinationsOf } from '@/domain/catalog.ts';
 import { versionLandingOfPreparationResult } from '@/domain/preparation-result.ts';
-import { githubHref } from '@/publication/domain/links.ts';
+import { githubHref, publicationRegistryHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { requiredPublications } from '@/release/domain/execution-facts.ts';
+import { releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
 
 export function executionViewOf(execution: Execution) {
-	const tag = execution.state === 'succeeded'
-		? execution.release?.tag ?? execution.draftRelease?.tag
-		: undefined;
+	const tag = execution.release?.tag
+		?? execution.publications.find(publication =>
+			publication.manager === 'github-release' && publication.outcome === 'succeeded'
+		)?.version ?? (execution.state === 'succeeded' ? execution.draftRelease?.tag : undefined);
 	const result = execution.preparation?.result;
 	return {
 		id: execution.id,
@@ -28,6 +30,8 @@ export function executionViewOf(execution: Execution) {
 		runUrl: execution.runId === undefined
 			? undefined
 			: githubHref(execution.repository, 'actions', 'runs', String(execution.runId)),
+		confirmedTag: execution.confirmedTagOid === undefined ? undefined : releaseTag(execution),
+		hasBinaryPlan: execution.workflow?.setup?.binaries !== undefined,
 		releaseUrl: tag === undefined ? undefined : githubHref(execution.repository, 'releases', 'tag', tag),
 		workflowFile: execution.workflow?.file,
 		preparationResult: result && {
@@ -41,7 +45,18 @@ export function executionViewOf(execution: Execution) {
 			manager,
 			version,
 			outcome,
+			url: manager === 'workflow' && execution.runId !== undefined
+				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))
+				: destinationsOf(manager).flatMap(destination =>
+					publicationRegistryHref(
+						destination,
+						name,
+						outcome === 'succeeded' ? version : undefined,
+						execution.repository,
+					) ?? []
+				)[0],
 		})),
+		requiredPackageIds: [...requiredPublications(execution)],
 		requiredPublications: requiredPublications(execution).length,
 	};
 }

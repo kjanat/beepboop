@@ -1,5 +1,6 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
+import { commitLink } from '@/cli/render/follow.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, notice, publication, registryOf, section, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
@@ -91,7 +92,6 @@ interface ReleasePreview {
 	summary: Decoded<typeof summarySchema>;
 	plan: ResponseOf<typeof routes.releasesPlan>;
 	release: { summary: string };
-	verbose: boolean;
 	started: boolean;
 	pending: boolean;
 	direct: boolean;
@@ -109,7 +109,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,
 		),
 	);
-	line(out, `Source: ${repository.defaultBranch} at ${look.sha(summary.sourceSha)}`);
+	line(out, `Source: ${repository.defaultBranch} at ${commitLink(look, repository.name, summary.sourceSha)}`);
 	line(out, look.note('Local branch commits and uncommitted files are not included.'));
 	if (!started && pending && stream.versionSource?.kind !== 'tags') {
 		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
@@ -136,7 +136,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 			})),
 		);
 	} else if (!direct) line(out, 'The configured preparation workflow determines the package versions.');
-	changes(out, plan.edits, preview.verbose ? 'diff' : 'compact');
+	changes(out, plan.edits, 'diff');
 	for (const note of plan.diagnostics ?? []) notice(out, 'attention', note);
 	if (merging) line(out, `Version PR: ${versionPrMergeSentences[merging].replaceAll('`', '')}`);
 	if (direct) line(out, release.summary);

@@ -28,7 +28,6 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 		failed: colors.red,
 		skipped: colors.gray,
 	};
-	const linked = hyperlinks && colors.isColorSupported;
 	return {
 		state: (state, text) => tint[state](text),
 		mark: state => tint[state](marks[state]),
@@ -37,7 +36,7 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 		sha: sha => colors.blue(short(sha)),
 		id: id => colors.blue(short(id)),
 		link: (url, label = url) =>
-			colors.underline(colors.blue(linked ? osc8(url, label) : label === url ? url : `${label} (${url})`)),
+			colors.underline(colors.blue(hyperlinks ? osc8(url, label) : label === url ? url : `${label} (${url})`)),
 		heading: text => colors.bold(text),
 		note: text => colors.dim(text),
 	};

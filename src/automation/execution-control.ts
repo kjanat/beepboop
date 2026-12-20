@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer } from 'effect';
+import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher, prepareRetry } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -10,10 +10,11 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { observedRecoveryTarget, supportsTaggedRecovery } from '@/automation/workflow-recovery.ts';
-import type { BinaryProgress } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
+import { destinationsOf } from '@/domain/catalog.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
@@ -33,11 +34,13 @@ import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
+import { publicationRegistryHref } from '@/publication/domain/links.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import {
@@ -91,6 +94,8 @@ function startedPreparation(prior: Execution, started: ReleaseStarted): Executio
 		: upgraded;
 }
 
+const workflowStep = mutableStruct({ name: Schema.String, number: Schema.Finite, status: Schema.String });
+
 export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly execution: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly releaseStopped: (
@@ -121,6 +126,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 	) => Effect.Effect<Execution, DomainError>;
 	readonly approvalReadiness: (id: string) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
+	readonly executionProgress: (id: string) => Effect.Effect<ExecutionProgress, DomainError>;
 	readonly recover: (
 		id: string,
 		action: RecoveryAction,
@@ -632,6 +638,48 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (conflict) return { pending: [], failed: [], blocked: [`${conflict}. Release a new version.`] };
 					if (incomplete.length) return { pending: [], failed: [], blocked: incomplete };
 					return { ...yield* Effect.fromResult(checks), blocked: [] };
+				}),
+				executionProgress: Effect.fnUntraced(function*(id: string) {
+					const execution = yield* executions.get(id);
+					const { runId } = execution;
+					const [jobs, ledger] = yield* Effect.all([
+						runId === undefined ? Effect.succeed([]) : Effect.gen(function*() {
+							const token = yield* gateway.token(execution.repository, execution.repositoryId, { actions: 'read' });
+							return yield* runJobs(gateway, execution.repository, {
+								id: runId,
+								run_attempt: execution.runAttempt ?? 1,
+							}, token);
+						}),
+						storage.get(Keys.ledger, id),
+					], { concurrency: 2 });
+					return {
+						runId,
+						jobs: jobs.map(job => {
+							const state = classifyJob(job).kind;
+							const current = state === 'running'
+								? job.steps?.map(step => safeDecode(workflowStep, step)).find(step =>
+									step.success && step.data.status === 'in_progress'
+								)
+								: undefined;
+							const step = current?.success ? { name: current.data.name, number: current.data.number } : undefined;
+							return { id: job.id, name: job.name, state, step };
+						}),
+						packages: (ledger?.records ?? []).map(({ id, manager, name, version, status }) => ({
+							id,
+							manager,
+							name,
+							version,
+							state: status.state,
+							url: destinationsOf(manager).flatMap(destination =>
+								publicationRegistryHref(
+									destination,
+									name,
+									status.state === 'published' || status.state === 'reused' ? version : undefined,
+									execution.repository,
+								) ?? []
+							)[0],
+						})),
+					} satisfies ExecutionProgress;
 				}),
 				binaryProgress: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);

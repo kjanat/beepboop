@@ -10,6 +10,7 @@ import { approvalRequest, retiredStates, undispatchedStates } from '@/domain/exe
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
+import { ledgerStates } from '@/domain/publication-ledger-protocol.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.ts';
@@ -89,6 +90,7 @@ export const executionPublicationView = mutableStruct({
 	manager: Schema.Literals(managerNames),
 	version: Schema.String,
 	outcome: Schema.Literals(publicationOutcomes),
+	url: Schema.optional(Schema.String),
 });
 export type ExecutionPublicationView = Decoded<typeof executionPublicationView>;
 
@@ -111,12 +113,34 @@ export const executionView = mutableStruct({
 	runId: Schema.optional(Schema.Finite),
 	runUrl: Schema.optional(Schema.String),
 	releaseUrl: Schema.optional(Schema.String),
+	confirmedTag: Schema.optional(Schema.String),
+	hasBinaryPlan: Schema.optional(Schema.Boolean),
 	workflowFile: Schema.optional(Schema.String),
 	preparationResult: Schema.optional(mutableStruct(preparationResultFields)),
 	publications: mutableArray(executionPublicationView),
+	requiredPackageIds: Schema.optional(mutableArray(Schema.String)),
 	requiredPublications: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 });
 export type ExecutionView = Decoded<typeof executionView>;
+
+export const executionProgress = mutableStruct({
+	runId: Schema.optional(Schema.Finite),
+	jobs: mutableArray(mutableStruct({
+		id: Schema.optional(Schema.Finite),
+		name: Schema.String,
+		state: Schema.Literals(githubJobKinds),
+		step: Schema.optional(mutableStruct({ number: Schema.Finite, name: Schema.String })),
+	})),
+	packages: mutableArray(mutableStruct({
+		id: Schema.String,
+		manager: Schema.Literals(managerNames),
+		name: Schema.String,
+		version: Schema.String,
+		state: Schema.Literals(ledgerStates),
+		url: Schema.optional(Schema.String),
+	})),
+});
+export type ExecutionProgress = Decoded<typeof executionProgress>;
 
 export const workflowBeginView = mutableStruct({
 	...executionView.fields,

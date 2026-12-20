@@ -1555,6 +1555,19 @@ function releaseRun(repository: Repository) {
 			run.status = 'in_progress';
 			const identity = runIdentity(repository, run, 'publish.yml');
 			await begin(world, identity, execution, 'main', 'release');
+			run.jobs = [{
+				id: 265,
+				name: 'Publish widget',
+				status: 'in_progress',
+				conclusion: null,
+				steps: [{ number: 6, name: 'Upload to npm', status: 'in_progress' }],
+			}];
+		},
+		async () => {
+			const run = repository.runs.at(-1);
+			const execution = run?.inputs.beepboop_execution_id;
+			if (!run || !execution) throw new Error('The release dispatched no run');
+			const identity = runIdentity(repository, run, 'publish.yml');
 			world.npm.publish('widget', '1.0.1');
 			await runAction(world, 'report', identity, {
 				EXECUTION_ID: execution,
@@ -1582,38 +1595,26 @@ test('release follows a started release through the bump, checks, dispatch and p
 	releaseRun(repository);
 	const started = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(started.exitCode).toBe(0);
+
 	const output = started.stdout.join('');
-	expect(output).toContain(
-		'Beepboop commits the version bump to master, then publishes once that commit is verified and its checks pass.',
-	);
-	expect(output).not.toContain('Failing checks or package metadata problems');
-	expect(output).not.toContain('runs publish');
-	expect(output).toContain(
-		`\
-package  registry  version  state\x20\x20\x20\x20\x20\x20
--------  --------  -------  -----------
-widget   npm       1.0.1    ✔ succeeded
-`,
-	);
-	expect(output).toContain(
-		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`,
-	);
 	const dispatched = repository.runs.at(-1);
-	const commit = world.github.resolve(repository, repository.defaultBranch).sha.slice(0, 12);
-	const activity = started.activity.map(event =>
-		'text' in event ? [event.type, event.text] : 'label' in event ? [event.type, event.label] : [event.type]
-	);
-	expect(activity).toEqual(expect.arrayContaining([
-		['spinner:start', 'Reading octo/widget from Beepboop'],
-		['spinner:succeed', 'octo/widget releases from master'],
-		['spinner:start', 'Planning patch of octo/widget / main on the server'],
-		['spinner:start', 'Starting the release'],
-		['spinner:start', 'Preparing version 1.0.1'],
-		['spinner:update', `Version commit ${commit} is on master. Waiting for Beepboop to see it`],
-		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
-		['progress:start', 'Publishing'],
+	const runUrl = `https://github.com/octo/widget/actions/runs/${dispatched?.id}`;
+	const commit = world.github.resolve(repository, repository.defaultBranch).sha;
+	expect(output).toContain('Packages');
+	expect(output).toContain('--- a/package.json');
+	expect(strip(output)).toContain(`Pushed version commit ${commit.slice(0, 12)} to master`);
+	expect(output).toContain(`\u001b]8;;https://github.com/octo/widget/commit/${commit}`);
+	expect(strip(output)).toContain(`GitHub workflow run ${dispatched?.id}`);
+	expect(output).toContain(`\u001b]8;;${runUrl}`);
+	expect(output).toContain('Publications');
+	expect(output).toContain('\u001b]8;;https://npm.im/package/widget/v/1.0.1');
+	expect(output).toContain('Released 1.0.1 of octo/widget');
+	const live = started.activity.flatMap(event => event.type === 'spinner:update' ? [event.text] : []);
+	expect(live).toEqual(expect.arrayContaining([
+		expect.stringContaining(`\u001b]8;;${runUrl}/job/265#step:6:1`),
+		expect.stringContaining('Published 0/1 · Awaiting publication reports for widget'),
 	]));
-	expect(started.activity).toContainEqual(expect.objectContaining({ type: 'progress:done' }));
+	expect(live.map(strip)).toContainEqual(expect.stringContaining('Running Publish widget · Upload to npm'));
 	expect(prepareCalls()).toHaveLength(1);
 	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
 	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
@@ -1713,10 +1714,12 @@ test('an already raised version with the cli start publishes once after one conf
 	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 	const output = started.stdout.join('');
 	expect(output).toContain('master already carries 1.0.1. Starting publishes it.');
-	expect(output).toContain('Beepboop publishes once the commit is verified and its checks pass.');
 	expect(output).toContain('Released 1.0.1 of octo/widget');
 	expect(output).not.toContain('runs publish');
-	expect(started.activity).toContainEqual({ type: 'spinner:start', text: 'Starting the release of 1.0.1' });
+	expect(started.activity).toContainEqual({
+		type: 'spinner:start',
+		text: expect.stringContaining('Waiting for publication of'),
+	});
 	expect(prepareCalls()).toHaveLength(1);
 	expect(world.github.dispatches.filter(dispatch => dispatch.file === 'publish.yml')).toHaveLength(1);
 	const releasedRuns = (await releaseExecutions()).filter(execution => execution.version === '1.0.1');
@@ -1922,10 +1925,10 @@ test('release shows the wait for checks and stops with the failing check', async
 	const result = await run(['release', 'patch', '--repository', repository.name], [true, 'stop']);
 	expect(result.exitCode).toBe(1);
 	const head = world.github.head(repository);
-	expect(result.activity).toContainEqual({
-		type: 'spinner:update',
-		text: `Waiting for checks on ${head.slice(0, 12)}: test`,
-	});
+	const waits = result.activity.flatMap(event => event.type === 'spinner:update' ? [strip(event.text)] : []);
+	expect(waits).toContainEqual(
+		expect.stringContaining(`Waiting for checks on ${head.slice(0, 12)} · Waiting for check test`),
+	);
 	expect(result.activity.map(event => event.type)).toContain('spinner:fail');
 	expect(result.stderr.join('')).toBe('checks failed: test\n');
 	expect(repository.runs).toEqual([]);
@@ -2161,13 +2164,17 @@ test('release reports a failed release run with its link', async () => {
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
-	expect(result.activity).toContainEqual(expect.objectContaining({ type: 'progress:start', label: 'Publishing' }));
-	expect(result.activity.filter(event => event.type === 'progress:fail')).toEqual([
-		{ type: 'progress:fail', text: undefined },
-	]);
+	expect(result.activity).toContainEqual(
+		expect.objectContaining({
+			type: 'spinner:update',
+			text: expect.stringContaining('Awaiting publication reports for widget'),
+		}),
+	);
+	expect(result.activity).toContainEqual({ type: 'spinner:fail', text: 'GitHub workflow failed' });
 	expect(result.stderr.join('')).toBe('GitHub workflow failed\n');
+	expect(strip(result.stdout.join(''))).toContain(`GitHub workflow run ${repository.runs.at(-1)?.id}`);
 	expect(result.stdout.join('')).toContain(
-		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
+		`\u001b]8;;https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
 	);
 });
 
@@ -2267,7 +2274,10 @@ test('binary progress preserves waiting and cancelled GitHub states through the 
 	expect(result.exitCode).not.toBe(0);
 	expect(result.stderr.join('')).toContain('GitHub workflow failed');
 	expect(result.stdout.join('')).toContain('cancelled');
-	expect(result.activity).toContainEqual({ type: 'progress:fail', text: '1 of 2 builds failed' });
+	expect(result.activity).toContainEqual({
+		type: 'spinner:fail',
+		text: expect.stringContaining('Builds 2/2 · 1 failed'),
+	});
 });
 
 test.each([false, true])('release follows each binary build leg and asset upload (legacy server: %s)', async legacy => {
@@ -2355,30 +2365,14 @@ test.each([false, true])('release follows each binary build leg and asset upload
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.stderr).toEqual([]);
-	const progress = result.activity.flatMap(event =>
-		event.type === 'progress:start'
-			? [`start ${event.label} ${event.total}`]
-			: event.type === 'progress:update'
-			? [`update ${event.value}`]
-			: event.type === 'progress:done'
-			? [`done ${event.text ?? ''}`]
-			: []
-	);
-	expect(progress).toEqual([
-		'start Building binaries 2',
-		'update 1',
-		'start Publishing 1',
-		'update 0',
-		'start Uploading assets 2',
-		'update 0',
-		'update 2',
-		'done Built 2 binaries',
-		'update 1',
-		'done Published 1 of 1',
-		'update 1',
-		'update 2',
-		'done Uploaded 2 of 2 assets',
-	]);
+
+	const progress = result.activity.flatMap(event => event.type === 'spinner:update' ? [event.text] : []);
+	expect(progress).toEqual(expect.arrayContaining([
+		expect.stringContaining('Builds 1/2'),
+		expect.stringContaining('Builds 2/2'),
+		expect.stringContaining('Assets uploaded 0/2'),
+		expect.stringContaining('Assets uploaded 1/2'),
+	]));
 	const output = result.stdout.join('');
 	expect(output).toContain(
 		'binary  target        build        asset                            upload    \n'
@@ -2386,7 +2380,8 @@ test.each([false, true])('release follows each binary build leg and asset upload
 			+ 'widget  linux-amd64   ✔ succeeded  widget-x86_64-unknown-linux-gnu  ✔ uploaded\n'
 			+ 'widget  darwin-arm64  ✔ succeeded  widget-aarch64-apple-darwin      ✔ uploaded\n',
 	);
-	expect(output).toContain('GitHub release: https://github.com/octo/widget/releases/tag/v1.0.1\n');
+	expect(strip(output)).toContain('GitHub release v1.0.1');
+	expect(output).toContain('\u001b]8;;https://github.com/octo/widget/releases/tag/v1.0.1');
 	expect(result.exitCode).toBe(0);
 });
 
@@ -2435,14 +2430,11 @@ test('a failed build leg shows in the binary progress and the binaries table', a
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
-	expect(result.activity).toContainEqual(
-		expect.objectContaining({ type: 'progress:start', label: 'Building binaries' }),
-	);
-	expect(result.activity.filter(event => event.type === 'progress:fail')).toEqual([
-		{ type: 'progress:fail', text: '2 of 2 builds failed' },
-		{ type: 'progress:fail', text: undefined },
-		{ type: 'progress:fail', text: undefined },
-	]);
+
+	expect(result.activity).toContainEqual({
+		type: 'spinner:fail',
+		text: expect.stringContaining('Builds 2/2 · 2 failed'),
+	});
 	expect(result.stderr.join('')).toContain(
 		'GitHub workflow failed: Build widget (x86_64-unknown-linux-gnu) (cancelled), Build widget (aarch64-apple-darwin) (failed)',
 	);

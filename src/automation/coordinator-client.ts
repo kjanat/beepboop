@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
-import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
+import { binaryProgress, executionProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
@@ -66,6 +66,7 @@ export interface CoordinatorRpc {
 	publishReport(id: ExecutionId, identity: RunIdentity, report: PublishReport): Promise<unknown>;
 	approve(id: ExecutionId, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
 	binaryProgress(id: ExecutionId): Promise<unknown>;
+	executionProgress(id: ExecutionId): Promise<unknown>;
 	approvalReadiness(id: ExecutionId): Promise<unknown>;
 	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
 	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<unknown>;
@@ -197,6 +198,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly binaryProgress: (repositoryId: number, id: ExecutionId) => Effect.Effect<BinaryProgress, DomainError>;
+	readonly executionProgress: (repositoryId: number, id: ExecutionId) => Effect.Effect<ExecutionProgress, DomainError>;
 	readonly approvalReadiness: (
 		repositoryId: number,
 		id: ExecutionId,
@@ -354,6 +356,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			approve: (repositoryId, id, commitSha, actor, mode) =>
 				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
+			executionProgress: (repositoryId, id) => call(executionProgress, repositoryId, rpc => rpc.executionProgress(id)),
 			approvalReadiness: (repositoryId, id) =>
 				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),

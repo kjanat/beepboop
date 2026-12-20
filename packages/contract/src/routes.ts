@@ -4,6 +4,7 @@ import {
 	approvalReadiness,
 	binaryProgress,
 	credentialsView,
+	executionProgress,
 	executionStates,
 	executionView,
 	hookUpdateReply,
@@ -367,6 +368,14 @@ export const routes = {
 		idempotent: true,
 		request: executionRef,
 		response: binaryProgress,
+	}),
+	executionsProgress: route({
+		method: 'POST',
+		path: '/api/executions/progress',
+		auth: 'admin',
+		idempotent: true,
+		request: executionRef,
+		response: executionProgress,
 	}),
 	executionsApprovalReadiness: route({
 		method: 'POST',
