@@ -1,0 +1,90 @@
+name: Generate WinGet manifests
+description: Generate validated version, installer and locale manifests from package metadata and release checksums
+inputs:
+  config:
+    description: |-
+      Package metadata JSON file
+
+      Path string.
+      Example on the action step:
+        with:
+          config: distribution/winget.json
+    required: true
+  version:
+    description: |-
+      Stable release version
+
+      Semantic version string.
+      Example on the action step:
+        with:
+          version: '1.2.3'
+    required: true
+  tag:
+    description: |-
+      Release tag (defaults to v followed by the version)
+
+      Tag string.
+      Example on the action step:
+        with:
+          tag: v1.2.3
+  checksums:
+    description: |-
+      Release SHA256 checksums file
+
+      Path string.
+      Example on the action step:
+        with:
+          checksums: dist/SHASUMS256.txt
+    required: true
+  release-notes:
+    description: |-
+      Markdown release notes file
+
+      Path string.
+      Example on the action step:
+        with:
+          release-notes: dist/release-notes.md
+    required: true
+  release-date:
+    description: |-
+      Release date in YYYY-MM-DD format
+
+      Date string.
+      Example on the action step:
+        with:
+          release-date: '2026-12-20'
+    required: true
+  out:
+    description: |-
+      Output directory
+
+      Path string.
+      Example on the action step:
+        with:
+          out: dist/manifests
+    required: true
+outputs:
+  directory:
+    description: Absolute output directory
+    value: ${{ steps.generate.outputs.directory }}
+  files:
+    description: JSON array of generated manifest paths
+    value: ${{ steps.generate.outputs.files }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Generate manifests
+      id: generate
+      shell: bash
+      env:
+        WINGET_CHECKSUMS: ${{ inputs.checksums }}
+        WINGET_CONFIG: ${{ inputs.config }}
+        WINGET_OUT: ${{ inputs.out }}
+        WINGET_RELEASE_DATE: ${{ inputs.release-date }}
+        WINGET_RELEASE_NOTES: ${{ inputs.release-notes }}
+        WINGET_TAG: ${{ inputs.tag }}
+        WINGET_VERSION: ${{ inputs.version }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/generate-winget.ts"
