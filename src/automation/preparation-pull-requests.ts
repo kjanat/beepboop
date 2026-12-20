@@ -227,7 +227,7 @@ function editCommit(
 /** Fast-forward the default branch to a signed bot commit that applies the version bump. */
 export function commitVersion<R = never>(
 	gateway: RepositoryGateway,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository' | 'sha'>,
 	message: string,
 	edits: Edit[],
 	head: string | undefined,

@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { Dispatcher } from '@/automation/dispatcher.ts';
+import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { registrationTimeout } from '@/automation/registration.ts';
@@ -73,7 +73,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const executions = yield* Executions;
 			const writer = yield* PreparationWriter;
 			const commits = yield* ReleaseCommits;
-			const dispatcher = yield* Dispatcher;
+			const releases = yield* GitHubReleases;
 			const { bind: bindRun } = yield* RunBinder;
 			const reconciler = yield* Reconciler;
 			const lock = yield* CoordinatorLock;
@@ -162,10 +162,6 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					);
 					yield* checkDeadline;
 					const { execution, workflow } = yield* bindRun(id, identity, { _tag: 'NewRun' });
-					const priorRepair = execution.state === 'cancelled' && execution.runId === identity.runId
-							&& execution.runAttempt === identity.runAttempt
-						? execution.changelogPreparationId
-						: undefined;
 					if (
 						execution.attempts === 0
 						&& !(execution.trigger.kind === 'observed' && execution.trigger.runId === identity.runId)
@@ -175,7 +171,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (
 						execution.repositoryId !== identity.repositoryId
 						|| execution.repository !== identity.repository
-						|| (!priorRepair && !statesThatCanRegisterAWorkflowRun.includes(execution.state))
+						|| !statesThatCanRegisterAWorkflowRun.includes(execution.state)
 					) {
 						return yield* precondition('Execution cannot register this run');
 					}
@@ -212,31 +208,35 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
-					if (priorRepair) return execution;
-					if (!(yield* commits.contains(execution, run.head_sha, token))) {
-						if (
-							identity.runAttempt === 1 && identity.event === 'workflow_dispatch'
+					const rules = execution.configuration.streams[execution.stream]?.versionFiles;
+					const continuedRun = execution.runHeadSha === run.head_sha
+						&& execution.changelogCorrection?.head === execution.sourceSha;
+					const pendingCorrection = execution.changelogCorrection !== undefined
+						&& execution.changelogCorrection.head !== execution.sourceSha;
+					const repair = execution.operation === releaseOperation && !continuedRun
+							&& rules?.some(rule => rule.format === 'keep-a-changelog')
+							&& (identity.runAttempt === 1 || pendingCorrection) && identity.event === 'workflow_dispatch'
 							&& refNamespace(identity.ref) === 'heads' && identity.actorId === (yield* gateway.botIdentity).id
-						) {
-							yield* checkDeadline;
-							const repair = yield* dispatcher.repairMovedChangelog(
-								{
-									...execution,
-									runId: identity.runId,
-									runAttempt: identity.runAttempt,
-								},
-								run.head_sha,
-								token,
-							);
-							if (repair) return yield* executions.get(execution.id);
-						}
+						? yield* commits.reconcileChangelog(
+							{ ...execution, runId: identity.runId, runAttempt: identity.runAttempt },
+							run.head_sha,
+							token,
+							checkDeadline,
+						)
+						: undefined;
+					if (
+						!repair
+						&& (pendingCorrection || (!continuedRun && !(yield* commits.contains(execution, run.head_sha, token))))
+					) {
 						return yield* precondition(
 							`The run is at ${run.head_sha.slice(0, 12)} but this execution releases ${
 								execution.sourceSha.slice(0, 12)
 							}`,
 						);
 					}
-					const bound = yield* bindTagDependency(execution, identity, checked);
+					const source = repair ?? execution;
+					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
+					const bound = yield* bindTagDependency({ ...source, draftRelease: draft }, identity, checked);
 					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
 						concurrency: 'unbounded',
 					});

@@ -261,7 +261,7 @@ export function followRelease(
 			{ concurrent: true },
 		);
 		let announced = !followed.bumped;
-		let preparationExecutionId = followed.execution.id;
+		const preparationExecutionId = followed.execution.id;
 		let releaseExecutionId = followed.releaseExecution ?? (followed.bumped ? undefined : followed.execution.id);
 		const shownRuns = new Set<number>();
 		let shownRelease: string | undefined;
@@ -355,16 +355,6 @@ export function followRelease(
 							: `Waiting for GitHub to merge the ${pr}`,
 					);
 				}
-				continue;
-			}
-			const correction = releaseExecution.changelogPreparationId;
-			if (correction) {
-				preparationExecutionId = correction;
-				releaseExecutionId = undefined;
-				announced = false;
-				const link = executionLink(look, client.origin, correction);
-				line(out, `Reconciling the changelog · preparation ${link}`);
-				spinner.update(`Waiting for changelog preparation ${link}`);
 				continue;
 			}
 			if (releaseExecutionId === undefined && releaseExecution.runId === undefined) {

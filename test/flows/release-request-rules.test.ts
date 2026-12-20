@@ -165,6 +165,11 @@ test('a forced restart needs the whole stream and exactly one stopped release on
 	expect(stoppedReleaseOwningTag([failed, stopped({ id: 'other' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([stopped({ state: 'ready' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([failed], '1.2.0', { ...tag, commit: 'c'.repeat(40) })).toBeUndefined();
+	const corrected = { ...tag, commit: 'c'.repeat(40) };
+	const correctedRelease = stopped({ sourceSha: corrected.commit });
+	expect(stoppedReleaseOwningTag([correctedRelease], '1.2.0', corrected)).toBeUndefined();
+	const reconciled = { ...correctedRelease, changelogCorrection: { base: sourceSha, head: corrected.commit } };
+	expect(stoppedReleaseOwningTag([reconciled], '1.2.0', corrected)?.id).toBe(failed.id);
 	expect(stoppedReleaseOwningTag([failed], '1.1.0', tag)).toBeUndefined();
 	const restart = taggedRestartPlan(failed, '1.2.0', inventory, undefined);
 	expect([restart.version, restart.sourceSha, restart.edits, restart.requiresPreparation, restart.diagnostics])

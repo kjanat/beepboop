@@ -216,10 +216,9 @@ section, and adds a comparison for the new version. It derives the repository
 URL and tag prefix from the existing comparison.
 
 If the release source changes after preparation, Beepboop moves new Unreleased
-notes into the existing version section before dispatching from the corrected
-commit. If the branch moves during dispatch and changes only the managed
-changelog, `actions/begin` hands off to a replacement preparation and the
-release continues from the corrected commit.
+notes into the existing version section when the publishing job starts. The
+same job checks out the corrected commit and uses it to build, tag, and publish
+without waiting for a second round of checks.
 
 For formatting-tolerant matches or versions mentioned throughout a text file,
 use `pattern` instead of `prefix` and `suffix`. The regular expression must
