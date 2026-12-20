@@ -6,7 +6,7 @@ import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
 import type { OperationBinding } from '@/credentials/grant.ts';
-import { coversBinding, coversWorkflow } from '@/credentials/grant.ts';
+import { coversBinding, coversWorkflow, missingRuntimeGrantPrefix } from '@/credentials/grant.ts';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
@@ -353,9 +353,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					if (!active.has(alias) || !covered) missing.push(alias);
 				}
 				const workflow = stream.release.workflow?.file ?? execution.workflow?.file;
-				return missing.length
-					? `no runtime grant for ${workflow}: ${missing.join(', ')}`
-					: undefined;
+				return missing.length ? missingRuntimeGrantPrefix(workflow) + missing.join(', ') : undefined;
 			});
 			const upstream = Effect.fnUntraced(function*(execution: Execution, all: Execution[]) {
 				const record = yield* store.repositories.get(execution.repositoryId);

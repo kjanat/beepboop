@@ -1321,7 +1321,7 @@ async function grantReleaseCredential(api: Api, repository: Repository, alias: s
 	expect(granted.status).toBe(200);
 }
 
-test('an exact workflow grant wakes a waiting release and stays usable after actions/begin', async () => {
+test('owner-wide and exact workflow grants wake waiting releases and stay usable after actions/begin', async () => {
 	const api = bearer(world, await world.cliSession());
 	const aliases = ['SIGNING_KEY', 'SIGNING_CERT', 'BUILD_TOKEN'];
 	for (const alias of aliases) {
@@ -1329,13 +1329,12 @@ test('an exact workflow grant wakes a waiting release and stays usable after act
 			200,
 		);
 	}
-	const grant = async (alias: string, repository: string) => {
+	const grant = async (alias: string, repository: string, workflow = 'publish.yml') => {
 		await world.elevate();
-		const target = { alias, repository, workflow: 'publish.yml', ref: 'refs/heads/master' };
+		const target = { alias, repository, workflow, ref: 'refs/heads/master' };
 		const granted = await api('/api/credentials/grant/workflow', { target, expectedVersion: 1, proof: 'proof' });
 		expect(granted.status).toBe(200);
 	};
-	await grant('SIGNING_KEY', 'octo/*');
 	await grant('BUILD_TOKEN', 'octo/*');
 	const repository = widget(world.github);
 	world.github.push(repository, {
@@ -1352,6 +1351,17 @@ test('an exact workflow grant wakes a waiting release and stays usable after act
 	await world.wait(60_000);
 	const [execution] = await releaseExecutions(api);
 	expect(execution).toMatchObject({
+		state: 'awaiting-approval',
+		reason: 'no runtime grant for publish.yml: SIGNING_KEY, SIGNING_CERT',
+	});
+	const start = world.coordinators.calls.length;
+	await world.sealCredential('SIGNING');
+	await grant('SIGNING', 'octo/*');
+	await grant('SIGNING_KEY', 'octo/*', 'other.yml');
+	expect(world.coordinators.calls.slice(start)).toEqual([]);
+	await grant('SIGNING_KEY', 'OcTo/*');
+	await world.wait(2_000);
+	expect((await releaseExecutions(api))[0]).toMatchObject({
 		state: 'awaiting-approval',
 		reason: 'no runtime grant for publish.yml: SIGNING_CERT',
 	});

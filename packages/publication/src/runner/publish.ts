@@ -19,13 +19,17 @@ import { registryVariables } from '@/domain/publisher-auth.ts';
 import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
-import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
+import { attemptWith, awaitWith, errorMessage, failWith } from '@/kernel/errors/refusal.ts';
+import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
-export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}
+export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{
+	readonly message: string;
+	readonly stage?: 'spawn';
+}> {}
 
 function runnerFailure(message: string): RunnerFailure {
 	return new RunnerFailure({ message });
@@ -42,6 +46,7 @@ export interface Command {
 }
 export interface Runner<E> {
 	executionId: string;
+	registryAuth?: 'auto' | 'job';
 	credentials: Record<string, string>;
 	provenance: boolean;
 	tarballs?: string;
@@ -270,7 +275,7 @@ const retryHeader = re2(String.raw`retry-after:\s*(\d+|[A-Z][a-z]{2}${httpDate})
 
 type Report =
 	| { outcome: 'published' }
-	| { outcome: 'failed'; message: string }
+	| { outcome: 'failed'; message: string; stage?: 'credentials' | 'spawn' | undefined }
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
 function diagnostic(output: string): string {
@@ -307,8 +312,11 @@ export function commandEnvironment(
 	return { ...env, ...mapped };
 }
 
+const credentialValues = (response: unknown) =>
+	decodeWith(secretValues, response, () => runnerFailure('Beepboop returned an invalid credentials response'));
+
 export const publicationEnvironment = Effect.fnUntraced(function*<E>(
-	runner: Pick<Runner<E>, 'executionId' | 'credentials' | 'call'>,
+	runner: Pick<Runner<E>, 'executionId' | 'registryAuth' | 'credentials' | 'call'>,
 	pkg: Pick<LedgerPackage, 'manager' | 'purl'>,
 ) {
 	const variables = registryVariables[pkg.manager];
@@ -320,7 +328,7 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 	const env: Record<string, string> = {};
 	if (aliases.length) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, { executionId: runner.executionId, aliases });
-		const values = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const values = yield* credentialValues(granted);
 		for (const value of Object.values(values)) yield* mask(value);
 		for (const [name, alias] of mappings) {
 			const value = values[alias];
@@ -329,14 +337,14 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 		}
 	}
 	// Each claim can have a different token, even within the same registry.
-	if (pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
+	if (runner.registryAuth !== 'job' && pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, {
 			executionId: runner.executionId,
 			aliases: [],
 			purl: pkg.purl,
 			registryToken: true,
 		});
-		const { token, bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const { token, bootstrap } = yield* credentialValues(granted);
 		const value = token ?? bootstrap;
 		if (value) {
 			yield* mask(value);
@@ -415,10 +423,25 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 				}
 				if (!(yield* pause(claimed.until, claimed.reason))) return;
 			}
+			const environment = yield* Effect.result(publicationEnvironment(runner, pkg));
+			if (environment._tag === 'Failure') {
+				const reported = yield* report(pkg, {
+					outcome: 'failed',
+					stage: 'credentials',
+					message: `Could not resolve publication credentials: ${errorMessage(environment.failure)}`,
+				});
+				runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
+				return;
+			}
 			const { command, cwd } = publishCommand(pkg, artifact, runner.provenance);
 			runner.log(`Publishing ${pkg.name} ${pkg.version}`);
-			const result = yield* runner.run(command, { cwd, env: yield* publicationEnvironment(runner, pkg) });
-			const reported = yield* report(pkg, classify(result));
+			const result = yield* Effect.result(runner.run(command, { cwd, env: environment.success }));
+			const reported = yield* report(
+				pkg,
+				result._tag === 'Success'
+					? classify(result.success)
+					: { outcome: 'failed', message: result.failure.message, stage: result.failure.stage },
+			);
 			runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
 		}).pipe(Effect.scoped);
 	return Effect.gen(function*() {
@@ -470,12 +493,16 @@ export function publicRepository(privateValue: string | undefined): boolean {
 
 export function command(argv: string[], options: { cwd: string; env?: Record<string, string> }) {
 	return Effect.acquireUseRelease(
-		Effect.sync(() => attempt(() => Bun.spawn(argv, {
-			cwd: options.cwd,
-			env: commandEnvironment(argv, process.env, options.env),
-			stdout: 'pipe',
-			stderr: 'pipe',
-		}))).pipe(Effect.flatMap(Effect.fromResult)),
+		Effect.try({
+			try: () => Bun.spawn(argv, {
+				cwd: options.cwd,
+				env: commandEnvironment(argv, process.env, options.env),
+				stdout: 'pipe',
+				stderr: 'pipe',
+			}),
+			// Only acquisition proves no upload started. Stream errors need registry reconciliation.
+			catch: cause => new RunnerFailure({ stage: 'spawn', message: errorMessage(cause) }),
+		}),
 		child => attemptAsync(async (): Promise<Command> => {
 			const chunks: string[] = [], out: string[] = [];
 			const drain = async (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream, own?: string[]) => {

@@ -52,6 +52,9 @@ export class Store {
 	filteredExecutions(filter: ExecutionQueryFilter) {
 		return this.executionStore.filteredExecutions(filter);
 	}
+	awaitingApprovalMentioning(alias: string) {
+		return this.executionStore.awaitingApprovalMentioning(alias);
+	}
 	succeededExecutions() {
 		return this.executionStore.succeededExecutions();
 	}

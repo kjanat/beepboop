@@ -88,7 +88,13 @@ export const publishReportRequest = Schema.Union([
 		outcome: Schema.Literal('published'),
 		moveOn: Schema.optional(Schema.Literal(true)),
 	}),
-	mutableStruct({ executionId: executionIdentifier, purl: text, outcome: Schema.Literal('failed'), message: text }),
+	mutableStruct({
+		executionId: executionIdentifier,
+		purl: text,
+		outcome: Schema.Literal('failed'),
+		message: text,
+		stage: Schema.optional(Schema.Literals(['credentials', 'spawn'])),
+	}),
 	mutableStruct({
 		executionId: executionIdentifier,
 		purl: text,

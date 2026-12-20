@@ -45,6 +45,36 @@ test('explicit registry mappings take precedence and keep arbitrary aliases', as
 		.toEqual({ CARGO_REGISTRY_TOKEN: 'permanent', EXTRA: 'value' });
 });
 
+test('job authentication skips registry lookups and still applies explicit mappings per registry', async () => {
+	const requests: unknown[] = [];
+	const runner = {
+		executionId: 'run',
+		registryAuth: 'job' as const,
+		credentials: { CARGO_REGISTRY_TOKEN: 'custom-crate' },
+		call(_path: string, body: unknown) {
+			requests.push(body);
+			return Effect.succeed({ 'custom-crate': 'explicit' });
+		},
+	};
+	const ambient = { NODE_AUTH_TOKEN: 'job-npm', CARGO_REGISTRY_TOKEN: 'job-cargo' };
+	const publish = async (manager: 'npm' | 'cargo') => {
+		const env = await Effect.runPromise(publicationEnvironment(runner, { manager, purl: `pkg:${manager}/core@2` }));
+		return commandEnvironment([manager, 'publish'], ambient, env);
+	};
+	expect(await publish('npm')).toEqual({ NODE_AUTH_TOKEN: 'job-npm' });
+	expect(await publish('cargo')).toEqual({ CARGO_REGISTRY_TOKEN: 'explicit' });
+	expect(requests).toEqual([{ executionId: 'run', aliases: ['custom-crate'] }]);
+});
+
+test.each(['automatic', 'explicit'])('malformed %s credentials never appear in diagnostics', async mode => {
+	const credentials: Record<string, string> = mode === 'explicit' ? { NPM_TOKEN: 'token' } : {};
+	const result = await Effect.runPromise(Effect.result(publicationEnvironment(
+		{ executionId: 'run', credentials, call: () => Effect.succeed({ token: { value: 'private' } }) },
+		{ manager: 'npm', purl: 'pkg:npm/core@2' },
+	)));
+	expect(result._tag === 'Failure' && result.failure.message).toBe('Beepboop returned an invalid credentials response');
+});
+
 test('failed bootstrap checks abort publication without requesting an alias', async () => {
 	const requests: unknown[] = [];
 	const result = await Effect.runPromise(

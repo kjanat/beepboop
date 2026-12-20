@@ -158,18 +158,24 @@ export class Notifications {
 			if (claim.kind === 'settled') return message.ack();
 			if (claim.kind === 'busy') return message.retry({ delaySeconds: claim.delaySeconds });
 			const { delivery } = claim;
-			const destination = yield* this.ports.destinations.current(delivery.destinationId);
-			const outcome = yield* send(
-				{
-					credentials: this.ports.credentials,
-					poster: this.ports.poster,
-					remainingLease: revision => this.ports.deliveries.remainingLease(claim, revision),
-				},
-				delivery,
-				destination,
-			);
 			const attempts = Math.max(message.attempts, delivery.attempts);
-			const decision = deliveryDecision(outcome, attempts);
+			const attempt = (destination: RevisedDestination | undefined) =>
+				send(
+					{
+						credentials: this.ports.credentials,
+						poster: this.ports.poster,
+						remainingLease: revision => this.ports.deliveries.remainingLease(claim, revision),
+					},
+					delivery,
+					destination,
+				).pipe(Effect.map(outcome => deliveryDecision(outcome, attempts)));
+			const destination = yield* this.ports.destinations.current(delivery.destinationId);
+			let decision = yield* attempt(destination);
+			// A revision mismatch happens before any POST. On the last attempt refresh once under the same lease.
+			if (decision.record.state === 'failed' && decision.record.problem.kind === 'destination-changed') {
+				const current = yield* this.ports.destinations.current(delivery.destinationId);
+				if (current?.revision !== destination?.revision) decision = yield* attempt(current);
+			}
 			if (!(yield* this.ports.deliveries.record(claim, decision.record))) {
 				return message.retry({ delaySeconds: notificationRetryDelaySeconds(attempts) });
 			}

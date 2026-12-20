@@ -6,7 +6,7 @@ import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { installationId, ownerId } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
-import { bearer } from '@root/test/support/http.ts';
+import { bearer, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
@@ -191,6 +191,39 @@ test('credentials infers standalone grants across registries and follows token r
 	const incompatible = await automatic();
 	expect(incompatible.status).toBe(403);
 	expect(JSON.stringify(incompatible.body)).toContain('No single unexpired npm token');
+});
+
+test('binding a verification run without publications excludes standalone registry grants', async () => {
+	const repo = widget(world.github);
+	const config = editableConfiguration();
+	config.streams.main.workflows = { verify: { mode: 'observe', file: 'ci.yml' } };
+	world.github.push(repo, { '.github/beepboop.json': JSON.stringify(config) }, 'Observe verification');
+	world.npm.publish('widget', '1.0.0');
+	expect((await admin('/api/repositories/discover', { repository: repo.name })).status).toBe(200);
+	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
+	await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
+
+	const job = run(repo, 'ci.yml', 'push');
+	repo.runs.push({
+		id: job.runId,
+		path: '.github/workflows/ci.yml',
+		event: 'push',
+		headBranch: repo.defaultBranch,
+		headSha: job.sha,
+		status: 'in_progress',
+		attempt: 1,
+		conclusion: null,
+		title: 'CI',
+		inputs: {},
+	});
+	const workflow = bearer(world, await world.runToken(job));
+	const auth = { auth: true, aliases: [] };
+	expect((await workflow('/api/workflow/credentials', auth)).body).toEqual({ npm: 'fixture-publish' });
+	const begun = await workflow('/api/workflow/begin', { stream: 'main', operation: 'verify' });
+	expect(begun.body).toMatchObject({ operation: 'verify', state: 'running' });
+	const bound = await workflow('/api/workflow/credentials', { ...auth, executionId: text(begun.body, 'id') });
+	expect(bound.status).toBe(403);
+	expect(bound.body).toMatchObject({ error: 'No matching registry access for this workflow' });
 });
 
 test.each(['dispatch', 'observe'] as const)(

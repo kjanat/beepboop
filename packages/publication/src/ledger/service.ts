@@ -360,7 +360,11 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 					if (open.kind === 'settled' || open.kind === 'uploaded') {
 						return { kind: 'settled' as const, entry: entry(record) };
 					}
-					if (report.outcome === 'failed' && open.kind === 'open') {
+					if (
+						report.outcome === 'failed'
+						&& (open.kind === 'open'
+							|| (open.kind === 'held' && (report.stage === 'credentials' || report.stage === 'spawn')))
+					) {
 						return yield* settled(ledger, fail(record, holder, report.message, false, now));
 					}
 					if (open.kind !== 'held') return yield* precondition(`This run does not hold ${label(record)}`);

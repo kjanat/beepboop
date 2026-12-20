@@ -19,7 +19,7 @@ import type { RebuildScope } from '@/persistence/d1/rebuild-projection.ts';
 import { drainBackfill, rebuildProjection, unprojectedRows } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { executionMetadata } from '@/release/adapters/d1/completions.ts';
-import { executionOrderSql, validJson } from '@/release/adapters/d1/execution-order.ts';
+import { executionOrderSql, unfinishedExecutionSql, validJson } from '@/release/adapters/d1/execution-order.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
@@ -271,6 +271,17 @@ export class ExecutionStore {
 			const decoded = yield* fromSync(() => selected.map(row => storedExecution(row.document)));
 			return decoded.sort(newestActiveFirst);
 		});
+	}
+	awaitingApprovalMentioning(alias: string): Effect.Effect<Execution[], DomainError> {
+		// Use the executions_listed index to skip settled history without limiting the number of waiting repositories.
+		return this.sql.all(
+			`SELECT ${executionColumns} FROM executions WHERE (${unfinishedExecutionSql})=1
+			 AND state='awaiting-approval' AND instr(${validJson('$.reason')}, ?) > 0`,
+			alias,
+		).pipe(
+			Effect.flatMap(rows => parse(mutableArray(executionRow), rows)),
+			Effect.map(readableExecutions),
+		);
 	}
 	succeededExecutions(): Effect.Effect<Execution[], DomainError> {
 		return this.sql.all(
