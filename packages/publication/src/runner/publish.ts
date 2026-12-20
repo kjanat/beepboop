@@ -26,7 +26,10 @@ import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel
 import { re2, splitFields } from '@/kernel/text/re2.ts';
 import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 
-export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{ readonly message: string }> {}
+export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{
+	readonly message: string;
+	readonly stage?: 'spawn';
+}> {}
 
 function runnerFailure(message: string): RunnerFailure {
 	return new RunnerFailure({ message });
@@ -272,7 +275,7 @@ const retryHeader = re2(String.raw`retry-after:\s*(\d+|[A-Z][a-z]{2}${httpDate})
 
 type Report =
 	| { outcome: 'published' }
-	| { outcome: 'failed'; message: string; stage?: 'credentials' }
+	| { outcome: 'failed'; message: string; stage?: 'credentials' | 'spawn' | undefined }
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
 function diagnostic(output: string): string {
@@ -432,8 +435,13 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 			}
 			const { command, cwd } = publishCommand(pkg, artifact, runner.provenance);
 			runner.log(`Publishing ${pkg.name} ${pkg.version}`);
-			const result = yield* runner.run(command, { cwd, env: environment.success });
-			const reported = yield* report(pkg, classify(result));
+			const result = yield* Effect.result(runner.run(command, { cwd, env: environment.success }));
+			const reported = yield* report(
+				pkg,
+				result._tag === 'Success'
+					? classify(result.success)
+					: { outcome: 'failed', message: result.failure.message, stage: result.failure.stage },
+			);
 			runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
 		}).pipe(Effect.scoped);
 	return Effect.gen(function*() {
@@ -485,12 +493,16 @@ export function publicRepository(privateValue: string | undefined): boolean {
 
 export function command(argv: string[], options: { cwd: string; env?: Record<string, string> }) {
 	return Effect.acquireUseRelease(
-		Effect.sync(() => attempt(() => Bun.spawn(argv, {
-			cwd: options.cwd,
-			env: commandEnvironment(argv, process.env, options.env),
-			stdout: 'pipe',
-			stderr: 'pipe',
-		}))).pipe(Effect.flatMap(Effect.fromResult)),
+		Effect.try({
+			try: () => Bun.spawn(argv, {
+				cwd: options.cwd,
+				env: commandEnvironment(argv, process.env, options.env),
+				stdout: 'pipe',
+				stderr: 'pipe',
+			}),
+			// Only acquisition proves no upload started. Stream errors need registry reconciliation.
+			catch: cause => new RunnerFailure({ stage: 'spawn', message: errorMessage(cause) }),
+		}),
 		child => attemptAsync(async (): Promise<Command> => {
 			const chunks: string[] = [], out: string[] = [];
 			const drain = async (stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream, own?: string[]) => {

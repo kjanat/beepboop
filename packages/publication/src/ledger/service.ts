@@ -362,7 +362,8 @@ export class PublicationLedger extends Context.Service<PublicationLedger, {
 					}
 					if (
 						report.outcome === 'failed'
-						&& (open.kind === 'open' || (open.kind === 'held' && report.stage === 'credentials'))
+						&& (open.kind === 'open'
+							|| (open.kind === 'held' && (report.stage === 'credentials' || report.stage === 'spawn')))
 					) {
 						return yield* settled(ledger, fail(record, holder, report.message, false, now));
 					}

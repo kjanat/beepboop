@@ -57,7 +57,7 @@ import {
 import { ledgerSchema } from '@/publication/ledger.ts';
 import { pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 import type { Command, Runner } from '@/publication/runner/publish.ts';
-import { command, publicRepository, publishPackages, requireAll } from '@/publication/runner/publish.ts';
+import { command, publicRepository, publishPackages, RunnerFailure, requireAll } from '@/publication/runner/publish.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { publishMinutes } from '@/setup/workflows/integrate.ts';
 
@@ -1150,6 +1150,37 @@ test('npm and PyPI packages publish through npm and uv and verify their integrit
 		[pypiId, 'succeeded', createHash('sha256').update(sdist('1.1.0')).digest('hex')],
 	]);
 	expect(Effect.runSync(Effect.result(requireAll(result.success)))._tag).toBe('Success');
+}, 60_000);
+
+test('a missing publisher releases its claim while a lost upload response is reconciled', async () => {
+	servePypi();
+	world.npm.publish(npm, '1.0.0');
+	const { begun } = await released({ main: [npmId, pypiId] }, bindingsLayout);
+	const { execution, identity } = started(begun, 'main');
+	const run = bindings({ commands: [] }, '1.1.0');
+	const probes: string[] = [];
+	const { result } = await publishing(identity, execution.id, {
+		credentials: bindingCredentials,
+		run(argv, options) {
+			if (argv[1] !== 'publish') return run(argv, options);
+			if (argv[0] === 'npm') {
+				world.network.serve('registry.npmjs.org', request => {
+					probes.push(request.url);
+					return world.npm.handle(request);
+				});
+				return command([join(target, 'missing-npm'), 'publish'], options);
+			}
+			return run(argv, options).pipe(
+				Effect.andThen(Effect.fail(new RunnerFailure({ message: 'Output stream closed' }))),
+			);
+		},
+	});
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([
+		[`${npmId}@1.1.0`, 'failed-retryable', expect.stringContaining('missing-npm')],
+		[`${pypiId}@1.1.0`, 'published'],
+	]);
+	expect(probes).toEqual([]);
 }, 60_000);
 
 test('a credential lookup failure releases the claim while independent packages publish', async () => {
