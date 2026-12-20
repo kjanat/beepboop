@@ -20,3 +20,4 @@ app-manifest.json
 /packages/cli/*.tgz
 .review-artifacts/
 package.metadata.beepboop.txt
+worker-configuration.d.ts
