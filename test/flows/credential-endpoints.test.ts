@@ -74,12 +74,12 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 	});
 
 	expect(
-		(await elevated('/api/credentials/replace', { alias: 'github:user:beepboop-by-kjanat', value: 'secret' })).body,
+		(await api('/api/credentials/replace', { alias: 'github:user:beepboop-by-kjanat', value: 'secret' })).body,
 	).toEqual({
 		version: 1,
 	});
 	expect(refusal(
-		await elevated('/api/credentials/replace', {
+		await api('/api/credentials/replace', {
 			alias: 'github:user:beepboop-by-kjanat',
 			value: 'newer',
 			expectedVersion: null,
@@ -140,8 +140,7 @@ test('manual grants require a fresh review after rotation or reuse of the same v
 		expect((await api('/api/credentials')).body).toMatchObject({ grants: [] });
 	};
 	const save = async (value: string, expectedVersion: number | null) => {
-		await world.elevate();
-		const result = await api('/api/credentials/replace', { alias, value, expectedVersion, proof: 'proof' });
+		const result = await api('/api/credentials/replace', { alias, value, expectedVersion });
 		expect(result.body).toEqual({ version: (expectedVersion ?? 0) + 1 });
 	};
 	await save('rotated', 1);
@@ -288,7 +287,7 @@ jobs:
 
 	const credentials = [['TYPESAFE_API_KEY', 'test-classifier-key'], ['npm-token', 'test-release-key']];
 	for (const [alias, value] of credentials) {
-		expect((await elevated('/api/credentials/replace', { alias, value })).status).toBe(200);
+		expect((await api('/api/credentials/replace', { alias, value })).status).toBe(200);
 	}
 	expect(refusal(await triage())).toEqual([403, 'Credential grant denied']);
 	for (const [alias] of credentials) {

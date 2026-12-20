@@ -1,0 +1,231 @@
+# Deploy Beepboop
+
+Beepboop runs on Cloudflare Workers with D1, SQLite Durable Objects and Queues. The
+repository includes the configuration for `beepboop.kjanat.dev` and the
+**Beepboop by kjanat** GitHub App (App ID `5399528`).
+
+## Configure Cloudflare and login
+
+1. Install dependencies with `bun install --frozen-lockfile`.
+2. Create a D1 database and enter its ID in `cloudflare.config.ts`. Create the
+   notification queues with `bunx cf queues create --queue-name beepboop-notifications`
+   and `bunx cf queues create --queue-name beepboop-notifications-dead-letters`.
+3. Set the account, domain, owner ID, OpenAuth issuer/client, and exact
+   `ADMIN_SUBJECT` for your deployment.
+4. Register the OpenAuth callback URL: `<APPLICATION_ORIGIN>/auth/callback`.
+5. Deploy through Cloudflare Workers Builds. The deployment command applies
+   pending database migrations and backfills typed projection metadata before uploading
+   the Worker. The existing Worker keeps serving until both stages finish successfully.
+
+## Local development
+
+Run `bun run dev` (or `bun run start`) and open `http://localhost:4321`. Startup applies the D1
+migrations and projection backfill locally; it never migrates the deployed database. If you start Astro
+directly, first run `bun run db:local`. A missing `ephemeral_documents` table means these
+migrations have not run against the local database. To prepare an isolated persistence
+directory, run `bun run db:local -- --persist-to /absolute/path/to/state` and use the
+same persistence directory for the local Worker. The default is `.wrangler/state`
+in the repository.
+
+Development uses `http://localhost:4321` as the application origin, including
+login callbacks, mutation origin checks, and security-key registration. The port
+is fixed so callback registration cannot silently drift when another process
+occupies it. Production continues to use `APPLICATION_ORIGIN` from `cloudflare.config.ts`.
+
+The OpenAuth issuer must allow the exact callback
+`http://localhost:4321/auth/callback` for client `beepboop`. Update and deploy the
+issuer's registered client configuration through its normal deployment path;
+changing this application's configuration cannot register an OAuth callback.
+Use localhost consistently rather than switching to an IP address.
+
+The local D1 database is independent of production: repositories, secret values,
+and enrolled security keys must be configured locally. For GitHub operations and
+encrypted storage, provide the required Worker secrets in local `.dev.vars`
+using your secret-management tooling. Do not copy production database contents
+into development to bypass setup.
+
+## Configure the GitHub App
+
+Generate the App manifest with `bun run app:manifest`. Review the requested
+permissions and events, then install the App on the repositories it will manage.
+Use `<APPLICATION_ORIGIN>/webhooks/github` as the webhook URL.
+
+Cargo adoption checks require repository Secrets, Variables and Environments read
+permissions. For an existing App, add these permissions in its GitHub settings,
+then approve the permission update for each installation. Regenerating the
+manifest only changes new Apps. A publishing-check access error identifies an
+App installation permission problem separately from missing workflow configuration.
+
+GitHub secret synchronization requires repository Secrets write and/or
+Environments write permissions, according to the grant's delivery type.
+
+## Add Worker secrets
+
+Set these in the Worker’s **Settings → Variables and Secrets**:
+
+| Secret                   | Value                                                         |
+| ------------------------ | ------------------------------------------------------------- |
+| `GITHUB_APP_ID`          | GitHub App ID                                                 |
+| `GITHUB_APP_PRIVATE_KEY` | App private key in PKCS8 PEM format                           |
+| `GITHUB_WEBHOOK_SECRET`  | App webhook signing secret                                    |
+| `VAULT_KEYS`             | JSON map of key IDs to base64-encoded 32-byte encryption keys |
+
+`VAULT_ACTIVE_KEY` selects an entry in `VAULT_KEYS` for new ciphertexts. Older
+ciphertexts require their corresponding keys until migrated or deleted.
+
+## Generated types
+
+`bun run types` generates Worker types from `cloudflare.config.ts`; `bun run sync`
+runs Astro sync. Install preparation and checking run both commands; development,
+build and preview also generate Worker types before starting. The generated
+`.cloudflare/types/index.d.ts` is ignored by Git and referenced once through the
+base TypeScript configuration. Secret names are declared with `bindings.secret()`; their values stay in Worker secrets or local secret files.
+The named Automation Durable Object binding augments the generated `Env` with its RPC type.
+
+Type checking uses TypeScript 7.1 beta with `@astrojs/ts-content-mapper`
+registered in the root tsconfig. `bun run check` runs `tsc --noEmit
+--runExternalCode` for the server and Astro components, then checks browser
+code with its existing DOM tsconfig. The external-code flag enables Astro's
+mapper; `astro check` and the separate TypeScript alias are no longer used.
+
+## Deploy and enroll keys
+
+```sh
+bun run check
+bun run deploy:dry
+bun run deploy
+```
+
+For Cloudflare Workers Builds, set the deploy command to `bun run deploy`.
+The build-command field can stay empty. Both `bun run deploy` and
+`bun run deploy:dry` run `bun run test:pinned-actions` after the Astro build.
+CI runs the dry deployment. A missing fixture, digest mismatch or test failure
+stops deployment before any migration. The production command then applies
+pending D1 migrations to the `beepboop` database and drains legacy execution-state
+and release-completion metadata in bounded pages before running
+`cf deploy --prebuilt` with the build output in `.cloudflare/output/v1/`.
+The Worker and existing bindings retain their deployed names. Durable Object lifecycle
+declarations describe the two live SQLite classes; already-applied Wrangler migrations are not replayed.
+SQL migration or backfill failure stops deployment. Backfill updates use compare-and-swap
+checks, resume safely after interruption, and print only final row counts. Request
+handlers perform only a bounded tail step and report pending maintenance when
+legacy rows remain; they never drain historical metadata during a request.
+The database tooling uses an isolated configuration containing only the public D1
+binding, does not load local environment files, and disposes its proxy after use.
+Both local and remote backfills run through the same Node.js subprocess because
+Wrangler remote bindings require Node's transport. The remote connection uses
+Wrangler's authenticated Workers preview session. The Builds API token must retain
+its Workers deployment access and D1 edit access.
+Dependency installation and `astro sync` do not build the Worker. Use the
+Astro build rather than bundling the source entrypoint directly: Astro resolves its
+virtual modules and emits the output that `cf deploy --prebuilt` consumes.
+
+`bun run deploy:dry` builds Astro and checks the generated Worker with
+`cf deploy --prebuilt --dry-run`. It never applies remote migrations, runs the database backfill, or publishes a
+Worker. Keep schema migrations compatible with the currently running Worker because
+migrations run before its replacement is uploaded.
+
+Sign in to the dashboard and enroll the first physical security key. Enroll a
+second key with a touch of the first.
+
+The login uses authorization code with PKCE and a secure HttpOnly cookie. An
+expired session requires login again. Storing, revealing, granting, revoking
+and synchronizing credentials require a fresh security-key assertion. Authentication proofs expire after one minute and
+challenges after two minutes. Key enrollment accepts cross-platform, single-device
+authenticators and rejects cloud-synced credentials; manufacturer attestation is
+not checked.
+
+## Pinned Actions fixtures and deployment recovery
+
+The checkout includes `test/fixtures/pinned-actions.tar.zst`. The test runner
+verifies its SHA-256 digest before unpacking it and runs the published `begin`
+clients against a local test server. This check needs no network access to
+GitHub. Treat the archived clients as trusted build code. The child process
+gets a minimal environment and a private working directory, but it shares the
+build filesystem and can access build artifacts.
+
+For a hotfix or rollback, use the fixtures and runner from the same revision.
+
+If the archive is missing or damaged, restore it from that revision in a
+known-good checkout or build cache. Run `bun run deploy:dry` and then
+`bun run deploy` so the compatibility check still precedes database changes.
+
+To reproduce the archive, use the repository's pinned Bun version, Git,
+GNU tar and access to GitHub. Run `bun scripts/test-pinned-actions.ts --regenerate`.
+It fetches the exact distribution commits listed in the script and checks the
+rebuilt archive against the pinned digest before replacing the local copy.
+Review changes to the commit list, archived code and digest together when
+adding a snapshot.
+
+### Upgrade registry authentication
+
+Worker deployment and Actions publication run independently. To use regular
+write grants for claimed npm packages and crates, deploy the Worker and wait
+for **Verify and publish Actions** to finish. Update pinned `actions/publish`
+references to a revision that sends `registryToken: true` alongside the
+package URL (`purl`). The runner sets this flag automatically. Remove the
+npm or Cargo alias mapping from `credential-env` or its deprecated
+`credentials` input when switching that registry to write grants. Explicit
+registry mappings take precedence. Keep mappings for credentials the job
+still uses.
+
+Verify the selected token with a representative publication. The runner
+prefers an eligible write token, then first-publication authentication if
+the package is unpublished. If the registry rejects a selected token,
+replace the token or revoke the grant before retrying the publication.
+
+Older runners omit the flag and read only `bootstrap`. Keep their bootstrap
+grants in place for first publications. Even when a regular write grant also
+matches, the Worker returns only `bootstrap` after confirming the package
+name is unpublished, or an empty object if no bootstrap credential qualifies.
+For later releases, those runners still need another authentication method
+such as trusted publishing.
+
+The bundled fixture check exercises archived `begin` clients. Check both
+publish request formats with `bun run test test/flows/publish-ledger.test.ts -t 'pinned publishers'`.
+
+### Roll back the Worker after credential changes
+
+A Worker rollback reuses the live D1 database. Migrations `0041` and `0042`
+add columns for credential policies and the alias used to seal a value.
+Migration `0043` records a generation for each name a rename frees up.
+It lets the Worker distinguish two credentials with the same name and version.
+Applying these migrations is compatible with the previous Worker. Once the
+new Worker writes a policy or renames a credential, keep a Worker that knows
+how to read and enforce that state. An earlier Worker can fail to open a
+renamed value or honor a legacy grant without checking the value's expiry
+and registry policy.
+
+Roll forward with a fix after credential changes have been written. When a
+rollback is necessary, backport credential policy enforcement, the saved
+alias binding and generation checks. Keep the keys for all existing values.
+Before restoring traffic, test the candidate against an isolated database
+with a renamed credential, an expired credential, and a registry credential
+with a legacy grant. Verify that the renamed credential still works for its
+authorized consumers and that the expired and registry credentials are
+refused by the legacy runtime route. If a policy was bypassed, rotate the
+affected credentials at their issuers.
+
+### Rolling back release cancellation
+
+On startup the coordinator indexes active notification holds by event ID
+and removes empty stop entries. A failed migration can run again before the
+coordinator serves requests. Earlier releases cannot maintain the event
+index or track incomplete cancellations.
+
+A coordinator predating **Cancel release** cannot enforce stored stops.
+Roll forward with a fix or backport the stop checks to the rollback build.
+If a downgrade is unavoidable, first pause scheduled delivery, coordinator
+alarms, workflows and webhook processing, block new release requests, and
+drain active requests. Check every coordinator for nonempty `release-stopped:`
+entries. Do not start an older reader while holds exist or allow mixed
+coordinator revisions to process the same queue. Resume processing only
+after the active build enforces the holds or operators have explicitly
+resumed each stopped release. Never clear stop or notification records
+manually to enable a rollback.
+
+## Notifications
+
+Store each Slack Incoming Webhook or HTTPS webhook URL as a secret, then add a
+destination on the Notifications page. Each delivery attempt reads the URL from
+the vault. Logs and delivery records hold only the HTTP status.

@@ -920,14 +920,12 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const revision = Object.hasOwn(revisions, request.alias) ? revisions[request.alias] : undefined;
 			if (!overwriteConfirmed(form, request.alias, revision?.version)) return;
 			const valueField = yield* field(form, 'value');
-			yield* elevatedApi(routes.credentialsReplace, proof => ({
-				alias: request.alias,
-				value: request.value,
+			yield* api(routes.credentialsReplace, {
+				...request,
 				policy,
-				proof,
 				expectedVersion: revision?.version ?? null,
 				expectedGeneration: revision?.generation,
-			}), elevated(form));
+			});
 			valueField.value = '';
 			yield* reload;
 		} else if (action === 'secret-rename') {

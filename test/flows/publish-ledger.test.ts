@@ -312,8 +312,7 @@ async function grant(
 	secrets: Record<string, string>,
 ) {
 	for (const [alias, value] of Object.entries(secrets)) {
-		await world.elevate();
-		expect((await api('/api/credentials/replace', { alias, value, proof: 'proof', expectedVersion: null })).status)
+		expect((await api('/api/credentials/replace', { alias, value, expectedVersion: null })).status)
 			.toBe(200);
 		for (const name of streams) {
 			await world.elevate();
@@ -2660,9 +2659,8 @@ async function bootstrapCrates(packages: string[]) {
 				? new Response(null, { status: 404 })
 				: crateResponse(request, (name, version) => registry.get(`${name}@${version}`)),
 	);
-	await world.elevate();
 	expect(
-		(await api('/api/credentials/replace', { alias, value: 'test-value', proof: 'proof', expectedVersion: null }))
+		(await api('/api/credentials/replace', { alias, value: 'test-value', expectedVersion: null }))
 			.status,
 	).toBe(200);
 	await world.elevate();
@@ -2715,8 +2713,7 @@ async function storeWriteToken(
 	expiresAt?: number,
 ) {
 	const policy: CredentialPolicy = { ecosystem, packageAccess: 'write', packages, expiresAt };
-	await world.elevate();
-	const saved = await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, policy, proof: 'proof' });
+	const saved = await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, policy });
 	expect(saved.status).toBe(200);
 }
 

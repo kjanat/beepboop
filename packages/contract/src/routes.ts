@@ -536,13 +536,12 @@ export const routes = {
 	credentialsReplace: route({
 		method: 'POST',
 		path: '/api/credentials/replace',
-		auth: 'elevated',
+		auth: 'admin',
 		idempotent: false,
 		request: mutableStruct({
 			alias: text,
 			value: text,
 			policy: Schema.optional(CredentialPolicy),
-			proof,
 			expectedVersion: Schema.optional(Schema.NullOr(Schema.Finite.check(Schema.isInt()))),
 			expectedGeneration: Schema.optional(text),
 		}),
