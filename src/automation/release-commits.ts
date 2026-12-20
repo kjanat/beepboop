@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Result } from 'effect';
+import { commitVersion } from '@/automation/preparation-pull-requests.ts';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
@@ -43,6 +44,12 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 	) => Effect.Effect<RefHead | undefined, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly changelogRepair: (execution: Execution, token: string) => Effect.Effect<ChangelogRepair, DomainError>;
+	readonly reconcileChangelog: (
+		execution: Execution,
+		runHead: string,
+		token: string,
+		checkDeadline: Effect.Effect<void, DomainError>,
+	) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly moved: (
 		execution: Execution,
 		token: string,
@@ -184,8 +191,87 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}
 				return repair;
 			});
+			const reconcileChangelog = Effect.fnUntraced(function*(
+				execution: Execution,
+				runHead: string,
+				token: string,
+				checkDeadline: Effect.Effect<void, DomainError>,
+			) {
+				const { changelogCorrection, operation, releaseSet, repository, repositoryId, sourceSha, stream, version } =
+					execution;
+				if (
+					execution.trigger.kind !== 'release' || operation !== releaseOperation || releaseSet || !version
+					|| execution.recoveryTag || execution.attempts !== 1 || execution.workflowSha
+					|| execution.artifacts.length || execution.resolvedInputs?.length
+					|| execution.publications.some(publication => publication.outcome === 'succeeded')
+				) {
+					return undefined;
+				}
+				const rules = execution.configuration.streams[stream]?.versionFiles;
+				if (!rules?.some(rule => rule.format === 'keep-a-changelog')) return undefined;
+				if (changelogCorrection && execution.runHeadSha !== runHead) return undefined;
+				if (changelogCorrection?.head === sourceSha) return execution;
+				const base = changelogCorrection?.base ?? runHead;
+				const current = yield* store.repositories.get(repositoryId);
+				const branch = yield* head(execution, token);
+				if (
+					current?.access.kind !== 'active' || !branch || branch.tag || branch.ref !== current.defaultBranch
+				) {
+					return undefined;
+				}
+				let edits: Edit[] = [];
+				if (!changelogCorrection) {
+					if (base !== sourceSha && branch.sha !== base) return undefined;
+					const comparison = base === sourceSha
+						? undefined
+						: yield* compareCommits(gateway, repository, sourceSha, base, token);
+					if (
+						comparison && (
+							comparison.status !== 'ahead' || !comparison.files.length || comparison.files.length >= 300
+							|| comparison.files.some(file =>
+								file.previous_filename !== undefined
+								|| !rules.some(rule => rule.format === 'keep-a-changelog' && rule.path === file.filename)
+							)
+						)
+					) return undefined;
+					const repair = yield* changelogRepair({ ...execution, sourceSha: base }, token);
+					if (repair.invalid) {
+						return yield* precondition(repair.reason ?? 'The release changelog could not be corrected');
+					}
+					if (
+						!repair.edits.length
+						|| comparison?.files.some(file => !repair.edits.some(edit => edit.path === file.filename))
+					) {
+						return undefined;
+					}
+					edits = repair.edits;
+				}
+				if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
+				yield* checkDeadline;
+				const corrected = yield* commitVersion(
+					gateway,
+					{ repository: { id: repositoryId, name: repository, defaultBranch: current.defaultBranch }, sha: base },
+					`chore(release): reconcile changelog for ${version}`,
+					edits,
+					changelogCorrection?.head,
+					head =>
+						executions.put(
+							{ ...execution, runHeadSha: runHead, changelogCorrection: { base, head } },
+							[],
+							checkDeadline,
+						),
+				);
+				return {
+					...execution,
+					sourceSha: corrected.head,
+					runHeadSha: runHead,
+					changelogCorrection: { base, head: corrected.head },
+					draftRelease: undefined,
+				};
+			});
 			return ReleaseCommits.of({
 				changelogRepair,
+				reconcileChangelog,
 				recoveryTagProblem,
 				contains,
 				head,

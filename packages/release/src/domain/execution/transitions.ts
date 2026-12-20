@@ -14,6 +14,7 @@ function withoutRun(execution: Execution): Execution {
 		runAttempt: undefined,
 		github: undefined,
 		workflowSha: undefined,
+		runHeadSha: undefined,
 	};
 }
 

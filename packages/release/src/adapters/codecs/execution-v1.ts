@@ -273,6 +273,8 @@ const executionFields = {
 	presetShas: storedPresetRevisions,
 	sourceSha: Schema.String,
 	workflowSha: Schema.optional(Schema.String),
+	runHeadSha: Schema.optional(Schema.String),
+	changelogCorrection: Schema.optional(mutableStruct({ base: shaLike, head: shaLike })),
 	helperShas: Schema.optional(strings),
 	version: Schema.optional(Schema.String),
 	dependencies: mutableArray(executionIdentifier),

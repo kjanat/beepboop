@@ -66,6 +66,7 @@ export function boundExecution(context: EnrolledContext, id: ExecutionId): Effec
 			execution.runId !== identity.runId
 			|| execution.runAttempt !== identity.runAttempt
 			|| execution.workflowSha !== identity.workflowSha
+			|| (execution.runHeadSha !== undefined && execution.runHeadSha !== identity.sha)
 		) {
 			return yield* forbidden('Execution run mismatch');
 		}
@@ -322,9 +323,6 @@ export const workflowEndpoints = {
 				deadline,
 				context.startedAt + timing.observationMs,
 			);
-			if (registered.state === 'cancelled' && registered.changelogPreparationId) {
-				return { kind: 'changelog-repair' as const, changelogPreparationId: registered.changelogPreparationId };
-			}
 			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({

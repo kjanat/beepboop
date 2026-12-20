@@ -325,6 +325,8 @@ export class PushReleaseStarts {
 					stream.versionFiles,
 				);
 				if (plan.edits.length || plan.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => execution.changelogCorrection?.head === plan.sourceSha)) continue;
 				let reclaims: RefState[] = [];
 				if (stream.release.workflow.refs) {
 					tags ??= yield* this.ports.gateway.tagRefs(repository.name, repository.id);
@@ -414,6 +416,8 @@ export class PushReleaseStarts {
 					? yield* planVersionFiles(snapshot, version, stream.versionFiles)
 					: undefined;
 				if (plan?.edits.length || plan?.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => execution.changelogCorrection?.head === snapshot.sha)) continue;
 				const created = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,

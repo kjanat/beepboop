@@ -144,6 +144,8 @@ export interface ExecutionCommonFields {
 	presetShas: PresetRevisions;
 	sourceSha: string;
 	workflowSha?: string;
+	runHeadSha?: string;
+	changelogCorrection?: { base: string; head: string };
 	helperShas?: string[];
 	version?: string;
 	dependencies: ExecutionId[];
