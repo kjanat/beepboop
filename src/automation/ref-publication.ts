@@ -152,13 +152,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 				if (!evidence) return undefined;
 				const release = yield* completedRelease(execution);
 				const correctionBranch = release?.changelogCorrection?.pullRequestBranch;
-				const repository = correctionBranch && evidence.branch !== correctionBranch
-					? yield* automation.store.repositories.get(execution.repositoryId)
-					: undefined;
 				if (
 					evidence.sourceSha !== release?.sourceSha
-					|| (correctionBranch !== undefined && evidence.branch !== correctionBranch
-						&& evidence.branch !== repository?.defaultBranch)
+					|| (correctionBranch !== undefined && evidence.branch !== correctionBranch)
 					|| plan.changes.some(change => change.commit !== evidence.commit)
 				) return 'Distribution refs differ from the authorized source and target';
 				for (const change of plan.changes) {

@@ -1968,9 +1968,8 @@ test.each([
 	}
 
 	const begun = await begin(world, identity, releaseId, 'main', 'release');
-	const correctionPR = blockedPush
-		? defined(repository.pulls.find(pull => pull.head.ref.includes('/changelog-')))
-		: undefined;
+	const correctionPR = repository.pulls.find(pull => pull.head.ref.includes('/changelog-'));
+	expect(Boolean(correctionPR)).toBe(blockedPush === true);
 	if (correctionPR) expect(correctionPR).toMatchObject({ state: 'open', merged: false });
 	const corrected = correctionPR?.head.sha ?? world.github.head(repository);
 	expect(corrected === latest).toBe(adopted === true);
@@ -2034,6 +2033,8 @@ test.each([
 			.filter(({ key }) => key.startsWith('release-event:'));
 	if (publishDownstream) expect(await releaseEvents()).toEqual([]);
 	if (distribution) {
+		const branch = defined(correctionPR).head.ref;
+		repository.refs.delete(`heads/${branch}`);
 		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
 		const before = defined(world.github.file(repository, path, corrected));
 		const plan = await downstreamApi('/api/workflow/refs-plan', {
@@ -2043,7 +2044,8 @@ test.each([
 		expect(plan.status).toBe(200);
 		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
 		const proof = defined(evidence), change = defined(changes[0]);
-		expect(proof).toMatchObject({ sourceSha: corrected, branch: defined(correctionPR).head.ref });
+		expect(proof).toMatchObject({ sourceSha: corrected, branch });
+		expect(repository.refs.get(`heads/${branch}`)).toBe(corrected);
 		world.github.recordTag(
 			repository,
 			change.name,

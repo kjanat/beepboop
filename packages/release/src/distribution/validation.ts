@@ -6,7 +6,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { DistributionEvidence } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { semVer } from '@/domain/version.ts';
-import { readExistingGitRef } from '@/github/git-ref-resources.ts';
+import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema, repositorySchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
@@ -157,10 +157,14 @@ export function createDistribution(
 			return yield* precondition('Distribution repository identity changed');
 		}
 		const defaultBranch = metadata.default_branch;
-		const defaultHead = request.sourceBranch
-			? yield* readExistingGitRef(gateway, repository, 'heads', defaultBranch, token)
-			: undefined;
-		const branch = defaultHead?.object.sha === sourceSha ? defaultBranch : request.sourceBranch ?? defaultBranch;
+		const branch = request.sourceBranch ?? defaultBranch;
+		// GitHub can delete the correction branch when the PR merges during the release.
+		if (request.sourceBranch && !(yield* readGitRef(gateway, repository, 'heads', branch, token))) {
+			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
+				...restRepository(repository),
+				...({ ref: `refs/heads/${branch}`, sha: sourceSha }),
+			});
+		}
 
 		const assertHead = readExistingGitRef(gateway, repository, 'heads', branch, token).pipe(
 			Effect.flatMap(head =>

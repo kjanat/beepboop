@@ -364,11 +364,8 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						if (!latest || latest.tag || latest.ref !== repository.defaultBranch) {
 							return yield* precondition('The default branch changed while opening the changelog correction PR');
 						}
-						if (latest.sha !== base) {
-							if (!(yield* versionKept({ ...execution, sourceSha: headSha }, latest.sha))) {
-								return yield* precondition(moved(execution, latest));
-							}
-							yield* checkpoint(headSha);
+						if (latest.sha !== base && !(yield* versionKept({ ...execution, sourceSha: headSha }, latest.sha))) {
+							return yield* precondition(moved(execution, latest));
 						}
 						return { ...pull, kind: 'pull-request' as const };
 					});
@@ -376,7 +373,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					if (correction?.pullRequestBranch) {
 						corrected = branchSha === base
 							? (yield* openCorrection(correction.head, correction.pullRequestBranch)).head
-							: yield* checkpoint(correction.head).pipe(Effect.as(correction.head));
+							: correction.head;
 					} else if (edits.length || correction) {
 						corrected = (yield* commitVersion(
 							gateway,
