@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
@@ -20,6 +21,7 @@ import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { releasePublicationCommit } from '@/release/domain/refs.ts';
 
 let world: World, key: SigningKey | undefined;
 eachWorld(created => {
@@ -551,6 +553,12 @@ test('aliases inherit the completed release distribution without changing source
 		['v1.2', plan.distribution.commit],
 	]);
 	expect((await coordinator.execution(aliases.execution.id))?.sourceSha).toBe(source);
+	const workflow = defined(aliases.execution.workflow);
+	const corrected = { ...releaseExecution.execution, sourceSha: plan.distribution.ancestryCommit, refPlan: plan };
+	const refs = { ...defined(workflow.refs), phase: 'version' as const };
+	const version = { ...aliases.execution, workflow: { ...workflow, refs } };
+	expect(releasePublicationCommit(aliases.execution, corrected)).toBe(plan.distribution.commit);
+	expect(releasePublicationCommit(version, corrected)).toBe(corrected.sourceSha);
 });
 
 test('distribution publication requires confirmed refs even when the signed patch tag exists', async () => {
