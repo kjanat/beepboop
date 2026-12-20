@@ -36,13 +36,18 @@ export const dashboardSession = Effect.fnUntraced(function*({ request, locals }:
 	return { actor, env };
 });
 
-class RenderError extends Data.TaggedError('RenderError')<{ readonly message: string }> {}
+class RenderError extends Data.TaggedError('RenderError')<{ readonly message: string; readonly cause?: unknown }> {}
 
 // Astro can resolve next() before rendering has finished. Keep the document
 // replaceable until the last byte so a stalled stream can still return a retry page.
 const renderDocument = Effect.fnUntraced(function*(next: () => Promise<Response>) {
 	const response = yield* fromPromise(() => next());
-	const bytes = yield* responseBytes(response);
+	const bytes = yield* responseBytes(response).pipe(
+		Effect.mapError(({ cause }) => new RenderError({
+			message: typeof cause === 'string' ? cause : decodeError(cause),
+			cause,
+		})),
+	);
 	if (!response.ok || !bytes.length) {
 		return yield* new RenderError({
 			message: `Rendering workflow runs returned HTTP ${response.status} with ${bytes.length} bytes`,

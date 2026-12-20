@@ -183,6 +183,32 @@ test('a failed completion lookup returns a retry link instead of rendering runs 
 	}));
 });
 
+test('a failed HTML stream replaces the partial page and reports the render error', async () => {
+	const logs = loggedErrors();
+	const response = await onRequest(await context(), async () =>
+		new Response(new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('<p>Partial runs</p>'));
+			},
+			pull(controller) {
+				controller.error(new Error('Missing <run> template'));
+			},
+		})));
+	const events = logs.events();
+	if (!response) throw new Error('Expected a retry page');
+	expect(response.status).toBe(503);
+	const html = await response.text();
+	expect(html).not.toContain('Partial runs');
+	expect(html).toContain('Missing &#60;run&#62; template');
+	expect(html).toContain('Retry');
+	expect(events).toContainEqual(expect.objectContaining({
+		trace: response.headers.get('X-Beepboop-Request-Id'),
+		steps: expect.objectContaining({
+			render: expect.objectContaining({ outcome: 'failed', cause: expect.stringContaining('Missing <run> template') }),
+		}),
+	}));
+});
+
 test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
 	'a stalled %s step ends within the dashboard budget',
 	async step => {
