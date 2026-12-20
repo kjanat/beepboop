@@ -35,6 +35,10 @@ export function legacyRegistryAlias(alias: string): boolean {
 	return Object.values(registryAliases).some(name => name === alias);
 }
 
+export function missingRuntimeGrantPrefix(workflow: string | undefined): string {
+	return `no runtime grant for ${workflow}: `;
+}
+
 export function coversWorkflow(
 	grant: WorkflowGrant | RegistryGrant,
 	repository: string,

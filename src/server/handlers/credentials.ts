@@ -51,26 +51,28 @@ const wakeForWorkflowGrant = Effect.fnUntraced(function*(service: AutomationServ
 		return;
 	}
 	const waiting = yield* service.store.awaitingApprovalMentioning(grant.alias);
-	const candidates = waiting.filter(execution => {
+	const candidates = waiting.flatMap(execution => {
 		const stream = execution.configuration.streams[execution.stream];
-		if (!stream?.credentials.includes(grant.alias)) return false;
+		if (!stream?.credentials.includes(grant.alias)) return [];
 		const prefix = missingRuntimeGrantPrefix(stream.release.workflow?.file ?? execution.workflow?.file);
-		return execution.reason?.startsWith(prefix) && execution.reason.slice(prefix.length).split(', ').includes(grant.alias);
+		if (
+			!execution.reason?.startsWith(prefix) || !execution.reason.slice(prefix.length).split(', ').includes(grant.alias)
+		) return [];
+		return [...operations(stream).values()].filter(binding => binding.mode !== observeMode).map(binding => ({
+			repositoryId: execution.repositoryId,
+			file: binding.file,
+			ref: binding.ref,
+		}));
 	});
-	const grouped = Arr.groupBy(candidates, execution => String(execution.repositoryId));
-	yield* Effect.forEach(Object.values(grouped), executions => {
-		const { repositoryId } = executions[0];
+	const grouped = Arr.groupBy(candidates, binding => String(binding.repositoryId));
+	yield* Effect.forEach(Object.values(grouped), bindings => {
+		const { repositoryId } = bindings[0];
 		return Effect.gen(function*() {
 			const repository = yield* service.store.repositories.get(repositoryId);
 			if (!repository || readiness(repository).kind !== 'ready') return;
-			const matches = executions.some(execution => {
-				const stream = execution.configuration.streams[execution.stream];
-				return stream && [...operations(stream).values()].some(binding =>
-					binding.mode !== observeMode && coversWorkflow(
-						grant, repository.name, binding.file, qualifiedRefName(binding.ref ?? repository.defaultBranch),
-					)
-				);
-			});
+			const matches = bindings.some(({ file, ref }) =>
+				coversWorkflow(grant, repository.name, file, qualifiedRefName(ref ?? repository.defaultBranch))
+			);
 			if (matches) yield* service.coordinators.wake(repositoryId);
 		}).pipe(logRecovered('workflow-grant.wake.failed', { repositoryId, grantId: grant.id }));
 	}, { concurrency: ioConcurrency, discard: true });
