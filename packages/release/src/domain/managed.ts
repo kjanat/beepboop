@@ -47,7 +47,7 @@ export function createReleasePreparation(
 	});
 }
 
-export function createManagedPreparation(
+function createManagedPreparation(
 	repository: ReadyRepository,
 	stream: StreamName,
 	plan: PreparationPlan,
