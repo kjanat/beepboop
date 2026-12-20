@@ -3,6 +3,7 @@ import { RE2 } from '@kjanat/re2-wasm';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { TestClock } from 'effect/testing';
 import { discover } from '@/discovery/domain/discover.ts';
+import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -186,25 +187,45 @@ test('one version plan dates the changelog in UTC and updates source version fil
 	]);
 });
 
-test('a later plan for the prepared version leaves the changelog and its date alone', async () => {
-	const prepared = await planChangelog(changelog, '1.1.0');
-	if (Result.isFailure(prepared)) throw prepared.failure;
-	const content = prepared.success.edits.find(edit => edit.path === 'CHANGELOG.md')?.after;
-	if (!content) throw new Error('Expected changelog edit');
-	const next = await planChangelog(content.replace('2026-06-14', '2026-06-17'), '1.1.0', '1.1.0');
-	expect(Result.isSuccess(next) && next.success.edits).toEqual([]);
-	const permalink = content.replace(
+test('a prepared version accepts a preserved date or tag link only in the same repository', async () => {
+	const permalink = rotatedChangelog.replace(
 		`${comparison}tool-v1.0.0...tool-v1.1.0`,
 		'https://github.com/octo/tool/releases/tag/tool-v1.1.0',
 	);
-	const withPermalink = await planChangelog(permalink, '1.1.0', '1.1.0');
-	expect(Result.isSuccess(withPermalink) && withPermalink.success.edits).toEqual([]);
+	for (const content of [rotatedChangelog.replace('2026-06-14', '2026-06-17'), permalink]) {
+		const next = await planChangelog(content, '1.1.0', '1.1.0');
+		expect(Result.isSuccess(next) && next.success.edits).toEqual([]);
+	}
 	const wrongRepository = await planChangelog(
-		permalink.replace('octo/tool/releases/tag/tool-v1.1.0', 'octo/other/releases/tag/tool-v1.1.0'),
+		permalink.replace('octo/tool/releases', 'octo/other/releases'),
 		'1.1.0',
 		'1.1.0',
 	);
 	expect(Result.isFailure(wrongRepository) && wrongRepository.failure.problem.code).toBe('precondition');
+});
+
+function notes(unreleased: string, released = '') {
+	const links = changelog.slice(changelog.indexOf('[Unreleased]:')).replaceAll('\r\n', '\n');
+	return ['## [Unreleased]', unreleased, '## [1.0.0] - 2026-01-01', released, links].filter(Boolean).join('\n\n');
+}
+
+test('reconciliation preserves code indentation and merges categories across inline references', () => {
+	const released = '### Added\n\n- Before\n\n[issue]: https://example.com\n\n- After\n\n### Changed\n\n    example()  ';
+	const added = '### Changed\n\n- New\n\n### Fixed\n\n    code()';
+	const result = reconcilePreparedChangelog(notes('', released), notes(added, released), '1.0.0');
+	expect(Result.isSuccess(result) && result.success).toBe(notes('', released + '\n\n- New\n\n### Fixed\n\n    code()'));
+});
+
+test('reconciliation moves whole entries before or after a note and refuses continuations', () => {
+	const prior = '- Future fix';
+	for (const body of [`${prior}\n- New`, `- New\n${prior}`]) {
+		const result = reconcilePreparedChangelog(notes(prior), notes(body), '1.0.0');
+		expect(Result.isSuccess(result) && result.success).toBe(notes(prior, '- New'));
+	}
+	for (const [before, after] of [[prior, `${prior}\n  Additional detail`], ['detail', '- New\ndetail']] as const) {
+		const result = reconcilePreparedChangelog(notes(before), notes(after), '1.0.0');
+		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
+	}
 });
 
 test('version plans refuse an invalid or ambiguous changelog and older releases', async () => {
@@ -502,84 +523,54 @@ Dependency 8.0.0
 });
 
 for (const rule of [literal, pattern]) {
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject conflicts in later occurrences`, async () => {
-		const original = `\
-version="1.0.0"
-version="1.0.0"
-`;
-		const current = `\
-version="1.1.0"
-version="2.0.0"
-`;
-		const { result, content } = await update(original, [rule], current);
-		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
-		expect(content).toBe(current);
-	});
+	const kind = 'pattern' in rule ? 'pattern' : 'literal';
+	const old = 'version="1.0.0"\n', next = 'version="1.1.0"\n';
+	const original = old.repeat(2);
 
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules compose old and already updated occurrences`, async () => {
-		const original = `\
-version="1.0.0"
-version="1.0.0"
-`;
-		const { result, content } = await update(original, [rule], `\
-version="1.0.0"
-version="1.1.0"
-`);
-		expect(Result.isSuccess(result)).toBe(true);
-		expect(content).toBe(`\
-version="1.1.0"
-version="1.1.0"
-`);
-	});
-
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject changed occurrence counts`, async () => {
-		for (const current of ['version="1.0.0"\n', `\
-version="1.0.0"
-version="1.0.0"
-version="1.0.0"
-`]) {
-			const { result, content } = await update(`\
-version="1.0.0"
-version="1.0.0"
-`, [rule], current);
+	test(`${kind} rules reject conflicts, changed counts and missing matches without editing`, async () => {
+		const missing = 'No version here.\n';
+		for (
+			const [before, current] of [
+				[original, next + 'version="2.0.0"\n'],
+				[original, old],
+				[original, old.repeat(3)],
+				[missing, missing],
+			] as const
+		) {
+			const { result, content } = await update(before, [rule], current);
 			expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
 			expect(content).toBe(current);
 		}
 	});
 
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules fail when no occurrence matches`, async () => {
-		const original = 'No version here.\n';
-		const { result, content } = await update(original, [rule]);
-		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
-		expect(content).toBe(original);
-	});
-
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} replacements treat dollar expressions literally`, async () => {
-		const { result, content } = await update(`\
-version="1.0.0"
-version="1.0.0"`, [{
-			...rule,
-			template: '{version}-$&-$$-$1',
-		}]);
+	test(`${kind} rules compose old and already updated occurrences`, async () => {
+		const { result, content } = await update(original, [rule], old + next);
 		expect(Result.isSuccess(result)).toBe(true);
-		expect(content).toBe(`\
-version="1.1.0-$&-$$-$1"
-version="1.1.0-$&-$$-$1"`);
+		expect(content).toBe(next.repeat(2));
 	});
 
-	test(`${'pattern' in rule ? 'pattern' : 'literal'} rules reject duplicate selectors`, async () => {
-		const { result } = await update('version="1.0.0"', [rule, rule]);
+	test(`${kind} replacements treat dollar expressions literally`, async () => {
+		const { result, content } = await update(original, [{ ...rule, template: '{version}-$&-$$-$1' }]);
+		expect(Result.isSuccess(result)).toBe(true);
+		expect(content).toBe('version="1.1.0-$&-$$-$1"\n'.repeat(2));
+	});
+
+	test(`${kind} rules reject duplicate selectors`, async () => {
+		const { result } = await update(old, [rule, rule]);
 		expect(Result.isFailure(result) && result.failure.message).toContain('Duplicate version field');
 	});
 }
 
 test('literal rules reject a missing suffix in any occurrence without changing the file', async () => {
-	for (const original of [`\
+	for (const original of [
+		`\
 version="1.0.0"
-version="unfinished`, `\
+version="unfinished`,
+		`\
 version="1.0.0
 version="1.0.0"
-`]) {
+`,
+	]) {
 		const { result, content } = await update(original, [literal]);
 		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
 		expect(content).toBe(original);
