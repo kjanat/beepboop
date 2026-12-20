@@ -18,6 +18,70 @@ const manifestSchema = Schema.Struct({
 	files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Literals(gitFileModes) })),
 });
 
+type ArtifactRun = Pick<RunIdentity, 'repository' | 'repositoryId' | 'runId' | 'sha'> & { runAttempt?: number };
+
+export const workflowArchive = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	identity: ArtifactRun,
+	artifact: { id: number; digest: string; name?: string },
+	token: string,
+	limit: number,
+) {
+	const { repository, repositoryId, runId, sha } = identity;
+	const metadata = yield* readEndpoint(
+		gateway,
+		Schema.NullOr(Schema.Struct({
+			id: Schema.Finite,
+			name: Schema.optional(Schema.String),
+			digest: Schema.String,
+			created_at: Schema.String,
+			expired: Schema.Boolean,
+			size_in_bytes: Schema.Finite,
+			workflow_run: Schema.Struct({ id: Schema.Finite, repository_id: Schema.Finite, head_sha: Schema.String }),
+		})),
+		token,
+		'GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}',
+		{ ...restRepository(repository), artifact_id: artifact.id },
+	);
+	if (!metadata || metadata.expired) return;
+	const label = artifact.name ? `Release artifact ${artifact.name}` : 'Distribution artifact';
+	if (metadata.size_in_bytes > limit) {
+		return yield* precondition(`${label} is ${metadata.size_in_bytes} bytes, exceeding the ${limit} byte limit`);
+	}
+	if (
+		metadata.id !== artifact.id || metadata.digest !== artifact.digest
+		|| (artifact.name !== undefined && metadata.name !== artifact.name) || metadata.workflow_run.id !== runId
+		|| metadata.workflow_run.repository_id !== repositoryId || metadata.workflow_run.head_sha !== sha
+	) return yield* precondition(`${label} does not belong to this workflow run and digest`);
+	if (identity.runAttempt !== undefined) {
+		const attempt = yield* readEndpoint(
+			gateway,
+			Schema.Struct({ run_started_at: Schema.String }),
+			token,
+			'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}',
+			{ ...restRepository(repository), run_id: runId, attempt_number: identity.runAttempt },
+		);
+		const createdAt = Date.parse(metadata.created_at), startedAt = Date.parse(attempt.run_started_at);
+		if (!Number.isFinite(createdAt) || !Number.isFinite(startedAt) || createdAt < startedAt) {
+			return yield* precondition('Distribution artifact predates this workflow attempt');
+		}
+		const currentRun = yield* readEndpoint(
+			gateway,
+			Schema.Struct({ run_attempt: Schema.Finite }),
+			token,
+			'GET /repos/{owner}/{repo}/actions/runs/{run_id}',
+			{ ...restRepository(repository), run_id: runId },
+		);
+		if (currentRun.run_attempt !== identity.runAttempt) {
+			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
+		}
+	}
+	const bytes = yield* gateway.downloadWorkflowArtifact(repository, artifact.id, token, limit);
+	const hash = yield* fromPromise(() => sha256Hex(new Uint8Array(bytes)));
+	if (`sha256:${hash}` !== artifact.digest) return yield* precondition(`${label} digest mismatch`);
+	return yield* fromSync(() => filesFromZip(bytes));
+});
+
 export function readDistributionArtifact(
 	gateway: RepositoryGateway,
 	input: {
@@ -51,58 +115,14 @@ export function readDistributionArtifact(
 			actions: 'read',
 			contents: 'read',
 		});
-		const metadata = yield* readEndpoint(
+		const entries = yield* workflowArchive(
 			gateway,
-			Schema.Struct({
-				id: Schema.Finite,
-				digest: Schema.String,
-				created_at: Schema.String,
-				expired: Schema.Boolean,
-				size_in_bytes: Schema.Finite,
-				workflow_run: Schema.Struct({ id: Schema.Finite, repository_id: Schema.Finite, head_sha: Schema.String }),
-			}),
-			token,
-			'GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}',
-			{ ...restRepository(identity.repository), artifact_id: artifact.id },
-		);
-		if (
-			metadata.id !== artifact.id || metadata.expired || metadata.size_in_bytes > 8 * 1024 * 1024
-			|| metadata.digest !== `sha256:${artifact.digest}` || metadata.workflow_run.id !== identity.runId
-			|| metadata.workflow_run.repository_id !== identity.repositoryId
-			|| metadata.workflow_run.head_sha !== identity.sha
-		) return yield* precondition('Distribution artifact does not belong to this workflow run and digest');
-		const attempt = yield* readEndpoint(
-			gateway,
-			Schema.Struct({ run_started_at: Schema.String }),
-			token,
-			'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}',
-			{ ...restRepository(identity.repository), run_id: identity.runId, attempt_number: identity.runAttempt },
-		);
-		const createdAt = Date.parse(metadata.created_at), startedAt = Date.parse(attempt.run_started_at);
-		if (!Number.isFinite(createdAt) || !Number.isFinite(startedAt) || createdAt < startedAt) {
-			return yield* precondition('Distribution artifact predates this workflow attempt');
-		}
-		const currentRun = yield* readEndpoint(
-			gateway,
-			Schema.Struct({ run_attempt: Schema.Finite }),
-			token,
-			'GET /repos/{owner}/{repo}/actions/runs/{run_id}',
-			{ ...restRepository(identity.repository), run_id: identity.runId },
-		);
-		if (currentRun.run_attempt !== identity.runAttempt) {
-			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
-		}
-		const bytes = yield* gateway.downloadWorkflowArtifact(
-			identity.repository,
-			artifact.id,
+			identity,
+			{ id: artifact.id, digest: `sha256:${artifact.digest}` },
 			token,
 			distributionArtifactMaximumBytes,
 		);
-		const hash = yield* fromPromise(() => sha256Hex(new Uint8Array(bytes)));
-		if (hash !== artifact.digest) {
-			return yield* precondition('Distribution artifact digest mismatch');
-		}
-		const entries = yield* fromSync(() => filesFromZip(bytes));
+		if (!entries) return yield* precondition('Distribution artifact does not belong to this workflow run and digest');
 		const manifest = entries.get(manifestPath);
 		if (!manifest?.byteLength || manifest.byteLength > 65_536) {
 			return yield* precondition(

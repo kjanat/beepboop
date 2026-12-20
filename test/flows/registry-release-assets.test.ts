@@ -28,24 +28,34 @@ eachWorld(created => {
 const asset = 'widget-1.0.0.tgz';
 const bytes = 'published widget';
 const digest = (body: string | Uint8Array) => 'sha256:' + new Bun.CryptoHasher('sha256').update(body).digest('hex');
+const githubRelease = {
+	file: 'github-release.yml',
+	mode: 'dispatch',
+	needs: ['release'],
+	releaseAssets: ['pkg:npm/widget'],
+	publications: ['pkg:github/octo/widget'],
+};
 
-async function release(names = ['widget'], artifact?: Uint8Array, downloadError?: Error) {
+async function release({ names = ['widget'], artifact, downloadError }: {
+	names?: string[];
+	artifact?: Uint8Array;
+	downloadError?: Error;
+} = {}) {
 	const packages = names.map(name => 'pkg:npm/' + name);
 	const config = editableConfiguration();
-	config.streams.main.packages = packages;
-	config.streams.main.mustPublish = packages;
-	config.streams.main.release.workflow.publications = packages;
-	if (artifact) config.streams.main.release.workflow.outputs = [{ id: 'widget', kind: 'package' }];
-	config.streams.main.workflows = {
+	const stream = config.streams.main;
+	stream.packages = packages;
+	stream.mustPublish = packages;
+	stream.release.workflow.publications = packages;
+	if (artifact) stream.release.workflow.outputs = [{ id: 'widget', kind: 'package' }];
+	stream.workflows = {
 		'github-release': {
-			file: 'github-release.yml',
-			mode: 'dispatch',
-			needs: ['release'],
-			...(artifact ? { artifactInputs: [{ operation: 'release', output: 'widget' }] } : {}),
+			...githubRelease,
 			releaseAssets: packages,
-			publications: ['pkg:github/octo/widget'],
+			artifactInputs: artifact ? [{ operation: 'release', output: 'widget' }] : undefined,
 		},
 	};
+	const releasePath = '.github/workflows/' + githubRelease.file;
 	const repository = world.github.create('octo/widget', {
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0', workspaces: ['packages/*'] }),
 		...Object.fromEntries(
@@ -53,7 +63,7 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 		),
 		'.github/beepboop.json': JSON.stringify(config),
 		'.github/workflows/publish.yml': publishWorkflow,
-		'.github/workflows/github-release.yml': publishWorkflow,
+		[releasePath]: publishWorkflow,
 	});
 	for (const name of names) {
 		const integrity = 'sha512-' + new Bun.CryptoHasher('sha512').update('published ' + name).digest('base64');
@@ -74,14 +84,10 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 	parent.state = 'running';
 	parent.runId = 9001;
 	parent.runAttempt = 1;
-	if (artifact) {
-		parent.artifacts.push({
-			runId: parent.runId,
-			id: 501,
-			name: 'widget',
-			digest: digest(artifact),
-			expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-		});
+	const receipt = artifact && { id: 501, name: 'widget', digest: digest(artifact) };
+	if (receipt) {
+		const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+		parent.artifacts.push({ ...receipt, runId: parent.runId, expiresAt });
 	}
 	repository.runs.push({
 		id: 9001,
@@ -97,11 +103,10 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 	});
 	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), sourceSha, true);
 	expect(repository.releases).toHaveLength(0);
-	const coordinator = world.coordinator(repository);
-	await coordinator.enqueue(parent);
+	await world.coordinator(repository).enqueue(parent);
 	const id = await world.run(executionId(repository.id, parent.stream, 'github-release', parent.trigger));
 	const downloads: string[] = [], uploads: string[] = [];
-	const files = new Map<string, string>();
+	const files = new Map<string, string | number>();
 	const metadata = new Map<string, { digest: string; size: number }>();
 	const draft = () => one(repository.releases, 'draft');
 	world.network.serve('registry.npmjs.org', request => {
@@ -110,8 +115,8 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 		const filename = url.pathname.split('/').at(-1) ?? '';
 		downloads.push(filename);
 		if (downloadError) throw downloadError;
-		const content = files.get(filename);
-		return content === undefined ? new Response(null, { status: 404 }) : new Response(content);
+		const content = files.get(filename) ?? 404;
+		return typeof content === 'string' ? new Response(content) : new Response(null, { status: content });
 	});
 	world.network.serve('uploads.github.com', async request => {
 		const url = new URL(request.url);
@@ -127,24 +132,22 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 		);
 	});
 	world.network.serve('api.github.com', async request => {
-		if (artifact && new URL(request.url).pathname.endsWith('/actions/artifacts/501')) {
+		const { pathname } = new URL(request.url);
+		if (artifact && pathname.endsWith('/actions/artifacts/501')) {
 			return Response.json({
-				id: 501,
-				name: 'widget',
-				digest: digest(artifact),
+				...receipt,
+				size_in_bytes: artifact.byteLength,
+				created_at: new Date().toISOString(),
 				expired: false,
 				workflow_run: { id: parent.runId, repository_id: repository.id, head_sha: sourceSha },
 			});
 		}
-		if (artifact && new URL(request.url).pathname.endsWith('/actions/artifacts/501/zip')) {
+		if (artifact && pathname.endsWith('/actions/artifacts/501/zip')) {
 			if (downloadError) throw downloadError;
 			return new Response(new Uint8Array(artifact));
 		}
 		const response = await world.github.handle(request);
-		if (
-			request.method !== 'GET' || !new URL(request.url).pathname.includes('/releases/') || !metadata.size
-			|| !response.ok
-		) return response;
+		if (request.method !== 'GET' || !pathname.includes('/releases/') || !metadata.size || !response.ok) return response;
 		const release = decodeSync(releaseSchema, await response.json());
 		return Response.json({
 			...release,
@@ -152,36 +155,22 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 		});
 	});
 	const start = async () => {
-		const run = one(
-			repository.runs.filter(run => run.path === '.github/workflows/github-release.yml'),
-			'GitHub release run',
-		);
+		const run = one(repository.runs.filter(run => run.path === releasePath), 'GitHub release run');
 		expect(run.inputs.beepboop_execution_id).toBe(id);
 		run.status = 'in_progress';
-		const identity = runIdentity(repository, run, 'github-release.yml');
+		const identity = runIdentity(repository, run, githubRelease.file);
 		await begin(world, identity, id, 'main', configuredOperationNamed('github-release'));
 		return () => runAction(world, 'publish-release', identity, { EXECUTION_ID: id });
 	};
-	return {
-		id,
-		repository,
-		sourceSha,
-		downloads,
-		uploads,
-		files,
-		metadata,
-		draft,
-		start,
-		consumer: () => world.coordinator(repository).execution(id),
-		producer: () => world.coordinator(repository).execution(parent.id),
-	};
+	const consumer = () => world.coordinator(repository).execution(id);
+	const producer = () => world.coordinator(repository).execution(parent.id);
+	return { id, repository, sourceSha, downloads, uploads, files, metadata, draft, start, consumer, producer };
 }
 
 test('the draft waits across a coordinator restart for each exact tarball without rerunning npm', async () => {
-	const { repository, downloads, uploads, files, draft, start, producer, consumer } = await release([
-		'widget',
-		'helper',
-	]);
+	const { repository, downloads, uploads, files, draft, start, producer, consumer } = await release({
+		names: ['widget', 'helper'],
+	});
 	files.set(asset, bytes);
 	await world.wait(90_000);
 	const settled = await producer();
@@ -190,54 +179,34 @@ test('the draft waits across a coordinator restart for each exact tarball withou
 	expect(repository.runs).toHaveLength(1);
 	expect(draft().draft).toBe(true);
 	const pending = await consumer();
-	expect(pending?.reason).toContain('helper-1.0.0.tgz (Registry returned HTTP 404)');
+	expect(pending).toMatchObject({
+		state: 'ready',
+		reason: expect.stringContaining('helper-1.0.0.tgz (Registry returned HTTP 404)'),
+	});
 	expect(pending?.archives?.[0]?.receipt).toEqual({ assetId: 1, digest: digest(bytes), size: bytes.length });
 	const instance = world.coordinators.instance(String(repository.id));
 	await AutomationCoordinator.dispose(instance.object);
-	instance.object = new AutomationCoordinator(
-		durableObjectState(instance.name, instance.storage),
-		world.env,
-		world.application,
-	);
+	const state = durableObjectState(instance.name, instance.storage);
+	instance.object = new AutomationCoordinator(state, world.env, world.application);
 	files.clear();
-	await world.wait(180_000);
+	world.advance(10 * 60_000);
+	await world.wait(1);
 	expect((await consumer())?.archives?.[1]?.deadline).toBe(pending?.archives?.[1]?.deadline);
 	expect(repository.runs).toHaveLength(1);
+	const count = downloads.length;
 	files.set('helper-1.0.0.tgz', 'published helper');
-	await world.wait(45_000);
+	await world.wait(60_000);
+	expect(downloads).toHaveLength(count);
+	await world.wait(10 * 60_000);
 	expect(uploads).toEqual([bytes, 'published helper']);
 	expect(downloads.filter(name => name === asset)).toHaveLength(1);
-	const count = downloads.length;
 	files.clear();
 	const publish = await start();
 	await publish();
 	expect(draft().draft).toBe(false);
-	expect(downloads).toHaveLength(count);
+	expect(downloads).toHaveLength(count + 1);
 	expect(repository.runs).toHaveLength(2);
 	expect(await producer()).toEqual(settled);
-});
-
-test('a late archive resumes the GitHub release automatically after fast polling ends', async () => {
-	const { repository, draft, downloads, uploads, consumer, producer, files } = await release();
-	await world.wait(12 * 60_000);
-	expect(await consumer()).toMatchObject({
-		state: 'ready',
-		reason: expect.stringContaining(`${asset} (Registry returned HTTP 404)`),
-	});
-	const published = await producer();
-	expect(published?.state).toBe('succeeded');
-	expect(repository.runs).toHaveLength(1);
-	expect(draft().draft).toBe(true);
-	expect(uploads).toEqual([]);
-	const count = downloads.length;
-	files.set(asset, bytes);
-	await world.wait(60_000);
-	expect(downloads).toHaveLength(count);
-	await world.wait(10 * 60_000);
-	expect(downloads).toHaveLength(count + 1);
-	expect(uploads).toEqual([bytes]);
-	expect(repository.runs).toHaveLength(2);
-	expect(await producer()).toEqual(published);
 });
 
 test.each(['registry', 'artifact'])(
@@ -246,11 +215,8 @@ test.each(['registry', 'artifact'])(
 		const error = new TypeError('fetch failed https://storage.test/archive?sig=private-signature', {
 			cause: Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
 		});
-		const { consumer, id, repository } = await release(
-			['widget'],
-			source === 'artifact' ? new Uint8Array([1]) : undefined,
-			error,
-		);
+		const artifact = source === 'artifact' ? new Uint8Array([1]) : undefined;
+		const { consumer, id, repository } = await release({ artifact, downloadError: error });
 		const logged = loggedErrors();
 		await world.wait(20_000);
 		const pending = await consumer();
@@ -274,33 +240,30 @@ test.each(['registry', 'artifact'])(
 	},
 );
 
-test('a permanent registry refusal stops the release with the HTTP status', async () => {
-	const { consumer, uploads, repository } = await release();
-	world.network.serve(
-		'registry.npmjs.org',
-		request =>
-			new URL(request.url).pathname.includes('/-/') ? new Response(null, { status: 403 }) : world.npm.handle(request),
-	);
-	await world.wait(30_000);
-	expect(await consumer()).toMatchObject({ state: 'failed', reason: `Downloading ${asset} returned HTTP 403` });
+const mismatch = 'Registry digest mismatch for ' + asset;
+test.each([
+	{ source: 'registry', file: 403, reason: `Downloading ${asset} returned HTTP 403` },
+	{ source: 'registry', file: 'different bytes', reason: mismatch },
+	{ source: 'artifact', artifact: zip({ [asset]: Buffer.from('other build') }), reason: mismatch },
+])('a permanent $source failure stops the release immediately ($reason)', async ({ artifact, file, reason }) => {
+	const { consumer, downloads, uploads, repository, files } = await release({ artifact });
+	if (file) files.set(asset, file);
+	await world.wait(120_000);
+	expect(await consumer()).toMatchObject({ state: 'failed', reason });
+	expect(downloads).toEqual(artifact ? [] : [asset]);
 	expect(uploads).toEqual([]);
 	expect(repository.runs).toHaveLength(1);
 });
 
-test.each([bytes, 'other build'])('a declared package artifact must match the npm publication (%s)', async body => {
-	const artifact = zip({ [asset]: Buffer.from(body) });
-	const { uploads, downloads, start, draft, consumer } = await release(['widget'], artifact);
+test('a declared package artifact matching the npm publication skips the registry download', async () => {
+	const artifact = zip({ [asset]: Buffer.from(bytes) });
+	const { uploads, downloads, start, draft } = await release({ artifact });
 	await world.wait(30_000);
 	expect(downloads).toEqual([]);
-	if (body === bytes) {
-		expect(uploads).toEqual([bytes]);
-		const publish = await start();
-		await publish();
-		expect(draft().draft).toBe(false);
-	} else {
-		expect(uploads).toEqual([]);
-		expect(await consumer()).toMatchObject({ state: 'failed', reason: 'Registry digest mismatch for ' + asset });
-	}
+	expect(uploads).toEqual([bytes]);
+	const publish = await start();
+	await publish();
+	expect(draft().draft).toBe(false);
 });
 
 test.each([
@@ -336,16 +299,6 @@ test('a file already on the draft needs source verification before reuse', async
 	expect(draft().draft).toBe(false);
 });
 
-test('an archive with conflicting bytes fails immediately without uploading or dispatching', async () => {
-	const { files, uploads, downloads, consumer, repository } = await release();
-	files.set(asset, 'different bytes');
-	await world.wait(120_000);
-	expect(await consumer()).toMatchObject({ state: 'failed', reason: 'Registry digest mismatch for ' + asset });
-	expect(downloads).toEqual([asset]);
-	expect(uploads).toEqual([]);
-	expect(repository.runs).toHaveLength(1);
-});
-
 test('publication checks the original tag and the exact GitHub receipt even during registry outage', async () => {
 	const { files, draft, downloads, uploads, repository, sourceSha, metadata, start } = await release();
 	files.set(asset, bytes);
@@ -369,15 +322,8 @@ test('publication checks the original tag and the exact GitHub receipt even duri
 
 test('release assets require one upstream publisher and a dispatched GitHub destination', () => {
 	const config = editableConfiguration();
-	const release = {
-		file: 'github-release.yml',
-		mode: 'dispatch',
-		needs: ['release'],
-		releaseAssets: ['pkg:npm/widget'],
-		publications: ['pkg:github/octo/widget'],
-	};
-	const valid = (change: Partial<typeof release>) => {
-		config.streams.main.workflows = { 'github-release': { ...release, ...change } };
+	const valid = (change: Partial<typeof githubRelease>) => {
+		config.streams.main.workflows = { 'github-release': { ...githubRelease, ...change } };
 		return Result.isSuccess(parseRepositoryConfiguration(config));
 	};
 	expect(valid({})).toBe(true);
@@ -391,27 +337,20 @@ test('release assets require one upstream publisher and a dispatched GitHub dest
 test('Cargo archive verification uses the registry checksum and the same GitHub digest', async () => {
 	const bytes = 'published crate';
 	const checksum = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+	const publication = {
+		id: 'pkg:cargo/widget',
+		manager: 'cargo',
+		name: 'widget',
+		version: '1.0.0',
+		required: true,
+		outcome: 'succeeded',
+	} as const;
 	const download = (digest: string, response = new Response(bytes)) =>
-		Effect.runPromise(
-			registryReleaseAsset(
-				{
-					id: 'pkg:cargo/widget',
-					manager: 'cargo',
-					name: 'widget',
-					version: '1.0.0',
-					required: true,
-					outcome: 'succeeded',
-					digest,
-				},
-				async url => {
-					expect(String(url)).toBe('https://static.crates.io/crates/widget/widget-1.0.0.crate');
-					return response;
-				},
-			),
-		);
-	const asset = await download(checksum);
-	expect(asset?.name).toBe('widget-1.0.0.crate');
-	expect(asset?.digest).toBe('sha256:' + checksum);
+		Effect.runPromise(registryReleaseAsset({ ...publication, digest }, async url => {
+			expect(String(url)).toBe('https://static.crates.io/crates/widget/widget-1.0.0.crate');
+			return response;
+		}));
+	expect(await download(checksum)).toMatchObject({ name: 'widget-1.0.0.crate', digest: 'sha256:' + checksum });
 	await expect(download('0'.repeat(64))).rejects.toThrow();
 	const over = new Uint8Array(maxArchiveBytes + 4096);
 	await expect(download(checksum, new Response(over))).rejects.toThrow(`received at least ${over.byteLength} bytes`);
