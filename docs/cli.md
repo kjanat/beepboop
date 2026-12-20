@@ -209,8 +209,8 @@ Shared-version preparations follow the stream's publication policy instead.
 ```sh
 beepboop credentials list
 printf '%s' "$TOKEN" | beepboop credentials set crates-io
-beepboop credentials set SIGNING_KEY < signing-key.txt
-beepboop credentials set SIGNING_KEY --yes < next-signing-key.txt
+beepboop credentials set SIGNING_KEY <signing-key.txt
+beepboop credentials set SIGNING_KEY --yes <next-signing-key.txt
 beepboop credentials reveal SIGNING_KEY
 beepboop credentials grant owner/repository crates-io --first-publication crates.io
 beepboop credentials grant owner/repository npm-token --first-publication npm
@@ -220,12 +220,14 @@ beepboop credentials revoke GRANT_ID
 `credentials list` prints secret names, versions, grants and deliveries. Values stay
 on the server. `credentials set` uses your signed-in admin session. It reads the value
 as supplied on stdin, including line endings, or from a hidden prompt in a
-terminal. Confirm before replacing a stored value, or pass `--yes` to replace it
-when the command cannot prompt.
+terminal. On Unix, when stdin is redirected, the CLI uses `/dev/tty` to ask
+before replacing a stored value. Pass `--yes` to replace it without a prompt,
+including when there is no controlling terminal.
 
 `reveal`, `grant`, and `revoke` need a touch of a registered security key. The
 CLI talks to the key directly over HID on Linux and macOS and through Windows
-WebAuthn on Windows. It asks for the key's PIN when the key has one.
+WebAuthn on Windows. If the key requires a PIN, the CLI prompts for it without
+echoing it. On Unix, PIN entry also uses `/dev/tty` when stdin is redirected.
 `credentials reveal` writes the stored value to stdout as-is. With `--json`, it
 returns the alias, version, and value.
 
