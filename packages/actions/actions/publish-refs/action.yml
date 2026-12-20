@@ -8,7 +8,7 @@ inputs:
       Repository token string.
       Example on the action step:
         with:
-          token: ${{ steps.repo-token.outputs.token }}
+          token: <repository-token>
     required: true
   files:
     description: |-
@@ -26,7 +26,7 @@ inputs:
       Artifact ID string.
       Example on the action step:
         with:
-          artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          artifact-id: <artifact-id>
   artifact-digest:
     description: |-
       SHA-256 digest returned by actions/upload-artifact
@@ -34,7 +34,7 @@ inputs:
       SHA-256 digest string.
       Example on the action step:
         with:
-          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+          artifact-digest: <artifact-digest>
   service:
     description: |-
       Beepboop service origin. Empty uses https://beepboop.kjanat.dev

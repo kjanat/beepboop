@@ -8,7 +8,7 @@ inputs:
       JSON string.
       Example on the action step:
         with:
-          context: ${{ steps.begin.outputs.context }}
+          context: <execution-context>
     required: true
   mode:
     description: |-

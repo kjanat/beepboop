@@ -16,7 +16,7 @@ inputs:
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: ${{ inputs.beepboop_execution_id }}
+          execution-id: <execution-id>
     required: false
   registry-auth:
     description: |-
