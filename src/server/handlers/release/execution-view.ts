@@ -2,7 +2,7 @@ import { destinationsOf } from '@/domain/catalog.ts';
 import { versionLandingOfPreparationResult } from '@/domain/preparation-result.ts';
 import { githubHref, publicationRegistryHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
+import { pendingAutoMerge, releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
 
 export function executionViewOf(execution: Execution) {
 	const tag = execution.release?.tag
@@ -24,7 +24,11 @@ export function executionViewOf(execution: Execution) {
 		reason: execution.reason,
 		approvalRequest: execution.approvalRequest,
 		approvedBy: execution.approvedBy,
-		started: execution.started && { via: execution.started.via, force: execution.started.force },
+		started: execution.started && {
+			via: execution.started.via,
+			force: execution.started.force,
+			preparationId: execution.started.preparationId,
+		},
 		gateFindings: execution.gateFindings,
 		runId: execution.runId,
 		runUrl: execution.runId === undefined
@@ -38,6 +42,9 @@ export function executionViewOf(execution: Execution) {
 			kind: versionLandingOfPreparationResult[result.kind],
 			url: result.url,
 			head: result.head,
+			autoMerge: result.kind === 'pull-request'
+				? result.autoMerge ?? (pendingAutoMerge(execution, result) ? { state: 'pending' as const } : undefined)
+				: undefined,
 		},
 		publications: execution.publications.map(({ id, name, manager, version, outcome }) => ({
 			id,

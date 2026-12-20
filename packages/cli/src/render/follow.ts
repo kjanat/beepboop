@@ -296,8 +296,12 @@ export function followRelease(
 				? rows.filter(row => row.operation === releaseOperation && row.sourceSha === prepared.head)
 				: [];
 			const releaseExecution = releaseExecutionId === undefined
-				? candidates.find(row => row.approvedBy === startApprover || row.started !== undefined)
-					?? candidates.find(row => row.state !== 'cancelled')
+				? rows.find(row => row.operation === releaseOperation && row.started?.preparationId === followed.execution.id)
+					?? candidates.find(row =>
+						row.started?.preparationId === undefined
+						&& (row.approvedBy === startApprover || row.started !== undefined)
+					)
+					?? candidates.find(row => row.started?.preparationId === undefined && row.state !== 'cancelled')
 				: rows.find(row => row.id === releaseExecutionId);
 			if (!announced && execution) {
 				if (retiredStates.includes(execution.state)) {
@@ -310,18 +314,23 @@ export function followRelease(
 				if (execution.state === 'succeeded' && prepared) {
 					announced = true;
 					if (prepared.kind === 'via-version-pr') {
-						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
-						line(out, 'Merging the version PR publishes the release, and nothing asks again.');
-						return;
+						const pr = `Version PR ${look.link(prepared.url)}`;
+						if (!prepared.autoMerge) {
+							spinner.succeed(pr);
+							line(out, 'Merging the version PR publishes the release, and nothing asks again.');
+							return;
+						}
+						line(out, pr);
+					} else {
+						const commit = commitLink(look, followed.repository, prepared.head);
+						line(
+							out,
+							`${look.mark('published')} Pushed version commit ${commit} to ${
+								followed.defaultBranch ?? 'the default branch'
+							}`,
+						);
+						spinner.update(`Waiting for Beepboop to queue publication for ${commit}`);
 					}
-					const commit = commitLink(look, followed.repository, prepared.head);
-					line(
-						out,
-						`${look.mark('published')} Pushed version commit ${commit} to ${
-							followed.defaultBranch ?? 'the default branch'
-						}`,
-					);
-					spinner.update(`Waiting for Beepboop to queue publication for ${commit}`);
 				} else if (execution.runId !== undefined) {
 					const progress = yield* progressFor(execution);
 					spinner.update(
@@ -329,7 +338,24 @@ export function followRelease(
 					);
 				}
 			}
-			if (releaseExecution?.operation !== releaseOperation) continue;
+			if (releaseExecution?.operation !== releaseOperation) {
+				if (announced && prepared?.kind === 'via-version-pr' && prepared.autoMerge) {
+					const merge = prepared.autoMerge;
+					if (merge.state === 'refused') {
+						spinner.fail();
+						out.error(merge.note);
+						out.setExitCode(1);
+						return;
+					}
+					const pr = look.link(prepared.url, 'version PR');
+					spinner.update(
+						merge.state === 'pending'
+							? `Enabling GitHub auto-merge for the ${pr}`
+							: `Waiting for GitHub to merge the ${pr}`,
+					);
+				}
+				continue;
+			}
 			if (releaseExecutionId === undefined && releaseExecution.runId === undefined) {
 				line(out, `Release execution ${executionLink(look, client.origin, releaseExecution.id)}`);
 			}
