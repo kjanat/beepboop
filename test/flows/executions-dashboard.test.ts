@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, mock, spyOn, test } from 'bun:test';
 import { loggedErrors } from '@root/test/support/process.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, epoch, issuer, origin } from '@root/test/support/world.ts';
@@ -36,64 +36,63 @@ test('anonymous requests go to login before loading or rendering any runs', asyn
 	expect(reads).not.toHaveBeenCalled();
 });
 
-async function renderRuns(ray?: string) {
+const outage = { components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] };
+
+async function renderRuns(status = 200, next?: () => Promise<Response>) {
+	const ray = '8e3b2f3ac04c2eba-AMS';
 	const ctx = await context(ray);
-	const container = await experimental_AstroContainer.create();
+	const logs = loggedErrors();
 	const response = await onRequest(
 		ctx,
-		() =>
-			container.renderToResponse(Section, {
-				partial: false,
-				request: ctx.request,
-				params: ctx.params,
-				locals: ctx.locals,
-			}),
+		next ?? (async () => {
+			const container = await experimental_AstroContainer.create();
+			const { request, params, locals } = ctx;
+			return container.renderToResponse(Section, { partial: false, request, params, locals });
+		}),
 	);
+	const [event] = logs.events();
 	if (!response) throw new Error('Expected the Executions page');
-	return response;
-}
-
-test('the signed-in Executions page still renders when GitHub status fails and correlates all reads with the Ray ID', async () => {
-	world.network.serve('www.githubstatus.com', () => Response.json({ error: 'unavailable' }, { status: 503 }));
-	const logs = loggedErrors();
-	const ray = '8e3b2f3ac04c2eba-AMS';
-	const response = await renderRuns(ray);
 	const html = await response.text();
-	expect(response.status).toBe(200);
+	expect(response.status).toBe(status);
 	expect(response.headers.get('Cache-Control')).toBe('no-store');
 	expect(html).toMatch(/<!doctype html>/i);
+	const trace = response.headers.get('X-Beepboop-Request-Id');
+	expect(trace).toBeString();
+	expect(event).toMatchObject({ event: 'dashboard.executions', trace, ray, status });
+	return { html, event };
+}
+
+test('GitHub Status failure keeps polling active and correlates all dashboard reads', async () => {
+	world.network.serve('www.githubstatus.com', () => new Response(null, { status: 503 }));
+	const { html, event } = await renderRuns();
 	expect(html).toContain('No runs yet');
 	expect(html).toContain('HTTP 503');
 	expect(html).toContain('data-executions-latest');
 	expect(html).toContain('Open GitHub Status');
-	const trace = response.headers.get('X-Beepboop-Request-Id');
-	expect(trace).toBeString();
 	const ok = { ms: expect.any(Number), outcome: 'ok' };
-	expect(logs.events()).toContainEqual(expect.objectContaining({
-		event: 'dashboard.executions',
-		trace,
-		ray,
-		status: 200,
+	expect(event).toMatchObject({
 		steps: {
 			authentication: ok,
 			repositories: ok,
 			executions: ok,
 			'completion-evidence': ok,
 			'attempt-evidence': ok,
-			'github-status': expect.objectContaining({ outcome: 'failed', error: expect.stringContaining('HTTP 503') }),
+			'github-status': { outcome: 'failed', error: expect.stringContaining('HTTP 503') },
 			render: ok,
 		},
-	}));
+	});
 });
 
 test('GitHub Status reports distinct failures and later shows a recovered outage check', async () => {
 	const reset = Object.assign(new Error('socket closed'), { code: 'ECONNRESET' });
 	const responses = [
-		() => { throw new TypeError('fetch failed', { cause: reset }); },
+		() => {
+			throw new TypeError('fetch failed', { cause: reset });
+		},
 		() => new Response(new ReadableStream({ start: controller => controller.error(new Error('body read failed')) })),
 		() => new Response('invalid JSON'),
 		() => Response.json({ components: 'invalid field', incidents: [] }),
-		() => Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] }),
+		() => Response.json(outage),
 	];
 	spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
 		async (input: string | URL | Request, init?: RequestInit) =>
@@ -102,21 +101,19 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 				: world.network.fetch(input, init),
 		{ preconnect: fetch.preconnect },
 	));
-	for (const [message, cause] of [
-		['socket closed (ECONNRESET)', 'socket closed'],
-		['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
-		['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
-		['string for components', 'Expected array'],
-	] as const) {
-		const logs = loggedErrors();
-		const response = await renderRuns();
-		expect(await response.text()).toContain(message);
-		expect(logs.events()).toContainEqual(expect.objectContaining({
-			trace: response.headers.get('X-Beepboop-Request-Id'),
-			steps: expect.objectContaining({ 'github-status': expect.objectContaining({ cause: expect.stringContaining(cause) }) }),
-		}));
+	for (
+		const [message, cause] of [
+			['socket closed (ECONNRESET)', 'socket closed'],
+			['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
+			['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
+			['string for components', 'Expected array'],
+		] as const
+	) {
+		const { html, event } = await renderRuns();
+		expect(html).toContain(message);
+		expect(event).toMatchObject({ steps: { 'github-status': { cause: expect.stringContaining(cause) } } });
 	}
-	expect(await (await renderRuns()).text()).toContain('GitHub reports problems with Actions');
+	expect((await renderRuns()).html).toContain('GitHub reports problems with Actions');
 	expect(responses).toHaveLength(0);
 });
 
@@ -129,13 +126,12 @@ test('one stalled GitHub status request cannot block a second request or overwri
 			started.resolve();
 			return first.promise;
 		}
-		return Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] });
+		return Response.json(outage);
 	});
 	const pending = world.run(githubOutage);
 	await started.promise;
 	try {
-		const outage = await world.run(githubOutage);
-		expect(outage?.components).toEqual([{ name: 'Actions', status: 'major outage' }]);
+		expect((await world.run(githubOutage))?.components).toEqual([{ name: 'Actions', status: 'major outage' }]);
 	} finally {
 		first.resolve(Response.json({ components: [], incidents: [] }));
 		await pending;
@@ -144,101 +140,72 @@ test('one stalled GitHub status request cannot block a second request or overwri
 	expect(checks).toBe(2);
 });
 
-test.each(['completion-evidence', 'render'] as const)('a failed %s step returns a retry page with the cause', async step => {
-	const rendering = step === 'render';
-	const cause = rendering ? 'Missing <run> template' : 'evidence read failed';
-	if (!rendering) {
-		spyOn(Store.prototype, 'completionEvidence').mockReturnValue(Effect.fail(upstream('d1', cause)));
-	}
-	const logs = loggedErrors();
-	const response = await onRequest(await context(), async () =>
-		new Response(new ReadableStream<Uint8Array>({
-			start: controller => controller.enqueue(new TextEncoder().encode('<p>Partial runs</p>')),
-			pull: controller => controller.error(new Error(cause)),
-		})));
-	if (!response) throw new Error('Expected a retry page');
-	expect(response.status).toBe(503);
-	const html = await response.text();
-	expect(html).not.toContain('Partial runs');
-	expect(html).toContain(rendering ? 'Missing &#60;run&#62; template' : cause);
-	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
-	expect(logs.events()).toContainEqual(expect.objectContaining({
-		trace: response.headers.get('X-Beepboop-Request-Id'),
-		steps: expect.objectContaining({
-			[step]: expect.objectContaining({ outcome: 'failed', cause: expect.stringContaining(cause) }),
-		}),
-	}));
-});
-
-test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
-	'a stalled %s step ends within the dashboard budget',
+test.each(['completion-evidence', 'render'] as const)(
+	'a failed %s step returns a retry page with the cause',
 	async step => {
-		const ctx = await context();
-		const started = Promise.withResolvers<void>();
-		let stopped = false;
-		if (step === 'executions') {
-			spyOn(Store.prototype, 'readExecutions').mockReturnValue(
-				Effect.sync(() => started.resolve()).pipe(
-					Effect.andThen(Effect.never),
-					Effect.ensuring(Effect.sync(() => {
-						stopped = true;
-					})),
-				),
-			);
+		const rendering = step === 'render';
+		const cause = rendering ? 'Missing <run> template' : 'evidence read failed';
+		if (!rendering) {
+			spyOn(Store.prototype, 'completionEvidence').mockReturnValue(Effect.fail(upstream('d1', cause)));
 		}
-		if (step === 'github-status' || step === 'authentication') {
-			world.network.serve(step === 'authentication' ? new URL(issuer).host : 'www.githubstatus.com', request => {
-				request.signal.addEventListener('abort', () => {
-					stopped = true;
-				});
-				started.resolve();
-				return new Promise<Response>(() => {});
-			});
-		}
-		const render = async () =>
-			step !== 'render'
-				? new Response('Workflow runs')
-				: new Response(new ReadableStream<Uint8Array>(
-					{
-						pull() {
-							started.resolve();
-						},
-						cancel() {
-							stopped = true;
-						},
-					},
-					{ highWaterMark: 0 },
-				));
-		const logs = loggedErrors();
-		const optional = step === 'github-status';
-		const ms = optional ? 1000 : step === 'authentication' ? 5000 : 8000;
-		const response = await Effect.runPromise(
-			Effect.gen(function*() {
-				yield* TestClock.setTime(epoch);
-				const pending = yield* Effect.forkChild(executionsDashboard(ctx, render));
-				yield* Effect.promise(() => started.promise);
-				yield* TestClock.adjust(ms);
-				return yield* Fiber.join(pending);
-			}).pipe(Effect.provide(Layer.merge(TestClock.layer(), jsonLogging))),
-		);
-		expect(response.status).toBe(optional ? 200 : step === 'authentication' ? 503 : 504);
-		expect(stopped).toBe(true);
-		const html = await response.text();
-		if (optional) expect(html).toBe('Workflow runs');
-		else {
-			expect(html).toContain('Retry');
-			if (step === 'authentication') expect(html).toContain('session signing keys');
-			else {
-				expect(html).toContain(step === 'executions' ? 'database' : 'rendering the page');
-				expect(html).toContain(`timed out after ${ms / 1000} seconds`);
-			}
-			expect(html).toContain(String(response.headers.get('X-Beepboop-Request-Id')));
-		}
-		expect(logs.events()).toContainEqual(expect.objectContaining({
-			ms,
-			steps: expect.objectContaining({
-				[step]: expect.objectContaining({ ms, outcome: step === 'authentication' ? 'failed' : 'timeout' }),
-			}),
-		}));
+		const { html, event } = await renderRuns(503, async () =>
+			new Response(new ReadableStream<Uint8Array>({
+				start: controller => controller.enqueue(new TextEncoder().encode('<p>Partial runs</p>')),
+				pull: controller => controller.error(new Error(cause)),
+			})));
+		expect(html).not.toContain('Partial runs');
+		expect(html).toContain(rendering ? 'Missing &#60;run&#62; template' : cause);
+		expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
+		expect(event).toMatchObject({ steps: { [step]: { outcome: 'failed', cause: expect.stringContaining(cause) } } });
 	},
 );
+
+test.each(
+	[
+		['authentication', 5000, 503, 'session signing keys'],
+		['executions', 8000, 504, 'database'],
+		['render', 8000, 504, 'rendering the page'],
+		['github-status', 1000, 200, 'Workflow runs'],
+	] as const,
+)('a stalled %s step ends within the dashboard budget', async (step, ms, status, message) => {
+	const ctx = await context();
+	const started = Promise.withResolvers<void>();
+	const stopped = mock();
+	function stall(signal: AbortSignal): Promise<never> {
+		signal.addEventListener('abort', stopped);
+		started.resolve();
+		return new Promise(() => {});
+	}
+	if (step === 'executions') spyOn(Store.prototype, 'readExecutions').mockReturnValue(Effect.promise(stall));
+	if (step === 'github-status' || step === 'authentication') {
+		const host = step === 'authentication' ? new URL(issuer).host : 'www.githubstatus.com';
+		world.network.serve(host, request => stall(request.signal));
+	}
+	const render = async () => {
+		if (step !== 'render') return new Response('Workflow runs');
+		const stream = { pull: () => started.resolve(), cancel: stopped };
+		return new Response(new ReadableStream<Uint8Array>(stream, { highWaterMark: 0 }));
+	};
+	const logs = loggedErrors();
+	const response = await Effect.runPromise(
+		Effect.gen(function*() {
+			yield* TestClock.setTime(epoch);
+			const pending = yield* Effect.forkChild(executionsDashboard(ctx, render));
+			yield* Effect.promise(() => started.promise);
+			yield* TestClock.adjust(ms);
+			return yield* Fiber.join(pending);
+		}).pipe(Effect.provide(Layer.merge(TestClock.layer(), jsonLogging))),
+	);
+	const [event] = logs.events();
+	expect(response.status).toBe(status);
+	expect(stopped).toHaveBeenCalled();
+	const html = await response.text();
+	expect(html).toContain(message);
+	if (status !== 200) {
+		expect(html).toContain('Retry');
+		expect(html).toContain(String(response.headers.get('X-Beepboop-Request-Id')));
+	}
+	if (status === 504) expect(html).toContain(`timed out after ${ms / 1000} seconds`);
+	const outcome = step === 'authentication' ? 'failed' : 'timeout';
+	expect(event).toMatchObject({ ms, steps: { [step]: { ms, outcome } } });
+});

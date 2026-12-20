@@ -1,121 +1,67 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-// Browser modules use their own DOM project instead of Worker's global Element types.
-const polling: {
-	pollChanges(options: {
-		rendered: number;
-		load(signal: AbortSignal): Promise<number>;
-		changed(): void;
-	}): () => void;
+// The browser module uses DOM types instead of the Worker's global types.
+const { pollChanges }: {
+	pollChanges(options: { rendered: number; load(signal: AbortSignal): Promise<number>; changed(): void }): () => void;
 } = await import(new URL('../../src/ui/browser/polling.ts', import.meta.url).href);
 
-test('cancelled polling retains its slot until an uncooperative load settles and ignores late snapshots', async () => {
+test('polling waits for cancelled requests to settle, ignores late snapshots and stops on a change', async () => {
 	const window = new Window();
-	let now = 0, next = 0;
-	const timers = new Map<number, { at: number; run(): void }>();
-	const originals = ['document', 'window', 'setTimeout', 'clearTimeout'].map(name =>
-		[name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
-	);
-	Object.defineProperty(globalThis, 'document', { value: window.document, configurable: true });
-	Object.defineProperty(globalThis, 'window', { value: window, configurable: true });
-	Object.defineProperty(globalThis, 'setTimeout', {
-		value: (run: () => void, delay = 0) => {
-			const id = ++next;
-			timers.set(id, { at: now + delay, run });
-			return id;
-		},
-		configurable: true,
-	});
-	Object.defineProperty(globalThis, 'clearTimeout', {
-		value: (id: number) => timers.delete(id),
-		configurable: true,
-	});
-	const advance = (milliseconds: number) => {
-		const until = now + milliseconds;
-		for (;;) {
-			const due = [...timers].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
-			if (!due) break;
-			const [id, timer] = due;
-			timers.delete(id);
-			now = timer.at;
-			timer.run();
-		}
-		now = until;
-	};
-	const visibility = (hidden: boolean) => {
-		Object.defineProperty(window.document, 'hidden', { value: hidden, configurable: true });
-		window.document.dispatchEvent(new window.Event('visibilitychange'));
-	};
-	const transition = (type: 'pagehide' | 'pageshow') => window.dispatchEvent(new window.Event(type));
+	const { document } = window;
+	const originals = ['window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+	Object.assign(globalThis, { window, document });
+	jest.useFakeTimers();
+	const advance = (ms: number) => jest.advanceTimersByTime(ms);
+	function hide(hidden: boolean) {
+		Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+		document.dispatchEvent(new window.Event('visibilitychange'));
+	}
 	const requests: { signal: AbortSignal; resolve(value: number): void }[] = [];
-	let changes = 0;
-	let stop = () => {};
+	const changed = mock();
+	hide(false);
+	const stop = pollChanges({
+		rendered: 100,
+		load(signal) {
+			const { resolve, promise } = Promise.withResolvers<number>();
+			requests.push({ signal, resolve });
+			return promise;
+		},
+		changed,
+	});
 	try {
-		visibility(false);
-		stop = polling.pollChanges({
-			rendered: 100,
-			load: signal =>
-				new Promise(resolve => {
-					requests.push({ signal, resolve });
-				}),
-			changed: () => {
-				changes++;
-			},
-		});
-		advance(5000);
-		expect(requests).toHaveLength(1);
-		const first = requests[0];
-		if (!first) throw new Error('Missing first request');
-		visibility(true);
-		expect(first.signal.aborted).toBe(true);
-		visibility(false);
-		transition('pagehide');
-		transition('pageshow');
-		advance(60_000);
-		expect(requests).toHaveLength(1);
-		first.resolve(101);
-		await Promise.resolve();
-		expect(changes).toBe(0);
-		advance(4999);
-		expect(requests).toHaveLength(1);
-		advance(1);
-		expect(requests).toHaveLength(2);
-		const second = requests[1];
-		if (!second) throw new Error('Missing second request');
-		transition('pagehide');
-		expect(second.signal.aborted).toBe(true);
-		second.resolve(200);
-		await Promise.resolve();
-		advance(60_000);
-		expect(requests).toHaveLength(2);
-		expect(changes).toBe(0);
-		transition('pageshow');
-		advance(5000);
-		expect(requests).toHaveLength(3);
-		const third = requests[2];
-		if (!third) throw new Error('Missing third request');
-		advance(20_000);
-		expect(third.signal.aborted).toBe(true);
-		advance(60_000);
-		expect(requests).toHaveLength(3);
-		third.resolve(300);
-		await Promise.resolve();
-		expect(changes).toBe(0);
-		advance(5000);
-		expect(requests).toHaveLength(4);
-		const fourth = requests[3];
-		if (!fourth) throw new Error('Missing fourth request');
-		fourth.resolve(101);
-		await Promise.resolve();
-		expect(changes).toBe(1);
-		advance(60_000);
-		expect(requests).toHaveLength(4);
+		for (const reason of ['hidden', 'pagehide', 'timeout', 'success']) {
+			const count = requests.length;
+			advance(4999);
+			expect(requests).toHaveLength(count);
+			advance(1);
+			const request = requests[count];
+			if (!request) throw new Error(`Missing request for ${reason}`);
+			if (reason === 'hidden') {
+				hide(true);
+				expect(request.signal.aborted).toBe(true);
+				hide(false);
+				window.dispatchEvent(new window.Event('pagehide'));
+				window.dispatchEvent(new window.Event('pageshow'));
+			}
+			if (reason === 'pagehide') window.dispatchEvent(new window.Event('pagehide'));
+			if (reason === 'timeout') advance(20_000);
+			const success = reason === 'success';
+			expect(request.signal.aborted).toBe(!success);
+			if (!success) advance(60_000);
+			request.resolve(101);
+			await Promise.resolve();
+			expect(changed).toHaveBeenCalledTimes(success ? 1 : 0);
+			if (success || reason === 'pagehide') advance(60_000);
+			expect(requests).toHaveLength(count + 1);
+			if (reason === 'pagehide') window.dispatchEvent(new window.Event('pageshow'));
+		}
 	} finally {
 		stop();
-		for (const [name, descriptor] of originals) {
-			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-			else Reflect.deleteProperty(globalThis, name);
+		jest.useRealTimers();
+		for (const [key, descriptor] of originals) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else Reflect.deleteProperty(globalThis, key);
 		}
 		await window.happyDOM.close();
 	}
