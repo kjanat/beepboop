@@ -204,13 +204,19 @@ export function followRelease(
 			yield* client.pause(followInterval);
 			const rows = yield* snapshot(client, followed);
 			const execution = rows.find(row => row.id === followed.execution.id);
-			const releaseExecution = rows.find(row =>
-				releaseExecutionId === undefined
-					? row.operation === releaseOperation && row.version === followed.version && row.approvedBy === startApprover
-					: row.id === releaseExecutionId
-			);
+			const prepared = execution?.preparationResult;
+			const releaseExecution = rows.find(row => {
+				if (releaseExecutionId !== undefined) return row.id === releaseExecutionId;
+				if (
+					row.operation !== releaseOperation || row.version !== followed.version || row.approvedBy !== startApprover
+				) {
+					return false;
+				}
+				if (!followed.bumped) return true;
+				if (row.started?.preparationId) return row.started.preparationId === followed.execution.id;
+				return prepared?.kind === 'via-direct-commit' && row.sourceSha === prepared.head;
+			});
 			if (!announced && execution) {
-				const prepared = execution.preparationResult;
 				if (retiredStates.includes(execution.state)) {
 					spinner.fail();
 					out.error(`Version preparation stopped: ${execution.reason ?? execution.state}`);
@@ -220,18 +226,40 @@ export function followRelease(
 				if (execution.state === 'succeeded' && prepared) {
 					announced = true;
 					if (prepared.kind === 'via-version-pr') {
-						spinner.succeed(`Version PR ${look.link(prepared.url)}`);
-						line(out, 'Merging the version PR publishes the release, and nothing asks again.');
+						const pr = `Version PR ${look.link(prepared.url)}`;
+						if (!prepared.autoMerge) {
+							spinner.succeed(pr);
+							line(out, 'Merging the version PR publishes the release, and nothing asks again.');
+							return;
+						}
+						line(out, pr);
+					} else {
+						spinner.update(
+							`Version commit ${look.sha(prepared.head)} is on ${
+								followed.defaultBranch ?? 'the default branch'
+							}. Waiting for Beepboop to see it`,
+						);
+					}
+				}
+			}
+			if (releaseExecution?.operation !== releaseOperation) {
+				if (announced && prepared?.autoMerge) {
+					const merge = prepared.autoMerge;
+					if (merge.state === 'refused') {
+						spinner.fail();
+						out.error(merge.note);
+						out.setExitCode(1);
 						return;
 					}
 					spinner.update(
-						`Version commit ${look.sha(prepared.head)} is on ${
-							followed.defaultBranch ?? 'the default branch'
-						}. Waiting for Beepboop to see it`,
+						merge.state === 'pending'
+							? 'Enabling GitHub auto-merge for the version PR'
+							: 'Waiting for GitHub to merge the version PR and Beepboop to start publication',
 					);
 				}
+				continue;
 			}
-			if (releaseExecution?.operation !== releaseOperation) continue;
+			releaseExecutionId = releaseExecution.id;
 			const sha = look.sha(releaseExecution.sourceSha);
 			if (releaseExecution.state === 'awaiting-approval') {
 				const checks = waitingCheckNames(releaseExecution);
@@ -294,7 +322,6 @@ export function followRelease(
 						}
 						line(out, chosenNote[choice]);
 						reran ||= choice === 'rerun';
-						releaseExecutionId = releaseExecution.id;
 						bars.clear();
 						started = false;
 						spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });

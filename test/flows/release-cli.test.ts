@@ -1540,10 +1540,11 @@ async function cliStarts() {
 	return repository;
 }
 
-function releaseRun(repository: Repository) {
+function releaseRun(repository: Repository, beforePush?: () => void) {
 	const steps = [
 		() => world.wait(16_000),
 		async () => {
+			beforePush?.();
 			passChecks(repository, world.github.head(repository));
 			expect((await world.push(repository)).status).toBe(202);
 			await world.wait(16_000);
@@ -2089,12 +2090,51 @@ Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, s
 	]);
 });
 
-test('release links the version PR of a started release and stops following for the merge', async () => {
+async function versionPrRepository(versionPrMerge?: 'squash') {
 	const repository = await cliStarts();
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
-	configuration.streams.main.prepare = { strategy: 'managed', versionLands: 'via-version-pr' };
+	configuration.streams.main.prepare = { strategy: 'managed', versionLands: 'via-version-pr', versionPrMerge };
 	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Bump through a PR');
 	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	return repository;
+}
+
+test('release follows an auto-merged version PR through publication on the squash commit', async () => {
+	const repository = await versionPrRepository();
+	repository.allowAutoMerge = true;
+	releaseRun(repository, () => {
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		expect(pull.autoMerge).toBe('SQUASH');
+		world.github.merge(repository, pull.number, 'squash');
+	});
+	const result = await run(['release', 'patch', '--repository', repository.name, '--yes', '--auto', '--force']);
+	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
+	const output = result.stdout.join('');
+	expect(output).toContain(`https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`);
+	expect(output).toContain('Released 1.0.1 of octo/widget');
+	expect(output).toContain('Publications');
+	const rows = await Effect.runPromise(client.call(routes.executionsList, {}));
+	const preparation = rows.find(row => row.operation === 'prepare');
+	expect(preparation?.preparationResult?.head).not.toBe(world.github.head(repository));
+	expect(rows.find(row => row.operation === 'release')).toMatchObject({
+		sourceSha: world.github.head(repository),
+		started: { preparationId: preparation?.id },
+		state: 'succeeded',
+	});
+});
+
+test('release reports why GitHub refused auto-merge instead of waiting for publication', async () => {
+	const repository = await versionPrRepository('squash');
+	spyOn(client, 'pause').mockImplementation(() => Effect.promise(() => world.wait(16_000)));
+	const result = await run(['release', 'patch', '--repository', repository.name, '--yes']);
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr.join('')).toContain('could not turn on squash auto-merge');
+	expect(repository.runs).toEqual([]);
+});
+
+test('release links the version PR of a started release and stops following for the merge', async () => {
+	const repository = await versionPrRepository();
 	spyOn(client, 'pause').mockImplementation(() => Effect.promise(() => world.wait(16_000)));
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(0);

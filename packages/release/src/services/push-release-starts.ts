@@ -136,7 +136,8 @@ export class PushReleaseStarts {
 				// Only a deliberate owner merge authorizes an edited head. A force
 				// override applies exclusively to the originally prepared revision.
 				if (merge.ownerMerge) {
-					return { sha: merge.sha, started: { via: started.via, actor: started.actor, ownerMerge: merge.ownerMerge } };
+					const { force: _force, ...reviewed } = started;
+					return { sha: merge.sha, started: { ...reviewed, ownerMerge: merge.ownerMerge } };
 				}
 			}
 			return undefined;

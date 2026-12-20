@@ -521,10 +521,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					executions.all.pipe(Effect.map(all =>
 						all.flatMap(execution => {
 							const result = execution.preparation?.result;
-							return result && execution.stream === stream && execution.version === version
-									&& execution.state === 'succeeded'
-								? [{ result, ...(execution.started ? { started: execution.started } : {}) }]
-								: [];
+							if (
+								!result || execution.stream !== stream || execution.version !== version
+								|| execution.state !== 'succeeded'
+							) return [];
+							// A squash or rebase replaces the PR head, but the preparation ID stays stable.
+							const started = execution.started && { ...execution.started, preparationId: execution.id };
+							return [{ result, ...(started && { started }) }];
 						})
 					)),
 				releaseExecutions: (stream, version) =>

@@ -81,9 +81,12 @@ shows the version bump, the wait for checks and the dispatch. Progress bars
 count the finished binary build legs, the publications and the uploaded release
 assets, and tables list each package's and each binary's outcome with links to
 the run and the GitHub release. Human output shortens commit SHAs and execution
-IDs to 12 characters; `--json` and link targets keep the full values. With a version PR, the command links the PR and
-stops, and merging it publishes the release. A failing check or a refused bump
-ends the command with exit code 1 and the reason. The command polls every 5 seconds for at most 60 minutes. After that it stops
+IDs to 12 characters. `--json` and link targets keep the full values.
+For a manual merge, the CLI prints the version PR link and exits. Merge the PR
+to publish the release. With auto-merge enabled, the CLI prints the link,
+waits for GitHub to merge the PR and follows publication. If GitHub refuses
+auto-merge, a check fails or the bump is refused, the CLI prints the reason
+and exits with code 1. The command polls every 5 seconds for at most 60 minutes. After that it stops
 following with exit code 1, and the release goes on in Beepboop. `--json` prints the started
 release and returns at once. Spinners and progress bars stay off when the
 output is not a terminal, and `NO_COLOR` turns off the colors and links.
