@@ -254,6 +254,7 @@ test.each(['registry', 'artifact'])(
 		const logged = loggedErrors();
 		await world.wait(20_000);
 		const pending = await consumer();
+		expect(pending?.reason).toContain('https://storage.test/archive');
 		expect(pending?.archives?.[0]?.observation?.match(/ECONNRESET/g)).toHaveLength(1);
 		world.advance(10 * 60_000);
 		await world.wait(1);

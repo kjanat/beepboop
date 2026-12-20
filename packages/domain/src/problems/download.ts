@@ -1,14 +1,19 @@
 import { DomainError } from '@/domain/problems/domain-error.ts';
-import { re2 } from '@/kernel/text/re2.ts';
+import { httpLinks } from '@/kernel/text/links.ts';
 
 export function retryableTransferStatus(status: number) {
 	return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
 export function downloadFailure(error: unknown, { message, problem }: DomainError, token = ''): DomainError {
-	const redact = (text: string) =>
-		(token ? text.replaceAll(token, '[REDACTED]') : text)
-			.replace(re2(/https?:\/\/\S+|\?\S+/gi), '[REDACTED]');
+	const redact = (text: string) => {
+		for (const { url, index, lastIndex } of httpLinks(text).reverse()) {
+			if (url.username || url.password || url.search || url.hash) {
+				text = text.slice(0, index) + url.origin + url.pathname + text.slice(lastIndex);
+			}
+		}
+		return token ? text.replaceAll(token, '[REDACTED]') : text;
+	};
 	const reasons: string[] = [];
 	let cause = error;
 	let keepOriginal = true;

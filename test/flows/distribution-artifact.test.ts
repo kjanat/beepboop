@@ -348,11 +348,11 @@ test('distribution downloads retain fetch and response read failures as retryabl
 	}
 });
 
-test('distribution download diagnostics omit signed URLs and credentials from logs and API errors', async () => {
-	const url = 'https://storage.test/archive?sig=private-signature&expires=123';
+test('download diagnostics retain the archive location without URL credentials or signatures', async () => {
+	const url = 'https://private-user:private-password@storage.test/archive?sig=private-signature&expires=123';
 	for (const cause of [
 		new TypeError(`connection reset ${url}`, { cause: new Error('request token private-token') }),
-		Object.assign(new TypeError('connection reset'), { url }),
+		Object.assign(new TypeError('connection reset https://storage.test/archive'), { url }),
 	]) {
 		const gateway = fixture({
 			download: new ReadableStream<Uint8Array>({ start: controller => controller.error(cause) }),
@@ -361,8 +361,8 @@ test('distribution download diagnostics omit signed URLs and credentials from lo
 			Effect.flip(gateway.downloadWorkflowArtifact(repository, 456, 'private-token', 100)),
 		);
 		const logs = Cause.pretty(Cause.fail(failure));
-		expect(failure.detail).toContain('connection reset');
-		expect(logs).toContain('connection reset');
+		expect(failure.detail).toContain('connection reset https://storage.test/archive');
+		expect(logs).toContain('connection reset https://storage.test/archive');
 		expect(failure.message).toContain('GitHub unreachable downloading workflow artifact: connection reset');
 		expect(logs + JSON.stringify(failure)).not.toMatch(/private-|[?]sig=|expires=/);
 	}
