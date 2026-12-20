@@ -65,6 +65,12 @@ function storedCredential(client: Client, out: Out, alias: string) {
 	).pipe(Effect.map(view => view.credentials.find(row => row.alias === alias && row.active)));
 }
 
+const reviewedCredential = Effect.fnUntraced(function*(client: Client, out: Out, alias: string) {
+	const stored = yield* storedCredential(client, out, alias);
+	if (!stored) return yield* Effect.fail(failure(`No active secret named ${alias}`, 'NOT_FOUND'));
+	return { expectedVersion: stored.version, expectedGeneration: stored.generation };
+});
+
 const grantFlags = {
 	ecosystem: flag.enum(['npm', 'cargo', 'crates.io']).duplicates('error').describe('Registry for this permission'),
 	access: flag.enum(['read', 'stage', 'write']).duplicates('error').describe('Registry permission'),
@@ -252,19 +258,10 @@ export const secrets = group('secrets').description('Store secret values and lis
 			.arg('new', arg.string({ pattern: credentialAliasPattern }).describe('New secret name'))
 			.action(connected((client, { args, ask, out }) =>
 				Effect.gen(function*() {
-					const stored = yield* storedCredential(client, out, args.old);
-					if (!stored) {
-						return yield* Effect.fail(failure(`No active secret named ${args.old}`, 'NOT_FOUND'));
-					}
+					const revision = yield* reviewedCredential(client, out, args.old);
 					const result = yield* client.elevatedCall(
 						routes.credentialsRename,
-						proof => ({
-							alias: args.old,
-							newAlias: args.new,
-							expectedVersion: stored.version,
-							expectedGeneration: stored.generation,
-							proof,
-						}),
+						proof => ({ alias: args.old, newAlias: args.new, ...revision, proof }),
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, result);
@@ -339,12 +336,14 @@ export const secrets = group('secrets').description('Store secret values and lis
 					});
 					if (!request.success) return yield* invalidGrant(request.error.message);
 					if (!target) {
+						const revision = yield* reviewedCredential(client, out, alias);
 						const who = `${look.pkg(repository)} (${workflowGrantUse(request.data)})`;
-						if (!out.jsonMode) line(out, `Granting ${who} access to ${look.pkg(alias)}.`);
+						const review = `Granting ${who} access to ${look.pkg(alias)} (version ${revision.expectedVersion}).`;
+						if (!out.jsonMode) line(out, review);
 						yield* client.elevatedCall(
 							routes.credentialsGrantWorkflow,
-							proof => ({ target: request.data, proof }),
-							securityKey(ask),
+							proof => ({ target: request.data, ...revision, proof }),
+							securityKey(ask, out.jsonMode ? review : undefined),
 						);
 						if (out.jsonMode) return yield* emit(out, request.data);
 						line(out, `${look.mark('published')} Granted ${look.pkg(alias)} to ${who}.`);
@@ -365,13 +364,15 @@ export const secrets = group('secrets').description('Store secret values and lis
 					if (!configuredStream.success) return yield* invalidGrant(configuredStream.error.message);
 					const binding = operations(configuredStream.data).get(operation);
 					if (!binding) return yield* invalidGrant(`No workflow configured for ${stream}/${operation}`);
+					const revision = yield* reviewedCredential(client, out, alias);
 					const source = { workflow: binding.file, ref: qualifiedRefName(binding.ref ?? target.defaultBranch) };
 					const who = `${look.pkg(target.name)} ${stream}/${operation} (${source.workflow}@${source.ref})`;
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
-					const review = `Granting ${who} access to ${look.pkg(alias)}${scope}.`;
+					const review = `Granting ${who} access to ${look.pkg(alias)} (version ${revision.expectedVersion})${scope}.`;
 					if (!out.jsonMode) line(out, review);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
+						...revision,
 						proof,
 						selection: {
 							alias,

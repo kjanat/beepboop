@@ -197,6 +197,7 @@ test('the dashboard asks for the security key only for a grant the server accept
 	const delivery: GrantDelivery = 'runtime';
 	const grant = (repositoryId: number) => (proof: string | undefined) => ({
 		proof,
+		expectedVersion: 1,
 		selection: {
 			alias: 'npm-token',
 			repositoryId,

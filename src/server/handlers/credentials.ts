@@ -146,11 +146,11 @@ export const credentialEndpoints = {
 	),
 	credentialsGrantWorkflow: elevated(
 		routes.credentialsGrantWorkflow,
-		(input, { service, adminActor }) => grantWorkflow(endpoints(service), input.target, adminActor),
+		(input, { service, adminActor }) => grantWorkflow(endpoints(service), input, adminActor),
 	),
 	credentialsGrant: elevated(
 		routes.credentialsGrant,
-		(input, { service, adminActor }) => grantCredential(endpoints(service), input.selection, adminActor),
+		(input, { service, adminActor }) => grantCredential(endpoints(service), input, adminActor),
 	),
 	grantsRevoke: elevated(
 		routes.grantsRevoke,

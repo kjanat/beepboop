@@ -13,6 +13,7 @@ const component = mutableStruct({
 });
 const alias = 'team:ci_key';
 const generation = 'c0a55c07-3843-43ed-90d9-09cb9878f853';
+const revision = { expectedVersion: 2, expectedGeneration: generation };
 const scope = { alias, ownerId: 7, repository: 'owner/*', repositoryId: null, delivery: 'runtime' };
 const policy = {
 	description: 'Publish widgets',
@@ -31,7 +32,7 @@ const html = await (await experimental_AstroContainer.create()).renderToString(d
 			keys: [{}],
 			repositories: [],
 			secrets: [
-				{ alias, version: 1, createdAt: 1 },
+				{ alias, version: 2, generation, createdAt: 1 },
 				{ alias: 'registry', version: 3, generation, createdAt: 1, policy },
 			],
 			grants: [{ ...scope, id: 'owner-grant' }, { ...scope, alias: 'registry', id: 'prior-owner-grant' }],
@@ -96,6 +97,7 @@ window.document.body.innerHTML = `\
 \t<select name="repositoryId"><option value="7" selected>owner/widget</option></select>
 \t<select name="workflow"><option value="0" selected>main / release</option></select>
 \t<input name="alias" value="">
+\t<input name="expectedVersion" value="4">
 \t<select name="delivery"><option value="runtime">Runtime</option><option value="repository" selected>Repository</option></select>
 \t<input name="secretName" value="NPM_TOKEN">
 \t<input name="environment" value="">
@@ -168,6 +170,7 @@ test('the grant form sends the decoded selection of the chosen workflow', async 
 	expect(requests).toEqual([{
 		path: '/api/credentials/grant',
 		body: {
+			expectedVersion: 4,
 			selection: {
 				stream: 'main',
 				operation: 'release',
@@ -196,7 +199,7 @@ test('a runtime grant works for every repository under an owner without release 
 	await submitted(() => reloads.length > 0, form);
 	expect(requests).toEqual([{
 		path: '/api/credentials/grant/workflow',
-		body: { target: { alias, repository: 'owner/*' } },
+		body: { ...revision, target: { alias, repository: 'owner/*' } },
 	}]);
 	expect(reloads).toEqual(['reload']);
 });
@@ -206,7 +209,10 @@ test('a runtime grant carries the chosen workflow, tag filter and environment', 
 	const target = { repository: 'owner/tools', workflow: 'ci.yml', ref: 'refs/tags/v*', environment: 'production' };
 	for (const [name, value] of Object.entries(target)) input(name, form).value = value;
 	await submitted(() => reloads.length > 0, form);
-	expect(requests).toEqual([{ path: '/api/credentials/grant/workflow', body: { target: { alias, ...target } } }]);
+	expect(requests).toEqual([{
+		path: '/api/credentials/grant/workflow',
+		body: { ...revision, target: { alias, ...target } },
+	}]);
 });
 
 test('a wildcard grant lists its scope and revokes by grant ID', async () => {
@@ -238,8 +244,8 @@ test('a GitHub secret grant requires one repository and sends the selected envir
 	const path = '/api/credentials/grant/workflow';
 	const target = { alias, repository: 'owner/tools', secretName: 'CI_TOKEN' };
 	expect(requests).toEqual([
-		{ path, body: { target: { ...target, delivery: 'environment', environment: 'production' } } },
-		{ path, body: { target: { ...target, delivery: 'repository' } } },
+		{ path, body: { ...revision, target: { ...target, delivery: 'environment', environment: 'production' } } },
+		{ path, body: { ...revision, target: { ...target, delivery: 'repository' } } },
 	]);
 });
 

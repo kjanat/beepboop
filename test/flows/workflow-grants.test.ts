@@ -366,7 +366,10 @@ test('a configured release grant does not authorize direct registry requests', a
 	await store('npm-token', 'fixture-release');
 	await secrets('grant', repo.name, 'npm-token', '--stream', 'main');
 	await store('npm-token', 'fixture-registry', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
+	const current = one((await list()).credentials.filter(row => row.active), 'active registry token');
 	const named = await admin('/api/credentials/grant', {
+		expectedVersion: current.version,
+		expectedGeneration: current.generation,
 		selection: {
 			repositoryId: repo.id,
 			stream: 'main',

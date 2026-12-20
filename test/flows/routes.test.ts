@@ -290,6 +290,7 @@ test('elevated routes check the request before they spend the security-key proof
 	await world.elevate();
 	const guidance = await refused(call(routes.credentialsGrant, {
 		proof: 'proof',
+		expectedVersion: 1,
 		selection: {
 			alias: 'unlisted',
 			repositoryId: repository.id,
@@ -310,6 +311,7 @@ test('elevated routes check the request before they spend the security-key proof
 
 	const unnamed = await refused(call(routes.credentialsGrant, {
 		proof: 'proof',
+		expectedVersion: 1,
 		selection: {
 			alias: 'npm-token',
 			repositoryId: repository.id,

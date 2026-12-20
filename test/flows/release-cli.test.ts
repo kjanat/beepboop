@@ -993,7 +993,8 @@ test('a bootstrap grant names its stream and registry without requiring a perman
 	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
 });
 
-test('secrets set and rename send the reviewed generation of a reused alias', async () => {
+test('set, grant and rename use the reviewed generation of a reused alias', async () => {
+	const repository = await seed();
 	const alias = 'build-token';
 	const updates: { path: string; body: unknown }[] = [];
 	world.network.serve(new URL(origin).host, async request => {
@@ -1020,6 +1021,12 @@ test('secrets set and rename send the reviewed generation of a reused alias', as
 	await world.elevate();
 	const rotated = await run(['secrets', 'set', alias], [true, 'rotated']);
 	expect(rotated.stderr).toEqual([]);
+	for (const flags of [[], ['--operation=release', '--delivery=repository', '--secret-name=BUILD_TOKEN']]) {
+		await world.elevate();
+		const granted = await run(['secrets', 'grant', repository.name, alias, ...flags]);
+		expect(granted.stderr).toEqual([]);
+		expect(granted.stdout.join('')).toContain('build-token (version 2)');
+	}
 	await world.elevate();
 	const renamed = await run(['secrets', 'rename', alias, 'new-build-token']);
 	expect(renamed.stderr).toEqual([]);
@@ -1253,6 +1260,23 @@ test('grant options that would drop a restriction fail before the security key p
 	expect(elevated).not.toHaveBeenCalled();
 });
 
+test('a workflow grant keeps the reviewed version through the security key prompt', async () => {
+	const alias = 'deploy';
+	await world.sealCredential(alias);
+	await world.elevate();
+	spyOn(client, 'elevated').mockImplementation(() =>
+		Effect.gen(function*() {
+			yield* client.call(routes.credentialsReplace, { alias, value: 'rotated', expectedVersion: 1, proof: 'proof' });
+			yield* Effect.promise(() => world.elevate());
+			return 'proof';
+		})
+	);
+	const result = await run(['secrets', 'grant', 'octo/*', alias]);
+	expect(result.stdout.join('')).toContain('deploy (version 1)');
+	expect(result.stderr.join('')).toContain('deploy changed since you checked it');
+	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).grants).toEqual([]);
+});
+
 test.each([{ file: 'next.yml' }, { ref: 'stable' }])(
 	'a release grant refuses a workflow change during approval: %j',
 	async change => {
@@ -1297,7 +1321,7 @@ test('an explicit release grant asks for the security key once and stores the gr
 	expect(rows.results).toEqual([{ alias: 'npm-token' }]);
 	expect(granted.stdout.join('')).toBe(
 		`\
-Granting octo/widget main/release (publish.yml@refs/heads/master) access to npm-token.
+Granting octo/widget main/release (publish.yml@refs/heads/master) access to npm-token (version 1).
 ✔ octo/widget main/release (publish.yml@refs/heads/master) can use npm-token.
 `,
 	);

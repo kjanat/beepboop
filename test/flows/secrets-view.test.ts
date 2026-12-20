@@ -70,9 +70,10 @@ describe('Workflow grants without release setup', () => {
 		const policy = { description: 'CI key', allowedIpRanges: ['192.0.2.0/24'] };
 		await save('/api/credentials/replace', { alias, value: 'sample', policy });
 		const scope = { workflow: 'ci.yml', ref: 'refs/heads/main', environment: 'production' };
-		await save('/api/credentials/grant/workflow', { target: { alias, repository, ...scope } });
+		await save('/api/credentials/grant/workflow', { target: { alias, repository, ...scope }, expectedVersion: 1 });
 		await save('/api/credentials/grant/workflow', {
 			target: { alias, repository, delivery: 'repository', secretName: 'CI_TOKEN' },
+			expectedVersion: 1,
 		});
 		const before = await page();
 		expect(before.configured).toEqual([]);

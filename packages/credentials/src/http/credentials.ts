@@ -82,9 +82,14 @@ export const replaceCredential = Effect.fnUntraced(function*(
 	};
 });
 
+interface ReviewedCredential {
+	readonly expectedVersion: number;
+	readonly expectedGeneration?: string | undefined;
+}
+
 export const renameCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	input: { alias: string; newAlias: string; expectedVersion: number; expectedGeneration?: string | undefined },
+	input: ReviewedCredential & { alias: string; newAlias: string },
 	actor: Actor,
 ) {
 	const { alias, newAlias, expectedVersion } = input;
@@ -115,10 +120,17 @@ export function deliverCredentialSecrets(endpoints: CredentialEndpoints, alias: 
 	);
 }
 
-const checkedCredential = Effect.fnUntraced(function*(credentials: CredentialStore, alias: string) {
+const checkedCredential = Effect.fnUntraced(function*(
+	credentials: CredentialStore,
+	alias: string,
+	reviewed: ReviewedCredential,
+) {
 	const current = yield* credentials.head(alias);
 	if (current.version === null) {
 		return yield* precondition('Store a value under this credential alias before granting access');
+	}
+	if (current.version !== reviewed.expectedVersion || current.generation !== (reviewed.expectedGeneration ?? null)) {
+		return yield* conflict('stale-version', `${alias} changed since you checked it; review it again`);
 	}
 	if (credentialExpired(current.policy ?? undefined, yield* Clock.currentTimeMillis)) {
 		return yield* forbidden('Replace the expired credential before granting access');
@@ -152,10 +164,11 @@ export const grantRegistry = Effect.fnUntraced(function*(
 
 export const grantWorkflow = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	target: WorkflowGrantTarget,
+	input: ReviewedCredential & { readonly target: WorkflowGrantTarget },
 	actor: Actor,
 ) {
-	const checked = yield* checkedCredential(endpoints.credentials, target.alias);
+	const { target } = input;
+	const checked = yield* checkedCredential(endpoints.credentials, target.alias, input);
 	if (
 		checked.policy?.ecosystem || legacyRegistryAlias(target.alias)
 		|| (yield* endpoints.credentials.wasRegistryAlias(target.alias))
@@ -184,9 +197,10 @@ export const grantWorkflow = Effect.fnUntraced(function*(
 
 export const grantCredential = Effect.fnUntraced(function*(
 	endpoints: CredentialEndpoints,
-	selection: GrantApproval & { readonly repositoryId: number },
+	input: ReviewedCredential & { readonly selection: GrantApproval & { readonly repositoryId: number } },
 	actor: Actor,
 ) {
+	const { selection } = input;
 	const ready = yield* endpoints.readyRepository(selection.repositoryId);
 	let grant = yield* configuredGrant(ready, selection);
 	if (grant.workflow !== selection.workflow || grant.ref !== selection.ref) {
@@ -195,7 +209,7 @@ export const grantCredential = Effect.fnUntraced(function*(
 			'Workflow changed. Review the workflow file and ref before granting access.',
 		);
 	}
-	const checked = yield* checkedCredential(endpoints.credentials, grant.alias);
+	const checked = yield* checkedCredential(endpoints.credentials, grant.alias, input);
 	if (checked.policy?.ecosystem) {
 		return yield* forbidden('Grant registry access by ecosystem, package and permission instead of naming a token');
 	}

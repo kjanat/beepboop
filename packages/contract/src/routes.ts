@@ -90,6 +90,7 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );
 const proof = Schema.optional(text);
+const reviewedCredential = { expectedVersion: id, expectedGeneration: Schema.optional(text) };
 const gateChange = {
 	repositoryId: id,
 	stream: streamNameSchema,
@@ -555,8 +556,7 @@ export const routes = {
 		request: mutableStruct({
 			alias: credentialAlias,
 			newAlias: credentialAlias,
-			expectedVersion: id,
-			expectedGeneration: Schema.optional(text),
+			...reviewedCredential,
 			proof,
 		}),
 		response: looseStruct({ renamed: Schema.Boolean }),
@@ -590,7 +590,7 @@ export const routes = {
 		path: '/api/credentials/grant/workflow',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ target: WorkflowGrantTarget, proof }),
+		request: mutableStruct({ target: WorkflowGrantTarget, ...reviewedCredential, proof }),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	credentialsGrant: route({
@@ -598,7 +598,11 @@ export const routes = {
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ selection: mutableStruct({ ...GrantApproval.fields, repositoryId: id }), proof }),
+		request: mutableStruct({
+			selection: mutableStruct({ ...GrantApproval.fields, repositoryId: id }),
+			...reviewedCredential,
+			proof,
+		}),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	grantsRevoke: route({

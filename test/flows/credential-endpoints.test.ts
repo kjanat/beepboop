@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { runAction } from '@root/test/support/actions.ts';
 import type { Reply } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { editableConfiguration, widget } from '@root/test/support/repositories.ts';
+import { editableConfiguration, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Cause, Effect, Exit, Schema } from 'effect';
@@ -58,12 +58,16 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		.toEqual(
 			missing,
 		);
-	expect(refusal(await elevated('/api/credentials/grant', { selection }))).toEqual([
+	expect(refusal(await elevated('/api/credentials/grant', { selection, expectedVersion: 1 }))).toEqual([
 		422,
 		'Store a value under this credential alias before granting access',
 	]);
 	expect(refusal(await elevated('/api/grants/revoke', { grantId: 'missing' }))).toEqual([404, 'Unknown grant']);
-	expect(refusal(await elevated('/api/credentials/grant', { selection: { ...selection, repositoryId: 999 } })))
+	expect(
+		refusal(
+			await elevated('/api/credentials/grant', { expectedVersion: 1, selection: { ...selection, repositoryId: 999 } }),
+		),
+	)
 		.toEqual([404, 'Repository is not enrolled']);
 	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toEqual({
 		id: 'proof',
@@ -86,9 +90,12 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		version: 1,
 	});
 	for (const missing of [{ workflow: undefined }, { ref: undefined }]) {
-		expect((await elevated('/api/credentials/grant', { selection: { ...selection, ...missing } })).status).toBe(400);
+		expect(
+			(await elevated('/api/credentials/grant', { expectedVersion: 1, selection: { ...selection, ...missing } }))
+				.status,
+		).toBe(400);
 	}
-	expect((await elevated('/api/credentials/grant', { selection })).body).toEqual({ granted: true });
+	expect((await elevated('/api/credentials/grant', { selection, expectedVersion: 1 })).body).toEqual({ granted: true });
 	expect((await elevated('/api/credentials/deliver-secrets', { alias: 'github:user:beepboop-by-kjanat' })).body)
 		.toEqual([]);
 	const listed = await api('/api/credentials');
@@ -97,6 +104,59 @@ test('credential endpoints refuse unknown aliases and grants and serve a namespa
 		grants: [{ alias: 'github:user:beepboop-by-kjanat', repositoryId: repository.id, delivery: 'runtime' }],
 		deliveries: [],
 	});
+});
+
+test('manual grants require a fresh review after rotation or reuse of the same version number', async () => {
+	const repository = widget(world.github);
+	const alias = 'SIGNING_KEY';
+	world.github.push(repository, {
+		'.github/beepboop.json': widgetConfiguration().replace('npm-token', alias),
+	}, 'Declare signing key');
+	world.npm.publish('widget', '1.0.0');
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	await world.sealCredential(alias);
+	const target = { alias, repository: repository.name };
+	const selection = {
+		alias,
+		repositoryId: repository.id,
+		stream: 'main',
+		operation: 'release',
+		workflow: 'publish.yml',
+		ref: 'refs/heads/master',
+		delivery: 'runtime',
+	};
+	const grants = [
+		['/api/credentials/grant', { selection }],
+		['/api/credentials/grant/workflow', { target }],
+		['/api/credentials/grant/workflow', { target: { ...target, delivery: 'repository', secretName: alias } }],
+	] as const;
+	for (const [path, request] of grants) expect((await api(path, request)).status).toBe(400);
+	const reviewAgain = async () => {
+		for (const [path, request] of grants) {
+			const response = await api(path, { ...request, expectedVersion: 1, proof: 'proof' });
+			expect(refusal(response)).toEqual([409, `${alias} changed since you checked it; review it again`]);
+		}
+		expect((await api('/api/credentials')).body).toMatchObject({ grants: [] });
+	};
+	const save = async (value: string, expectedVersion: number | null) => {
+		await world.elevate();
+		const result = await api('/api/credentials/replace', { alias, value, expectedVersion, proof: 'proof' });
+		expect(result.body).toEqual({ version: (expectedVersion ?? 0) + 1 });
+	};
+	await save('rotated', 1);
+	await world.elevate();
+	await reviewAgain();
+	const renamed = await api('/api/credentials/rename', {
+		alias,
+		newAlias: 'previous',
+		expectedVersion: 2,
+		proof: 'proof',
+	});
+	expect(renamed.body).toEqual({ renamed: true });
+	await save('new', null);
+	await world.elevate();
+	await reviewAgain();
 });
 
 test('standalone grants, owner-wide grants and GitHub copies leave release coordinators asleep', async () => {
@@ -118,7 +178,9 @@ test('standalone grants, owner-wide grants and GitHub copies leave release coord
 		{ alias, repository: configured.name, delivery: 'repository', secretName: alias },
 	]) {
 		await world.elevate();
-		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).body).toEqual({ granted: true });
+		expect((await api('/api/credentials/grant/workflow', { target, expectedVersion: 1, proof: 'proof' })).body).toEqual(
+			{ granted: true },
+		);
 	}
 	expect(world.coordinators.calls.slice(start)).toEqual([]);
 });
@@ -130,6 +192,7 @@ test('reserved registry names cannot replace a granted workflow alias', async ()
 	await world.elevate();
 	const granted = await api('/api/credentials/grant/workflow', {
 		target: { repository: 'octo/*', alias },
+		expectedVersion: 1,
 		proof: 'proof',
 	});
 	expect(granted.status).toBe(200);
@@ -231,6 +294,7 @@ jobs:
 	for (const [alias] of credentials) {
 		expect(
 			(await elevated('/api/credentials/grant', {
+				expectedVersion: 1,
 				selection: {
 					...Schema.decodeUnknownSync(GrantSelection)({
 						alias,

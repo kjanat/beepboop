@@ -1309,6 +1309,7 @@ async function grantReleaseCredential(api: Api, repository: Repository, alias: s
 	await world.elevate();
 	const granted = await api('/api/credentials/grant', {
 		proof: 'proof',
+		expectedVersion: 1,
 		selection: {
 			alias,
 			repositoryId: repository.id,
@@ -1334,7 +1335,8 @@ test('an exact workflow grant wakes a waiting release and stays usable after act
 	const grant = async (alias: string, repository: string) => {
 		await world.elevate();
 		const target = { alias, repository, workflow: 'publish.yml', ref: 'refs/heads/master' };
-		expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
+		const granted = await api('/api/credentials/grant/workflow', { target, expectedVersion: 1, proof: 'proof' });
+		expect(granted.status).toBe(200);
 	};
 	await grant('SIGNING_KEY', 'octo/*');
 	await grant('BUILD_TOKEN', 'octo/*');
@@ -1430,7 +1432,8 @@ test.each(
 			const target = { repository: repository.name, alias, ...filter };
 			await world.sealCredential(alias);
 			await world.elevate();
-			expect((await api('/api/credentials/grant/workflow', { target, proof: 'proof' })).status).toBe(200);
+			const granted = await api('/api/credentials/grant/workflow', { target, expectedVersion: 1, proof: 'proof' });
+			expect(granted.status).toBe(200);
 		} else await grantReleaseCredential(api, repository, alias);
 		const merged = world.github.push(repository, { 'package.json': manifest('widget', '1.1.0') }, 'Release 1.1.0');
 		passChecks(repository, merged.sha);

@@ -320,6 +320,7 @@ async function grant(
 			expect(
 				(await api('/api/credentials/grant', {
 					proof: 'proof',
+					expectedVersion: 1,
 					selection: {
 						alias,
 						repositoryId: repository.id,
@@ -2555,6 +2556,7 @@ async function bootstrapCrates(packages: string[]) {
 	expect(
 		(await api('/api/credentials/grant', {
 			proof: 'proof',
+			expectedVersion: 1,
 			selection: {
 				alias,
 				repositoryId: repository.id,

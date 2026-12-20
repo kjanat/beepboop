@@ -1003,18 +1003,21 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			yield* elevatedApi(routes.credentialsGrantRegistry, proof => ({ target, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'grant-workflow' || action === 'grant-copy') {
-			const { target } = yield* routeRequestFromFormOrRefusal(
+			const { expectedVersion, expectedGeneration, ...target } = data;
+			const request = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsGrantWorkflow,
-				{ target: data },
+				{ target, expectedVersion, expectedGeneration },
 				action === 'grant-copy'
 					? 'Use owner/repo for one repository and enter a valid GitHub secret name.'
 					: 'Enter a repository. Optional filters use a filename such as ci.yml and a full ref such as refs/heads/main.',
 			);
-			yield* elevatedApi(routes.credentialsGrantWorkflow, proof => ({ target, proof }), elevated(form));
+			yield* elevatedApi(routes.credentialsGrantWorkflow, proof => ({ ...request, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'grant-save') {
 			const selected = yield* selectedWorkflow(form);
-			const { selection } = yield* routeRequestFromFormOrRefusal(routes.credentialsGrant, {
+			const request = yield* routeRequestFromFormOrRefusal(routes.credentialsGrant, {
+				expectedVersion: data.expectedVersion,
+				expectedGeneration: data.expectedGeneration,
 				selection: {
 					alias: data.alias,
 					repositoryId: data.repositoryId,
@@ -1027,13 +1030,14 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					secretName: data.secretName,
 				},
 			}, 'Choose a credential, workflow and access method.');
+			const { selection } = request;
 			if (selection.delivery === 'runtime' && !selected.credentials.includes(selection.alias)) {
 				return yield* new FieldError({
 					message: 'Add this credential to the stream before fetching it during a run.',
 					fields: [yield* field(form, 'delivery')],
 				});
 			}
-			yield* elevatedApi(routes.credentialsGrant, proof => ({ selection, proof }), elevated(form));
+			yield* elevatedApi(routes.credentialsGrant, proof => ({ ...request, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'grant-revoke') {
 			if (
