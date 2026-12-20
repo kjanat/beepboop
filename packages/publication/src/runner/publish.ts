@@ -19,7 +19,7 @@ import { registryVariables } from '@/domain/publisher-auth.ts';
 import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
-import { attemptWith, awaitWith, failWith } from '@/kernel/errors/refusal.ts';
+import { attemptWith, awaitWith, errorMessage, failWith } from '@/kernel/errors/refusal.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
@@ -270,7 +270,7 @@ const retryHeader = re2(String.raw`retry-after:\s*(\d+|[A-Z][a-z]{2}${httpDate})
 
 type Report =
 	| { outcome: 'published' }
-	| { outcome: 'failed'; message: string }
+	| { outcome: 'failed'; message: string; stage?: 'credentials' }
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
 function diagnostic(output: string): string {
@@ -415,9 +415,19 @@ export function publishPackages<E>(runner: Runner<E>): Effect.Effect<LedgerEntry
 				}
 				if (!(yield* pause(claimed.until, claimed.reason))) return;
 			}
+			const environment = yield* Effect.result(publicationEnvironment(runner, pkg));
+			if (environment._tag === 'Failure') {
+				const reported = yield* report(pkg, {
+					outcome: 'failed',
+					stage: 'credentials',
+					message: `Could not resolve publication credentials: ${errorMessage(environment.failure)}`,
+				});
+				runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
+				return;
+			}
 			const { command, cwd } = publishCommand(pkg, artifact, runner.provenance);
 			runner.log(`Publishing ${pkg.name} ${pkg.version}`);
-			const result = yield* runner.run(command, { cwd, env: yield* publicationEnvironment(runner, pkg) });
+			const result = yield* runner.run(command, { cwd, env: environment.success });
 			const reported = yield* report(pkg, classify(result));
 			runner.log(`${pkg.name} ${pkg.version}: ${show(reported.entry)}`);
 		}).pipe(Effect.scoped);

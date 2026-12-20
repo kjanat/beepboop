@@ -1152,6 +1152,75 @@ test('npm and PyPI packages publish through npm and uv and verify their integrit
 	expect(Effect.runSync(Effect.result(requireAll(result.success)))._tag).toBe('Success');
 }, 60_000);
 
+test('a credential lookup failure releases the claim while independent packages publish', async () => {
+	servePypi();
+	world.npm.publish(npm, '1.0.0');
+	const { repository, api, begun } = await released(
+		{ main: [npmId, pypiId] },
+		{ ...bindingsLayout, secrets: { 'pypi-token': 'pypi-secret' } },
+	);
+	await grantWrite(api, repository, 'npm', npm);
+	await storeWriteToken(api, 'npm', 'npm-registry', [npm]);
+	const { execution, identity } = started(begun, 'main');
+	const npmPackage = `${npmId}@1.1.0`;
+	const failure = 'Registry access changed during credential selection';
+	let leaseUntil: number | undefined;
+	let verificationChecks = 0;
+	const npmRecord = async () => {
+		const ledger = await ledgerOf(repository, execution.id);
+		return defined(ledger.records.find(record => record.purl === npmPackage));
+	};
+	world.network.serve('registry.npmjs.org', request => {
+		if (leaseUntil !== undefined && new URL(request.url).pathname === `/${encodeURIComponent(npm)}/1.1.0`) {
+			verificationChecks++;
+		}
+		return world.npm.handle(request);
+	});
+	world.network.serve(new URL(world.env.APPLICATION_ORIGIN).host, async request => {
+		if (leaseUntil === undefined && new URL(request.url).pathname === '/api/workflow/credentials') {
+			const body: unknown = await request.clone().json();
+			if (isRecord(body) && body.registryToken === true && body.purl === npmPackage) {
+				const { status } = await npmRecord();
+				if (status.state !== 'claimed') throw new Error('npm credential lookup should require an active claim');
+				leaseUntil = status.leaseUntil;
+				return Response.json({ error: failure, problem: { code: 'conflict' } }, { status: 409 });
+			}
+		}
+		return world.handle(request);
+	});
+	const state: Bindings = { commands: [] };
+	const options = { run: bindings(state, '1.1.0'), credentials: { UV_PUBLISH_TOKEN: 'pypi-token' } };
+	const first = await publishing(identity, execution.id, options);
+	const record = await npmRecord();
+	expect(record.status).toMatchObject({ state: 'failed-retryable', error: expect.stringContaining(failure) });
+	if (first.result._tag === 'Failure') throw new Error(first.result.failure.message);
+	expect(first.result.success).toEqual([
+		expect.objectContaining({ purl: npmPackage, state: 'failed-retryable' }),
+		expect.objectContaining({ purl: `${pypiId}@1.1.0`, state: 'published' }),
+	]);
+	expect(state.commands.filter(entry => entry.command.startsWith('npm publish'))).toEqual([]);
+	expect(verificationChecks).toBe(0);
+
+	const run = defined(repository.runs.find(entry => entry.id === identity.runId));
+	run.attempt = 2;
+	const retried = { ...identity, attempt: 2 };
+	await begin(world, retried, execution.id, 'main', 'release');
+	const second = await publishing(retried, execution.id, options);
+	if (second.result._tag === 'Failure') throw new Error(second.result.failure.message);
+	expect(states(second.result.success)).toEqual([
+		[npmPackage, 'published'],
+		[`${pypiId}@1.1.0`, 'published'],
+	]);
+	const uploads = state.commands.filter(entry => entry.command.startsWith('npm publish'));
+	expect(uploads).toEqual([
+		expect.objectContaining({ env: expect.objectContaining({ NPM_TOKEN: 'fixture-npm-registry' }) }),
+	]);
+	const claims = (await npmRecord()).attempts.filter(attempt => attempt.event === 'claimed');
+	expect(claims).toHaveLength(2);
+	expect(defined(claims[1]).at).toBeLessThan(defined(leaseUntil));
+	expect(verificationChecks).toBeGreaterThan(0);
+}, 60_000);
+
 test('npm and PyPI versions the registries already have are reused or refused by digest', async () => {
 	servePypi();
 	world.npm.publish(npm, '1.0.0');

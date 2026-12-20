@@ -1,7 +1,8 @@
-import { Effect, Equal } from 'effect';
+import { Array as Arr, Effect, Equal } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import { githubSecretWriter } from '@/credentials/adapters/github/secret-writer.ts';
+import { coversWorkflow, missingRuntimeGrantPrefix } from '@/credentials/grant.ts';
 import type { CredentialEndpoints } from '@/credentials/http/credentials.ts';
 import {
 	deliverCredentialSecrets,
@@ -17,17 +18,20 @@ import {
 } from '@/credentials/http/credentials.ts';
 import { triageCredentialAlias, triageEvents, triageOperation, triageRefusal } from '@/credentials/triage.ts';
 import { observeMode, operations } from '@/domain/configuration/schema.ts';
+import type { WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
 import type { CredentialRequest } from '@/domain/credential-policy.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import type { Inventory } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import { forbidden, invalid, precondition } from '@/domain/problems/domain-error.ts';
+import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { isLegacyReleaseWorkflow, releaseOperation } from '@/domain/release-operation.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
+import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { checkUnpublishedPackage, unpublishedPackage } from '@/publication/registries/trusted-publisher.ts';
 import type { WorkflowContext } from '@/server/handlers/kit.ts';
 import {
@@ -40,6 +44,38 @@ import {
 } from '@/server/handlers/kit.ts';
 import { boundExecution } from '@/server/handlers/release/workflow.ts';
 
+const wakeForWorkflowGrant = Effect.fnUntraced(function*(service: AutomationService, grant: WorkflowRuntimeGrant) {
+	if (grant.repositoryId !== null) {
+		const repository = yield* service.store.repositories.get(grant.repositoryId);
+		if (repository && readiness(repository).kind === 'ready') yield* service.coordinators.wake(grant.repositoryId);
+		return;
+	}
+	const waiting = yield* service.store.awaitingApprovalMentioning(grant.alias);
+	const candidates = waiting.filter(execution => {
+		const stream = execution.configuration.streams[execution.stream];
+		if (!stream?.credentials.includes(grant.alias)) return false;
+		const prefix = missingRuntimeGrantPrefix(stream.release.workflow?.file ?? execution.workflow?.file);
+		return execution.reason?.startsWith(prefix) && execution.reason.slice(prefix.length).split(', ').includes(grant.alias);
+	});
+	const grouped = Arr.groupBy(candidates, execution => String(execution.repositoryId));
+	yield* Effect.forEach(Object.values(grouped), executions => {
+		const { repositoryId } = executions[0];
+		return Effect.gen(function*() {
+			const repository = yield* service.store.repositories.get(repositoryId);
+			if (!repository || readiness(repository).kind !== 'ready') return;
+			const matches = executions.some(execution => {
+				const stream = execution.configuration.streams[execution.stream];
+				return stream && [...operations(stream).values()].some(binding =>
+					binding.mode !== observeMode && coversWorkflow(
+						grant, repository.name, binding.file, qualifiedRefName(binding.ref ?? repository.defaultBranch),
+					)
+				);
+			});
+			if (matches) yield* service.coordinators.wake(repositoryId);
+		}).pipe(logRecovered('workflow-grant.wake.failed', { repositoryId, grantId: grant.id }));
+	}, { concurrency: ioConcurrency, discard: true });
+});
+
 function endpoints(service: AutomationService): CredentialEndpoints {
 	return {
 		gateway: service.gateway,
@@ -51,10 +87,7 @@ function endpoints(service: AutomationService): CredentialEndpoints {
 		writer: githubSecretWriter(service.gateway),
 		readyRepository: id => readyRepository(service, id, 'Repository is not enrolled'),
 		wake: repositoryId => service.coordinators.wake(repositoryId),
-		wakeIfReady: Effect.fnUntraced(function*(repositoryId: number) {
-			const repository = yield* service.store.repositories.get(repositoryId);
-			if (repository && readiness(repository).kind === 'ready') yield* service.coordinators.wake(repositoryId);
-		}),
+		wakeForWorkflowGrant: grant => wakeForWorkflowGrant(service, grant),
 	};
 }
 
@@ -77,7 +110,8 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 		const execution = yield* boundExecution(enrolled, executionId);
 		const { configuration, stream, workflow, operation } = execution;
 		const selected = execution.package ? [execution.package.id] : workflow?.publications;
-		if (!selected && operation !== releaseOperation && !isLegacyReleaseWorkflow(operation)) return;
+		// Only unbound requests may fall back to standalone registry grants.
+		if (!selected && operation !== releaseOperation && !isLegacyReleaseWorkflow(operation)) return [];
 		const { enrollment } = enrolled;
 		// Presets can change the enabled managers without changing the repository commit.
 		const canReuseInventory = enrollment.sha === execution.sourceSha

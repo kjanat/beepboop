@@ -243,14 +243,20 @@ test('a retryable response keeps the row pending and shares the retry budget acr
 	expect(await latest(notifications, id)).toMatchObject({ state: 'failed', attempts: notificationQueueMaxRetries + 1 });
 });
 
-test('the final attempt of a retryable delivery records it failed and acknowledges the message', async () => {
-	const { notifications, id, body } = await staged(async () => new Response(null, { status: 429 }));
+test.each(['network', 'http'])('a final %s failure stops after one POST', async failure => {
+	let posts = 0;
+	const { notifications, id, body } = await staged(async () => {
+		posts++;
+		if (failure === 'network') throw new Error('Offline');
+		return new Response(null, { status: 429 });
+	});
 	const message = new FakeQueueMessage(body, notificationQueueMaxRetries + 1);
 	await world.run(notifications.deliver(message));
+	expect(posts).toBe(1);
 	expect(message.decision).toEqual({ kind: 'acked' });
 	expect(await latest(notifications, id)).toMatchObject({
 		state: 'failed',
-		problem: { kind: 'http-status', status: 429 },
+		problem: failure === 'network' ? { kind: 'request-failed' } : { kind: 'http-status', status: 429 },
 	});
 });
 
@@ -412,6 +418,38 @@ test.each([undefined, 'unrelated secret', 'https://example.test/unrelated'])(
 		expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 2 });
 	},
 );
+
+test.each(['queue', 'delivery'])('a rename on the last %s attempt posts once to the moved webhook', async budget => {
+	const { id, body, notifications: prior } = await staged(async () => new Response(null, { status: 503 }));
+	const previous = budget === 'delivery' ? notificationQueueMaxRetries : 0;
+	for (let i = 0; i < previous; i++) await world.run(prior.deliver(new FakeQueueMessage(body)));
+
+	const service = await world.run(Automation);
+	const vault = service.vault();
+	const admin = { kind: 'admin', subject: adminSubject } as const;
+	const webhook = 'https://example.test/releases';
+	const version = await world.run(vault.replace('notification-url', webhook, admin));
+	const posts: string[] = [];
+	const notifications = testNotifications(world, {
+		request: async input => {
+			posts.push(String(input));
+			return delivered();
+		},
+		reveal: (alias, actor) => Effect.gen(function*() {
+			if (alias === 'notification-url') {
+				yield* service.credentials.rename(alias, 'moved-url', version, admin);
+				yield* vault.replace(alias, 'https://example.test/unrelated', admin);
+			}
+			return (yield* vault.reveal(alias, actor)).value;
+		}),
+	});
+	const message = new FakeQueueMessage(body, budget === 'queue' ? notificationQueueMaxRetries + 1 : 1);
+	await world.run(notifications.deliver(message));
+	await world.run(notifications.deliver(new FakeQueueMessage(body)));
+	expect(posts).toEqual([webhook]);
+	expect(message.decision).toEqual({ kind: 'acked' });
+	expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: previous + 1 });
+});
 
 for (const change of ['disable', 'retarget'] as const) {
 	test(`destination ${change} during credential retrieval sends nothing and retries`, async () => {
