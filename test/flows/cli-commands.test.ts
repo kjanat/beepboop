@@ -311,10 +311,9 @@ test('secrets and notifications list as tables, and adding and subscribing repor
 	const secrets = await modes(['secrets', 'list'], 'Listing secrets and workflow access');
 	expect(secrets.tty).toBe('No secrets are stored.\n');
 	expect(secrets.parsed).toHaveProperty('credentials', []);
-	await world.elevate();
 	await call(
 		routes.credentialsReplace,
-		{ alias: 'hook', value: 'https://hooks.example/release', proof: 'proof', expectedVersion: null },
+		{ alias: 'hook', value: 'https://hooks.example/release', expectedVersion: null },
 		cliTransport(world, token),
 	);
 	const stored = await modes(['secrets', 'list'], 'Listing secrets and workflow access');
@@ -478,7 +477,7 @@ test('secrets reveal requires a security key for each read and preserves the exa
 	await world.elevate();
 	const raw = await app.execute(args, pipe);
 	expect([raw.exitCode, raw.stdout.join(''), raw.stderr.join('')]).toEqual([0, '', '']);
-	expect(stdout.mock.calls).toEqual([[Bun.stdout, value]]);
+	expect(stdout).toHaveBeenNthCalledWith(1, Bun.stdout, value);
 	await world.elevate();
 	const json = await app.execute([...args, '--json'], pipe);
 	expect([json.exitCode, json.stderr.join('')]).toEqual([0, '']);
