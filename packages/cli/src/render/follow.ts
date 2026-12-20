@@ -197,13 +197,14 @@ export function followRelease(
 		};
 		let started = false;
 		let announced = !followed.bumped;
-		let releaseExecutionId = followed.releaseExecution;
+		let preparationExecutionId = followed.execution.id;
+		let releaseExecutionId = followed.releaseExecution ?? (followed.bumped ? undefined : followed.execution.id);
 		let reran = false;
 		const start = yield* Clock.monotonicTimeNanos;
 		while (Duration.isLessThan(Duration.nanos((yield* Clock.monotonicTimeNanos) - start), followLimit)) {
 			yield* client.pause(followInterval);
 			const rows = yield* snapshot(client, followed);
-			const execution = rows.find(row => row.id === followed.execution.id);
+			const execution = rows.find(row => row.id === preparationExecutionId);
 			const prepared = execution?.preparationResult;
 			const releaseExecution = rows.find(row => {
 				if (releaseExecutionId !== undefined) return row.id === releaseExecutionId;
@@ -212,8 +213,7 @@ export function followRelease(
 				) {
 					return false;
 				}
-				if (!followed.bumped) return true;
-				if (row.started?.preparationId) return row.started.preparationId === followed.execution.id;
+				if (row.started?.preparationId) return row.started.preparationId === preparationExecutionId;
 				return prepared?.kind === 'via-direct-commit' && row.sourceSha === prepared.head;
 			});
 			if (!announced && execution) {
@@ -257,6 +257,24 @@ export function followRelease(
 							: 'Waiting for GitHub to merge the version PR and Beepboop to start publication',
 					);
 				}
+				continue;
+			}
+			const correction = releaseExecution.changelogPreparationId;
+			if (correction) {
+				preparationExecutionId = correction;
+				releaseExecutionId = undefined;
+				announced = false;
+				started = false;
+				bars.clear();
+				const link = look.link(
+					new URL(
+						`/executions?execution=${encodeURIComponent(correction)}#${encodeURIComponent(correction)}`,
+						client.origin,
+					).href,
+					look.id(correction),
+				);
+				line(out, `Reconciling the changelog · preparation ${link}`);
+				spinner.update(`Waiting for changelog preparation ${link}`);
 				continue;
 			}
 			releaseExecutionId = releaseExecution.id;
