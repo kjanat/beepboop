@@ -8,7 +8,7 @@ inputs:
       Repository token string.
       Example on the action step:
         with:
-          token: <repository-token>
+          token: &#36;{{ steps.repo-token.outputs.token }}
     required: false
   execution-id:
     description: |-
@@ -17,7 +17,7 @@ inputs:
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: <execution-id>
+          execution-id: &#36;{{ inputs.beepboop_execution_id }}
     required: false
   service:
     description: |-

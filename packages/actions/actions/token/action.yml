@@ -88,7 +88,7 @@ inputs:
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: <execution-id>
+          execution-id: &#36;{{ inputs.beepboop_execution_id }}
   purpose:
     description: |-
       Optional purpose for Actions publication or a registered tagged GitHub release

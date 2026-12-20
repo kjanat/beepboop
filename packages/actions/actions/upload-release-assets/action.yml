@@ -8,7 +8,7 @@ inputs:
       Repository token string.
       Example on the action step:
         with:
-          token: <repository-token>
+          token: &#36;{{ steps.repo-token.outputs.token }}
     required: false
   release-id:
     description: |-
@@ -17,7 +17,7 @@ inputs:
       Numeric ID as a string.
       Example on the action step:
         with:
-          release-id: <draft-release-id>
+          release-id: &#36;{{ steps.draft.outputs.release-id }}
     required: true
   assets:
     description: |-
@@ -54,7 +54,7 @@ inputs:
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: <execution-id>
+          execution-id: &#36;{{ inputs.beepboop_execution_id }}
   service:
     description: |-
       Beepboop service origin. Empty uses https://beepboop.kjanat.dev
