@@ -10,5 +10,5 @@ function operationFrom(raw: unknown): Operation {
 	return operation;
 }
 
-export const operationFlag = flag.custom(operationFrom);
+export const operationFlag = flag.custom(operationFrom).alias('o');
 export const operationArg = arg.custom(operationFrom);

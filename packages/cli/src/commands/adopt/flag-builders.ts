@@ -24,12 +24,12 @@ import {
 } from '@/domain/setup-terms.ts';
 
 export const describedSetupFlags = {
-	stream: flag.string().describe('Stream to configure if the repository has several').group('Package'),
+	stream: flag.string().alias('s').describe('Release stream to configure').group('Package'),
 	package: flag.array(flag.string()).complete(packageCandidates).describe(
-		'Package name or package URL',
+		'Package name or versionless package URL, such as pkg:npm/widget',
 	).group('Package'),
 	'must-publish': flag.array(flag.string()).complete(packageCandidates).describe(
-		'Required publication (defaults to --package)',
+		'Package that must publish, by name or versionless package URL (defaults to --package)',
 	).group('Package'),
 	'version-scope': flag.enum(versionScopes).describe(versionScopeQuestion).group('Release policy').advanced(),
 	'start-from': flag.array(flag.enum(configurableStarts)).describe(startFromQuestion).group('Release policy')
@@ -46,7 +46,9 @@ export const describedSetupFlags = {
 	'version-files': flag.string().describe('Version files as JSON').group('Configuration').advanced(),
 	'companion-module': flag.array(flag.string()).describe('Go module to tag alongside the release').group('Package')
 		.advanced(),
-	bootstrap: flag.string().describe('First-publication grants as a JSON array of {operation, manager, alias}').group(
+	'first-publication': flag.string().alias('bootstrap', { hidden: true }).describe(
+		'First-publication grants as a JSON array of {operation, manager, alias}',
+	).group(
 		'Configuration',
 	).advanced(),
 	observe: flag.string().describe('Observed workflows as JSON').group('Configuration').advanced(),
@@ -62,7 +64,8 @@ export const describedSetupFlags = {
 		.advanced(),
 	'prepare-commands': flag.string().describe('Bash commands of the preparation job').group('Preparation').advanced(),
 	'prepare-publication-steps': flag.string().describe('Publication steps as JSON').group('Preparation').advanced(),
-	'prepare-credentials': flag.string().describe('Credentials as JSON').group('Preparation').advanced(),
+	'prepare-credentials': flag.string().describe('JSON object mapping environment variables to credential aliases')
+		.group('Preparation').advanced(),
 	'release-file': flag.string().describe('Release workflow file').group('Publication').advanced(),
 	'release-job': flag.string().describe('Job in the release workflow').group('Publication').advanced(),
 	'release-existing-triggers': flag.enum(existingTriggersChoices).describe(
@@ -72,7 +75,8 @@ export const describedSetupFlags = {
 		.advanced(),
 	'release-commands': flag.string().describe('Bash commands of the release job').group('Publication').advanced(),
 	'release-publication-steps': flag.string().describe('Publication steps as JSON').group('Publication').advanced(),
-	'release-credentials': flag.string().describe('Credentials as JSON').group('Publication').advanced(),
+	'release-credentials': flag.string().describe('JSON object mapping environment variables to credential aliases')
+		.group('Publication').advanced(),
 	'release-tag-prefix': flag.string().describe('Version tag prefix of the release workflow').group('Publication')
 		.advanced(),
 	'promote-file': flag.string().deprecated('Use --release-file').group('Legacy').advanced(),
@@ -90,7 +94,8 @@ export const describedSetupFlags = {
 		'Binary to build for the GitHub release',
 	).group('Binary').advanced(),
 	target: flag.array(flag.enum(binaryTargets)).describe('Target platform').group('Binary').advanced(),
-	'actions-revision': flag.string().default('v1').describe('Actions version tag or full commit').group('Configuration').advanced(),
+	'actions-revision': flag.string().default('v1').describe('Actions version tag or full commit').group('Configuration')
+		.advanced(),
 };
 
 export const setupFlagsWithoutEffect = {

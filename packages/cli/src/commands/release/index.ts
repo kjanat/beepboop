@@ -2,7 +2,7 @@ import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { arg, flag, wasExplicit } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
-import { base, connected } from '@/cli/command.ts';
+import { base, connected, repositoryFlag } from '@/cli/command.ts';
 import type { ReleaseOptions } from '@/cli/commands/release/review.ts';
 import {
 	decodeRelease,
@@ -138,7 +138,7 @@ function releaseRepository(
 				prompted(() =>
 					ask({
 						kind: 'select',
-						message: 'What version should be released?',
+						message: 'Release version or bump',
 						choices: [
 							{ value: 'patch', label: 'Patch: fixes and small changes' },
 							{ value: 'minor', label: 'Minor: new features' },
@@ -236,7 +236,7 @@ function releaseRepository(
 		) return out.log(started ? 'Release start cancelled.' : 'Release preparation cancelled.');
 		const execution = yield* step(
 			out,
-			started ? 'Starting the release' : publishes ? 'Creating the release execution' : 'Preparing the release',
+			started ? 'Starting the release' : publishes ? 'Queuing publication' : 'Queuing version preparation',
 			client.call(routes.releasesPrepare, {
 				...request,
 				sourceSha: summary.sourceSha,
@@ -309,7 +309,7 @@ function releaseRepository(
 	});
 }
 
-export const releaseCommand = base('release', 'Preview and start a release from the default branch')
+export const releaseCommand = base('release', 'Plan a release, then prepare its version or start publication')
 	.details(
 		'Review packages and version changes before confirming. The stream can open a version PR, commit directly or publish an existing version. Some streams only prepare the version. Use --dry-run to preview without making changes.',
 	)
@@ -317,28 +317,42 @@ export const releaseCommand = base('release', 'Preview and start a release from 
 	.example('beepboop release minor --merge squash')
 	.example('beepboop release 1.2.0')
 	.arg('version', arg.string().optional().describe('patch, minor, major or an explicit semantic version'))
-	.flag('repository', flag.string().describe('Repository (defaults to the current Git remote)').group('Release'))
+	.flag(
+		'release-version',
+		flag.string().alias('r').describe('Release version or bump (patch, minor, major)').group('Release'),
+	)
+	.flag('repository', repositoryFlag.describe('Repository (defaults to the current Git remote)').group('Release'))
 	.flag('stream', streamNameFlag.describe('Select a stream if several exist').group('Release'))
-	.flag('dry-run', flag.boolean().default(false).describe('Preview without publishing or preparing').group('Release'))
-	.flag('yes', flag.boolean().default(false).describe('Skip confirmation after the preview').group('Release'))
+	.flag(
+		'dry-run',
+		flag.boolean().alias('n').default(false).describe('Show the release plan without making changes').group('Release'),
+	)
+	.flag(
+		'yes',
+		flag.boolean().alias('y').default(false).describe('Skip confirmation after the preview').group('Release'),
+	)
 	.flag(
 		'force',
-		flag.boolean().default(false).describe(
+		flag.boolean().alias('f').default(false).describe(
 			'Skip confirmation and publish without waiting for commit checks, signature or package metadata. Restarts a stopped release.',
 		).group('Release'),
 	)
 	.flag('auto', flag.boolean().negatable().describe('Enable or disable GitHub auto-merge').group('Version PR'))
 	.flag('merge', flag.enum(autoMergeMethods).describe('Auto-merge with this method').group('Version PR'))
-	.action(connected((client, { flags, args, ask, out, sources }) =>
-		releaseRepository(
-			client,
-			{
-				...flags,
-				dryRun: flags['dry-run'],
-				version: args.version,
-				auto: wasExplicit(sources.flags.auto) ? flags.auto : undefined,
-			},
-			ask,
-			out,
-		)
-	));
+	.action(
+		connected((client, { flags, args, ask, out, sources }) =>
+			args.version && flags['release-version'] && args.version !== flags['release-version']
+				? Effect.fail(failure('Choose one release version or bump', 'INVALID_FLAGS'))
+				: releaseRepository(
+					client,
+					{
+						...flags,
+						dryRun: flags['dry-run'],
+						version: flags['release-version'] ?? args.version,
+						auto: wasExplicit(sources.flags.auto) ? flags.auto : undefined,
+					},
+					ask,
+					out,
+				)
+		),
+	);

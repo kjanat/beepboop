@@ -61,7 +61,7 @@ beforeEach(async () => {
 });
 const run = (args: string[], answers?: unknown[]) => runCli(['repositories', ...args], answers);
 
-const proposalPrompt = 'Setup proposal';
+const proposalPrompt = 'Setup plan';
 
 function defaults(
 	overrides: Record<string, string> = {},
@@ -604,7 +604,7 @@ test('scripted adoption previews choices and applies only the saved review, refu
 	expect(repository.pulls).toHaveLength(0);
 	const invalid = await run(['adopt', repository.name, '--apply', '--choices', choices]);
 	expect(invalid.exitCode).not.toBe(0);
-	expect(invalid.stderr.join('')).toContain('--apply needs --plan');
+	expect(invalid.stderr.join('')).toContain('--apply needs --setup-plan');
 	const foreign = await run(['adopt', 'octo/other', '--plan', output, '--apply']);
 	expect(foreign.exitCode).not.toBe(0);
 	expect(foreign.stderr.join('')).toContain('another repository');
@@ -789,7 +789,9 @@ test('a saved preview prints the proposal and how to apply it', async () => {
 	expect(result.stderr.join('')).toBe('');
 	expect(result.exitCode).toBe(0);
 	expectProposal(result.stdout.join(''), world.github.head(repository));
-	expect(result.stdout.join('')).toContain(`Open the setup PR with: beepboop adopt octo/lint --plan ${output} --apply`);
+	expect(result.stdout.join('')).toContain(
+		`Open the setup PR with: beepboop adopt octo/lint --setup-plan ${output} --apply`,
+	);
 	expect(repository.pulls).toHaveLength(0);
 	await applyReview(repository.name, output);
 	expect(repository.pulls).toHaveLength(1);
@@ -956,7 +958,7 @@ test('a saved plan with the earlier choice names applies and warns about each na
 	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
 	expect(applied.stderr.join('')).toContain(
-		`--plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
+		`--setup-plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
 	);
 });
 
@@ -970,8 +972,12 @@ test('a saved plan with the earlier plan field names applies and warns about eac
 	await Bun.write(output, JSON.stringify({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }));
 	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
-	expect(applied.stderr.join('')).toContain(`--plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`);
-	expect(applied.stderr.join('')).toContain(`--plan ${output}: adoption is deprecated. Use releasePlanMarkdownLines.`);
+	expect(applied.stderr.join('')).toContain(
+		`--setup-plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`,
+	);
+	expect(applied.stderr.join('')).toContain(
+		`--setup-plan ${output}: adoption is deprecated. Use releasePlanMarkdownLines.`,
+	);
 	const parsed = await Effect.runPromise(
 		parseSetupPlanInput({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }),
 	);
@@ -1036,7 +1042,7 @@ test('JSON adoption previews without prompting and help exposes adopt and the se
 		const help = await run([command, '--help']);
 		expect(help.exitCode).toBe(0);
 		expect(help.stdout.join('')).toContain('--choices');
-		expect(help.stdout.join('')).toContain('--plan');
+		expect(help.stdout.join('')).toContain('--setup-plan');
 	}
 });
 

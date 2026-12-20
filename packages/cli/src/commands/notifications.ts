@@ -2,13 +2,13 @@ import { arg, flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { Client } from '@/cli/client/api.ts';
 import { base, connected, runCommand } from '@/cli/command.ts';
+import { notificationPackage, notificationPackageUrl } from '@/cli/package-reference.ts';
 import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure } from '@/cli/render/output.ts';
 import { notificationTable } from '@/cli/render/views.ts';
 import { routes } from '@/contract/routes.ts';
 import { credentialAliasPattern } from '@/domain/credential-names.ts';
 import { notificationKinds } from '@/domain/notification-kinds.ts';
-import { parseWatchedPackage, watchedPackagePattern } from '@/domain/watched-registries.ts';
 
 export const notifications = group('notifications').description('Send package releases to Slack and HTTPS webhooks')
 	.command(
@@ -29,7 +29,7 @@ export const notifications = group('notifications').description('Send package re
 		),
 	)
 	.command(
-		base('add', 'Add a destination that posts to the URL stored in a secret')
+		base('add', 'Add a notification destination using a stored webhook credential')
 			.flag(
 				'name',
 				flag.string().prompt({ kind: 'input', message: 'Destination name' }).required().describe(
@@ -37,18 +37,21 @@ export const notifications = group('notifications').description('Send package re
 				),
 			)
 			.flag(
-				'kind',
-				flag.enum(notificationKinds).prompt({ kind: 'select', message: 'Destination type' }).required().describe(
-					'How to send notifications',
+				'type',
+				flag.enum(notificationKinds).alias('kind', { hidden: true }).prompt({
+					kind: 'select',
+					message: 'Destination type',
+				}).required().describe(
+					'Notification destination type',
 				),
 			)
 			.flag(
-				'secret',
-				flag.string({ pattern: credentialAliasPattern }).prompt({
+				'credential',
+				flag.string({ pattern: credentialAliasPattern }).alias('secret', { hidden: true }).prompt({
 					kind: 'input',
-					message: 'Secret holding the webhook URL',
+					message: 'Credential alias for the webhook URL',
 				})
-					.required().describe('Alias of the stored webhook URL'),
+					.required().describe('Credential alias for the webhook URL'),
 			)
 			.flag(
 				'subscribe-new',
@@ -59,12 +62,12 @@ export const notifications = group('notifications').description('Send package re
 					const look = lookOf(out);
 					const { id } = yield* step(
 						out,
-						`Adding the ${flags.kind} destination ${look.heading(flags.name)}`,
+						`Adding the ${flags.type} destination ${look.heading(flags.name)}`,
 						client.call(routes.notificationsSave, {
 							destination: {
 								name: flags.name,
-								kind: flags.kind,
-								credential: flags.secret,
+								kind: flags.type,
+								credential: flags.credential,
 								subscribeNew: flags['subscribe-new'],
 								enabled: true,
 							},
@@ -81,32 +84,35 @@ export const notifications = group('notifications').description('Send package re
 			.arg('destination', arg.string().describe('Destination ID from notifications list'))
 			.arg(
 				'package',
-				arg.string({ pattern: watchedPackagePattern }).describe('Package as registry:name, for example npm:svgo'),
+				arg.string().describe('Versionless npm or JSR package URL, such as pkg:npm/svgo'),
 			)
 			.action(({ flags, args, out }) =>
 				runCommand(out)(Effect.gen(function*() {
-					const watched = parseWatchedPackage(args.package);
+					const watched = notificationPackage(args.package);
 					if (!watched) {
-						return yield* Effect.fail(failure('Name the package as npm:name or jsr:@scope/name', 'INVALID_PACKAGE'));
+						return yield* Effect.fail(
+							failure('Use a versionless npm or JSR package URL, such as pkg:npm/svgo', 'INVALID_PACKAGE'),
+						);
 					}
 					const { registry, name } = watched;
+					const packageUrl = notificationPackageUrl(watched);
 					const client = yield* Client.at(flags.server);
 					const look = lookOf(out);
 					yield* step(
 						out,
-						`Subscribing ${look.id(args.destination)} to ${look.pkg(args.package)}`,
+						`Subscribing ${look.id(args.destination)} to ${look.pkg(packageUrl)}`,
 						client.call(routes.notificationsSubscription, {
 							destinationId: args.destination,
 							registry,
 							name,
 							subscribed: true,
 						}),
-						() => `Subscribed to ${look.pkg(args.package)}`,
+						() => `Subscribed to ${look.pkg(packageUrl)}`,
 					);
 					if (out.jsonMode) return yield* emit(out, { destination: args.destination, registry, name });
 					line(
 						out,
-						`${look.mark('published')} Subscribed ${look.id(args.destination)} to ${look.pkg(`${registry}:${name}`)}.`,
+						`${look.mark('published')} Subscribed ${look.id(args.destination)} to ${look.pkg(packageUrl)}.`,
 					);
 				}))
 			),

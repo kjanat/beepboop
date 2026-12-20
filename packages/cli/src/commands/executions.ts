@@ -2,7 +2,7 @@ import type { CLIError } from '@kjanat/dreamcli';
 import { arg, group as dreamGroup, flag } from '@kjanat/dreamcli';
 import { Deferred, Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
-import { base, connected, renamedCommandNotice } from '@/cli/command.ts';
+import { base, connected, renamedCommandNotice, repositoryFlag } from '@/cli/command.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { operationArg, operationFlag } from '@/cli/operation-flag.ts';
 import { followInterval, followRelease } from '@/cli/render/follow.ts';
@@ -100,7 +100,7 @@ function serverFilter(repository: string | undefined, filters: ExecutionListFilt
 function publishCommand(group: ExecutionsGroupName, name: string) {
 	return subcommand(group, name, 'publish', 'Publish a release waiting for you, from the exact reviewed source commit')
 		.arg('id', executionId)
-		.flag('source-sha', publishedSha.describe('Reviewed commit SHA, full or at least 7 characters'))
+		.flag('source-sha', publishedSha.describe('Reviewed source commit SHA, full or at least 7 characters'))
 		.interactive(({ flags }) => ({
 			'source-sha': flags['source-sha'] === undefined && {
 				kind: 'input',
@@ -110,7 +110,7 @@ function publishCommand(group: ExecutionsGroupName, name: string) {
 		.details('While checks run, press q to detach, Ctrl+C to cancel, or f to force publication.')
 		.flag(
 			'force',
-			flag.boolean().default(false).describe('Publish even when the signature or checks fail or are running'),
+			flag.boolean().alias('f').default(false).describe('Bypass signature and commit checks for this execution'),
 		)
 		.flag('detach', flag.boolean().default(false).describe('Leave approval queued when checks are running'))
 		.action(connected(Effect.fnUntraced(function*(client, { flags, args, out }) {
@@ -221,7 +221,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				)
 				.flag(
 					'repository',
-					flag.string().env('BEEPBOOP_REPOSITORY').describe(
+					repositoryFlag.env('BEEPBOOP_REPOSITORY').describe(
 						'Repository: name, owner/name or GitHub URL; default the checkout',
 					),
 				)
@@ -232,8 +232,11 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				.flag('stream', streamNameFlag.describe('Only this release stream'))
 				.flag('operation', operationFlag.describe('Only this operation, such as prepare or release'))
 				.flag('state', flag.array(flag.enum(executionStates)).describe('Only these states; repeat it'))
-				.flag('release-version', flag.string().describe('Only this version'))
-				.flag('limit', flag.number().int().min(1).max(200).describe('Show at most this many executions, 1 to 200'))
+				.flag('release-version', flag.string().alias('r').describe('Filter by release version'))
+				.flag(
+					'limit',
+					flag.number().alias('l').int().min(1).max(200).describe('Show at most this many executions, 1 to 200'),
+				)
 				.flag('full', flag.boolean().default(false).describe('With --json, print whole records instead of the summary'))
 				.action(connected((client, { flags, out }) =>
 					Effect.gen(function*() {
@@ -287,7 +290,7 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				)),
 		)
 		.command(
-			subcommand(group, 'cancel', 'cancel', 'Cancel an execution and its running workflow run')
+			subcommand(group, 'cancel', 'cancel', 'Cancel a Beepboop execution and its active GitHub workflow run')
 				.arg('id', executionId)
 				.action(connected((client, { args, out }) =>
 					Effect.gen(function*() {
@@ -321,14 +324,14 @@ function executionsGroup(group: ExecutionsGroupName, description: string) {
 				group,
 				'recover',
 				'recover',
-				'Sync a run with GitHub, retry it or run the latest workflow',
+				'Recover a Beepboop execution by reconciling, retrying or redispatching its GitHub workflow',
 			)
 				.details(
 					[
-						'`reconcile` checks GitHub for updates. `retry` reruns failed jobs or starts a new run.',
+						'`reconcile` reads the existing GitHub workflow run. `retry` reruns failed GitHub jobs or starts a workflow run if needed.',
 						'`redispatch` runs the latest workflow on the original release commit. The workflow must check out `sourceSha` from `actions/begin`.',
 						'For unpublished releases with conflicting tags, `redispatch-anyway` leaves tags on their current commits. Use `redispatch-retag --tag-snapshot SNAPSHOT` to move them at publication. Copy `problem.actual` from the conflict response with `--json`.',
-						'The CLI follows releases. For other tasks, it prints the current status and exits.',
+						'Follows a redispatched versioned release in a terminal. Otherwise prints the current status and exits.',
 					].join('\n\n'),
 				)
 				.example('beepboop executions recover EXECUTION_ID --action retry', 'Re-run the failed jobs')

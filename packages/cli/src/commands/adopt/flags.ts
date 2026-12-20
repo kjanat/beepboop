@@ -76,6 +76,7 @@ const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>
 	name: ['stream'],
 	packages: ['package'],
 	companionModules: ['companion-module'],
+	bootstrap: ['first-publication'],
 	mustPublish: ['must-publish', 'required'],
 	versionScope: ['version-scope', 'versioning'],
 	startFrom: ['start-from', 'start'],

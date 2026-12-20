@@ -8,25 +8,29 @@ import { routes } from '@/contract/routes.ts';
 
 export const repositories = group('repositories').alias('repo').description('Inspect and configure repository releases')
 	.command(
-		adoptCommand('adopt', 'Propose release setup for a repository and open the setup PR', repositoryArg).alias('setup'),
+		adoptCommand('adopt', 'Plan repository release setup and open or refresh the setup PR', repositoryArg).alias(
+			'setup',
+		),
 	)
 	.command(
-		base('list', 'List enrolled repositories').action(connected((client, { out }) =>
-			Effect.gen(function*() {
-				yield* repositoryTable(
-					out,
-					yield* step(
+		base('list', 'List repositories enrolled in Beepboop').action(
+			connected((client, { out }) =>
+				Effect.gen(function*() {
+					yield* repositoryTable(
 						out,
-						'Listing enrolled repositories',
-						client.call(routes.repositoriesList, {}),
-						rows => `${rows.length} ${rows.length === 1 ? 'repository' : 'repositories'}`,
-					),
-				);
-			})
-		)),
+						yield* step(
+							out,
+							'Listing enrolled repositories',
+							client.call(routes.repositoriesList, {}),
+							rows => `${rows.length} ${rows.length === 1 ? 'repository' : 'repositories'}`,
+						),
+					);
+				})
+			),
+		),
 	)
 	.command(
-		repository('show', 'Show repository configuration, packages and workflows').action(
+		repository('show', 'Show the stored repository inspection and release configuration').action(
 			connected((client, { args, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);
@@ -44,7 +48,7 @@ export const repositories = group('repositories').alias('repo').description('Ins
 		),
 	)
 	.command(
-		repository('discover', 'Inspect a repository installed on the Beepboop GitHub App').action(
+		repository('inspect', 'Inspect the default branch and enroll the repository in Beepboop').alias('discover').action(
 			connected((client, { args, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);

@@ -123,7 +123,7 @@ test('resolve asks for the owner when two enrolled repositories share a name', a
 	const missing = await failure(repositories.resolve('gadget'));
 	expect([missing.problem.code, missing.message]).toEqual([
 		'not-found',
-		'Repository gadget is not enrolled; run beepboop repositories discover gadget',
+		'Repository gadget is not enrolled; run beepboop repositories inspect gadget',
 	]);
 });
 

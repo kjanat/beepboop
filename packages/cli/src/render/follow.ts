@@ -173,7 +173,7 @@ export function followRelease(
 		const look = lookOf(out);
 		let spinner = out.spinner(
 			followed.bumped
-				? `Applying the ${look.version(followed.version)} version bump`
+				? `Preparing version ${look.version(followed.version)}`
 				: `Starting the release of ${look.version(followed.version)}`,
 			{ concurrent: true },
 		);
@@ -213,7 +213,7 @@ export function followRelease(
 				const prepared = execution.preparationResult;
 				if (retiredStates.includes(execution.state)) {
 					spinner.fail();
-					out.error(`The version bump stopped: ${execution.reason ?? execution.state}`);
+					out.error(`Version preparation stopped: ${execution.reason ?? execution.state}`);
 					out.setExitCode(1);
 					return;
 				}

@@ -39,21 +39,28 @@ function parsePlan(value: unknown): Effect.Effect<SetupPlanInput, CLIError> {
 function setupRepository(
 	client: Client,
 	repository: string,
-	flags: Readonly<Record<string, unknown>> & { choices?: string; plan?: string; apply: boolean; output?: string },
+	flags: Readonly<Record<string, unknown>> & {
+		choices?: string;
+		'setup-plan'?: string;
+		apply: boolean;
+		output?: string;
+	},
 	ask: Ask,
 	out: Out,
 ): Effect.Effect<void, CLIError> {
 	return Effect.gen(function*() {
 		const look = lookOf(out);
 		const given = yield* readSetupFlags(flags);
-		if (flags.plan) {
+		if (flags['setup-plan']) {
 			if (!flags.apply || flags.choices || given) {
 				return yield* Effect.fail(
-					failure('Use --plan with --apply, without --choices or setup flags', 'INVALID_FLAGS'),
+					failure('Use --setup-plan with --apply, without --choices or setup flags', 'INVALID_FLAGS'),
 				);
 			}
-			const { plan: reviewed, deprecatedKeys } = yield* parsePlan(yield* readJson(flags.plan));
-			for (const warning of deprecatedSetupChoiceWarnings(`--plan ${flags.plan}`, deprecatedKeys)) out.warn(warning);
+			const { plan: reviewed, deprecatedKeys } = yield* parsePlan(yield* readJson(flags['setup-plan']));
+			for (const warning of deprecatedSetupChoiceWarnings(`--setup-plan ${flags['setup-plan']}`, deprecatedKeys)) {
+				out.warn(warning);
+			}
 			const requested = yield* repositoryReference(repository).pipe(
 				Effect.mapError(error => failure(error.message, 'INVALID_REPOSITORY')),
 			);
@@ -82,7 +89,9 @@ function setupRepository(
 			return;
 		}
 		if (flags.apply) {
-			return yield* Effect.fail(failure('--apply needs --plan pointing to a reviewed preview', 'PLAN_REQUIRED'));
+			return yield* Effect.fail(
+				failure('--apply needs --setup-plan pointing to a reviewed setup plan', 'PLAN_REQUIRED'),
+			);
 		}
 		const initial = yield* step(
 			out,
@@ -139,7 +148,7 @@ function setupRepository(
 					|| !structurallyEqual(updated.edits, plan.edits)
 					|| !structurallyEqual(updated.bootstrapOffers, plan.bootstrapOffers)
 				) {
-					return yield* Effect.fail(failure('The setup proposal changed. Preview it again.', 'PLAN_MISMATCH'));
+					return yield* Effect.fail(failure('The setup plan changed. Preview it again.', 'PLAN_MISMATCH'));
 				}
 				plan = updated;
 			}
@@ -158,13 +167,13 @@ function setupRepository(
 			if (output) {
 				yield* Effect.tryPromise({
 					try: () => Bun.write(output, `${JSON.stringify(readablePlan(plan), null, 2)}\n`),
-					catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
+					catch: () => failure('Could not write setup plan', 'OUTPUT_FAILED'),
 				});
 			}
 			if (out.jsonMode) return yield* emit(out, readablePlan(plan));
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);
-			if (output) return out.log(`Open the setup PR with: beepboop adopt ${repository} --plan ${output} --apply`);
+			if (output) return out.log(`Open the setup PR with: beepboop adopt ${repository} --setup-plan ${output} --apply`);
 			if (!plan.edits.length) return out.log('Release setup already matches.');
 			return yield* open(plan);
 		}
@@ -176,7 +185,7 @@ function setupRepository(
 					unprompted(
 						prompted(() => ask({
 							kind: 'select',
-							message: 'Setup proposal',
+							message: 'Setup plan',
 							choices: [
 								{ value: 'open', label: initial.setupHead ? 'Refresh setup PR' : 'Open setup PR' },
 								{ value: 'customize', label: 'Customize setup' },
@@ -211,14 +220,14 @@ function setupRepository(
 		if (output) {
 			yield* Effect.tryPromise({
 				try: () => Bun.write(output, `${JSON.stringify(readablePlan(plan), null, 2)}\n`),
-				catch: () => failure('Could not write setup preview', 'OUTPUT_FAILED'),
+				catch: () => failure('Could not write setup plan', 'OUTPUT_FAILED'),
 			});
 		}
 		if (out.jsonMode) return yield* emit(out, readablePlan(plan));
 		if (output) {
 			describe(plan);
 			if (plan.blockers.length) return out.setExitCode(1);
-			return out.log(`Open the setup PR with: beepboop adopt ${repository} --plan ${output} --apply`);
+			return out.log(`Open the setup PR with: beepboop adopt ${repository} --setup-plan ${output} --apply`);
 		}
 		describeSetup(out, plan, true);
 		if (plan.blockers.length) return out.setExitCode(1);
@@ -244,10 +253,17 @@ export const adoptCommand = (
 			'See --help=all or choose --help=policy, --help=prepare, --help=release, --help=binaries or --help=config.',
 		)
 		.arg('repository', target)
-		.flag('choices', flag.path({ mustExist: true }).describe('Preview setup choices from JSON').group('Plan'))
-		.flag('output', flag.path().describe('Save a JSON plan without opening a PR').group('Plan'))
-		.flag('plan', flag.path({ mustExist: true }).describe('Read a saved plan for --apply').group('Plan'))
-		.flag('apply', flag.boolean().default(false).describe('Apply the saved plan exactly').group('Plan'))
+		.flag('choices', flag.path({ mustExist: true }).describe('Read setup choices from JSON').group('Plan'))
+		.flag('output', flag.path().describe('Save the setup plan as JSON without opening a setup PR').group('Plan'))
+		.flag(
+			'setup-plan',
+			flag.path({ mustExist: true }).alias('plan', { hidden: true }).describe('Read a saved setup plan for --apply')
+				.group('Plan'),
+		)
+		.flag(
+			'apply',
+			flag.boolean().default(false).describe('Open or refresh the setup PR from the saved setup plan').group('Plan'),
+		)
 		.flags(setupFlagRecord())
 		.helpTopic('policy', 'Release policy')
 		.helpTopic('prepare', 'Preparation')
@@ -255,7 +271,7 @@ export const adoptCommand = (
 		.helpTopic('binaries', 'Binary')
 		.helpTopic('config', 'Configuration')
 		.example('beepboop adopt octo/widget --output plan.json')
-		.example('beepboop adopt octo/widget --plan plan.json --apply')
+		.example('beepboop adopt octo/widget --setup-plan plan.json --apply')
 		.action(connected((client, { flags, args, ask, out, sources }) =>
 			Effect.gen(function*() {
 				const name = args.repository ?? (yield* checkoutRepository(process.cwd()));
@@ -267,7 +283,7 @@ export const adoptCommand = (
 		));
 export const adopt = adoptCommand(
 	'adopt',
-	'Preview release setup and open a pull request',
+	'Plan repository release setup and open or refresh the setup PR',
 	checkoutArg,
 );
 
