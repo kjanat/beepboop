@@ -2,17 +2,47 @@ name: Publish release refs
 description: Publish the execution's authorized version tag or major/minor aliases
 inputs:
   token:
-    description: Repository token with contents write permission
+    description: |-
+      Repository token with contents write permission
+
+      Repository token string.
+      Example on the action step:
+        with:
+          token: ${{ steps.repo-token.outputs.token }}
     required: true
   files:
-    description: JSON array of configured generated distribution paths; omit for source-only releases
+    description: |-
+      JSON array of configured generated distribution paths; omit for source-only releases
+
+      JSON string.
+      Example on the action step:
+        with:
+          files: '["dist/index.js"]'
     default: "[]"
   artifact-id:
-    description: GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest (see this action's README)
+    description: |-
+      GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest
+
+      Artifact ID string.
+      Example on the action step:
+        with:
+          artifact-id: ${{ steps.upload.outputs.artifact-id }}
   artifact-digest:
-    description: SHA-256 digest returned by actions/upload-artifact
+    description: |-
+      SHA-256 digest returned by actions/upload-artifact
+
+      SHA-256 digest string.
+      Example on the action step:
+        with:
+          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
 runs:
   using: composite
   steps:

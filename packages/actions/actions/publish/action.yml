@@ -2,9 +2,21 @@ name: Beepboop publish
 description: Publish this execution's packages in the order Beepboop hands out, recording each outcome in its publication ledger
 inputs:
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
   execution-id:
-    description: Execution ID from dispatch. Defaults to the execution set by actions/begin
+    description: |-
+      Execution ID from dispatch. Defaults to the execution set by actions/begin
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
     required: false
   registry-auth:
     description: |-
@@ -30,10 +42,22 @@ inputs:
       Explicit registry token mappings override automatic per-package authentication for npm and crates.io.
     default: "{}"
   credentials:
-    description: Deprecated, use credential-env
+    description: |-
+      Deprecated, use credential-env
+
+      JSON string.
+      Example on the action step:
+        with:
+          credentials: '{"CARGO_REGISTRY_TOKEN":"crates-token"}'
     default: ""
   npm-tarballs:
-    description: Directory of prebuilt npm tarballs. A generated npm package publishes only from here
+    description: |-
+      Directory of prebuilt npm tarballs. A generated npm package publishes only from here
+
+      Path string.
+      Example on the action step:
+        with:
+          npm-tarballs: dist/npm
     default: ""
 runs:
   using: composite
