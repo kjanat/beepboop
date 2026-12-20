@@ -39,8 +39,6 @@ function follow(executions: unknown[], poll: Duration.Duration) {
 						Response.json(
 							String(input).endsWith('/api/executions/binaries')
 								? { legs: [], assets: [] }
-								: typeof executions === 'function'
-								? executions()
 								: executions,
 						),
 					),

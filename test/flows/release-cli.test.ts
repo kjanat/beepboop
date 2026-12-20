@@ -1775,6 +1775,9 @@ test.each([
 		sourceSha: corrected,
 	});
 	expect(world.github.head(repository)).toBe(corrected);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect(repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml')).toHaveLength(2);
 
 	world.npm.publish('widget', '1.0.1');
 	await runAction(world, 'report', identity, {
