@@ -2,7 +2,13 @@ name: Set up Bun
 description: Uses Bun from PATH or installs it with oven-sh/setup-bun
 inputs:
   bun-version:
-    description: Bun version to install when PATH has no Bun
+    description: |-
+      Bun version to install when PATH has no Bun
+
+      Version string.
+      Example on the action step:
+        with:
+          bun-version: '1.3.0'
     default: latest
 runs:
   using: composite

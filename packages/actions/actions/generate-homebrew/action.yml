@@ -2,18 +2,48 @@ name: Generate a Homebrew cask
 description: Generate a Homebrew cask from cask metadata and release checksums
 inputs:
   config:
-    description: Cask metadata JSON file
+    description: |-
+      Cask metadata JSON file
+
+      Path string.
+      Example on the action step:
+        with:
+          config: distribution/homebrew.json
     required: true
   version:
-    description: Stable release version
+    description: |-
+      Stable release version
+
+      Semantic version string.
+      Example on the action step:
+        with:
+          version: '1.2.3'
     required: true
   tag:
-    description: Release tag (defaults to v followed by the version)
+    description: |-
+      Release tag (defaults to v followed by the version)
+
+      Tag string.
+      Example on the action step:
+        with:
+          tag: v1.2.3
   checksums:
-    description: Release SHA256 checksums file
+    description: |-
+      Release SHA256 checksums file
+
+      Path string.
+      Example on the action step:
+        with:
+          checksums: dist/SHASUMS256.txt
     required: true
   out:
-    description: Output directory
+    description: |-
+      Output directory
+
+      Path string.
+      Example on the action step:
+        with:
+          out: dist/manifests
     required: true
 outputs:
   file:

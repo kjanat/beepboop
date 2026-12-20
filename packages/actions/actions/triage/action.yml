@@ -2,21 +2,45 @@ name: Beepboop triage
 description: Triage GitHub issues and pull requests with an OIDC-delivered TypeSafe credential
 inputs:
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
   target:
-    description: Issue or pull request URL or owner/repo#number. Defaults to the triggering item.
+    description: |-
+      Issue or pull request URL or owner/repo#number. Defaults to the triggering item.
+
+      Issue or pull request reference string.
+      Example on the action step:
+        with:
+          target: 'octo/widget#42'
     examples:
       - owner/repo#123
       - https://github.com/owner/repo/pull/123
   labels:
-    description: JSON array of existing labels to consider. Defaults to all labels.
+    description: |-
+      JSON array of existing labels to consider. Defaults to all labels.
+
+      JSON string.
+      Example on the action step:
+        with:
+          labels: '["bug","documentation"]'
     example: >-
       [
         "bug",
         "documentation"
       ]
   apply:
-    description: Write changes to GitHub. Set to false to preview.
+    description: |-
+      Write changes to GitHub. Set to false to preview.
+
+      Boolean string.
+      Example on the action step:
+        with:
+          apply: 'false'
     default: "true"
     examples:
       - true

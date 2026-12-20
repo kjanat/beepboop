@@ -2,23 +2,67 @@ name: Upload Beepboop draft release assets
 description: Upload and verify files on a GitHub draft release by ID
 inputs:
   token:
-    description: Existing repository token with contents write permission. Omit to request one from Beepboop.
+    description: |-
+      Existing repository token with contents write permission. Omit to request one from Beepboop.
+
+      Repository token string.
+      Example on the action step:
+        with:
+          token: ${{ steps.repo-token.outputs.token }}
     required: false
   release-id:
-    description: Numeric ID of the draft release
+    description: |-
+      Numeric ID of the draft release
+
+      Numeric ID as a string.
+      Example on the action step:
+        with:
+          release-id: ${{ steps.draft.outputs.release-id }}
     required: true
   assets:
-    description: Inline asset manifest. Set either assets or manifest-file.
+    description: |-
+      Inline asset manifest. Set either assets or manifest-file.
+
+      Inline manifest string.
+      Example on the action step:
+        with:
+          assets: |
+            asset,label
+            dist/tool.tar.gz,Release archive
   manifest-file:
-    description: Workspace-relative path to the asset manifest
+    description: |-
+      Workspace-relative path to the asset manifest
+
+      Path string.
+      Example on the action step:
+        with:
+          manifest-file: dist/assets.csv
   format:
-    description: "Manifest format override. Use auto, nl-sv, csv, tsv, json, or ndjson. Auto detects the format from the file extension or inline content."
+    description: |-
+      Manifest format override. Use auto, nl-sv, csv, tsv, json, or ndjson. Auto detects the format from the file extension or inline content.
+
+      String, auto, nl-sv, csv, tsv, json or ndjson.
+      Example on the action step:
+        with:
+          format: csv
     default: auto
     required: false
   execution-id:
-    description: Beepboop execution ID from the workflow dispatch or begin step
+    description: |-
+      Beepboop execution ID from the workflow dispatch or begin step
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
 runs:
   using: composite
   steps:
