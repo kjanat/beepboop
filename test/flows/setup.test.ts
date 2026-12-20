@@ -403,13 +403,11 @@ func main() {}
 
 for (const versionScope of ['one-for-stream', 'per-package', 'none'] as const) {
 	test(`tag-only packages need a preparation workflow (versionScope=${versionScope})`, async () => {
-		const repository = world.github.create('octo/tagged', {
-			'go.mod': `\
+		const repository = world.github.create('octo/tagged', { 'go.mod': `\
 module github.com/octo/tagged
 
 go 1.26
-`,
-		});
+` });
 		const api = bearer(world, await world.cliSession());
 		const choices: SetupChoices = {
 			streams: [{
@@ -808,7 +806,8 @@ package main
 
 func main() {}
 `,
-		'client/cmd/signer/version.go': `\
+		'client/cmd/signer/version.go':
+			`\
 package main
 
 import "github.com/urfave/cli/v3"
@@ -863,7 +862,8 @@ var version string
 
 func main() {}
 `,
-		'a/Cargo.toml': `\
+		'a/Cargo.toml':
+			`\
 [package]
 name = "a"
 version = "1.0.0"
@@ -988,14 +988,9 @@ test('binary builds leave the other jobs of an existing workflow untouched', asy
 `;
 	world.github.push(
 		repository,
-		{
-			'.github/workflows/release.yml': publishWorkflow.replace(
-				'jobs:\n',
-				`\
+		{ '.github/workflows/release.yml': publishWorkflow.replace('jobs:\n', `\
 jobs:
-${lint}`,
-			),
-		},
+${lint}`) },
 		'Add a release workflow',
 	);
 	const api = bearer(world, await world.cliSession());
@@ -1162,12 +1157,9 @@ test('activation reports a moving publish tag that lost first-publish support', 
 
 test('moving ref warnings ignore action references printed by publication scripts', async () => {
 	const repository = world.github.create('octo/widget', { 'package.json': npmManifest('widget', '1.0.0') });
-	const choices = credentialChoices(
-		'release.yml',
-		`\
+	const choices = credentialChoices('release.yml', `\
 echo kjanat/beepboop/actions/publish@v10
-npm publish`,
-	);
+npm publish`);
 	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices);
 	expect(plan.edits.some(edit => edit.after.includes('echo kjanat/beepboop/actions/publish@v10'))).toBe(true);
 	expect(plan.notes.join(' ')).not.toContain('kjanat/beepboop/actions/publish@v1');
@@ -1437,14 +1429,12 @@ cargo publish --locked --package 'lint'`,
 });
 
 test('a shared workflow keeps its deprecated publish job, warns, and renames it when the release job is chosen', () => {
-	const files = {
-		'Cargo.toml': `\
+	const files = { 'Cargo.toml': `\
 [package]
 name = "lint"
 version = "1.0.0"
 edition = "2024"
-`,
-	};
+` };
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
@@ -1471,16 +1461,13 @@ edition = "2024"
 	if (Result.isFailure(generated)) throw generated.failure;
 	const jobNames = (source: string) => Object.keys(decodeSync(binaryWorkflowSchema, parse(source)).jobs);
 	expect(jobNames(generated.success.content)).toEqual(['prepare', 'release']);
-	const earlier = generated.success.content.replace(
-		`\
+	const earlier = generated.success.content.replace(`\
 
   release:
-`,
-		`\
+`, `\
 
   publish:
-`,
-	);
+`);
 	expect(jobNames(earlier)).toEqual(['prepare', 'publish']);
 	const deprecated = 'release.yml: the job name publish is deprecated. Choose the job release to rename it.';
 	for (const job of [undefined, 'publish']) {
@@ -1495,14 +1482,12 @@ edition = "2024"
 });
 
 test('a shared workflow from the previous generator migrates its publish guard and promote begin operation to release', () => {
-	const files = {
-		'Cargo.toml': `\
+	const files = { 'Cargo.toml': `\
 [package]
 name = "lint"
 version = "1.0.0"
 edition = "2024"
-`,
-	};
+` };
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
@@ -1549,16 +1534,13 @@ edition = "2024"
 	const previous = current
 		.replace(`if: ${releaseGuard}`, `if: ${previousGuard}`)
 		.replace('operation: release }', 'operation: promote }')
-		.replace(
-			`\
+		.replace(`\
 - release
         default: release
-`,
-			`\
+`, `\
 - publish
         default: publish
-`,
-		);
+`);
 	expect([releaseJob(previous)?.if, beginOperation(previous)]).toEqual([previousGuard, 'promote']);
 	expect(previous).toContain(`\
           - publish
@@ -1581,16 +1563,13 @@ edition = "2024"
 	expect(blocked.blockers).toEqual([
 		'release.yml: job release repeats the ${{ insert }} key in a step that setup must change; change that step by hand',
 	]);
-	const previousWithPublishJob = previous.replace(
-		`\
+	const previousWithPublishJob = previous.replace(`\
 
   release:
-`,
-		`\
+`, `\
 
   publish:
-`,
-	);
+`);
 	const renamed = integrate(previousWithPublishJob, 'release');
 	expect(renamed.blockers).toEqual([]);
 	expect(renamed.content).toBe(current);
@@ -1610,14 +1589,12 @@ test('a crate script report keeps a failed publish step failed when the job is c
 	const snapshot = {
 		repository: { id: 1, name: 'octo/lint', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
-		files: {
-			'Cargo.toml': `\
+		files: { 'Cargo.toml': `\
 [package]
 name = "lint"
 version = "1.0.0"
 edition = "2024"
-`,
-		},
+` },
 		paths: ['Cargo.toml'],
 	};
 	const integrated = integrateWorkflow(testActionRef, snapshot, defaultStreamName, 'release', {
@@ -1642,18 +1619,10 @@ edition = "2024"
 	}]);
 });
 
-for (
-	const [file, content] of [
-		[
-			'mise.toml',
-			`\
+for (const [file, content] of [['mise.toml', `\
 [tools]
 node = "24"
-`,
-		],
-		['.tool-versions', 'nodejs 24\n'],
-	] as const
-) {
+`], ['.tool-versions', 'nodejs 24\n']] as const) {
 	test(`setup installs the mise toolchain from ${file} before the setup commands`, async () => {
 		const repository = widget(world.github, { configured: false });
 		const api = bearer(world, await world.cliSession());
@@ -1816,13 +1785,11 @@ test('a tag prefix adds ref publication before the report of an existing workflo
 
 test('the release report leaves out observed publications and reports Go modules from the tag push', async () => {
 	const repository = widget(world.github, { configured: false });
-	world.github.push(repository, {
-		'go/go.mod': `\
+	world.github.push(repository, { 'go/go.mod': `\
 module github.com/octo/widget/go
 
 go 1.26
-`,
-	}, 'Add a Go module');
+` }, 'Add a Go module');
 	const api = bearer(world, await world.cliSession());
 	const inspected = await Effect.runPromise(parseSetupPlan(
 		(await api('/api/repositories/setup/preview', { repository: repository.name })).body,
@@ -2151,14 +2118,11 @@ test('setup preserves a configured workflow preparation strategy', async () => {
 test('setup names existingTriggers when a workflow Beepboop dispatches also runs on tags', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
-		'.github/workflows/publish.yml': publishWorkflow.replace(
-			'on:\n',
-			`\
+		'.github/workflows/publish.yml': publishWorkflow.replace('on:\n', `\
 on:
   push:
     tags: ['v*']
-`,
-		),
+`),
 	}, 'Publish on tags');
 	const api = bearer(world, await world.cliSession());
 	const choices: SetupChoices = {
@@ -2618,16 +2582,13 @@ ${variant.publishIf ? `        if: ${variant.publishIf}\n` : ''}${variant.publis
           cargo publish --locked --package 'lint-core'
           cargo publish --locked --package 'lint'
         env:${variant.envAnchor ? ' &publish_env' : ''}
-${
-	variant.publishEnv
-		?? ''
-}          CARGO_REGISTRY_TOKEN: \${{ fromJSON(steps.beepboop_credentials.outputs.values)['crates-io'] }}
+${variant.publishEnv
+		?? ''}          CARGO_REGISTRY_TOKEN: \${{ fromJSON(steps.beepboop_credentials.outputs.values)['crates-io'] }}
       - uses: kjanat/beepboop/actions/report@v1
 ${variant.reportKeys ?? ''}        if: \${{ always() && steps.beepboop.outcome == 'success' }}
         with:
           execution-id: \${{ steps.beepboop.outputs.execution-id }}
-${variant.reportWith ?? ''}          publications: ${
-	variant.publications?.concat('\n') ?? `\
+${variant.reportWith ?? ''}          publications: ${variant.publications?.concat('\n') ?? `\
 |
             [
               {
@@ -2647,8 +2608,7 @@ ${variant.reportWith ?? ''}          publications: ${
                 "outcome": "\${{ case(steps.beepboop_publish.outcome == 'success', 'succeeded', steps.beepboop_publish.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed') }}"
               }
             ]
-`
-}${variant.later ? `      - ${variant.later}\n` : ''}`,
+`}${variant.later ? `      - ${variant.later}\n` : ''}`,
 	);
 	expect(plainWorkflow).toContain("cargo publish --locked --package 'lint'");
 	expect(plainWorkflow).toContain('beepboop_credentials');
@@ -2657,22 +2617,16 @@ ${variant.reportWith ?? ''}          publications: ${
 		? '      - uses: kjanat/beepboop/actions/report@v1'
 		: '      - id: beepboop_credentials';
 	const stepped = variant.untouched
-		? plainWorkflow.replace(
-			anchor,
-			`\
+		? plainWorkflow.replace(anchor, `\
       - ${variant.untouched}
-${anchor}`,
-		)
+${anchor}`)
 		: plainWorkflow;
 	expect(stepped).toContain(variant.untouched ?? 'cargo publish');
 	const seeded = variant.jobOutputs
-		? stepped.replace(
-			/^ {2}crates:\n/m,
-			`\
+		? stepped.replace(/^ {2}crates:\n/m, `\
   crates:
     outputs:
-${variant.jobOutputs}`,
-		)
+${variant.jobOutputs}`)
 		: stepped;
 	expect(seeded).toContain(variant.jobOutputs ?? 'cargo publish');
 	const content = variant.ending === undefined ? seeded : `${seeded.trimEnd()}${variant.ending}`;
@@ -2690,14 +2644,11 @@ ${variant.jobOutputs}`,
 env:
   CARGO_REGISTRY_TOKEN: workflow-token
 `
-			+ source.replace(
-				/^  crates:\n/m,
-				`\
+			+ source.replace(/^  crates:\n/m, `\
   crates:
     env:
       CARGO_REGISTRY_TOKEN: '${variant.jobToken}'
-`,
-			);
+`);
 	}
 	world.github.push(repository, { '.github/workflows/publish-crates.yml': source }, 'Integrate crates workflow');
 	const plan = await Effect.runPromise(
@@ -2826,14 +2777,12 @@ test('an untouched step keeps the environment it aliased when an earlier step re
 });
 
 test('a kept block scalar at the end of the file keeps its trailing newlines', async () => {
-	const rewritten = await rewrittenPlain({
-		ending: `\
+	const rewritten = await rewrittenPlain({ ending: `\
 
 notes: |+
   line
 
-`,
-	});
+` });
 	expect(rewritten.endsWith(`\
 notes: |+
   line
@@ -3198,7 +3147,8 @@ cargo publish --locked --package 'lint'`,
 test('a refreshed crate setup publishes every selected crate in order, with trusted publishing, tags and a GitHub release', async () => {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
-		'Cargo.toml': `\
+		'Cargo.toml':
+			`\
 [workspace]
 members = ["crates/*", "vendor/parser"]
 
@@ -3210,7 +3160,8 @@ parser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }
 sql = { path = "crates/sql", version = "0.1.0" }
 `,
 		'Cargo.lock': '# Lockfile\n',
-		'crates/sql/Cargo.toml': `\
+		'crates/sql/Cargo.toml':
+			`\
 [package]
 name = "sql"
 version.workspace = true
@@ -3218,7 +3169,8 @@ version.workspace = true
 [dependencies]
 parser = { workspace = true }
 `,
-		'crates/sql-cli/Cargo.toml': `\
+		'crates/sql-cli/Cargo.toml':
+			`\
 [package]
 name = "sql-cli"
 version.workspace = true
@@ -3384,7 +3336,8 @@ cargo test --workspace`,
 test('an unticked dependency in the setup PR body stays unticked through edits and refreshes', async () => {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
 	const repository = world.github.create('octo/sql', {
-		'Cargo.toml': `\
+		'Cargo.toml':
+			`\
 [workspace]
 members = ["crates/*", "vendor/parser"]
 
@@ -3395,7 +3348,8 @@ version = "0.1.0"
 parser = { package = "sql-parser", path = "vendor/parser", version = "0.1.0" }
 `,
 		'Cargo.lock': '# Lockfile\n',
-		'crates/sql/Cargo.toml': `\
+		'crates/sql/Cargo.toml':
+			`\
 [package]
 name = "sql"
 version.workspace = true
@@ -3491,13 +3445,11 @@ Beepboop is rebuilding the proposal from your edit.
 	expect(configured(repository, initialSetupBranch)).toEqual(['pkg:cargo/sql']);
 	expect(pull.body).toMatch(untickedBox);
 	expect(framed(pull.body)).toBe(true);
-	world.github.push(repository, {
-		'README.md': `\
+	world.github.push(repository, { 'README.md': `\
 # sql
 
 Usage.
-`,
-	}, 'Document usage');
+` }, 'Document usage');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.body).toMatch(untickedBox);
 	expect(framed(pull.body)).toBe(true);
@@ -3511,15 +3463,10 @@ test('a setup PR body from before the markers keeps the lines its owner added', 
 	pull.body = `\
 Closes #26
 
-${
-	legacy.replace(
-		'Change `versionScope`',
-		`\
+${legacy.replace('Change `versionScope`', `\
 Owner note.
 
-Change \`versionScope\``,
-	)
-}`;
+Change \`versionScope\``)}`;
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.body.startsWith('<!-- beepboop:setup:start -->\n')).toBe(true);
 	expect(pull.body.endsWith(`\
@@ -3628,7 +3575,8 @@ test('a body edit ticks a package that the saved options from an older discovery
 });
 
 test('the rebuilding status replaces the settled line once', () => {
-	const section = (status: string) => `\
+	const section = (status: string) =>
+		`\
 Proposal
 
 <!-- beepboop:setup-status -->
@@ -3647,7 +3595,8 @@ The proposal is up to date.`))).toBe(rebuilding);
 });
 
 test('a setup update describes each changed file', () => {
-	const workflow = (publishStep: string, timeout: string) => `\
+	const workflow = (publishStep: string, timeout: string) =>
+		`\
 jobs:
   publish:
 ${timeout}    steps:
@@ -3675,16 +3624,13 @@ ${publishStep}  old:
         uses: kjanat/beepboop/actions/token@v2
 `,
 		'    timeout-minutes: 90\n',
-	).replace(
-		`\
+	).replace(`\
   old:
     steps: []
-`,
-		`\
+`, `\
   new:
     steps: []
-`,
-	);
+`);
 	const edits = [
 		{ path: '.github/workflows/release.yml', before, after },
 		{
@@ -3748,17 +3694,13 @@ jobs:
 ${fields}      - id: t
 `;
 	expect(describeEdits([
-		{
-			path: 'a.yml',
-			before: `\
+		{ path: 'a.yml', before: `\
 on: push
 jobs: {}
-`,
-			after: `\
+`, after: `\
 on: workflow_dispatch
 jobs: {}
-`,
-		},
+` },
 		{
 			path: 'b.yml',
 			before: `\
@@ -3773,14 +3715,10 @@ jobs:
     if: true
 `,
 		},
-		{
-			path: 'c.yml',
-			before: step('        run: x\n'),
-			after: step(`\
+		{ path: 'c.yml', before: step('        run: x\n'), after: step(`\
         run: y
         shell: bash
-`),
-		},
+`) },
 		{
 			path: 'd.yml',
 			before: `\
@@ -3798,14 +3736,10 @@ jobs:
       - id: s
 `,
 		},
-		{
-			path: 'e.yml',
-			before: 'jobs: {}\n',
-			after: `\
+		{ path: 'e.yml', before: 'jobs: {}\n', after: `\
 jobs: {}
 
-`,
-		},
+` },
 		{ path: 'f.yml', before: 'a: [', after: 'a: 1\n' },
 		{ path: 'g.json', before: '{"a":1,"b":2}', after: '{"b":2,"c":3}' },
 	])).toEqual([
@@ -4041,9 +3975,7 @@ ${releaseOnly.slice('jobs:\n'.length)}`,
 
 	expect(body.slice(0, body.indexOf('### Choices'))).toBe(
 		`\
-Beepboop inspected [\`${'a'.repeat(12)}\`](https://github.com/octo/shellcheck/commit/${
-	'a'.repeat(40)
-}), the head of \`master\`.
+Beepboop inspected [\`${'a'.repeat(12)}\`](https://github.com/octo/shellcheck/commit/${'a'.repeat(40)}), the head of \`master\`.
 
 ### What changes
 
@@ -4103,11 +4035,10 @@ test('a setup update gets its own branch, a title naming its changes and a chang
 	if (!update) throw new Error('No setup update pull request');
 	const described = () => {
 		const sha = world.github.head(repository);
-		const opening = `\
+		const opening =
+			`\
 <!-- beepboop:setup:start -->
-Beepboop inspected [\`${
-	sha.slice(0, 12)
-}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`master\`.
+Beepboop inspected [\`${sha.slice(0, 12)}\`](https://github.com/${repository.name}/commit/${sha}), the head of \`master\`.
 
 `
 			+ `\
@@ -4119,7 +4050,8 @@ Beepboop inspected [\`${
 ### Choices
 
 `;
-		const details = `\
+		const details =
+			`\
 <details>
 <summary>Every changed file and path</summary>
 
@@ -4137,13 +4069,11 @@ Beepboop inspected [\`${
 		expect(update.body.indexOf('Release after merge')).toBeLessThan(update.body.indexOf('<details>'));
 	};
 	described();
-	world.github.push(repository, {
-		'README.md': `\
+	world.github.push(repository, { 'README.md': `\
 # widget
 
 Moved on.
-`,
-	}, 'Move the default branch');
+` }, 'Move the default branch');
 	const head = update.head.sha;
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(update.head.sha).not.toBe(head);
@@ -4157,13 +4087,11 @@ test('a setup rebuild keeps a ticked Release after merge box', async () => {
 	expect(pull.body).toContain(`- [ ] ${box}`);
 	pull.body = pull.body.replace(`- [ ] ${box}`, `- [x] ${box}`);
 	const head = pull.head.sha;
-	world.github.push(repository, {
-		'README.md': `\
+	world.github.push(repository, { 'README.md': `\
 # widget
 
 Moved on.
-`,
-	}, 'Move the default branch');
+` }, 'Move the default branch');
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 	expect(pull.head.sha).not.toBe(head);
 	expect(pull.body).toContain(`- [x] ${box}`);
@@ -4172,13 +4100,11 @@ Moved on.
 test('a refresh that started before a newer setup edit neither pushes nor rewrites the PR', async () => {
 	const { repository, api, pull } = await gadgetSetup();
 	const head = pull.head.sha, body = pull.body;
-	world.github.push(repository, {
-		'README.md': `\
+	world.github.push(repository, { 'README.md': `\
 # widget
 
 Moved on.
-`,
-	}, 'Move the default branch');
+` }, 'Move the default branch');
 	world.network.serve('api.github.com', async request => {
 		if (new URL(request.url).pathname.includes('/rules/branches/')) {
 			const saved = decodeSync(looseStruct({}), await storedSetupDocument(world, repository.id));
@@ -4213,25 +4139,17 @@ test('a package ticked again in an observed stream becomes required again', () =
 	}));
 	const box = (id: string) =>
 		`- [x] <!-- beepboop:choice:package:rshellcheck:${encodeURIComponent(id).replaceAll('-', '%2D')} -->`;
-	const chosen = bodyChoices(
-		`\
+	const chosen = bodyChoices(`\
 ${box(npm)}
 ${box(go)}
-`,
-		options,
-		{ streams: [stream] },
-	).streams[0];
+`, options, { streams: [stream] }).streams[0];
 	expect(chosen).toMatchObject({ packages: [npm, go], mustPublish: [npm, go] });
-	const unticked = bodyChoices(
-		`\
+	const unticked = bodyChoices(`\
 ${box(npm)}
 ${box(go).replace('[x]', '[ ]')}
-`,
-		options,
-		{
-			streams: [{ ...stream, packages: [npm, go] }],
-		},
-	).streams[0];
+`, options, {
+		streams: [{ ...stream, packages: [npm, go] }],
+	}).streams[0];
 	expect(unticked).toMatchObject({ packages: [npm], mustPublish: [npm] });
 });
 
