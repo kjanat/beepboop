@@ -3,21 +3,23 @@ description: Upload and verify files on a GitHub draft release by ID
 inputs:
   token:
     description: |-
-      Existing repository token with contents write permission. Omit to request one from Beepboop.
+      ${{ 'Existing repository token with contents write permission. Omit to request one from Beepboop.
 
       Repository token string.
       Example on the action step:
         with:
           token: ${{ steps.repo-token.outputs.token }}
+      ' }}
     required: false
   release-id:
     description: |-
-      Numeric ID of the draft release
+      ${{ 'Numeric ID of the draft release
 
       Numeric ID as a string.
       Example on the action step:
         with:
           release-id: ${{ steps.draft.outputs.release-id }}
+      ' }}
     required: true
   assets:
     description: |-
@@ -49,12 +51,13 @@ inputs:
     required: false
   execution-id:
     description: |-
-      Beepboop execution ID from the workflow dispatch or begin step
+      ${{ 'Beepboop execution ID from the workflow dispatch or begin step
 
       Execution ID string.
       Example on the action step:
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
+      ' }}
   service:
     description: |-
       Beepboop service origin. Empty uses https://beepboop.kjanat.dev

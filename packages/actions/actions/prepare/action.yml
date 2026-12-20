@@ -3,12 +3,13 @@ description: Apply a release plan, submit prepared files, or do both in one step
 inputs:
   context:
     description: |-
-      JSON context returned by begin, including its runner-local contextFile
+      ${{ 'JSON context returned by begin, including its runner-local contextFile
 
       JSON string.
       Example on the action step:
         with:
           context: ${{ steps.begin.outputs.context }}
+      ' }}
     required: true
   mode:
     description: |-
