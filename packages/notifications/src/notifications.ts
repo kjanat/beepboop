@@ -38,6 +38,12 @@ export interface NotificationQueueMessage {
 	retry(options: { delaySeconds: number }): void;
 }
 
+export interface DestinationRevision {
+	readonly expected: number | null;
+	readonly next: number;
+	readonly credentialGeneration: string | null;
+}
+
 export interface DestinationStore {
 	readonly list: Effect.Effect<NotificationDestination[], DomainError>;
 	current(id: string): Effect.Effect<RevisedDestination | undefined, DomainError>;
@@ -46,7 +52,7 @@ export interface DestinationStore {
 		id: string,
 		input: DestinationInput,
 		createdAt: number,
-		revision: { readonly expected: number | null; readonly next: number },
+		revision: DestinationRevision,
 	): Effect.Effect<boolean, DomainError>;
 	remove(id: string): Effect.Effect<void, DomainError>;
 	setSubscription(subscription: NotificationSubscription, subscribed: boolean): Effect.Effect<void, DomainError>;
@@ -71,7 +77,7 @@ export interface NotificationPorts {
 	readonly destinations: DestinationStore;
 	readonly deliveries: DeliveryStore;
 	readonly credentials: CredentialReader['Service'];
-	readonly credentialStored: (alias: string) => Effect.Effect<boolean, DomainError>;
+	credentialHead(alias: string): Effect.Effect<{ version: number | null; generation: string | null }, DomainError>;
 	readonly poster: NotificationPoster;
 	readonly queue: NotificationQueue;
 }
@@ -89,16 +95,23 @@ export class Notifications {
 	}
 	saveDestination(input: DestinationInput, actor: Actor): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			if (!(yield* this.ports.credentialStored(input.credential))) {
+			const credential = yield* this.ports.credentialHead(input.credential);
+			if (credential.version === null) {
 				return yield* precondition('Store the webhook URL under this credential alias before using it');
 			}
 			const id = input.id ?? crypto.randomUUID();
 			const current = yield* this.ports.destinations.current(id);
-			const revision = current === undefined
-				? { expected: null, next: 0 }
-				: { expected: current.revision, next: current.revision + Number(changesDeliveryTarget(current, input)) };
-			const saved = yield* this.ports.destinations.save(id, input, yield* Clock.currentTimeMillis, revision);
-			if (!saved) return yield* conflict('stale-revision', 'The destination changed while saving; save it again');
+			const saved = yield* this.ports.destinations.save(id, input, yield* Clock.currentTimeMillis, {
+				expected: current?.revision ?? null,
+				next: current ? current.revision + Number(changesDeliveryTarget(current, input)) : 0,
+				credentialGeneration: credential.generation,
+			});
+			if (!saved) {
+				return yield* conflict(
+					'stale-revision',
+					'The destination or credential changed while saving. Review it and save again',
+				);
+			}
 			yield* this.ports.audit.record(actor, 'notification.save', id);
 			return id;
 		});

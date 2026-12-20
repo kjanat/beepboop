@@ -34,6 +34,7 @@ export const auditActions = [
 	'cli.revoke',
 	'cli.revoke-all',
 	'credential.grant',
+	'credential.rename',
 	'credential.replace',
 	'credential.reveal',
 	'execution.backfill',

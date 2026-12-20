@@ -283,9 +283,7 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
-	const grant =
-		`beepboop secrets grant --stream main --operation release --bootstrap npm -- ${repository.name} npm-token`;
-	expect(declined.stdout.join('')).toContain(grant);
+	const grant = defined(declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop secrets grant ')));
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(
 		repository.name,
@@ -313,6 +311,17 @@ ${grant}
 	expect(reopened.exitCode).toBe(0);
 	expect(reopened.stdout.join('')).toContain('Release setup already matches.');
 	expect(reopened.stdout.join('')).not.toContain(grant);
+
+	await world.elevate();
+	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
+	const granted = await runCli(grant.split(' ').slice(1));
+	expect([granted.exitCode, granted.stderr]).toEqual([0, []]);
+	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).registryGrants).toMatchObject([{
+		repository: repository.name,
+		workflow: 'release-widget.yml',
+		registry: { ecosystem: 'npm', package: 'widget', access: 'write' },
+		bootstrapOnly: { stream: 'main', operation: 'release' },
+	}]);
 });
 
 test('adopt only offers stored first-publication aliases for confirmed missing packages', async () => {
@@ -324,6 +333,8 @@ test('adopt only offers stored first-publication aliases for confirmed missing p
 		['customize', 'new', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, true, true],
 	);
 	expect([accepted.exitCode, accepted.stderr.join('')]).toEqual([0, '']);
+	expect(accepted.stdout.join('')).toContain('select first publication with `npm-token` in setup');
+	expect(accepted.stdout.join('')).not.toContain('beepboop secrets grant');
 	expect(repository.pulls[0]?.body).toContain('grants `npm-token` to `main/release` for first publication only');
 	expect(repository.pulls[0]?.body).not.toContain('beepboop secrets grant');
 	expect(world.github.file(repository, '.github/beepboop.json', initialSetupBranch)).not.toContain('npm-token');
@@ -376,7 +387,7 @@ edition = "2024"
 	expect(source).toContain('uses: kjanat/beepboop/actions/publish@v1');
 	expect(source).toContain('uses: rust-lang/crates-io-auth-action@v1');
 	expect(source).toContain('${{ steps.beepboop_crates_auth.outputs.token }}');
-	expect(source).not.toContain('credentials: \'{"CARGO_REGISTRY_TOKEN"');
+	expect(source).not.toContain('{"CARGO_REGISTRY_TOKEN"');
 	expect(source).toContain("inputs.beepboop_operation == 'prepare'");
 	expect(source).toContain("inputs.beepboop_operation == 'release'");
 	expect(world.github.file(repository, '.github/workflows/release-my-crate.yml', initialSetupBranch))

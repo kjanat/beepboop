@@ -61,6 +61,7 @@ export interface FakeWorkflowRunIdentity {
 	sha: string;
 	file: string;
 	ref?: string;
+	environment?: string;
 	event?: string;
 	actorId?: number;
 }
@@ -276,6 +277,7 @@ export class World {
 			job_workflow_ref: workflowRef,
 			job_workflow_sha: run.sha,
 			ref,
+			environment: run.environment,
 			event_name: run.event ?? 'workflow_dispatch',
 		})
 			.setProtectedHeader({ alg: 'RS256', kid: 'actions' })

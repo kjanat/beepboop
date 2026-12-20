@@ -3,6 +3,7 @@ import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { cargoJobPackages } from '@/discovery/domain/release-graph/graph.ts';
 import { cratesPublishingJobs, traversalFailureMessage } from '@/discovery/domain/workflow-analysis/publishing-jobs.ts';
 import { references, usedActions } from '@/discovery/domain/workflow-analysis/workflow-references.ts';
+import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
@@ -19,7 +20,14 @@ import { trustedPublisher } from '@/publication/setup/crates.ts';
 export interface PublishingAccess {
 	request: Fetcher;
 	supportsBootstrap?(revision: string): Effect.Effect<boolean, DomainError>;
-	credentialStored?(alias: string): Effect.Effect<boolean, DomainError>;
+	credentialHead?(alias: string): Effect.Effect<
+		{
+			version: number | null;
+			policy: CredentialPolicy | null;
+			generation: string | null;
+		} | undefined,
+		DomainError
+	>;
 	newActionsSettingsReader: () => GitHubActionsSettings;
 	cargoToken(file: string, secrets: string[]): Effect.Effect<string | undefined, DomainError>;
 }

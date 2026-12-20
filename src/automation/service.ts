@@ -12,6 +12,7 @@ import {
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import {
+	hasSetupApprovals,
 	legacyApprovals,
 	missingApprovals,
 	pinLegacySetup,
@@ -25,7 +26,7 @@ import { CredentialStore } from '@/credentials/adapters/d1/credentials.ts';
 import { GrantStore } from '@/credentials/adapters/d1/grants.ts';
 import { SecretDeliveryStore } from '@/credentials/adapters/d1/secret-deliveries.ts';
 import { webCryptoCipher } from '@/credentials/adapters/webcrypto/cipher.ts';
-import { sameRuntimeGrant, secretAliases } from '@/credentials/grant.ts';
+import { sameRuntimeGrant } from '@/credentials/grant.ts';
 import { credentialReader, credentialReaderLayer, Vault } from '@/credentials/vault.ts';
 import type { VaultKeyring } from '@/credentials/vault-keyring.ts';
 import { describeVaultKeyringProblem, parseVaultKeyring } from '@/credentials/vault-keyring.ts';
@@ -36,6 +37,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { beepboopActor } from '@/domain/audit.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { GrantSelection } from '@/domain/credential-grants.ts';
+import { credentialExpired } from '@/domain/credential-policy.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
@@ -49,6 +51,7 @@ import { requireReady } from '@/domain/repository.ts';
 import { isSetupBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { setupChoicesSchema } from '@/domain/setup-choices-and-requests.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { GitHubAppKey } from '@/github/app.ts';
@@ -269,8 +272,7 @@ export class AutomationService {
 		return new Notifications({
 			...d1NotificationStores(this.store.db),
 			credentials: credentialReader(this.vault()),
-			credentialStored: alias =>
-				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+			credentialHead: alias => this.credentials.head(alias),
 			poster: fetchNotificationPoster(this.dependencies.transport),
 			queue: this.env.NOTIFICATION_QUEUE,
 		});
@@ -286,19 +288,9 @@ export class AutomationService {
 		return {
 			request: this.dependencies.transport,
 			supportsBootstrap: this.gateway.supportsBootstrap,
-			credentialStored: alias =>
-				this.credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+			credentialHead: alias => this.credentials.head(alias),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
-			cargoToken: (file, secrets) => Effect.gen({ self: this }, function*() {
-				const grants = yield* this.grants.list({ repositoryId: repository.id });
-				const aliases = secretAliases(grants, file, secrets);
-				for (const alias of aliases) {
-					if (yield* this.credentials.activeVersion(alias)) {
-						return (yield* this.vault().reveal(alias, { kind: 'setup-publishing' })).value;
-					}
-				}
-				return undefined;
-			}),
+			cargoToken: (file, secrets) => this.vault().setupCargoToken(repository.id, file, secrets),
 		};
 	}
 
@@ -463,10 +455,11 @@ export class AutomationService {
 						const saved = yield* this.setupDocument(repository.id);
 						if (
 							saved?.head === pull.head.sha && saved.url === `https://github.com/${repository.name}/pull/${pull.number}`
-							&& !saved.revisioned && saved.approvedBootstrap === undefined
-							&& saved.choices?.streams.some(stream => stream.bootstrap?.length)
+							&& saved.choices && !hasSetupApprovals(saved)
 						) {
-							const approvedBootstrap = legacyApprovals(saved, repository, pull.body);
+							const approvedBootstrap = !saved.revisioned && saved.approvedBootstrap === undefined
+								? legacyApprovals(saved, repository, pull.body)
+								: saved.approvedBootstrap;
 							revision = yield* pinLegacySetup(this.setupDocuments, repository.id, { ...saved, approvedBootstrap });
 						}
 					}
@@ -554,7 +547,7 @@ export class AutomationService {
 			if (
 				merge.revision
 					? !saved || (saved.url && saved.url !== url)
-					: saved?.revisioned && saved.approvedBootstrap?.length
+					: saved?.revisioned && hasSetupApprovals(saved)
 			) {
 				yield* this.store.audit(
 					beepboopActor,
@@ -617,6 +610,15 @@ export class AutomationService {
 				).pipe(Effect.as(false));
 			};
 			if (!(yield* approvedFilesMatch(merged.files, 'at merge'))) return;
+			const retainedWorkflows = workflows.filter(path => !generatedPaths.includes(path));
+			const reviewed = phase === 'pull_request_merged' && merge.revision && retainedWorkflows.length
+				&& saved.head && saved.head !== pull.merge_commit_sha
+				? yield* setupSnapshot(saved.head, retainedWorkflows)
+				: undefined;
+			const reviewedFiles = reviewed && {
+				...reviewed.files,
+				...Object.fromEntries(generated.map(edit => [edit.path, edit.after])),
+			};
 			yield* this.catalog.refresh(repository.name, repository.id);
 			const current = yield* this.store.repositories.get(repository.id);
 			if (!current) return;
@@ -627,9 +629,25 @@ export class AutomationService {
 			const ready = yield* requireReady(current);
 			const existing = yield* this.grants.list({ repositoryId: repository.id });
 			const granted: Grant[] = [];
+			const reviewGrant = (stream: string, operation: string, alias: string, reason: string) =>
+				this.store.audit(
+					beepboopActor,
+					'grant.review',
+					`${repository.name}#${pull.number} — Setup grant skipped for ${stream}/${operation} (${alias}). ${reason}`,
+				);
 			if (phase === 'activate-bootstrap' && scopeIndex !== undefined) {
 				const scope = saved.approvedBootstrap?.[scopeIndex];
 				if (!scope) return;
+				const checked = yield* this.credentials.head(scope.alias);
+				if (checked.generation !== (scope.credentialGeneration ?? null)) {
+					yield* reviewGrant(
+						scope.stream,
+						scope.operation,
+						scope.alias,
+						'Credential name was reused after approval. Run setup again and review first-publication access.',
+					);
+					return;
+				}
 				if (
 					!(yield* bootstrapRevisionSupported(
 						this,
@@ -654,14 +672,21 @@ export class AutomationService {
 						inventory: current.inventory,
 						packageIds: current.inventory.packages.map(packageId),
 					},
-					this.publishingAccess(repository),
+					{
+						...this.publishingAccess(repository),
+						credentialHead: alias => Effect.succeed(alias === scope.alias ? checked : undefined),
+					},
 					[scope],
 				);
-				for (const { stream, operation, alias, manager, stored, file, packageIds } of offers) {
+				for (const offer of offers) {
+					const { stream, operation, alias, manager, stored, file, packageIds } = offer;
+					if (!stored) {
+						yield* reviewGrant(stream, operation, alias, bootstrapCredentialProblem(offer));
+						continue;
+					}
 					const requests = choices.streams.find(entry => entry.name === stream)?.bootstrap;
 					if (
-						!stored
-						|| !requests?.some(entry =>
+						!requests?.some(entry =>
 							entry.manager === manager && entry.operation === operation && entry.alias === alias
 						)
 					) continue;
@@ -675,7 +700,7 @@ export class AutomationService {
 					if (grant.workflow !== file || [...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) {
 						continue;
 					}
-					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+					yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login }, checked);
 					granted.push(grant);
 				}
 				yield* this.coordinators.wake(repository.id);
@@ -684,8 +709,9 @@ export class AutomationService {
 			if (phase === 'pull_request_merged') {
 				for (const stream of choices.streams) {
 					const { requests: requested } = streamCredentialRequests(stream, merged.files);
+					const reviewedRequests = reviewedFiles && streamCredentialRequests(stream, reviewedFiles).requests;
 					const approved = ready.configuration.streams[stream.name]?.credentials ?? [];
-					for (const { operation, alias, environment } of requested) {
+					for (const { operation, file, alias, environment } of requested) {
 						if (!approved.includes(alias) || environment?.includes('${{')) {
 							yield* Effect.logWarning('setup.grant.skipped').pipe(
 								Effect.annotateLogs({
@@ -698,7 +724,49 @@ export class AutomationService {
 							);
 							continue;
 						}
-						if ((yield* this.credentials.activeVersion(alias)) === undefined) continue;
+						if (reviewedRequests && !reviewedRequests.some(request =>
+							request.operation === operation && request.file === file && request.alias === alias
+							&& request.environment === environment
+						)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The merged workflow request differs from the reviewed scope. Review the workflow and grant access again.',
+							);
+							continue;
+						}
+						const checked = yield* this.credentials.head(alias);
+						if (checked.version === null) continue;
+						const bindings = saved.credentialBindings;
+						const generation = bindings && Object.hasOwn(bindings, alias) ? bindings[alias] : undefined;
+						if ((bindings && generation === undefined) || checked.generation !== (generation ?? null)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The active credential does not match the reviewed setup. Review the workflow and grant access again.',
+							);
+							continue;
+						}
+						if (credentialExpired(checked.policy ?? undefined, yield* Clock.currentTimeMillis)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								`Replace expired credential ${alias} and grant access again.`,
+							);
+							continue;
+						}
+						if (checked.policy?.ecosystem) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'Grant registry access by ecosystem, package and permission and remove the alias from the workflow inputs.',
+							);
+							continue;
+						}
 						const selection = yield* decodeRequest(GrantSelection, {
 							stream: stream.name,
 							operation,
@@ -707,8 +775,17 @@ export class AutomationService {
 							...(environment === undefined ? {} : { environment }),
 						});
 						const grant = yield* configuredGrant(ready, selection);
+						if (grant.workflow !== file) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The configured workflow changed after merge. Review the workflow and grant access again.',
+							);
+							continue;
+						}
 						if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
-						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login });
+						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login }, checked);
 						granted.push(grant);
 					}
 				}

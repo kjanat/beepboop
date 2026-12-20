@@ -18,7 +18,7 @@ export function testNotifications(world: World, options: TestNotificationOptions
 	return new Notifications({
 		...d1NotificationStores(world.db),
 		credentials: { reveal: options.reveal ?? (() => Effect.succeed('https://example.test/hook')) },
-		credentialStored: alias => credentials.activeVersion(alias).pipe(Effect.map(version => version !== undefined)),
+		credentialHead: alias => credentials.head(alias),
 		poster: fetchNotificationPoster(options.request ?? world.network.fetch),
 		queue: world.notificationQueue,
 	});

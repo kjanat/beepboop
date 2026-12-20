@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { allowsRun, coversBinding, secretAliases } from '@/credentials/grant.ts';
+import { allowsRun, coversBinding, secretGrants } from '@/credentials/grant.ts';
 import type { Grant } from '@/domain/credential-grants.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 
@@ -65,10 +65,10 @@ test('runtime grants cover a stream when one grant matches one of its workflow b
 	expect(coversBinding([], [binding], 'octo/widget')).toBe(false);
 });
 
-test('secret aliases name the GitHub secret grants of a workflow whose secret it reads', () => {
-	expect(secretAliases([runtime, secret], 'release.yml', ['CARGO_TOKEN'])).toEqual(['cargo-token']);
-	expect(secretAliases([runtime, secret], 'release.yml', ['NPM_TOKEN'])).toEqual([]);
-	expect(secretAliases([runtime, secret], 'publish.yml', ['CARGO_TOKEN'])).toEqual([]);
+test('setup retains the matching GitHub secret grants for a workflow', () => {
+	expect(secretGrants([runtime, secret], 'release.yml', ['CARGO_TOKEN'])).toEqual([secret]);
+	expect(secretGrants([runtime, secret], 'release.yml', ['NPM_TOKEN'])).toEqual([]);
+	expect(secretGrants([runtime, secret], 'publish.yml', ['CARGO_TOKEN'])).toEqual([]);
 	const repository: Grant = {
 		delivery: 'repository',
 		id: 'grant-3',
@@ -80,8 +80,8 @@ test('secret aliases name the GitHub secret grants of a workflow whose secret it
 		ref: 'refs/tags/v*',
 		secretName: 'REGISTRY_TOKEN',
 	};
-	expect(secretAliases([repository, runtime, secret], 'release.yml', ['CARGO_TOKEN', 'REGISTRY_TOKEN'])).toEqual([
-		'registry-token',
-		'cargo-token',
+	expect(secretGrants([repository, runtime, secret], 'release.yml', ['CARGO_TOKEN', 'REGISTRY_TOKEN'])).toEqual([
+		repository,
+		secret,
 	]);
 });

@@ -267,8 +267,8 @@ configuration file model and the schemas of the API contract.
 - **credential alias** The name of a stored credential, such as `npm-token`.
   - *Code* `credentialAlias`, `credentialAliasPattern` (`credential-names.ts`)
   - *Do not use* credential name
-- **grant** A workflow's permission to use a credential for one operation.
-  - *Code* `Grant`, `RuntimeGrant`, `SecretGrant`, `GrantSelection` (`credential-grants.ts`)
+- **grant** Permission to use a credential in workflows or copy it to a GitHub secret.
+  - *Code* `CredentialGrant`, `WorkflowGrant`, `Grant` (`credential-grants.ts`)
   - *Do not use* access
 - **grant delivery** How a grant hands over the value: `runtime`, `repository` secret or
   `environment` secret.
@@ -649,8 +649,8 @@ that the contract and the configuration share.
   - *Code* `EphemeralDocument`, `EphemeralDocumentKind`, `ephemeralDocuments`,
   `EphemeralDocumentStore`, D1 table `ephemeral_documents`
   - *Do not use* session, `sessions` (table before migration 0035)
-- **run identity** The OIDC claims of a GitHub workflow run: repository, workflow ref, SHA, run ID
-  and attempt.
+- **run identity** The GitHub OIDC claims that identify the owner, repository, workflow ref,
+  commit, run and attempt.
   - *Code* `RunIdentity`, `workflowIdentity`, `RunExpectation` (`actions-oidc.ts`)
 - **workflow token** A GitHub App token that Beepboop issues to a workflow run for one purpose.
   - *Code* `issueWorkflowToken`, `TokenRequest`, `tokenPermissions`, `IssuablePermission`
@@ -669,19 +669,40 @@ that the contract and the configuration share.
   - *Code* `VaultKeyring`, `parseVaultKeyring`, `VaultKeyringProblem` (`vault-keyring.ts`)
 - **sealed value** A credential value encrypted under one vault key.
   - *Code* `SealedValue`, `Cipher` (`cipher.ts`), `webCryptoCipher`
-- **grant** A workflow's permission to use a credential for one operation.
-  - *Code* `Grant` (`packages/domain/src/credential-grants.ts`), `GrantStore`, `parseGrant`
-  (`grant.ts`)
+- **credential policy** The recorded expiry, description, allowed IP ranges and registry
+  permissions of one credential version.
+  - *Code* `CredentialPolicy` (`credential-policy.ts`)
+- **credential rename** Moving stored versions and alias grants to an unused alias. Registry
+  grants remain attached to their permissions. References in workflow inputs and repository
+  configuration need to use the new alias.
+  - *Code* `CredentialStore.rename`, `credentialsRename`
+- **registry request** The ecosystem, access level and single package or npm organization a
+  workflow explicitly asks for.
+  - *Code* `CredentialRequest` (`credential-policy.ts`)
+- **registry permission** An access level for a package, npm package scope or npm organization.
+  A first-publication grant can permit every package in the ecosystem.
+  - *Code* `RegistryPermission`, `permits`, `withinPermissions` (`credential-policy.ts`)
+- **registry grant** Permission for a workflow in one repository to receive a token by registry
+  permission. Beepboop chooses an unexpired credential whose whole policy is covered by the
+  applicable registry grants.
+  - *Code* `RegistryGrant`, `RegistryGrantTarget` (`credential-grants.ts`), `selectCredential`
+- **grant** Permission to use a credential in workflows or copy it to a GitHub secret.
+  - *Code* `CredentialGrant` (`packages/domain/src/credential-grants.ts`), `GrantStore`
   - *Do not use* access
-- **runtime delivery** A grant that a workflow run reads through `actions/credentials` while it
-  runs.
-  - *Code* `RuntimeGrant`, `deliverCredentials`, `CredentialReader`
+- **workflow grant** A grant for one repository or, for runtime delivery of general credentials,
+  every current and future repository under an owner. It is independent of release configuration.
+  - *Code* `WorkflowGrant`, `WorkflowGrantTarget` (`credential-grants.ts`)
+- **release grant** A grant for a configured operation of a release stream.
+  - *Code* `Grant`, `GrantSelection` (`credential-grants.ts`)
+- **runtime delivery** A workflow job reads a granted credential using its GitHub OIDC identity.
+  A workflow grant can restrict delivery by workflow file, Git ref and job environment.
+  - *Code* `WorkflowRuntimeGrant`, `RuntimeGrant`, `CredentialReader`
 - **secret delivery** A copy of a credential version to a repository or environment secret on
   GitHub.
-  - *Code* `SecretGrant`, `SecretDelivery`, `SecretDeliveryStore`, `SecretWriter`,
+  - *Code* `WorkflowSecretGrant`, `SecretGrant`, `SecretDelivery`, `SecretDeliveryStore`, `SecretWriter`,
   `deliverCredentialSecrets`
-- **triage** The credential check of the `triage` operation.
-  - *Code* `triageCredentialAlias`, `triageOperation`, `triageRefusal` (`triage.ts`)
+- **triage** The action that uses the `TYPESAFE_API_KEY` credential to triage issues and pull requests.
+  - *Code* `actions/triage`, `writeTriage` (`client.ts`)
 
 ## Notifications
 
@@ -757,6 +778,12 @@ raw file reads.
   - *Do not use* `/api/workflow/release` (deprecated alias)
 - **publish refs** The steps that plan, push and complete the version and alias tags.
   - *Code* `publishRefs` (`refs.ts`), modes `refs-plan`, `refs-complete`
+- **registry authentication** The credentials supplied to a registry command. `actions/publish`
+  resolves a write token separately for each claimed npm package or crate. `actions/credentials`
+  returns an `auth` environment for other commands using the bound execution's targets, a uniquely
+  matched publishing workflow, or matching standalone registry grants. The `publisher` input
+  chooses the variables for a specific tool.
+  - *Code* `publicationEnvironment` (`publish.ts`), `credentialInputs` (`protocol.ts`), `registryVariables` (`publisher-auth.ts`)
 - **credential env** The map from environment variables to credential aliases for `actions/publish`.
   - *Code* `credentialEnvironmentInput` (`publish.ts`)
   - *Do not use* `credentials` input (deprecated alias)
@@ -885,7 +912,7 @@ scheduled sweep.
   - *Do not use* `beepboop runs`, `executions approve`
 - **`beepboop repositories adopt`** Run setup for a repository.
   - *Code* `adopt` (`commands/adopt/index.ts`), alias `setup`
-- **`beepboop secrets`** Store values for workflows, and list and revoke grants. Its name is
+- **`beepboop secrets`** Store and rename credentials and create, list and revoke grants. Its name is
   undecided, see [Undecided terms](#undecided-terms).
   - *Code* `secrets` (`commands/secrets.ts`)
 - **`beepboop tags`** Create missing package tags of released versions.

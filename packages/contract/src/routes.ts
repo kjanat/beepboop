@@ -17,7 +17,14 @@ import {
 	workflowBeginView,
 } from '@/contract/views.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
-import { GrantSelection, secretDeliveryStates } from '@/domain/credential-grants.ts';
+import {
+	GrantApproval,
+	RegistryGrantTarget,
+	secretDeliveryStates,
+	WorkflowGrantTarget,
+} from '@/domain/credential-grants.ts';
+import { credentialAlias } from '@/domain/credential-names.ts';
+import { CredentialPolicy, CredentialRequest } from '@/domain/credential-policy.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
@@ -83,6 +90,7 @@ const id = Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThan(0)).ch
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );
 const proof = Schema.optional(text);
+const reviewedCredential = { expectedVersion: id, expectedGeneration: Schema.optional(text) };
 const gateChange = {
 	repositoryId: id,
 	stream: streamNameSchema,
@@ -533,10 +541,25 @@ export const routes = {
 		request: mutableStruct({
 			alias: text,
 			value: text,
+			policy: Schema.optional(CredentialPolicy),
 			proof,
 			expectedVersion: Schema.optional(Schema.NullOr(Schema.Finite.check(Schema.isInt()))),
+			expectedGeneration: Schema.optional(text),
 		}),
 		response: looseStruct({ version: Schema.Finite }),
+	}),
+	credentialsRename: route({
+		method: 'POST',
+		path: '/api/credentials/rename',
+		auth: 'elevated',
+		idempotent: false,
+		request: mutableStruct({
+			alias: credentialAlias,
+			newAlias: credentialAlias,
+			...reviewedCredential,
+			proof,
+		}),
+		response: looseStruct({ renamed: Schema.Boolean }),
 	}),
 	credentialsReveal: route({
 		method: 'POST',
@@ -554,12 +577,32 @@ export const routes = {
 		request: mutableStruct({ alias: text, proof }),
 		response: mutableArray(looseStruct({ id: Schema.String, state: Schema.Literals(secretDeliveryStates) })),
 	}),
+	credentialsGrantRegistry: route({
+		method: 'POST',
+		path: '/api/credentials/grant/registry',
+		auth: 'elevated',
+		idempotent: false,
+		request: mutableStruct({ target: RegistryGrantTarget, proof }),
+		response: looseStruct({ granted: Schema.Boolean }),
+	}),
+	credentialsGrantWorkflow: route({
+		method: 'POST',
+		path: '/api/credentials/grant/workflow',
+		auth: 'elevated',
+		idempotent: false,
+		request: mutableStruct({ target: WorkflowGrantTarget, ...reviewedCredential, proof }),
+		response: looseStruct({ granted: Schema.Boolean }),
+	}),
 	credentialsGrant: route({
 		method: 'POST',
 		path: '/api/credentials/grant',
 		auth: 'elevated',
 		idempotent: false,
-		request: mutableStruct({ selection: mutableStruct({ ...GrantSelection.fields, repositoryId: id }), proof }),
+		request: mutableStruct({
+			selection: mutableStruct({ ...GrantApproval.fields, repositoryId: id }),
+			...reviewedCredential,
+			proof,
+		}),
 		response: looseStruct({ granted: Schema.Boolean }),
 	}),
 	grantsRevoke: route({
@@ -662,9 +705,13 @@ export const routes = {
 		auth: 'workflow',
 		idempotent: true,
 		request: mutableStruct({
-			executionId: executionIdentifier,
-			aliases: mutableArray(text),
+			executionId: Schema.optional(executionIdentifier),
+			aliases: mutableArray(credentialAlias),
+			auth: Schema.optional(Schema.Boolean),
+			ecosystem: Schema.optional(Schema.Literals(['npm', 'cargo'])),
+			registry: Schema.optional(CredentialRequest),
 			purl: Schema.optional(text),
+			registryToken: Schema.optional(Schema.Literal(true)),
 		}),
 		response: mutableRecord(Schema.String, Schema.String),
 	}),

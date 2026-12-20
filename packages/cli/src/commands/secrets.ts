@@ -1,24 +1,38 @@
-import type { CLIError } from '@kjanat/dreamcli';
+/// <reference lib="esnext.temporal" />
+import type { CLIError, InferFlags, Out } from '@kjanat/dreamcli';
 import { arg, flag, group } from '@kjanat/dreamcli';
-import { Effect } from 'effect';
-import { base, connected, enrolled, repository } from '@/cli/command.ts';
+import { Effect, Schema } from 'effect';
+import type { Client } from '@/cli/client/api.ts';
+import { base, connected, enrolled } from '@/cli/command.ts';
 import type { SecurityKeyPrompts } from '@/cli/fido2/index.ts';
 import { operationFlag } from '@/cli/operation-flag.ts';
 import { line, lookOf, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
-import { credentialTables } from '@/cli/render/views.ts';
+import { credentialTables, workflowGrantUse } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
+import { workflowFilePattern } from '@/domain/catalog.ts';
+import { operations, streamValueFields } from '@/domain/configuration/schema.ts';
+import {
+	grantDeliveries,
+	RegistryGrantTarget,
+	registryAliases,
+	WorkflowGrantTarget,
+} from '@/domain/credential-grants.ts';
 import {
 	credentialAliasDescription,
 	credentialAliasPattern,
 	githubSecretNamePattern,
 } from '@/domain/credential-names.ts';
+import { CredentialPolicy } from '@/domain/credential-policy.ts';
+import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
+import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 
 function securityKey(
 	ask: (prompt: { kind: 'password'; message: string }) => Promise<unknown>,
+	review?: string,
 ): SecurityKeyPrompts<CLIError> {
 	return {
 		pin: prompted(() => ask({ kind: 'password', message: 'Security key PIN' })).pipe(
@@ -28,12 +42,97 @@ function securityKey(
 			),
 		),
 		touch() {
+			if (review) process.stderr.write(`${review}\n`);
 			process.stderr.write('Touch your security key.\n');
 		},
 	};
 }
 
-const secretNameFlag = flag.string({ pattern: githubSecretNamePattern });
+const listFlag = (description: string) =>
+	flag.array(flag.string()).describe(`${description} (comma-separated or repeated)`).group('Token policy');
+
+function policyList(values: readonly string[]) {
+	return values.length ? values.flatMap(value => value.split(',').map(part => part.trim())) : undefined;
+}
+
+function storedCredential(client: Client, out: Out, alias: string) {
+	const name = lookOf(out).pkg(alias);
+	return step(
+		out,
+		`Reading the stored versions of ${name}`,
+		client.call(routes.credentialsList, {}),
+		() => `Read ${name}`,
+	).pipe(Effect.map(view => view.credentials.find(row => row.alias === alias && row.active)));
+}
+
+const reviewedCredential = Effect.fnUntraced(function*(client: Client, out: Out, alias: string) {
+	const stored = yield* storedCredential(client, out, alias);
+	if (!stored) return yield* Effect.fail(failure(`No active secret named ${alias}`, 'NOT_FOUND'));
+	return { expectedVersion: stored.version, expectedGeneration: stored.generation };
+});
+
+const grantFlags = {
+	ecosystem: flag.enum(['npm', 'cargo', 'crates.io']).duplicates('error').describe('Registry for this permission'),
+	access: flag.enum(['read', 'stage', 'write']).duplicates('error').describe('Registry permission'),
+	package: flag.string().duplicates('error').describe('Exact package name such as @octo/sdk'),
+	scope: flag.string().duplicates('error').describe('npm package scope such as @octo'),
+	organization: flag.string().duplicates('error').describe('npm organization such as octo'),
+	workflow: flag.string({ pattern: workflowFilePattern }).describe('Restrict runtime use to this workflow filename'),
+	ref: flag.string().describe('Restrict runtime use to refs/heads/... or refs/tags/... (optional trailing *)'),
+	stream: streamNameFlag.describe('Release stream or explicit bootstrap stream'),
+	operation: operationFlag.describe(
+		'Release or bootstrap operation (defaults to release with --stream or --bootstrap)',
+	),
+	delivery: flag.enum(grantDeliveries).default('runtime').describe(
+		'Fetch at runtime with the credentials action or copy to a GitHub repository or environment secret',
+	),
+	bootstrap: flag.enum(['npm', 'cargo']).describe(
+		'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
+	),
+	'secret-name': flag.string({ pattern: githubSecretNamePattern }).describe('GitHub secret name'),
+	environment: flag.string().describe('Required GitHub environment for runtime use or secret delivery'),
+};
+
+const invalidGrant = (message: string) => Effect.fail(failure(message, 'INVALID_GRANT'));
+
+const registryTarget = Effect.fnUntraced(function*(
+	repository: string,
+	alias: string | undefined,
+	flags: InferFlags<typeof grantFlags>,
+) {
+	const { workflow, ref, environment, stream, bootstrap, scope, organization } = flags;
+	const bootstrapOnly = bootstrap && stream ? { stream, operation: flags.operation ?? releaseOperation } : undefined;
+	const resources = [flags.package, scope, organization].filter(value => value !== undefined);
+	if (!bootstrapOnly && !flags.ecosystem && !flags.access && !resources.length) return;
+	if (alias !== undefined && !(bootstrapOnly && bootstrap && registryAliases[bootstrap] === alias)) {
+		return yield* invalidGrant('Omit the secret name when granting registry access');
+	}
+	if (flags.delivery !== 'runtime' || flags['secret-name'] !== undefined) {
+		return yield* invalidGrant('Registry permissions require runtime delivery');
+	}
+	if (!bootstrapOnly && (stream || flags.operation || bootstrap)) {
+		return yield* invalidGrant('Registry access to a release operation requires both --bootstrap and --stream');
+	}
+	const ecosystem = flags.ecosystem === 'crates.io' ? 'cargo' : flags.ecosystem ?? bootstrap;
+	if (bootstrap && ecosystem !== bootstrap) return yield* invalidGrant('--ecosystem and --bootstrap must match');
+	if (resources.length > 1 || (!bootstrapOnly && !resources.length)) {
+		return yield* invalidGrant('Choose exactly one of --package, --scope or --organization');
+	}
+	if (!bootstrapOnly && (!ecosystem || !flags.access)) {
+		return yield* invalidGrant('Specify --ecosystem and --access for registry permissions');
+	}
+	const registry = {
+		ecosystem,
+		access: flags.access ?? 'write',
+		package: resources.length ? flags.package : '*',
+		scope,
+		organization,
+	};
+	const parsed = safeDecode(RegistryGrantTarget, { repository, registry, workflow, ref, environment, bootstrapOnly });
+	if (!parsed.success) return yield* invalidGrant(parsed.error.message);
+	return parsed.data;
+});
+
 export const secrets = group('secrets').description('Store secret values and list workflow access')
 	.command(
 		base('list', 'List secret names and workflow access')
@@ -43,9 +142,10 @@ export const secrets = group('secrets').description('Store secret values and lis
 						out,
 						'Listing secrets and workflow access',
 						client.call(routes.credentialsList, {}),
-						listed => `${listed.credentials.length} secrets, ${listed.grants.length} grants`,
+						listed =>
+							`${listed.credentials.length} secrets, ${listed.grants.length + listed.registryGrants.length} grants`,
 					);
-					const names = view.grants.length && !out.jsonMode
+					const names = !out.jsonMode && view.grants.some(row => !('ownerId' in row))
 						? new Map(
 							(yield* step(
 								out,
@@ -68,15 +168,45 @@ export const secrets = group('secrets').description('Store secret values and lis
 				),
 			)
 			.flag('value', flag.string().stdin({ argv: false, trim: true }).sensitive())
+			.flag('ecosystem', flag.enum(['npm', 'cargo', 'crates.io']).describe('Token registry').group('Token policy'))
+			.flag(
+				'expires-at',
+				flag.custom(value => Temporal.Instant.from(String(value)).epochMilliseconds)
+					.describe('ISO 8601 expiry with time zone, e.g. 2027-01-15T12:00:00Z').group('Token policy'),
+			)
+			.flag('description', flag.string().describe('Description for this version').group('Token policy'))
+			.flag('allowed-ip-ranges', listFlag('Allowed IPv4 or IPv6 CIDR ranges'))
+			.flag(
+				'package-access',
+				flag.enum(['none', 'read', 'write', 'stage']).describe('Package permission').group('Token policy'),
+			)
+			.flag('packages', listFlag("Package names or '*' for all packages"))
+			.flag('scopes', listFlag('npm scopes such as @octo'))
+			.flag(
+				'organization-access',
+				flag.enum(['none', 'read', 'write']).describe('Organization permission').group('Token policy'),
+			)
+			.flag('organizations', listFlag('npm organization names'))
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
+					const metadata = {
+						ecosystem: flags.ecosystem === 'crates.io' ? 'cargo' : flags.ecosystem,
+						expiresAt: flags['expires-at'],
+						description: flags.description,
+						allowedIpRanges: policyList(flags['allowed-ip-ranges']),
+						packageAccess: flags['package-access'],
+						packages: policyList(flags.packages),
+						scopes: policyList(flags.scopes),
+						organizationAccess: flags['organization-access'],
+						organizations: policyList(flags.organizations),
+					};
+					const policy = safeDecode(
+						Schema.optional(CredentialPolicy),
+						Object.values(metadata).some(value => value !== undefined) ? metadata : undefined,
+					);
+					if (!policy.success) return yield* Effect.fail(failure(policy.error.message, 'INVALID_POLICY'));
 					const look = lookOf(out);
-					const stored = (yield* step(
-						out,
-						`Reading the stored versions of ${look.pkg(args.alias)}`,
-						client.call(routes.credentialsList, {}),
-						() => `Read ${look.pkg(args.alias)}`,
-					)).credentials.find(row => row.alias === args.alias && row.active)?.version;
+					const stored = yield* storedCredential(client, out, args.alias);
 					const value = flags.value === undefined
 						? yield* unprompted(
 							Effect.gen(function*() {
@@ -85,7 +215,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 									&& !(yield* prompted(() =>
 										ask({
 											kind: 'confirm',
-											message: `Overwrite secret ${args.alias} (version ${stored})?`,
+											message: `Overwrite secret ${args.alias} (version ${stored.version})?`,
 											default: false,
 										})
 									))
@@ -104,7 +234,14 @@ export const secrets = group('secrets').description('Store secret values and lis
 					}
 					const { version } = yield* client.elevatedCall(
 						routes.credentialsReplace,
-						proof => ({ alias: args.alias, value, proof, expectedVersion: stored ?? null }),
+						proof => ({
+							alias: args.alias,
+							value,
+							proof,
+							expectedVersion: stored?.version ?? null,
+							expectedGeneration: stored?.generation,
+							policy: policy.data,
+						}),
 						securityKey(ask),
 					);
 					if (out.jsonMode) return yield* emit(out, { alias: args.alias, version });
@@ -116,79 +253,150 @@ export const secrets = group('secrets').description('Store secret values and lis
 			)),
 	)
 	.command(
-		repository('grant', 'Let a configured release workflow use a stored secret')
-			.arg('alias', arg.string({ pattern: credentialAliasPattern }).describe('Stored secret name'))
-			.flag('stream', streamNameFlag.describe('Release stream; defaults to the only configured stream'))
-			.flag(
-				'operation',
-				operationFlag.default(releaseOperation).describe('prepare, release or another configured operation'),
+		base('rename', 'Rename a stored secret')
+			.arg('old', arg.string({ pattern: credentialAliasPattern }).describe('Current secret name'))
+			.arg('new', arg.string({ pattern: credentialAliasPattern }).describe('New secret name'))
+			.action(connected((client, { args, ask, out }) =>
+				Effect.gen(function*() {
+					const revision = yield* reviewedCredential(client, out, args.old);
+					const result = yield* client.elevatedCall(
+						routes.credentialsRename,
+						proof => ({ alias: args.old, newAlias: args.new, ...revision, proof }),
+						securityKey(ask),
+					);
+					if (out.jsonMode) return yield* emit(out, result);
+					const look = lookOf(out);
+					line(out, `${look.mark('published')} Renamed ${look.pkg(args.old)} to ${look.pkg(args.new)}.`);
+				})
+			)),
+	)
+	.command(
+		base('grant', 'Grant a GitHub Actions workflow access to a secret or registry permission')
+			.arg(
+				'repository',
+				arg.string().prompt({ kind: 'input', message: 'Repository (owner/repo or owner/*)' })
+					.required().describe("Repository such as octo/widget or 'octo/*' for non-registry runtime grants"),
 			)
-			.flag(
-				'delivery',
-				flag.enum(['runtime', 'repository', 'environment']).default('runtime').describe(
-					'runtime: fetched by the credentials action; repository or environment: copied into a GitHub secret',
+			.arg(
+				'alias',
+				arg.string({ pattern: credentialAliasPattern }).optional().describe(
+					'Stored secret name. Omit for registry permissions.',
 				),
 			)
-			.flag(
-				'bootstrap',
-				flag.enum(['npm', 'cargo']).describe('Allow actions/publish to use this runtime grant only for new packages'),
-			)
-			.flag('secret-name', secretNameFlag.describe('GitHub secret name'))
-			.flag('environment', flag.string().describe('GitHub environment for environment delivery'))
+			.flags(grantFlags)
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);
-					const target = yield* step(
-						out,
-						`Reading ${look.pkg(args.repository)}`,
-						enrolled(client, args.repository),
-						found => `${look.pkg(found.name)} has ${Object.keys(found.configuration?.streams ?? {}).length} streams`,
-					);
-					const streams = streamEntries(target.configuration?.streams ?? {}).map(([name]) => name);
+					const { alias, repository } = args;
+					const registry = yield* registryTarget(repository, alias, flags);
+					if (registry) {
+						const permission = workflowGrantUse(registry);
+						if (!out.jsonMode) line(out, `Granting ${permission} to ${look.pkg(repository)}.`);
+						yield* client.elevatedCall(
+							routes.credentialsGrantRegistry,
+							proof => ({ target: registry, proof }),
+							securityKey(ask),
+						);
+						if (out.jsonMode) return yield* emit(out, registry);
+						line(out, `${look.mark('published')} Granted ${permission} to ${look.pkg(repository)}.`);
+						return;
+					}
+					if (!alias) return yield* invalidGrant('Specify a secret name or a registry permission');
+					const { workflow, ref, environment, delivery, 'secret-name': secretName } = flags;
+					const operation = flags.operation ?? releaseOperation;
+					const configured = flags.stream !== undefined || flags.operation !== undefined
+						|| flags.bootstrap !== undefined;
+					if (configured && repository.includes('*')) {
+						return yield* invalidGrant('Release grants require a single repository');
+					}
+					if (configured && (workflow !== undefined || ref !== undefined)) {
+						return yield* invalidGrant(
+							'Use --workflow and --ref on a workflow grant or with both --bootstrap and --stream',
+						);
+					}
+					if (flags.bootstrap && delivery !== 'runtime') {
+						return yield* invalidGrant('--bootstrap requires runtime delivery');
+					}
+					const target = configured
+						? yield* step(
+							out,
+							`Reading ${look.pkg(repository)}`,
+							enrolled(client, repository),
+							found => `${look.pkg(found.name)} has ${Object.keys(found.configuration?.streams ?? {}).length} streams`,
+						)
+						: undefined;
+					const request = safeDecode(WorkflowGrantTarget, {
+						repository: target?.name ?? repository,
+						alias,
+						workflow,
+						ref,
+						environment,
+						delivery,
+						secretName,
+					});
+					if (!request.success) return yield* invalidGrant(request.error.message);
+					if (!target) {
+						const revision = yield* reviewedCredential(client, out, alias);
+						const who = `${look.pkg(repository)} (${workflowGrantUse(request.data)})`;
+						const review = `Granting ${who} access to ${look.pkg(alias)} (version ${revision.expectedVersion}).`;
+						if (!out.jsonMode) line(out, review);
+						yield* client.elevatedCall(
+							routes.credentialsGrantWorkflow,
+							proof => ({ target: request.data, ...revision, proof }),
+							securityKey(ask, out.jsonMode ? review : undefined),
+						);
+						if (out.jsonMode) return yield* emit(out, request.data);
+						line(out, `${look.mark('published')} Granted ${look.pkg(alias)} to ${who}.`);
+						return;
+					}
+					if (!target.configuration) return yield* Effect.fail(failure('Repository not configured', 'NOT_CONFIGURED'));
+					const streams = streamEntries(target.configuration.streams).map(([name]) => name);
 					const [only, ...more] = streams;
 					const stream = flags.stream ?? (only && !more.length ? only : undefined);
-					if (!stream) {
+					if (!stream || !streams.includes(stream)) {
 						return yield* Effect.fail(failure(
 							`${target.name} has streams ${streams.join(', ') || 'none'}`,
 							'STREAM_REQUIRED',
 							'Pass --stream',
 						));
 					}
-					const secretName = flags['secret-name'];
+					const configuredStream = safeDecode(mutableStruct(streamValueFields), target.configuration.streams[stream]);
+					if (!configuredStream.success) return yield* invalidGrant(configuredStream.error.message);
+					const binding = operations(configuredStream.data).get(operation);
+					if (!binding) return yield* invalidGrant(`No workflow configured for ${stream}/${operation}`);
+					const revision = yield* reviewedCredential(client, out, alias);
+					const source = { workflow: binding.file, ref: qualifiedRefName(binding.ref ?? target.defaultBranch) };
+					const who = `${look.pkg(target.name)} ${stream}/${operation} (${source.workflow}@${source.ref})`;
 					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
 					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
-					line(
-						out,
-						`Granting ${look.pkg(target.name)} ${stream}/${flags.operation} access to ${look.pkg(args.alias)}${scope}.`,
-					);
+					const review = `Granting ${who} access to ${look.pkg(alias)} (version ${revision.expectedVersion})${scope}.`;
+					if (!out.jsonMode) line(out, review);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
+						...revision,
 						proof,
 						selection: {
-							alias: args.alias,
+							alias,
 							repositoryId: target.id,
 							stream,
-							operation: flags.operation,
-							delivery: flags.delivery,
+							operation,
+							...source,
+							delivery,
 							...bootstrap,
-							...(flags.environment ? { environment: flags.environment } : {}),
+							...(environment === undefined ? {} : { environment }),
 							...(secretName ? { secretName } : {}),
 						},
-					}), securityKey(ask));
+					}), securityKey(ask, out.jsonMode ? review : undefined));
 					if (out.jsonMode) {
 						return yield* emit(out, {
-							alias: args.alias,
+							alias,
 							repository: target.name,
 							stream,
-							operation: flags.operation,
+							operation,
+							...source,
 							...bootstrap,
 						});
 					}
-					line(
-						out,
-						`${look.mark('published')} ${look.pkg(target.name)} ${stream}/${flags.operation} can use ${
-							look.pkg(args.alias)
-						}${scope}.`,
-					);
+					line(out, `${look.mark('published')} ${who} can use ${look.pkg(alias)}${scope}.`);
 				})
 			)),
 	)

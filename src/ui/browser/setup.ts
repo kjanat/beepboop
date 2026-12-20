@@ -12,6 +12,7 @@ import {
 	unusedAddedSetupStreamName,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { PublishWhen, VersionLanding, VersionPrMerge, VersionScope } from '@/domain/setup-terms.ts';
 import {
 	defaultPublishWhen,
@@ -490,7 +491,8 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				'First publication needs a registry token. After publishing, configure trusted publishing for the next release. Beepboop retires temporary access once it verifies trusted publishing for every covered package.',
 			);
 		}
-		return (proposal.bootstrapOffers ?? []).map(({ stream, operation, manager, alias, packages, stored }) => {
+		return (proposal.bootstrapOffers ?? []).map(offer => {
+			const { stream, operation, manager, alias, packages, stored } = offer;
 			const input = element('input');
 			input.type = 'checkbox';
 			input.disabled = !stored;
@@ -504,7 +506,7 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				`Allow ${stream}/${operation} to use ${alias} for first publication of ${packages.join(', ')}`,
 				input,
 			);
-			if (!stored) hint(access, `Store ${alias} in Credentials and reopen setup to enable this option.`);
+			if (!stored) hint(access, bootstrapCredentialProblem(offer));
 			return { stream, input, request: { operation, manager, alias } };
 		});
 	};

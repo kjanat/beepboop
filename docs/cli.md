@@ -86,7 +86,7 @@ stops, and merging it publishes the release. A failing check or a refused bump
 ends the command with exit code 1 and the reason. The command polls every 5 seconds for at most 60 minutes. After that it stops
 following with exit code 1, and the release goes on in Beepboop. `--json` prints the started
 release and returns at once. Spinners and progress bars stay off when the
-output is not a terminal, and `NO_COLOR` turns off the colors and links. See [Start a release](automation.md#start-a-release).
+output is not a terminal, and `NO_COLOR` turns off the colors and links.
 
 For a managed stream that stores its version only in `versionFiles`, the CLI
 can start publication when the release workflow publishes a matching version
@@ -168,7 +168,7 @@ preparation whose plan changed. `executions publish` names one reviewed commit. 
 checks fail, and the audit log records each failure it overrode. `--force`
 cannot publish a version whose tag already targets another commit, unless the
 release takes over the tag of an earlier release of that version that published
-nothing. See [Version selection and release refs](automation.md#version-selection-and-release-refs). `executions cancel` cancels the operation and its running
+nothing. `executions cancel` cancels the operation and its running
 workflow. `executions recover` reconciles by default. Pass
 `--action retry` to retry. The server applies its usual publishing and
 dispatch rules. `--action redispatch` runs the current workflow of the default
@@ -178,8 +178,7 @@ Other operations print their current state and return immediately.
 For unpublished releases with conflicting tags, use `--action redispatch-anyway` to leave tags unchanged or
 `--action redispatch-retag --tag-snapshot SNAPSHOT` to approve moving the
 listed tags at publication. Review the targets and use the conflict response's
-`problem.actual` value from `--json` as the snapshot. See
-[Publish through Beepboop](automation.md#publish-through-beepboop).
+`problem.actual` value from `--json` as the snapshot.
 `executions checks` resolves a release that its checks stop: `--choice rerun` reruns
 the failed checks and waits, `skip` releases it without them, and `always`
 switches them off for the stream.
@@ -189,8 +188,7 @@ with `packageTags`, such as `svg-data-v1.2.3` beside `v1.2.3`. It reads the
 current checkout's repository like `release`, prints the missing tags and asks
 before it creates them. `--dry-run` only prints, `--yes` skips the question, and
 `--json` prints the rows. Only packages the registry lists at that version get
-a tag, and existing tags never move. See
-[Package tags](automation.md#package-tags).
+a tag, and existing tags never move.
 
 Independent monorepo releases take a JSON plan, described in
 [release planning](release-planning.md):
@@ -230,15 +228,20 @@ secret that the PR's workflows request, for runtime delivery to that operation's
 workflow. It grants nothing when someone else merges the PR, when a generated
 file changed before the merge, or when no value is stored under the name.
 
-`secrets grant --bootstrap npm` and `--bootstrap cargo` limit runtime access
-to first publications through `actions/publish`. The alias can have any name.
-`secrets list` shows the stream, operation and registry for these grants.
-Beepboop retires them after verifying trusted publishing for all covered
-packages. See [first publication](automation.md#publish-a-new-crate-for-the-first-time).
+`--bootstrap npm` or `--bootstrap cargo` limits access to first publications
+through `actions/publish`. Beepboop retires fixed bootstrap alias grants
+after verifying trusted publishing for all covered packages. To grant one
+package access before configuring a repository, supply `--stream`,
+`--bootstrap` and `--package` and omit the alias. That registry grant stays
+in place until revoked. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
+for how the publish action selects a token.
 
-Without `--bootstrap`, grants stay in place until revoked. Ordinary runtime
-grants require the alias in the stream's `credentials` list in `.github/beepboop.json`.
-`--stream` defaults to the only stream, and `--operation` defaults to `release`.
+An operation grant requires the alias in the stream's `credentials` list in
+`.github/beepboop.json`. `--stream` defaults to the only stream, and
+`--operation` defaults to `release`. For a standalone workflow grant, omit
+those flags. Use `--workflow`, `--ref` or `--environment` to limit which
+jobs can read the alias. These filters also apply when the job participates
+in a release.
 `--delivery runtime`, the default, makes the credentials action fetch the value
 during the run, for the granted workflow file, ref and environment. With
 `--delivery repository` or `--delivery environment`, Beepboop copies the value
@@ -285,6 +288,8 @@ Your shell configuration must run `compinit` after that directory joins
 `fpath`.
 
 ## Configure repository releases
+
+See [Release automation](automation.md) for the setup and publication flow.
 
 Run `beepboop adopt` in a checkout to set up its releases. The CLI reads the
 GitHub repository from the `origin` remote, enrolls it, prints the proposal and

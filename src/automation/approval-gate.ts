@@ -1,15 +1,18 @@
-import { Clock, Context, Effect, Layer, Result } from 'effect';
+import { Array as Arr, Clock, Context, Effect, Layer, Result } from 'effect';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import type { GateView, StreamGates } from '@/contract/views.ts';
-import { coversBinding } from '@/credentials/grant.ts';
+import type { OperationBinding } from '@/credentials/grant.ts';
+import { coversBinding, coversWorkflow } from '@/credentials/grant.ts';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
+import { operations } from '@/domain/configuration/schema.ts';
+import { credentialExpired } from '@/domain/credential-policy.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import {
 	settledStates,
@@ -24,12 +27,15 @@ import { notFound, precondition } from '@/domain/problems/domain-error.ts';
 import type { LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import type { CheckChoice, GateFinding, GateSkip, ReleaseGate } from '@/domain/release-gates.ts';
 import { currentGateFindings, gatedRelease, gateFindingsReason, gateLabel, sameGate } from '@/domain/release-gates.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import type { Operation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { operationInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit } from '@/github/commit-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { listWorkflowRunsForCommit, rerunFailedWorkflowRunJobs } from '@/github/workflow-run-resources.ts';
+import { ioConcurrency } from '@/kernel/http/retry.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
 import {
@@ -51,6 +57,7 @@ import {
 import { manifestProblems } from '@/release/domain/version.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
+import { workflowCredentials } from '@/setup/workflows/integrate.ts';
 
 const passingConclusions = ['success', 'neutral', 'skipped'];
 
@@ -278,24 +285,72 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const skips = skipped.length ? ` skipping: ${skipped.join('; ')}` : '';
 				return yield* admit(checked, actor, target + override + skips);
 			});
+			const credentialJobs = Effect.fnUntraced(function*(
+				{ repository, repositoryId }: Execution,
+				bindings: readonly (OperationBinding & { operation: Operation; job?: string; input: string })[],
+			) {
+				const token = yield* gateway.token(repository, repositoryId, { contents: 'read' });
+				const files = Arr.groupBy(bindings, ({ file, ref }) => `${file}@${ref}`);
+				const requests = yield* Effect.forEach(Object.values(files), group => Effect.gen(function*() {
+					const { file, ref } = group[0];
+					const source = yield* gateway.file(repository, workflowPath(file), ref, token);
+					return group.flatMap(binding => {
+						const input = group.length === 1 ? binding.input : undefined;
+						return workflowCredentials(source ?? undefined, binding.operation, binding.job, input).credentials
+							.map(request => ({ ...request, binding }));
+					});
+				}), { concurrency: ioConcurrency });
+				return requests.flat();
+			});
 			const ungranted = Effect.fnUntraced(function*(execution: Execution) {
 				const stream = execution.configuration.streams[execution.stream];
 				if (!stream?.credentials.length) return undefined;
 				const record = yield* store.repositories.get(execution.repositoryId);
 				const defaultBranch = record?.defaultBranch ?? execution.workflow?.ref ?? '';
-				const bindings = [
-					[releaseOperation, stream.release.workflow] as const,
-					[prepareOperation, stream.prepare.workflow] as const,
-					...Object.entries(stream.workflows).filter(([, binding]) => binding.mode !== 'observe'),
-				].flatMap(([operation, binding]) => {
-					if (!binding) return [];
+				const bindings = [...operations(stream)].flatMap(([operation, binding]) => {
+					if (binding.mode === 'observe') return [];
 					const ref = binding.ref ?? defaultBranch;
-					return [{ operation, file: binding.file, ref: ref.startsWith('refs/') ? ref : `refs/heads/${ref}` }];
+					return [{
+						operation,
+						input: String(binding.inputs[operationInput] ?? operation),
+						file: binding.file,
+						job: binding.setup?.job,
+						ref: ref.startsWith('refs/') ? ref : `refs/heads/${ref}`,
+					}];
 				});
 				const missing: string[] = [];
+				const { repositoryId, repository } = execution;
+				const workflows = (yield* automation.grants.listWorkflow({ ownerId: gateway.ownerId, repositoryId }))
+					.filter(grant => grant.delivery === 'runtime');
+				const grants = yield* automation.grants.list({ repositoryId });
+				const now = yield* Clock.currentTimeMillis;
+				const active = new Set(
+					(yield* automation.credentials.active(stream.credentials)).filter(row =>
+						!row.policy?.ecosystem && !credentialExpired(row.policy, now)
+					).map(row => row.alias),
+				);
+				// A grant on one binding need not cover the job that requests the alias.
+				const scoped =
+					workflows.some(grant =>
+						active.has(grant.alias) && (grant.workflow || grant.ref || grant.environment)
+						&& bindings.some(binding => coversWorkflow(grant, repository, binding.file, binding.ref))
+					) || grants.some(grant => grant.delivery === 'runtime' && !grant.bootstrap && active.has(grant.alias));
+				const jobs = scoped ? yield* credentialJobs(execution, bindings) : [];
 				for (const alias of stream.credentials) {
-					const grants = yield* automation.grants.list({ alias, repositoryId: execution.repositoryId });
-					if (!coversBinding(grants, bindings, execution.repository)) missing.push(alias);
+					const release = grants.filter(grant => grant.alias === alias);
+					const direct = (binding: OperationBinding, environment?: string) =>
+						workflows.some(grant =>
+							grant.alias === alias && coversWorkflow(grant, repository, binding.file, binding.ref)
+							&& (!grant.environment || grant.environment === environment)
+						);
+					const consumers = jobs.filter(request => request.alias === alias);
+					const covered = consumers.length
+						? consumers.every(({ binding, environment }) =>
+							direct(binding, environment)
+							|| coversBinding(release.filter(grant => grant.environment === environment), [binding], repository)
+						)
+						: bindings.some(binding => direct(binding)) || coversBinding(release, bindings, repository);
+					if (!active.has(alias) || !covered) missing.push(alias);
 				}
 				const workflow = stream.release.workflow?.file ?? execution.workflow?.file;
 				return missing.length

@@ -15,6 +15,7 @@ import {
 	releasedState,
 	settledStep,
 } from '@/domain/publication-ledger-protocol.ts';
+import { registryVariables } from '@/domain/publisher-auth.ts';
 import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -289,12 +290,6 @@ function classify(result: Command): Report {
 	return { outcome: 'failed', message: diagnostic(result.output) || `exited ${result.code}` };
 }
 
-const registryVariables = {
-	npm: ['NODE_AUTH_TOKEN', 'NPM_TOKEN'],
-	cargo: ['CARGO_REGISTRY_TOKEN'],
-	pypi: ['UV_PUBLISH_TOKEN'],
-} as const;
-
 const registryNames = new Set<string>(Object.values(registryVariables).flat());
 
 export function commandEnvironment(
@@ -333,17 +328,19 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 			env[name] = value;
 		}
 	}
-	// A bootstrap grant applies to one claimed package. Never reuse its value for the next package.
+	// Each claim can have a different token, even within the same registry.
 	if (pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, {
 			executionId: runner.executionId,
 			aliases: [],
 			purl: pkg.purl,
+			registryToken: true,
 		});
-		const { bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
-		if (bootstrap) {
-			yield* mask(bootstrap);
-			env[variables[0]] = bootstrap;
+		const { token, bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const value = token ?? bootstrap;
+		if (value) {
+			yield* mask(value);
+			for (const name of variables) env[name] = value;
 		}
 	}
 	const npm = env.NODE_AUTH_TOKEN ?? env.NPM_TOKEN;

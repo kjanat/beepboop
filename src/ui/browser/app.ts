@@ -5,7 +5,9 @@ import type { Tone } from '@/contract/views.ts';
 import { releaseSetRequest, tones } from '@/contract/views.ts';
 import type { RepositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
 import { repositoryWorkflowChoices } from '@/contract/workflow-choices.ts';
+import { qualifiedRefName } from '@/domain/git-ref-names.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
+import { validRepository } from '@/domain/repository-name.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionInput } from '@/domain/version-request.ts';
 import { awaitWith } from '@/kernel/errors/refusal.ts';
@@ -22,6 +24,7 @@ import { githubHref } from '@/publication/domain/links.ts';
 import { executionHref, sectionPages } from '@/server/sections.ts';
 import { api, elevatedApi } from '@/ui/browser/api.ts';
 import { chooseChecks } from '@/ui/browser/checks.ts';
+import { credentialPolicy, setupCredentialPolicy, setupRegistryGrant } from '@/ui/browser/credential-policy.ts';
 import { ask, githubLink } from '@/ui/browser/dialog.ts';
 import {
 	element,
@@ -82,9 +85,10 @@ const creationOptions: Schema.Codec<PublicKeyCredentialCreationOptionsJSON, unkn
 	timeout: Schema.optional(Schema.Finite),
 	user: looseStruct({ displayName: Schema.String, id: Schema.String, name: Schema.String }),
 });
-function storedVersions(form: HTMLFormElement): Effect.Effect<Record<string, number>, Refused> {
-	return dataset(mutableRecord(Schema.String, Schema.Finite), form.dataset.versions, '{}');
-}
+const credentialRevisions = mutableRecord(
+	Schema.String,
+	mutableStruct({ version: Schema.Finite, generation: Schema.optional(Schema.String) }),
+);
 function chooseReleaseCommit(targets: Decoded<typeof routes.releasesSetTargets.response>) {
 	return Effect.callback<string | undefined>(resume => {
 		const dialog = node('dialog');
@@ -207,8 +211,7 @@ function chooseReleaseTags(
 	});
 }
 
-function overwriteConfirmed(form: HTMLFormElement, alias: string, versions: Record<string, number>): boolean {
-	const version = versions[alias];
+function overwriteConfirmed(form: HTMLFormElement, alias: string, version: number | undefined): boolean {
 	if (version === undefined || form.dataset.confirmed === 'true') {
 		delete form.dataset.confirmed;
 		form.querySelector('[data-overwrite]')?.remove();
@@ -393,6 +396,21 @@ each('form[data-action="winget-submit"]', form =>
 				);
 			}), form);
 	}));
+each('form[data-action="secret-save"]', setupCredentialPolicy);
+each('form[data-action="grant-registry"]', setupRegistryGrant);
+each('form[data-action="grant-copy"]', form =>
+	Effect.gen(function*() {
+		const delivery = yield* selectField(form, 'delivery');
+		const environment = yield* field(form, 'environment');
+		const update = () => {
+			environment.required = delivery.value === 'environment';
+			environment.disabled = !environment.required;
+			const label = environment.closest('label');
+			if (label) label.hidden = environment.disabled;
+		};
+		delivery.addEventListener('change', update);
+		update();
+	}));
 each('form[data-action="grant-save"]', form =>
 	Effect.gen(function*() {
 		const repositories = yield* repositoryChoices(form);
@@ -415,7 +433,7 @@ each('form[data-action="grant-save"]', form =>
 						['Stream', selected.stream],
 						['Operation', selected.operation],
 						['Workflow', selected.file],
-						['Allowed ref', selected.ref],
+						['Allowed ref', qualifiedRefName(selected.ref)],
 					];
 					for (const [label, value] of rows) {
 						const entry = node('div', '');
@@ -892,21 +910,33 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 			const [first] = yield* api(routes.releasesStartSet, { ...request, sourceSha });
 			yield* navigate(first ? executionHref(first.id) : sectionPages.executions.path);
 		} else if (action === 'secret-save') {
-			const versions = yield* storedVersions(form);
+			const revisions = yield* dataset(credentialRevisions, form.dataset.revisions, '{}');
+			const policy = yield* credentialPolicy(data);
 			const request = yield* routeRequestFromFormOrRefusal(
 				routes.credentialsReplace,
-				data,
+				{ alias: data.alias, value: data.value },
 				'Enter a credential name and a value.',
 			);
-			if (!overwriteConfirmed(form, request.alias, versions)) return;
+			const revision = Object.hasOwn(revisions, request.alias) ? revisions[request.alias] : undefined;
+			if (!overwriteConfirmed(form, request.alias, revision?.version)) return;
 			const valueField = yield* field(form, 'value');
 			yield* elevatedApi(routes.credentialsReplace, proof => ({
 				alias: request.alias,
 				value: request.value,
+				policy,
 				proof,
-				expectedVersion: versions[request.alias] ?? null,
+				expectedVersion: revision?.version ?? null,
+				expectedGeneration: revision?.generation,
 			}), elevated(form));
 			valueField.value = '';
+			yield* reload;
+		} else if (action === 'secret-rename') {
+			const request = yield* routeRequestFromFormOrRefusal(
+				routes.credentialsRename,
+				data,
+				'Enter a valid new credential name.',
+			);
+			yield* elevatedApi(routes.credentialsRename, proof => ({ ...request, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'secret-reveal') {
 			clearRevealed();
@@ -950,26 +980,64 @@ function submitted(form: HTMLFormElement, action: string | undefined, clicked: s
 					: `Latest value copied to ${results.length} GitHub destination(s). Refresh to update their status.`,
 				form,
 			);
+		} else if (action === 'grant-registry') {
+			const { repository, ecosystem, access, resource, resourceName, workflow, ref, environment, stream, operation } =
+				data;
+			if (!validRepository(repository ?? '')) {
+				return yield* refuse('Registry grants require one repository. Enter owner/repo.');
+			}
+			if (!resource || !resourceName) return yield* refuse('Choose a resource and enter its name.');
+			if (resourceName === '*' && !(resource === 'package' && data.bootstrapOnly)) {
+				return yield* refuse('Only bootstrap grants accept * for all packages.');
+			}
+			const { target } = yield* routeRequestFromFormOrRefusal(routes.credentialsGrantRegistry, {
+				target: {
+					repository,
+					registry: { ecosystem, access, [resource]: resourceName },
+					workflow,
+					ref,
+					environment,
+					bootstrapOnly: data.bootstrapOnly ? { stream, operation } : undefined,
+				},
+			}, 'Check the registry permission, workflow filename, full branch or tag ref and publishing operation.');
+			yield* elevatedApi(routes.credentialsGrantRegistry, proof => ({ target, proof }), elevated(form));
+			yield* reload;
+		} else if (action === 'grant-workflow' || action === 'grant-copy') {
+			const { expectedVersion, expectedGeneration, ...target } = data;
+			const request = yield* routeRequestFromFormOrRefusal(
+				routes.credentialsGrantWorkflow,
+				{ target, expectedVersion, expectedGeneration },
+				action === 'grant-copy'
+					? 'Use owner/repo for one repository and enter a valid GitHub secret name.'
+					: 'Enter a repository. Optional filters use a filename such as ci.yml and a full ref such as refs/heads/main.',
+			);
+			yield* elevatedApi(routes.credentialsGrantWorkflow, proof => ({ ...request, proof }), elevated(form));
+			yield* reload;
 		} else if (action === 'grant-save') {
 			const selected = yield* selectedWorkflow(form);
-			const { selection } = yield* routeRequestFromFormOrRefusal(routes.credentialsGrant, {
+			const request = yield* routeRequestFromFormOrRefusal(routes.credentialsGrant, {
+				expectedVersion: data.expectedVersion,
+				expectedGeneration: data.expectedGeneration,
 				selection: {
 					alias: data.alias,
 					repositoryId: data.repositoryId,
 					stream: selected.stream,
 					operation: selected.operation,
+					workflow: selected.file,
+					ref: qualifiedRefName(selected.ref),
 					delivery: data.delivery,
 					environment: data.environment,
 					secretName: data.secretName,
 				},
 			}, 'Choose a credential, workflow and access method.');
+			const { selection } = request;
 			if (selection.delivery === 'runtime' && !selected.credentials.includes(selection.alias)) {
 				return yield* new FieldError({
 					message: 'Add this credential to the stream before fetching it during a run.',
 					fields: [yield* field(form, 'delivery')],
 				});
 			}
-			yield* elevatedApi(routes.credentialsGrant, proof => ({ selection, proof }), elevated(form));
+			yield* elevatedApi(routes.credentialsGrant, proof => ({ ...request, proof }), elevated(form));
 			yield* reload;
 		} else if (action === 'grant-revoke') {
 			if (

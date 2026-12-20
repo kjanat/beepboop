@@ -31,6 +31,7 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
+import { registryVariables } from '@/domain/publisher-auth.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
@@ -142,8 +143,11 @@ function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
 	return (re2(/^\$\{\{([\s\S]*)\}\}$/).exec(source)?.[1] ?? source).replace(re2(/\s+/g), '');
 }
+function guardedOperation(job: unknown) {
+	return re2(`^inputs\\.${operationInput}=='([^']+)'$`).exec(condition(object(job).if))?.[1];
+}
 function guards(job: unknown, operation: Operation): boolean {
-	return condition(object(job).if) === condition(operationGate(operation));
+	return guardedOperation(job) === operation;
 }
 const releaseGuardWrittenByPreviousGenerator =
 	`inputs.${operationInput} == '${releaseJobMarkersWrittenByPreviousGenerator.dispatchedOperationInputValue}'`;
@@ -161,14 +165,18 @@ function guardsRelease(job: unknown): boolean {
 function disabled(entry: unknown): boolean {
 	return condition(object(entry).if) === 'false';
 }
-function skippedJobs(jobs: Record<string, unknown>): Set<string> {
+function skippedJobs(jobs: Record<string, unknown>, operation?: string): Set<string> {
 	const skipped = new Set<string>(), visited = new Set<string>();
 	const visit = (name: string): boolean => {
 		if (visited.has(name)) return skipped.has(name);
 		visited.add(name);
 		const job = object(jobs[name]);
+		const guard = operation === undefined ? undefined : guardedOperation(job);
 		const requiresSuccessfulNeeds = !checksNonSuccessStatus(String(job.if ?? ''));
-		if (disabled(job) || (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))) {
+		if (
+			disabled(job) || (guard !== undefined && guard !== operation)
+			|| (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))
+		) {
 			skipped.add(name);
 		}
 		return skipped.has(name);
@@ -177,26 +185,51 @@ function skippedJobs(jobs: Record<string, unknown>): Set<string> {
 	return skipped;
 }
 function runsOperation(job: unknown, operation: Operation): boolean {
-	const begin = stepsOf(job).find(step => actionRole(step.uses) === 'begin');
+	const begin = stepsOf(job).find(step => !disabled(step) && actionRole(step.uses) === 'begin');
 	return begin ? object(begin.with).operation === operation : guards(job, operation);
 }
+function publishCredentialKey(uses: unknown, inputs: Record<string, unknown> = {}) {
+	// Published actions before v1.16 read only credentials. Use it for unrecognized pins too.
+	const tag = re2(/@v(\d+)(?:\.(\d+)(?:\.\d+)?)?$/).exec(String(uses));
+	if (tag) {
+		const [, major, minor] = tag;
+		if (major === '0' || (major === '1' && minor !== undefined && Number(minor) < 16)) return 'credentials';
+	}
+	// Keep the input the step already uses, including the fallback for an empty or default credential-env.
+	const current = String(inputs['credential-env'] ?? '');
+	if (current && current !== '{}') return 'credential-env';
+	if (inputs.credentials !== undefined) return 'credentials';
+	return tag ? 'credential-env' : 'credentials';
+}
+function publishCredentialInput(step: Record<string, unknown>) {
+	const inputs = object(step.with);
+	const key = publishCredentialKey(step.uses, inputs);
+	return { key, value: String(inputs[key] ?? '') || '{}' };
+}
+/** A lone binding runs unguarded jobs and jobs matching its dispatched operation input. */
 export function workflowCredentials(
 	source: string | undefined,
 	operation: Operation,
 	selected?: string,
+	singleBindingInput?: string,
 ): WorkflowCredentials {
 	const found = new Map<string, WorkflowCredential>(), unresolved = new Set<string>();
-	const jobs = Object.entries(jobsOf(source));
+	const definitions = jobsOf(source);
+	const skipped = skippedJobs(definitions, singleBindingInput);
+	const jobs = Object.entries(definitions);
 	const integrated = selected || (jobs.length === 1 ? jobs[0]?.[0] : undefined);
-	for (const [name, job] of jobs.filter(([name, job]) => name === integrated || runsOperation(job, operation))) {
+	for (const [name, job] of jobs) {
+		if (skipped.has(name)) continue;
+		if (singleBindingInput === undefined && name !== integrated && !runsOperation(job, operation)) continue;
 		const declared = object(job).environment;
 		const environment = typeof declared === 'string' ? declared : object(declared).name;
 		for (const step of stepsOf(job)) {
+			if (disabled(step)) continue;
 			const action = beepboopAction(step.uses);
 			const input = action === 'credentials'
 				? object(step.with).aliases
 				: action === 'publish'
-				? object(step.with).credentials
+				? publishCredentialInput(step).value
 				: undefined;
 			if (input === undefined) continue;
 			const parsed = safeDecode(credentialAliasesInput, String(input));
@@ -614,7 +647,8 @@ function receivesCredentialMapping(steps: Record<string, unknown>[], credentials
 	return steps.some((step, index) => {
 		const action = beepboopAction(step.uses), inputs = object(step.with);
 		if (action === 'publish') {
-			return isDeepStrictEqual(safeDecode(credentialAliasesInput, String(inputs.credentials)).data, credentials);
+			const { value } = publishCredentialInput(step);
+			return isDeepStrictEqual(safeDecode(credentialAliasesInput, value).data, credentials);
 		}
 		if (action !== 'credentials' || typeof step.id !== 'string') return false;
 		const aliases = safeDecode(credentialAliasesInput, String(inputs.aliases)).data;
@@ -658,12 +692,12 @@ function updateCredentialDelivery(
 	const publishStep = result[publish];
 	if (publishStep) {
 		const inputs = { ...object(publishStep.with) };
-		const stored = inputs.credentials === undefined
-			? {}
-			: safeDecode(credentialAliasesInput, String(inputs.credentials)).data;
+		const { key, value } = publishCredentialInput(publishStep);
+		const stored = safeDecode(credentialAliasesInput, value).data;
 		if (!isDeepStrictEqual(before, stored)) return conflict();
-		if (aliases.length) inputs.credentials = JSON.stringify(next);
-		else delete inputs.credentials;
+		delete inputs.credentials;
+		delete inputs['credential-env'];
+		if (aliases.length) inputs[key] = JSON.stringify(next);
 		result[publish] = { ...publishStep, with: inputs };
 		updated = true;
 	}
@@ -1093,8 +1127,9 @@ function integrate(
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
 		const env = object(settings.env);
-		const token = { ...object(root.env), ...object(job.env), ...env }.CARGO_REGISTRY_TOKEN;
-		const cargo = !credentials.CARGO_REGISTRY_TOKEN && !token
+		const [cargoToken] = registryVariables.cargo;
+		const token = { ...object(root.env), ...object(job.env), ...env }[cargoToken];
+		const cargo = !credentials[cargoToken] && !token
 			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
 		const result: Record<string, unknown>[] = [];
 		if (cargo) {
@@ -1106,17 +1141,18 @@ function integrate(
 				'continue-on-error': true,
 			});
 		}
+		const uses = action('publish');
 		result.push({
 			id: 'beepboop_publish',
 			...settings,
 			...(cargo
-				? { env: { ...env, CARGO_REGISTRY_TOKEN: expression('steps.beepboop_crates_auth.outputs.token') } }
+				? { env: { ...env, [cargoToken]: expression('steps.beepboop_crates_auth.outputs.token') } }
 				: {}),
 			name: 'Publish selected packages',
-			uses: action('publish'),
+			uses,
 			with: {
 				'execution-id': expression(`steps.${id}.outputs.execution-id`),
-				...(aliases.length ? { credentials: JSON.stringify(credentials) } : {}),
+				...(aliases.length ? { [publishCredentialKey(uses)]: JSON.stringify(credentials) } : {}),
 			},
 		});
 		return result;

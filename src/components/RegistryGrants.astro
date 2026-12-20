@@ -1,0 +1,108 @@
+---
+import RemoveForm from '@/components/RemoveForm.astro';
+import WorkflowFilters from '@/components/WorkflowFilters.astro';
+import { routes } from '@/contract/routes.ts';
+import type { secretsPage } from '@/server/views/secrets.ts';
+
+interface Props {
+	grants: ReturnType<typeof secretsPage>['registryGrants'];
+	disabled: boolean;
+}
+const { grants, disabled } = Astro.props;
+---
+<article id="registry-grants">
+	<h2>Registry grants</h2>
+	<p>
+		Grant a repository permission to request registry access. At runtime,
+		Beepboop selects an eligible token using the permissions in its policy. You
+		can save a grant before adding a token.
+	</p>
+	{grants.map(grant => (
+		<div class="grant-row">
+			<div>
+				<strong>{grant.repository}</strong>
+				<p>{grant.permission}</p>
+				<p class="metadata">{grant.restrictions}</p>
+			</div>
+			<RemoveForm
+				action="grant-revoke"
+				endpoint={routes.grantsRevoke.path}
+				data-delivery={grant.delivery}
+				name="grantId"
+				value={grant.id}
+				label={`Revoke ${grant.permission} for ${grant.repository} · ${grant.restrictions}`}
+			>
+				Revoke grant
+			</RemoveForm>
+		</div>
+	))}
+	<details>
+		<summary>Grant registry access</summary>
+		<form
+			data-action="grant-registry"
+			method="post"
+			action={routes.credentialsGrantRegistry.path}
+		>
+			<div class="form-grid">
+				<label>
+					Repository
+					<input name="repository" placeholder="owner/repo" required>
+				</label>
+				<label>
+					Registry
+					<select name="ecosystem">
+						<option value="npm">npm</option>
+						<option value="cargo">crates.io (Cargo)</option>
+					</select>
+				</label>
+				<label>
+					Resource
+					<select name="resource">
+						<option value="package">Package</option>
+						<option value="scope">npm scope</option>
+						<option value="organization">npm organization</option>
+					</select>
+				</label>
+				<label>
+					Resource name
+					<input name="resourceName" placeholder="widget" required>
+				</label>
+				<label>
+					Access
+					<select name="access" required>
+						<option value="read">Read</option>
+						<option value="stage">Stage</option>
+						<option value="write">Write</option>
+					</select>
+				</label>
+			</div>
+			<WorkflowFilters />
+			<label class="check">
+				<input type="checkbox" name="bootstrapOnly" value="bootstrap" disabled>
+				Bootstrap only
+			</label>
+			<p class="hint">
+				Choose write access to a package or scope to limit the grant to first
+				publication. Only bootstrap grants accept * for all packages.
+			</p>
+			<fieldset data-bootstrap hidden disabled>
+				<legend>First publication</legend>
+				<div class="form-grid">
+					<label>Release stream<input
+							name="stream"
+							placeholder="main"
+							disabled
+							required
+						></label>
+					<label>Publishing operation<input
+							name="operation"
+							placeholder="release"
+							disabled
+							required
+						></label>
+				</div>
+			</fieldset>
+			<button class="primary" disabled={disabled}>Save registry grant</button>
+		</form>
+	</details>
+</article>

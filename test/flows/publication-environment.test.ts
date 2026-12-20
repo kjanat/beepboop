@@ -18,6 +18,7 @@ test('bootstrap credentials apply to the requested package only, including mixed
 		Effect.runPromise(publicationEnvironment(runner, { manager, purl }));
 	expect(await env('npm', 'pkg:npm/new@1')).toEqual({
 		NODE_AUTH_TOKEN: 'first-release',
+		NPM_TOKEN: 'first-release',
 		'npm_config_//registry.npmjs.org/:_authToken': 'first-release',
 	});
 	expect(await env('npm', 'pkg:npm/existing@2')).toEqual({});
@@ -27,6 +28,7 @@ test('bootstrap credentials apply to the requested package only, including mixed
 		executionId: 'run',
 		aliases: [],
 		purl,
+		registryToken: true,
 	})));
 });
 
@@ -59,7 +61,7 @@ test('failed bootstrap checks abort publication without requesting an alias', as
 		)),
 	);
 	expect(result._tag === 'Failure' && result.failure).toBe('registry unavailable');
-	expect(requests).toEqual([{ executionId: 'run', aliases: [], purl: 'pkg:npm/new@1' }]);
+	expect(requests).toEqual([{ executionId: 'run', aliases: [], purl: 'pkg:npm/new@1', registryToken: true }]);
 });
 
 test('Cargo trusted publisher credentials are confined to cargo publish and bootstrap takes precedence', () => {

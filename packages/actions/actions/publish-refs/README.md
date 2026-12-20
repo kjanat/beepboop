@@ -1,8 +1,21 @@
 # Publish release refs
 
-Use this action after `actions/begin`, with the repository token issued by
-`actions/token`. The configured distribution paths can be passed through `files`
-or uploaded as a GitHub Actions artifact.
+Use this action to publish the version tag or move the major and minor aliases
+authorized by the execution's ref plan. Give the job `id-token: write` and run
+[begin](../begin/README.md) in the same job. Then get a repository token with
+[token](../token/README.md) and pass its Git identity to the push step.
+
+```yaml
+- uses: kjanat/beepboop/actions/token@v1
+  id: token
+  with:
+    permission-contents: write
+- uses: kjanat/beepboop/actions/publish-refs@v1
+  env:
+    ${{ insert }}: ${{ fromJSON(steps.token.outputs.git-identity) }}
+  with:
+    token: ${{ steps.token.outputs.token }}
+```
 
 A job that publishes source-only refs needs no checkout. Without a Git
 repository in the workspace, the action fetches the release commit into a
@@ -13,6 +26,20 @@ Git takes the tagger of an annotated tag from `GIT_COMMITTER_NAME` and
 `GIT_COMMITTER_EMAIL`. Insert the `git-identity` output of `actions/token` into the
 step environment. A rerun of the same plan reuses a published tag object that
 already names the planned commit.
+
+## Inputs
+
+| Input             | Purpose                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `token`           | Required. Repository token with `contents: write`.                                      |
+| `files`           | JSON array of configured distribution paths relative to the checkout. Defaults to `[]`. |
+| `artifact-id`     | GitHub Actions artifact ID for a built distribution. Supply it with `artifact-digest`.  |
+| `artifact-digest` | SHA-256 digest returned by `actions/upload-artifact`. Supply it with `artifact-id`.     |
+| `service`         | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.                     |
+
+Use either `files` or the artifact inputs for a distribution. Omit both for
+a source-only release. The action confirms the push with Beepboop and
+declares no step outputs.
 
 ## Uploading a distribution artifact
 
@@ -27,13 +54,13 @@ directories. The manifest and optional attestation have their own two-file
 allowance, so they do not consume the configured-file budget. ZIPs can contain up
 to 128 directory entries, for at most 194 entries total. The repository-root name
 `beepboop-distribution.json` is reserved for the manifest when using artifact
-transport; configured files cannot use it as their filename or parent directory.
+transport. Configured files cannot use it as their filename or parent directory.
 Direct-file transport through `files` can publish that filename and
 does not use these artifact-specific entry limits.
 
 `actions/upload-artifact` normalizes file permissions and roots uploads at the
 common ancestor of the selected paths. Include the manifest from the repository
-root alongside the files: this preserves paths such as `dist/main.mjs` even when
+root alongside the files to preserve paths such as `dist/main.mjs` even when
 all distribution files share the `dist` directory. Uploading only the two files
 would produce `main.mjs` and `post.mjs` and is rejected. No attestation file is
 needed to establish the archive root.
@@ -78,6 +105,8 @@ paths must match the distribution configuration. `token` below is the existing
       dist/main.mjs
       dist/post.mjs
 - uses: kjanat/beepboop/actions/publish-refs@v1
+  env:
+    ${{ insert }}: ${{ fromJSON(steps.token.outputs.git-identity) }}
   with:
     token: ${{ steps.token.outputs.token }}
     artifact-id: ${{ steps.distribution.outputs.artifact-id }}
@@ -87,4 +116,4 @@ paths must match the distribution configuration. `token` below is the existing
 The artifact must belong to the current workflow run and attempt. The downloaded
 ZIP is limited to 8 MiB, unpacked files to 16 MiB, and the manifest to 64 KiB.
 Only configured files, the manifest, and an optional `attestation.json` are
-accepted; the optional attestation is not used as a provenance check.
+accepted. The action does not check provenance using the attestation.

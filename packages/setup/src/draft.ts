@@ -38,6 +38,7 @@ import {
 	startable,
 } from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { PublishWhen, VersionLanding } from '@/domain/setup-terms.ts';
 import {
 	defaultExistingTriggers,
@@ -54,6 +55,7 @@ import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { startCommand } from '@/setup/adoption.ts';
@@ -113,6 +115,26 @@ export function previewSetup(
 ): Effect.Effect<SetupPlan, DomainError> {
 	return Effect.gen(function*() {
 		const plan = yield* draftSetup(snapshot, inventory, input, baseline, resolved);
+		const lookup = baseline.publishing?.credentialHead;
+		if (lookup) {
+			const files = { ...snapshot.files, ...Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after])) };
+			const aliases = [
+				...new Set(
+					plan.choices.streams.flatMap(stream =>
+						streamCredentialRequests(stream, files).requests.map(request => request.alias)
+					),
+				),
+			].sort();
+			if (aliases.length) {
+				plan.credentialBindings = Object.fromEntries(
+					yield* Effect.forEach(
+						aliases,
+						alias => Effect.map(lookup(alias), credential => [alias, credential?.generation ?? null] as const),
+						{ concurrency: ioConcurrency },
+					),
+				);
+			}
+		}
 		const planId = yield* fromPromise(() =>
 			sha256Hex(JSON.stringify({ ...plan, presetShas: presetRevisionTexts(resolved.presetShas) }))
 		);
@@ -307,7 +329,7 @@ function draftSetup(
 			}
 			return matching.stored
 				? []
-				: [`${stream.name}: store ${request.alias} in Beepboop before requesting first-publication access.`];
+				: [`${stream.name}: ${bootstrapCredentialProblem(matching)}`];
 		}));
 		const plan = {
 			...drafts,

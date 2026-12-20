@@ -7,6 +7,9 @@ import { emit } from '@/cli/render/output.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
 import { managerNames } from '@/domain/catalog.ts';
+import type { RegistryGrantTarget, WorkflowGrantTarget } from '@/domain/credential-grants.ts';
+import type { CredentialPolicy } from '@/domain/credential-policy.ts';
+import { credentialExpired } from '@/domain/credential-policy.ts';
 import { registryStateNames } from '@/domain/destinations.ts';
 import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
 import { startsFrom } from '@/domain/release-start.ts';
@@ -151,21 +154,64 @@ export function executionView(out: Out, execution: ExecutionView) {
 	});
 }
 
+export function workflowGrantUse(target: WorkflowGrantTarget | RegistryGrantTarget) {
+	const { workflow, ref, environment } = target;
+	const use: string[] = [];
+	if ('registry' in target) {
+		const { registry, bootstrapOnly } = target;
+		const resource = registry.scope
+			? `scope ${registry.scope}`
+			: registry.organization
+			? `organization ${registry.organization}`
+			: `package ${registry.package}`;
+		use.push(`${registry.ecosystem} ${registry.access} ${resource}`);
+		if (bootstrapOnly) use.push(`${bootstrapOnly.stream}/${bootstrapOnly.operation} bootstrap only`);
+	} else if (target.secretName) use.push(`GitHub secret ${target.secretName}`);
+	if (workflow) use.push(workflow);
+	if (!use.length) use.push('all workflows');
+	if (ref) use.push(ref);
+	if (environment) use.push(`environment ${environment}`);
+	return use.join(', ');
+}
+
+function policyColumns(policy?: CredentialPolicy): Record<string, string> {
+	if (!policy) return { expires: '', policy: '' };
+	const packages = [...policy.packages ?? [], ...policy.scopes ?? []];
+	const permissions = [
+		policy.ecosystem,
+		(policy.packageAccess || packages.length)
+		&& `packages ${policy.packageAccess ?? 'none'} ${packages.join(', ')}`.trim(),
+		(policy.organizationAccess || policy.organizations?.length)
+		&& `organizations ${policy.organizationAccess ?? 'none'} ${policy.organizations?.join(', ') ?? ''}`.trim(),
+		policy.allowedIpRanges?.length && `IP ${policy.allowedIpRanges.join(', ')}`,
+		policy.description,
+	];
+	return {
+		expires: policy.expiresAt === undefined ? '' : new Date(policy.expiresAt).toISOString(),
+		policy: permissions.filter(Boolean).join(' · '),
+	};
+}
+
 export function credentialTables(out: Out, view: CredentialsView, names: ReadonlyMap<number, string>) {
 	if (out.jsonMode) return emit(out, view);
 	return Effect.sync(() => {
 		const look = lookOf(out);
 		if (!view.credentials.length) line(out, look.note('No secrets are stored.'));
 		else {
+			const showPolicy = view.credentials.some(row => row.policy);
+			const now = Date.now();
 			table(
 				out,
 				view.credentials.map(row => ({
 					secret: look.pkg(row.alias),
 					version: look.version(String(row.version)),
-					state: row.active
-						? `${look.mark('published')} ${look.state('published', 'active')}`
-						: look.state('skipped', 'replaced'),
+					state: !row.active
+						? look.state('skipped', 'replaced')
+						: credentialExpired(row.policy, now)
+						? look.state('attention', 'expired')
+						: `${look.mark('published')} ${look.state('published', 'active')}`,
 					stored: new Date(row.createdAt).toISOString(),
+					...(showPolicy ? policyColumns(row.policy) : {}),
 				})),
 			);
 		}
@@ -174,15 +220,29 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 			table(
 				out,
 				view.grants.map(row => {
+					const grant = { grant: look.id(row.id), secret: look.pkg(row.alias) };
+					if ('ownerId' in row) {
+						return { ...grant, repository: row.repository, use: workflowGrantUse(row), delivery: row.delivery };
+					}
 					const bootstrap = row.delivery === 'runtime' ? row.bootstrap : undefined;
 					return {
-						grant: look.id(row.id),
-						secret: look.pkg(row.alias),
+						...grant,
 						repository: names.get(row.repositoryId) ?? String(row.repositoryId),
 						use: bootstrap ? `${bootstrap.stream}/${row.operation}` : row.operation,
 						delivery: bootstrap ? `runtime (${bootstrap.manager} bootstrap)` : row.delivery,
 					};
 				}),
+			);
+		}
+		if (view.registryGrants.length) {
+			section(out, 'Registry grants');
+			table(
+				out,
+				view.registryGrants.map(row => ({
+					grant: look.id(row.id),
+					repository: row.repository,
+					permission: workflowGrantUse(row),
+				})),
 			);
 		}
 	});

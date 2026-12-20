@@ -10,6 +10,7 @@ import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Layer, Schema } from 'effect';
+import { Automation } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -326,6 +327,91 @@ test('the dead-letter consumer fails a pending row and leaves a delivered one al
 	await consume(notificationDeadLetterQueue, new FakeQueueMessage(second));
 	expect(await latest(notifications, second?.deliveryId ?? '')).toMatchObject({ state: 'delivered' });
 });
+
+test.each(['create', 'retarget'])(
+	'cannot %s a destination if its credential alias is reused during save',
+	async change => {
+		const service = await world.run(Automation);
+		const notifications = service.notifications();
+		const admin = { kind: 'admin', subject: adminSubject } as const;
+		const input = {
+			id: 'releases',
+			name: 'Releases',
+			kind: 'http',
+			credential: 'hook',
+			enabled: true,
+			subscribeNew: false,
+		} as const;
+		const vault = service.vault();
+		if (change === 'retarget') {
+			await world.sealCredential('other');
+			await world.run(notifications.saveDestination({ ...input, credential: 'other' }, admin));
+		}
+		const before = await world.run(notifications.destinations());
+		const version = await world.run(vault.replace('hook', 'https://example.test/releases', admin));
+		const checked = service.credentials.head('hook').pipe(Effect.tap(() => Effect.gen(function*() {
+			yield* service.credentials.rename('hook', 'moved', version, admin);
+			yield* vault.replace('hook', 'https://example.test/other', admin);
+		})));
+		const read = spyOn(service.credentials, 'head').mockReturnValueOnce(checked);
+		try {
+			const failure = await world.run(Effect.flip(notifications.saveDestination(input, admin)));
+			expect(failure.problem).toMatchObject({ code: 'conflict', kind: 'stale-revision' });
+			expect(await world.run(notifications.destinations())).toEqual(before);
+		} finally {
+			read.mockRestore();
+		}
+		expect(await world.run(notifications.saveDestination(input, admin))).toBe(input.id);
+	},
+);
+
+test.each([undefined, 'unrelated secret', 'https://example.test/unrelated'])(
+	'a credential rename during lookup retries against the moved webhook when the old alias contains %s',
+	async replacement => {
+		const { id, body } = await staged(delivered);
+		const service = await world.run(Automation);
+		const vault = service.vault();
+		const admin = { kind: 'admin', subject: adminSubject } as const;
+		const webhook = 'https://example.test/releases';
+		const version = await world.run(vault.replace('notification-url', webhook, admin));
+		const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+		const posts: string[] = [];
+		const notifications = testNotifications(world, {
+			request: async input => {
+				posts.push(String(input));
+				return delivered();
+			},
+			reveal: (alias, actor) => Effect.gen(function*() {
+				entered.resolve();
+				yield* Effect.promise(() => resume.promise);
+				return (yield* vault.reveal(alias, actor)).value;
+			}),
+		});
+
+		const stale = new FakeQueueMessage(body);
+		const pending = world.run(notifications.deliver(stale));
+		await entered.promise;
+		try {
+			await world.run(service.credentials.rename('notification-url', 'moved-url', version, admin));
+			if (replacement) await world.run(vault.replace('notification-url', replacement, admin));
+		} finally {
+			resume.resolve();
+			await pending;
+		}
+		expect(posts).toEqual([]);
+		expect(stale.decision).toEqual({ kind: 'retried', delaySeconds: 30 });
+		expect(await latest(notifications, id)).toMatchObject({
+			state: 'pending',
+			problem: { kind: 'destination-changed' },
+		});
+
+		const retry = new FakeQueueMessage(body, 2);
+		await world.run(notifications.deliver(retry));
+		expect(posts).toEqual([webhook]);
+		expect(retry.decision).toEqual({ kind: 'acked' });
+		expect(await latest(notifications, id)).toMatchObject({ state: 'delivered', attempts: 2 });
+	},
+);
 
 for (const change of ['disable', 'retarget'] as const) {
 	test(`destination ${change} during credential retrieval sends nothing and retries`, async () => {

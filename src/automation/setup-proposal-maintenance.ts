@@ -34,7 +34,8 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { deprecatedBeginOperationRenameBranch } from '@/domain/setup-branches.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import type { SetupPlan } from '@/domain/setup-plan.ts';
+import type { BootstrapOffer, SetupPlan } from '@/domain/setup-plan.ts';
+import { bootstrapCredentialProblem } from '@/domain/setup-plan.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
@@ -160,9 +161,37 @@ export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupCho
 	return saved?.choices === undefined ? {} : { saved: saved.choices };
 }
 const observationsKept = { observationsKept: true } as const;
+function reviewedGeneration(previous: SetupDocument, offer: BootstrapOffer): string | null | undefined {
+	const { stream, operation, manager, alias } = offer;
+	const prior = previous.approvedBootstrap?.find(scope =>
+		scope.stream === stream && scope.operation === operation && scope.manager === manager && scope.alias === alias
+	);
+	const kept = previous.choices?.streams.find(entry => entry.name === stream)?.bootstrap?.some(entry =>
+		entry.manager === manager && entry.operation === operation && entry.alias === alias
+	);
+	return prior || kept ? (prior?.credentialGeneration ?? null) : undefined;
+}
+function reviewBootstrapChanges(plan: SetupPlan, previous: SetupDocument): void {
+	for (const offer of plan.bootstrapOffers ?? []) {
+		const previousGeneration = reviewedGeneration(previous, offer);
+		if (previousGeneration === undefined) continue;
+		if (offer.stored && previousGeneration !== offer.credentialGeneration) {
+			// Automatic maintenance may refresh the package plan without approving a different credential.
+			offer.stored = false;
+			offer.credentialProblem = 'changed';
+			delete offer.credentialGeneration;
+			delete offer.legacy;
+		}
+		if (offer.stored) continue;
+		const reason = bootstrapCredentialProblem(offer);
+		const blocker = plan.blockers.indexOf(`${offer.stream}: ${reason}`);
+		// Publish the review notice without discarding independent bootstrap approvals.
+		if (blocker !== -1) plan.blockers.splice(blocker, 1);
+	}
+}
 function approvedBootstrap(plan: SetupPlan): SetupDocument['approvedBootstrap'] {
 	return (plan.bootstrapOffers ?? []).flatMap(
-		({ stream, operation, file, manager, alias, packages, packageIds, stored }) => {
+		({ stream, operation, file, manager, alias, packages, packageIds, stored, credentialGeneration }) => {
 			const selected = plan.choices.streams.find(entry => entry.name === stream);
 			if (
 				!stored
@@ -174,11 +203,38 @@ function approvedBootstrap(plan: SetupPlan): SetupDocument['approvedBootstrap'] 
 				const name = packages[index];
 				return name ? [{ id, name }] : [];
 			});
-			return [{ stream, operation, file, manager, alias, packages: ids }];
+			return [{
+				stream,
+				operation,
+				file,
+				manager,
+				alias,
+				packages: ids,
+				credentialGeneration: credentialGeneration ?? null,
+			}];
 		},
 	);
 }
-export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot, previousEdits: readonly Edit[]) {
+
+function preserveCredentialBindings(plan: SetupPlan, previous: SetupDocument): void {
+	if (!plan.credentialBindings) return;
+	const reviewed = previous.credentialBindings;
+	for (const [alias, binding] of Object.entries(plan.credentialBindings)) {
+		if (reviewed && Object.hasOwn(reviewed, alias)) {
+			const prior = reviewed[alias];
+			if (prior !== undefined) plan.credentialBindings[alias] = prior;
+		} else if (!reviewed && typeof binding === 'string') {
+			// An older proposal cannot attest to the current occupant of a reused alias.
+			plan.credentialBindings[alias] = null;
+		}
+	}
+}
+
+export function proposedSetupDocumentFields(
+	plan: SetupPlan,
+	snapshot: Snapshot,
+	previousEdits: readonly Edit[],
+) {
 	const generated = new Map(
 		previousEdits.flatMap(edit => {
 			const after = snapshot.files[edit.path];
@@ -192,6 +248,7 @@ export function proposedSetupDocumentFields(plan: SetupPlan, snapshot: Snapshot,
 		choices: plan.choices,
 		revisioned: true,
 		approvedBootstrap: approvedBootstrap(plan),
+		credentialBindings: plan.credentialBindings,
 		options: setupOptions(plan),
 		inferred: plan.releasePlanMarkdownLines !== undefined,
 		edits: [...generated.values()],
@@ -307,6 +364,8 @@ export function reconcileSetupProposalAfterDiscovery(
 				resolved,
 				access,
 			);
+			reviewBootstrapChanges(plan, saved);
+			preserveCredentialBindings(plan, saved);
 			const approvals = approvedBootstrap(plan);
 			// A failed availability check for one registry must not erase the other approvals.
 			if (
@@ -317,7 +376,8 @@ export function reconcileSetupProposalAfterDiscovery(
 				sha256Hex(JSON.stringify({ plan, head: pull.head, marked: marked(pull.body) }))
 			);
 			// A cached plan from before approval revisions still needs to be published once.
-			const pendingMigration = !saved.revisioned && plan.choices.streams.some(stream => stream.bootstrap?.length);
+			const pendingMigration = (!saved.revisioned && plan.choices.streams.some(stream => stream.bootstrap?.length))
+				|| (!!plan.credentialBindings && !saved.credentialBindings);
 			if (
 				!requested && !pendingMigration && saved.maintenanceFingerprint === fingerprint && saved.options !== undefined
 			) return;
@@ -325,6 +385,7 @@ export function reconcileSetupProposalAfterDiscovery(
 				choices: plan.choices,
 				revisioned: true,
 				approvedBootstrap: approvals,
+				credentialBindings: plan.credentialBindings,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				...observationsKept,
@@ -498,6 +559,8 @@ function migrateSetup(
 			resolved,
 			access,
 		);
+		reviewBootstrapChanges(plan, saved);
+		preserveCredentialBindings(plan, saved);
 		if (plan.blockers.length || !plan.edits.length) return;
 		const result = yield* setupProposalPullRequest(gateway, {
 			snapshot,
@@ -509,6 +572,7 @@ function migrateSetup(
 			stage: stageSetup(new SetupDocumentStore(store.db), id, branch, {
 				choices: plan.choices,
 				approvedBootstrap: approvedBootstrap(plan),
+				credentialBindings: plan.credentialBindings,
 				edits: plan.edits,
 			}, saved),
 			previouslyGeneratedSetupEdits: [],
@@ -527,6 +591,7 @@ function migrateSetup(
 				revisioned: true,
 				choices: plan.choices,
 				approvedBootstrap: approvedBootstrap(plan),
+				credentialBindings: plan.credentialBindings,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
 				edits: plan.edits,

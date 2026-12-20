@@ -21,11 +21,12 @@ failed jobs from one dashboard. Each repository keeps its settings in
 3. Select **Configure releases**. Choose the packages and the publishing
    workflow, preview the setup, and open the setup PR. Beepboop names new
    workflows and writes their jobs.
-4. Connect your preparation and release workflows with the
-   [Actions integration](docs/automation.md#connect-a-workflow).
-5. Choose a version. Review the version PR and merge it.
-6. Publish the merged commit with the Publish button. The dashboard shows each build and
-   publication. Retry a failed job from its execution page.
+4. For existing workflows, use the [begin action](packages/actions/actions/begin/README.md)
+   to connect each preparation or release job to its Beepboop execution.
+5. Choose a version and review the plan. Start or prepare the release, then
+   merge the version PR if the stream requires one.
+6. Follow builds and publications on the execution page, where you can retry
+   failed jobs.
 
 Beepboop discovers Cargo, npm, JSR, Go and VS Code extension packages,
 generated npm targets, GitHub workflows, GoReleaser configuration, Homebrew and
@@ -34,8 +35,12 @@ workflows run the builds and package generation.
 
 ## Configure and operate
 
-- [User guide](docs/automation.md) covers setup, release streams, Actions,
-  credentials and subscriptions.
+- [Release automation](docs/automation.md) walks through setup, workflow
+  access, publication, and recovery.
+- [CLI guide](docs/cli.md) covers repository setup, releases, credentials and
+  notifications.
+- [GitHub Actions](packages/actions/actions/README.md) lists the available
+  actions with workflow examples, inputs and outputs.
 - [Release planning](docs/release-planning.md) covers independent versions,
   platform outputs, managed and workflow preparation, and version files.
 - [Ecosystem managers](docs/managers.md) describes the discovery, editing and

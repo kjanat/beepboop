@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { TestD1 } from '@root/test/support/d1.ts';
-import { Effect, Exit } from 'effect';
+import { Effect } from 'effect';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { WatchedPackageStore } from '@/notifications/adapters/d1/watched-packages.ts';
 import { fetchNotificationPoster } from '@/notifications/adapters/http/notification-poster.ts';
@@ -167,17 +167,17 @@ test('saving a destination that changed meanwhile is a stale-revision conflict',
 		destinations,
 		deliveries,
 		credentials: { reveal: () => Effect.succeed('https://example.test/hook') },
-		credentialStored: () => Effect.succeed(true),
+		credentialHead: () => Effect.succeed({ version: 1, generation: null }),
 		poster: { post: () => Effect.succeed({ kind: 'unreachable' }) },
 		queue: { sendBatch: () => Promise.resolve() },
 	});
-	const exit = await Effect.runPromiseExit(
+	const failure = await Effect.runPromise(Effect.flip(
 		notifications.saveDestination(
 			{ id: 'destination', name: 'Releases', kind: 'http', credential: 'hook', subscribeNew: false, enabled: false },
 			{ kind: 'admin', subject: 'admin' },
 		),
-	);
-	expect(Exit.isFailure(exit) && String(exit.cause)).toContain('The destination changed while saving');
+	));
+	expect(failure.problem).toMatchObject({ code: 'conflict', kind: 'stale-revision' });
 });
 
 test('watched packages name their release and last check, and the page shows them', async () => {

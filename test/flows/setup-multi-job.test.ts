@@ -1349,7 +1349,7 @@ license = "MIT"
 	]);
 });
 
-test('merging skips an alias that the merged workflow adds without the configuration listing it', async () => {
+async function grantsAfterRetainedWorkflowEdit(updated: string) {
 	const repository = refsRepository();
 	const api = bearer(world, await world.cliSession());
 	await discoverSetup(api, repository.name);
@@ -1357,19 +1357,27 @@ test('merging skips an alias that the merged workflow adds without the configura
 	expect((await applySetup(api, repository.name, plan, plan.choices)).status).toBe(200);
 	world.github.push(
 		repository,
-		{
-			'.github/workflows/publish.yml': workflow.replace(
-				`aliases: '["crates-io"]'`,
-				`aliases: '["crates-io", "extra-token"]'`,
-			),
-		},
-		'Request another token',
+		{ '.github/workflows/publish.yml': updated },
+		'Edit workflow credential request',
 		initialSetupBranch,
 	);
 	for (const alias of ['crates-io', 'npm-token', 'extra-token']) await world.sealCredential(alias);
-	expect(await mergedGrants(repository)).toEqual([
+	return mergedGrants(repository);
+}
+
+test('merging skips an alias that the merged workflow adds without the configuration listing it', async () => {
+	const updated = workflow.replace(`aliases: '["crates-io"]'`, `aliases: '["crates-io", "extra-token"]'`);
+	expect(await grantsAfterRetainedWorkflowEdit(updated)).toEqual([
 		['crates-io', 'release', 'publish.yml', 'crates-io'],
 		['npm-token', 'release', 'publish.yml', 'npm'],
+	]);
+});
+
+test('merging skips a configured credential when the retained workflow changes its reviewed environment', async () => {
+	const updated = workflow.replace('    environment: crates-io\n', '    environment: unrelated\n');
+	expect(await grantsAfterRetainedWorkflowEdit(updated)).toEqual([['npm-token', 'release', 'publish.yml', 'npm']]);
+	expect((await world.db.prepare("SELECT target FROM audit WHERE action='grant.review'").all()).results).toEqual([
+		{ target: expect.stringContaining('(crates-io). The merged workflow request differs from the reviewed scope') },
 	]);
 });
 
