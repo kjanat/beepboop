@@ -3,12 +3,13 @@ description: Publish the execution's authorized version tag or major/minor alias
 inputs:
   token:
     description: |-
-      Repository token with contents write permission
+      ${{ 'Repository token with contents write permission
 
       Repository token string.
       Example on the action step:
         with:
-          token: &#36;{{ steps.repo-token.outputs.token }}
+          token: ${{ steps.repo-token.outputs.token }}
+      ' }}
     required: true
   files:
     description: |-
@@ -21,20 +22,22 @@ inputs:
     default: "[]"
   artifact-id:
     description: |-
-      GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest
+      ${{ 'GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest
 
       Artifact ID string.
       Example on the action step:
         with:
-          artifact-id: &#36;{{ steps.upload.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      ' }}
   artifact-digest:
     description: |-
-      SHA-256 digest returned by actions/upload-artifact
+      ${{ 'SHA-256 digest returned by actions/upload-artifact
 
       SHA-256 digest string.
       Example on the action step:
         with:
-          artifact-digest: &#36;{{ steps.upload.outputs.artifact-digest }}
+          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      ' }}
   service:
     description: |-
       Beepboop service origin. Empty uses https://beepboop.kjanat.dev

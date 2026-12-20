@@ -83,12 +83,13 @@ inputs:
           permissions: '{"contents":"read","pull-requests":"write"}'
   execution-id:
     description: |-
-      Beepboop execution ID, required when Beepboop dispatched the run
+      ${{ 'Beepboop execution ID, required when Beepboop dispatched the run
 
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: &#36;{{ inputs.beepboop_execution_id }}
+          execution-id: ${{ inputs.beepboop_execution_id }}
+      ' }}
   purpose:
     description: |-
       Optional purpose for Actions publication or a registered tagged GitHub release

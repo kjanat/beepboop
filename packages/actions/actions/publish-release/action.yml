@@ -11,12 +11,13 @@ inputs:
           service: https://beepboop.kjanat.dev
   execution-id:
     description: |-
-      Execution ID from dispatch or the begin action
+      ${{ 'Execution ID from dispatch or the begin action
 
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: &#36;{{ inputs.beepboop_execution_id }}
+          execution-id: ${{ inputs.beepboop_execution_id }}
+      ' }}
     required: false
 outputs:
   result:

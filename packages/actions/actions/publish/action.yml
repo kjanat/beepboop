@@ -11,12 +11,13 @@ inputs:
           service: https://beepboop.kjanat.dev
   execution-id:
     description: |-
-      Execution ID from dispatch. Defaults to the execution set by actions/begin
+      ${{ 'Execution ID from dispatch. Defaults to the execution set by actions/begin
 
       Execution ID string.
       Example on the action step:
         with:
-          execution-id: &#36;{{ inputs.beepboop_execution_id }}
+          execution-id: ${{ inputs.beepboop_execution_id }}
+      ' }}
     required: false
   registry-auth:
     description: |-
