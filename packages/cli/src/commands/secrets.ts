@@ -72,7 +72,7 @@ const reviewedCredential = Effect.fnUntraced(function*(client: Client, out: Out,
 });
 
 const grantFlags = {
-	registry: flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).duplicates('error')
+	registry: flag.enum(['npm', 'cargo', 'crates.io']).alias('r').duplicates('error')
 		.describe(
 			'Registry for this grant, such as npm or crates.io',
 		),
@@ -93,7 +93,7 @@ const grantFlags = {
 	delivery: flag.enum(grantDeliveries).alias('d').default('runtime').describe(
 		'Fetch at runtime with the credentials action or copy to a GitHub repository or environment secret',
 	),
-	'first-publication': flag.enum(['npm', 'cargo', 'crates.io']).alias('b').alias('bootstrap', { hidden: true })
+	'first-publication': flag.enum(['npm', 'cargo', 'crates.io']).alias('b')
 		.describe(
 			'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
 		),
@@ -142,7 +142,7 @@ const registryTarget = Effect.fnUntraced(function*(
 	return parsed.data;
 });
 
-export const credentials = group('credentials').alias('secrets').description(
+export const credentials = group('credentials').description(
 	'Store credentials and manage workflow grants',
 )
 	.command(
@@ -189,7 +189,7 @@ export const credentials = group('credentials').alias('secrets').description(
 			.example('beepboop credentials set MY_SECRET --yes < secret.txt', 'Replace a stored value from a file')
 			.flag(
 				'registry',
-				flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).describe(
+				flag.enum(['npm', 'cargo', 'crates.io']).alias('r').describe(
 					'Registry that issued this token',
 				).group('Token policy'),
 			)

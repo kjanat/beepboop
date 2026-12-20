@@ -439,7 +439,7 @@ test('flags given with --choices override only their fields', async () => {
 	const refused = await app.execute([
 		'adopt',
 		'octo/tool',
-		'--plan',
+		'--setup-plan',
 		file,
 		'--apply',
 		'--version-lands',
@@ -805,7 +805,7 @@ publish = false
 	expect(workflow).not.toContain('CARGO_REGISTRY_TOKEN');
 	expect(workflow).not.toContain('cargo publish');
 	world.github.merge(repository, 1);
-	const inspected = await app.execute(['repositories', 'discover', repository.name], { isTTY: false, env: {} });
+	const inspected = await app.execute(['repositories', 'inspect', repository.name], { isTTY: false, env: {} });
 	expect([inspected.exitCode, inspected.stderr.join('')]).toEqual([0, '']);
 	const started = await app.execute(['release', '1.0.0', '--repository', repository.name, '--yes', '--json'], {
 		isTTY: false,

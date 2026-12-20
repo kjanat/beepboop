@@ -48,7 +48,7 @@ export const repositories = group('repositories').alias('repo').description('Ins
 		),
 	)
 	.command(
-		repository('inspect', 'Inspect the default branch and enroll the repository in Beepboop').alias('discover').action(
+		repository('inspect', 'Inspect the default branch and enroll the repository in Beepboop').action(
 			connected((client, { args, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);

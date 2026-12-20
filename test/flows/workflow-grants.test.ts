@@ -42,7 +42,7 @@ async function store(alias: string, value: string, policy?: CredentialPolicy) {
 }
 
 async function secrets(...args: string[]) {
-	const result = await runCli(['secrets', ...args]);
+	const result = await runCli(['credentials', ...args]);
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
 	return result.stdout.join('');
 }
@@ -121,7 +121,7 @@ test.each(['octo/*', 'octo/docs'])('workflows covered by %s see rotation and los
 
 test('an owner grant for another account is rejected before the security key prompt', async () => {
 	await store(alias, 'fixture-docs');
-	const result = await runCli(['secrets', 'grant', 'other/*', alias]);
+	const result = await runCli(['credentials', 'grant', 'other/*', alias]);
 	expect(result.exitCode).not.toBe(0);
 	expect(client.elevated).not.toHaveBeenCalled();
 	expect((await list()).grants).toEqual([]);
@@ -164,7 +164,7 @@ test('credentials infers standalone grants across registries and follows token r
 			['cargo', 'octo-cli', 'rust'],
 		] as const
 	) {
-		await secrets('grant', repo.name, '--ecosystem', ecosystem, '--package', name, '--access', 'read');
+		await secrets('grant', repo.name, '--registry', ecosystem, '--package', name, '--access', 'read');
 		await store(token, `fixture-${token}`, { ecosystem, packageAccess: 'read', packages: [name] });
 	}
 	await secrets('rename', 'reader', 'npm-reader');
@@ -186,7 +186,7 @@ test('credentials infers standalone grants across registries and follows token r
 	expect((await automatic()).body).toEqual({ npm: 'fixture-rotated', cargo: 'fixture-rust' });
 	expect((await workflow('/api/workflow/credentials', { auth: true, aliases: ['npm-reader'] })).status).toBe(400);
 	expect((await admin('/api/repositories')).body).toEqual([]);
-	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'extra', '--access', 'read');
+	await secrets('grant', repo.name, '--registry', 'npm', '--package', 'extra', '--access', 'read');
 	await store('unrelated', 'fixture-extra', { ecosystem: 'npm', packageAccess: 'read', packages: ['extra'] });
 	const incompatible = await automatic();
 	expect(incompatible.status).toBe(403);
@@ -200,7 +200,7 @@ test('binding a verification run without publications excludes standalone regist
 	world.github.push(repo, { '.github/beepboop.json': JSON.stringify(config) }, 'Observe verification');
 	world.npm.publish('widget', '1.0.0');
 	expect((await admin('/api/repositories/discover', { repository: repo.name })).status).toBe(200);
-	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
+	await secrets('grant', repo.name, '--registry', 'npm', '--package', 'widget', '--access', 'write');
 	await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
 
 	const job = run(repo, 'ci.yml', 'push');
@@ -261,11 +261,11 @@ test.each(['dispatch', 'observe'] as const)(
 			job = { ...run(repo, 'tag.yml', 'push'), ref: 'refs/tags/v1.0.0' };
 		}
 		const workflow = bearer(world, await world.runToken(job));
-		await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'other', '--access', 'write');
+		await secrets('grant', repo.name, '--registry', 'npm', '--package', 'other', '--access', 'write');
 		await store('sibling', 'fixture-other', { ecosystem: 'npm', packageAccess: 'write', packages: ['other'] });
 		const denied = await workflow('/api/workflow/credentials', { auth: true, aliases: [] });
 		expect(denied.status).toBe(403);
-		await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', 'widget', '--access', 'write');
+		await secrets('grant', repo.name, '--registry', 'npm', '--package', 'widget', '--access', 'write');
 		await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
 		const credentials = await runAction(world, 'credentials', job, {});
 		expect(JSON.parse(credentials.outputs.auth ?? '{}')).toEqual({
@@ -278,7 +278,7 @@ test.each(['dispatch', 'observe'] as const)(
 
 test('a package grant withholds tokens with broader native permissions', async () => {
 	const repo = world.github.create('octo/packages', {});
-	await secrets('grant', repo.name, '--ecosystem', 'npm', '--package', '@octo/sdk', '--access', 'read');
+	await secrets('grant', repo.name, '--registry', 'npm', '--package', '@octo/sdk', '--access', 'read');
 	const request = await registryRequest(repo);
 	const pkg = { ecosystem: 'npm', package: '@octo/sdk', access: 'read' };
 	const policy: CredentialPolicy = { ecosystem: 'npm', packageAccess: 'read', packages: [pkg.package] };
@@ -310,7 +310,7 @@ test('only grants matching the same workflow combine to cover an npm token', asy
 		organizationAccess: 'read',
 		organizations: ['octo'],
 	});
-	const grantNpm = (...flags: string[]) => secrets('grant', repo.name, '--ecosystem', 'npm', ...flags);
+	const grantNpm = (...flags: string[]) => secrets('grant', repo.name, '--registry', 'npm', ...flags);
 	await grantNpm('--package', 'widget', '--access', 'stage');
 	await grantNpm('--scope', '@docs', '--access', 'stage');
 	await grantNpm('--organization', 'octo', '--access', 'read', '--workflow', 'other.yml');
@@ -337,7 +337,7 @@ test('only grants matching the same workflow combine to cover an npm token', asy
 
 test('one Cargo grant covers future credentials until the grant is revoked', async () => {
 	const repo = world.github.create('octo/crates', {});
-	await secrets('grant', repo.name, '--ecosystem', 'cargo', '--package', 'widget', '--access', 'write');
+	await secrets('grant', repo.name, '--registry', 'cargo', '--package', 'widget', '--access', 'write');
 	expect(client.elevated).toHaveBeenCalledTimes(1);
 	const request = await registryRequest(repo);
 	const publish = { ecosystem: 'cargo', access: 'write', package: 'widget' };

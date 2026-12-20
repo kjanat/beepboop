@@ -38,7 +38,7 @@ export const notifications = group('notifications').description('Send package re
 			)
 			.flag(
 				'type',
-				flag.enum(notificationKinds).alias('t').alias('kind', { hidden: true }).prompt({
+				flag.enum(notificationKinds).alias('t').prompt({
 					kind: 'select',
 					message: 'Destination type',
 				}).required().describe(
@@ -47,7 +47,7 @@ export const notifications = group('notifications').description('Send package re
 			)
 			.flag(
 				'credential',
-				flag.string({ pattern: credentialAliasPattern }).alias('c').alias('secret', { hidden: true }).prompt({
+				flag.string({ pattern: credentialAliasPattern }).alias('c').prompt({
 					kind: 'input',
 					message: 'Credential alias for the webhook URL',
 				})

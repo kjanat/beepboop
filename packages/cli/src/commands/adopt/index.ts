@@ -260,7 +260,7 @@ export const adoptCommand = (
 		)
 		.flag(
 			'setup-plan',
-			flag.path({ mustExist: true }).alias('P').alias('plan', { hidden: true }).describe(
+			flag.path({ mustExist: true }).alias('P').describe(
 				'Read a saved setup plan for --apply',
 			)
 				.group('Plan'),

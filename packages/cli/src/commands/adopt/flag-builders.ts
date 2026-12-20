@@ -51,7 +51,7 @@ export const describedSetupFlags = {
 		'Package',
 	)
 		.advanced(),
-	'first-publication': flag.string().alias('b').alias('bootstrap', { hidden: true }).describe(
+	'first-publication': flag.string().alias('b').describe(
 		'First-publication grants as a JSON array of {operation, manager, alias}',
 	).group(
 		'Configuration',

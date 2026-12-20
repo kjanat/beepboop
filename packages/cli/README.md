@@ -37,7 +37,7 @@ For scripts, preview explicit choices and apply the reviewed plan separately:
 
 ```sh
 beepboop repositories adopt owner/repository --choices choices.json --output plan.json --json
-beepboop repositories adopt owner/repository --plan plan.json --apply
+beepboop repositories adopt owner/repository --setup-plan plan.json --apply
 ```
 
 ```sh

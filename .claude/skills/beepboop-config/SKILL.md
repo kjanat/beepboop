@@ -24,7 +24,7 @@ skill. Read config files through `envctl redact`.
 ## Setup flow
 
 1. The Beepboop GitHub App must be installed on the repository.
-2. `beepboop repositories discover owner/repo` inspects the default branch.
+2. `beepboop repositories inspect owner/repo` inspects the default branch.
    `beepboop repositories show owner/repo` prints packages, workflows and the
    stored configuration.
 3. `beepboop repositories adopt owner/repo --json` prints the server's proposal
@@ -34,9 +34,9 @@ skill. Read config files through `envctl redact`.
    setup-plan.json --json` previews. Fix every entry in `.blockers` and read
    `.notes`. The preview enrolls the repository and writes no files.
 5. Apply only when the user asks:
-   `beepboop repositories adopt owner/repo --plan setup-plan.json --apply`.
+   `beepboop repositories adopt owner/repo --setup-plan setup-plan.json --apply`.
    Apply opens or refreshes the setup PR. The user merges it.
-6. After the merge, run `beepboop repositories discover owner/repo` again.
+6. After the merge, run `beepboop repositories inspect owner/repo` again.
 
 Apply returns 409 when the source, choices, generated files, preset revisions
 or setup branch changed after the preview. Preview again and apply the new
@@ -141,8 +141,8 @@ value is stored. Other grants need these commands, and each needs a
 security-key touch from the user, so leave them to the user:
 
 ```sh
-printf '%s' "$TOKEN" | beepboop secrets set crates-io
-beepboop secrets grant owner/repo crates-io --stream main --operation release
+printf '%s' "$TOKEN" | beepboop credentials set crates-io
+beepboop credentials grant owner/repo crates-io --stream main --operation release
 ```
 
 `--delivery runtime` is the default and lets the credentials action fetch the

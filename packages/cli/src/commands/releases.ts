@@ -171,7 +171,7 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 			.flag('stream', releaseStream)
 			.flag(
 				'release-set',
-				flag.path({ type: 'file' }).alias('p').alias('plan', { hidden: true }).prompt({
+				flag.path({ type: 'file' }).alias('p').prompt({
 					kind: 'input',
 					message: 'Release set input JSON file',
 				}).required().describe(
