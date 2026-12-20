@@ -1784,19 +1784,12 @@ test.each([
 			'Keep the late note unreleased in an alternative proposal',
 			branch,
 		);
-		const number = 500;
-		repository.pulls.push({
-			number,
-			head: { ref: branch, sha: alternative.sha },
-			base: repository.defaultBranch,
-			state: 'open',
-			merged: false,
-			title: 'Alternative preparation',
-			body: '',
-			labels: [],
-			assignees: [],
-			reviewers: [],
-		});
+		const proposed = await world.github.handle(new Request(`https://api.github.com/repos/${repository.name}/pulls`, {
+			method: 'POST',
+			body: JSON.stringify({ head: branch, base: repository.defaultBranch, title: 'Alternative preparation', body: '' }),
+		}));
+		expect(proposed.status).toBe(201);
+		const { number } = defined(repository.pulls.at(-1));
 		const alternateId = executionIdentifier.make('unmerged-changelog-preparation');
 		await world.coordinators.instance(String(repository.id)).storage.put(`execution:${alternateId}`, {
 			...stored,
@@ -1812,6 +1805,10 @@ test.each([
 				},
 			},
 		});
+		await finish(job, 'failure');
+		expect((await coordinator.execution(executionIdentifier.make(releaseId)))?.state).toBe('failed');
+		job.attempt++;
+		job.conclusion = null;
 	}
 	expect(job.headSha).toBe(moved);
 	job.status = 'in_progress';
