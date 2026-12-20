@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { selectorKey } from '@/domain/package-identity.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
-import { downloadFailure } from '@/domain/problems/download.ts';
+import { downloadFailure, retryableTransferStatus } from '@/domain/problems/download.ts';
 import { releaseArchive } from '@/domain/release-archives.ts';
 import { bareSemverPattern } from '@/domain/semver.ts';
 import { base64 } from '@/kernel/crypto/base64.ts';
@@ -59,9 +59,9 @@ export const registryReleaseAsset = Effect.fn('registryReleaseAsset')(
 		if (!response.ok) {
 			const body = response.body;
 			if (body) yield* cancelStream(() => body.cancel());
-			// A missing archive leaves the consumer waiting for its next coordinator alarm.
 			if (response.status === 404) return undefined;
-			return yield* upstream('registry', `Downloading ${filename} returned HTTP ${response.status}`);
+			const message = `Downloading ${filename} returned HTTP ${response.status}`;
+			return yield* retryableTransferStatus(response.status) ? upstream('registry', message) : precondition(message);
 		}
 		const content = yield* boundedBytes(response, maxArchiveBytes).pipe(
 			Effect.mapError(error => {

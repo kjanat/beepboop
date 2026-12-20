@@ -31,8 +31,8 @@ import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
-const archiveWait = 10 * 60_000;
 const pollInterval = 30_000;
+const slowPollInterval = 10 * 60_000;
 
 const sources = Effect.fnUntraced(function*(execution: Execution, dependencies: Execution[]) {
 	const names = new Set<string>();
@@ -205,7 +205,7 @@ export class ReleaseArchives extends Context.Service<ReleaseArchives, {
 							...source,
 							releaseId: draft.id,
 							nextCheck: now,
-							deadline: now + archiveWait,
+							deadline: now + slowPollInterval,
 						},
 					);
 				}
@@ -274,12 +274,6 @@ export class ReleaseArchives extends Context.Service<ReleaseArchives, {
 					let failure: string | undefined;
 					for (const check of archives) {
 						if (check.nextCheck === undefined || check.nextCheck > now) continue;
-						if (now >= check.deadline) {
-							failure = `Timed out waiting for ${check.name} (${
-								check.observation ?? 'no response'
-							}). Retry the GitHub release when the archive is available.`;
-							break;
-						}
 						const result = yield* Effect.result(stage(execution, check));
 						const at = yield* Clock.currentTimeMillis;
 						delete check.nextCheck;
@@ -302,7 +296,8 @@ export class ReleaseArchives extends Context.Service<ReleaseArchives, {
 						} else {
 							check.observation = 'Registry returned HTTP 404';
 						}
-						check.nextCheck = Math.min(at + pollInterval, check.deadline);
+						// After the initial propagation window, keep checking on a slower alarm.
+						check.nextCheck = at + (at < check.deadline ? pollInterval : slowPollInterval);
 					}
 					yield* lock.serialized(Effect.gen(function*() {
 						if (!structurallyEqual(execution, yield* active(id))) return;

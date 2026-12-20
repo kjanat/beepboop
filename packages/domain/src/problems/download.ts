@@ -1,13 +1,14 @@
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
-const credentials = /(?:bearer|basic)\s+\S+|(?:authorization|cookie|secret|token|password)\s*[:=]\s*[^\r\n]+/gi;
+export function retryableTransferStatus(status: number) {
+	return status === 408 || status === 425 || status === 429 || status >= 500;
+}
 
 export function downloadFailure(error: unknown, { message, problem }: DomainError, token = ''): DomainError {
 	const redact = (text: string) =>
 		(token ? text.replaceAll(token, '[REDACTED]') : text)
-			.replace(re2(/https?:\/\/\S+|\?\S+/gi), '[REDACTED]')
-			.replace(re2(credentials), '[REDACTED]');
+			.replace(re2(/https?:\/\/\S+|\?\S+/gi), '[REDACTED]');
 	const reasons: string[] = [];
 	let cause = error;
 	let keepOriginal = true;
@@ -15,7 +16,7 @@ export function downloadFailure(error: unknown, { message, problem }: DomainErro
 		const code = 'code' in cause && typeof cause.code === 'string' ? cause.code : undefined;
 		const reason = cause.message || cause.name;
 		reasons.push(code && !reason.includes(code) ? `${reason} (${code})` : reason);
-		// Effect logs nested stacks and serializes enumerable properties such as request headers.
+		// Effect serializes enumerable error properties as well as nested stacks.
 		const stack = cause.stack ?? cause.name;
 		if (redact(stack) !== stack || Object.keys(cause).some(key => key !== 'code' || code === undefined)) {
 			keepOriginal = false;

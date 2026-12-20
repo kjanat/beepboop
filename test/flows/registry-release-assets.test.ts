@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { durableObjectState } from '@root/test/support/do-storage.ts';
+import { ownerId } from '@root/test/support/github.ts';
 import { one } from '@root/test/support/lists.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
@@ -162,6 +163,7 @@ async function release(names = ['widget'], artifact?: Uint8Array, downloadError?
 		return () => runAction(world, 'publish-release', identity, { EXECUTION_ID: id });
 	};
 	return {
+		id,
 		repository,
 		sourceSha,
 		downloads,
@@ -215,46 +217,74 @@ test('the draft waits across a coordinator restart for each exact tarball withou
 	expect(await producer()).toEqual(settled);
 });
 
-test('a permanently missing archive expires on the consumer with an actionable reason', async () => {
-	const { repository, draft, downloads, uploads, consumer, producer } = await release();
+test('a late archive resumes the GitHub release automatically after fast polling ends', async () => {
+	const { repository, draft, downloads, uploads, consumer, producer, files } = await release();
 	await world.wait(12 * 60_000);
 	expect(await consumer()).toMatchObject({
-		state: 'failed',
-		reason: expect.stringMatching(/Timed out.*widget-1.0.0.tgz.*404.*Retry/),
+		state: 'ready',
+		reason: expect.stringContaining(`${asset} (Registry returned HTTP 404)`),
 	});
-	expect((await producer())?.state).toBe('succeeded');
+	const published = await producer();
+	expect(published?.state).toBe('succeeded');
 	expect(repository.runs).toHaveLength(1);
 	expect(draft().draft).toBe(true);
 	expect(uploads).toEqual([]);
 	const count = downloads.length;
-	await world.wait(10 * 60_000);
+	files.set(asset, bytes);
+	await world.wait(60_000);
 	expect(downloads).toHaveLength(count);
+	await world.wait(10 * 60_000);
+	expect(downloads).toHaveLength(count + 1);
+	expect(uploads).toEqual([bytes]);
+	expect(repository.runs).toHaveLength(2);
+	expect(await producer()).toEqual(published);
 });
 
 test.each(['registry', 'artifact'])(
-	'a %s download failure retains only safe diagnostics through expiry',
+	'a %s download failure retains safe diagnostics until the operator cancels',
 	async source => {
 		const error = new TypeError('fetch failed https://storage.test/archive?sig=private-signature', {
 			cause: Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
 		});
-		const { consumer } = await release(['widget'], source === 'artifact' ? new Uint8Array([1]) : undefined, error);
+		const { consumer, id, repository } = await release(
+			['widget'],
+			source === 'artifact' ? new Uint8Array([1]) : undefined,
+			error,
+		);
 		const logged = loggedErrors();
 		await world.wait(20_000);
 		const pending = await consumer();
 		expect(pending?.archives?.[0]?.observation?.match(/ECONNRESET/g)).toHaveLength(1);
 		world.advance(10 * 60_000);
 		await world.wait(1);
-		const failed = await consumer();
-		expect(failed?.reason).toMatch(/Timed out.*ECONNRESET/);
+		const waiting = await consumer();
+		expect(waiting?.reason).toMatch(/Waiting.*ECONNRESET/);
+		await world.coordinator(repository).cancel(id, { kind: 'admin', subject: String(ownerId) });
+		await world.wait(11 * 60_000);
+		expect((await consumer())?.state).toBe('cancelled');
 		const events = logged.events();
+		expect(events).toHaveLength(2);
 		expect(events).toContainEqual(expect.objectContaining({
 			event: 'release.archive-transfer-failed',
 			archive: asset,
 			cause: expect.stringContaining('ECONNRESET'),
 		}));
-		expect(JSON.stringify([events, pending, failed])).not.toContain('private-signature');
+		expect(JSON.stringify([events, pending, waiting])).not.toContain('private-signature');
 	},
 );
+
+test('a permanent registry refusal stops the release with the HTTP status', async () => {
+	const { consumer, uploads, repository } = await release();
+	world.network.serve(
+		'registry.npmjs.org',
+		request =>
+			new URL(request.url).pathname.includes('/-/') ? new Response(null, { status: 403 }) : world.npm.handle(request),
+	);
+	await world.wait(30_000);
+	expect(await consumer()).toMatchObject({ state: 'failed', reason: `Downloading ${asset} returned HTTP 403` });
+	expect(uploads).toEqual([]);
+	expect(repository.runs).toHaveLength(1);
+});
 
 test.each([bytes, 'other build'])('a declared package artifact must match the npm publication (%s)', async body => {
 	const artifact = zip({ [asset]: Buffer.from(body) });
@@ -272,15 +302,19 @@ test.each([bytes, 'other build'])('a declared package artifact must match the np
 	}
 });
 
-test('a rejected upload does not dispatch the workflow or mark its draft ready', async () => {
+test.each([
+	{ status: 422, state: 'failed', attempts: 1 },
+	{ status: 429, state: 'ready', attempts: 2 },
+])('a GitHub upload returning HTTP $status leaves the draft unpublished', async ({ status, state, attempts }) => {
 	const { files, draft, consumer, repository } = await release();
 	files.set(asset, bytes);
-	world.network.serve('uploads.github.com', () => new Response(null, { status: 422 }));
-	await world.wait(30_000);
+	world.network.serve('uploads.github.com', () => new Response(null, { status }));
+	await world.wait(55_000);
 	expect(await consumer()).toMatchObject({
-		state: 'failed',
-		reason: expect.stringContaining('uploading release asset'),
+		state,
+		reason: expect.stringContaining(`HTTP ${status} uploading release asset`),
 	});
+	expect(world.network.log.filter(entry => entry.host === 'uploads.github.com')).toHaveLength(attempts);
 	expect(repository.runs).toHaveLength(1);
 	expect(draft().draft).toBe(true);
 });
