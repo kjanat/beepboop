@@ -2,24 +2,72 @@ name: Publish tagged GitHub release
 description: Publish a GitHub release for the workflow tag as the Beepboop App
 inputs:
   changelog:
-    description: Keep a Changelog file with a section for the tag
+    description: |-
+      Keep a Changelog file with a section for the tag
+
+      Path string.
+      Example on the action step:
+        with:
+          changelog: CHANGELOG.md
   notes-file:
-    description: Release notes file. Omit both notes inputs to use GitHub's generated notes.
+    description: |-
+      Release notes file. Omit both notes inputs to use GitHub's generated notes.
+
+      Path string.
+      Example on the action step:
+        with:
+          notes-file: dist/release-notes.md
   asset-directory:
-    description: Directory of release assets already downloaded or built by the job
+    description: |-
+      Directory of release assets already downloaded or built by the job
+
+      Path string.
+      Example on the action step:
+        with:
+          asset-directory: dist/release-assets
   title:
-    description: Release title. Defaults to the tag name.
+    description: |-
+      Release title. Defaults to the tag name.
+
+      String.
+      Example on the action step:
+        with:
+          title: Release v1.2.3
   draft:
-    description: Create a draft release without publishing it
+    description: |-
+      Create a draft release without publishing it
+
+      Boolean string.
+      Example on the action step:
+        with:
+          draft: 'false'
     default: "false"
   prerelease:
-    description: Mark this release as a prerelease
+    description: |-
+      Mark this release as a prerelease
+
+      Boolean string.
+      Example on the action step:
+        with:
+          prerelease: 'true'
     default: "false"
   latest:
-    description: Set Latest explicitly (true or false), or let GitHub decide (auto)
+    description: |-
+      Set Latest explicitly (true or false), or let GitHub decide (auto)
+
+      String, auto, true or false.
+      Example on the action step:
+        with:
+          latest: 'false'
     default: auto
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
 runs:
   using: composite
   steps:

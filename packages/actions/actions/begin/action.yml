@@ -2,17 +2,47 @@ name: Beepboop begin
 description: Begin a Beepboop execution with GitHub OIDC. Pass the execution ID for a dispatched run. For a workflow with its own trigger, Beepboop matches the workflow file and Git ref in the selected stream.
 inputs:
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
   execution-id:
-    description: Execution ID from dispatch or the begin action
+    description: |-
+      Execution ID from dispatch or the begin action
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
     required: false
   stream:
-    description: Release stream in .github/beepboop.json
+    description: |-
+      Release stream in .github/beepboop.json
+
+      Stream name string.
+      Example on the action step:
+        with:
+          stream: main
     default: main
   operation:
-    description: Set this when multiple operations in the stream use the same workflow file and ref
+    description: |-
+      Set this when multiple operations in the stream use the same workflow file and ref
+
+      Operation name string.
+      Example on the action step:
+        with:
+          operation: release
   version:
-    description: Release version. For a version tag, Beepboop reads the version from the tag.
+    description: |-
+      Release version. For a version tag, Beepboop reads the version from the tag.
+
+      Semantic version string.
+      Example on the action step:
+        with:
+          version: '1.2.3'
     default: ""
 outputs:
   execution-id:

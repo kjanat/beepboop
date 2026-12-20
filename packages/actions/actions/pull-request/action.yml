@@ -2,34 +2,100 @@ name: Beepboop pull request
 description: Commit the checkout's changes as the Beepboop App and open or update a pull request
 inputs:
   branch:
-    description: Exclusively owned automation branch. Serialize jobs by repository and branch; each run replaces its commit.
+    description: |-
+      Exclusively owned automation branch. Serialize jobs by repository and branch; each run replaces its commit.
+
+      Branch name string.
+      Example on the action step:
+        with:
+          branch: automation/update-manifests
     required: true
   allow-existing-branch:
-    description: Explicitly adopt an existing unowned branch. Requires exclusive ownership; human changes may be replaced.
+    description: |-
+      Explicitly adopt an existing unowned branch. Requires exclusive ownership; human changes may be replaced.
+
+      Boolean string.
+      Example on the action step:
+        with:
+          allow-existing-branch: 'false'
     default: "false"
   title:
-    description: Pull request title
+    description: |-
+      Pull request title
+
+      String.
+      Example on the action step:
+        with:
+          title: Update package manifests
     required: true
   body:
-    description: Pull request body
+    description: |-
+      Pull request body
+
+      Markdown string.
+      Example on the action step:
+        with:
+          body: Refresh the generated package manifests.
     default: ""
   labels:
-    description: Existing labels to add, one per line.
+    description: |-
+      Existing labels to add, one per line.
+
+      Newline-separated string.
+      Example on the action step:
+        with:
+          labels: |
+            automation
+            packaging
     default: ""
   assignees:
-    description: GitHub usernames to assign, one per line.
+    description: |-
+      GitHub usernames to assign, one per line.
+
+      Newline-separated string.
+      Example on the action step:
+        with:
+          assignees: |
+            octocat
+            hubot
     default: ""
   commit-message:
-    description: Commit message, reconciled on every run. Defaults to the title; an ownership trailer is appended.
+    description: |-
+      Commit message, reconciled on every run. Defaults to the title; an ownership trailer is appended.
+
+      String.
+      Example on the action step:
+        with:
+          commit-message: Update package manifests
     default: ""
   base:
-    description: Branch the pull request targets. Defaults to the checked-out branch.
+    description: |-
+      Branch the pull request targets. Defaults to the checked-out branch.
+
+      Branch name string.
+      Example on the action step:
+        with:
+          base: main
     default: ""
   add-paths:
-    description: Git pathspecs to commit, one per line. Defaults to every change in the checkout.
+    description: |-
+      Git pathspecs to commit, one per line. Defaults to every change in the checkout.
+
+      Newline-separated string.
+      Example on the action step:
+        with:
+          add-paths: |
+            distribution/
+            package.json
     default: ""
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
 outputs:
   pull-request-number:
     description: Number of the pull request, empty when the checkout had no changes

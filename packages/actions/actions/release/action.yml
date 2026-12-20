@@ -2,12 +2,30 @@ name: Beepboop start under its deprecated name
 description: Deprecated, use kjanat/beepboop/actions/start. Starts a release with GitHub OIDC
 inputs:
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
   stream:
-    description: Release stream
+    description: |-
+      Release stream
+
+      Stream name string.
+      Example on the action step:
+        with:
+          stream: main
     default: main
   version:
-    description: patch, minor, major or a semantic version
+    description: |-
+      patch, minor, major or a semantic version
+
+      String.
+      Example on the action step:
+        with:
+          version: patch
     required: true
 outputs:
   result:

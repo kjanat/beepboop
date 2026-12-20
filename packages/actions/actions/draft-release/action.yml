@@ -2,13 +2,31 @@ name: Get the execution's draft release
 description: Get the ID and asset upload URL of the GitHub release drafted for this Beepboop execution
 inputs:
   token:
-    description: Existing repository token with contents read permission. Omit to request one from Beepboop.
+    description: |-
+      Existing repository token with contents read permission. Omit to request one from Beepboop.
+
+      Repository token string.
+      Example on the action step:
+        with:
+          token: ${{ steps.repo-token.outputs.token }}
     required: false
   execution-id:
-    description: Execution ID from dispatch or the begin action
+    description: |-
+      Execution ID from dispatch or the begin action
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
     required: false
   service:
-    description: Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
 outputs:
   execution-id:
     description: Beepboop execution that owns this draft
