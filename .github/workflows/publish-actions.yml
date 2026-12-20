@@ -26,7 +26,7 @@ jobs:
       - name: Authenticate as Beepboop
         id: bot
         continue-on-error: true
-        uses: kjanat/beepboop/actions/token@89c906dffc6dee6df4074ff63cbd623eadc018c4 # Known-good publisher bootstrap
+        uses: kjanat/beepboop/actions/token@v1
         with:
           purpose: publish-actions
           permission-contents: write
