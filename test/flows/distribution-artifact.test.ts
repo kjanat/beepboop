@@ -290,6 +290,11 @@ test('download diagnostics retain the archive location without URL credentials o
 	for (const cause of [
 		new TypeError(`connection reset ${url}`, { cause: new Error('request token private-token') }),
 		Object.assign(new TypeError('connection reset https://storage.test/archive'), { url }),
+		new TypeError('connection reset https://storage.test/archive', {
+			cause: new Error(
+				'Authorization: Bearer private-credential\r\nCookie: session=private-session; csrf=private-csrf',
+			),
+		}),
 	]) {
 		const failure = await failedDownload(cause);
 		const logs = Cause.pretty(Cause.fail(failure));

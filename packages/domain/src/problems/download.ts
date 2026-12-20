@@ -1,5 +1,6 @@
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import { httpLinks } from '@/kernel/text/links.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 
 export function retryableTransferStatus(status: number) {
 	return status === 408 || status === 425 || status === 429 || status >= 500;
@@ -12,7 +13,10 @@ export function downloadFailure(error: unknown, { message, problem }: DomainErro
 				text = text.slice(0, index) + url.origin + url.pathname + text.slice(lastIndex);
 			}
 		}
-		return token ? text.replaceAll(token, '[REDACTED]') : text;
+		return (token ? text.replaceAll(token, '[REDACTED]') : text)
+			.replace(re2(/(\bauthorization[ \t]*:[ \t]*)(?:[a-z]+[ \t]+)?[^\s,;]+/gi), '$1[REDACTED]')
+			.replace(re2(/(\bcookie[ \t]*:[ \t]*)[^\s;]+(?:;[ \t]*[^\s;=]+=[^\s;]*)*/gi), '$1[REDACTED]')
+			.replace(re2(/(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/-]+=*/gi), '$1[REDACTED]');
 	};
 	const reasons: string[] = [];
 	let cause = error;
