@@ -105,6 +105,7 @@ export const workflowRunSchema = mutableStruct({
 	workflow_id: Schema.optional(countSchema),
 	name: Schema.optional(Schema.NullOr(Schema.String)),
 	created_at: Schema.optional(Schema.DateTimeUtcFromString),
+	actor: Schema.optional(Schema.NullOr(identified)),
 	repository: identified,
 	head_repository: Schema.optional(Schema.NullOr(identified)),
 	display_title: textSchema,

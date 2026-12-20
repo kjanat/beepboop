@@ -1655,7 +1655,9 @@ test.each([
 	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
 	config.streams.main.release.workflow.publications = ['pkg:npm/widget', 'github-release:octo/widget'];
 	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
-	if (downstream) config.streams.main.workflows = { mirror: { file: 'mirror.yml', needs: ['release'], publications: [] } };
+	if (downstream) {
+		config.streams.main.workflows = { mirror: { file: 'mirror.yml', needs: ['release'], publications: [] } };
+	}
 	const unprepared = `\
 # Changelog
 
@@ -1675,10 +1677,12 @@ test.each([
 	const configured = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(config),
 		[path]: original,
-		...(downstream ? {
-			'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
-				.replace('operation: release', 'operation: mirror'),
-		} : {}),
+		...(downstream
+			? {
+				'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
+					.replace('operation: release', 'operation: mirror'),
+			}
+			: {}),
 	}, 'Manage the changelog');
 	passChecks(repository, configured.sha);
 	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
@@ -1699,25 +1703,44 @@ test.each([
 	await push(prepared);
 	const firstRun = defined(runs()[0]);
 	const id = defined(firstRun.inputs.beepboop_execution_id);
-	const fail = async () => {
-		firstRun.status = 'completed';
-		firstRun.conclusion = 'failure';
-		await world.workflowRun(repository, firstRun, 'failure', 'workflow_dispatch');
+	const finish = async (job: Repository['runs'][number], conclusion: 'failure' | 'success') => {
+		job.status = 'completed';
+		job.conclusion = conclusion;
+		await world.workflowRun(repository, job, conclusion, 'workflow_dispatch');
 		await world.wait(16_000);
 	};
-	await fail();
+	await finish(firstRun, 'failure');
 	if (downstream) {
 		expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
 		expect(firstRun.attempt).toBe(2);
-		await fail();
+		await finish(firstRun, 'failure');
 	}
 
-	const stale = world.github.push(repository, { [path]: withNotes('- Second fix') }, 'Fix a second bug after preparation');
+	const stale = world.github.push(
+		repository,
+		{ [path]: withNotes('- Second fix') },
+		'Fix a second bug after preparation',
+	);
 	let moved = stale.sha;
 	let dispatchRetries = 0;
+	let failChangelogRead = false;
+	let failCorrectionPush = downstream;
+	let failCorrectedDraft = downstream;
 	if (movesDuringDispatch || throttled) {
 		world.network.serve('api.github.com', request => {
 			const pathName = new URL(request.url).pathname;
+			if (failChangelogRead && request.method === 'GET' && pathName.endsWith(`/contents/${path}`)) {
+				failChangelogRead = false;
+				return Response.json({ message: 'Changelog read blocked' }, { status: 403 });
+			}
+			if (failCorrectionPush && moved !== stale.sha && request.method === 'PATCH' && pathName.includes('/git/refs/')) {
+				failCorrectionPush = false;
+				return Response.json({ message: 'Temporary branch update failure' }, { status: 403 });
+			}
+			if (failCorrectedDraft && moved !== stale.sha && request.method === 'POST' && pathName.endsWith('/releases')) {
+				failCorrectedDraft = false;
+				return Response.json({ message: 'Draft service is unavailable' }, { status: 503 });
+			}
 			if (
 				moved === stale.sha && request.method === 'POST'
 				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
@@ -1792,13 +1815,42 @@ test.each([
 	}
 	expect(job.headSha).toBe(moved);
 	job.status = 'in_progress';
-	const identity = runIdentity(repository, job, 'publish.yml');
-	const workflow = bearer(world, await world.runToken(identity));
+	let identity = { ...runIdentity(repository, job, 'publish.yml'), attempt: job.attempt };
+	let workflow = bearer(world, await world.runToken(identity));
+	if (throttled) {
+		failChangelogRead = true;
+		expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(403);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.changelogCorrection)
+			.toBeUndefined();
+		job.attempt++;
+		identity = { ...identity, attempt: job.attempt, actorId: ownerId };
+		workflow = bearer(world, await world.runToken(identity));
+	}
 	if (unrelated) {
 		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
 		expect(refused.status).toBe(422);
 		expect(world.github.head(repository)).toBe(moved);
 		return;
+	}
+	if (downstream) {
+		let correctionHead: string | undefined;
+		for (const [status, attempt] of [[403, 2], [502, 3]] as const) {
+			expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(status);
+			const checkpoint = await world.coordinator(repository).execution(executionIdentifier.make(releaseId));
+			correctionHead ??= defined(checkpoint?.changelogCorrection?.head);
+			expect(checkpoint).toMatchObject({
+				sourceSha: stale.sha,
+				runHeadSha: moved,
+				changelogCorrection: { head: correctionHead, base: moved },
+			});
+			expect(world.github.head(repository)).toBe(attempt === 2 ? moved : correctionHead);
+			await finish(job, 'failure');
+			expect((await api('/api/executions/recover', { id: releaseId, recovery: 'retry' })).status).toBe(200);
+			expect(job.attempt).toBe(attempt);
+			job.status = 'in_progress';
+			identity = { ...identity, attempt: job.attempt };
+			workflow = bearer(world, await world.runToken(identity));
+		}
 	}
 
 	const begun = await begin(world, identity, releaseId, 'main', 'release');
@@ -1842,10 +1894,7 @@ test.each([
 	world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), corrected, true);
 	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseId });
 	await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseId });
-	job.status = 'completed';
-	job.conclusion = 'success';
-	await world.workflowRun(repository, job, 'success', 'workflow_dispatch');
-	await world.wait(16_000);
+	await finish(job, 'success');
 	expect(runs()).toHaveLength(2);
 	expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.state).toBe('succeeded');
 	expect(repository.releases.filter(entry => entry.tag === 'v1.0.1')).toEqual([
@@ -1863,10 +1912,7 @@ test.each([
 		configuredOperationNamed('mirror'),
 	);
 	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({ id: mirrorId, sourceSha: stale.sha });
-	mirror.status = 'completed';
-	mirror.conclusion = 'success';
-	await world.workflowRun(repository, mirror, 'success', 'workflow_dispatch');
-	await world.wait(16_000);
+	await finish(mirror, 'success');
 	expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.state).toBe('succeeded');
 }, 60_000);
 

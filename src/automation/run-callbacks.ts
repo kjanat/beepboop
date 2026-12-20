@@ -4,7 +4,12 @@ import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { registrationTimeout } from '@/automation/registration.ts';
-import { ReleaseCommits } from '@/automation/release-commits.ts';
+import {
+	canReconcileChangelog,
+	changelogRunMatches,
+	managedChangelogRelease,
+	ReleaseCommits,
+} from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
@@ -168,10 +173,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					) {
 						return yield* precondition('Execution has not been dispatched');
 					}
+					const safeCorrection = canReconcileChangelog(execution);
+					const resumesFailed = execution.state === 'failed' && !execution.cancelledBy && safeCorrection
+						&& identity.runAttempt > (execution.runAttempt ?? 1);
 					if (
 						execution.repositoryId !== identity.repositoryId
 						|| execution.repository !== identity.repository
-						|| !statesThatCanRegisterAWorkflowRun.includes(execution.state)
+						|| (!resumesFailed && !statesThatCanRegisterAWorkflowRun.includes(execution.state))
 					) {
 						return yield* precondition('Execution cannot register this run');
 					}
@@ -208,6 +216,16 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
+					const managesChangelog = managedChangelogRelease(execution);
+					const workflowDispatch = identity.event === 'workflow_dispatch' && refNamespace(identity.ref) === 'heads';
+					const botId = managesChangelog && workflowDispatch && changelogRunMatches(execution, run)
+						? (yield* gateway.botIdentity).id
+						: undefined;
+					const correctionRun = botId !== undefined && (identity.actorId === botId
+						|| (identity.runAttempt > 1 && identity.actorId === identity.ownerId && run.actor?.id === botId));
+					if (resumesFailed && (!correctionRun || (yield* executions.releaseStopped(execution)))) {
+						return yield* precondition('Execution cannot register this run');
+					}
 					const bound = yield* bindTagDependency(execution, identity, checked);
 					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
 						concurrency: 'unbounded',
@@ -216,15 +234,11 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Execution dependencies have not succeeded');
 					}
 					const resolvedInputs = yield* resolveInputs(bound, dependencies);
-					const rules = execution.configuration.streams[execution.stream]?.versionFiles;
 					const continuedRun = execution.runHeadSha === run.head_sha
 						&& execution.changelogCorrection?.head === execution.sourceSha;
 					const pendingCorrection = execution.changelogCorrection !== undefined
 						&& execution.changelogCorrection.head !== execution.sourceSha;
-					const repair = execution.trigger.kind === 'release' && execution.operation === releaseOperation && !continuedRun
-							&& rules?.some(rule => rule.format === 'keep-a-changelog')
-							&& (identity.runAttempt === 1 || pendingCorrection) && identity.event === 'workflow_dispatch'
-							&& refNamespace(identity.ref) === 'heads' && identity.actorId === (yield* gateway.botIdentity).id
+					const repair = !continuedRun && safeCorrection && correctionRun
 						? yield* commits.reconcileChangelog(
 							{ ...bound, runId: identity.runId, runAttempt: identity.runAttempt },
 							run.head_sha,
@@ -232,6 +246,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							checkDeadline,
 						)
 						: undefined;
+					if (!repair && !continuedRun && managesChangelog && identity.runAttempt > 1) {
+						const changelog = yield* commits.changelogRepair(execution, token);
+						if (changelog.reason) return yield* precondition(changelog.reason);
+						if (changelog.edits.length) {
+							return yield* precondition('The previous workflow ran before the release changelog correction');
+						}
+					}
 					if (
 						!repair
 						&& (pendingCorrection || (!continuedRun && !(yield* commits.contains(execution, run.head_sha, token))))

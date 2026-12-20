@@ -122,23 +122,22 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						return yield* wakeUp(sets, planner);
 					}
 				}
-				const moved = yield* commits.moved(
-					execution,
-					token,
-					typeof run?.head_branch === 'string' ? run.head_branch : undefined,
-				);
-				if (
-					moved
-					&& !(run !== null && run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
-						&& (yield* refs.versionTagged(execution)))
-				) return yield* precondition(moved);
-				const changelog = yield* commits.changelogRepair(execution, token);
-				if (changelog.reason) return yield* new ChangelogRefusal(changelog.reason);
-				if ((run || execution.supersededRuns?.length || execution.workflowSha) && changelog.edits.length) {
-					const paths = changelog.edits.map(edit => edit.path).join(', ');
-					return yield* new ChangelogRefusal(
-						`The previous workflow ran before the release changelog correction for ${paths}.`,
-					);
+				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
+				if (!resumesCorrection) {
+					const moved = yield* commits.moved(execution, token, run?.head_branch ?? undefined);
+					if (
+						moved
+						&& !(run !== null && run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
+							&& (yield* refs.versionTagged(execution)))
+					) return yield* precondition(moved);
+					const changelog = yield* commits.changelogRepair(execution, token);
+					if (changelog.reason) return yield* new ChangelogRefusal(changelog.reason);
+					if ((run || execution.supersededRuns?.length || execution.workflowSha) && changelog.edits.length) {
+						const paths = changelog.edits.map(edit => edit.path).join(', ');
+						return yield* new ChangelogRefusal(
+							`The previous workflow ran before the release changelog correction for ${paths}.`,
+						);
+					}
 				}
 				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
 					return yield* precondition(
@@ -147,7 +146,9 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				}
 				if (cause.kind === 'retry-requested') yield* prepareRetry(execution, sets);
 				if (
-					run !== null && (run.head_sha === (execution.runHeadSha ?? execution.sourceSha) || execution.currentWorkflow)
+					run !== null
+					&& (resumesCorrection || run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
+						|| execution.currentWorkflow)
 				) {
 					yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run.id, token);
 					yield* executions.put(

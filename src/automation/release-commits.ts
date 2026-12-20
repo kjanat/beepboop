@@ -6,9 +6,12 @@ import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-ch
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import { compareCommits, readCommitAtRef } from '@/github/commit-resources.ts';
 import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
+import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -25,6 +28,26 @@ export interface RefHead {
 interface ChangelogRepair {
 	edits: Edit[];
 	reason?: string;
+}
+
+export function managedChangelogRelease(execution: Execution): boolean {
+	return execution.trigger.kind === 'release' && execution.operation === releaseOperation && !execution.releaseSet
+		&& execution.version !== undefined && !execution.recoveryTag
+		&& execution.configuration.streams[execution.stream]?.versionFiles?.some(rule => rule.format === 'keep-a-changelog')
+			=== true;
+}
+
+export function canReconcileChangelog(execution: Execution): boolean {
+	return managedChangelogRelease(execution) && !execution.supersededRuns?.length && !execution.workflowSha
+		&& !execution.artifacts.length && !execution.publications.some(publication => publication.outcome === 'succeeded');
+}
+
+export function changelogRunMatches(execution: Execution, run: GitHubWorkflowRun): boolean {
+	return execution.workflow !== undefined && run.repository.id === execution.repositoryId
+		&& run.path === workflowPath(execution.workflow.file) && run.event === 'workflow_dispatch'
+		&& run.head_branch !== null
+		&& matchesRef(execution.workflow.ref, `refs/heads/${run.head_branch}`)
+		&& (execution.runHeadSha === undefined || execution.runHeadSha === run.head_sha);
 }
 
 function moved(execution: Execution, head: RefHead): string {
@@ -44,6 +67,11 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 	) => Effect.Effect<RefHead | undefined, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly changelogRepair: (execution: Execution, token: string) => Effect.Effect<ChangelogRepair, DomainError>;
+	readonly retryChangelog: (
+		execution: Execution,
+		run: GitHubWorkflowRun,
+		token: string,
+	) => Effect.Effect<boolean, DomainError>;
 	readonly reconcileChangelog: (
 		execution: Execution,
 		runHead: string,
@@ -83,7 +111,8 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (execution.trigger.kind !== 'observed' && !execution.currentWorkflow) {
 					const all = yield* executions.all;
 					const sameRelease = (other: Execution) =>
-						other.stream === execution.stream && other.version === execution.version && sameReleaseEvent(other, execution);
+						other.stream === execution.stream && other.version === execution.version
+						&& sameReleaseEvent(other, execution);
 					let releaseExecution = execution.operation === releaseOperation
 						? execution
 						: all.find(other =>
@@ -217,26 +246,14 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}
 				return repair;
 			});
-			const reconcileChangelog = Effect.fnUntraced(function*(
+			const planChangelogCorrection = Effect.fnUntraced(function*(
 				execution: Execution,
 				runHead: string,
 				token: string,
-				checkDeadline: Effect.Effect<void, DomainError>,
 			) {
-				const { changelogCorrection, operation, releaseSet, repository, repositoryId, sourceSha, stream, version } =
-					execution;
-				if (
-					execution.trigger.kind !== 'release' || operation !== releaseOperation || releaseSet || !version
-					|| execution.recoveryTag || execution.supersededRuns?.length || execution.workflowSha
-					|| execution.artifacts.length
-					|| execution.publications.some(publication => publication.outcome === 'succeeded')
-				) {
-					return undefined;
-				}
-				const rules = execution.configuration.streams[stream]?.versionFiles;
-				if (!rules?.some(rule => rule.format === 'keep-a-changelog')) return undefined;
+				const { changelogCorrection, repository, repositoryId, sourceSha, stream } = execution;
+				if (!canReconcileChangelog(execution)) return undefined;
 				if (changelogCorrection && execution.runHeadSha !== runHead) return undefined;
-				if (changelogCorrection?.head === sourceSha) return execution;
 				const base = changelogCorrection?.base ?? runHead;
 				const current = yield* store.repositories.get(repositoryId);
 				const branch = yield* head(execution, token);
@@ -245,8 +262,14 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				) {
 					return undefined;
 				}
+				const rules = execution.configuration.streams[stream]?.versionFiles ?? [];
 				let edits: Edit[] = [];
-				if (!changelogCorrection) {
+				if (changelogCorrection) {
+					if (
+						branch.sha !== base
+						&& !(yield* versionKept({ ...execution, sourceSha: changelogCorrection.head }, branch.sha))
+					) return undefined;
+				} else {
 					if (base !== sourceSha && branch.sha !== base) return undefined;
 					const comparison = base === sourceSha
 						? undefined
@@ -270,14 +293,29 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					}
 					edits = repair.edits;
 				}
+				return {
+					repository: { id: repositoryId, name: repository, defaultBranch: current.defaultBranch },
+					base,
+					edits,
+				};
+			});
+			const reconcileChangelog = Effect.fnUntraced(function*(
+				execution: Execution,
+				runHead: string,
+				token: string,
+				checkDeadline: Effect.Effect<void, DomainError>,
+			) {
+				const plan = yield* planChangelogCorrection(execution, runHead, token);
+				if (!plan) return undefined;
+				const { repository, base, edits } = plan;
 				if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
 				yield* checkDeadline;
 				const corrected = yield* commitVersion(
 					gateway,
-					{ repository: { id: repositoryId, name: repository, defaultBranch: current.defaultBranch }, sha: base },
-					`chore(release): reconcile changelog for ${version}`,
+					{ repository, sha: base },
+					`chore(release): reconcile changelog for ${execution.version}`,
 					edits,
-					changelogCorrection?.head,
+					execution.changelogCorrection?.head,
 					head =>
 						executions.put(
 							{ ...execution, runHeadSha: runHead, changelogCorrection: { base, head } },
@@ -295,6 +333,13 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 			});
 			return ReleaseCommits.of({
 				changelogRepair,
+				retryChangelog: Effect.fnUntraced(function*(execution, run, token) {
+					if (
+						!canReconcileChangelog(execution) || execution.runId !== run.id || !changelogRunMatches(execution, run)
+						|| run.actor?.id !== (yield* gateway.botIdentity).id
+					) return false;
+					return (yield* planChangelogCorrection(execution, run.head_sha, token)) !== undefined;
+				}),
 				reconcileChangelog,
 				recoveryTagProblem,
 				contains,
