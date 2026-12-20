@@ -1,6 +1,5 @@
-import { destinationsOf } from '@/domain/catalog.ts';
 import { versionLandingOfPreparationResult } from '@/domain/preparation-result.ts';
-import { githubHref, publicationRegistryHref } from '@/publication/domain/links.ts';
+import { githubHref, publicationHref } from '@/publication/domain/links.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { pendingAutoMerge, releaseTag, requiredPublications } from '@/release/domain/execution-facts.ts';
 
@@ -55,14 +54,7 @@ export function executionViewOf(execution: Execution) {
 			outcome,
 			url: manager === 'workflow' && execution.runId !== undefined
 				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))
-				: destinationsOf(manager).flatMap(destination =>
-					publicationRegistryHref(
-						destination,
-						name,
-						outcome === 'succeeded' ? version : undefined,
-						execution.repository,
-					) ?? []
-				)[0],
+				: publicationHref(manager, name, outcome === 'succeeded' ? version : undefined, execution.repository),
 		})),
 		requiredPackageIds: [...requiredPublications(execution)],
 		requiredPublications: requiredPublications(execution).length,

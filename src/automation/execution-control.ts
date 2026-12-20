@@ -14,7 +14,6 @@ import type { BinaryProgress, ExecutionProgress } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
-import { destinationsOf } from '@/domain/catalog.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
@@ -31,6 +30,7 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { releaseTagInput } from '@/domain/workflow-inputs.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
+import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -40,7 +40,8 @@ import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
-import { publicationRegistryHref } from '@/publication/domain/links.ts';
+import { publicationHref } from '@/publication/domain/links.ts';
+import type { LedgerRecord } from '@/publication/ledger.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import {
@@ -95,7 +96,31 @@ function startedPreparation(prior: Execution, started: ReleaseStarted): Executio
 		: upgraded;
 }
 
-const workflowStep = mutableStruct({ name: Schema.String, number: Schema.Finite, status: Schema.String });
+const runningStep = mutableStruct({
+	name: Schema.String,
+	number: Schema.Finite,
+	status: Schema.Literal('in_progress'),
+});
+
+function currentStep(job: RunJob) {
+	for (const step of job.steps ?? []) {
+		const decoded = safeDecode(runningStep, step);
+		if (decoded.success) return { name: decoded.data.name, number: decoded.data.number };
+	}
+	return undefined;
+}
+
+function jobProgress(job: RunJob) {
+	const state = classifyJob(job).kind;
+	return { id: job.id, name: job.name, state, step: state === 'running' ? currentStep(job) : undefined };
+}
+
+function packageProgress({ id, manager, name, version, status }: LedgerRecord, repository: string) {
+	const state = status.state;
+	const published = state === 'published' || state === 'reused';
+	const url = publicationHref(manager, name, published ? version : undefined, repository);
+	return { id, manager, name, version, state, url };
+}
 
 export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly execution: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
@@ -156,6 +181,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const releases = yield* GitHubReleases;
 			const dispatcher = yield* Dispatcher;
 			const wake = wakeUp(sets, planner);
+			const jobsFor = Effect.fnUntraced(function*({ repository, repositoryId, runId, runAttempt }: Execution) {
+				if (runId === undefined) return [];
+				const token = yield* gateway.token(repository, repositoryId, { actions: 'read' });
+				return yield* runJobs(gateway, repository, { id: runId, run_attempt: runAttempt ?? 1 }, token);
+			});
 
 			const workflowRegistration = Effect.fnUntraced(function*(execution: Execution, ref: string) {
 				if (execution.trigger.kind !== 'observed' || execution.workflow?.mode !== 'observe') {
@@ -655,44 +685,13 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				}),
 				executionProgress: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);
-					const { runId } = execution;
-					const [jobs, ledger] = yield* Effect.all([
-						runId === undefined ? Effect.succeed([]) : Effect.gen(function*() {
-							const token = yield* gateway.token(execution.repository, execution.repositoryId, { actions: 'read' });
-							return yield* runJobs(gateway, execution.repository, {
-								id: runId,
-								run_attempt: execution.runAttempt ?? 1,
-							}, token);
-						}),
-						storage.get(Keys.ledger, id),
-					], { concurrency: 2 });
+					const [jobs, ledger] = yield* Effect.all([jobsFor(execution), storage.get(Keys.ledger, id)], {
+						concurrency: 2,
+					});
 					return {
-						runId,
-						jobs: jobs.map(job => {
-							const state = classifyJob(job).kind;
-							const current = state === 'running'
-								? job.steps?.map(step => safeDecode(workflowStep, step)).find(step =>
-									step.success && step.data.status === 'in_progress'
-								)
-								: undefined;
-							const step = current?.success ? { name: current.data.name, number: current.data.number } : undefined;
-							return { id: job.id, name: job.name, state, step };
-						}),
-						packages: (ledger?.records ?? []).map(({ id, manager, name, version, status }) => ({
-							id,
-							manager,
-							name,
-							version,
-							state: status.state,
-							url: destinationsOf(manager).flatMap(destination =>
-								publicationRegistryHref(
-									destination,
-									name,
-									status.state === 'published' || status.state === 'reused' ? version : undefined,
-									execution.repository,
-								) ?? []
-							)[0],
-						})),
+						runId: execution.runId,
+						jobs: jobs.map(jobProgress),
+						packages: ledger?.records.map(record => packageProgress(record, execution.repository)) ?? [],
 					} satisfies ExecutionProgress;
 				}),
 				binaryProgress: Effect.fnUntraced(function*(id: string) {
@@ -700,15 +699,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const release = execution.workflow?.setup?.binaries;
 					if (!release || !execution.version) return { legs: [], assets: [] };
 					const legs = binaryLegs(release, execution.version);
-					const token = yield* gateway.token(execution.repository, execution.repositoryId, { actions: 'read' });
-					const jobs = execution.runId
-						? (yield* runJobs(
-							gateway,
-							execution.repository,
-							{ id: execution.runId, run_attempt: execution.runAttempt ?? 1 },
-							token,
-						))
-						: [];
+					const jobs = yield* jobsFor(execution);
 					const draft = execution.draftRelease;
 					const uploaded = new Set(
 						draft

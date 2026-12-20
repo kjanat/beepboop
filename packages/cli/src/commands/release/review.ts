@@ -1,6 +1,5 @@
 import type { CLIError, Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
-import { commitLink } from '@/cli/render/follow.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, notice, publication, registryOf, section, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
@@ -105,12 +104,12 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	const { publishWhen } = stream.release;
 	line(
 		out,
-		look.heading(
+		out.color.bold(
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,
 		),
 	);
-	line(out, `Source: ${repository.defaultBranch} at ${commitLink(look, repository.name, summary.sourceSha)}`);
-	line(out, look.note('Local branch commits and uncommitted files are not included.'));
+	line(out, `Source: ${repository.defaultBranch} at ${look.commit(repository.name, summary.sourceSha)}`);
+	line(out, out.color.dim('Local branch commits and uncommitted files are not included.'));
 	if (!started && pending && stream.versionSource?.kind !== 'tags') {
 		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
 		line(out, `${version}  →  ${publication[publishWhen]}`);
