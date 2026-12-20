@@ -23,8 +23,8 @@ failed jobs from one dashboard. Each repository keeps its settings in
    workflows and writes their jobs.
 4. For existing workflows, use the [begin action](packages/actions/actions/begin/README.md)
    to connect each preparation or release job to its Beepboop execution.
-5. Choose a version and review the plan. Start the release, then merge the
-   version PR if the stream requires one.
+5. Choose a version and review the plan. Start or prepare the release, then
+   merge the version PR if the stream requires one.
 6. Follow builds and publications on the execution page, where you can retry
    failed jobs.
 

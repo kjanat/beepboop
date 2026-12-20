@@ -49,28 +49,36 @@ destinations required for completion with `mustPublish` in the stream.
 
 ## Give the workflow access
 
-For registry publication, configure trusted publishing at the registry or
-grant the repository access to the package and permission it needs. Store
-registry tokens with their ecosystem, scope, access, and expiry. Beepboop
-selects an eligible token when a grant authorizes the publication.
-`actions/publish` requests credentials for its planned packages and sets the
-environment variables for the publisher.
+Configure trusted publishing at the registry, or grant access to the
+package and permission the repository needs. For npm and Cargo, store
+tokens with their ecosystem, scope, access, and expiry. Beepboop selects an
+eligible token when a grant authorizes the publication. `actions/publish`
+requests credentials for its planned packages and sets the environment
+variables for the publisher. PyPI supports trusted publishing or an explicit
+`UV_PUBLISH_TOKEN` credential mapping.
 
-For example, to grant npm write access to one package, with an eligible token
-already stored in Beepboop:
+With an eligible token already stored in Beepboop, grant npm write access to
+one package.
 
 ```sh
 beepboop secrets grant octo/widget --ecosystem npm --package '@octo/widget' --access write
 ```
 
 For a package that requires a first publication before trusted publishing can
-be configured, grant bootstrap access for that package and operation. Check
-[registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
-for selection order and how to set up first-publication access.
+be configured, grant bootstrap access for that package and operation. Use
+the release stream that ships the package. This example uses the default
+`release` operation in `main`.
+
+```sh
+beepboop secrets grant octo/widget --stream main --bootstrap npm --package '@octo/widget'
+```
+
+See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
+for selection order and the [CLI guide](cli.md#secrets) for grant options.
 
 For a workflow credential such as an API key, create an alias and grant it
-to a repository or owner. For example, give every current and future
-repository under `octo` access to the triage key from `triage.yml`:
+to a repository or owner. These commands give every current and future
+repository under `octo` access to the triage key from `triage.yml`.
 
 ```sh
 beepboop secrets set TYPESAFE_API_KEY
@@ -86,17 +94,18 @@ for reading aliases or registry credentials in custom steps.
 
 ## Start a release
 
-Choose the stream and version in Beepboop. Review the planned commit, version
-changes, packages, and destinations. **Start release** authorizes publication
-of that plan. Depending on the stream, Beepboop updates the version itself or
-runs a preparation workflow. Merge the version PR if the stream uses one and
-requires a manual merge. Beepboop waits for the required checks.
+Choose the stream and version in Beepboop. Supply an explicit version for a
+first release. Review the planned commit, version changes, packages, and
+destinations. The preview shows whether confirming will start publication
+or prepare the version. Merge the version PR if the stream requires a
+manual merge. Beepboop waits for the required checks.
 
-If you prepare a version separately, the stream's publication policy
-determines when it ships. Publication can wait for **Publish** in Beepboop,
-start when the version PR merges, or start when a signed version commit
-reaches the default branch. In a repository checkout,
-[`beepboop release patch --dry-run`](cli.md#release-preparation-and-execution)
+If a new version uses a custom preparation workflow, use **Prepare release**
+to run it. The stream's publication policy determines when the prepared
+version ships. Publication can wait for **Publish** in Beepboop, start when
+the version PR merges, or start when a signed version commit reaches the
+default branch. In a repository checkout,
+[`beepboop release 0.1.0 --dry-run`](cli.md#release-preparation-and-execution)
 shows the CLI plan without starting it.
 
 Open the execution page to watch each workflow and publication. Use the
