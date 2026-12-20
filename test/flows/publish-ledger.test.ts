@@ -410,6 +410,11 @@ function states(entries: { purl: string; state: string; error?: string }[]) {
 	return entries.map(entry => [entry.purl, entry.state, ...(entry.error ? [entry.error] : [])]);
 }
 
+const publishedCrates = [
+	['pkg:cargo/lint-core@1.1.0', 'published'],
+	['pkg:cargo/lint@1.1.0', 'published'],
+];
+
 test('the ledger publishes crates in dependency order and hands the token only to the publish command', async () => {
 	const { repository, api, begun } = await released({ main: [core, cli] });
 	const { execution, identity } = started(begun, 'main');
@@ -442,10 +447,7 @@ test('the ledger publishes crates in dependency order and hands the token only t
 		],
 	]);
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(result.success)).toEqual(publishedCrates);
 	expect(state.commands).toEqual([
 		{ command: 'metadata lint-core' },
 		{ command: 'package --list lint-core' },
@@ -471,8 +473,7 @@ test('the ledger publishes crates in dependency order and hands the token only t
 		['claimed', 'published'],
 	]);
 
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'success';
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -523,10 +524,7 @@ test('a rate limited crate waits for Retry-After, defers the crates.io budget an
 	const state: Cargo = { commands: [], outcomes: { 'lint-core': ['429', 'ok'] } };
 	const { result, logs } = await publishing(identity, execution.id, state);
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(result.success)).toEqual(publishedCrates);
 	expect(logs).toContain('lint-core 1.1.0: rate-limited');
 	expect(logs).toContain('crates.io rate limits lint-core 1.1.0 until 2026-11-09T10:00:00.000Z; waiting 120s');
 	expect(state.commands.map(entry => entry.command).filter(command => command.startsWith('publish'))).toEqual([
@@ -551,10 +549,7 @@ test('a failed publish that crates.io lists anyway counts as published', async (
 	const state: Cargo = { commands: [], outcomes: { 'lint-core': ['late'] } };
 	const { result } = await publishing(identity, execution.id, state);
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(result.success)).toEqual(publishedCrates);
 }, 60_000);
 
 test('a failed publish stays retryable and the next run attempt publishes it', async () => {
@@ -568,17 +563,13 @@ test('a failed publish stays retryable and the next run attempt publishes it', a
 		['pkg:cargo/lint@1.1.0', 'failed-retryable', 'pkg:cargo/lint-core did not publish'],
 	]);
 
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.attempt = 2;
 	const retried = { ...identity, attempt: 2 };
 	await begin(world, retried, execution.id, 'main', 'release');
 	const second = await publishing(retried, execution.id, state);
 	if (second.result._tag === 'Failure') throw new Error(second.result.failure.message);
-	expect(states(second.result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(second.result.success)).toEqual(publishedCrates);
 	expect((await executionOf(repository, execution.id)).publications.map(p => [p.id, p.outcome])).toEqual([
 		[core, 'succeeded'],
 		[cli, 'succeeded'],
@@ -595,8 +586,7 @@ async function failRun(
 	executionId: ExecutionId,
 	jobs: Run['jobs'] = publishFailed,
 ) {
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'failure';
 	run.jobs = jobs;
@@ -658,8 +648,7 @@ test('a job that failed on a runner is never retried automatically while the pub
 test('a cancelled run is never retried automatically even when its jobs never got a runner', async () => {
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'cancelled';
 	run.jobs = strandedJobs;
@@ -685,8 +674,7 @@ for (
 		const { repository, begun } = await released({ main: [core] });
 		const { execution, identity } = started(begun, 'main');
 		await publishing(identity, execution.id, { commands: [], outcomes: { 'lint-core': ['fail'] } });
-		const run = repository.runs.find(entry => entry.id === identity.runId);
-		if (!run) throw new Error('Missing run');
+		const run = world.github.run(repository, identity.runId);
 		run.status = 'completed';
 		run.conclusion = conclusion;
 		run.jobs = publishFailed;
@@ -734,8 +722,7 @@ for (const conclusion of ['cancelled', 'action_required', 'failure']) {
 		const { repository, begun } = await released({ main: [core] });
 		const { execution, identity } = started(begun, 'main');
 		await publishing(identity, execution.id, { commands: [], outcomes: { 'lint-core': ['tomorrow'] } });
-		const run = repository.runs.find(entry => entry.id === identity.runId);
-		if (!run) throw new Error('Missing run');
+		const run = world.github.run(repository, identity.runId);
 		run.status = 'completed';
 		run.conclusion = conclusion;
 		run.jobs = [...publishFailed, { name: 'Other', status: 'completed', conclusion: 'cancelled' }];
@@ -753,8 +740,7 @@ for (const conclusion of ['cancelled', 'action_required', 'failure']) {
 test('a run waiting on GitHub resumes without retaining its intervention reason', async () => {
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'action_required';
 	await world.workflowRun(repository, run, run.conclusion, 'workflow_dispatch');
@@ -833,10 +819,7 @@ Moved on.
 	await begin(world, retried, execution.id, 'main', 'release');
 	const second = await publishing(retried, execution.id, state);
 	if (second.result._tag === 'Failure') throw new Error(second.result.failure.message);
-	expect(states(second.result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(second.result.success)).toEqual(publishedCrates);
 	expect(state.commands.map(entry => entry.command).filter(command => command.startsWith('publish'))).toEqual([
 		'publish lint-core',
 		'publish lint',
@@ -2089,8 +2072,7 @@ test(
 			[core, 'succeeded', checksum('lint-core', '1.1.0')],
 		]);
 
-		const run = repository.runs.find(entry => entry.id === identity.runId);
-		if (!run) throw new Error('Missing run');
+		const run = world.github.run(repository, identity.runId);
 		run.status = 'completed';
 		run.conclusion = 'success';
 		await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -2111,10 +2093,7 @@ test('successful uploads unblock dependents without registry listing checks', as
 	const state: Cargo = { commands: [], outcomes: {} };
 	const { result, logs } = await publishing(identity, execution.id, state);
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(result.success)).toEqual(publishedCrates);
 	expect(state.commands.map(entry => entry.command).filter(command => command.startsWith('publish'))).toEqual([
 		'publish lint-core',
 		'publish lint',
@@ -2131,8 +2110,7 @@ test('an accepted upload stays successful beyond the former registry deadline', 
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
 	await publishing(identity, execution.id, { commands: [], outcomes: { 'lint-core': ['unlisted'] } });
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'success';
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
@@ -2170,8 +2148,7 @@ test('an accepted upload stays settled on a later run without another upload', a
 	const state: Cargo = { commands: [], outcomes: { 'lint-core': ['unlisted'] } };
 	await publishing(identity, execution.id, state);
 	world.advance(15 * 60_000);
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.attempt = 2;
 	const retried = { ...identity, attempt: 2 };
 	await begin(world, retried, execution.id, 'main', 'release');
@@ -2196,8 +2173,7 @@ test('a Retry-After beyond this run ends it with the publication rate limited fo
 	expect((await executionOf(repository, execution.id)).publications.map(p => [p.id, p.outcome])).toEqual([
 		[core, 'rate-limited'],
 	]);
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'failure';
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
@@ -2255,8 +2231,7 @@ test('a crates.io slot hours away ends the run before publishing', async () => {
 		'package lint-core',
 	]);
 	expect((await ledgerOf(repository, execution.id)).records[0]?.status).toEqual({ state: 'planned' });
-	const run = repository.runs.find(entry => entry.id === identity.runId);
-	if (!run) throw new Error('Missing run');
+	const run = world.github.run(repository, identity.runId);
 	run.status = 'completed';
 	run.conclusion = 'failure';
 	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
@@ -2610,8 +2585,7 @@ for (const [manager, deferrals] of [['cargo', 2], ['npm', 1]] as const) {
 			const storage = world.coordinators.instance(String(repository.id)).storage;
 			const stored = await executionOf(repository, execution.id);
 			await storage.put(`execution:${execution.id}`, { ...stored, package: { id: core, manager } });
-			const run = repository.runs.find(entry => entry.id === identity.runId);
-			if (!run) throw new Error('Missing run');
+			const run = world.github.run(repository, identity.runId);
 			run.status = 'completed';
 			run.conclusion = 'failure';
 			await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
@@ -2911,10 +2885,7 @@ test('the runner scopes bootstrap credentials to the new crate in a mixed public
 	const state: Cargo = { commands: [], outcomes: {} };
 	const { result } = await publishing(identity, execution.id, { run: cargo(state) });
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
-	expect(states(result.success)).toEqual([
-		['pkg:cargo/lint-core@1.1.0', 'published'],
-		['pkg:cargo/lint@1.1.0', 'published'],
-	]);
+	expect(states(result.success)).toEqual(publishedCrates);
 	expect(state.commands.filter(entry => entry.token)).toEqual([{ command: 'publish lint-core', token: 'test-value' }]);
 });
 
