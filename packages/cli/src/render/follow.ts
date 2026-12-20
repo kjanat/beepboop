@@ -275,7 +275,7 @@ export function followRelease(
 			spinner.fail([failure, ...binaryStatus(binaries)].join(' | '));
 			out.error(failure);
 			releaseReport(out, look, release, binaries);
-			const choice = yield* recoverChecks(client, out, release, answers, reran);
+			const choice: CheckChoice | undefined = yield* recoverChecks(client, out, release, answers, reran);
 			if (!choice) return out.setExitCode(1);
 			reran ||= choice === 'rerun';
 			spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });
