@@ -149,7 +149,7 @@ test('a failed completion lookup returns a retry link instead of rendering runs 
 	const html = await response.text();
 	expect(html).toMatch(/<!doctype html>/i);
 	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
-	expect(html).toContain('Beepboop could not check which workflow runs completed.');
+	expect(html).toContain('Run results did not load.');
 	expect(html).not.toContain('evidence read failed');
 	expect(logs.events()).toContainEqual(expect.objectContaining({
 		steps: expect.objectContaining({
@@ -215,11 +215,11 @@ test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
 		if (optional) expect(html).toBe('Workflow runs');
 		else {
 			expect(html).toContain('Retry');
-			expect(html).toContain(
-				step === 'authentication' ? 'verify your sign-in' : step === 'executions'
-					? 'load the workflow runs within the eight-second request limit'
-					: 'render the workflow runs page within the eight-second request limit',
-			);
+			if (step === 'authentication') expect(html).toContain('session signing keys');
+			else {
+				expect(html).toContain(step === 'executions' ? 'database' : 'loaded the runs');
+				expect(html).toContain(`timed out after ${ms / 1000} seconds`);
+			}
 			expect(html).toContain(String(response.headers.get('X-Beepboop-Request-Id')));
 		}
 		expect(logs.events()).toContainEqual(expect.objectContaining({

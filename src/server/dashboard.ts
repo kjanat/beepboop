@@ -16,13 +16,15 @@ import { loaders } from '@/server/loaders.ts';
 type DashboardContext = Pick<APIContext, 'request' | 'url' | 'locals'>;
 export type ExecutionsPage = readonly [ViewOf<'executions'>, Panel<GitHubStatusPageOutage | undefined>];
 
-const operations = new Map([
-	['authentication', 'verify your sign-in'],
-	['repositories', 'load the repository list'],
-	['executions', 'load the workflow runs'],
-	['completion-evidence', 'check which workflow runs completed'],
-	['attempt-evidence', 'check for newer workflow attempts'],
-	['render', 'render the workflow runs page'],
+const pageLimit = '8 seconds';
+const statusLimit = '1 second';
+const failures = new Map([
+	['authentication', 'Beepboop could not read your administrator session.'],
+	['repositories', 'The repository list did not load.'],
+	['executions', 'The database did not return the requested workflow runs.'],
+	['completion-evidence', 'Run results did not load. Beepboop needs them to tell which runs can be retried.'],
+	['attempt-evidence', 'Run history did not load. Beepboop cannot tell which attempts are still active.'],
+	['render', 'Beepboop loaded the runs but could not finish building the page.'],
 ]);
 
 export const dashboardSession = Effect.fnUntraced(function*({ request, locals }: DashboardContext) {
@@ -82,13 +84,13 @@ export const executionsDashboard = Effect.fnUntraced(
 			const query = Object.fromEntries(context.url.searchParams);
 			// Incomplete evidence can expose the wrong retry or cancellation controls.
 			// Only the status banner is optional.
-			const status = measure('github-status', githubOutage.pipe(Effect.timeout('1 second'))).pipe(
+			const status = measure('github-status', githubOutage.pipe(Effect.timeout(statusLimit))).pipe(
 				Effect.match({
 					onSuccess: value => ({ kind: 'loaded' as const, value }),
 					onFailure: error => ({
 						kind: 'failed' as const,
 						message: Cause.isTimeoutError(error)
-							? 'GitHub Status did not return its incident summary in time.'
+							? `GitHub Status did not return its incident summary within ${statusLimit}.`
 							: error.message,
 					}),
 				}),
@@ -102,7 +104,7 @@ export const executionsDashboard = Effect.fnUntraced(
 
 		// One deadline covers authentication, all reads and SSR, including the body.
 		const response = yield* page.pipe(
-			Effect.timeout('8 seconds'),
+			Effect.timeout(pageLimit),
 			Effect.catchCause(cause => {
 				if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
 				const error = Cause.squash(cause);
@@ -120,12 +122,13 @@ export const executionsDashboard = Effect.fnUntraced(
 					}
 				}
 				const stage = Object.keys(steps).find(name =>
-					operations.has(name) && steps[name]?.outcome === (timeout ? 'timeout' : 'failed')
+					failures.has(name) && steps[name]?.outcome === (timeout ? 'timeout' : 'failed')
 				);
-				const operation = operations.get(stage ?? '') ?? 'load this page';
-				const message = timeout
-					? `Beepboop could not ${operation} within the eight-second request limit.`
-					: `Beepboop could not ${operation}.`;
+				const reason = error instanceof DomainError && error.problem.code === 'upstream'
+						&& error.problem.service === 'openauth'
+					? 'The sign-in service did not return its session signing keys.'
+					: failures.get(stage ?? '') ?? 'The request failed before Beepboop could display the runs.';
+				const message = timeout ? `${reason} The request timed out after ${pageLimit}.` : reason;
 				return Effect.succeed(new Response(
 					errorPage({
 						title: 'Workflow runs unavailable',

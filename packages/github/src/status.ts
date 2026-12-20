@@ -27,6 +27,7 @@ const githubStatusPageSummary = looseStruct({
 	incidents: mutableArray(looseStruct({ name: Schema.String, status: Schema.String, shortlink: Schema.String })),
 });
 
+const summaryTimeout = '3 seconds';
 const summaryUrl = `${githubStatusPageOrigin}/api/v2/summary.json`;
 
 // The message is safe for the dashboard. Diagnostic details stay in the server logs.
@@ -82,8 +83,9 @@ export function fetchGitHubStatusPageOutage(
 	}).pipe(
 		Effect.scoped,
 		Effect.timeoutOrElse({
-			duration: '3 seconds',
-			orElse: () => Effect.fail(statusFailure('GitHub Status did not return its incident summary in time.')),
+			duration: summaryTimeout,
+			orElse: () =>
+				Effect.fail(statusFailure(`GitHub Status did not return its incident summary within ${summaryTimeout}.`)),
 		}),
 	);
 }
