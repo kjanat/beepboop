@@ -1669,15 +1669,18 @@ test('activity output stays out of JSON output', async () => {
 test.each([
 	{ changelog: 'rotated during preparation after a dispatch is throttled', throttled: true },
 	{ changelog: 'edited in a newer unmerged preparation', unmergedPreparation: true },
+	{ changelog: 'already updated before dispatch', adopted: true },
 	{ changelog: 'changed again while GitHub dispatches', movesDuringDispatch: true },
 	{ changelog: 'changed with a source file while dispatching', movesDuringDispatch: true, unrelated: true },
+	{ changelog: 'followed by a source change after dispatch', movesDuringDispatch: true, unrelatedAfter: true },
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
-	const { movesDuringDispatch, unrelated, unmergedPreparation, throttled } = scenario;
-	const downstream = movesDuringDispatch && !unrelated;
+	const { movesDuringDispatch, unrelated, unrelatedAfter, unmergedPreparation, throttled, adopted } = scenario;
+	const downstream = movesDuringDispatch && !unrelated && !unrelatedAfter;
 	const repository = await cliStarts();
 	const runs = () => repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
 	const api = bearer(world, token);
 	const path = 'CHANGELOG.md';
+	const secondary = 'docs/CHANGELOG.md';
 	const configuration = defined(world.github.file(repository, '.github/beepboop.json', world.github.head(repository)));
 	const config = decodeSync(
 		looseStruct({
@@ -1685,7 +1688,8 @@ test.each([
 		}),
 		JSON.parse(configuration),
 	);
-	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
+	config.streams.main.versionFiles = (downstream ? [path, secondary] : [path])
+		.map(path => ({ path, format: 'keep-a-changelog' }));
 	config.streams.main.release.workflow.publications = ['pkg:npm/widget', 'github-release:octo/widget'];
 	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
 	if (downstream) {
@@ -1712,6 +1716,7 @@ test.each([
 		[path]: original,
 		...(downstream
 			? {
+				[secondary]: original,
 				'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
 					.replace('operation: release', 'operation: mirror'),
 			}
@@ -1757,6 +1762,8 @@ test.each([
 	let moved = stale.sha;
 	let dispatchRetries = 0;
 	let failChangelogRead = false;
+	const writeRaceNotes = ['- At the last moment', '- One more note before the correction lands'];
+	let advancesAtWrite = 0;
 	let failCorrectionPush = downstream;
 	let failCorrectedDraft = downstream;
 	if (movesDuringDispatch || throttled) {
@@ -1765,6 +1772,17 @@ test.each([
 			if (failChangelogRead && request.method === 'GET' && pathName.endsWith(`/contents/${path}`)) {
 				failChangelogRead = false;
 				return Response.json({ message: 'Changelog read blocked' }, { status: 403 });
+			}
+			if (
+				throttled && advancesAtWrite < writeRaceNotes.length && request.method === 'PATCH'
+				&& pathName.includes('/git/refs/')
+			) {
+				const added = writeRaceNotes.slice(0, ++advancesAtWrite);
+				world.github.push(
+					repository,
+					{ [path]: withNotes(['- Second fix', ...added].join('\n\n')) },
+					'Add a final note',
+				);
 			}
 			if (failCorrectionPush && moved !== stale.sha && request.method === 'PATCH' && pathName.includes('/git/refs/')) {
 				failCorrectionPush = false;
@@ -1797,6 +1815,10 @@ test.each([
 	await push(stale.sha);
 	const awaiting = defined((await releaseExecutions()).find(entry => entry.sourceSha === stale.sha));
 	expect((await api('/api/executions/publish', { id: awaiting.id, sourceSha: stale.sha })).status).toBe(200);
+	const notes = (additions: string) => changelog.replace('- First fix', `- First fix\n\n${additions}`);
+	if (adopted) {
+		moved = world.github.push(repository, { [path]: notes('- Second fix') }, 'Put the note in its release').sha;
+	}
 	await world.wait(throttled ? 76_000 : 16_000);
 	expect(runs()).toHaveLength(2);
 	const job = defined(runs().at(-1));
@@ -1819,7 +1841,12 @@ test.each([
 		);
 		const proposed = await world.github.handle(new Request(`https://api.github.com/repos/${repository.name}/pulls`, {
 			method: 'POST',
-			body: JSON.stringify({ head: branch, base: repository.defaultBranch, title: 'Alternative preparation', body: '' }),
+			body: JSON.stringify({
+				head: branch,
+				base: repository.defaultBranch,
+				title: 'Alternative preparation',
+				body: '',
+			}),
 		}));
 		expect(proposed.status).toBe(201);
 		const { number } = defined(repository.pulls.at(-1));
@@ -1856,12 +1883,21 @@ test.each([
 		identity = { ...identity, attempt: job.attempt, actorId: ownerId };
 		workflow = bearer(world, await world.runToken(identity));
 	}
-	if (unrelated) {
+	if (unrelated || unrelatedAfter) {
+		const rejected = unrelatedAfter
+			? world.github.push(repository, { 'src/unreviewed.ts': 'export const afterDispatch = true;\n' }, 'Change the source').sha
+			: moved;
 		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
 		expect(refused.status).toBe(422);
-		expect(world.github.head(repository)).toBe(moved);
+		expect(world.github.head(repository)).toBe(rejected);
 		return;
 	}
+	const latest = downstream
+		? world.github.push(repository, {
+			[path]: withNotes('- Second fix\n\n- Late fix\n\n- Last fix'),
+			[secondary]: notes('- Already filed in the release'),
+		}, 'Add notes after GitHub has created the run').sha
+		: moved;
 	if (downstream) {
 		let correctionHead: string | undefined;
 		for (const [status, attempt] of [[403, 2], [502, 3]] as const) {
@@ -1871,9 +1907,9 @@ test.each([
 			expect(checkpoint).toMatchObject({
 				sourceSha: stale.sha,
 				runHeadSha: moved,
-				changelogCorrection: { head: correctionHead, base: moved },
+				changelogCorrection: { head: correctionHead, base: latest },
 			});
-			expect(world.github.head(repository)).toBe(attempt === 2 ? moved : correctionHead);
+			expect(world.github.head(repository)).toBe(attempt === 2 ? latest : correctionHead);
 			await finish(job, 'failure');
 			expect((await api('/api/executions/recover', { id: releaseId, recovery: 'retry' })).status).toBe(200);
 			expect(job.attempt).toBe(attempt);
@@ -1885,11 +1921,19 @@ test.each([
 
 	const begun = await begin(world, identity, releaseId, 'main', 'release');
 	const corrected = world.github.head(repository);
-	expect(corrected).not.toBe(moved);
-	const additions = movesDuringDispatch ? '- Second fix\n\n- Late fix' : '- Second fix';
+	expect(corrected === latest).toBe(adopted === true);
 	expect(world.github.file(repository, path, corrected)).toBe(
-		changelog.replace('- First fix', `- First fix\n\n${additions}`),
+		notes(
+			downstream
+				? '- Second fix\n\n- Late fix\n\n- Last fix'
+				: throttled
+				? ['- Second fix', ...writeRaceNotes].join('\n\n')
+				: '- Second fix',
+		),
 	);
+	if (downstream) {
+		expect(world.github.file(repository, secondary, corrected)).toBe(notes('- Already filed in the release'));
+	}
 	expect(world.github.file(repository, 'package.json', corrected)).toBe(
 		world.github.file(repository, 'package.json', stale.sha),
 	);
@@ -1897,11 +1941,12 @@ test.each([
 	expect(begun.outputs['execution-id']).toBe(releaseId);
 	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseId, sourceSha: corrected });
 	expect(runs()).toHaveLength(2);
-	if (!movesDuringDispatch) return;
+	if (!movesDuringDispatch && !adopted) return;
 	expect((await workflow('/api/workflow/begin', { executionId: releaseId })).body).toMatchObject({
 		id: releaseId,
 		sourceSha: corrected,
 	});
+	if (adopted) return;
 	expect(world.github.head(repository)).toBe(corrected);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);

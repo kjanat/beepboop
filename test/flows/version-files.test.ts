@@ -70,18 +70,11 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 		'package.json': `{"version":"${currentVersion}"}\n`,
 		'README.md': `Install version="${currentVersion}".\n`,
 	};
+	const rules = [changelogRule, packageVersionRule, decodeSync(versionFileSchema, pattern)];
 	return Effect.runPromise(
 		Effect.gen(function*() {
 			yield* TestClock.setTime(Date.parse('2026-06-15T00:30:00+02:00'));
-			return yield* planVersionFiles(
-				snapshotOf(files),
-				version,
-				[
-					changelogRule,
-					packageVersionRule,
-					decodeSync(versionFileSchema, pattern),
-				],
-			).pipe(Effect.result);
+			return yield* planVersionFiles(snapshotOf(files), version, rules).pipe(Effect.result);
 		}).pipe(Effect.provide(TestClock.layer())),
 	);
 }
@@ -210,20 +203,26 @@ function notes(unreleased: string, released = '') {
 
 test('reconciliation preserves code indentation and merges categories across inline references', () => {
 	const released = '### Added\n\n- Before\n\n[issue]: https://example.com\n\n- After\n\n### Changed\n\n    example()  ';
-	const added = '### Changed\n\n- New\n\n### Fixed\n\n    code()';
-	const result = reconcilePreparedChangelog(notes('', released), notes(added, released), '1.0.0');
-	expect(Result.isSuccess(result) && result.success).toBe(notes('', released + '\n\n- New\n\n### Fixed\n\n    code()'));
+	const prior = '### Fixed\n\n- Later\n\n[link]: https://example.com/old';
+	const kept = '### Fixed  \n\n- Later\n\n[link]: https://example.com/new';
+	const duplicate = '### Changed  \n\n- New';
+	const added = ['### Added\n\n- Before', duplicate, duplicate, kept, '    code()'].join('\n\n');
+	const result = reconcilePreparedChangelog(notes(prior, released), notes(added, released), '1.0.0');
+	expect(Result.getOrThrow(result)).toBe(notes(kept, released + '\n\n- New\n\n### Fixed  \n\n    code()'));
 });
 
-test('reconciliation moves whole entries before or after a note and refuses continuations', () => {
-	const prior = '- Future fix';
-	for (const body of [`${prior}\n- New`, `- New\n${prior}`]) {
-		const result = reconcilePreparedChangelog(notes(prior), notes(body), '1.0.0');
-		expect(Result.isSuccess(result) && result.success).toBe(notes(prior, '- New'));
-	}
-	for (const [before, after] of [[prior, `${prior}\n  Additional detail`], ['detail', '- New\ndetail']] as const) {
+test('reconciliation moves new and edited entries once, retaining the selected order of untouched notes', () => {
+	const prior = '- Later\n- Remove\n- Future';
+	const cases = [
+		[prior, '- New\n- Future\n- Middle\n- Later\n- Last', '- Future\n- Later', '- New\n- Middle\n- Last'],
+		[prior, '- Later\n- Edited\n- Future\n  Details', '- Later', '- Edited\n- Future\n  Details'],
+		[prior, '- Future\n- Later', '- Future\n- Later', ''],
+		['detail', '- New\ndetail', '', '- New\ndetail'],
+		['First line', 'First line\nSecond line', '', 'First line\nSecond line'],
+	] as const;
+	for (const [before, after, kept, moved] of cases) {
 		const result = reconcilePreparedChangelog(notes(before), notes(after), '1.0.0');
-		expect(Result.isFailure(result) && result.failure.problem.code).toBe('precondition');
+		expect(Result.getOrThrow(result)).toBe(notes(kept, moved));
 	}
 });
 

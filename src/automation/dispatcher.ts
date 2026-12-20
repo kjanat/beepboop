@@ -124,7 +124,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				}
 				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
 				if (!resumesCorrection) {
-					const moved = yield* commits.moved(execution, token, run?.head_branch ?? undefined);
+					const moved = yield* commits.moved(execution, token, { observedRef: run?.head_branch ?? undefined });
 					if (
 						moved
 						&& !(run !== null && run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
@@ -308,7 +308,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						)
 					) return;
 				}
-				const reason = yield* commits.moved(execution, token);
+				const reason = yield* commits.moved(execution, token, { allowChangelogCorrection: true });
 				if (reason) {
 					yield* executions.put(inState({ ...execution, reason }, 'failed'));
 					return;
