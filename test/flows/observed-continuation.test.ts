@@ -30,8 +30,7 @@ async function observed(count = 1) {
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
 		'.github/beepboop.json': JSON.stringify(config),
 		'.github/workflows/publish.yml': publishWorkflow,
-		'.github/workflows/check.yml':
-			`\
+		'.github/workflows/check.yml': `\
 on: push
 jobs:
   check:
@@ -122,12 +121,13 @@ for (const children of [1, 70]) {
 	});
 }
 
-test('reconciliation repairs a legacy success with missing continuations', async () => {
+test('reconciliation dispatches a missing continuation with the corrected release identity', async () => {
 	const { repository, execution, coordinator, storage } = await observed();
-	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const completed = { ...execution, state: 'succeeded', releaseEventSourceSha: 'a'.repeat(40) };
+	await storage.put(`execution:${execution.id}`, completed);
 	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
-	await world.wait(2_000);
-	expect((await executions(repository)).filter(item => item.operation === 'follow0')).toHaveLength(1);
+	await world.wait(20_000);
+	expect(world.github.dispatches.map(dispatch => dispatch.file)).toEqual(['follow.yml']);
 	await coordinator.recover(execution.id, 'reconcile', { kind: 'admin', subject: 'admin' });
 	await world.wait(2_000);
 	expect(await executions(repository)).toHaveLength(2);

@@ -28,6 +28,7 @@ import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Configuration,
 	Execution,
@@ -102,9 +103,13 @@ export function deriveExecution(
 		workflows: revision.inventory.workflows,
 		packages: revision.inventory.packages,
 	}, request).pipe(
-		Effect.map(execution =>
-			parent.initiatedBy === undefined ? execution : { ...execution, initiatedBy: parent.initiatedBy }
-		),
+		Effect.map(execution => {
+			if (parent.initiatedBy !== undefined) execution.initiatedBy = parent.initiatedBy;
+			if (parent.releaseEventSourceSha !== undefined && sameExecutionTrigger(parent.trigger, execution.trigger)) {
+				execution.releaseEventSourceSha = parent.releaseEventSourceSha;
+			}
+			return execution;
+		}),
 	);
 }
 
