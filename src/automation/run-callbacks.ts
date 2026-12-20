@@ -246,11 +246,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							checkDeadline,
 						)
 						: undefined;
-					if (!repair && !continuedRun && managesChangelog && identity.runAttempt > 1) {
+					if (!repair && !continuedRun && managesChangelog) {
 						const changelog = yield* commits.changelogRepair(execution, token);
 						if (changelog.reason) return yield* precondition(changelog.reason);
 						if (changelog.edits.length) {
-							return yield* precondition('The previous workflow ran before the release changelog correction');
+							const paths = changelog.edits.map(edit => edit.path).join(', ');
+							return yield* precondition(
+								`The release changelog at ${execution.sourceSha} still needs correction in ${paths}. This run started at ${run.head_sha}.`,
+							);
 						}
 					}
 					if (

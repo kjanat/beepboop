@@ -1663,7 +1663,7 @@ test.each([
 	{ changelog: 'already updated before dispatch', adopted: true },
 	{ changelog: 'changed again while GitHub dispatches', movesDuringDispatch: true },
 	{ changelog: 'used by downstream publication', movesDuringDispatch: true, publishDownstream: true },
-	{ changelog: 'changed with a source file while dispatching', movesDuringDispatch: true, unrelated: true },
+	{ changelog: 'followed by a source change during dispatch', movesDuringDispatch: true, unrelated: true },
 	{ changelog: 'followed by a source change after dispatch', movesDuringDispatch: true, unrelatedAfter: true },
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
 	const { movesDuringDispatch, unrelated, unrelatedAfter, unmergedPreparation, throttled, adopted, publishDownstream } =
@@ -1807,10 +1807,9 @@ test.each([
 					);
 				}
 				if (movesDuringDispatch) {
-					moved = world.github.push(repository, {
-						[path]: withNotes('- Second fix\n\n- Late fix'),
-						...(unrelated ? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' } : {}),
-					}, 'Add notes while GitHub resolves the dispatch branch').sha;
+					moved = world.github.push(repository, unrelated
+						? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' }
+						: { [path]: withNotes('- Second fix\n\n- Late fix') }, 'Advance the branch during dispatch').sha;
 				}
 			}
 			return world.github.handle(request);
