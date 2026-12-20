@@ -1662,7 +1662,8 @@ test.each([
 	{ changelog: 'edited in a newer unmerged preparation', unmergedPreparation: true },
 	{ changelog: 'already updated before dispatch', adopted: true },
 	{ changelog: 'changed again while GitHub dispatches', movesDuringDispatch: true },
-	{ changelog: 'used by downstream publication', movesDuringDispatch: true, publishDownstream: true },
+	{ changelog: 'used by native downstream publication', movesDuringDispatch: true, publishDownstream: 'native' },
+	{ changelog: 'reported by downstream publication', movesDuringDispatch: true, publishDownstream: 'report' },
 	{ changelog: 'followed by a source change during dispatch', movesDuringDispatch: true, unrelated: true },
 	{ changelog: 'followed by a source change after dispatch', movesDuringDispatch: true, unrelatedAfter: true },
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
@@ -1670,6 +1671,7 @@ test.each([
 		scenario;
 	const downstream = movesDuringDispatch && !unrelated && !unrelatedAfter;
 	const retryCorrection = downstream && !publishDownstream;
+	const reportDownstream = publishDownstream === 'report';
 	const repository = await cliStarts();
 	const runs = () => repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
 	const api = bearer(world, token);
@@ -1695,7 +1697,13 @@ test.each([
 				file: 'mirror.yml',
 				needs: ['release'],
 				publications: publishDownstream ? [githubPublication] : [],
-				...(publishDownstream ? { refs: { phase: 'aliases', prefix: 'v', aliases: ['major'] } } : {}),
+				...(publishDownstream
+					? {
+						refs: reportDownstream
+							? { phase: 'version', prefix: 'mirror-v' }
+							: { phase: 'aliases', prefix: 'v', aliases: ['major'] },
+					}
+					: {}),
 			},
 		};
 	}
@@ -1807,9 +1815,13 @@ test.each([
 					);
 				}
 				if (movesDuringDispatch) {
-					moved = world.github.push(repository, unrelated
-						? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' }
-						: { [path]: withNotes('- Second fix\n\n- Late fix') }, 'Advance the branch during dispatch').sha;
+					moved = world.github.push(
+						repository,
+						unrelated
+							? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' }
+							: { [path]: withNotes('- Second fix\n\n- Late fix') },
+						'Advance the branch during dispatch',
+					).sha;
 				}
 			}
 			return world.github.handle(request);
@@ -1888,7 +1900,11 @@ test.each([
 	}
 	if (unrelated || unrelatedAfter) {
 		const rejected = unrelatedAfter
-			? world.github.push(repository, { 'src/unreviewed.ts': 'export const afterDispatch = true;\n' }, 'Change the source').sha
+			? world.github.push(
+				repository,
+				{ 'src/unreviewed.ts': 'export const afterDispatch = true;\n' },
+				'Change the source',
+			).sha
 			: moved;
 		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
 		expect(refused.status).toBe(422);
@@ -1977,16 +1993,33 @@ test.each([
 	const mirrorIdentity = runIdentity(repository, mirror, 'mirror.yml');
 	const mirrored = await begin(world, mirrorIdentity, mirrorId, 'main', configuredOperationNamed('mirror'));
 	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({ id: mirrorId, sourceSha: stale.sha });
+	const targetTag = reportDownstream ? 'mirror-v1.0.1' : 'v1.0.1';
 	if (publishDownstream) {
-		expect(repository.releases).toContainEqual(expect.objectContaining({ draft: true, target: corrected }));
-		await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
-		const aliases = await runAction(world, 'refs-plan', mirrorIdentity, { EXECUTION_ID: mirrorId });
-		expect(decodeSync(refPlanSchema, JSON.parse(aliases.outputs.result ?? '{}')).changes)
-			.toContainEqual(expect.objectContaining({ name: 'v1', commit: corrected }));
-		repository.refs.set('tags/v1', corrected);
+		const draft = defined(repository.releases.find(entry => entry.tag === targetTag));
+		expect(draft).toMatchObject({ draft: true, target: corrected });
+		if (reportDownstream) {
+			world.github.recordTag(repository, targetTag, 'b'.repeat(40), corrected, true);
+			draft.draft = false;
+			await runAction(world, 'report', mirrorIdentity, {
+				EXECUTION_ID: mirrorId,
+				PUBLICATIONS: JSON.stringify([{
+					id: githubPublication,
+					manager: 'github-release',
+					name: repository.name,
+					version: targetTag,
+					outcome: 'succeeded',
+				}]),
+			});
+		} else await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.release)
+			.toMatchObject({ tag: targetTag, commit: corrected });
+		const refs = await runAction(world, 'refs-plan', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(decodeSync(refPlanSchema, JSON.parse(refs.outputs.result ?? '{}')).changes)
+			.toContainEqual(expect.objectContaining({ name: reportDownstream ? targetTag : 'v1', commit: corrected }));
+		if (!reportDownstream) repository.refs.set('tags/v1', corrected);
 		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
 	}
-	expect(repository.releases.filter(entry => entry.tag === 'v1.0.1')).toEqual([
+	expect(repository.releases.filter(entry => entry.tag === targetTag)).toEqual([
 		expect.objectContaining({ draft: false, target: corrected }),
 	]);
 	await finish(mirror, 'success');

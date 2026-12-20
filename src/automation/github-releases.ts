@@ -38,7 +38,7 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseTarget } from '@/release/domain/github-release.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
 import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
-import { refsLanded, releaseCommit, versionTagged } from '@/release/domain/refs.ts';
+import { refsLanded, releasePublicationCommit, versionTagged } from '@/release/domain/refs.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
@@ -55,9 +55,6 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 			const executions = yield* Executions;
 			const binder = yield* RunBinder;
 			const refPublication = yield* RefPublication;
-
-			const publicationCommit = (execution: Execution, release: Execution | undefined) =>
-				releaseCommit(execution, release && release.sourceSha !== execution.sourceSha ? releaseCommit(release) : undefined);
 
 			const released = (execution: Execution, release: GitHubRelease, tag: string, commit: string) =>
 				mergePublications(execution.publications, [{
@@ -215,11 +212,9 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				if (execution.refPlan && (yield* refPublication.distributionProblem(execution, execution.refPlan, refs))) {
 					return input;
 				}
-				const commit = publicationCommit(execution, yield* refPublication.completedRelease(execution));
+				const commit = releasePublicationCommit(execution, yield* refPublication.completedRelease(execution));
 				if (
-					!refs.some(ref =>
-						ref.name === tag && ref.commit === commit && (native || ref.oid !== ref.commit)
-					)
+					!refs.some(ref => ref.name === tag && ref.commit === commit && (native || ref.oid !== ref.commit))
 				) {
 					return input;
 				}
@@ -306,7 +301,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target) return yield* precondition('Release operation has no version');
 					const { tag, prerelease } = target;
-					const commit = publicationCommit(execution, completed);
+					const commit = releasePublicationCommit(execution, completed);
 					const gateway = automation.gateway;
 					if (execution.refPlan?.distribution) {
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
@@ -366,7 +361,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target || !publishesGithubRelease(execution)) return execution.draftRelease;
 					if (execution.workflow?.refs?.distribution && !execution.refPlan?.distribution) return undefined;
-					const commit = publicationCommit(execution, yield* refPublication.completedRelease(execution));
+					const commit = releasePublicationCommit(execution, yield* refPublication.completedRelease(execution));
 					const gateway = automation.gateway;
 					const write = yield* gateway.token(execution.repository, execution.repositoryId, {
 						contents: 'write',

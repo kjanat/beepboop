@@ -208,6 +208,19 @@ function land(repository: Repository, plan: RefPlan) {
 	repository.refs.set(`heads/${repository.defaultBranch}`, plan.distribution.ancestryCommit);
 }
 
+function recordRelease(repository: Repository, target: string, authorId: number) {
+	repository.releases.push({ id: 999, tag: 'v1.2.3', target, draft: false, prerelease: false, authorId, body: '' });
+}
+
+async function completeRun(repository: Repository, id: number, conclusion: 'success' | 'failure') {
+	const run = repository.runs.find(run => run.id === id);
+	if (!run) throw new Error('Expected release run');
+	run.status = 'completed';
+	run.conclusion = conclusion;
+	await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+	await world.wait(2000);
+}
+
 async function nativePublication(options: Parameters<typeof fixture>[0] = {}, empty = false) {
 	const scenario = await fixture(options);
 	const { repository, releaseExecution, source } = scenario;
@@ -224,15 +237,7 @@ async function nativePublication(options: Parameters<typeof fixture>[0] = {}, em
 	);
 	ancestry.parents = [source, distribution.sha];
 	repository.refs.set('tags/v1.2.3', distribution.sha);
-	repository.releases.push({
-		id: 999,
-		tag: 'v1.2.3',
-		target: repository.defaultBranch,
-		draft: false,
-		prerelease: false,
-		authorId: botId,
-		body: '',
-	});
+	recordRelease(repository, repository.defaultBranch, botId);
 	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
 	if (!run) throw new Error('Expected native publication run');
 	run.status = 'completed';
@@ -524,12 +529,7 @@ test('aliases inherit the completed release distribution without changing source
 	land(repository, plan);
 	await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
 	await coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity);
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'success';
-	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
-	await world.wait(2000);
+	await completeRun(repository, releaseExecution.identity.runId, 'success');
 	expect((await coordinator.execution(releaseExecution.execution.id))?.state).toBe('succeeded');
 	const aliases = await create('aliases', [releaseExecution.execution.id], true);
 	const token = await world.runToken({
@@ -575,21 +575,8 @@ test('distribution publication requires an authorized plan even when a source ve
 test('reconciliation refuses a source release when distribution publication has no authorized plan', async () => {
 	const { coordinator, releaseExecution, repository, source } = await fixture();
 	world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), source, true);
-	repository.releases.push({
-		id: 999,
-		tag: 'v1.2.3',
-		target: source,
-		draft: false,
-		prerelease: false,
-		authorId: ownerId,
-		body: '',
-	});
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'failure';
-	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-	await world.wait(2000);
+	recordRelease(repository, source, ownerId);
+	await completeRun(repository, releaseExecution.identity.runId, 'failure');
 	const reconciled = await coordinator.execution(releaseExecution.execution.id);
 	expect(reconciled?.state).toBe('failed');
 	expect(reconciled?.release).toBeUndefined();
@@ -626,12 +613,7 @@ test('reconciliation after an ambiguous release response keeps the frozen target
 	expect(repository.releases).toHaveLength(1);
 	settings.immutable = true;
 	const newer = world.github.push(repository, { 'README.md': '# next work\n' }, 'Continue development');
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'failure';
-	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-	await world.wait(2000);
+	await completeRun(repository, releaseExecution.identity.runId, 'failure');
 	const reconciled = await coordinator.execution(releaseExecution.execution.id);
 	expect(reconciled?.state).toBe('succeeded');
 	expect(reconciled?.sourceSha).toBe(source);
@@ -650,21 +632,8 @@ for (const problem of ['missing ancestry', 'different signed tag object']) {
 		land(repository, plan);
 		if (problem === 'missing ancestry') repository.refs.set('heads/master', source);
 		else world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), plan.distribution.commit, true);
-		repository.releases.push({
-			id: 999,
-			tag: 'v1.2.3',
-			target: plan.distribution.commit,
-			draft: false,
-			prerelease: false,
-			authorId: ownerId,
-			body: '',
-		});
-		const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-		if (!run) throw new Error('Expected release run');
-		run.status = 'completed';
-		run.conclusion = 'failure';
-		await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-		await world.wait(2000);
+		recordRelease(repository, plan.distribution.commit, ownerId);
+		await completeRun(repository, releaseExecution.identity.runId, 'failure');
 		const reconciled = await coordinator.execution(releaseExecution.execution.id);
 		expect(reconciled?.state).toBe('failed');
 		expect(reconciled?.release).toBeUndefined();
@@ -742,15 +711,7 @@ for (const receipt of [false, true]) {
 		await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
 		if (receipt) await coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity);
 		else {
-			repository.releases.push({
-				id: 999,
-				tag: 'v1.2.3',
-				target: plan.distribution.commit,
-				draft: false,
-				prerelease: false,
-				authorId: botId,
-				body: '',
-			});
+			recordRelease(repository, plan.distribution.commit, botId);
 		}
 		await coordinator.cancel(releaseExecution.execution.id, { kind: 'admin', subject: 'maintainer' });
 		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {

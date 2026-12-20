@@ -154,3 +154,10 @@ export function refsLanded(
 export function releaseCommit(execution: Execution, source = execution.sourceSha): string {
 	return execution.refPlan?.distribution?.commit ?? execution.refPlan?.changes[0]?.commit ?? source;
 }
+
+export function releasePublicationCommit(execution: Execution, completed: Execution | undefined): string {
+	return releaseCommit(
+		execution,
+		completed && completed.sourceSha !== execution.sourceSha ? releaseCommit(completed) : undefined,
+	);
+}

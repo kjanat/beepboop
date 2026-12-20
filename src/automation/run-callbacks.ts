@@ -3,6 +3,7 @@ import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
+import { RefPublication } from '@/automation/ref-publication.ts';
 import { registrationTimeout } from '@/automation/registration.ts';
 import {
 	canReconcileChangelog,
@@ -49,6 +50,7 @@ import {
 import { preparationBody } from '@/release/domain/managed.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
+import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
@@ -79,6 +81,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const writer = yield* PreparationWriter;
 			const commits = yield* ReleaseCommits;
 			const releases = yield* GitHubReleases;
+			const refs = yield* RefPublication;
 			const { bind: bindRun } = yield* RunBinder;
 			const reconciler = yield* Reconciler;
 			const lock = yield* CoordinatorLock;
@@ -370,7 +373,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 								id: `github:${execution.repositoryId}:tag:${publication.version}`,
 								repository: { id: execution.repositoryId, name: execution.repository },
 								stream: execution.stream,
-								commit: execution.sourceSha,
+								commit: release?.commit ?? releasePublicationCommit(execution, yield* refs.completedRelease(execution)),
 								version: execution.version ?? publication.version.replace(re2(/^v/), ''),
 								artifacts: [],
 								publications: [],

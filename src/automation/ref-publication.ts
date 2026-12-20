@@ -472,7 +472,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						token: read,
 						required: policy.immutable,
 					});
-					let target = execution.sourceSha;
+					let target = release.sourceSha;
 					let distribution: RefPlan['distribution'];
 					if (plan?.distribution) {
 						distribution = plan.distribution;
@@ -516,7 +516,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 							if (targets.size > 1) {
 								return yield* precondition('Alias dependencies contain different distribution targets');
 							}
-							target = targets.values().next().value ?? release.sourceSha;
+							target = targets.values().next().value ?? target;
 						}
 					}
 					const changes = yield* planRefs(
@@ -580,7 +580,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					!complete && policy.phase === 'version' && !plan.distribution && !policy.distribution
 					&& plan.repository === execution.repository && plan.executionId === id && plan.version === version
 					&& plan.changes.length === 1 && change?.name === `${policy.prefix}${version}`
-					&& change.commit === execution.sourceSha && change.signed && change.annotated
+					&& change.commit === release.sourceSha && change.signed && change.annotated
 					&& change.expected === null && !change.replaces && change.object !== undefined
 				) {
 					const oid = yield* tagObjectId(change.object);
@@ -652,7 +652,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 						const { gateway } = automation;
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 						const prefixes = yield* modulePrefixes(execution);
-						const commit = releaseCommit(execution);
+						const source = policy.distribution ? undefined : (yield* completedRelease(execution))?.sourceSha;
+						const commit = releaseCommit(execution, source);
 						const conflicts = tagConflicts(policy, version.data, commit, refs, prefixes);
 						if (!conflicts.length && action === 'redispatch-retag') {
 							return yield* precondition('The tag conflict changed. Check the release again.');
@@ -695,7 +696,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const version = safeDecode(semVer, execution.version);
 					if (!policy || !version.success) return false;
 					const refs = yield* automation.gateway.tagRefs(execution.repository, execution.repositoryId);
-					return versionTagged(policy, version.data, releaseCommit(execution), refs, yield* modulePrefixes(execution));
+					const source = policy.distribution ? undefined : (yield* completedRelease(execution))?.sourceSha;
+					return versionTagged(
+						policy,
+						version.data,
+						releaseCommit(execution, source),
+						refs,
+						yield* modulePrefixes(execution),
+					);
 				}),
 				tagProblem: Effect.fnUntraced(function*(execution: Execution, registries = false) {
 					const policy = execution.workflow?.refs;
