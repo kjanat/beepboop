@@ -22,7 +22,7 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer, tagFor } from '@/domain/version.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
-import { readExistingGitRef } from '@/github/git-ref-resources.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
 import { readReleaseByTag } from '@/github/release-resources.ts';
 import { TagSigner } from '@/github/signing.ts';
 import { listWorkflowRunsForCommit, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -32,7 +32,12 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication, verifySecondaryPublications } from '@/publication/registries/verify.ts';
 import { readDistributionArtifact } from '@/release/distribution/artifact.ts';
-import { createDistribution, readDistributionFile, readDistributionMode } from '@/release/distribution/validation.ts';
+import {
+	createDistribution,
+	readDistributionFile,
+	readDistributionMode,
+	restoreDistributionBranch,
+} from '@/release/distribution/validation.ts';
 import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
@@ -174,8 +179,22 @@ export class RefPublication extends Context.Service<RefPublication, {
 				) return 'Distribution refs did not land';
 				const gateway = automation.gateway;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
-				const branch = yield* readExistingGitRef(gateway, execution.repository, 'heads', evidence.branch, token);
-				if (branch.object.type !== 'commit') return 'Distribution ancestry did not land';
+				let branch = yield* readGitRef(gateway, execution.repository, 'heads', evidence.branch, token);
+				if (
+					!branch && correctionBranch === evidence.branch
+					&& plan.changes.some(change => change.annotated && change.signed && change.object)
+				) {
+					// The exact signed tags landed. Restore the matching ancestry from the frozen plan.
+					const write = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'write' });
+					branch = yield* restoreDistributionBranch(
+						gateway,
+						execution.repository,
+						evidence.branch,
+						evidence.ancestryCommit,
+						write,
+					);
+				}
+				if (branch?.object.type !== 'commit') return 'Distribution ancestry did not land';
 				if (branch.object.sha !== evidence.ancestryCommit) {
 					const compared = yield* compareCommits(
 						gateway,
@@ -577,6 +596,15 @@ export class RefPublication extends Context.Service<RefPublication, {
 								!== (file.mode ?? '100644')
 						) return yield* precondition('Distribution files differ from the frozen plan');
 					}
+					const correctionBranch = release.changelogCorrection?.pullRequestBranch;
+					if (
+						correctionBranch === plan.distribution.branch && plan.distribution.sourceSha === release.sourceSha
+						&& !(yield* readGitRef(gateway, execution.repository, 'heads', correctionBranch, token))
+						&& (yield* distributionProblem(execution, plan, refs))
+					) {
+						const write = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'write' });
+						yield* restoreDistributionBranch(gateway, execution.repository, correctionBranch, release.sourceSha, write);
+					}
 				}
 				// GitHub requires workflow-write permission for some historical commits.
 				// Keep that permission on the server and create only the frozen, signed tag.
@@ -609,8 +637,6 @@ export class RefPublication extends Context.Service<RefPublication, {
 					return { ...plan, changes: [{ ...change, expected: oid }] };
 				}
 				if (complete) {
-					const problem = yield* distributionProblem(execution, plan, refs);
-					if (problem) return yield* precondition(problem);
 					const tag = request.versionTag;
 					if (tag) {
 						const primary = plan.changes[0];
@@ -626,6 +652,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 							return yield* precondition('Confirmed version tag changed');
 						}
 					}
+					const problem = yield* distributionProblem(execution, plan, refs);
+					if (problem) return yield* precondition(problem);
 					const confirmed: Execution = tag ? { ...execution, confirmedTagOid: tag.oid } : execution;
 					yield* executions.put(withPublications(
 						confirmed,

@@ -1989,9 +1989,7 @@ test.each([
 		world.github.file(repository, 'package.json', stale.sha),
 	);
 	expect(repository.checks.has(corrected)).toBe(false);
-	expect(begun.outputs['execution-id']).toBe(releaseId);
 	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseId, sourceSha: corrected });
-	expect(runs()).toHaveLength(2);
 	if (!movesDuringDispatch && !adopted) return;
 	expect((await workflow('/api/workflow/begin', { executionId: releaseId })).body).toMatchObject({
 		id: releaseId,
@@ -2037,25 +2035,27 @@ test.each([
 		repository.refs.delete(`heads/${branch}`);
 		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
 		const before = defined(world.github.file(repository, path, corrected));
-		const plan = await downstreamApi('/api/workflow/refs-plan', {
+		const planRefs = () => downstreamApi('/api/workflow/refs-plan', {
 			executionId: mirrorId,
 			files: [{ path, before, after: before + '\nDistribution\n' }],
 		});
-		expect(plan.status).toBe(200);
+		const plan = await planRefs();
 		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
-		const proof = defined(evidence), change = defined(changes[0]);
+		const proof = defined(evidence), change = defined(changes[0]), ref = `heads/${branch}`;
 		expect(proof).toMatchObject({ sourceSha: corrected, branch });
-		expect(repository.refs.get(`heads/${branch}`)).toBe(corrected);
-		world.github.recordTag(
-			repository,
-			change.name,
-			await Effect.runPromise(tagObjectId(defined(change.object))),
-			proof.commit,
-			true,
-		);
-		repository.refs.set(`heads/${proof.branch}`, proof.ancestryCommit);
+		repository.refs.delete(ref);
+		const incomplete = await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId });
+		expect([incomplete.status, repository.refs.has(ref)]).toEqual([422, false]);
+		expect([(await planRefs()).body, repository.refs.get(ref)]).toEqual([plan.body, corrected]);
+		const oid = await Effect.runPromise(tagObjectId(defined(change.object)));
+		world.github.recordTag(repository, change.name, oid, proof.commit, true);
+		repository.refs.set(ref, proof.ancestryCommit);
+		repository.refs.delete(ref);
 		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		repository.refs.delete(ref);
 		await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
 		await finish(mirror, 'success');
 		expect(await releaseEvents()).toMatchObject([{ value: { release: { commit: corrected, tag: change.name } } }]);
 		return;

@@ -6,6 +6,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { DistributionEvidence } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { semVer } from '@/domain/version.ts';
+import { GitHubRejection } from '@/github/execute.ts';
 import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema, repositorySchema } from '@/github/resources.ts';
@@ -27,6 +28,28 @@ interface DistributionRequest {
 }
 
 type Gateway = Pick<RepositoryGateway, 'token' | 'endpoint' | 'file'>;
+
+export function restoreDistributionBranch(
+	gateway: Gateway,
+	repository: string,
+	branch: string,
+	commit: string,
+	token: string,
+) {
+	return gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
+		...restRepository(repository),
+		...({ ref: `refs/heads/${branch}`, sha: commit }),
+	}).pipe(
+		Effect.flatMap(() => readExistingGitRef(gateway, repository, 'heads', branch, token)),
+		Effect.catchIf(
+			error => error instanceof GitHubRejection && error.status === 422,
+			error =>
+				readGitRef(gateway, repository, 'heads', branch, token).pipe(
+					Effect.filterOrFail(ref => ref !== undefined, () => error),
+				),
+		),
+	);
+}
 
 export function readDistributionMode(
 	gateway: Gateway,
@@ -160,10 +183,7 @@ export function createDistribution(
 		const branch = request.sourceBranch ?? defaultBranch;
 		// GitHub can delete the correction branch when the PR merges during the release.
 		if (request.sourceBranch && !(yield* readGitRef(gateway, repository, 'heads', branch, token))) {
-			yield* gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
-				...restRepository(repository),
-				...({ ref: `refs/heads/${branch}`, sha: sourceSha }),
-			});
+			yield* restoreDistributionBranch(gateway, repository, branch, sourceSha, token);
 		}
 
 		const assertHead = readExistingGitRef(gateway, repository, 'heads', branch, token).pipe(
