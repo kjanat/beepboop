@@ -61,7 +61,7 @@ beforeEach(async () => {
 });
 const run = (args: string[], answers?: unknown[]) => runCli(['repositories', ...args], answers);
 
-const proposalPrompt = 'Setup proposal';
+const proposalPrompt = 'Setup plan';
 
 function defaults(
 	overrides: Record<string, string> = {},
@@ -283,7 +283,19 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
-	const grant = defined(declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop secrets grant ')));
+	const previewGrant = defined(
+		declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop credentials grant ')),
+	);
+	const grantTarget = {
+		args: { repository: repository.name },
+		flags: { stream: 'main', operation: 'release', package: 'widget', workflow: 'release-widget.yml' },
+	};
+	expect(await app.inspect(previewGrant.split(' ').slice(1), { env: {} })).toMatchObject({
+		kind: 'match',
+		path: ['credentials', 'grant'],
+		...grantTarget,
+		flags: { ...grantTarget.flags, 'first-publication': 'npm' },
+	});
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(
 		repository.name,
@@ -299,10 +311,16 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 		'uses: kjanat/beepboop/actions/publish@v1',
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
-	expect(repository.pulls[0]?.body).toContain(`\
-\`\`\`sh
-${grant}
-\`\`\``);
+	const pullBody = defined(repository.pulls[0]?.body);
+	const publishedGrant = defined(/```sh\n(beepboop [^\n]+)\n```/.exec(pullBody)?.[1]);
+	const publishedArgv = publishedGrant.split(' ').slice(1);
+	expect(publishedGrant).toBe(previewGrant);
+	expect(await app.inspect(publishedArgv, { env: {} })).toMatchObject({
+		kind: 'match',
+		path: ['credentials', 'grant'],
+		...grantTarget,
+		flags: { ...grantTarget.flags, 'first-publication': 'npm' },
+	});
 	expect(world.github.resolve(repository, initialSetupBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
@@ -310,11 +328,11 @@ ${grant}
 	const reopened = await run(['setup', repository.name], ['release-widget.yml', 'managed', false]);
 	expect(reopened.exitCode).toBe(0);
 	expect(reopened.stdout.join('')).toContain('Release setup already matches.');
-	expect(reopened.stdout.join('')).not.toContain(grant);
+	expect(reopened.stdout.join('')).not.toContain(previewGrant);
 
 	await world.elevate();
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
-	const granted = await runCli(grant.split(' ').slice(1));
+	const granted = await runCli(publishedArgv);
 	expect([granted.exitCode, granted.stderr]).toEqual([0, []]);
 	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).registryGrants).toMatchObject([{
 		repository: repository.name,
@@ -334,9 +352,9 @@ test('adopt only offers stored first-publication aliases for confirmed missing p
 	);
 	expect([accepted.exitCode, accepted.stderr.join('')]).toEqual([0, '']);
 	expect(accepted.stdout.join('')).toContain('select first publication with `npm-token` in setup');
-	expect(accepted.stdout.join('')).not.toContain('beepboop secrets grant');
+	expect(accepted.stdout.join('')).not.toContain('beepboop credentials grant');
 	expect(repository.pulls[0]?.body).toContain('grants `npm-token` to `main/release` for first publication only');
-	expect(repository.pulls[0]?.body).not.toContain('beepboop secrets grant');
+	expect(repository.pulls[0]?.body).not.toContain('beepboop credentials grant');
 	expect(world.github.file(repository, '.github/beepboop.json', initialSetupBranch)).not.toContain('npm-token');
 });
 
@@ -604,7 +622,7 @@ test('scripted adoption previews choices and applies only the saved review, refu
 	expect(repository.pulls).toHaveLength(0);
 	const invalid = await run(['adopt', repository.name, '--apply', '--choices', choices]);
 	expect(invalid.exitCode).not.toBe(0);
-	expect(invalid.stderr.join('')).toContain('--apply needs --plan');
+	expect(invalid.stderr.join('')).toContain('--apply needs --setup-plan');
 	const foreign = await run(['adopt', 'octo/other', '--plan', output, '--apply']);
 	expect(foreign.exitCode).not.toBe(0);
 	expect(foreign.stderr.join('')).toContain('another repository');
@@ -782,14 +800,16 @@ test('reviewing the complete setup and cancelling leaves the repository untouche
 test('a saved preview prints the proposal and how to apply it', async () => {
 	const repository = bindingsRepository();
 	const output = join(directory, 'plan.json');
-	const result = await app.execute(['repositories', 'adopt', repository.name, '--output', output], {
+	const result = await app.execute(['repositories', 'adopt', repository.name, '-o', output], {
 		isTTY: false,
 		env: {},
 	});
 	expect(result.stderr.join('')).toBe('');
 	expect(result.exitCode).toBe(0);
 	expectProposal(result.stdout.join(''), world.github.head(repository));
-	expect(result.stdout.join('')).toContain(`Open the setup PR with: beepboop adopt octo/lint --plan ${output} --apply`);
+	expect(result.stdout.join('')).toContain(
+		`Open the setup PR with: beepboop adopt octo/lint --setup-plan ${output} --apply`,
+	);
 	expect(repository.pulls).toHaveLength(0);
 	await applyReview(repository.name, output);
 	expect(repository.pulls).toHaveLength(1);
@@ -956,7 +976,7 @@ test('a saved plan with the earlier choice names applies and warns about each na
 	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
 	expect(applied.stderr.join('')).toContain(
-		`--plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
+		`--setup-plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
 	);
 });
 
@@ -970,8 +990,12 @@ test('a saved plan with the earlier plan field names applies and warns about eac
 	await Bun.write(output, JSON.stringify({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }));
 	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
-	expect(applied.stderr.join('')).toContain(`--plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`);
-	expect(applied.stderr.join('')).toContain(`--plan ${output}: adoption is deprecated. Use releasePlanMarkdownLines.`);
+	expect(applied.stderr.join('')).toContain(
+		`--setup-plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`,
+	);
+	expect(applied.stderr.join('')).toContain(
+		`--setup-plan ${output}: adoption is deprecated. Use releasePlanMarkdownLines.`,
+	);
 	const parsed = await Effect.runPromise(
 		parseSetupPlanInput({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }),
 	);
@@ -1036,7 +1060,7 @@ test('JSON adoption previews without prompting and help exposes adopt and the se
 		const help = await run([command, '--help']);
 		expect(help.exitCode).toBe(0);
 		expect(help.stdout.join('')).toContain('--choices');
-		expect(help.stdout.join('')).toContain('--plan');
+		expect(help.stdout.join('')).toContain('--setup-plan');
 	}
 });
 

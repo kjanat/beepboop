@@ -56,8 +56,8 @@ const releaseStream = streamNameFlag.prompt({ kind: 'input', message: 'Release s
 	'Release stream name',
 );
 const releaseVersionFlag = flag.string();
-const reviewedSourceSha = flag.string({ pattern: shaPattern });
-const reviewedPlanId = flag.string();
+const reviewedSourceSha = flag.string({ pattern: shaPattern }).alias('H');
+const reviewedPlanId = flag.string().alias('I');
 const reviewFlags = (review: Review) => ({
 	'source-sha': reviewedSourceSha.describe(`Commit SHA from ${review.plan}, required for ${review.prepare}`),
 	'plan-id': reviewedPlanId.describe(`Plan ID from ${review.plan}, required for ${review.prepare}`),
@@ -66,8 +66,8 @@ function reviewPrompts(review: Review, operation: ReviewOperation, flags: Partia
 	const { 'source-sha': sourceSha, 'plan-id': planId } = flags;
 	return operation === review.prepare
 		? {
-			'source-sha': sourceSha === undefined && { kind: 'input', message: 'Reviewed source SHA from plan' },
-			'plan-id': planId === undefined && { kind: 'input', message: 'Plan ID from preview' },
+			'source-sha': sourceSha === undefined && { kind: 'input', message: 'Reviewed source commit SHA' },
+			'plan-id': planId === undefined && { kind: 'input', message: 'Release plan ID' },
 		}
 		: {};
 }
@@ -113,31 +113,33 @@ function reviewRelease<I extends object>(
 				out,
 				`Preparing ${target.name} / ${flags.stream}`,
 				prepare(client, { ...request, sourceSha, planId }),
-				() => 'Preparation is queued',
+				() => 'Version preparation queued',
 			);
 			yield* executionView(out, prepared);
 		}
 	}));
 }
-let releaseGroup = group('releases').description('Preview and prepare releases through repository policy');
+let releaseGroup = group('releases').description(
+	'Plan and prepare releases, or start publication for a prepared release set',
+);
 for (const operation of ['plan', prepareOperation] as const) {
 	const review = reviewFlags(singleReview);
 	releaseGroup = releaseGroup.command(
 		repository(
 			operation,
 			operation === 'plan'
-				? 'Preview a release without changing the repository'
-				: 'Prepare a release from a reviewed plan',
+				? 'Show the release plan without making changes'
+				: 'Prepare the version from a reviewed release plan',
 		)
 			.flag('stream', releaseStream)
-			.flag('release-version', releaseVersionFlag.describe('Version or bump (major, minor, patch)'))
+			.flag('release-version', releaseVersionFlag.alias('r').describe('Release version or bump (patch, minor, major)'))
 			.flag('source-sha', review['source-sha'])
 			.flag('plan-id', review['plan-id'])
 			.interactive(({ flags }) => ({
 				...reviewPrompts(singleReview, operation, flags),
 				'release-version': flags['release-version'] === undefined && {
 					kind: 'input',
-					message: 'Version or bump (major, minor, patch)',
+					message: 'Release version or bump (patch, minor, major)',
 				},
 			}))
 			.action(({ flags, args, out }) => {
@@ -168,9 +170,12 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 		)
 			.flag('stream', releaseStream)
 			.flag(
-				'plan',
-				flag.path({ type: 'file' }).prompt({ kind: 'input', message: 'Release plan JSON file' }).required().describe(
-					'Release plan JSON file',
+				'release-set',
+				flag.path({ type: 'file' }).alias('p').alias('plan', { hidden: true }).prompt({
+					kind: 'input',
+					message: 'Release set input JSON file',
+				}).required().describe(
+					'Release set input JSON file',
 				),
 			)
 			.flag('source-sha', review['source-sha'])
@@ -182,8 +187,10 @@ for (const operation of ['plan-set', 'prepare-set'] as const) {
 					operation,
 					flags,
 					repository: args.repository,
-					input: readJson(flags.plan).pipe(Effect.flatMap(raw => releaseSetPlanFile(flags.plan, raw))),
-					selection: `--plan ${flags.plan}`,
+					input: readJson(flags['release-set']).pipe(
+						Effect.flatMap(raw => releaseSetPlanFile(flags['release-set'], raw)),
+					),
+					selection: `--release-set ${flags['release-set']}`,
 					plan: (client, request) => client.call(routes.releasesPlanSet, request),
 					prepare: (client, request) => client.call(routes.releasesPrepareSet, request),
 				}, out)

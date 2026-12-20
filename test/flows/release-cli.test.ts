@@ -964,7 +964,7 @@ test('release and bootstrap grants stop at an unconfigured repository before ask
 	const elevated = spyOn(client, 'elevated');
 	for (const flags of [['--stream', 'main'], ['--bootstrap', 'npm']]) {
 		const refused = await run(['secrets', 'grant', repository.name, 'npm-token', ...flags]);
-		expect(refused.stderr.join('')).toContain('Repository not configured');
+		expect(refused.stderr.join('')).toContain('Repository has no release configuration');
 		expect(refused.stdout.join('')).not.toContain('Granting');
 	}
 	expect(elevated).not.toHaveBeenCalled();
@@ -984,9 +984,11 @@ test('a bootstrap grant names its stream and registry without requiring a perman
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
 	const granted = await run(['secrets', 'grant', repository.name, 'first-release', '--bootstrap', 'npm']);
 	expect(granted.stderr).toEqual([]);
-	expect(granted.stdout.join('')).toContain('for npm bootstrap only');
+	expect(granted.stdout.join('')).toContain('for npm first publication only');
 	const listed = await run(['secrets', 'list']);
-	expect(listed.stdout.join('')).toMatch(/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm bootstrap\)/);
+	expect(listed.stdout.join('')).toMatch(
+		/first-release\s+octo\/widget\s+main\/release\s+runtime \(npm first publication\)/,
+	);
 });
 
 test('set, grant and rename use the reviewed generation of a reused alias', async () => {
@@ -1104,7 +1106,7 @@ test('an explicit bootstrap stream grants only the requested publication operati
 		'cargo',
 	]);
 	expect(granted.stderr).toEqual([]);
-	const use = 'cargo write package *, main/wit-syntax bootstrap only, environment crates-io';
+	const use = 'crates.io write package *, main/wit-syntax first publication only, environment crates-io';
 	expect(granted.stdout.join('')).toContain(use);
 	expect((await run(['secrets', 'list'])).stdout.join('')).toContain(use);
 });
@@ -1151,7 +1153,7 @@ test('registry grants support crates.io packages and npm organizations without a
 	const npm = await run([...grant, '--ecosystem=npm', '--organization=octo']);
 	expect(npm.stderr).toEqual([]);
 	const listed = (await run(['secrets', 'list'])).stdout.join('');
-	expect(listed).toContain('cargo read package widget');
+	expect(listed).toContain('crates.io read package widget');
 	expect(listed).toContain('npm read organization octo');
 });
 
@@ -1599,7 +1601,7 @@ widget   npm       1.0.1    ✔ succeeded
 		['spinner:succeed', 'octo/widget releases from master'],
 		['spinner:start', 'Planning patch of octo/widget / main on the server'],
 		['spinner:start', 'Starting the release'],
-		['spinner:start', 'Applying the 1.0.1 version bump'],
+		['spinner:start', 'Preparing version 1.0.1'],
 		['spinner:update', `Version commit ${commit} is on master. Waiting for Beepboop to see it`],
 		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
 		['progress:start', 'Publishing'],
@@ -1627,13 +1629,13 @@ test('release help explains the flow, and the command list keeps the one-line de
 	expect(text).toContain('beepboop release patch --dry-run');
 	expect(text).toContain('Skip confirmation and publish without waiting for commit checks');
 	const root = (await app.execute(['--help'], { isTTY: false, env: {} })).stdout.join('').replace(/\s+/g, ' ');
-	expect(root).toContain('release Preview and start a release from the default branch');
+	expect(root).toContain('release Plan a release, then prepare its version or start publication');
 	expect(root).not.toContain('startFrom');
 });
 
 test('--dry-run plans and previews without a prompt or a release', async () => {
 	const repository = await cliStarts();
-	const previewed = await app.execute(['release', 'patch', '--repository', repository.name, '--dry-run'], {
+	const previewed = await app.execute(['release', '-r', 'patch', '-R', repository.name, '-s', 'main', '-n'], {
 		isTTY: true,
 		color: false,
 		env: {},
@@ -2106,13 +2108,13 @@ test('release stops with the reason when the version bump fails', async () => {
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
 	expect(result.activity.map(event => event.type)).toContain('spinner:fail');
-	expect(result.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on master');
+	expect(result.stderr.join('')).toContain('Version preparation stopped: GitHub refused the version commit on master');
 	const piped = await app.execute(['release', 'patch', '--repository', repository.name, '--yes'], {
 		isTTY: false,
 		env: {},
 	});
 	expect(piped.exitCode).toBe(1);
-	expect(piped.stderr.join('')).toContain('The version bump stopped: GitHub refused the version commit on master');
+	expect(piped.stderr.join('')).toContain('Version preparation stopped: GitHub refused the version commit on master');
 });
 
 test('release reports a failed release run with its link', async () => {

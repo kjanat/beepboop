@@ -1,6 +1,7 @@
 import type { Out } from '@kjanat/dreamcli';
 import { Effect, Schema } from 'effect';
 import { streamSchema } from '@/cli/commands/release/review.ts';
+import { notificationPackageUrl } from '@/cli/package-reference.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, lookOf, notice, registryOf, section, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
@@ -164,8 +165,8 @@ export function workflowGrantUse(target: WorkflowGrantTarget | RegistryGrantTarg
 			: registry.organization
 			? `organization ${registry.organization}`
 			: `package ${registry.package}`;
-		use.push(`${registry.ecosystem} ${registry.access} ${resource}`);
-		if (bootstrapOnly) use.push(`${bootstrapOnly.stream}/${bootstrapOnly.operation} bootstrap only`);
+		use.push(`${registryOf(registry.ecosystem)} ${registry.access} ${resource}`);
+		if (bootstrapOnly) use.push(`${bootstrapOnly.stream}/${bootstrapOnly.operation} first publication only`);
 	} else if (target.secretName) use.push(`GitHub secret ${target.secretName}`);
 	if (workflow) use.push(workflow);
 	if (!use.length) use.push('all workflows');
@@ -178,7 +179,7 @@ function policyColumns(policy?: CredentialPolicy): Record<string, string> {
 	if (!policy) return { expires: '', policy: '' };
 	const packages = [...policy.packages ?? [], ...policy.scopes ?? []];
 	const permissions = [
-		policy.ecosystem,
+		policy.ecosystem && registryOf(policy.ecosystem),
 		(policy.packageAccess || packages.length)
 		&& `packages ${policy.packageAccess ?? 'none'} ${packages.join(', ')}`.trim(),
 		(policy.organizationAccess || policy.organizations?.length)
@@ -196,14 +197,14 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 	if (out.jsonMode) return emit(out, view);
 	return Effect.sync(() => {
 		const look = lookOf(out);
-		if (!view.credentials.length) line(out, look.note('No secrets are stored.'));
+		if (!view.credentials.length) line(out, look.note('No credentials are stored.'));
 		else {
 			const showPolicy = view.credentials.some(row => row.policy);
 			const now = Date.now();
 			table(
 				out,
 				view.credentials.map(row => ({
-					secret: look.pkg(row.alias),
+					credential: look.pkg(row.alias),
 					version: look.version(String(row.version)),
 					state: !row.active
 						? look.state('skipped', 'replaced')
@@ -220,7 +221,7 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 			table(
 				out,
 				view.grants.map(row => {
-					const grant = { grant: look.id(row.id), secret: look.pkg(row.alias) };
+					const grant = { grant: look.id(row.id), credential: look.pkg(row.alias) };
 					if ('ownerId' in row) {
 						return { ...grant, repository: row.repository, use: workflowGrantUse(row), delivery: row.delivery };
 					}
@@ -229,7 +230,7 @@ export function credentialTables(out: Out, view: CredentialsView, names: Readonl
 						...grant,
 						repository: names.get(row.repositoryId) ?? String(row.repositoryId),
 						use: bootstrap ? `${bootstrap.stream}/${row.operation}` : row.operation,
-						delivery: bootstrap ? `runtime (${bootstrap.manager} bootstrap)` : row.delivery,
+						delivery: bootstrap ? `runtime (${registryOf(bootstrap.manager)} first publication)` : row.delivery,
 					};
 				}),
 			);
@@ -253,14 +254,14 @@ export function notificationTable(out: Out, view: NotificationsView) {
 		view.destinations.map(destination => ({
 			id: look.id(destination.id),
 			name: look.heading(destination.name),
-			kind: destination.kind,
-			secret: destination.credential,
+			type: destination.kind,
+			credential: destination.credential,
 			'new packages': destination.subscribeNew ? 'yes' : 'no',
 			enabled: destination.enabled
 				? `${look.mark('published')} ${look.state('published', 'yes')}`
 				: `${look.mark('skipped')} ${look.state('skipped', 'no')}`,
 			packages: view.subscriptions.filter(row => row.destinationId === destination.id)
-				.map(row => look.pkg(`${row.registry}:${row.name}`)).join(', '),
+				.map(row => look.pkg(notificationPackageUrl(row))).join(', '),
 		})), 'No notification destinations yet.');
 }
 

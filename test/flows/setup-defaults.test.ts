@@ -91,7 +91,7 @@ const declined = new Set([
 ]);
 const accepting: PromptEngine = {
 	async promptOne(config) {
-		if (config.message === 'Setup proposal') return { answered: true, value: 'customize' };
+		if (config.message === 'Setup plan') return { answered: true, value: 'customize' };
 		if (config.kind === 'select') return { answered: true, value: config.choices[0].value };
 		if (config.kind === 'confirm') {
 			return { answered: true, value: declined.has(config.message) ? false : config.default ?? true };
@@ -326,7 +326,7 @@ jobs:
 	const asked: { message: string; first: string }[] = [];
 	const prompter: PromptEngine = {
 		async promptOne(config) {
-			if (config.kind !== 'select' || config.message === 'Setup proposal') return accepting.promptOne(config);
+			if (config.kind !== 'select' || config.message === 'Setup plan') return accepting.promptOne(config);
 			asked.push({ message: config.message, first: config.choices[0].value });
 			const chosen = config.message.endsWith(': publish packages') ? 'other.yml' : config.choices[0].value;
 			return { answered: true, value: chosen };

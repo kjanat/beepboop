@@ -7,7 +7,7 @@ import { notifications } from '@/cli/commands/notifications.ts';
 import { releaseCommand } from '@/cli/commands/release/index.ts';
 import { releases } from '@/cli/commands/releases.ts';
 import { repositories } from '@/cli/commands/repositories.ts';
-import { secrets } from '@/cli/commands/secrets.ts';
+import { credentials } from '@/cli/commands/secrets.ts';
 import { tags } from '@/cli/commands/tags.ts';
 
 const commonFlags = new Set(['verbose', 'server']);
@@ -36,7 +36,7 @@ export const app = cli('beepboop')
 	.command(executions)
 	.command(runs)
 	.command(tags)
-	.command(secrets)
+	.command(credentials)
 	.command(notifications)
 	.completions();
 

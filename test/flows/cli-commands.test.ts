@@ -1,5 +1,6 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
+import type { CommandSchema } from '@kjanat/dreamcli';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -98,7 +99,7 @@ test('a saved session reads back only with a CLI token', () => {
 	expect([null, {}, 'token'].map(parseSession)).toEqual([undefined, undefined, undefined]);
 });
 
-test('repositories list, show and discover render tables and keep JSON for scripts', async () => {
+test('repositories list, show and inspect render tables and keep JSON for scripts', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
 	const listed = await modes(['repositories', 'list'], 'Listing enrolled repositories');
@@ -112,8 +113,8 @@ test('repositories list, show and discover render tables and keep JSON for scrip
 	expect(shown.tty).toContain(`octo/widget on master at ${head.slice(0, 12)}\n`);
 	expect(shown.tty).toContain('stream  start workflow  version lands   publish when        \n');
 	expect(shown.tty).toContain('widget   npm       1.0.0    1.0.0      ✔ published\n');
-	const discovered = await modes(['repositories', 'discover', repository.name], 'Inspecting octo/widget on GitHub');
-	expect(discovered.parsed).toHaveProperty('sha', head);
+	const inspected = await modes(['repositories', 'inspect', repository.name], 'Inspecting octo/widget on GitHub');
+	expect(inspected.parsed).toHaveProperty('sha', head);
 });
 
 test('repositories show names the workflow that starts releases', async () => {
@@ -176,7 +177,7 @@ test('executions list, cancel and recover show each operation with its state', a
 	const cancelled = await runCli(['executions', 'cancel', prepared.id]);
 	expect(cancelled.activity).toContainEqual({ type: 'spinner:start', text: `Cancelling ${short}` });
 	expect(cancelled.stdout.join('')).toContain(`✖ cancelled ${short} octo/widget / main prepare 1.0.1 at `);
-	const recovered = await runCli(['executions', 'recover', prepared.id, '--action', 'reconcile', '--json']);
+	const recovered = await runCli(['executions', 'recover', prepared.id, '-a', 'reconcile', '--json']);
 	expect(JSON.parse(recovered.stdout.join(''))).toHaveProperty('id', prepared.id);
 	expect(recovered.stderr.join('')).not.toContain('Reconciling');
 });
@@ -257,6 +258,23 @@ test('each beepboop runs command forwards to its executions command and warns wi
 	expect(help.stdout.join('')).not.toMatch(/^\s+runs\b/m);
 });
 
+test('every current Beepboop command flag has a visible short spelling', () => {
+	const missing: string[] = [];
+	function inspect(command: CommandSchema, path: string) {
+		for (const [name, flag] of Object.entries(command.flags)) {
+			if (
+				!flag.deprecated && flag.stdin?.argv !== false
+				&& !flag.aliases.some(alias => alias.name.length === 1 && !alias.hidden)
+			) {
+				missing.push(`${path} --${name}`);
+			}
+		}
+		for (const child of command.commands) inspect(child, `${path} ${child.name}`);
+	}
+	for (const command of app.schema.commands) inspect(command, command.name);
+	expect(missing).toEqual([]);
+});
+
 test('camelCase and kebab-case flags share the same command inputs', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
@@ -308,28 +326,38 @@ test('camelCase and kebab-case flags share the same command inputs', async () =>
 });
 
 test('secrets and notifications list as tables, and adding and subscribing report the result', async () => {
-	const secrets = await modes(['secrets', 'list'], 'Listing secrets and workflow access');
-	expect(secrets.tty).toBe('No secrets are stored.\n');
+	const secrets = await modes(['credentials', 'list'], 'Listing credentials and workflow grants');
+	expect(secrets.tty).toBe('No credentials are stored.\n');
 	expect(secrets.parsed).toHaveProperty('credentials', []);
 	await call(
 		routes.credentialsReplace,
 		{ alias: 'hook', value: 'https://hooks.example/release', expectedVersion: null },
 		cliTransport(world, token),
 	);
-	const stored = await modes(['secrets', 'list'], 'Listing secrets and workflow access');
+	const stored = await modes(['credentials', 'list'], 'Listing credentials and workflow grants');
 	expect(stored.tty).toMatch(
-		/^secret  version  state     stored\s*\n-+  -+  -+  -+\s*\nhook    1        ✔ active  \S+\n$/,
+		/^credential  version  state     stored\s*\n-+  -+  -+  -+\s*\nhook        1        ✔ active  \S+\n$/,
 	);
-	const added = await runCli(['notifications', 'add', '--name', 'Releases', '--kind', 'slack', '--secret', 'hook']);
+	const added = await runCli(['notifications', 'add', '-n', 'Releases', '-t', 'slack', '-c', 'hook']);
 	expect([added.exitCode, added.stderr.join('')]).toEqual([0, '']);
 	expect(added.activity).toContainEqual({ type: 'spinner:start', text: 'Adding the slack destination Releases' });
 	const id = /Added destination (\S+)\./.exec(added.stdout.join(''))?.[1] ?? '';
 	expect(id).not.toBe('');
-	const subscribed = await runCli(['notifications', 'subscribe', id, 'npm:widget', '--json']);
+	const subscribed = await runCli(['notifications', 'subscribe', id, 'pkg:npm/widget', '--json']);
 	expect(JSON.parse(subscribed.stdout.join(''))).toEqual({ destination: id, registry: 'npm', name: 'widget' });
+	for (const reference of ['pkg:jsr/%40octo/widget', 'jsr:@octo/widget/extra']) {
+		const result = await runCli(['notifications', 'subscribe', id, reference]);
+		expect([result.exitCode, result.stderr.join(''), result.stdout.join('')]).toEqual([
+			0,
+			'',
+			expect.stringContaining(`to ${reference}.`),
+		]);
+	}
 	const listed = await modes(['notifications', 'list'], 'Listing notification destinations');
 	expect(listed.tty).toContain('Releases');
-	expect(listed.tty).toContain('npm:widget');
+	expect(listed.tty).toContain('pkg:npm/widget');
+	expect(listed.tty).toContain('pkg:jsr/%40octo/widget');
+	expect(listed.tty).toContain('jsr:@octo/widget/extra');
 	expect(listed.parsed).toHaveProperty('destinations', [expect.objectContaining({ name: 'Releases' })]);
 });
 
@@ -419,10 +447,10 @@ test('secrets set preserves piped whitespace and accepts typed values without se
 	expect(colonAlias.stdout.join('')).toContain('Saved github:user:beepboop-by-kjanat');
 	const untyped = await app.execute(['secrets', 'set', 'empty-token'], terminal);
 	expect(untyped.exitCode).not.toBe(0);
-	expect(untyped.stderr.join('')).toContain('Secret value is empty');
+	expect(untyped.stderr.join('')).toContain('Credential value is empty');
 	const empty = await app.execute(['secrets', 'set', 'empty-token'], { isTTY: false, env: {}, stdinData: '' });
 	expect(empty.exitCode).not.toBe(0);
-	expect(empty.stderr.join('')).toContain('Secret value is empty');
+	expect(empty.stderr.join('')).toContain('Credential value is empty');
 	expect(elevated).not.toHaveBeenCalled();
 });
 
@@ -436,7 +464,7 @@ test('secrets set leaves an existing credential unchanged without overwrite conf
 	expect(piped.stderr.join('')).toContain('--yes');
 	const declined = await app.execute(args, { ...input, isTTY: true, answers: [false] });
 	expect(declined.exitCode).not.toBe(0);
-	expect(declined.stderr.join('')).toContain('Secret left unchanged');
+	expect(declined.stderr.join('')).toContain('Credential left unchanged');
 	const { credentials } = await Effect.runPromise(client.call(routes.credentialsList, {}));
 	expect(credentials).toMatchObject([{ alias, version: 1, active: true }]);
 });
@@ -543,15 +571,19 @@ widget  1.1.0    pkg:npm/widget
 	);
 	const reviewed = decodeSync(mutableStruct({ sourceSha: Schema.String, planId: Schema.String }), planned.parsed);
 	expect(planned.tty).toContain(
-		`\nPrepare with\nbeepboop releases prepare-set octo/widget --stream main --plan ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
+		`\nPrepare with\nbeepboop releases prepare-set octo/widget --stream main --release-set ${plan} --source-sha ${reviewed.sourceSha} --plan-id ${reviewed.planId}\n`,
 	);
 	const prepared = await runCli([
 		'releases',
 		'prepare-set',
-		...args.slice(2),
-		'--source-sha',
+		repository.name,
+		'-s',
+		'main',
+		'-p',
+		plan,
+		'-H',
 		reviewed.sourceSha,
-		'--plan-id',
+		'-I',
 		reviewed.planId,
 	]);
 	expect([prepared.exitCode, prepared.stderr.join('')]).toEqual([0, '']);

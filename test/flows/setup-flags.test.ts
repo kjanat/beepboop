@@ -167,7 +167,7 @@ const cases: {
 		read: c => main(c).companionModules,
 		value: [id],
 	},
-	{ flags: ['bootstrap'], args: ['--bootstrap', '[]'], read: c => main(c).bootstrap, value: [] },
+	{ flags: ['first-publication'], args: ['-b', '[]'], read: c => main(c).bootstrap, value: [] },
 	{ flags: ['observe'], args: ['--observe', '[]'], read: c => main(c).observe, value: [] },
 	{
 		flags: ['publication-needs'],
@@ -530,7 +530,9 @@ test('flagged adopt saves a reviewable plan and stops on blockers', async () => 
 		env: {},
 	});
 	expect([saved.exitCode, saved.stderr.join('')]).toEqual([0, '']);
-	expect(saved.stdout.join('')).toContain(`Open the setup PR with: beepboop adopt octo/tool --plan ${output} --apply`);
+	expect(saved.stdout.join('')).toContain(
+		`Open the setup PR with: beepboop adopt octo/tool --setup-plan ${output} --apply`,
+	);
 	expect(main(decodeSync(previewed, await Bun.file(output).json()).choices).versionLands).toBe('via-direct-commit');
 	expect(repository.pulls).toHaveLength(0);
 	const blocked = await app.execute(['adopt', 'octo/tool', '--version-lands', 'via-direct-commit'], {

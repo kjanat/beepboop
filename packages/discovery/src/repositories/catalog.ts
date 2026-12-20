@@ -73,7 +73,7 @@ export class RepositoryCatalog {
 			if (stored) return stored;
 			return yield* notFound(
 				'repository',
-				`Repository ${input} is not enrolled; run beepboop repositories discover ${input}`,
+				`Repository ${input} is not enrolled; run beepboop repositories inspect ${input}`,
 				input,
 			);
 		});

@@ -1100,7 +1100,7 @@ edition = "2024"
 	expect(plan.releasePublications?.main).toEqual([...mustPublish, 'github-release:octo/widget']);
 	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
 	expect(setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch })).toContain(
-		'--bootstrap cargo --package widget --workflow release.yml -- octo/widget',
+		'--first-publication crates.io --package widget --workflow release.yml -- octo/widget',
 	);
 });
 
@@ -1130,10 +1130,10 @@ test('setup suggests one grant per missing npm package and offers fixed approval
 	const plan = await previewSetup(api, repository.name, choices);
 	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch });
 	expect(body).toContain('select first publication with `npm-token` in setup');
-	expect(body).toContain('separate write token for each package');
-	expect(body.split('\n').filter(line => line.startsWith('beepboop secrets grant')).sort()).toEqual(
+	expect(body).toContain('beepboop credentials set --registry npm --package-access write --packages NAME -- ALIAS');
+	expect(body.split('\n').filter(line => line.startsWith('beepboop credentials grant')).sort()).toEqual(
 		['@octo/core', 'widget'].map(name =>
-			`beepboop secrets grant --stream main --operation release --bootstrap npm --package ${name} --workflow release.yml -- octo/widget`
+			`beepboop credentials grant --stream main --operation release --first-publication npm --package ${name} --workflow release.yml -- octo/widget`
 		),
 	);
 });
@@ -1186,7 +1186,7 @@ test('generated npm setup explains the grant and publication trigger without add
 	const body = setupBody(plan, context);
 	expect(body).toContain('### Registry publishing');
 	expect(body).toContain('npm trusted publishing');
-	expect(body).not.toContain('beepboop secrets list');
+	expect(body).not.toContain('beepboop credentials list');
 	expect(body).toContain('moving refs');
 	expect(plan.notes.join(' ')).toContain('kjanat/beepboop/actions/publish@v1');
 	expect(body).toContain('actions/checkout@v7');
@@ -1197,9 +1197,9 @@ test('generated npm setup explains the grant and publication trigger without add
 	expect(pinned.bootstrapOffers).toEqual(plan.bootstrapOffers);
 	expect(pinned.notes.join(' ')).not.toContain('kjanat/beepboop/actions/publish@');
 	expect(body).toContain('npm has no publication for `widget`');
-	const grant = 'beepboop secrets grant --stream main --operation release -- octo/widget';
+	const grant = 'beepboop credentials grant --stream main --operation release -- octo/widget';
 	expect(body).toContain(
-		'beepboop secrets grant --stream main --operation release --bootstrap npm --package widget --workflow release-widget.yml -- octo/widget',
+		'beepboop credentials grant --stream main --operation release --first-publication npm --package widget --workflow release-widget.yml -- octo/widget',
 	);
 	expect(body).toContain('Push a signed commit to `master` that raises the version in `package.json`');
 	expect(body).toContain('publishes after checks pass');
@@ -1223,7 +1223,7 @@ ${grant} -legacy-publisher`);
 	release.credentials.NPM_TOKEN = 'widget-publisher';
 	const shared = await previewSetup(api, repository.name, choices);
 	expect(shared.blockers).toEqual([]);
-	expect(setupBody(shared, context).match(/beepboop secrets grant /g)).toHaveLength(1);
+	expect(setupBody(shared, context).match(/beepboop credentials grant /g)).toHaveLength(1);
 });
 
 test('setup warns in the publishing job for npm packages that need pack hooks', async () => {

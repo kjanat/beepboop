@@ -2,7 +2,7 @@ import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { flag, group } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
-import { base, connected } from '@/cli/command.ts';
+import { base, connected, repositoryFlag } from '@/cli/command.ts';
 import { streamSchema } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import type { Look } from '@/cli/render/look.ts';
@@ -164,10 +164,10 @@ export const tags = group('tags').description('Create the package tags of releas
 			.example('beepboop tags backfill', "Preview and create the missing tags of this checkout's repository")
 			.example('beepboop tags backfill --dry-run', 'Print the missing tags and create nothing')
 			.example('beepboop tags backfill --repository octo/widget --stream main --yes', 'Create them without asking')
-			.flag('repository', flag.string().describe('Repository override; otherwise resolve the current Git remote'))
+			.flag('repository', repositoryFlag.describe('Repository override; otherwise resolve the current Git remote'))
 			.flag('stream', streamNameFlag.describe('Stream with packageTags; inferred when only one has them'))
-			.flag('yes', flag.boolean().default(false).describe('Skip the confirmation; the preview still prints'))
-			.flag('dry-run', flag.boolean().default(false).describe('Print the missing tags and create nothing'))
+			.flag('yes', flag.boolean().alias('y').default(false).describe('Skip confirmation after the preview'))
+			.flag('dry-run', flag.boolean().alias('n').default(false).describe('Show the package tags that would be created'))
 			.action(connected((client, { flags, ask, out }) =>
 				backfillPackageTags(
 					client,

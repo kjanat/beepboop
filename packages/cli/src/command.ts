@@ -9,7 +9,7 @@ import { routes } from '@/contract/routes.ts';
 
 export const base = (name: string, description: string, promptServer = false) =>
 	command(name).description(description)
-		.flag('verbose', flag.boolean().default(false).describe('Show detailed diffs and API errors'))
+		.flag('verbose', flag.boolean().alias('v').default(false).describe('Show detailed diffs and API errors'))
 		.middleware(diagnostics)
 		.flag(
 			'server',
@@ -19,7 +19,7 @@ export const base = (name: string, description: string, promptServer = false) =>
 					message: 'Beepboop server URL',
 					default: defaultServer,
 				})
-				: flag.string().env('BEEPBOOP_SERVER')).default(defaultServer).describe(
+				: flag.string().env('BEEPBOOP_SERVER')).alias('S').default(defaultServer).describe(
 					'Beepboop server origin',
 				),
 		);
@@ -29,6 +29,8 @@ export function renamedCommandNotice(invoked: string | undefined, current: strin
 		await next({});
 	});
 }
+export const repositoryFlag = flag.string().alias('R').alias('repo');
+
 export const repositoryArg = arg.string().prompt({
 	kind: 'input',
 	message: 'Repository (name, owner/name or GitHub URL)',

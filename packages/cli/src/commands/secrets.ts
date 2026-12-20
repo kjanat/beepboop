@@ -11,7 +11,7 @@ import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { credentialTables, workflowGrantUse } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
-import { workflowFilePattern } from '@/domain/catalog.ts';
+import { registryLabel, workflowFilePattern } from '@/domain/catalog.ts';
 import { operations, streamValueFields } from '@/domain/configuration/schema.ts';
 import {
 	grantDeliveries,
@@ -67,30 +67,38 @@ function storedCredential(client: Client, out: Out, alias: string) {
 
 const reviewedCredential = Effect.fnUntraced(function*(client: Client, out: Out, alias: string) {
 	const stored = yield* storedCredential(client, out, alias);
-	if (!stored) return yield* Effect.fail(failure(`No active secret named ${alias}`, 'NOT_FOUND'));
+	if (!stored) return yield* Effect.fail(failure(`No active credential with alias ${alias}`, 'NOT_FOUND'));
 	return { expectedVersion: stored.version, expectedGeneration: stored.generation };
 });
 
 const grantFlags = {
-	ecosystem: flag.enum(['npm', 'cargo', 'crates.io']).duplicates('error').describe('Registry for this permission'),
-	access: flag.enum(['read', 'stage', 'write']).duplicates('error').describe('Registry permission'),
-	package: flag.string().duplicates('error').describe('Exact package name such as @octo/sdk'),
-	scope: flag.string().duplicates('error').describe('npm package scope such as @octo'),
-	organization: flag.string().duplicates('error').describe('npm organization such as octo'),
-	workflow: flag.string({ pattern: workflowFilePattern }).describe('Restrict runtime use to this workflow filename'),
-	ref: flag.string().describe('Restrict runtime use to refs/heads/... or refs/tags/... (optional trailing *)'),
-	stream: streamNameFlag.describe('Release stream or explicit bootstrap stream'),
-	operation: operationFlag.describe(
-		'Release or bootstrap operation (defaults to release with --stream or --bootstrap)',
+	registry: flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).duplicates('error')
+		.describe(
+			'Registry for this grant, such as npm or crates.io',
+		),
+	access: flag.enum(['read', 'stage', 'write']).alias('a').duplicates('error').describe('Registry permission'),
+	package: flag.string().alias('p').duplicates('error').describe('Exact package name such as @octo/sdk'),
+	scope: flag.string().alias('c').duplicates('error').describe('npm package scope such as @octo'),
+	organization: flag.string().alias('g').duplicates('error').describe('npm organization such as octo'),
+	workflow: flag.string({ pattern: workflowFilePattern }).alias('w').describe(
+		'Restrict runtime use to this workflow filename',
 	),
-	delivery: flag.enum(grantDeliveries).default('runtime').describe(
+	ref: flag.string().alias('f').describe(
+		'Restrict runtime use to refs/heads/... or refs/tags/... (optional trailing *)',
+	),
+	stream: streamNameFlag.describe('Release stream for this grant'),
+	operation: operationFlag.describe(
+		'Release operation for this grant (defaults to release with --stream or --first-publication)',
+	),
+	delivery: flag.enum(grantDeliveries).alias('d').default('runtime').describe(
 		'Fetch at runtime with the credentials action or copy to a GitHub repository or environment secret',
 	),
-	bootstrap: flag.enum(['npm', 'cargo']).describe(
-		'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
-	),
-	'secret-name': flag.string({ pattern: githubSecretNamePattern }).describe('GitHub secret name'),
-	environment: flag.string().describe('Required GitHub environment for runtime use or secret delivery'),
+	'first-publication': flag.enum(['npm', 'cargo', 'crates.io']).alias('b').alias('bootstrap', { hidden: true })
+		.describe(
+			'Allow only first publication of new packages. Pass --stream to grant without release configuration.',
+		),
+	'secret-name': flag.string({ pattern: githubSecretNamePattern }).alias('N').describe('GitHub secret name'),
+	environment: flag.string().alias('e').describe('Required GitHub environment for runtime use or secret delivery'),
 };
 
 const invalidGrant = (message: string) => Effect.fail(failure(message, 'INVALID_GRANT'));
@@ -100,26 +108,27 @@ const registryTarget = Effect.fnUntraced(function*(
 	alias: string | undefined,
 	flags: InferFlags<typeof grantFlags>,
 ) {
-	const { workflow, ref, environment, stream, bootstrap, scope, organization } = flags;
+	const { workflow, ref, environment, stream, scope, organization } = flags;
+	const bootstrap = flags['first-publication'] === 'crates.io' ? 'cargo' : flags['first-publication'];
 	const bootstrapOnly = bootstrap && stream ? { stream, operation: flags.operation ?? releaseOperation } : undefined;
 	const resources = [flags.package, scope, organization].filter(value => value !== undefined);
-	if (!bootstrapOnly && !flags.ecosystem && !flags.access && !resources.length) return;
+	if (!bootstrapOnly && !flags.registry && !flags.access && !resources.length) return;
 	if (alias !== undefined && !(bootstrapOnly && bootstrap && registryAliases[bootstrap] === alias)) {
-		return yield* invalidGrant('Omit the secret name when granting registry access');
+		return yield* invalidGrant('Omit the credential alias when granting registry access');
 	}
 	if (flags.delivery !== 'runtime' || flags['secret-name'] !== undefined) {
 		return yield* invalidGrant('Registry permissions require runtime delivery');
 	}
 	if (!bootstrapOnly && (stream || flags.operation || bootstrap)) {
-		return yield* invalidGrant('Registry access to a release operation requires both --bootstrap and --stream');
+		return yield* invalidGrant('Registry access to a release operation requires both --first-publication and --stream');
 	}
-	const ecosystem = flags.ecosystem === 'crates.io' ? 'cargo' : flags.ecosystem ?? bootstrap;
-	if (bootstrap && ecosystem !== bootstrap) return yield* invalidGrant('--ecosystem and --bootstrap must match');
+	const ecosystem = flags.registry === 'crates.io' ? 'cargo' : flags.registry ?? bootstrap;
+	if (bootstrap && ecosystem !== bootstrap) return yield* invalidGrant('--registry and --first-publication must match');
 	if (resources.length > 1 || (!bootstrapOnly && !resources.length)) {
 		return yield* invalidGrant('Choose exactly one of --package, --scope or --organization');
 	}
 	if (!bootstrapOnly && (!ecosystem || !flags.access)) {
-		return yield* invalidGrant('Specify --ecosystem and --access for registry permissions');
+		return yield* invalidGrant('Specify --registry and --access for registry permissions');
 	}
 	const registry = {
 		ecosystem,
@@ -133,17 +142,19 @@ const registryTarget = Effect.fnUntraced(function*(
 	return parsed.data;
 });
 
-export const secrets = group('secrets').description('Store secret values and list workflow access')
+export const credentials = group('credentials').alias('secrets').description(
+	'Store credentials and manage workflow grants',
+)
 	.command(
-		base('list', 'List secret names and workflow access')
+		base('list', 'List credentials and workflow grants')
 			.action(connected((client, { out }) =>
 				Effect.gen(function*() {
 					const view = yield* step(
 						out,
-						'Listing secrets and workflow access',
+						'Listing credentials and workflow grants',
 						client.call(routes.credentialsList, {}),
 						listed =>
-							`${listed.credentials.length} secrets, ${listed.grants.length + listed.registryGrants.length} grants`,
+							`${listed.credentials.length} credentials, ${listed.grants.length + listed.registryGrants.length} grants`,
 					);
 					const names = !out.jsonMode && view.grants.some(row => !('ownerId' in row))
 						? new Map(
@@ -160,7 +171,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 			)),
 	)
 	.command(
-		base('set', 'Store a secret value from stdin or a hidden prompt')
+		base('set', 'Store a credential value from stdin or a hidden prompt')
 			.arg(
 				'alias',
 				arg.string({ pattern: credentialAliasPattern }).describe(
@@ -168,37 +179,42 @@ export const secrets = group('secrets').description('Store secret values and lis
 				),
 			)
 			.flag('value', flag.string().stdin({ argv: false, trim: false }).sensitive())
-			.flag('yes', flag.boolean().default(false).describe('Replace the existing value without asking'))
-			.example('beepboop secrets set MY_SECRET', 'Type the value at a hidden prompt')
-			.example('beepboop secrets set MY_SECRET < secret.txt', 'Read the value from a file')
+			.flag('yes', flag.boolean().alias('y').default(false).describe('Replace the existing credential without asking'))
+			.example('beepboop credentials set MY_SECRET', 'Type the value at a hidden prompt')
+			.example('beepboop credentials set MY_SECRET < secret.txt', 'Read the value from a file')
 			.example(
-				'printf \'%s\' "$ENV_VALUE" | beepboop secrets set MY_SECRET',
+				'printf \'%s\' "$ENV_VALUE" | beepboop credentials set MY_SECRET',
 				'Read the value from an environment variable through stdin',
 			)
-			.example('beepboop secrets set MY_SECRET --yes < secret.txt', 'Replace a stored value from a file')
-			.flag('ecosystem', flag.enum(['npm', 'cargo', 'crates.io']).describe('Token registry').group('Token policy'))
+			.example('beepboop credentials set MY_SECRET --yes < secret.txt', 'Replace a stored value from a file')
+			.flag(
+				'registry',
+				flag.enum(['npm', 'cargo', 'crates.io']).alias('r').alias('ecosystem', { hidden: true }).describe(
+					'Registry that issued this token',
+				).group('Token policy'),
+			)
 			.flag(
 				'expires-at',
-				flag.custom(value => Temporal.Instant.from(String(value)).epochMilliseconds)
+				flag.custom(value => Temporal.Instant.from(String(value)).epochMilliseconds).alias('x')
 					.describe('ISO 8601 expiry with time zone, e.g. 2027-01-15T12:00:00Z').group('Token policy'),
 			)
-			.flag('description', flag.string().describe('Description for this version').group('Token policy'))
-			.flag('allowed-ip-ranges', listFlag('Allowed IPv4 or IPv6 CIDR ranges'))
+			.flag('description', flag.string().alias('d').describe('Description for this version').group('Token policy'))
+			.flag('allowed-ip-ranges', listFlag('Allowed IPv4 or IPv6 CIDR ranges').alias('i'))
 			.flag(
 				'package-access',
-				flag.enum(['none', 'read', 'write', 'stage']).describe('Package permission').group('Token policy'),
+				flag.enum(['none', 'read', 'write', 'stage']).alias('a').describe('Package permission').group('Token policy'),
 			)
-			.flag('packages', listFlag("Package names or '*' for all packages"))
-			.flag('scopes', listFlag('npm scopes such as @octo'))
+			.flag('packages', listFlag("Package names or '*' for all packages").alias('p'))
+			.flag('scopes', listFlag('npm scopes such as @octo').alias('c'))
 			.flag(
 				'organization-access',
-				flag.enum(['none', 'read', 'write']).describe('Organization permission').group('Token policy'),
+				flag.enum(['none', 'read', 'write']).alias('G').describe('Organization permission').group('Token policy'),
 			)
-			.flag('organizations', listFlag('npm organization names'))
+			.flag('organizations', listFlag('npm organization names').alias('g'))
 			.action(connected((client, { flags, args, ask, out }) =>
 				Effect.gen(function*() {
 					const metadata = {
-						ecosystem: flags.ecosystem === 'crates.io' ? 'cargo' : flags.ecosystem,
+						ecosystem: flags.registry === 'crates.io' ? 'cargo' : flags.registry,
 						expiresAt: flags['expires-at'],
 						description: flags.description,
 						allowedIpRanges: policyList(flags['allowed-ip-ranges']),
@@ -220,20 +236,20 @@ export const secrets = group('secrets').description('Store secret values and lis
 							prompted(() =>
 								ask({
 									kind: 'confirm',
-									message: `Overwrite secret ${args.alias} (version ${stored.version})?`,
+									message: `Replace credential ${args.alias} (version ${stored.version})?`,
 									default: false,
 								})
 							),
 							() =>
 								Effect.fail(
 									failure(
-										`Secret ${args.alias} already exists`,
+										`Credential ${args.alias} already exists`,
 										'OVERWRITE_REQUIRES_CONFIRMATION',
 										'Pass --yes to replace the stored value',
 									),
 								),
 						);
-						if (!confirmed) return yield* Effect.fail(failure('Secret left unchanged', 'ABORTED'));
+						if (!confirmed) return yield* Effect.fail(failure('Credential left unchanged', 'ABORTED'));
 					}
 					const value = flags.value === undefined
 						? yield* unprompted(
@@ -243,7 +259,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 						: flags.value;
 					if (!value) {
 						return yield* Effect.fail(
-							failure('Secret value is empty', 'EMPTY_VALUE', 'Pipe the value on stdin or type it at the prompt'),
+							failure('Credential value is empty', 'EMPTY_VALUE', 'Pipe the value on stdin or type it at the prompt'),
 						);
 					}
 					const { version } = yield* client.call(routes.credentialsReplace, {
@@ -264,7 +280,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 	.command(
 		base('reveal', 'Write the stored value to stdout after security-key approval')
 			.arg('alias', arg.string({ pattern: credentialAliasPattern }).describe(credentialAliasDescription))
-			.example('beepboop secrets reveal MY_SECRET', 'Read the stored value using your security key')
+			.example('beepboop credentials reveal MY_SECRET', 'Read the stored value using your security key')
 			.action(connected((client, { args, ask, out }) =>
 				Effect.gen(function*() {
 					const { value, version } = yield* client.elevatedCall(
@@ -277,7 +293,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 						try: () => Bun.write(Bun.stdout, value),
 						catch: cause =>
 							failure(
-								`Could not write the secret to stdout: ${cause instanceof Error ? cause.message : String(cause)}`,
+								`Could not write the credential to stdout: ${cause instanceof Error ? cause.message : String(cause)}`,
 								'SECRET_OUTPUT_FAILED',
 							),
 					});
@@ -285,9 +301,9 @@ export const secrets = group('secrets').description('Store secret values and lis
 			)),
 	)
 	.command(
-		base('rename', 'Rename a stored secret')
-			.arg('old', arg.string({ pattern: credentialAliasPattern }).describe('Current secret name'))
-			.arg('new', arg.string({ pattern: credentialAliasPattern }).describe('New secret name'))
+		base('rename', 'Rename a stored credential')
+			.arg('old', arg.string({ pattern: credentialAliasPattern }).describe('Current credential alias'))
+			.arg('new', arg.string({ pattern: credentialAliasPattern }).describe('New credential alias'))
 			.action(connected((client, { args, ask, out }) =>
 				Effect.gen(function*() {
 					const revision = yield* reviewedCredential(client, out, args.old);
@@ -303,7 +319,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 			)),
 	)
 	.command(
-		base('grant', 'Grant a GitHub Actions workflow access to a secret or registry permission')
+		base('grant', 'Grant a GitHub Actions workflow access to a credential or registry package')
 			.arg(
 				'repository',
 				arg.string().prompt({ kind: 'input', message: 'Repository (owner/repo or owner/*)' })
@@ -312,7 +328,7 @@ export const secrets = group('secrets').description('Store secret values and lis
 			.arg(
 				'alias',
 				arg.string({ pattern: credentialAliasPattern }).optional().describe(
-					'Stored secret name. Omit for registry permissions.',
+					'Credential alias. Omit for registry permissions.',
 				),
 			)
 			.flags(grantFlags)
@@ -333,21 +349,23 @@ export const secrets = group('secrets').description('Store secret values and lis
 						line(out, `${look.mark('published')} Granted ${permission} to ${look.pkg(repository)}.`);
 						return;
 					}
-					if (!alias) return yield* invalidGrant('Specify a secret name or a registry permission');
+					if (!alias) return yield* invalidGrant('Specify a credential alias or a registry permission');
 					const { workflow, ref, environment, delivery, 'secret-name': secretName } = flags;
+					const firstPublication = flags['first-publication'];
+					const bootstrapManager = firstPublication === 'crates.io' ? 'cargo' : firstPublication;
 					const operation = flags.operation ?? releaseOperation;
 					const configured = flags.stream !== undefined || flags.operation !== undefined
-						|| flags.bootstrap !== undefined;
+						|| bootstrapManager !== undefined;
 					if (configured && repository.includes('*')) {
 						return yield* invalidGrant('Release grants require a single repository');
 					}
 					if (configured && (workflow !== undefined || ref !== undefined)) {
 						return yield* invalidGrant(
-							'Use --workflow and --ref on a workflow grant or with both --bootstrap and --stream',
+							'Use --workflow and --ref on a workflow grant or with both --first-publication and --stream',
 						);
 					}
-					if (flags.bootstrap && delivery !== 'runtime') {
-						return yield* invalidGrant('--bootstrap requires runtime delivery');
+					if (bootstrapManager && delivery !== 'runtime') {
+						return yield* invalidGrant('--first-publication requires runtime delivery');
 					}
 					const target = configured
 						? yield* step(
@@ -381,7 +399,9 @@ export const secrets = group('secrets').description('Store secret values and lis
 						line(out, `${look.mark('published')} Granted ${look.pkg(alias)} to ${who}.`);
 						return;
 					}
-					if (!target.configuration) return yield* Effect.fail(failure('Repository not configured', 'NOT_CONFIGURED'));
+					if (!target.configuration) {
+						return yield* Effect.fail(failure('Repository has no release configuration', 'NOT_CONFIGURED'));
+					}
 					const streams = streamEntries(target.configuration.streams).map(([name]) => name);
 					const [only, ...more] = streams;
 					const stream = flags.stream ?? (only && !more.length ? only : undefined);
@@ -399,8 +419,8 @@ export const secrets = group('secrets').description('Store secret values and lis
 					const revision = yield* reviewedCredential(client, out, alias);
 					const source = { workflow: binding.file, ref: qualifiedRefName(binding.ref ?? target.defaultBranch) };
 					const who = `${look.pkg(target.name)} ${stream}/${operation} (${source.workflow}@${source.ref})`;
-					const scope = flags.bootstrap ? ` for ${flags.bootstrap} bootstrap only` : '';
-					const bootstrap = flags.bootstrap ? { bootstrap: flags.bootstrap } : {};
+					const scope = bootstrapManager ? ` for ${registryLabel(bootstrapManager)} first publication only` : '';
+					const bootstrap = bootstrapManager ? { bootstrap: bootstrapManager } : {};
 					const review = `Granting ${who} access to ${look.pkg(alias)} (version ${revision.expectedVersion})${scope}.`;
 					if (!out.jsonMode) line(out, review);
 					yield* client.elevatedCall(routes.credentialsGrant, proof => ({
@@ -433,8 +453,8 @@ export const secrets = group('secrets').description('Store secret values and lis
 			)),
 	)
 	.command(
-		base('revoke', "Remove a workflow's access to a secret")
-			.arg('grantId', arg.string().describe('Grant ID from beepboop secrets list'))
+		base('revoke', 'Revoke a workflow grant')
+			.arg('grantId', arg.string().describe('Grant ID from beepboop credentials list'))
 			.action(connected((client, { args, ask, out }) =>
 				Effect.gen(function*() {
 					const look = lookOf(out);
